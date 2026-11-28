@@ -559,6 +559,7 @@ struct LayoutProjection {
     position_scale_x: f64,
     position_scale_y: f64,
     object_scale: f64,
+    camera_zoom: f64,
     offset_x: f64,
     offset_y: f64,
     enforce_safe_area: bool,
@@ -575,6 +576,7 @@ fn layout_projection(profile: &DeliverableProfile) -> LayoutProjection {
                 position_scale_x: scale_x,
                 position_scale_y: scale_y,
                 object_scale: scale_x.min(scale_y),
+                camera_zoom: 1.0,
                 offset_x: 0.0,
                 offset_y: 0.0,
                 enforce_safe_area: true,
@@ -586,6 +588,7 @@ fn layout_projection(profile: &DeliverableProfile) -> LayoutProjection {
                 position_scale_x: scale,
                 position_scale_y: scale,
                 object_scale: scale,
+                camera_zoom: 1.0,
                 offset_x: (output_width - CANVAS_WIDTH * scale) / 2.0,
                 offset_y: (output_height - CANVAS_HEIGHT * scale) / 2.0,
                 enforce_safe_area: false,
@@ -607,14 +610,17 @@ fn canonical_position(
     }
 }
 
-/// Apply the exact scene-specific static camera translation once to the
-/// native layout. Both the baseline node and a motion start pose must pass
-/// the same transformed output frame/safe-area validation.
+/// Compose the saved axis-aligned camera with the existing delivery projection.
 fn scene_layout_projection(scene: &Scene, mut projection: LayoutProjection) -> LayoutProjection {
+    let zoom = scene.camera.zoom;
     projection.offset_x +=
-        (CANVAS_WIDTH / 2.0 - scene.camera.center_x) * projection.position_scale_x;
+        (CANVAS_WIDTH / 2.0 - scene.camera.center_x * zoom) * projection.position_scale_x;
     projection.offset_y +=
-        (CANVAS_HEIGHT / 2.0 - scene.camera.center_y) * projection.position_scale_y;
+        (CANVAS_HEIGHT / 2.0 - scene.camera.center_y * zoom) * projection.position_scale_y;
+    projection.position_scale_x *= zoom;
+    projection.position_scale_y *= zoom;
+    projection.object_scale *= zoom;
+    projection.camera_zoom = zoom;
     projection
 }
 
@@ -1541,7 +1547,7 @@ fn text_styles(
                         node.id
                     )));
                 }
-                sizes.insert(size.to_bits());
+                sizes.insert((size * scene.camera.zoom).to_bits());
             }
         }
     }
@@ -1579,12 +1585,13 @@ fn global_stroke(scenes: &[&Scene], object_scale: f64) -> NativeResult<f64> {
                             node.id
                         )));
                     }
-                    if stroke.is_some_and(|existing| existing != value) {
+                    let camera_width = value * scene.camera.zoom;
+                    if stroke.is_some_and(|existing| existing != camera_width) {
                         return Err(unsupported(
-                            "Canonical Film currently requires one shared nonzero stroke width per segment",
+                            "Canonical Film requires one shared projected nonzero stroke width per segment",
                         ));
                     }
-                    stroke = Some(value);
+                    stroke = Some(camera_width);
                 }
             }
         }
@@ -1675,7 +1682,7 @@ fn subject(
                 .font_size
                 .ok_or_else(|| invalid(format!("Text node {} has no font size", node.id)))?;
             let style = text_style
-                .get(&size.to_bits())
+                .get(&(size * projection.camera_zoom).to_bits())
                 .cloned()
                 .ok_or_else(|| invalid("Text style projection is missing"))?;
             let weight = node.style.font_weight.unwrap_or(400);
@@ -1800,13 +1807,9 @@ fn output_profile(
         .map(|scene| scene.camera.safe_margin)
         .fold(0.0_f64, f64::max);
     for scene in scenes {
-        // A static camera translation can be represented exactly by a
-        // per-scene position offset on every native subject. Zoom/rotation
-        // require transformed bounds and glyph geometry, which the pinned
-        // Film contract cannot guarantee and therefore remain unsupported.
-        if scene.camera.zoom != 1.0 || scene.camera.rotation_deg != 0.0 {
+        if scene.camera.rotation_deg != 0.0 {
             return Err(unsupported(format!(
-                "Scene {} uses camera zoom or rotation that canonical Film cannot preserve yet",
+                "Scene {} uses camera rotation that canonical Film cannot preserve yet",
                 scene.id
             )));
         }
@@ -1920,9 +1923,7 @@ fn projected_shot(
     let (layers, layer_names) = layers(scene)?;
     let mut subjects = Vec::with_capacity(scene.nodes.len());
     let mut visual_constraints = Vec::new();
-    // Pan is a pure translation of all authored subjects before output
-    // replan/crop. Applying it to the existing fixed-layout projection keeps
-    // text size, stroke, z-order, and canonical safe-area validation intact.
+    // Shapes, text and safe-area bounds share the same saved camera transform.
     let projection = scene_layout_projection(scene, context.projection);
     let subject_context = SubjectProjectionContext {
         text_style: context.text_style,
@@ -3256,7 +3257,7 @@ fn build_segment(
                 &mut shot,
                 scene,
                 local_start,
-                projection,
+                source_projection,
                 options.frame_rate,
                 &mut spans,
             )?;
@@ -5553,7 +5554,45 @@ mod tests {
     }
 
     #[test]
-    fn native_film_pan_preserves_safe_area_and_rejects_zoom_or_rotation() {
+    fn native_film_preserves_static_camera_zoom_without_reflowing_the_cut() {
+        let mut project = fixture_project();
+        let profile_id = project.deliverables[0].id;
+        let baseline =
+            build_motion_canvas_segments(&project, profile_id, &fixture_options(&project)).unwrap();
+        let zoom = 1.075;
+        let camera = &mut project.scenes[0].camera;
+        camera.center_x += 10.0;
+        camera.zoom = zoom;
+        let saved = project.clone();
+        let segments =
+            build_motion_canvas_segments(&project, profile_id, &fixture_options(&project)).unwrap();
+        assert_eq!(project, saved);
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].scene_ids, baseline[0].scene_ids);
+        assert_eq!(segments[0].frame_count, baseline[0].frame_count);
+
+        let shots = segments[0].film.shots().collect::<Vec<_>>();
+        let text = &shots[0].subjects[0];
+        let SpatialIntent::Fixed { position, size } = &text.layout else {
+            panic!("saved text must keep a fixed layout");
+        };
+        assert!((position.x - (160.0 + 320.0 - 970.0) * zoom).abs() < 1e-9);
+        assert!((position.y - (140.0 + 80.0 - 540.0) * zoom).abs() < 1e-9);
+        assert_eq!(size.width, 640.0 * zoom);
+        assert_eq!(size.height, 160.0 * zoom);
+        let SubjectContent::Text { style, .. } = &text.content else {
+            panic!("camera zoom must preserve native text");
+        };
+        assert_eq!(segments[0].film.editorial.type_scale[style], 64.0 * zoom);
+        assert_eq!(
+            shots[1].subjects,
+            baseline[0].film.shots().nth(1).unwrap().subjects
+        );
+        realize(&segments[0].film).unwrap();
+    }
+
+    #[test]
+    fn native_film_camera_preserves_safe_area_and_rejects_rotation() {
         let mut project = fixture_project();
         let profile_id = project.deliverables[0].id;
         project.scenes[0].camera.center_x = 1100.0;
@@ -5566,7 +5605,7 @@ mod tests {
         let err = build_motion_canvas_segments(&project, profile_id, &fixture_options(&project))
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::Unsupported);
-        assert!(err.message.contains("camera zoom or rotation"));
+        assert!(err.message.contains("safe area"));
         project.scenes[0].camera.zoom = 1.0;
         project.scenes[0].camera.rotation_deg = 7.0;
         let err = build_motion_canvas_segments(&project, profile_id, &fixture_options(&project))
