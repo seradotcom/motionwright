@@ -163,7 +163,7 @@ test("rapid editorial seeks coalesce delayed native reads and settle on exact so
   await saveFixtureRecipe(page);
   await page.getByRole("button",{name:"Check Film projection"}).click();
   await expect(page.getByLabel("First native production readiness"))
-    .toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+    .toContainText("Ready to request source rendering.");
   await expect(renderButton).toBeEnabled();
   await renderButton.click();
   await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");

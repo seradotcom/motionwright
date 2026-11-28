@@ -122,7 +122,7 @@ async function syntheticNativeRender(page:Page,first:string,second:string){
   await page.getByLabel(second+" motion archetype").selectOption("diagram_build");
   await saveFixtureRecipe(page);
   await page.getByRole("button",{name:"Check Film projection"}).click();
-  await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+  await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button",{name:"Render native segments"}).click();
   await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
   await page.getByRole("button",{name:"Production",exact:true}).click();

@@ -208,7 +208,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await page.getByLabel(second.name + " motion archetype").selectOption("diagram_build");
   await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
-  await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+  await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button", { name: "Render native segments" }).click();
   await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
   await expect(assemble).toBeEnabled();
@@ -385,7 +385,7 @@ test("UI refuses to offer native mastering for incompatible measured voice durat
   await page.getByLabel(second.name + " motion archetype").selectOption("diagram_build");
   await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
-  await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+  await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button", { name: "Render native segments" }).click();
   const panel = page.getByRole("region", { name: "Canonical audiovisual mastering" });
   await expect(panel.getByRole("button", { name: "Assemble native AV master" })).toBeDisabled();

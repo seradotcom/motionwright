@@ -209,7 +209,7 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
   }
   await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
-  await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+  await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button", { name: "Render native segments" }).click();
   await expect(assemble).toBeVisible();
   await expect(panel.getByRole("button", { name: "Assemble native AV master" })).toHaveCount(0);

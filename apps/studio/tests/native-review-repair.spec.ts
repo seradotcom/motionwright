@@ -140,7 +140,7 @@ test("a sampled native frame becomes a user-authored scoped repair, never an aut
   await saveFixtureRecipe(page);
   const revision = await page.locator(".revision-chip").innerText();
   await page.getByRole("button", { name: "Check Film projection" }).click();
-  await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+  await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button", { name: "Render native segments" }).click();
   await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
 
