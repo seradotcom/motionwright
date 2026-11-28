@@ -122,18 +122,41 @@ def launch(app, binary, executable_for_pid):
                 child.wait(timeout=4)
 
 
-def controls(ui, name, role):
+def controls(ui, name, role, observation=None):
     ax = ui.ax
-    window = ui.top_window()
-    if (not ax.owns(window) or ax.text(window, "AXRole") != "AXWindow"
-            or ax.text(window, "AXTitle") != "Motionwright" or ax.flag(window, "AXMinimized")):
+    main = ui.top_window()
+    windows = []
+    for window in (main, *ax.children(ax.app, "AXWindows")):
+        if (ax.owns(window) and ax.text(window, "AXRole") == "AXWindow"
+                and ax.text(window, "AXTitle") == "Motionwright" and not ax.flag(window, "AXMinimized")
+                and not any(ax.equal(window, known) for known in windows)):
+            windows.append(window)
+    details = {"main_window_owned": ax.owns(main), "matching_windows": len(windows),
+               "own_web_area": False, "foreign_child": False, "exact_target_observed": False}
+    if observation is not None:
+        observation.update(details)
+    require(len(windows) <= 1, "macos_first_use_ambiguous_window")
+    if not windows:
         return None
+
     matches = []
-    for element in ui.descend([window], limit=260, depth_limit=14):
-        if ax.text(element, "AXRole") != role:
+    queue = [(windows[0], 0)]
+    deadline = time.monotonic() + 4
+    for index, (element, depth) in enumerate(queue):
+        if index >= 260 or time.monotonic() >= deadline:
+            break
+        element_role = ax.text(element, "AXRole")
+        if element_role == "AXWebArea":
+            details["own_web_area"] = True
+        if depth < 14:
+            for child in ax.children(element):
+                if ax.owns(child):
+                    queue.append((child, depth + 1))
+                elif ax.element_pid(child) not in (None, 0):
+                    details["foreign_child"] = True
+        if element_role != role:
             continue
-        labels = ("AXTitle", "AXDescription", "AXValue")
-        if not any(ax.text(element, key) == name for key in labels):
+        if not any(ax.text(element, key) == name for key in ("AXTitle", "AXDescription", "AXValue")):
             if role != "AXHeading" or not any(
                 ax.owns(child) and ax.text(child, "AXRole") == "AXStaticText"
                 and ax.text(child, "AXValue") == name
@@ -144,6 +167,9 @@ def controls(ui, name, role):
             continue
         if not any(ax.equal(element, other) for other in matches):
             matches.append(element)
+    details["exact_target_observed"] = len(matches) == 1
+    if observation is not None:
+        observation.update(details)
     require(len(matches) <= 1, "macos_first_use_ambiguous_accessible_control")
     return matches[0] if matches else None
 
@@ -153,6 +179,18 @@ def press(ui, name, guard):
     guard()
     require(ui.ax.owns(button) and ui.ax.perform(button, ui.ax.name("AXPress")) == 0,
             "macos_first_use_press_not_acknowledged")
+
+
+def cold_entry(ui, observation):
+    opened = controls(ui, PROJECT_TITLE, "AXHeading", observation)
+    if opened:
+        return 'opened'
+    saved = controls(ui, f"Open {PROJECT_TITLE}", "AXButton", observation)
+    if saved:
+        return 'saved'
+    if controls(ui, "Open project library", "AXButton", observation):
+        return 'library'
+    return None
 
 
 def observe_project(ui):
@@ -199,14 +237,15 @@ def main():
             stage = "launch_first"
             with launch(app, binary, editor_pid_executable) as (first_pid, guard):
                 first_ax.attach(first_pid)
-                stage = "open_first_library"
+                stage = "observe_initial_library"
                 ui = EditorUI(first_ax, guard)
-                press(ui, "Open project library", guard)
-                stage = "create_once"
+                initial_library = result["initial_library_ax"] = {}
+                # A fresh Store starts with Studio's modal library already open.
                 button = ui.await_target(
-                    lambda: controls(ui, "Create editable motion example", "AXButton"),
+                    lambda: controls(ui, "Create editable motion example", "AXButton", initial_library),
                     "create the synthetic example",
                 )
+                stage = "create_once"
                 guard()
                 publish(output, "create-intent.json", {
                     "source_sha": source, "pid": first_pid, "title": PROJECT_TITLE,
@@ -229,12 +268,15 @@ def main():
                 second_ax.attach(second_pid)
                 stage = "observe_reopened_project"
                 ui = EditorUI(second_ax, guard)
-                ui.await_target(lambda: controls(ui, "Open project library", "AXButton"),
-                                "cold workspace or library entry point")
-                # If startup already restored the project, observe it without
-                # another effect. Otherwise open the one original by its title.
-                if not controls(ui, PROJECT_TITLE, "AXHeading"):
-                    press(ui, "Open project library", guard)
+                reopen_ax = result["cold_library_ax"] = {}
+                # Startup can reopen the project or show the modal library.
+                # Choose the entry point only when neither is already present.
+                entry = ui.await_target(
+                    lambda: cold_entry(ui, reopen_ax), "cold workspace or saved project"
+                )
+                if entry != 'opened':
+                    if entry == 'library':
+                        press(ui, "Open project library", guard)
                     press(ui, f"Open {PROJECT_TITLE}", guard)
                 observe_project(ui)
         finally:
