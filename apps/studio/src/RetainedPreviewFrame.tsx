@@ -20,7 +20,7 @@ export default function RetainedPreviewFrame({ frame, currentRevision, confirmed
   const current = image?.id === frame.id ? image : null;
   return <div className="native-frame-stage" role="region" aria-label="Retained historical preview">
     {current && failed !== frame.id && <img className="native-frame-image" src={current.url}
-      alt={`Retained preview from revision ${frame.sourceRevision} · frame ${frame.frameIndex + 1} of ${frame.frameCount} · not current`}
+      alt={`Retained preview from revision ${frame.sourceRevision}, frame ${frame.frameIndex + 1} of ${frame.frameCount}, not current`}
       draggable={false}
       onLoad={event => {
         if (activeId.current !== frame.id) return;
@@ -32,11 +32,14 @@ export default function RetainedPreviewFrame({ frame, currentRevision, confirmed
       <span>Its stored copy was preserved. Read recovery again or inspect the original render in Deliver.</span>
     </div>}
     <div className="native-frame-held" role="status">
-      HISTORICAL PREVIEW · NOT CURRENT · source r{frame.sourceRevision} · project r{currentRevision}
+      <strong>Historical preview</strong>
+      <span>Source r{frame.sourceRevision}</span>
+      <span>Project r{currentRevision}</span>
     </div>
     <div className="native-frame-caption">
-      <span>Previously decoded PNG · frame {frame.frameIndex + 1} / {frame.frameCount}</span>
-      <span>{confirmed ? "Local recovery copy verified · no current render authority" : "Memory copy · recovery not yet confirmed"}</span>
+      <strong>Frame {frame.frameIndex + 1} / {frame.frameCount}</strong>
+      <span>Previously decoded PNG</span>
+      <span>{confirmed ? "Recovery copy verified" : "Recovery copy pending"}</span>
     </div>
   </div>;
 }

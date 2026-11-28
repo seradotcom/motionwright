@@ -136,8 +136,8 @@ function JobRow({
         <strong className="mono" title={job.job_ref}>{shortRef(job.job_ref)}</strong>
         <span>
           {job.local_observations} observation{job.local_observations === 1 ? "" : "s"}
-          {job.provider_generation == null ? "" : " · provider g" + job.provider_generation}
         </span>
+        {job.provider_generation != null && <span>Provider generation {job.provider_generation}</span>}
       </div>
       <div role="cell">
         <strong>{providerLabel(job.provider)}</strong>
@@ -783,8 +783,10 @@ export default function ProductionJobsWorkspace({
 
       {historyOpen && (
         <div className="jobs-history-pager">
-          <span className="mono">{historicalJobs.length} of {historicalTotal} persisted jobs
-            {historicalComplete ? " · complete at verified snapshot" : " · more may remain"}</span>
+          <div className="jobs-history-summary">
+            <span className="mono">{historicalJobs.length} of {historicalTotal} persisted jobs</span>
+            <span>{historicalComplete ? "Verified snapshot complete" : "More jobs may remain"}</span>
+          </div>
           <button type="button" className="button compact"
             aria-label="Load older production jobs"
             disabled={historicalLoading || historicalError !== null || historicalCursor === null}
