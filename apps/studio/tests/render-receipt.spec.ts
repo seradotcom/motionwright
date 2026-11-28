@@ -131,7 +131,7 @@ test("synthetic native receipt remains scene/revision scoped across Deliver and 
 
   await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
-  await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+  await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button", { name: "Render native segments" }).click();
   await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
 

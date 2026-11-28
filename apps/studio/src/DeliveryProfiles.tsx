@@ -915,9 +915,6 @@ export default function DeliveryProfiles({
       const report = await preflightMotionCanvas(project, selected.id, filmOptions());
       if (!liveFilm.current.mounted || liveFilm.current.key !== key || !liveFilm.current.ready) return;
       setPreflight({ key, report });
-      setMessage(report.verdict === "projection_ready"
-        ? "Semantic Film projection is supported at this revision. Native rendering is a separate operation."
-        : "Semantic Film projection rejected this revision. No render or native job was dispatched.");
     });
   };
 
@@ -1622,12 +1619,8 @@ export default function DeliveryProfiles({
                   const roleKey = scene.id + ":role";
                   const archetypeKey = scene.id + ":archetype";
                   return (
-                    <div className="portable-operation" key={scene.id}
-                      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
-                      <div className="portable-operation-copy">
-                        <strong>{scene.name}</strong>
-                        <span className="mono">scene:{scene.id.slice(0, 8)}</span>
-                      </div>
+                    <div className="portable-operation delivery-scene-intent" key={scene.id}>
+                      <strong>{scene.name}</strong>
                       <label>
                         <span className="field-label">Narrative role</span>
                         <select
@@ -1671,7 +1664,7 @@ export default function DeliveryProfiles({
                 Save or resolve pending scene intent before checking Film, rendering, assembling or exporting a native master. These operations use only the saved recipe at the current revision.
               </p>}
 
-              <div className="delivery-editor-actions">
+              <div className="delivery-editor-actions delivery-render-actions">
                 <button
                   type="button"
                   className="button"
@@ -1689,6 +1682,11 @@ export default function DeliveryProfiles({
                 >
                   <Play size={14} /> {busy === "render" ? "Rendering…" : "Render native segments"}
                 </button>
+                <button type="button" className="button secondary"
+                  disabled={!desktopMode || runtimeProbeBusy || busy !== null}
+                  onClick={() => setRuntimeProbeSerial((previous) => previous + 1)}>
+                  {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
+                </button>
               </div>
               <div className={"delivery-truth-note " +
                 (firstRenderReady ? "" : "warning")}
@@ -1696,24 +1694,13 @@ export default function DeliveryProfiles({
                 {firstRenderReady
                   ? <CircleCheck size={14} aria-hidden="true" />
                   : <CircleDashed size={14} aria-hidden="true" />}
-                {showHybridReadiness ? (
-                  <span>This output uses multiple renderers. Use Check hybrid sources in Native hybrid master to verify the saved cut.</span>
-                ) : (
-                  <span>
-                    {firstRenderGate.code.replaceAll("_", " ")} — {firstRenderGate.explanation}
-                    {" "}No native provider health, rendered frames or release approval are attested by this gate.
-                  </span>
-                )}
-              </div>
-              <div className="delivery-editor-actions">
-                <button type="button" className="button secondary"
-                  disabled={!desktopMode || runtimeProbeBusy || busy !== null}
-                  onClick={() => setRuntimeProbeSerial((previous) => previous + 1)}>
-                  {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
-                </button>
+                <span>{showHybridReadiness
+                  ? "Use Check hybrid sources to verify a cut with multiple renderers."
+                  : firstRenderReady ? "Ready to request source rendering. Studio will ask for permission."
+                    : firstRenderGate.explanation}</span>
               </div>
               {currentPreflight && (
-                <div className={"delivery-truth-note " +
+                <div className={"delivery-truth-note delivery-projection-result " +
                   (currentPreflight.verdict === "unsupported" || mltObservationBlocked ? "warning" : "")}
                   role="status" aria-label="Native Film preflight result">
                   {currentPreflight.verdict === "projection_ready" ? (

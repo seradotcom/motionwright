@@ -114,8 +114,8 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
   await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
   const gate = page.getByLabel("First native production readiness");
-  await expect(gate).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
-  await expect(gate).toContainText("NOT yet verified");
+  await expect(gate).toContainText("Ready to request source rendering.");
+  await expect(gate).toContainText("Studio will ask for permission.");
   await expect(render).toBeEnabled();
   // A connection may have been revoked between the UI observation and the
   // click. The handler must re-probe before requesting the native effect.
@@ -124,7 +124,7 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
       .__OWNER_FIRST_RENDER__.compatible = false;
   });
   await render.click();
-  await expect(gate).toContainText("RUNTIME NOT COMPATIBLE");
+  await expect(gate).toContainText("The selected runtime is missing, stale, invalid or not locally version-compatible.");
   await expect(render).toBeDisabled();
   const calls = await page.evaluate(() => (
     window as unknown as { __OWNER_FIRST_RENDER__: {attempts: number; effects: number} }
@@ -136,7 +136,7 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
 test("browser demo explicitly rejects owner-native dispatch without any grants", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
-  await expect(page.getByLabel("First native production readiness")).toContainText("BROWSER ONLY");
+  await expect(page.getByLabel("First native production readiness")).toContainText("Install Motionwright to use the trusted Semwright native runtime.");
   await expect(page.getByRole("button", { name: "Render native segments" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Recheck Semwright CLI" })).toBeDisabled();
 });

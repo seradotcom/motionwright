@@ -121,7 +121,7 @@ async function saveSceneRecipe(page:Page,project:Project) {
 }
 async function inspectSyntheticNative(page:Page,sceneId:string) {
   await button(page,"Deliver").click();await button(page,"Check Film projection").click();
-  await expect(page.getByLabel("First native production readiness",{exact:true})).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+  await expect(page.getByLabel("First native production readiness",{exact:true})).toContainText("Ready to request source rendering.");
   await button(page,"Render native segments").click();
   await expect(page.getByLabel("Native render evidence",{exact:true})).toContainText("NATIVE");
   await open(page,sceneId);await button(page,"Inspect current native frames").click();

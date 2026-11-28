@@ -4213,6 +4213,17 @@ select:focus {
   flex-wrap: wrap;
   gap: 8px;
 }
+.delivery-render-actions > .secondary {
+  margin-inline-start: auto;
+}
+.portable-operation.delivery-scene-intent {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: center;
+}
+.delivery-scene-intent > strong {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
 .caption-export-panel {
   min-inline-size: 0;
   border-top: 1px solid var(--border);
@@ -4380,6 +4391,18 @@ select:focus {
   font-size: 12px;
 }
 .delivery-truth-note.warning { color: var(--warning); }
+.delivery-projection-result {
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+  line-height: 1.5;
+}
+.delivery-projection-result > svg {
+  flex: none;
+  margin-block-start: 2px;
+}
 .native-av-review {
   display: grid;
   min-width: 0;

@@ -176,7 +176,7 @@ test("Program AV monitor reads exact source token only for matching scene, profi
   }
   await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
-  await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+  await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button", { name: "Render native segments" }).click();
   await page.getByRole("button", { name: "Assemble native AV master" }).click();
   await expect(page.getByLabel("Native AV master evidence")).toContainText("Current revision");
