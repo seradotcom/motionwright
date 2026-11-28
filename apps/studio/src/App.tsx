@@ -2132,22 +2132,26 @@ export default function App() {
     }
     const saved = readProjectSelection(), source = projectViewRevision(viewRef.current);
     try {
-      const opened = await mutationGate.current.create(
-        bootRef.current?.project ?? null, () => bootRef.current?.project ?? null,
-        async () => {
-          const { project, copy } = await importBundleWithRetainedPlan(path, plan, importProjectBundle);
-          const view = await openSavedProjectView(project.id);
+      const opened = await mutationGate.current.createView({
+        source,
+        current: () => projectViewRevision(viewRef.current),
+        requestedProjectId: plan.project_id,
+        load: async () => {
+          const { identity: imported, copy } = await importBundleWithRetainedPlan(path, plan, importProjectBundle);
+          const view = await openSavedProjectView(imported.project_id);
           const identity = view.kind === "full"
             ? { generation: view.boot.project.generation, revision: String(view.boot.project.revision) }
             : view.head.identity;
-          if (projectViewId(view) !== project.id || identity.generation !== project.generation
-            || compareDecimalRevision(identity.revision, String(project.revision)) < 0) {
+          if (projectViewId(view) !== imported.project_id || identity.generation !== imported.generation
+            || compareDecimalRevision(identity.revision, imported.revision) < 0) {
             throw new Error("The saved project does not match the original import. Check its original result in the library.");
           }
-          return { id: project.id, generation: project.generation, revision: project.revision,
-            active_branch: project.active_branch, view, copy, openedRevision: identity.revision };
-        }, value => publishOpenedView(value.view), setBusy,
-        { source, current: () => projectViewRevision(viewRef.current) });
+          return { id: imported.project_id, view, copy, openedRevision: identity.revision };
+        },
+        view: value => projectViewRevision(value.view),
+        publish: value => publishOpenedView(value.view),
+        pending: setBusy,
+      });
       rememberSelection(opened, saved);
       finishBundleImport(opened.copy);
       const title = opened.view.kind === "full" ? opened.view.boot.project.title : opened.view.head.title;

@@ -40,6 +40,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { assertWorkflowResponse, readWorkflowPayload, workflowCommand, workflowDiagnostic, workflowGrantToken, WorkflowNotDispatchedError } from "./workflowActionDraft";
 import { openProjectFromLibrary } from "./projectLibrary";
 import { checkedBundlePlan } from "./projectBundleImport";
+import type { ProjectionRevision } from "./projectMutation";
 import { graphUuid } from "./semanticGraph";
 import {
   importFileWithRetention, recoverFileImportWithRetention,
@@ -855,7 +856,7 @@ export async function inspectProjectBundle(path: string): Promise<PortableBundle
   return checkedBundlePlan(await invoke<unknown>("inspect_project_bundle", { request: { path } }));
 }
 
-export async function importProjectBundle(path: string, fingerprint: string): Promise<Project> {
+export async function importProjectBundle(path: string, fingerprint: string): Promise<ProjectionRevision> {
   if (!isTauri()) {
     throw new Error("Portable project bundles require the Motionwright desktop runtime.");
   }
@@ -863,7 +864,7 @@ export async function importProjectBundle(path: string, fingerprint: string): Pr
   // refreshes it, and the existing one-time grant is still required.
   requireBundleFingerprint(fingerprint);
   const grant = await issueEffectGrant("import_local", null, path);
-  return invoke<Project>("import_project_bundle", {
+  return invoke<ProjectionRevision>("import_project_bundle", {
     request: { path, fingerprint, effect_grant: grant.token },
   });
 }

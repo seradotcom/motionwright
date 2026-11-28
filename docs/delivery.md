@@ -55,7 +55,7 @@ Mastering settings include codec, sample rate, frame rate, color space and conta
 
 ## Portable project delivery
 
-The portable project format is a directory bundle, not an opaque media archive. Its manifest carries the complete project backup/journal and the exact digest, size and path of every referenced immutable blob. Import validates the bundle before creating project authority, rejects symlinked roots/files/path components and enforces bounded blob count/aggregate size in addition to digest checks.
+The portable project format is a directory bundle, not an opaque media archive. Its manifest carries the complete project backup/journal and the exact digest, size and path of every referenced immutable blob. Import validates the bundle before creating project authority, rejects symlinked roots/files/path components and enforces bounded blob count/aggregate size in addition to digest checks. After commit, Studio receives the saved identity and opens the project from storage, using pages for large documents.
 
 Variant lineage, localization text, cut selection and delivery profiles travel as project semantics. Execution request receipts and owner connection material are not restored with a project.
 

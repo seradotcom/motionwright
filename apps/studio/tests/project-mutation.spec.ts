@@ -186,7 +186,7 @@ test("a pending portable restore cannot race source edits or publish into anothe
   await seedSyntheticProjectSelection(page, initial.project.id);
   await page.addInitScript(boot => {
     let current = structuredClone(boot.project);
-    let resolveRestore: ((project: typeof current) => void) | null = null;
+    let resolveRestore: ((identity: {project_id: string; generation: string; revision: string}) => void) | null = null;
     let destinationPicks = 0, inspections = 0, attempts = 0;
     const state = {
       calls: [] as string[], revisions: [] as number[],
@@ -194,7 +194,7 @@ test("a pending portable restore cannot race source edits or publish into anothe
         current = { ...current, id: "01900000-0000-7000-8000-000000000021",
           generation: "01900000-0000-7000-8000-000000000022", revision: 0,
           title: "Portable restored project" };
-        resolveRestore?.(structuredClone(current));
+        resolveRestore?.({ project_id: current.id, generation: current.generation, revision: String(current.revision) });
       },
     };
     const host = window as unknown as {
@@ -1055,7 +1055,7 @@ test("a late portable inspection cannot replace the new view's inspected path an
           id: "01900000-0000-7000-8000-000000000061",
           generation: "01900000-0000-7000-8000-000000000062", revision: 0,
           title: "Second inspected bundle" };
-        return structuredClone(current);
+        return { project_id: current.id, generation: current.generation, revision: String(current.revision) };
       }
       throw new Error("Unexpected synthetic inspection command: " + command);
     } };
@@ -1138,9 +1138,10 @@ test.describe("real service imports and portable restore", () => {
       armed = false;
       matched = true;
       try {
-        let outcome: { project: Project; reply: Project | FileImportReceipt } | { error: unknown };
+        type PortableIdentity = { project_id: string; generation: string; revision: string };
+        let outcome: { project: Project; reply: Project | FileImportReceipt | PortableIdentity } | { error: unknown };
         try {
-          const reply = await original<Project | FileImportReceipt>(command, args);
+          const reply = await original<Project | FileImportReceipt | PortableIdentity>(command, args);
           if (command === "import_asset_file" || command === "import_voice_file") {
             const receipt = reply as FileImportReceipt;
             const request = args.request as FileImportDispatchRequest;
@@ -1149,14 +1150,18 @@ test.describe("real service imports and portable restore", () => {
             expect(receipt.project).toMatchObject({ id: request.project_id,
               generation: request.generation, revision: request.revision + 1 });
             outcome = { project: receipt.project, reply };
+          } else if (command === "import_project_bundle") {
+            const identity = reply as PortableIdentity;
+            const project = await service.project(identity.project_id);
+            expect(identity).toEqual({ project_id: project.id, generation: project.generation, revision: String(project.revision) });
+            outcome = { project, reply };
           } else outcome = { project: reply as Project, reply };
         }
         catch (error) { outcome = { error }; }
         observed.resolve(outcome);
         await release.promise;
         if ("error" in outcome) throw outcome.error;
-        // Publish the original wire result unchanged. Import callers consume a
-        // receipt, while the existing portable restore still consumes Project.
+        // Release the unmodified wire acknowledgement after observing SQLite.
         return outcome.reply as T;
       } finally { finished.resolve(); }
     };

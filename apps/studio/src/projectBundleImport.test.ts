@@ -3,7 +3,8 @@ import {
   BUNDLE_IMPORT_PREFIX, checkedBundlePlan, discardBundleImportCopy, importBundleWithRetainedPlan,
   readBundleImports, recoverRetainedBundleImport,
 } from "./projectBundleImport";
-import type { PortableBundlePlan, Project } from "./types";
+import type { ProjectionRevision } from "./projectMutation";
+import type { PortableBundlePlan } from "./types";
 
 function memory() {
   const entries = new Map<string, string>();
@@ -19,7 +20,7 @@ const operationId = "44444444-4444-4444-8444-444444444444";
 const plan: PortableBundlePlan = { project_id: projectId, title: "Original portable project",
   source_generation: sourceGeneration, revision: "7", event_count: 7, blob_count: 2,
   total_blob_bytes: "4096", rotates_generation: true, fingerprint: "a".repeat(64) };
-const project = { id: projectId, generation, revision: 7, active_branch: operationId } as Project;
+const project = { project_id: projectId, generation, revision: "7" };
 const committed = { operation_id: operationId, project_id: projectId, generation, fingerprint: plan.fingerprint };
 
 describe("portable import continuity and readonly reconciliation", () => {
@@ -36,6 +37,27 @@ describe("portable import continuity and readonly reconciliation", () => {
     expect(readBundleImports(storage).copies).toHaveLength(1);
     discardBundleImportCopy(result.copy, storage);
     expect(readBundleImports(storage).copies).toEqual([]);
+  });
+
+  it("requires the bounded original identity and preserves exact decimal revisions", async () => {
+    const revision = "18446744073709551615";
+    const inspected = { ...plan, revision };
+    const identity = { ...project, revision };
+    const accepted = await importBundleWithRetainedPlan("/original", inspected, async () => identity, memory());
+    expect(accepted.identity).toEqual(identity);
+
+    for (const invalid of [
+      { ...identity, revision: Number(revision) },
+      { ...identity, revision: "18446744073709551614" },
+      { ...identity, generation: sourceGeneration },
+      { ...identity, project_id: generation },
+      { ...identity, scenes: [] },
+    ]) {
+      const storage = memory();
+      await expect(importBundleWithRetainedPlan("/original", inspected,
+        async () => invalid as ProjectionRevision, storage)).rejects.toThrow("does not match");
+      expect(readBundleImports(storage).copies).toHaveLength(1);
+    }
   });
 
   it("a lost reply keeps one copy and only reads the original commit without another grant or import", async () => {

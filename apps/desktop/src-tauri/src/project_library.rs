@@ -13,7 +13,8 @@ use super::effect_grants::{
 use super::local_error::sanitized;
 use motionwright_domain::Project;
 use motionwright_service::{
-    ProjectCreationIntent, ProjectCreationOutcome, ProjectCursor, ProjectSummary, StudioService,
+    ProjectCreationIntent, ProjectCreationOutcome, ProjectCursor, ProjectSummary,
+    ProjectionIdentity, StudioService,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -21,6 +22,15 @@ use uuid::Uuid;
 pub const DEFAULT_PROJECT_PAGE_SIZE: usize = 20;
 pub const MAX_PROJECT_PAGE_SIZE: usize = 100;
 const MAX_CURSOR_TIMESTAMP_BYTES: usize = 128;
+
+/// Point Studio at the saved import without serializing the restored document.
+pub(crate) fn portable_import_identity(project: Project) -> ProjectionIdentity {
+    ProjectionIdentity {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision.to_string(),
+    }
+}
 
 fn default_page_size() -> usize {
     DEFAULT_PROJECT_PAGE_SIZE

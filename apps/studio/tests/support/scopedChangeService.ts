@@ -19,6 +19,7 @@ import { isPortableImportSourceRefusal, type PortableImportSourceRefusal } from 
 import { decodeGraphMutationError, type GraphMutationError } from "../../src/semanticGraphMutationError.ts";
 import { decodeGraphContextFailure, type GraphContextFailure } from "../../src/semanticGraphContextFailure.ts";
 import type { FileImportInput, FileImportReceipt, PreparedFileImport } from "../../src/fileImport";
+import type { ProjectionRevision } from "../../src/projectMutation";
 import type {
   StudioBootstrap, Change, EffectGrantReceipt, EffectKind, PortableBundleExport,
   PortableBundlePlan, Project, ProjectEvent, WaveformPage,
@@ -1022,7 +1023,11 @@ export class ScopedChangeService {
   /** Use a caller's explicit inspection; never re-inspect inside an import. */
   async importBundle(path: string, fingerprint: string): Promise<Project> {
     const grant = await this.grant("import_local", null, path);
-    return this.invoke<Project>("import_project_bundle", { request: { path, fingerprint, effect_grant: grant.token } });
+    const result = await this.invoke<ProjectionRevision>("import_project_bundle", {
+      request: { path, fingerprint, effect_grant: grant.token },
+    });
+    // Fixture callers explicitly request the stored document for their oracles.
+    return this.project(result.project_id);
   }
 
   /** An independent process and grant registry, sharing only the SQLite/CAS. */
