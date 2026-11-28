@@ -187,8 +187,7 @@ test("a real saved partial cut excludes an editable Program scene until an expli
     await button(page,"Timeline").click();
     const monitor = page.getByLabel("Saved Canvas editorial design monitor",{exact:true});
     await expect(monitor).toHaveAttribute("data-output-cut-scope","excluded");
-    await expect(monitor.getByRole("status")).toContainText("SCENE EXCLUDED FROM SELECTED OUTPUT CUT");
-    await expect(monitor).toContainText("This editable source scene will not be exported in this profile");
+    await expect(monitor.getByRole("status")).toContainText("Scene excluded from this output profile.");
     await expect(readProgramText(page,textNode.id)).toContainText(textNode.text ?? "");
     await expect(page.getByRole("button",{name:"Review final AV"})).toHaveCount(0);
     const applyCount = applied(service).length;
@@ -277,7 +276,7 @@ test("real SQLite profile cut with stale localized text shows only the excluded 
     await button(page,"Timeline").click();
     const monitor=page.getByLabel("Saved Canvas editorial design monitor",{exact:true});
     await expect(monitor).toHaveAttribute("data-output-cut-scope","excluded");
-    await expect(monitor.getByRole("status")).toContainText("SCENE EXCLUDED FROM SELECTED OUTPUT CUT");
+    await expect(monitor.getByRole("status")).toContainText("Scene excluded from this output profile.");
     await expect(readProgramText(page,node.id)).toHaveAttribute("data-text-origin","source");
     await expect(readProgramText(page,node.id)).toContainText(node.text ?? "");
     await expect(readProgramText(page,node.id)).not.toContainText("Stale localized text for an excluded scene");

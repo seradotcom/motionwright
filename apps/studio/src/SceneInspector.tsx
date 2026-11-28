@@ -91,7 +91,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
             const available = rendererAvailable(project, renderer);
             return (
               <option key={value} value={value} disabled={!available}>
-                {label}{available ? "" : " · opt-in required"}
+                {label}{available ? "" : " (opt-in required)"}
               </option>
             );
           })}
@@ -126,7 +126,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           <option value="approved">Approved</option>
           <option value="needs_work">Needs work</option>
         </select>
-        <label className="field-label" htmlFor="scene-duration">Duration · seconds</label>
+        <label className="field-label" htmlFor="scene-duration">Duration (seconds)</label>
         <div className="inline-save-field compact-inline">
           <input
             id="scene-duration"
@@ -149,7 +149,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
         {duration.error && <p role="status">{duration.error}</p>}
         <div className="renderer-note">
           <Clock3 size={13} />
-          Duration accepts exact seconds or fractions. Ripple reflows later scene starts without stretching or inferring voice timing.
+          Enter seconds or a fraction. Ripple moves later scenes and keeps recorded voice timing.
         </div>
       </section>
 
@@ -168,7 +168,8 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
       </section>
 
       <section className="inspector-section" aria-label="Inspector draft recovery">
-        <p>Objective and duration input is retained for this project, generation, branch and scene.</p>
+        <div className="inspector-section-title">Draft recovery</div>
+        <p className="renderer-note">Unsaved input stays with this scene and branch.</p>
         {editor.storageError && <p role="alert">{editor.storageError}</p>}
         {editor.error && <p role="alert">{editor.error}</p>}
         {editor.notice && <p role="status">{editor.notice}</p>}

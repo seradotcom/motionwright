@@ -223,13 +223,13 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
   const receipt = page.getByLabel("Native multi-segment AV master evidence");
   await expect(receipt).toContainText("2 semantic MLT segments");
   await expect(receipt).toContainText("480");
-  await expect(receipt).toContainText("H.264 · AAC · 48 kHz stereo");
+  await expect(receipt).toContainText("H.264 video, AAC stereo at 48 kHz");
   await expect(receipt).toContainText(
-    captioned ? "REVIEW ONLY · CAPTION PIXELS NOT VERIFIED LOCALLY"
-      : "Verified source · export eligible",
+    captioned ? "Review only. Caption legibility needs verification."
+      : "Verified source. Ready to export.",
   );
   await expect(receipt).toContainText("Pending foreground Broker consent");
-  await expect(receipt).toContainText("CURRENT · NATIVE");
+  await expect(receipt).toContainText("Current revision");
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
   const requests = await page.evaluate(() => (
     (window as unknown as { __MULTI_AV__: { sources: Record<string, unknown>[];
@@ -254,7 +254,7 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await expect(receipt).toContainText("2 semantic MLT segments");
   await expect(receipt).toContainText(
-    captioned ? "CAPTION PIXELS NOT VERIFIED LOCALLY" : "export eligible",
+    captioned ? "Caption legibility needs verification" : "Ready to export",
   );
   const continued = await page.evaluate(() => (
     (window as unknown as { __MULTI_AV__: { sources: unknown[];
@@ -290,7 +290,7 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
   await expect(exportButton).toBeEnabled();
   await exportButton.click();
   await expect(page.getByLabel("Verified MP4 delivery receipt"))
-    .toContainText("VERIFIED · CURRENT");
+    .toContainText("Verified for this revision");
   const sent = await page.evaluate(() => (
     (window as unknown as { __MULTI_AV__: { exports: Record<string, unknown>[]; effects: number } }).__MULTI_AV__
   ));
@@ -309,12 +309,12 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
   await page.getByLabel(scenes[0].name + " narrative role").selectOption("hook");
   await expect(exportButton).toBeDisabled();
   await saveFixtureRecipe(page);
-  await expect(receipt).toContainText("STALE");
+  await expect(receipt).toContainText("Earlier revision");
   await expect(exportButton).toBeDisabled();
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await page.getByLabel("Verified MP4 export path").fill("/tmp/stale-original-must-not-export.mp4");
-  await expect(receipt).toContainText("STALE");
+  await expect(receipt).toContainText("Earlier revision");
   await expect(exportButton).toBeDisabled();
   const final = await page.evaluate(() => (
     (window as unknown as { __MULTI_AV__: { renders: number; sources: unknown[];

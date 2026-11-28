@@ -257,8 +257,8 @@ export function RecipeDraftReview({
         style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
         <div className="portable-operation-copy">
           <strong>Copy {index + 1}</strong>
-          <span>{copy.state && !recipeHasWork(copy.state) ? "Clean checkpoint · no pending author fields"
-            : copy.readable ? "Revision r" + copy.revision + " · " + copy.fields + " pending field(s)" : "Unreadable copy · original bytes retained"}</span>
+          <span>{copy.state && !recipeHasWork(copy.state) ? "Saved draft with no pending fields"
+            : copy.readable ? "r" + copy.revision + " (" + copy.fields + " pending fields)" : "Unreadable copy. Original bytes retained."}</span>
         </div>
         <div className="delivery-editor-actions">
           <button type="button" className="button" disabled={!copy.state || !recipeHasWork(copy.state) || cannotReplace}
@@ -309,8 +309,8 @@ function RetainedProfileCopyReview({ copy }: { copy: RetainedProfileMetadataCopy
   const previewLimit = 16_384;
   return <details data-retained-profile-id={copy.profileId} data-retained-origin={copy.source}
     onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Profile {copy.profileId.slice(0, 8)} · {copy.source === "window" ? "window input" : "recovery copy"}
-      {copy.draft ? " · r" + copy.draft.revision + " · " + fields.length + " field(s)" : " · unreadable original retained"}</summary>
+    <summary>{copy.source === "window" ? "Window input" : "Recovery copy"} for profile {copy.profileId.slice(0, 8)}
+      {copy.draft ? " (r" + copy.draft.revision + ", " + fields.length + " fields)" : " (unreadable original retained)"}</summary>
     {open && <>
       <p className="production-help">Removed profile {copy.profileId}. This snapshot is separate from the saved Project.</p>
       {copy.warning && <p className="portable-message error" role="status">{copy.warning}</p>}
@@ -321,7 +321,7 @@ function RetainedProfileCopyReview({ copy }: { copy: RetainedProfileMetadataCopy
           const sent = copy.draft?.awaiting?.fields[field];
           return <div key={field}>
             <label style={{ display: "grid", gap: 5 }}>
-              <span className="field-label">{label} · retained input</span>
+              <span className="field-label">{label} (retained input)</span>
               <textarea aria-label={label + " retained input"} readOnly rows={2} value={edit.value.slice(0, previewLimit)}
                 style={{ resize: "vertical", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} />
             </label>
@@ -889,8 +889,8 @@ export default function DeliveryProfiles({
         || current.project.revision !== source.project.revision
         || current.profileId !== source.profileId;
       setMessage("Caption sidecar written" + (previousSelection ? " for a previous selection" : "")
-        + " · " + source.project.title + " / " + source.profileName + " (" + source.profileId + ")"
-        + " · r" + (result.revision ?? source.project.revision) + " · " + result.cue_count + " cues · " + result.path
+        + ". " + source.project.title + " / " + source.profileName
+        + " (r" + (result.revision ?? source.project.revision) + ", " + result.cue_count + " cues). " + result.path
         + (result.source_current === false ? ". The source changed or could not be rechecked; the written file keeps its original revision." : ""));
     });
   };
@@ -900,7 +900,7 @@ export default function DeliveryProfiles({
     void run("otio", async () => {
       const result = await exportOtio(project, otioPath.trim());
       setOtioLosses(result.loss_report);
-      setMessage("OTIO cut written · " + result.scene_count + " scenes · " + result.path);
+      setMessage("Exported " + result.scene_count + " scenes to " + result.path);
     });
   };
 
@@ -944,9 +944,9 @@ export default function DeliveryProfiles({
       if (!gesture.stillCurrent()) { notePreviousNativeResult(); return; }
       onExportEvidence(receipt);
       setMessage("Verified MP4 delivered to " + receipt.destination
-        + " · SHA-256 " + receipt.sha256.slice(0, 16) + "… · source r" + receipt.revision
+        + ". Source r" + receipt.revision + ", SHA-256 " + receipt.sha256.slice(0, 16) + "…"
         + (receipt.integrity_manifest_path
-          ? " · portable verification receipt written"
+          ? ". Verification receipt saved."
           : ""));
     });
   };
@@ -956,9 +956,9 @@ export default function DeliveryProfiles({
     void run("verify-media", async () => {
       const result = await verifyPortableMediaReceipt(verifyManifestPath, trustedMediaSha256);
       setVerifiedMedia(result);
-      setMessage("Local MP4 bytes match the unsigned receipt · SHA-256 "
-        + result.sha256.slice(0, 16) + "… · source r" + result.source_revision
-        + (result.trusted_anchor_matched ? " · independent hash matched" : ""));
+      setMessage("The MP4 matches the unsigned receipt. SHA-256 "
+        + result.sha256.slice(0, 16) + "…, source r" + result.source_revision
+        + (result.trusted_anchor_matched ? ". Independent hash verified." : ""));
     });
   };
 
@@ -1089,9 +1089,8 @@ export default function DeliveryProfiles({
       onRenderEvidence(result);
       const frames = result.segments.reduce((sum, segment) => sum + segment.frame_count, 0);
       setMessage(
-        "Native Motion Canvas evidence recorded · " + result.segments.length +
-        " segment" + (result.segments.length === 1 ? "" : "s") +
-        " · " + frames + " verified frames · revision r" + result.revision,
+        frames + " frames verified for r" + result.revision +
+        " across " + result.segments.length + " segment" + (result.segments.length === 1 ? "." : "s."),
       );
     });
   };
@@ -1099,10 +1098,7 @@ export default function DeliveryProfiles({
   return (
     <section className="delivery-profile-workbench" aria-label="Delivery profiles" onKeyDown={containRecipeKeyboard}>
       <header className="delivery-profile-heading">
-        <div>
-          <strong>Output profiles</strong>
-          <span>Versioned intent for frame, language, codecs and portable captions.</span>
-        </div>
+        <h3>Output profiles</h3>
         <div className="delivery-editor-actions">
           <button type="button" className="button" disabled={!selected || busy !== null || filmDraft.pending} onClick={deriveProfile}>
             <Plus size={14} /> Derive selected
@@ -1113,6 +1109,12 @@ export default function DeliveryProfiles({
         </div>
       </header>
 
+      {selected && <nav className="delivery-section-nav" aria-label="Delivery sections">
+        <a href="#delivery-profile-settings">Profile</a>
+        <a href="#delivery-render">Render</a>
+        <a href="#delivery-master">Master</a>
+        <a href="#delivery-export">Export</a>
+      </nav>}
       <RetainedProfileDrafts project={project} />
 
       <div className="delivery-profile-layout">
@@ -1126,10 +1128,13 @@ export default function DeliveryProfiles({
                 className={profile.id === selected?.id ? "delivery-profile-row selected" : "delivery-profile-row"}
                 onClick={() => setSelectedId(profile.id)}
               >
-                <span className="format-frame" style={{ aspectRatio: profile.width + " / " + profile.height }} />
+                <span className="format-frame" aria-hidden="true" style={{
+                  width: 28 * Math.min(1, profile.width / profile.height),
+                  aspectRatio: profile.width + " / " + profile.height,
+                }} />
                 <span className="delivery-profile-row-copy">
                   <strong>{profile.name}</strong>
-                  <span>{profile.width} × {profile.height} · {profile.language.toUpperCase()}</span>
+                  <span className="delivery-profile-meta"><span>{profile.width} × {profile.height}</span><span>{profile.language.toUpperCase()}</span></span>
                 </span>
                 <span className="delivery-codec">{codecLabel[profile.video_codec]}</span>
               </button>
@@ -1138,14 +1143,11 @@ export default function DeliveryProfiles({
         </div>
 
         {draft && selected && (
-          <div className="delivery-profile-editor">
+          <div className="delivery-profile-editor" id="delivery-profile-settings">
             <div className="delivery-profile-editor-head">
-              <div>
-                <strong>{selected.name}</strong>
-                <span className="mono">profile:{selected.id.slice(0, 8)}</span>
-              </div>
+              <h3>{selected.name}</h3>
               <span className={profileDraftBlocked ? "status-pill status-stale" : "status-pill status-current"}>
-                {profileDraft.awaiting ? "SAVE UNCONFIRMED" : profileDraftBlocked ? "DRAFT" : "CURRENT"}
+                {profileDraft.awaiting ? "SAVE UNCONFIRMED" : profileDraftBlocked ? "DRAFT" : "SAVED"}
               </span>
             </div>
 
@@ -1194,7 +1196,7 @@ export default function DeliveryProfiles({
                     : field.replaceAll("_", " ");
                   const sent = profileDraft.sentFields[field];
                   return <div key={field} role="group" aria-label={label + " pending input"}>
-                    <strong>{label}{profileDraft.conflicts.includes(field) ? " · saved value changed" : ""}</strong>
+                    <strong>{label}{profileDraft.conflicts.includes(field) ? " (saved value changed)" : ""}</strong>
                     <div className="portable-plan" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
                       {([["Saved before", edit.base], ["Saved now", profileDraft.savedValues[field] ?? "null"],
                         ...(sent ? [["Input sent", sent.raw]] : []), ["My current input", edit.value]] as string[][]).map(([heading, value]) =>
@@ -1212,13 +1214,12 @@ export default function DeliveryProfiles({
                   </div>;
                 })}
               </details>}
-              <p className="production-help">Profile changes are saved explicitly. A save result does not replace later typing, and a recovery copy does not authorize native production.</p>
               <details aria-label="Output profile recovery copies">
-                <summary>Profile recovery copies ({profileDraft.copies.length})</summary>
+                <summary>Profile recovery copies{profileDraft.copies.length > 0 ? " (" + profileDraft.copies.length + ")" : ""}</summary>
                 <p className="production-help">Separate editing windows are listed only for this project generation, branch and profile. Recovery keeps the original copy.</p>
                 <button type="button" className="button" onClick={profileDraft.refreshCopies}>Refresh profile copies</button>
                 {profileDraft.copies.map((copy, index) => <div key={copy.key}>
-                  <span>{copy.readable ? "Copy " + (index + 1) + " · r" + copy.revision + " · " + copy.fields + " field(s)" : "Unreadable copy · original retained"}</span>
+                  <span>{copy.readable ? "Copy " + (index + 1) + " (r" + copy.revision + ", " + copy.fields + " fields)" : "Unreadable copy. Original retained."}</span>
                   <button type="button" className="button" disabled={!copy.readable || profileDraftBlocked}
                     onClick={() => { noteNativeInput(); profileDraft.recoverCopy(copy.key); }}>Recover profile copy {index + 1}</button>
                 </div>)}
@@ -1229,7 +1230,7 @@ export default function DeliveryProfiles({
               style={{ margin: 0, padding: 0, border: 0, minWidth: 0, display: "grid", gap: 14 }}>
             {parentProfile && (
               <div className="delivery-truth-note">
-                Derived from {parentProfile.name} · source revision r{draft.source_revision ?? "?"} · original remains independently inspectable.
+                Derived from {parentProfile.name} (r{draft.source_revision ?? "?"}).
               </div>
             )}
 
@@ -1275,7 +1276,7 @@ export default function DeliveryProfiles({
                   }}
                 >
                   {!["24/1", "25/1", "30000/1001", "30/1", "60000/1001", "60/1"].includes(draft.frame_rate.num + "/" + draft.frame_rate.den)
-                    && <option value={draft.frame_rate.num + "/" + draft.frame_rate.den}>{draft.frame_rate.num}/{draft.frame_rate.den} fps · saved exact rate</option>}
+                    && <option value={draft.frame_rate.num + "/" + draft.frame_rate.den}>{draft.frame_rate.num}/{draft.frame_rate.den} fps (saved rate)</option>}
                   <option value="24/1">24 fps</option>
                   <option value="25/1">25 fps</option>
                   <option value="30000/1001">29.97 fps</option>
@@ -1335,7 +1336,7 @@ export default function DeliveryProfiles({
                 >
                   <option value="">Unbound / single transcript only</option>
                   {project.audio.voice_tracks.map((track) => (
-                    <option key={track.id} value={track.id}>{track.label} · {track.measured_duration.num}/{track.measured_duration.den}s</option>
+                    <option key={track.id} value={track.id}>{track.label} ({track.measured_duration.num}/{track.measured_duration.den} s)</option>
                   ))}
                 </select>
               </label>
@@ -1365,10 +1366,10 @@ export default function DeliveryProfiles({
                 <span><strong>Approve crop</strong><small>Required only when framing is explicitly set to crop.</small></span>
               </label>
               <label className="span-2">
-                <span className="field-label">Adaptation notes · one decision per line</span>
+                <span className="field-label">Adaptation notes (one decision per line)</span>
                 <textarea
                   rows={3}
-                  aria-label="Adaptation notes · one decision per line"
+                  aria-label="Adaptation notes (one decision per line)"
                   value={profileDraft.values.adaptation_notes}
                   placeholder="Why this variant differs from its parent."
                   onChange={(event) => setProfileField("adaptation_notes", event.target.value)}
@@ -1473,7 +1474,7 @@ export default function DeliveryProfiles({
                     return <div className="delivery-text-entry" key={node.id}>
                       <label>
                         <span>
-                          <strong>{scene.name} · {node.name}</strong>
+                          <strong>{node.name} ({scene.name})</strong>
                           <small className="delivery-source-text">{node.text ?? "No source text"}</small>
                           <small>{retained ? retained.reason : value !== "" ? "Local wording" : localizedVariant ? "Translation required" : "Inherits source text"}</small>
                         </span>
@@ -1575,13 +1576,12 @@ export default function DeliveryProfiles({
                 onDraftAction={noteNativeInput} />
             </section>
 
-            <section className="caption-export-panel" aria-label="Native Motion Canvas production">
+            <section className="caption-export-panel" id="delivery-render" aria-label="Native Motion Canvas production">
               <header>
                 <div>
-                  <strong>Native Motion Canvas production</strong>
-                  <span>Canonical Film → Semwright plan/apply → Driver Host render → native verification.</span>
+                  <strong>Render the cut</strong>
+                  <span>Check the saved cut, then render and verify its frames.</span>
                 </div>
-                <span className="status-pill status-current">SEMWRIGHT NATIVE</span>
               </header>
 
               <div className="delivery-field-grid">
@@ -1751,9 +1751,8 @@ export default function DeliveryProfiles({
                 <div className="delivery-multi-source" role="region"
                   aria-label="Multi-segment native MLT source readiness">
                   <div>
-                    <strong>Multi-segment MLT source check</strong>
-                    <span>Verify the full native Film cut and actual segment manifests.
-                      No rendering, muxing or arbitrary filesystem access.</span>
+                    <strong>Rendered sources</strong>
+                    <span>Verify the rendered segments before assembling the MP4.</span>
                   </div>
                   <button type="button" className="button compact"
                     aria-label="Check native multi-segment sources"
@@ -1785,7 +1784,7 @@ export default function DeliveryProfiles({
                   <div><span>Revision</span><strong className="mono">r{visibleEvidence.revision}</strong></div>
                   <div><span>Segments</span><strong>{visibleEvidence.segments.length}</strong></div>
                   <div><span>Frames</span><strong>{visibleEvidence.segments.reduce((sum, segment) => sum + segment.frame_count, 0)}</strong></div>
-                  <div><span>Verification</span><strong>{visibleEvidence.revision === project.revision ? "NATIVE · PASS" : "STALE · HISTORICAL"}</strong></div>
+                  <div><span>Verification</span><strong>{visibleEvidence.revision === project.revision ? "Frames verified" : "Earlier revision"}</strong></div>
                 </div>
               )}
             </section>
@@ -1801,13 +1800,12 @@ export default function DeliveryProfiles({
               onCheck={inspectHybridSources} onRender={createHybridMaster} onOpenAudio={onOpenAudio}
             />}
 
-            <section className="caption-export-panel" aria-label="Canonical audiovisual mastering">
+            <section className="caption-export-panel" id="delivery-master" aria-label="Canonical audiovisual mastering">
               <header>
                 <div>
                   <strong>{mixedRendererCut ? "Original master review and delivery" : "Native audiovisual master"}</strong>
-                  <span>{mixedRendererCut ? "Reopen original masters for the saved output profile." : "Verified Motion Canvas cut + measured source WAV → Semwright MLT → H.264/AAC MP4."}</span>
+                  <span>{mixedRendererCut ? "Reopen original masters for the saved output profile." : "Combine the verified cut and measured audio into an H.264 MP4."}</span>
                 </div>
-                <span className="status-pill status-unknown">OWNER-GRANTED</span>
               </header>
               <div className="delivery-editor-actions">
                 {!mixedRendererCut && (!currentMotion || currentMotion.segments.length <= 1) && (
@@ -1841,9 +1839,7 @@ export default function DeliveryProfiles({
               )}
               {!mixedRendererCut && multiSourceToken && !currentMultiSource && (
                 <div className="delivery-truth-note">
-                  <CircleDashed size={14} /> Run the multi-segment source preflight before
-                  requesting native MLT+AV mastering. The desktop will resolve the
-                  original Film options from the opaque preview token.
+                  <CircleDashed size={14} /> Verify the rendered sources before assembling the MP4.
                 </div>
               )}
               {multiSourceToken && verifiedWavIntent && !multiVoiceAligned && (
@@ -1868,9 +1864,9 @@ export default function DeliveryProfiles({
                   <div><span>Frames</span><strong>{currentAv.frame_count}</strong></div>
                   <div><span>Native master</span><strong>{masterDigest
                     ? masterDigest.slice(0, 16) + "… SHA-256"
-                    : "Recorded · inspect canonical result"}</strong></div>
+                    : "Recorded. Open the master to inspect it."}</strong></div>
                   <div><span>Applicability</span><strong>
-                    {currentAv.revision === project.revision ? "CURRENT · NATIVE" : "STALE · HISTORICAL"}
+                    {currentAv.revision === project.revision ? "Current revision" : "Earlier revision"}
                   </strong></div>
                 </div>
               )}
@@ -1881,21 +1877,23 @@ export default function DeliveryProfiles({
                   <div><span>Master</span><strong className="mono">
                     {currentMultiMaster.master_sha256.slice(0, 16)}… SHA-256
                   </strong></div>
-                  <div><span>Format</span><strong>H.264 · AAC · 48 kHz stereo</strong></div>
+                  <div><span>Format</span><strong>H.264 video, AAC stereo at 48 kHz</strong></div>
                   <div><span>Delivery</span><strong>{
                     currentMultiMaster.review_only
-                      ? "REVIEW ONLY · CAPTION PIXELS NOT VERIFIED LOCALLY"
-                      : "Verified source · export eligible"
+                      ? "Review only. Caption legibility needs verification."
+                      : currentMultiMaster.revision === project.revision
+                        ? "Verified source. Ready to export."
+                        : "Render the current revision before exporting."
                   }</strong></div>
                   <div><span>MLT resource cleanup</span><strong>
                     {currentMultiMaster.provider_project_cleanup ===
                       "not_requested_requires_foreground_broker_consent"
                       ? "Pending foreground Broker consent"
-                      : "Unknown · verify operator approval"}
+                      : "Operator approval unconfirmed"}
                   </strong></div>
                   <div><span>Applicability</span><strong>
                     {currentMultiMaster.revision === project.revision
-                      ? "CURRENT · NATIVE" : "STALE · HISTORICAL"}
+                      ? "Current revision" : "Earlier revision"}
                   </strong></div>
                 </div>
               )}
@@ -1926,8 +1924,7 @@ export default function DeliveryProfiles({
                 the original media and numeric audio report; no previous QC result or export permission is restored.
               </p>}
               {!reviewToken && <p className="delivery-truth-note" role="status">
-                Audio QC unavailable: no original master token is retained for this source and profile.
-                Restarting the app requires recovery of the original selector; this view does not render or measure again.
+                Open an original master to run audio checks.
               </p>}
               {currentMultiMaster?.review_only && currentMultiMaster.revision === project.revision && (
                 <div className="delivery-truth-note warning" role="status">
@@ -1939,22 +1936,19 @@ export default function DeliveryProfiles({
                   certify real speech or accessible reading.
                 </div>
               )}
-              <div className="delivery-truth-note">
-                <CircleDashed size={14} /> Review the original MP4 locally, including masters up to 1 GiB. Playback depends on this device’s decoder. Publication and human mix approval remain separate.
-              </div>
             </section>
 
-            <section className="caption-export-panel" aria-label="Verified native MP4 delivery">
+            <section className="caption-export-panel" id="delivery-export" aria-label="Verified native MP4 delivery">
               <header>
                 <div>
-                  <strong>Deliver verified MP4</strong>
+                  <strong>Export MP4</strong>
                   <span>Copy the completed native H.264/AAC master with SHA-256 verification. Existing files are never overwritten.</span>
                 </div>
-                <span className="status-pill status-unknown">LOCAL · UNPUBLISHED</span>
+                <span className="status-pill status-unknown">Local file</span>
               </header>
-              <div className="caption-controls">
+              <div className="caption-controls delivery-mp4-controls">
                 <label className="caption-path">
-                  <span className="field-label">Destination · absolute .mp4 path</span>
+                  <span className="field-label">MP4 destination</span>
                   <input type="text"
                     aria-label="Verified MP4 export path"
                     value={masterDeliveryPath}
@@ -2002,7 +1996,7 @@ export default function DeliveryProfiles({
                     <div><span>Integrity JSON</span><strong className="mono">{currentExport.integrity_manifest_path}</strong></div>
                   )}
                   <div><span>Status</span><strong>{currentExport.source_current
-                    && currentExport.revision === project.revision ? "VERIFIED · CURRENT" : "VERIFIED · HISTORICAL"}</strong></div>
+                    && currentExport.revision === project.revision ? "Verified for this revision" : "Verified for an earlier revision"}</strong></div>
                 </div>
               )}
               <div className="delivery-truth-note">
@@ -2020,7 +2014,7 @@ export default function DeliveryProfiles({
               </header>
               <div className="caption-controls">
                 <label className="caption-path">
-                  <span className="field-label">Receipt · absolute .mp4.motionwright-integrity.json path</span>
+                  <span className="field-label">Verification receipt path</span>
                   <input type="text"
                     aria-label="Portable MP4 receipt path"
                     placeholder="/absolute/path/final-master.mp4.motionwright-integrity.json"
@@ -2042,7 +2036,7 @@ export default function DeliveryProfiles({
                 </button>
               </div>
               <label className="caption-path">
-                <span className="field-label">Independent trusted SHA-256 · optional, not copied from the receipt</span>
+                <span className="field-label">Trusted SHA-256 (optional)</span>
                 <input type="text"
                   aria-label="Independent trusted MP4 SHA-256"
                   maxLength={64}
@@ -2065,7 +2059,7 @@ export default function DeliveryProfiles({
                   <div><span>File</span><strong>{verifiedMedia.filename}</strong></div>
                   <div><span>Size</span><strong>{verifiedMedia.size_bytes.toLocaleString()} bytes</strong></div>
                   <div><span>SHA-256</span><strong className="mono">{verifiedMedia.sha256}</strong></div>
-                  <div><span>Origin described</span><strong className="mono">r{verifiedMedia.source_revision} · self-declared</strong></div>
+                  <div><span>Origin described</span><strong className="mono">r{verifiedMedia.source_revision} (declared by receipt)</strong></div>
                   <div><span>Independent anchor</span><strong>{verifiedMedia.trusted_anchor_matched ? "MATCHED" : "NOT PROVIDED"}</strong></div>
                 </div>
               )}
@@ -2109,7 +2103,7 @@ export default function DeliveryProfiles({
                   </select>
                 </label>
                 <label className="caption-path">
-                  <span className="field-label">Destination · absolute path</span>
+                  <span className="field-label">Caption file destination</span>
                   <input
                     value={sidecarPath}
                     disabled={!desktopMode || !draft.captions}
@@ -2161,7 +2155,7 @@ export default function DeliveryProfiles({
               </header>
               <div className="caption-controls">
                 <label className="caption-path">
-                  <span className="field-label">Destination · absolute .otio path</span>
+                  <span className="field-label">OTIO file destination</span>
                   <input
                     aria-label="OpenTimelineIO export path"
                     value={otioPath}
@@ -2184,14 +2178,16 @@ export default function DeliveryProfiles({
               )}
               {otioLosses.length > 0 && (
                 <div className="otio-loss-report" role="status" aria-label="OTIO loss report">
-                  <strong>Loss report · {otioLosses.length}</strong>
+                  <strong>Loss report ({otioLosses.length})</strong>
                   <ul>{otioLosses.map((loss) => <li key={loss}>{loss}</li>)}</ul>
                 </div>
               )}
             </section>
 
-            {error && <div className="portable-message error" role="alert"><strong>Delivery operation blocked.</strong><span>{error}</span></div>}
-            {message && <div className="portable-message success" role="status"><CircleCheck size={15} /><span>{message}</span></div>}
+            {(error || message) && <div className="delivery-feedback">{error
+              ? <div className="portable-message error" role="alert"><strong>Delivery operation blocked.</strong><span>{error}</span></div>
+              : <div className="portable-message success" role="status"><CircleCheck size={15} aria-hidden="true" /><span>{message}</span></div>}
+            </div>}
           </div>
         )}
       </div>

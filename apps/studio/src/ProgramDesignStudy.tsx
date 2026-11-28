@@ -43,27 +43,22 @@ export default function ProgramDesignStudy({
         background={surface} ink={ink} imageSources={captureSources.images}
         textOverrides={cutScope === "excluded" ? undefined : profile?.text_overrides}
         label="Program Canvas editorial study: not native output"/>}
-    {caption && <div className="program-caption-study" aria-label="Program caption source study" data-source-revision={project.revision}
+    {caption && (caption.issue || caption.cue) && <div className="program-caption-study" aria-label="Program caption source study" data-source-revision={project.revision}
       data-caption-id={caption.cue?.id ?? ""} data-caption-voice-id={caption.cue?.voice_track_id ?? ""}>
-      <small>Caption source · {profile?.burn_in_captions ? "burn-in" : "sidecar"} · shared playhead</small>
+      <small>{profile?.burn_in_captions ? "Burn-in caption preview" : "Sidecar caption preview"}</small>
       {caption.issue ? <p role="status">{caption.issue}</p> : caption.cue ? <p className="program-caption-text">
         {caption.runs.map((run, index) => run.emphasis ? <strong key={index}>{run.text}</strong> : <span key={index}>{run.text}</span>)}
-      </p> : <p className="program-caption-empty">No cue at this source time.</p>}
-      {caption.cue && <small>Source style · final font layout and placement follow the native preview</small>}
+      </p> : null}
     </div>}
-    <p className="program-design-disclosure">
-      DESIGN_PREVIEW · EDITORIAL SOURCE CANVAS · {profile ? profile.name : "No selected output profile"}
-      {captureSources.status === "loading" && <strong role="status">{" "}Loading original capture images.</strong>}
-      {captureSources.error && <>
-        <strong role="status">{" "}Original capture preview unavailable. {captureSources.error}</strong>{" "}
-        <button type="button" className="button compact" onClick={captureSources.retry}>Retry original images</button>
-      </>}
-      {cutScope === "excluded" &&
-        <strong role="status"> · SCENE EXCLUDED FROM SELECTED OUTPUT CUT ·
-          This editable source scene will not be exported in this profile.</strong>}
-      {cutScope === "included" && " · Scene included in selected cut"}
-      {cutScope === "full" && " · Complete saved sequence"}
-      {" · "}Saved scene camera sampled at {time.toFixed(3)} s. Native frames, crop, fonts and final AV require separate verification.
-    </p>
+    {(cutScope === "excluded" || captureSources.status === "loading" || captureSources.error) && (
+      <div className="program-design-disclosure">
+        {cutScope === "excluded" && <span role="status">Scene excluded from this output profile.</span>}
+        {captureSources.status === "loading" && <span role="status">Loading source images…</span>}
+        {captureSources.error && <>
+          <span role="status">Original capture preview unavailable. {captureSources.error}</span>
+          <button type="button" className="button compact" onClick={captureSources.retry}>Retry original images</button>
+        </>}
+      </div>
+    )}
   </div>;
 }

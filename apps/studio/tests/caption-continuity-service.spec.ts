@@ -133,7 +133,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     project = await source.project(project.id); const originalProfile = structuredClone(project.deliverables[0]);
     const panel = page.getByRole("region", { name: "Caption sidecar export", exact: true });
     const vttPath = info.outputPath("reviewed-captions.vtt");
-    await panel.getByLabel("Destination · absolute path", { exact: true }).fill(vttPath);
+    await panel.getByLabel("Caption file destination", { exact: true }).fill(vttPath);
     await panel.getByRole("button", { name: "Export sidecar", exact: true }).click();
     await expect(page.getByText(/Caption sidecar written.*r11/)).toBeVisible();
     const vtt = await readFile(vttPath, "utf8");
@@ -141,7 +141,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     expect((await source.project(project.id)).revision).toBe(11);
     await panel.getByRole("combobox", { name: "Format", exact: true }).selectOption("srt");
     await button(page, "Save profile").click(); await revision(page, 12);
-    const srtPath = info.outputPath("reviewed-captions.srt"); await panel.getByLabel("Destination · absolute path", { exact: true }).fill(srtPath);
+    const srtPath = info.outputPath("reviewed-captions.srt"); await panel.getByLabel("Caption file destination", { exact: true }).fill(srtPath);
     await panel.getByRole("button", { name: "Export sidecar", exact: true }).click(); await expect(page.getByText(/Caption sidecar written.*r12/)).toBeVisible();
     const srt = await readFile(srtPath, "utf8");
     expect(srt).toBe("1\n00:00:00,200 --> 00:00:00,900\nCorrección revisada — capítulo A\n\n2\n00:00:01,100 --> 00:00:02,400\nSegunda decisión\ncontinua durante varios fotogramas\n\n");
@@ -156,7 +156,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     await page.getByRole("list", { name: "Delivery profile index", exact: true }).getByText(original.name, { exact: true }).click();
     const held = holdSidecarReply(source); heldReplies.push(held);
     const latePath = info.outputPath("original-profile-late-reply.srt");
-    await panel.getByLabel("Destination · absolute path", { exact: true }).fill(latePath);
+    await panel.getByLabel("Caption file destination", { exact: true }).fill(latePath);
     await panel.getByRole("button", { name: "Export sidecar", exact: true }).click();
     const lateResult = await held.written;
     expect(lateResult).toMatchObject({ project_id: project.id, revision: "14", profile_id: original.id });
@@ -164,7 +164,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     await field(page, "Profile name").fill("Later variant input kept while original export returns");
     held.release();
     const lateNotice = page.getByText(/Caption sidecar written for a previous selection/);
-    await expect(lateNotice).toContainText(original.id);
+    await expect(lateNotice).toContainText(project.title + " / " + original.name + " (r14, 2 cues)");
     await expect(field(page, "Profile name")).toHaveValue("Later variant input kept while original export returns");
     expect(await readFile(latePath, "utf8")).toBe(srt);
     expect(await source.project(project.id)).toEqual(project);
