@@ -476,6 +476,7 @@ fn remove_initializer(root: &Path, root_id: &str, control: &Path, control_id: &s
 }
 
 pub(super) fn prepare_blob_root(root: &Path, require_managed: bool) -> Result<()> {
+    super::checked_store_path(root, super::StorePath::CasRoot)?;
     match fs::symlink_metadata(root) {
         Ok(_) => {
             let managed = discover(root)?;

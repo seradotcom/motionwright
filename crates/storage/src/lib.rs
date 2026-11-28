@@ -746,11 +746,23 @@ fn validate_existing_project_store_layout(conn: &Connection, version: u32) -> Re
     root_operation_budget::validate_schema(conn, version)
 }
 
-/// A SQLite schema is not proof that the caller owns the path to it.
-/// Resolve no links at the SQLite leaf or in any pre-existing parent; doing
-/// so could create WAL, schema or project state in another owner's directory.
-/// The path checks are intentionally performed before *any* directory creation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StorePath {
+    Database,
+    CasRoot,
+}
+
 fn checked_sqlite_storage_path(path: &Path) -> Result<()> {
+    checked_store_path(path, StorePath::Database)
+}
+
+/// A valid SQLite file or CAS catalog does not admit its containing path.
+/// Check the original spelling before creating either storage namespace.
+fn checked_store_path(path: &Path, kind: StorePath) -> Result<()> {
+    let label = match kind {
+        StorePath::Database => "SQLite storage",
+        StorePath::CasRoot => "CAS root",
+    };
     if path.as_os_str().is_empty()
         || path
             .as_os_str()
@@ -758,9 +770,9 @@ fn checked_sqlite_storage_path(path: &Path) -> Result<()> {
             .get(..5)
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"file:"))
     {
-        return Err(StorageError::UnsafeSourcePath(
-            "SQLite storage requires an ordinary filesystem path".into(),
-        ));
+        return Err(StorageError::UnsafeSourcePath(format!(
+            "{label} requires an ordinary filesystem path"
+        )));
     }
     for (index, component) in path.ancestors().enumerate() {
         let metadata = match fs::symlink_metadata(component) {
@@ -783,19 +795,20 @@ fn checked_sqlite_storage_path(path: &Path) -> Result<()> {
             if darwin_system_directory_alias(component) {
                 continue;
             }
-            return Err(StorageError::UnsafeSourcePath(
-                "SQLite storage cannot follow a symbolic-link or reparse path".into(),
-            ));
+            return Err(StorageError::UnsafeSourcePath(format!(
+                "{label} cannot follow a symbolic-link or reparse path"
+            )));
         }
-        if index == 0 && !metadata.is_file() {
-            return Err(StorageError::UnsafeSourcePath(
-                "existing SQLite storage leaf must be a regular file".into(),
-            ));
-        }
-        if index != 0 && !metadata.is_dir() {
-            return Err(StorageError::UnsafeSourcePath(
-                "SQLite storage parent must be a regular directory".into(),
-            ));
+        if index == 0 && kind == StorePath::Database {
+            if !metadata.is_file() {
+                return Err(StorageError::UnsafeSourcePath(
+                    "existing SQLite storage leaf must be a regular file".into(),
+                ));
+            }
+        } else if !metadata.is_dir() {
+            return Err(StorageError::UnsafeSourcePath(format!(
+                "{label} directory must be a regular directory"
+            )));
         }
     }
     Ok(())
@@ -866,6 +879,7 @@ impl Store {
         let path = path.as_ref().to_path_buf();
         let blob_root = blob_root.as_ref().to_path_buf();
         checked_sqlite_storage_path(&path)?;
+        checked_store_path(&blob_root, StorePath::CasRoot)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -3005,6 +3019,81 @@ mod tests {
             fs::read(preserved_shard.join(&blob.sha256)).unwrap(),
             b"bounded safe CAS bytes"
         );
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "requires the isolated MW_SQLITE_NTFS_FIXTURE_ROOT junction"
+    )]
+    fn cas_root_rejects_a_redirected_parent_before_store_initialization() {
+        let fixture = tempfile::tempdir().unwrap();
+        let own = fixture.path().join("own");
+        #[cfg(unix)]
+        let (foreign, redirect) = {
+            let foreign = fixture.path().join("foreign");
+            let redirect = fixture.path().join("redirect");
+            fs::create_dir(&foreign).unwrap();
+            std::os::unix::fs::symlink(&foreign, &redirect).unwrap();
+            (foreign, redirect)
+        };
+        #[cfg(windows)]
+        let (foreign, redirect) = {
+            use std::os::windows::fs::MetadataExt;
+            let root = fs::canonicalize(
+                std::env::var_os("MW_SQLITE_NTFS_FIXTURE_ROOT")
+                    .expect("requires a synthetic NTFS fixture"),
+            )
+            .unwrap();
+            assert!(root.starts_with(fs::canonicalize(std::env::temp_dir()).unwrap()));
+            let foreign = root.join("owner");
+            let redirect = root.join("junction");
+            assert_eq!(
+                fs::symlink_metadata(&foreign).unwrap().file_attributes() & 0x0400,
+                0
+            );
+            assert_ne!(
+                fs::symlink_metadata(&redirect).unwrap().file_attributes() & 0x0400,
+                0
+            );
+            (foreign, redirect)
+        };
+        assert_eq!(
+            fs::canonicalize(&redirect).unwrap(),
+            fs::canonicalize(&foreign).unwrap()
+        );
+        assert_eq!(
+            fs::read_dir(&foreign).unwrap().count(),
+            0,
+            "fixture target must be fresh"
+        );
+        let sentinel = foreign.join("retained.txt");
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&sentinel)
+            .unwrap()
+            .write_all(b"retained fixture bytes")
+            .unwrap();
+
+        let result = Store::open_with_blob_root(
+            own.join("studio.sqlite3"),
+            redirect.join("missing-parent").join("blobs"),
+        );
+        assert_eq!(fs::read_dir(&foreign).unwrap().count(), 1);
+        assert_eq!(fs::read(sentinel).unwrap(), b"retained fixture bytes");
+        assert!(
+            !own.exists(),
+            "a rejected CAS root must leave SQLite untouched"
+        );
+        assert!(matches!(result, Err(StorageError::UnsafeSourcePath(_))));
+        let regular = Store::open_with_blob_root(
+            own.join("studio.sqlite3"),
+            own.join("missing-parent").join("blobs"),
+        )
+        .unwrap();
+        assert!(regular.blob_root().is_dir());
     }
 
     #[cfg(unix)]

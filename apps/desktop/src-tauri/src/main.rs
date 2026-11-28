@@ -5520,7 +5520,6 @@ fn main() {
                 .path()
                 .app_data_dir()
                 .map_err(|error| format!("app data path unavailable: {error}"))?;
-            std::fs::create_dir_all(&data_dir)?;
             let service = StudioService::open(data_dir.join("motionwright.sqlite3"))
                 .map_err(|error| format!("local project store unavailable: {error}"))?;
             desktop_owner::record_windows_startup("project-store-opened");
