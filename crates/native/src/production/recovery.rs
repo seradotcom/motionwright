@@ -5,7 +5,7 @@
 //! permission grant. All actual commands still flow through Semwright Broker.
 
 use super::*;
-use crate::film::FilmBuildOptions;
+use crate::film::{FilmBuildOptions, plan_motion_canvas_segments_with};
 use motionwright_domain::Project;
 use serde::de::DeserializeOwned;
 
@@ -157,24 +157,30 @@ fn read_previous_motion(
     if current.is_some() {
         return Ok(current);
     }
-    let original =
-        crate::film::plan_original_motion_canvas_segments(project, deliverable_id, options)?;
-    let original_key = StageKey::for_input(
-        flow,
-        "motion-canvas",
-        current_key.command,
-        &stage_input(
-            project,
-            coordinator.client.connection(),
-            &(project.revision, &original),
-        )?,
-    )?;
-    if original_key.digest == current_key.digest {
-        return Ok(None);
+    // An uncertain outcome under a historical projection still blocks redispatch.
+    for planning in [
+        MotionSegmentPlanning::ObservationPartitions,
+        MotionSegmentPlanning::OriginalRuns,
+    ] {
+        let historical =
+            plan_motion_canvas_segments_with(project, deliverable_id, options, planning)?;
+        let key = StageKey::for_input(
+            flow,
+            "motion-canvas",
+            current_key.command,
+            &stage_input(
+                project,
+                coordinator.client.connection(),
+                &(project.revision, &historical),
+            )?,
+        )?;
+        if key.digest != current_key.digest
+            && let Some(previous) = read_previous(coordinator, project, &key)?
+        {
+            return Ok(Some(previous));
+        }
     }
-    // Read the original stage before claiming the newly partitioned one.
-    // In particular, its uncertain outcome must still block redispatch.
-    read_previous(coordinator, project, &original_key)
+    Ok(None)
 }
 
 fn ensure_same_revision(
