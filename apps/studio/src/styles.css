@@ -653,6 +653,7 @@ textarea:focus-visible {
 
 .project-rail {
   border-right: 1px solid var(--border);
+  overflow-x: hidden;
 }
 
 .project-rail.collapsed {
@@ -1418,6 +1419,27 @@ select,
 .read-field {
   min-height: 32px;
   padding: 0 9px;
+}
+
+.app-shell select:not([multiple]):not([size]) {
+  -webkit-appearance: none;
+  appearance: none;
+  --select-chevron: var(--muted);
+  background-image:
+    linear-gradient(45deg, transparent 48%, var(--select-chevron) 52%),
+    linear-gradient(135deg, var(--select-chevron) 48%, transparent 52%);
+  background-size: 4px 4px;
+  background-position: right 12px center, right 8px center;
+  background-repeat: no-repeat;
+  padding-inline-end: 24px;
+}
+.app-shell select:not([multiple]):not([size]):disabled { --select-chevron: var(--disabled-ink); }
+@media (forced-colors: active) {
+  .app-shell select:not([multiple]):not([size]) {
+    -webkit-appearance: auto;
+    appearance: auto;
+    background-image: none;
+  }
 }
 
 textarea {
@@ -2235,11 +2257,11 @@ select:focus {
 }
 .inspector-section :is(input[type="text"], input[type="number"], select, textarea):hover:not(:disabled) {
   border-color: var(--field-edge);
-  background: var(--field-hover);
+  background-color: var(--field-hover);
 }
 .inspector-section :is(input, textarea, select):disabled {
   border-color: transparent;
-  background: var(--disabled-fill);
+  background-color: var(--disabled-fill);
   color: var(--disabled-ink);
   opacity: 1;
 }
@@ -4400,11 +4422,11 @@ select:focus {
 }
 .delivery-profile-workbench :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover:not(:disabled) {
   border-color: var(--field-edge);
-  background: var(--field-hover);
+  background-color: var(--field-hover);
 }
 .delivery-profile-workbench :is(input, select, textarea):disabled {
   color: var(--disabled-ink);
-  background: var(--disabled-fill);
+  background-color: var(--disabled-fill);
   border-color: transparent;
   opacity: 1;
 }
