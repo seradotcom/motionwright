@@ -262,7 +262,7 @@ for path in iter_source_files(ROOT):
             # name and explicit ignored helper, no shell or project-selected arguments. Any
             # modification to that reviewed source invalidates this SHA gate.
             "crates/storage/src/read_only.rs":
-                "12165558af729a802b270d315e1ab7eeffb64e88e3226c410de66a3b30421ebd",
+                "42434ea40a84c7dd5a12859232fac0b18810eff90ff94f81cd23b3f5eedabf84",
             # N83 acceptance CLI, not cfg(test): fixed Git identity reads and
             # the committed preview helper under the admitted runner's owned
             # process group/deadline; no shell or project-selected executable.

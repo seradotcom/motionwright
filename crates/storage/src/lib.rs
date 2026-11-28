@@ -832,20 +832,23 @@ fn darwin_system_directory_alias(path: &Path) -> bool {
 fn sqlite_open_path(path: &Path) -> Result<std::borrow::Cow<'_, Path>> {
     #[cfg(target_os = "macos")]
     {
-        // Apple's /var and /tmp are accepted by checked_sqlite_storage_path,
-        // but SQLite NOFOLLOW still requires a physical parent spelling.
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let leaf = path.file_name().ok_or_else(|| {
-            StorageError::UnsafeSourcePath("SQLite storage requires a filename".into())
-        })?;
-        Ok(std::borrow::Cow::Owned(
-            fs::canonicalize(parent)?.join(leaf),
-        ))
+        if path.file_name().is_none() {
+            return Err(StorageError::UnsafeSourcePath(
+                "SQLite storage requires a filename".into(),
+            ));
+        }
+        // Rewrite only the admitted system prefix. Keep inner path components
+        // for SQLite NOFOLLOW to check again when it opens the actual file.
+        for alias in ["/var", "/tmp"] {
+            if let Ok(tail) = path.strip_prefix(alias)
+                && darwin_system_directory_alias(Path::new(alias))
+            {
+                return Ok(std::borrow::Cow::Owned(
+                    Path::new("/private").join(&alias[1..]).join(tail),
+                ));
+            }
+        }
     }
-    #[cfg(not(target_os = "macos"))]
     Ok(std::borrow::Cow::Borrowed(path))
 }
 
