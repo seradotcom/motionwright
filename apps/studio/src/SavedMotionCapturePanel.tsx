@@ -29,7 +29,7 @@ export default function SavedMotionCapture({project,deliverableId,blocked,onReco
   }
   return <section className="caption-export-panel" aria-label="Saved Motion Canvas capture">
     <header><div><strong>Saved Motion Canvas capture</strong>
-      <span>Continue from the complete capture saved for this project and output profile.</span></div></header>
+      <span>Reopen verified frames without rendering again.</span></div></header>
     <div className="delivery-editor-actions">
       <button type="button" className="button compact" disabled={blocked||state.kind==="loading"} onClick={()=>void discover()}>
         Find saved capture
@@ -41,8 +41,6 @@ export default function SavedMotionCapture({project,deliverableId,blocked,onReco
     {state.kind==="loading"&&<p role="status">Reading the saved capture history...</p>}
     {state.kind==="error"&&<p role="alert">The original capture is unavailable for this source and owner connection. Existing files and history are unchanged.</p>}
     {state.kind==="ready"&&!capture&&<p role="status">No complete capture with recovery information is available for this saved profile.</p>}
-    {capture&&<p role="status">{capture.segment_count} segment{capture.segment_count===1?"":"s"} · {capture.frame_count} frames · {(capture.frame_count*capture.fps_den/capture.fps_num).toFixed(2)} s saved.</p>}
-    <p className="delivery-truth-note">Reopening checks the original files and restores their preview.
-      You can then continue to the MP4 controls below. Rendering is not repeated; delivery still requires its current permissions and remaining budget.</p>
+    {capture&&<p role="status">{capture.segment_count} segment{capture.segment_count===1?"":"s"}, {capture.frame_count} frames, {(capture.frame_count*capture.fps_den/capture.fps_num).toFixed(2)} s</p>}
   </section>;
 }
