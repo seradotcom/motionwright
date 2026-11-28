@@ -2216,8 +2216,62 @@ select:focus {
 }
 
 .inspector-section .field-label {
-  margin-top: 9px;
+  margin-top: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
 }
+.inspector-scene-identity h2 {
+  margin: 0 0 12px;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.inspector-section :is(input[type="text"], input[type="number"], select, textarea) {
+  border-color: transparent;
+  background: var(--field-fill);
+}
+.inspector-section :is(input[type="text"], input[type="number"], select, textarea):hover:not(:disabled) {
+  border-color: var(--field-edge);
+  background: var(--field-hover);
+}
+.inspector-section :is(input, textarea, select):disabled {
+  border-color: transparent;
+  background: var(--disabled-fill);
+  color: var(--disabled-ink);
+  opacity: 1;
+}
+.inspector-timing-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.inspector-timing-label #scene-timing-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.inspector-timing:not(:focus-within) .inspector-duration-help:not(.is-editing) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.inspector-recovery > summary {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.inspector-recovery[open] > summary { margin-bottom: 8px; }
 
 .inspector-section select,
 .inspector-section textarea,
@@ -2557,12 +2611,7 @@ select:focus {
 
 .ruler-label {
   color: var(--dim) !important;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.track-type {
-  color: var(--dim);
-  font-size: 8px;
+  font-family: var(--font-mono);
 }
 
 .track-area {
@@ -2706,11 +2755,10 @@ select:focus {
 
 .timeline-clip {
   position: absolute;
-  inset-block: 5px;
+  inset-block: 3px;
   min-width: 18px;
   display: grid;
   align-content: center;
-  gap: 2px;
   padding: 0 7px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--info) 35%, var(--border));
@@ -2730,21 +2778,15 @@ select:focus {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
-.timeline-clip span,
-.timeline-clip small {
+.timeline-clip span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .timeline-clip span {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 650;
-}
-
-.timeline-clip small {
-  color: var(--muted);
-  font-size: 7px;
 }
 
 .clip-1 {

@@ -64,6 +64,9 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
       setSavingRenderer(false);
     }
   };
+  const recoveryNeeded = Boolean(editor.storageError || editor.error || editor.notice || editor.saving
+    || editor.stale || editor.unknown || Object.values(editor.draft.dirty).some(Boolean));
+
   return (
     <aside ref={panelRef} tabIndex={-1} className="inspector" aria-label="Scene inspector">
       <div className="inspector-heading">
@@ -71,10 +74,8 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
         <span className="mono">r{project.revision}</span>
       </div>
 
-      <section className="inspector-section">
-        <div className="inspector-section-title">Scene</div>
-        <label className="field-label">Name</label>
-        <div className="read-field">{scene.name}</div>
+      <section className="inspector-section inspector-scene-identity">
+        <h2 title={scene.name}>{scene.name}</h2>
         <label className="field-label" htmlFor="renderer">Renderer</label>
         <select
           id="renderer"
@@ -126,30 +127,36 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           <option value="approved">Approved</option>
           <option value="needs_work">Needs work</option>
         </select>
-        <label className="field-label" htmlFor="scene-duration">Duration (seconds)</label>
-        <div className="inline-save-field compact-inline">
-          <input
-            id="scene-duration"
-            aria-label="Scene duration seconds"
-            type="text"
-            inputMode="decimal"
-            value={editor.draft.raw.duration}
-            disabled={timingLocked}
-            onChange={(event) => editor.edit("duration", event.target.value)}
-          />
-          <button
-            type="button"
-            className="button compact"
-            disabled={editor.blocked || timingLocked || !duration.change}
-            onClick={() => { if (duration.change) void editor.submit(duration.change); }}
-          >
-            Ripple
-          </button>
-        </div>
-        {duration.error && <p role="status">{duration.error}</p>}
-        <div className="renderer-note">
-          <Clock3 size={13} />
-          Enter seconds or a fraction. Ripple moves later scenes and keeps recorded voice timing.
+        <div className="inspector-timing">
+          <label className="field-label inspector-timing-label" htmlFor="scene-duration">
+            <span>Duration</span>
+            {timingLocked && <span id="scene-timing-lock"><LockKeyhole size={12} aria-hidden="true" /> Timing locked</span>}
+          </label>
+          <div className="inline-save-field compact-inline">
+            <input
+              id="scene-duration"
+              aria-label="Scene duration seconds"
+              aria-describedby={timingLocked ? "scene-timing-lock" : "scene-duration-help"}
+              type="text"
+              inputMode="decimal"
+              value={editor.draft.raw.duration}
+              disabled={timingLocked}
+              onChange={(event) => editor.edit("duration", event.target.value)}
+            />
+            <button
+              type="button"
+              className="button compact"
+              disabled={editor.blocked || timingLocked || !duration.change}
+              onClick={() => { if (duration.change) void editor.submit(duration.change); }}
+            >
+              Ripple
+            </button>
+          </div>
+          {duration.error && <p role="status">{duration.error}</p>}
+          <p className={"renderer-note inspector-duration-help" + (editor.draft.dirty.duration ? " is-editing" : "")}
+            id="scene-duration-help">
+            Enter seconds or a fraction. Ripple moves later scenes and keeps voice timing.
+          </p>
         </div>
       </section>
 
@@ -167,9 +174,8 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
         {objective.error && <p role="status">{objective.error}</p>}
       </section>
 
-      <section className="inspector-section" aria-label="Inspector draft recovery">
-        <div className="inspector-section-title">Draft recovery</div>
-        <p className="renderer-note">Unsaved input stays with this scene and branch.</p>
+      <details className="inspector-section inspector-recovery" aria-label="Inspector draft recovery" open={recoveryNeeded || undefined}>
+        <summary>Draft recovery</summary>
         {editor.storageError && <p role="alert">{editor.storageError}</p>}
         {editor.error && <p role="alert">{editor.error}</p>}
         {editor.notice && <p role="status">{editor.notice}</p>}
@@ -195,7 +201,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           {editor.storageError && <button type="button" className="button compact" onClick={editor.retryBackup}>Verify Inspector recovery copy</button>}
           <button type="button" className="button compact" onClick={editor.download}>Export Inspector input</button>
         </div>
-      </section>
+      </details>
 
       <section className="inspector-section">
         <SceneBeatEditor
@@ -211,9 +217,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
 
       <section className="inspector-section">
         <div className="inspector-section-title">Locks</div>
-        {locks.length === 0 ? (
-          <p className="inspector-empty">No explicit locks.</p>
-        ) : (
+        {locks.length > 0 && (
           <div className="lock-list">
             {locks.map((lock) => (
               <div className="lock-row" key={lock.id}>
