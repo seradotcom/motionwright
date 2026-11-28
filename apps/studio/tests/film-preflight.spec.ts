@@ -103,7 +103,7 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
   await page.getByRole("button", { name: "Check Film projection" }).click();
   const report = page.getByLabel("Native Film preflight result");
   await expect(report).toContainText("Film projection supported: 1 segment(s), 450 planned frames");
-  await expect(report).toContainText("Renderer execution, actual pixels and AV mastering are not yet proven");
+  await expect(report).toContainText("Render the cut to verify actual frames.");
   await expect(page.locator(".revision-chip").first()).toHaveText(originalRevision);
   const result = await page.evaluate(() => (
     window as unknown as {
@@ -123,6 +123,9 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
 test("unsupported Film projection prevents native dispatch for unchanged inputs", async ({ page }) => {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
+  boot.project.deliverables[0].included_scene_ids = boot.project.scenes
+    .filter(scene => scene.renderer === "motion-canvas")
+    .map(scene => scene.id);
   await installRecipeAuthoringFixture(page);
   await page.addInitScript(({ initial }) => {
     const runtime = window as unknown as {

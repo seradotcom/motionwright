@@ -1,4 +1,5 @@
 use crate::{
+    assembly::fits_mlt_observation_budget,
     film::{FilmBuildOptions, plan_motion_canvas_segments},
     multi_renderer::{blender_export_path, build_blender_contribution, build_manim_plan},
 };
@@ -3226,14 +3227,12 @@ impl ProductionCoordinator {
             // An unsupported MLT observation must not prevent an otherwise
             // valid MC capture. Reserve this continuation only when the SDK
             // can admit its complete output and each source encode.
-            && semwright_video_domain::native_observation::observation_budget(
-                profile.width, profile.height, total_frames,
-            ).is_ok()
-            && segments.iter().all(|segment| {
-                semwright_video_domain::native_observation::observation_budget(
-                    profile.width, profile.height, segment.frame_count,
-                ).is_ok()
-            });
+            && fits_mlt_observation_budget(
+                profile.width,
+                profile.height,
+                total_frames,
+                segments.iter().map(|segment| segment.frame_count),
+            );
         let mlt_route = mlt_admitted.then_some(if segment_count == 1 {
             MltBudgetRoute::Direct
         } else {
@@ -3540,12 +3539,30 @@ impl ProductionCoordinator {
             )
         })?;
         original.require_original_owner(&self.service, self.client.connection())?;
-        if original.render_digest.as_deref() != Some(digest.as_str())
-            || original.scope.mlt_route.is_none()
-        {
+        if original.render_digest.as_deref() != Some(digest.as_str()) {
             return Err(Error::new(
                 ErrorCode::Conflict,
-                "MLT continuation lacks the retained original render and route",
+                "MLT continuation does not match the retained original render",
+            ));
+        }
+        if original.scope.mlt_route.is_none() {
+            let profile = project
+                .deliverables
+                .iter()
+                .find(|profile| profile.id == deliverable_id)
+                .ok_or_else(|| invalid("Native deliverable is unavailable"))?;
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                if fits_mlt_observation_budget(
+                    profile.width,
+                    profile.height,
+                    original.scope.max_render_frames,
+                    rendered.segments.iter().map(|segment| segment.frame_count),
+                ) {
+                    "The original capture has no native MLT route for this output profile"
+                } else {
+                    "This cut exceeds the native MLT verification limit at this resolution"
+                },
             ));
         }
         if let Some(options) = options

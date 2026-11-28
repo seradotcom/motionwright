@@ -645,8 +645,6 @@ export default function DeliveryProfiles({
     && selected.audio_sample_rate_hz === 48000
     && selected.color_space === "rec709"
     && selected.container === "mp4");
-  const masterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
-    && verifiedWavIntent && voiceAligned && masterPreviewToken && masterProfileSupported);
   const currentAv = avEvidence?.project_resource === "project:" + project.id && avEvidence.generation === project.generation
     && avEvidence.deliverable_id === selected?.id ? avEvidence : null;
   const currentMultiMaster = multiAvEvidence?.project_resource === "project:" + project.id && multiAvEvidence.generation === project.generation
@@ -666,7 +664,8 @@ export default function DeliveryProfiles({
     && Math.abs(voiceDurationSeconds - multiVideoSeconds) <= 1 / 48_000;
   const multiMasterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
     && verifiedWavIntent && multiVoiceAligned && multiSourceToken
-    && currentMultiSource && currentMultiSource.total_frames === multiSourceFrames
+    && currentMultiSource?.within_mlt_observation_budget === true
+    && currentMultiSource.total_frames === multiSourceFrames
     && masterProfileSupported);
   // A captioned master may be inspected from a verified SHA-bound owner
   // token, but its decoded production glyphs were NOT attested by the
@@ -714,6 +713,11 @@ export default function DeliveryProfiles({
     monoFontFamily,
   ]);
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
+  const mltObservationBlocked = !mixedRendererCut && masterProfileSupported
+    && (currentMultiSource?.within_mlt_observation_budget ?? currentPreflight?.within_mlt_observation_budget) === false;
+  const masterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
+    && verifiedWavIntent && voiceAligned && masterPreviewToken && masterProfileSupported && !mltObservationBlocked);
+  const mltLimitMessage = "This cut exceeds the native MLT verification limit at this resolution.";
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
     && hybridSource?.key === preflightKey ? hybridSource.report : null;
   const currentHybridAttempt = hybridAttempt?.key === preflightKey ? hybridAttempt.attempt : null;
@@ -1710,14 +1714,14 @@ export default function DeliveryProfiles({
               </div>
               {currentPreflight && (
                 <div className={"delivery-truth-note " +
-                  (currentPreflight.verdict === "unsupported" ? "warning" : "")}
+                  (currentPreflight.verdict === "unsupported" || mltObservationBlocked ? "warning" : "")}
                   role="status" aria-label="Native Film preflight result">
                   {currentPreflight.verdict === "projection_ready" ? (
                     <>
                       <CircleCheck size={14} aria-hidden="true" />
                       Film projection supported: {currentPreflight.segment_count} segment(s),
                       {" "}{currentPreflight.total_frames} planned frames at r{currentPreflight.revision}.
-                      Renderer execution, actual pixels and AV mastering are not yet proven by this check.
+                      {" "}{mltObservationBlocked ? mltLimitMessage : "Render the cut to verify actual frames."}
                     </>
                   ) : (
                     <>
@@ -1767,14 +1771,16 @@ export default function DeliveryProfiles({
                     </span>
                   )}
                   {currentMultiSource && (
-                    <div className="delivery-truth-note" role="status"
-                      aria-label="Multi-segment source preflight result">
+                    <div className={"delivery-truth-note" + (mltObservationBlocked ? " warning" : "")}
+                      role="status" aria-label="Multi-segment source preflight result">
                       <CircleCheck size={14} aria-hidden="true" />
                       Manifest-ready at r{currentMultiSource.revision}:
                       {" "}{currentMultiSource.segments.length} segments,
                       {" "}{currentMultiSource.total_frames} exact frames,
                       {" "}MLT profile {currentMultiSource.mlt_profile}.
-                      This check covers source manifests. Assemble the master in the audiovisual mastering panel.
+                      {" "}{currentMultiSource.within_mlt_observation_budget === false ? mltLimitMessage
+                        : currentMultiSource.within_mlt_observation_budget === true ? "Within the native MLT verification limit."
+                          : "Native MLT capacity is unavailable for this result."}
                     </div>
                   )}
                 </div>
@@ -1827,6 +1833,7 @@ export default function DeliveryProfiles({
                   </button>
                 )}
               </div>
+              {mltObservationBlocked && <p role="status" className="delivery-truth-note warning">{mltLimitMessage}</p>}
               {!mixedRendererCut && !masterPreviewToken && !multiSourceToken && (
                 <div className="delivery-truth-note">
                   <CircleDashed size={14} /> Render the saved Motion Canvas cut or reopen its original saved capture before mastering.
