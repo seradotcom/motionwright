@@ -240,7 +240,7 @@
 }
 
 .project-library-id {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
 }
 

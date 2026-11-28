@@ -51,6 +51,7 @@ jobs:
           cargo test --locked -p motionwright-native --lib film::tests::long_film_partitions_native_observations_at_exact_scene_boundaries -- --exact
           cargo test --locked -p motionwright-native --lib film::tests::native_film_preserves_static_camera_zoom_without_reflowing_the_cut -- --exact
           cargo test --locked -p motionwright-native --lib film::tests::native_film_camera_preserves_safe_area_and_rejects_rotation -- --exact
+          cargo test --locked -p motionwright-native --lib film::tests::out_of_safe_area_canvas_nodes_fail_before_driver_dispatch -- --exact
           cargo test --locked -p motionwright-native --lib assembly::tests::mlt_observation_budget_requires_both_source_encodes_and_complete_cut -- --exact
           cargo test --locked -p motionwright-native --lib production::tests::unobservable_native_text_remains_a_verification_failure -- --exact
           cargo test --locked -p motionwright-native --lib production::saved_motion::tests::plan_budget_preserves_original_capture_inputs -- --exact

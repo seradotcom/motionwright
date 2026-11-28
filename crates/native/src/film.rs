@@ -1464,9 +1464,14 @@ fn validate_static_safe_area(
         || right - epsilon > f64::from(output.width) - output.safe_area.right
         || bottom - epsilon > f64::from(output.height) - output.safe_area.bottom
     {
+        let name = node.name.trim();
+        let layer = if name.is_empty() || name.chars().any(char::is_control) {
+            format!("Layer {}", node.id)
+        } else {
+            format!("Layer \"{name}\"")
+        };
         return Err(unsupported(format!(
-            "Canvas node {} exceeds the deterministic Motionwright safe area after variant replan",
-            node.id
+            "{layer} crosses the safe area. Move the layer or adjust the scene framing."
         )));
     }
     Ok(())
@@ -5638,7 +5643,7 @@ mod tests {
         assert!(
             error
                 .message
-                .contains("deterministic Motionwright safe area")
+                .starts_with("Layer \"text fixture\" crosses the safe area.")
         );
     }
 

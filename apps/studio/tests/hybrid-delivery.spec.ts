@@ -17,7 +17,10 @@ test("five saved hybrid scenes route through three sources and preserve the orig
   await page.goto("/tests/fixtures/hybrid-delivery.html?layout=grouped-motion");
   await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
   await expect(page.getByRole("button",{name:"Render native segments",exact:true})).toBeDisabled();
-  await expect(page.getByLabel("First native production readiness", { exact: true })).toContainText("Use Check hybrid sources in Native hybrid master");
+  const readiness=page.getByLabel("First native production readiness", { exact: true });
+  await readiness.getByRole("link",{name:"Native hybrid master"}).press("Enter");
+  await expect(page).toHaveURL(/#delivery-hybrid-master$/);
+  await expect(page.getByRole("navigation",{name:"Delivery sections"}).getByRole("link",{name:"Master"})).toHaveAttribute("href","#delivery-hybrid-master");
   await expect(page.getByRole("button",{name:"Assemble native AV master",exact:true})).toHaveCount(0);
   await ready(page);
   await expect(panel(page).getByRole("status")).toContainText("3 sources checked for 5.00 s");
@@ -42,7 +45,8 @@ test("a two-source cut checks and creates a master with the normal render permis
   await panel(page).getByRole("button",{name:"Create hybrid master",exact:true}).click();
   const master=panel(page).getByLabel("Completed original hybrid master");
   await expect(master).toContainText("c".repeat(64));
-  await expect(master).toContainText("4.00 s · H.264/AAC");
+  await expect(master.getByText("4.00 s",{exact:true})).toBeVisible();
+  await expect(master.getByText("H.264/AAC",{exact:true})).toBeVisible();
   const observed=await commands(page);
   expect(observed.filter(call=>call.command==="render_native_hybrid_master")).toHaveLength(1);
   expect(observed.filter(call=>call.command==="issue_effect_grant").map(call=>call.request.effect)).toEqual(["render_local"]);

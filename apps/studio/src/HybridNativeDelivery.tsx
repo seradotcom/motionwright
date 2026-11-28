@@ -6,6 +6,8 @@ import type {DeliveryProjectState} from "./deliveryProfileDraft";
 import {streamClockIssue,type HybridFailure,type HybridMasterResult,type HybridSourcePreflight} from "./hybridNative";
 import type {Project} from "./types";
 
+export const hybridMasterSectionId = "delivery-hybrid-master";
+
 export type HybridDeliveryAttempt=
   |{status:"dispatching"}
   |{status:"completed";result:HybridMasterResult}
@@ -27,7 +29,7 @@ export default function HybridNativeDelivery({
   const key=hint?JSON.stringify([project.id,project.generation,project.revision,deliverableId,
     hint.mux_receipt_id,hint.master_sha256]):null;
   const reviewing=Boolean(key&&reviewKey===key);
-  return <section className="caption-export-panel" aria-label="Native hybrid master">
+  return <section className="caption-export-panel" id={hybridMasterSectionId} tabIndex={-1} aria-label="Native hybrid master">
     <header><div><strong>Native hybrid master</strong>
       <span>Combine Motion Canvas and Manim with the original voice track in one MP4.</span></div></header>
     <p className="delivery-truth-note">
@@ -59,7 +61,8 @@ export default function HybridNativeDelivery({
     {result&&<>
       <div className="portable-plan" aria-label="Completed original hybrid master" role="status">
         <div><span>Saved source</span><strong>r{result.revision}</strong></div>
-        <div><span>Master</span><strong>{(result.frame_count/result.fps_num).toFixed(2)} s · H.264/AAC</strong></div>
+        <div><span>Duration</span><strong>{(result.frame_count/result.fps_num).toFixed(2)} s</strong></div>
+        <div><span>Video and audio</span><strong>H.264/AAC</strong></div>
         <div><span>Original SHA-256</span><code>{result.master_sha256}</code></div>
       </div>
       {result.review_warning&&<p role="status">{result.review_warning}</p>}
