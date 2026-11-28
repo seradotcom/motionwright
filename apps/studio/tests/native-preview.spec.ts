@@ -709,7 +709,7 @@ test("explicit Window reuse failure never dispatches a cold replacement or promo
   const boot = await installNativeWindowFixture(page);
   await prepareWindowThroughUi(page, boot);
   await page.getByRole("button", { name: "Capture native window", exact: true }).click();
-  await expect(page.getByLabel("Native window evidence")).toContainText("PREVIEW ONLY");
+  await expect(page.getByLabel("Native window evidence")).toContainText("Preview only");
   await page.evaluate(() => { (window as unknown as { __MW_WINDOW_FIXTURE__: SyntheticWindowHarness }).__MW_WINDOW_FIXTURE__.rejectWarm = true; });
   await page.getByRole("button", { name: "Reuse original window", exact: true }).click();
   await expect(page.getByRole("region", { name: "Native window controls", exact: true })).toContainText("Original window reuse failed; no fallback capture was dispatched.");
@@ -731,7 +731,7 @@ test("a saved unrelated revision can request its original window and display onl
   const boot = await installNativeWindowFixture(page);
   const revision = await prepareWindowThroughUi(page, boot);
   await page.getByRole("button", { name: "Capture native window", exact: true }).click();
-  await expect(page.getByLabel("Native window evidence")).toContainText("PREVIEW ONLY");
+  await expect(page.getByLabel("Native window evidence")).toContainText("Preview only");
 
   await page.getByRole("button", { name: "Brief", exact: true }).click();
   await page.locator("#project-title-rich").fill("Same visual composition");
@@ -767,7 +767,7 @@ test("Window PNG browser decode failure retries only the selected frame on an ex
   await prepareWindowThroughUi(page, boot);
   await page.evaluate(() => { (window as unknown as { __MW_WINDOW_FIXTURE__: SyntheticWindowHarness }).__MW_WINDOW_FIXTURE__.invalidDecode = true; });
   await page.getByRole("button", { name: "Capture native window", exact: true }).click();
-  await expect(page.getByLabel("Native window evidence")).toContainText("PREVIEW ONLY");
+  await expect(page.getByLabel("Native window evidence")).toContainText("Preview only");
   await page.getByRole("button", { name: "Step forward one frame", exact: true }).click();
   await page.getByRole("button", { name: "Show window frames", exact: true }).click();
   const frame = page.getByRole("region", { name: "Native window PNG frame preview", exact: true });
@@ -803,7 +803,7 @@ test("reduced native window selection uses provider raster identity without chan
   await page.getByRole("button",{name:"Show window frames",exact:true}).click();
   const frame=page.getByRole("region",{name:"Native window PNG frame preview",exact:true});
   await expect.poll(()=>frame.getByRole("img").evaluate(image=>(image as HTMLImageElement).naturalWidth)).toBe(profile.width/2);
-  await expect(frame).toContainText("not full-resolution source fidelity");
+  await expect(frame).toContainText("Reduced-resolution preview 960 × 540");
   await page.getByRole("button",{name:"Reuse original window",exact:true}).click();
   await expect.poll(async()=>(await nativeWindowTrace(page,"render_motion_canvas_window")).length).toBe(2);
   await expect(page.getByRole("button",{name:"Capture native window",exact:true})).toBeEnabled();

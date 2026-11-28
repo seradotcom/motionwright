@@ -166,6 +166,7 @@ export default function NativeFrameStage({
   const requested=describeFrame(selection.frameIndex);
   const actual=ready?describeFrame(ready.frameIndex):null;
   const sourceRevision=windowReceipt?.response.window.original_revision ?? project.revision;
+  const raster=windowReceipt?.response.window.raster;
   const frameStatus=visibleFailure ? "Readback unavailable"
     : !exact ? "Waiting for requested PNG"
       : previewTier(editorialPlaying)==="sampled_scrub" ? "Sampled source PNG during scrub" : "Settled exact source PNG";
@@ -220,7 +221,7 @@ export default function NativeFrameStage({
         <span>Segment frame {windowReceipt.response.window.segment_window.start+(ready?.frameIndex??selection.frameIndex)}</span>
         <span>Preview only</span>
       </>}
-      {windowReceipt?.response.window.raster && <span>Native {windowReceipt.response.window.raster.scale} raster {windowReceipt.response.window.raster.width} × {windowReceipt.response.window.raster.height}</span>}
+      {raster && <span>Reduced-resolution preview {raster.width} × {raster.height}</span>}
       <span>{frameStatus}</span>
     </div>
   </div>;
