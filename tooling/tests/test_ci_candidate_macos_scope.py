@@ -119,6 +119,48 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", attestation)
         self.assertIn("needs: [linux, windows, macos]", attestation)
 
+
+    def test_installed_first_use_is_explicit_and_uses_the_verified_copy(self) -> None:
+        self.assertIn("      verify_macos_first_use:\n", self.workflow[:3000])
+        self.assertRegex(
+            self.workflow.split("      verify_macos_first_use:\n", 1)[1],
+            r"^        description: [^\n]+\n        required: false\n"
+            r"        type: boolean\n        default: false\n",
+        )
+        mac = job_source(self.workflow, "macos")
+        before, first_use = mac.split("      - name: Observe installed macOS first use and cold reopen\n", 1)
+        self.assertIn("python3 -B tooling/ci_macos_dependency_capture.py verify", before)
+        self.assertIn("inputs.verification_scope == 'macos_bundle'", first_use)
+        self.assertIn("inputs.verify_macos_first_use", first_use)
+        self.assertIn("python3 -B tooling/macos_installed_first_use.py", first_use)
+        self.assertIn("name: motionwright-macos-installed-first-use-", first_use)
+
+
+
+    def test_first_use_gate_denies_other_contexts_before_accessibility(self) -> None:
+        import sys
+        sys.path.insert(0, str(ROOT / "tooling"))
+        from macos_installed_first_use import admit_runner
+
+        sha = "1" * 40
+        expected = {
+            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REPOSITORY": "seradotcom/motionwright", "GITHUB_REF": INTEGRATION_REF,
+            "GITHUB_WORKFLOW_REF": (
+                "seradotcom/motionwright/.github/workflows/package-candidate.yml@" + INTEGRATION_REF
+            ),
+            "GITHUB_RUN_ATTEMPT": "1", "GITHUB_JOB": "macos",
+            "GITHUB_SHA": sha, "GITHUB_WORKFLOW_SHA": sha, "GITHUB_RUN_ID": "459",
+            "RUNNER_ENVIRONMENT": "github-hosted", "MW_MACOS_CANDIDATE_SCOPE": SCOPE,
+            "MW_MACOS_VERIFY_FIRST_USE": "true",
+        }
+        self.assertEqual(admit_runner(expected, "Darwin", "arm64"), (sha, "459"))
+        for name in expected:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "not_admitted"):
+                admit_runner(dict(expected, **{name: "foreign"}), "Darwin", "arm64")
+        with self.assertRaisesRegex(ValueError, "runner_not_admitted"):
+            admit_runner(expected, "Darwin", "x86_64")
+
     def test_selected_contract_runs_on_every_macos_only_attempt(self) -> None:
         policy = job_source(self.workflow, "receipt-policy")
         self.assertEqual(

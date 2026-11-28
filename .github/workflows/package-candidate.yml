@@ -21,6 +21,12 @@ on:
           - nsis_lifecycle
           - linux_first_use_source
           - linux_first_use
+      verify_macos_first_use:
+        description: Observe the same-job installed app after verifying the isolated macOS bundle
+        required: false
+        type: boolean
+        default: false
+
       check_aac31_cli:
         description: Rebuild the pinned Semwright CLI within linux_first_use_source and report its digest
         required: false
@@ -90,6 +96,7 @@ on:
       - "tooling/tests/test_distribution_build_record.py"
       - "tooling/tests/test_ci_windows_internal_candidate.py"
       - "tooling/tests/test_ci_candidate_macos_scope.py"
+      - "tooling/macos_installed_first_use.py"
       - "tooling/tests/test_ci_candidate_linux_scope.py"
       - "tooling/ci_windows_dependency_capture.py"
       - "tooling/nsis_static_uninstaller.py"
@@ -226,6 +233,7 @@ on:
       - "tooling/tests/test_distribution_build_record.py"
       - "tooling/tests/test_ci_windows_internal_candidate.py"
       - "tooling/tests/test_ci_candidate_macos_scope.py"
+      - "tooling/macos_installed_first_use.py"
       - "tooling/tests/test_ci_candidate_linux_scope.py"
       - "tooling/ci_windows_dependency_capture.py"
       - "tooling/nsis_static_uninstaller.py"
@@ -4904,6 +4912,25 @@ jobs:
             ci-evidence/macos-cargo-binding.json
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Observe installed macOS first use and cold reopen
+        if: github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'macos_bundle' && inputs.verify_macos_first_use
+        timeout-minutes: 4
+        env:
+          MW_MACOS_VERIFY_FIRST_USE: 'true'
+        run: python3 -B tooling/macos_installed_first_use.py
+      - name: Preserve the isolated macOS first-use observation
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'macos_bundle' && inputs.verify_macos_first_use
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: motionwright-macos-installed-first-use-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/motionwright-macos-first-use-${{ github.run_id }}-1/create-intent.json
+            ${{ runner.temp }}/motionwright-macos-first-use-${{ github.run_id }}-1/result.json
+          if-no-files-found: warn
+          retention-days: 30
+
+
 
   # Keep OIDC/Sigstore/attestation write permissions in this dedicated job.
   # The three package-build jobs continue to have contents:read only.
