@@ -158,6 +158,101 @@ test("lost creation response retains one original request and readonly recovery 
   } finally { service.invoke = original; }
 });
 
+for (const lost of [false, true]) {
+  test(`a large saved project opens in pages after ${lost ? "creation recovery" : "creation acknowledgement"}`, async ({ page, lifecycle }) => {
+    const { service, peers } = lifecycle;
+    const invoke = service.invoke.bind(service);
+    let saved: Project | undefined;
+    service.invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+      const result = await invoke<T>(command, args);
+      if (command === "create_project") {
+        saved = (result as { project: Project }).project;
+        const peer = await service.peer();
+        peers.push(peer);
+        for (let ordinal = 1; ordinal <= 65; ordinal++) {
+          saved = await peer.apply(saved, { type: "add_scene", name: `Saved scene ${ordinal}`,
+            objective: "Preserve later committed work", duration_seconds: 1 });
+        }
+        if (lost) throw new Error("Lost original creation response after SQLite commit");
+      }
+      return result;
+    };
+    try {
+      await page.goto("/");
+      await openLibrary(page);
+      await dialog(page).getByLabel("Project title").fill("Original project with later saved scenes");
+      const start = service.transcript.length;
+      await button(page, "Create project").click();
+      if (lost) {
+        await expect(dialog(page).getByRole("alert")).toContainText("Lost original creation response", { timeout: 20_000 });
+        expect(await creationCopies(page)).toHaveLength(1);
+        await page.reload();
+        await openLibrary(page);
+        await button(page, "Check creation result").click();
+      }
+      await expect(page.getByRole("heading", { name: "Scenes 1–64 of 65", exact: true })).toBeVisible({ timeout: 20_000 });
+      await expect(dialog(page)).not.toBeVisible();
+      expect(await creationCopies(page)).toEqual([]);
+      await button(page, "Next scenes").click();
+      await expect(page.getByRole("list", { name: "Loaded scene summaries" })).toContainText("Saved scene 65");
+      expect(service.transcript.slice(start).filter(entry => entry.direction === "request" && "command" in entry.payload
+        && ["get_project", "open_project"].includes(entry.payload.command))).toEqual([]);
+      expect(calls(service, "create_project")).toHaveLength(1);
+      expect(calls(service, "issue_project_creation_grant")).toHaveLength(1);
+      expect(calls(service, "recover_project_creation")).toHaveLength(lost ? 1 : 0);
+      expect(await service.project(saved!.id)).toEqual(saved);
+    } finally { service.invoke = invoke; }
+  });
+}
+
+test("creation recovery refuses a later read of the same ID from another generation", async ({ page, lifecycle }, testInfo) => {
+  const { service } = lifecycle;
+  const restored = await ScopedChangeService.create({
+    databasePath: testInfo.outputPath("restored-generation", "studio.sqlite3"),
+    seedFixture: false, desktopInvokeFixture: true,
+  });
+  const invoke = service.invoke.bind(service);
+  let original: Project | undefined;
+  let recovered = false;
+  service.invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+    // Switch only the subsequent project reads, after the first Store has
+    // actually verified and returned the original creation receipt.
+    if (recovered && ["project_projection_head", "open_project"].includes(command)) {
+      return restored.invoke<T>(command, args);
+    }
+    const result = await invoke<T>(command, args);
+    if (command === "create_project") {
+      original = (result as { project: Project }).project;
+      throw new Error("Lost original creation response");
+    }
+    if (command === "recover_project_creation") recovered = true;
+    return result;
+  };
+  try {
+    await page.goto("/");
+    await openLibrary(page);
+    await dialog(page).getByLabel("Project title").fill("Original creation generation");
+    await button(page, "Create project").click();
+    await expect(dialog(page).getByRole("alert")).toContainText("Lost original creation response");
+    const bundle = testInfo.outputPath("generation-original");
+    await service.exportBundle(original!, bundle);
+    const plan = await restored.inspectBundle(bundle);
+    const replacement = await restored.importBundle(bundle, plan.fingerprint);
+    expect(replacement.id).toBe(original!.id);
+    expect(replacement.generation).not.toBe(original!.generation);
+    await button(page, "Check creation result").click();
+    await expect(dialog(page).getByRole("alert")).toContainText("different creation generation");
+    expect(await page.evaluate(key => localStorage.getItem(key), SELECTION)).toBeNull();
+    expect(await creationCopies(page)).toHaveLength(1);
+    expect(calls(service, "recover_project_creation")).toHaveLength(1);
+    expect(calls(service, "create_project")).toHaveLength(1);
+    expect(await service.project(original!.id)).toEqual(original);
+  } finally {
+    service.invoke = invoke;
+    await restored.close();
+  }
+});
+
 test("typing a second project title during first creation survives the empty-to-editor transition", async ({ page, lifecycle }) => {
   const { service } = lifecycle; const original = service.invoke.bind(service);
   const observed = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let armed = true;

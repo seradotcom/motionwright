@@ -1556,6 +1556,17 @@ function ProjectRail({
 }
 
 
+async function openCreatedProjectView(original: Project): Promise<StudioProjectView> {
+  // The creation receipt identifies revision zero. Browse the current head
+  // with the same size limits as a library open, including later saved edits.
+  const view = await openSavedProjectView(original.id);
+  const generation = view.kind === "full" ? view.boot.project.generation : view.head.identity.generation;
+  if (projectViewId(view) !== original.id || generation !== original.generation) {
+    throw new Error("The saved project belongs to a different creation generation. The creation record was retained.");
+  }
+  return view;
+}
+
 export default function App() {
   const [view, setView] = useState<StudioProjectView | null>(null);
   const viewRef = useRef<StudioProjectView | null>(view);
@@ -1785,31 +1796,33 @@ export default function App() {
     if (warning) setLibraryNotice(previous => [previous, warning].filter(Boolean).join(" "));
   }, []);
 
-  const createLibraryProject = useCallback(async (title: string, template?: "motion-study-v1"): Promise<Project> => {
-    const nativeSdk = bootRef.current?.native_sdk ?? shellSdkRef.current;
-    if (!nativeSdk) throw new Error("Studio information is not ready. Retry opening the library.");
+  const createLibraryProject = useCallback(async (title: string, template?: "motion-study-v1"): Promise<Pick<Project, "id">> => {
+    if (!(bootRef.current?.native_sdk ?? shellSdkRef.current)) {
+      throw new Error("Studio information is not ready. Retry opening the library.");
+    }
     const saved = readProjectSelection();
     const source = projectViewRevision(viewRef.current);
-    let observed: Awaited<ReturnType<typeof createProjectWithRetainedIntent>> | undefined;
     try {
-      const opened = await mutationGate.current.create<Project>(bootRef.current?.project ?? null,
-        () => bootRef.current?.project ?? null,
-        async () => {
-          observed = await createProjectWithRetainedIntent(title, undefined, undefined, template);
-          // The receipt is the original r0. Read current authority separately,
-          // including revisions authored after the creation transaction.
-          const current = await openSavedProjectView(observed.outcome.project.id, "editor");
-          if (current.kind !== "full") throw new Error("The new project's complete editor is unavailable. Recover its original creation request.");
-          return current.boot.project;
-        }, value => publishOpenedProject(value, nativeSdk), setBusy,
-        { source, current: () => projectViewRevision(viewRef.current) });
-      rememberSelection(opened, saved);
-      if (observed) finishObservedCreation(observed.copy, observed.warning);
-      return opened;
+      const opened = await mutationGate.current.createView({
+        source,
+        current: () => projectViewRevision(viewRef.current),
+        requestedProjectId: null,
+        load: async () => {
+          const { outcome, copy, warning } = await createProjectWithRetainedIntent(title, undefined, undefined, template);
+          return { view: await openCreatedProjectView(outcome.project), copy, warning };
+        },
+        view: value => projectViewRevision(value.view),
+        publish: value => publishOpenedView(value.view),
+        pending: setBusy,
+      });
+      const identity = { id: projectViewId(opened.view) };
+      rememberSelection(identity, saved);
+      finishObservedCreation(opened.copy, opened.warning);
+      return identity;
     } finally { refreshCreations(); }
-  }, [publishOpenedProject, rememberSelection, finishObservedCreation, refreshCreations]);
+  }, [publishOpenedView, rememberSelection, finishObservedCreation, refreshCreations]);
 
-  const recoverLibraryCreation = useCallback(async (copy: ProjectCreationCopy): Promise<Project | null> => {
+  const recoverLibraryCreation = useCallback(async (copy: ProjectCreationCopy): Promise<Pick<Project, "id"> | null> => {
     const source = projectViewRevision(viewRef.current);
     const saved = readProjectSelection();
     try {
@@ -1818,16 +1831,17 @@ export default function App() {
         setLibraryNotice(observed.warning);
         return null;
       }
+      const original = observed.outcome.project;
       const opened = await mutationGate.current.readView({
         source, current: () => projectViewRevision(viewRef.current),
-        requestedProjectId: observed.outcome.project.id,
-        load: () => openSavedProjectView(observed.outcome!.project.id, "editor"),
+        requestedProjectId: original.id,
+        load: () => openCreatedProjectView(original),
         view: projectViewRevision, publish: publishOpenedView, pending: setBusy,
       });
-      if (opened.kind !== "full") throw new Error("The recovered project's complete editor is unavailable. Its creation record was retained.");
-      rememberSelection(opened.boot.project, saved);
+      const identity = { id: projectViewId(opened) };
+      rememberSelection(identity, saved);
       finishObservedCreation(observed.copy, observed.warning);
-      return opened.boot.project;
+      return identity;
     } finally { refreshCreations(); }
   }, [publishOpenedView, rememberSelection, finishObservedCreation, refreshCreations]);
 
