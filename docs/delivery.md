@@ -77,7 +77,7 @@ Renderer/runtime prerequisites remain independently owned. Motionwright does not
 
 ## Media delivery
 
-In Desktop, open **Deliver**, choose the output profile, and use **Find saved MP4s** to select a verified original. **Prepare private delivery** shows the source revision, SHA-256 and expected slot commit. **Approve and commit privately** keeps the approved MP4 and its manifest in the project’s local media store. If the slot changed or confirmation was interrupted, use **Inspect private slot** before approving another delivery.
+In Desktop, open **Deliver**, choose the output profile, and use **Find saved MP4s** to select a verified original. **Prepare private delivery** shows the source revision, SHA-256 and expected slot commit. **Approve and commit privately** keeps the approved MP4 and its manifest in the project’s local media store. If the slot changed or confirmation was interrupted, use **Inspect private slot**. An interrupted approval stays pending across reloads while the slot still has its previous head. Inspecting the committed result or a later slot head allows a fresh approval.
 
 Configuring a profile never creates a media-success claim. The current direct pinned MLT final-master path is deliberately narrower than the profile model and accepts H.264/AAC, 48 kHz, Rec.709, MP4 only; other combinations remain versioned intent and fail as unsupported until a native production path proves them.
 

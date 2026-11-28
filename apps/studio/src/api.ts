@@ -3090,20 +3090,77 @@ export interface PrivateDeliveryPlan {
 export interface PreparedPrivateDelivery { plan: PrivateDeliveryPlan; subject: string }
 export interface PrivateDeliveryManifest { commit_id: string; plan: PrivateDeliveryPlan }
 
+function isPrivateDeliveryId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
+    && value !== "00000000-0000-0000-0000-000000000000";
+}
+
+function privateDeliveryKey(project: Project, deliverableId: string) {
+  return ["motionwright", "private-delivery", "v1", project.id, project.generation, deliverableId].join(":");
+}
+
+function readPendingPrivateDelivery(key: string): string | null | undefined {
+  try { return localStorage.getItem(key); }
+  catch { return undefined; }
+}
+
+export function privateDeliveryNeedsInspection(project: Project, deliverableId: string) {
+  return readPendingPrivateDelivery(privateDeliveryKey(project, deliverableId)) !== null;
+}
+
+function requirePrivateDeliveryReady(key: string) {
+  if (readPendingPrivateDelivery(key) !== null) {
+    throw new Error("Inspect the slot before another private delivery.");
+  }
+}
+
+function clearPendingPrivateDelivery(key: string, pending: string) {
+  if (readPendingPrivateDelivery(key) !== pending) return;
+  try { localStorage.removeItem(key); }
+  catch { /* Keep effects fenced if local retention is unavailable. */ }
+}
+
+function privateDeliveryResolved(manifest: PrivateDeliveryManifest, pending: string) {
+  try {
+    const original: PrivateDeliveryPlan = JSON.parse(pending);
+    return original.project_id === manifest.plan.project_id && original.generation === manifest.plan.generation
+      && original.deliverable_id === manifest.plan.deliverable_id
+      && (original.previous_commit_id === null || isPrivateDeliveryId(original.previous_commit_id))
+      && manifest.commit_id !== original.previous_commit_id;
+  } catch { return false; }
+}
+
+function privateDeliveryFailure(cause: unknown, subject: string) {
+  if (!cause || typeof cause !== "object") return;
+  const reply = cause as Record<string, unknown>;
+  if (reply.schema === "motionwright.private-delivery-failure/1" && reply.subject === subject
+    && (reply.certainty === "not_started" || reply.certainty === "outcome_unknown") && typeof reply.message === "string") {
+    return { certainty: reply.certainty, message: reply.message };
+  }
+}
+
 export async function inspectPrivateDelivery(project: Project, deliverableId: string) {
   if (!isTauri()) throw new Error("Private delivery requires the desktop runtime.");
+  const key = privateDeliveryKey(project, deliverableId);
+  const pending = readPendingPrivateDelivery(key);
   const manifest = await invoke<PrivateDeliveryManifest | null>("inspect_private_delivery", {
     request: { project_id: project.id, generation: project.generation, deliverable_id: deliverableId },
   });
-  if (manifest && (manifest.plan.project_id !== project.id || manifest.plan.generation !== project.generation
-    || manifest.plan.deliverable_id !== deliverableId)) {
+  if (manifest && (!isPrivateDeliveryId(manifest.commit_id) || manifest.plan.project_id !== project.id
+    || manifest.plan.generation !== project.generation || manifest.plan.deliverable_id !== deliverableId)) {
     throw new Error("Private delivery returned a different slot.");
+  }
+  // A different current head fences the old plan at the same transactional CAS.
+  // An empty or unchanged slot cannot tell us whether that plan is still in flight.
+  if (manifest && typeof pending === "string" && privateDeliveryResolved(manifest, pending)) {
+    clearPendingPrivateDelivery(key, pending);
   }
   return manifest;
 }
 
 export async function preparePrivateDelivery(project: Project, deliverableId: string, hint: SavedMasterHint) {
   if (!isTauri()) throw new Error("Private delivery requires the desktop runtime.");
+  requirePrivateDeliveryReady(privateDeliveryKey(project, deliverableId));
   const prepared = await invoke<PreparedPrivateDelivery>("prepare_private_delivery", {
     request: { project_id: project.id, generation: project.generation, revision: project.revision,
       deliverable_id: deliverableId, mux_receipt_id: hint.mux_receipt_id, expected_master_sha256: hint.master_sha256 },
@@ -3120,19 +3177,36 @@ export async function preparePrivateDelivery(project: Project, deliverableId: st
 }
 
 export async function commitPrivateDelivery(project: Project, prepared: PreparedPrivateDelivery, beforeDispatch: NativeDeliveryDispatchCheck) {
+  const key = privateDeliveryKey(project, prepared.plan.deliverable_id);
   beforeDispatch();
+  requirePrivateDeliveryReady(key);
   const grant = await issueEffectGrant("promote_private_delivery", project, prepared.subject);
   beforeDispatch();
-  const manifest = await invoke<PrivateDeliveryManifest>("commit_private_delivery", {
-    request: { plan: prepared.plan, effect_grant: grant.token },
-  });
+  requirePrivateDeliveryReady(key);
+  const pending = JSON.stringify(prepared.plan);
+  localStorage.setItem(key, pending);
+  if (readPendingPrivateDelivery(key) !== pending) {
+    throw new Error("The private delivery could not be retained before dispatch.");
+  }
+  let manifest: PrivateDeliveryManifest;
+  try {
+    manifest = await invoke<PrivateDeliveryManifest>("commit_private_delivery", {
+      request: { plan: prepared.plan, effect_grant: grant.token },
+    });
+  } catch (cause) {
+    const failure = privateDeliveryFailure(cause, prepared.subject);
+    if (failure?.certainty === "not_started") clearPendingPrivateDelivery(key, pending);
+    throw failure ? new Error(failure.message) : cause;
+  }
   const plan = manifest.plan, expected = prepared.plan;
-  if (plan.project_id !== expected.project_id || plan.generation !== expected.generation
-    || plan.revision !== expected.revision || plan.deliverable_id !== expected.deliverable_id
-    || plan.mux_receipt_id !== expected.mux_receipt_id || plan.previous_commit_id !== expected.previous_commit_id
-    || plan.artifact.sha256 !== expected.artifact.sha256 || plan.artifact.size_bytes !== expected.artifact.size_bytes) {
+  if (!isPrivateDeliveryId(manifest.commit_id) || plan.project_id !== expected.project_id
+    || plan.generation !== expected.generation || plan.revision !== expected.revision
+    || plan.deliverable_id !== expected.deliverable_id || plan.mux_receipt_id !== expected.mux_receipt_id
+    || plan.previous_commit_id !== expected.previous_commit_id || plan.artifact.sha256 !== expected.artifact.sha256
+    || plan.artifact.size_bytes !== expected.artifact.size_bytes) {
     throw new Error("Private delivery returned a different receipt. Inspect the slot.");
   }
+  clearPendingPrivateDelivery(key, pending);
   return manifest;
 }
 

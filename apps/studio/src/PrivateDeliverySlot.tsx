@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  commitPrivateDelivery, inspectPrivateDelivery, preparePrivateDelivery,
+  commitPrivateDelivery, inspectPrivateDelivery, preparePrivateDelivery, privateDeliveryNeedsInspection,
   type PreparedPrivateDelivery, type PrivateDeliveryManifest,
 } from "./api";
 import { captureDeliveryDispatch, type DeliveryProjectState } from "./deliveryProfileDraft";
@@ -21,10 +21,12 @@ export default function PrivateDeliverySlot({ project, deliverableId, hint, bloc
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
   const mounted = useRef(true);
-  const ready = !blocked && !needsInspection && hint !== null
+  const sourceReady = !blocked && hint !== null
     && project.deliverables.find(profile => profile.id === deliverableId)?.burn_in_captions === false;
-  const live = useRef({ project, deliverableId, prepared, ready, blocked, currentProjectState });
-  live.current = { project, deliverableId, prepared, ready, blocked, currentProjectState };
+  const pendingInspection = needsInspection || privateDeliveryNeedsInspection(project, deliverableId);
+  const ready = sourceReady && !pendingInspection;
+  const live = useRef({ project, deliverableId, prepared, sourceReady, blocked, currentProjectState });
+  live.current = { project, deliverableId, prepared, sourceReady, blocked, currentProjectState };
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -76,7 +78,7 @@ export default function PrivateDeliverySlot({ project, deliverableId, hint, bloc
       return {
         currentProject: now.currentProjectState(), renderedProject: now.project, profileId: now.deliverableId,
         inputSerial: 0, renderedInputSerial: 0, actionKey: now.prepared?.subject ?? "",
-        ready: now.ready, draftBlocked: now.blocked, mounted: mounted.current,
+        ready: now.sourceReady, draftBlocked: now.blocked, mounted: mounted.current,
       };
     });
     const result = await commitPrivateDelivery(project, prepared, gesture.beforeDispatch);
@@ -104,5 +106,8 @@ export default function PrivateDeliverySlot({ project, deliverableId, hint, bloc
         onClick={() => void run(approve, true)}>Approve and commit privately</button>
     </div>}
     {error && <p role="alert">{error}</p>}
+    {!error && pendingInspection && !busy && <p role="alert">
+      Inspect the slot before approving another private delivery. The previous outcome is not yet confirmed.
+    </p>}
   </section>;
 }

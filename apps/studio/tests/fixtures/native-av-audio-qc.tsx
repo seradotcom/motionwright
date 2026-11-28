@@ -27,7 +27,7 @@ export interface AudioQcComponentHarness {
   calls(): AudioQcFixtureCall[];
   setSelection(value: AudioQcFixtureSelection): Promise<void>;
   resolve(id: number, response: unknown): Promise<void>;
-  reject(id: number, diagnostic: string): Promise<void>;
+  reject(id: number, diagnostic: unknown): Promise<void>;
   unmount(): Promise<void>;
   mount(): Promise<void>;
   settle(): Promise<void>;
@@ -56,7 +56,7 @@ let projectSerial = 0;
 const calls: AudioQcFixtureCall[] = [];
 const replies = new Map<number, {
   resolve(value: unknown): void;
-  reject(reason: Error): void;
+  reject(reason: unknown): void;
 }>();
 const privateDeliveryMode = new URLSearchParams(window.location.search).get("private-delivery") === "1";
 const paint = () => new Promise<void>(resolve =>
@@ -152,7 +152,7 @@ window.__NATIVE_AV_AUDIO_QC__ = {
     await paint();
   },
   async reject(id, diagnostic) {
-    take(id).reject(new Error(diagnostic));
+    take(id).reject(typeof diagnostic === "string" ? new Error(diagnostic) : structuredClone(diagnostic));
     await paint();
   },
   async unmount() { mounted = false; render(); await paint(); },
