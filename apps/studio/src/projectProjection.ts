@@ -8,7 +8,13 @@ import {
 import type { Bootstrap, CanvasNode, RationalTime, RendererKind, SceneStatus } from "./types";
 
 export type ProjectionIdentity = ProjectionRevision;
-export interface ProjectionHead { identity: ProjectionIdentity; schema_version: number; title: string; scene_count: number; }
+export interface ProjectionHead {
+  identity: ProjectionIdentity;
+  schema_version: number;
+  title: string;
+  scene_count: number;
+  document_bytes: number;
+}
 export interface ProjectionSceneRef { ordinal: number; id: string; }
 export interface ProjectionSceneCursor { identity: ProjectionIdentity; next_ordinal: number; }
 export interface ProjectionNodeCursor extends ProjectionSceneCursor { scene: ProjectionSceneRef; }
@@ -116,9 +122,10 @@ export async function readProjectionHead(projectId: string, call: ProjectionInvo
   if (!projectionUuid(projectId)) rejectPage();
   const value = await read("project_projection_head", { project_id: projectId.toLowerCase() }, call);
   responseBudget(value);
-  if (!record(value) || !keys(value, ["identity", "schema_version", "title", "scene_count"])
+  if (!record(value) || !keys(value, ["identity", "schema_version", "title", "scene_count", "document_bytes"])
       || !validProjectionRevision(value.identity) || value.identity.project_id.toLowerCase() !== projectId.toLowerCase()
-      || !count(value.schema_version) || value.schema_version === 0 || typeof value.title !== "string" || !count(value.scene_count)) rejectPage();
+      || !count(value.schema_version) || value.schema_version === 0 || typeof value.title !== "string" || !count(value.scene_count)
+      || !count(value.document_bytes) || value.document_bytes === 0) rejectPage();
   return value as unknown as ProjectionHead;
 }
 
@@ -216,7 +223,6 @@ export function projectViewId(view: StudioProjectView): string {
   return view.kind === "full" ? view.boot.project.id : view.head.identity.project_id;
 }
 
-/** Scene count selects a UI route; it does not bound document bytes or nodes. */
 export async function openSavedProjectView(projectId: string, mode: ProjectOpenMode = "auto",
   onShell?: (sdk: Bootstrap["native_sdk"]) => void): Promise<StudioProjectView> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
@@ -228,7 +234,9 @@ export async function openSavedProjectView(projectId: string, mode: ProjectOpenM
   onShell?.(shell.native_sdk);
   const head = await readProjectionHead(projectId);
   const outsideEditorRevisionRange = compareDecimalRevision(head.identity.revision, MAX_EDITOR_REVISION) > 0;
-  if (mode === "pages" || (mode === "auto" && (outsideEditorRevisionRange || head.scene_count > PROJECT_AUTO_SCENE_THRESHOLD))) {
+  const preferPages = outsideEditorRevisionRange
+    || head.scene_count > PROJECT_AUTO_SCENE_THRESHOLD || head.document_bytes > MAX_RESPONSE_BYTES;
+  if (mode === "pages" || (mode === "auto" && preferPages)) {
     const scenes = await readProjectionScenesWithinBudget(head);
     return { kind: "projection", head, scenes, native_sdk: shell.native_sdk };
   }

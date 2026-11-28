@@ -51,6 +51,7 @@ export function installSyntheticProjectReads(
         schema_version: project.schema_version,
         title: project.title,
         scene_count: project.scenes.length,
+        document_bytes: new TextEncoder().encode(JSON.stringify(project)).length,
       };
     }
     if (command === "open_project") return structuredClone(project);

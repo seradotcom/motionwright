@@ -110,6 +110,7 @@ pub struct ProjectionHead {
     pub schema_version: u32,
     pub title: String,
     pub scene_count: u32,
+    pub document_bytes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -437,7 +438,8 @@ SELECT id, generation, revision, title,
     json_array_length(?2,'$.scenes'),
     json_type(?2,'$.id'),
     json_type(?2,'$.generation'),
-    json_type(?2,'$.title')
+    json_type(?2,'$.title'),
+    octet_length(document_json)
 FROM projects WHERE id = ?1
 "#;
 
@@ -499,6 +501,8 @@ fn read_head(
     }
     let scene_count = u32::try_from(row.get::<_, i64>(14)?)
         .map_err(|_| invalid("scene count exceeds the projection contract"))?;
+    let document_bytes = u32::try_from(row.get::<_, i64>(18)?)
+        .map_err(|_| invalid("document size exceeds the projection contract"))?;
     Ok(ProjectionHead {
         identity: ProjectionIdentity {
             project_id: row_id,
@@ -508,6 +512,7 @@ fn read_head(
         schema_version,
         title: title.to_owned(),
         scene_count,
+        document_bytes,
     })
 }
 

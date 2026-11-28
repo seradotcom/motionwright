@@ -99,6 +99,10 @@ fn large_project_opens_in_bounded_pages_and_matches_persisted_content() {
     let service = StudioService::open(&path).unwrap();
     let head = service.project_projection_head(project.id).unwrap();
     assert_eq!(head.scene_count, 500);
+    assert_eq!(
+        head.document_bytes as usize,
+        serde_json::to_vec(&project).unwrap().len()
+    );
     assert_eq!(head.identity.revision, "0");
     assert_eq!(head.identity.generation, project.generation);
     let mut cursor = None;
