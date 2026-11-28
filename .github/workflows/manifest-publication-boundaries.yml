@@ -47,7 +47,7 @@ jobs:
         import hashlib, json, os, pathlib, re
         from tooling.ci_test_runner import parse_unittest_summary
         COUNTS = {"test_release_manifest_integrity": 20, "test_release_manifest_publication": 4,
-                  "test_candidate_receipt_source": 16, "test_owner_candidate_provenance": 26,
+                  "test_candidate_receipt_source": 16, "test_owner_candidate_provenance": 30,
                   "test_package_receipt": 5}
         LINUX_SKIPS = {
             "test_release_manifest_integrity.DeliveryIntegrityTests.test_actual_temporary_junction_output_parent_is_refused": "NTFS junction requires Windows",
@@ -97,14 +97,14 @@ jobs:
                 expected_status = "PASS_WITH_OMISSIONS" if required else "PASS"
                 if step["status"] != expected_status:
                     raise ValueError("entry point status hides its omissions")
-            if modes["discovery"] != modes["dotted"] or len(modes["dotted"]) != 71:
+            if modes["discovery"] != modes["dotted"] or len(modes["dotted"]) != 75:
                 raise ValueError("direct and discovery rosters differ")
             expected_status = "PASS_WITH_OMISSIONS" if expected_skips else "PASS"
             if receipt["status"] != expected_status:
                 raise ValueError("aggregate status hides its omissions")
             return {"schema": "motionwright.manifest.platform-partition/1", "source_sha": expected_source,
-                    "runner_os": runner_os, "named_cases_per_mode": 71,
-                    "executed_per_mode": 71 - len(expected_skips), "platform_only_skips": expected_skips,
+                    "runner_os": runner_os, "named_cases_per_mode": 75,
+                    "executed_per_mode": 75 - len(expected_skips), "platform_only_skips": expected_skips,
                     "original_receipt_status": receipt["status"], "status": "PASS_SUPPORTED_PLATFORM_CASES",
                     "complete_cross_platform_acceptance": False, "human_acceptance": False}
         root = pathlib.Path(os.environ["RUNNER_TEMP"])
