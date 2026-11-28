@@ -140,6 +140,20 @@ const MOTION_RENDER_TIMEOUT_MS: u64 = 300_000;
 const MOTION_RENDER_POLL_DEADLINE_SECS: u64 = 330;
 const MOTION_RENDER_POLL_INTERVAL_MS: u64 = 1_000;
 const MOTION_PLAN_MAX_OPERATIONS: u32 = 4_096;
+// Allow the render poll window and the bounded plan reply, apply, start,
+// final in-flight status read, result read, and verification calls.
+const MOTION_PLAN_MAX_ELAPSED_MS: u64 =
+    (MOTION_RENDER_POLL_DEADLINE_SECS + 6 * DEFAULT_DEADLINE_SECS) * 1_000;
+
+fn motion_plan_budget(max_elapsed_ms: u64) -> Value {
+    json!({
+        "max_iterations": 8,
+        "max_operations": MOTION_PLAN_MAX_OPERATIONS,
+        "max_findings": 1024,
+        "max_observations": 128,
+        "max_elapsed_ms": max_elapsed_ms,
+    })
+}
 // Match the independent frame byte ceiling used by native source-window
 // verification. This is a maximal reserved output, not measured disk usage.
 const MOTION_ROOT_FRAME_RESERVE_MIN_BYTES: u64 = 24 * 1024 * 1024;
@@ -3814,13 +3828,7 @@ impl ProductionCoordinator {
                 "driver.motion-canvas.composition.plan",
                 json!({
                     "film": film,
-                    "budget": {
-                        "max_iterations": 8,
-                        "max_operations": MOTION_PLAN_MAX_OPERATIONS,
-                        "max_findings": 1024,
-                        "max_observations": 128,
-                        "max_elapsed_ms": 120000
-                    }
+                    "budget": motion_plan_budget(MOTION_PLAN_MAX_ELAPSED_MS)
                 }),
                 false,
             )

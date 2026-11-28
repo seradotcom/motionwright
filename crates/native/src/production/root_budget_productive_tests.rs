@@ -659,9 +659,7 @@ with open(destination, 'a', encoding='utf-8') as output:
             &project.stamp(),
             "original-plan-child",
             "driver.motion-canvas.composition.plan",
-            json!({"film":segment.film,"budget":{"max_iterations":8,
-            "max_operations":MOTION_PLAN_MAX_OPERATIONS,"max_findings":1024,
-            "max_observations":128,"max_elapsed_ms":120000}}),
+            json!({"film":segment.film,"budget":motion_plan_budget(MOTION_PLAN_MAX_ELAPSED_MS)}),
             false,
         )
         .await
