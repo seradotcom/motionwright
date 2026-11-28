@@ -223,18 +223,19 @@ pub(super) fn committed_media(
 }
 
 impl Store {
-    /// Resolve one durable slot and verify its exact retained artifact without
-    /// keeping a SQLite transaction or borrowing the Store during media IO.
+    /// Observe the slot and saved revision in the same SQLite snapshot.
+    /// Verify the retained artifact after releasing the transaction and Store.
     pub fn prepare_private_delivery_inspection(
         &self,
         project_id: Uuid,
         generation: Uuid,
         deliverable_id: Uuid,
-    ) -> Result<impl FnOnce() -> Result<Option<PrivateDeliveryManifest>> + use<>> {
+    ) -> Result<impl FnOnce() -> Result<(u64, Option<PrivateDeliveryManifest>)> + use<>> {
         let tx = self.conn.unchecked_transaction()?;
         let project = load_project_from_row(&tx, project_id)?;
         check_project(&project, generation, deliverable_id)?;
         validate_production_receipt_order_integrity(&tx, Some(project_id))?;
+        let revision = project.revision;
         let result = current_slot(&tx, &project, deliverable_id)?;
         tx.commit()?;
         let root = self.blob_root.clone();
@@ -242,7 +243,7 @@ impl Store {
             if let Some(manifest) = &result {
                 verify_artifact(&root, &manifest.plan.artifact)?;
             }
-            Ok(result)
+            Ok((revision, result))
         })
     }
 
@@ -387,6 +388,7 @@ mod tests {
         deliverable: Uuid,
     ) -> Result<Option<PrivateDeliveryManifest>> {
         store.prepare_private_delivery_inspection(project, generation, deliverable)?()
+            .map(|(_, manifest)| manifest)
     }
 
     fn capture_fixture(
@@ -643,6 +645,45 @@ mod tests {
             inspect(&reopened, project.id, Uuid::now_v7(), deliverable),
             Err(StorageError::GenerationConflict)
         ));
+        // A saved edit fences an old approval even when the slot still has
+        // the exact head the old approval expected.
+        let late = capture_fixture(&reopened, directory.path(), "late.mp4", first_bytes);
+        let pending = prepare(&reopened, &first, late.descriptor());
+        let before_edit = reopened
+            .prepare_private_delivery_inspection(project.id, project.generation, deliverable)
+            .unwrap();
+        let edited = open()
+            .apply(
+                project.id,
+                &project.stamp(),
+                "private-delivery-source-advanced",
+                &motionwright_domain::Change::RenameProject {
+                    title: "Next saved revision".into(),
+                },
+            )
+            .unwrap()
+            .project;
+        assert_eq!(edited.revision, project.revision + 1);
+        assert_eq!(edited.generation, project.generation);
+        assert_eq!(
+            before_edit().unwrap(),
+            (project.revision, Some(committed_b.clone()))
+        );
+        let after_edit = reopened
+            .prepare_private_delivery_inspection(project.id, project.generation, deliverable)
+            .unwrap();
+        assert_eq!(
+            after_edit().unwrap(),
+            (edited.revision, Some(committed_b.clone()))
+        );
+        assert!(matches!(
+            reopened.commit_private_delivery(&pending, &late, || -> std::io::Result<()> {
+                panic!("a superseded source revision may not start publication")
+            }),
+            Err(StorageError::Conflict { expected, actual })
+                if expected == project.revision && actual == edited.revision
+        ));
+
         let path = super::super::checked_existing_blob_path_from_root(
             &media,
             &committed_b.plan.artifact.sha256,

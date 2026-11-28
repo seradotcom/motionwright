@@ -186,7 +186,7 @@ test("an unresolved saved delivery is shown once and is never retried automatica
 });
 
 const privateDeliveryReloadCases = [
-  "lost reply", "reload during commit", "confirmed pre-publication refusal", "wrong-plan refusal",
+  "lost reply", "reload during commit", "confirmed pre-publication refusal", "wrong-plan refusal", "a saved edit",
 ] as const;
 
 async function checkPrivateDeliveryReload(page: Page, outcome: typeof privateDeliveryReloadCases[number]) {
@@ -212,10 +212,15 @@ async function checkPrivateDeliveryReload(page: Page, outcome: typeof privateDel
   await choose(page).click();
   await inspect.click();
   const priorSha256 = "2".repeat(64);
-  await resolve(page, 3, {
+  const priorManifest = {
     commit_id: priorCommitId,
     plan: {...manifest.plan, previous_commit_id: null, artifact: {sha256: priorSha256, size_bytes: 2048}},
+  };
+  const inspection = (stored: typeof priorManifest | typeof manifest, revision = current.revision) => ({
+    project_id: current.projectId, generation: current.generation, deliverable_id: current.deliverableId,
+    revision, manifest: stored,
   });
+  await resolve(page, 3, inspection(priorManifest));
   await expect(slot.getByRole("status")).toContainText(priorSha256);
   await prepare.click();
   await expect.poll(async () => (await calls(page)).at(-1)?.command).toBe("prepare_private_delivery");
@@ -233,7 +238,7 @@ async function checkPrivateDeliveryReload(page: Page, outcome: typeof privateDel
     plan: prepared.plan, effect_grant: token,
   });
   if (outcome !== "reload during commit") {
-    const failure = outcome === "lost reply" ? "Connection closed before acknowledgement." : {
+    const failure = outcome === "lost reply" || outcome === "a saved edit" ? "Connection closed before acknowledgement." : {
       schema: "motionwright.private-delivery-failure/1",
       subject: outcome === "wrong-plan refusal" ? "private-delivery:" + "c".repeat(64) : prepared.subject,
       certainty: "not_started", message: "Original media read capacity is busy.",
@@ -247,8 +252,12 @@ async function checkPrivateDeliveryReload(page: Page, outcome: typeof privateDel
   expect((await calls(page)).filter(call => call.command === "commit_private_delivery")).toHaveLength(1);
 
   await page.reload();
+  const reopened = outcome === "a saved edit" ? {...current, revision: current.revision + 1} : current;
+  if (reopened !== current) {
+    await page.evaluate(value => window.__NATIVE_AV_AUDIO_QC__.setSelection(value), reopened);
+  }
   await find(page).click();
-  await resolve(page, 1, inventory(current));
+  await resolve(page, 1, inventory(reopened));
   await choose(page).click();
   if (outcome === "confirmed pre-publication refusal") {
     await expect(prepare).toBeEnabled();
@@ -260,17 +269,14 @@ async function checkPrivateDeliveryReload(page: Page, outcome: typeof privateDel
   await expect(prepare).toBeDisabled();
   await expect(slot.getByRole("alert")).toContainText("Inspect the slot");
   await inspect.click();
-  await resolve(page, 3, {
-    commit_id: priorCommitId,
-    plan: {...manifest.plan, previous_commit_id: null, artifact: {sha256: priorSha256, size_bytes: 2048}},
-  });
+  await resolve(page, 3, inspection(priorManifest));
   await expect(slot.getByRole("status")).toContainText(priorSha256);
   await expect(slot.getByRole("alert")).toContainText("previous outcome is not yet confirmed");
   await expect(prepare).toBeDisabled();
 
   await inspect.click();
-  await resolve(page, 4, manifest);
-  await expect(slot.getByRole("status")).toContainText(sha256);
+  await resolve(page, 4, inspection(outcome === "a saved edit" ? priorManifest : manifest, reopened.revision));
+  await expect(slot.getByRole("status")).toContainText(outcome === "a saved edit" ? priorSha256 : sha256);
   await expect(approve).toHaveCount(0);
   await expect(prepare).toBeEnabled();
   expect((await calls(page)).map(call => call.command)).toEqual([
