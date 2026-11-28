@@ -157,6 +157,7 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
             generation: original.generation, revision: original.revision,
             deliverable_id: original.deliverable_id,
             verdict: "source_manifest_ready",
+            within_mlt_observation_budget: true,
             mlt_profile: "h264-1080p", total_frames: 480,
             segments: [
               { segment_id: "source-01", scene_ids: original.segments[0].scene_ids,

@@ -69,7 +69,7 @@ use effect_grants::{EffectGrantReceipt, EffectGrantRegistry, EffectKind, EffectS
 use local_error::{portable_bundle_error, sanitized};
 use motionwright_domain::{Change, Project, RevisionStamp};
 use motionwright_native::{
-    assembly::preflight_multi_segment_mlt,
+    assembly::{fits_mlt_observation_budget, preflight_multi_segment_mlt},
     build_application,
     creative_doctor::{CliEvidence, require_doctor_scope},
     film::{FilmBuildOptions, build_motion_canvas_segments},
@@ -308,6 +308,7 @@ struct MultiSegmentReadinessResponse {
     verdict: &'static str,
     mlt_profile: String,
     total_frames: u64,
+    within_mlt_observation_budget: bool,
     segments: Vec<MultiSegmentReadinessSegment>,
     evidence_scope: String,
 }
@@ -344,6 +345,7 @@ struct FilmPreflightResponse {
     reason: Option<String>,
     segment_count: usize,
     total_frames: u64,
+    within_mlt_observation_budget: Option<bool>,
     segments: Vec<FilmPreflightSegment>,
 }
 
@@ -2529,6 +2531,7 @@ async fn motion_canvas_preflight(
             reason: Some(reason.chars().take(480).collect()),
             segment_count: 0,
             total_frames: 0,
+            within_mlt_observation_budget: None,
             segments: Vec::new(),
         };
         match projected {
@@ -2546,6 +2549,18 @@ async fn motion_canvas_preflight(
                         reason: None,
                         segment_count: segments.len(),
                         total_frames,
+                        within_mlt_observation_budget: project
+                            .deliverables
+                            .iter()
+                            .find(|profile| profile.id == request.deliverable_id)
+                            .map(|profile| {
+                                fits_mlt_observation_budget(
+                                    profile.width,
+                                    profile.height,
+                                    total_frames,
+                                    segments.iter().map(|segment| segment.frame_count),
+                                )
+                            }),
                         segments: segments
                             .into_iter()
                             .map(|segment| FilmPreflightSegment {
@@ -3105,8 +3120,18 @@ async fn preflight_multi_segment_mlt_readiness(
     if current.generation != source_generation || current.revision != source_revision {
         return Err("Creative revision changed during source preflight; retry.".into());
     }
-    // Manifest paths, job refs, digests, and the private owner output root
-    // never appear in the WebView; it receives only a semantic checklist.
+    let profile = current
+        .deliverables
+        .iter()
+        .find(|profile| profile.id == preflight.deliverable_id)
+        .ok_or_else(|| "The saved output profile is unavailable.".to_owned())?;
+    let within_mlt_observation_budget = fits_mlt_observation_budget(
+        profile.width,
+        profile.height,
+        preflight.total_frames,
+        preflight.segments.iter().map(|segment| segment.frame_count),
+    );
+    // The WebView receives only a semantic checklist.
     Ok(MultiSegmentReadinessResponse {
         project_resource: preflight.project_resource,
         generation: preflight.generation,
@@ -3115,6 +3140,7 @@ async fn preflight_multi_segment_mlt_readiness(
         verdict: "source_manifest_ready",
         mlt_profile: preflight.mlt_profile,
         total_frames: preflight.total_frames,
+        within_mlt_observation_budget,
         segments: preflight
             .segments
             .into_iter()

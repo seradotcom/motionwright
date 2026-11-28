@@ -18,6 +18,23 @@ use uuid::Uuid;
 const MAX_SEGMENTS: usize = 64;
 const MAX_TOTAL_FRAMES: u64 = 36_000;
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Checks capacity for the complete decoded cut and the original source encodes.
+pub fn fits_mlt_observation_budget(
+    width: u32,
+    height: u32,
+    total_frames: u64,
+    segment_frames: impl IntoIterator<Item = u64>,
+) -> bool {
+    [total_frames]
+        .into_iter()
+        .chain(segment_frames)
+        .all(|frames| {
+            semwright_video_domain::native_observation::observation_budget(width, height, frames)
+                .is_ok()
+        })
+}
+
 fn invalid(msg: impl Into<String>) -> Error {
     Error::new(ErrorCode::InvalidArgument, msg)
 }
@@ -573,6 +590,14 @@ mod tests {
             .code,
             ErrorCode::Unsupported
         );
+    }
+
+    #[test]
+    fn mlt_observation_budget_requires_both_source_encodes_and_complete_cut() {
+        assert!(fits_mlt_observation_budget(1920, 1080, 204, [102, 102]));
+        assert!(!fits_mlt_observation_budget(1920, 1080, 205, [102, 103]));
+        assert!(!fits_mlt_observation_budget(1920, 1080, 1080, [240, 840]));
+        assert!(!fits_mlt_observation_budget(1920, 1080, 120, [0, 120]));
     }
 
     #[test]

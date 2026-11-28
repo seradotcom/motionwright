@@ -101,8 +101,9 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
             project_resource: "project:" + scope.project_id,
             generation: scope.generation, revision: scope.revision,
             deliverable_id: scope.deliverable_id,
-            verdict: "projection_ready", reason: null, segment_count: 1, total_frames: 60,
-            segments: [{ segment_id: "synthetic-film-only", scene_ids: [], frame_count: 60 }],
+            verdict: "projection_ready", reason: null, segment_count: 2, total_frames: 480,
+            within_mlt_observation_budget: false,
+            segments: evidence.segments.map(({ segment_id, scene_ids, frame_count }) => ({ segment_id, scene_ids, frame_count })),
           };
         }
 
@@ -122,6 +123,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
             deliverable_id: evidence.deliverable_id,
             verdict: "source_manifest_ready",
             mlt_profile: "h264-1080p",
+            within_mlt_observation_budget: false,
             total_frames: 480,
             segments: [
               { segment_id: "segment-0", scene_ids: [evidence.segments[0].scene_ids[0]], start_frame: 0, frame_count: 210 },
@@ -146,6 +148,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
+  await expect(page.getByLabel("Native Film preflight result")).toContainText("This cut exceeds the native MLT verification limit");
   await page.getByRole("button", { name: "Render native segments" }).click();
   await expect(region).toBeVisible();
   const check = region.getByRole("button", { name: "Check native multi-segment sources" });
@@ -154,7 +157,8 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   const report = page.getByLabel("Multi-segment source preflight result");
   await expect(report).toContainText("2 segments");
   await expect(report).toContainText("480 exact frames");
-  await expect(report).toContainText("This check covers source manifests.");
+  await expect(report).toContainText("This cut exceeds the native MLT verification limit");
+  await expect(page.getByRole("button", { name: "Assemble multi-segment MP4" })).toBeDisabled();
   const requests = await page.evaluate(() => (
     window as unknown as { __SOURCE_READS__: Array<Record<string, unknown>> }
   ).__SOURCE_READS__);
