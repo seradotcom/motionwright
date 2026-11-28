@@ -395,7 +395,7 @@ test("a removed selected deliverable retains the draft and blocks save until an 
   await selection.selectOption(profile.id); await comment(page).fill("  Preserve the removed variant selection  ");
   await page.evaluate(profile_id => window.__REVIEW_AUTHORITY__.externalChange({ type: "remove_deliverable", profile_id }), profile.id);
   await expect(selection).toHaveValue(profile.id);
-  await expect(selection.locator("option:checked")).toHaveText("Unavailable deliverable · " + profile.id);
+  await expect(selection.locator("option:checked")).toHaveText("Unavailable deliverable (" + profile.id + ")");
   await expect(page.getByRole("alert").filter({ hasText: "selected review deliverable is no longer present" })).toHaveCount(1);
   await button(page, "Review draft on current revision").click();
   await expect(button(page, "Add anchored review")).toBeDisabled();

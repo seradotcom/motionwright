@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
@@ -336,10 +337,10 @@ export function ProjectLibraryDialog({
           <h2 ref={headingRef} id={titleId} tabIndex={-1}>Project library</h2>
         </div>
         <button type="button" className="project-library-close" onClick={requestClose}
-          disabled={busy} aria-label="Close project library">×</button>
+          disabled={busy} aria-label="Close project library"><X size={18} aria-hidden="true" /></button>
       </header>
       <p id={descriptionId} className="project-library-description">
-        Choose a saved project to continue editing. Unreadable projects remain in the library for recovery.
+        Open a saved project, import an existing one or start a new project.
       </p>
       {notice && <p className="project-library-notice" role="status">{notice}</p>}
       <div className="project-library-content">
@@ -385,7 +386,10 @@ export function ProjectLibraryDialog({
                       <span>Revision {item.revision}</span>
                       <time dateTime={item.updated_at}>Updated {updatedLabel(item.updated_at)}</time>
                     </p>
-                    <span className="project-library-id">{item.id}</span>
+                    <details className="project-library-identity">
+                      <summary>Project ID</summary>
+                      <code className="project-library-id">{item.id}</code>
+                    </details>
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                   <button type="button" className="project-library-button project-library-open"
@@ -410,7 +414,7 @@ export function ProjectLibraryDialog({
         )}
         {onInspectBundle && onImportBundle && <section className="project-library-create" aria-label="Import portable project">
           <h3>Import a portable project</h3>
-          <p>Restore a Motionwright project folder or migrate a Sequencewright archive (.json). Motionwright checks the original source and assets before import.</p>
+          <p>Choose a Motionwright project folder or a Sequencewright JSON archive.</p>
           <label htmlFor={createId + "-bundle"}>Project folder or archive path</label>
           <input id={createId + "-bundle"} value={bundlePath} autoComplete="off"
             disabled={busy} onChange={event => { setBundlePath(event.target.value); setInspectedBundle(null); }} />
