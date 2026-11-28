@@ -23,11 +23,11 @@ export interface ProjectLibraryDialogProps {
   onOpen: (projectId: string) => Promise<Pick<Project, "id">>;
   onBrowse?: (projectId: string) => Promise<Pick<Project, "id">>;
   /** Omit until creation is supported by the reviewed desktop authority. */
-  onCreate?: (title: string, template?: ProjectTemplate) => Promise<Project>;
+  onCreate?: (title: string, template?: ProjectTemplate) => Promise<Pick<Project, "id">>;
   creationCopies?: ProjectCreationCopy[];
   creationLimited?: boolean;
   creationError?: string | null;
-  onRecoverCreation?: (copy: ProjectCreationCopy) => Promise<Project | null>;
+  onRecoverCreation?: (copy: ProjectCreationCopy) => Promise<Pick<Project, "id"> | null>;
   onDiscardCreation?: (copy: ProjectCreationCopy) => void;
   onRefreshCreations?: () => void;
   notice?: string | null;
