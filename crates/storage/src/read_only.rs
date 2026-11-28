@@ -862,6 +862,20 @@ mod original_handoff_tests {
         {
             assert!(database.starts_with("/tmp"));
             assert!(fs::symlink_metadata("/tmp").unwrap().is_symlink());
+            let physical = fs::canonicalize(directory.path()).unwrap();
+            let alias = directory.path().join("unrelated");
+            std::os::unix::fs::symlink(&physical, &alias).unwrap();
+            let unresolved_path = sqlite_open_path(&alias.join("state.sqlite3"))
+                .unwrap()
+                .into_owned();
+            assert_eq!(unresolved_path, physical.join("unrelated/state.sqlite3"));
+            assert!(matches!(Connection::open_with_flags(
+                    unresolved_path,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+                ), Err(rusqlite::Error::SqliteFailure(code, _))
+                    if code.code == rusqlite::ErrorCode::CannotOpen));
+            fs::remove_file(&alias).unwrap();
+
             let unresolved = Connection::open_with_flags(
                 &database,
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
