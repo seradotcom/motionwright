@@ -11,7 +11,7 @@ test(platform+" reviewed package, lost acknowledgement, reopen, original read an
   if(platform==="macos-aarch64")await expect(panel.getByText("Use a Motion Canvas package prepared for Apple Silicon.",{exact:false})).toBeVisible();
   await expect(reviewed).toContainText(platform);
   await expect(reviewed.getByText("Motion Canvas 3.17.2",{exact:false})).toBeVisible();
-  await expect(reviewed.getByText("7 files · 2.00 KiB · 2,048 bytes",{exact:true})).toBeVisible();
+  await expect(reviewed.getByText("2.00 KiB (2,048 bytes)",{exact:true})).toBeVisible();
   await expect(reviewed.getByText("/fixture/runtime-profiles-v1/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",{exact:true})).toBeVisible();
   await page.evaluate(()=>window.__runtimeProfileFixture.loseNext());
   await reviewed.getByRole("button",{name:"Install reviewed local copy"}).click();
@@ -19,11 +19,11 @@ test(platform+" reviewed package, lost acknowledgement, reopen, original read an
   await expect(panel.getByRole("button",{name:"Choose offline runtime package"})).toBeDisabled();
   await page.reload();
   await panel.getByRole("button",{name:"Read original runtime outcome"}).click();
-  await expect(panel.getByText("Installed · original files verified",{exact:true})).toBeVisible();
+  await expect(panel.getByText("Installed. Original files verified.",{exact:true})).toBeVisible();
   await panel.getByText("Paths for the separately authorized provider",{exact:true}).click();
   await expect(panel.getByRole("button",{name:"Copy Runtime lock SHA-256",exact:true})).toBeVisible();
   await panel.getByRole("button",{name:"Roll back and keep files"}).click();
-  await expect(panel.getByText("Rolled back · files preserved",{exact:true})).toBeVisible();
+  await expect(panel.getByText("Rolled back. Files preserved.",{exact:true})).toBeVisible();
   await expect(panel.getByRole("button",{name:"Roll back and keep files"})).toBeDisabled();
   const calls=await page.evaluate(()=>window.__runtimeProfileFixture.calls());
   expect(calls.filter(row=>row.command==="install_runtime_profile")).toHaveLength(1);
@@ -37,7 +37,7 @@ test("an original installed profile remains readable with damaged browser histor
   const panel = page.getByRole("region", {name: "Offline runtime profiles"});
   await panel.getByRole("button", {name: "Choose offline runtime package"}).click();
   await panel.getByRole("button", {name: "Install reviewed local copy"}).click();
-  await expect(panel.getByText("Installed · original files verified", {exact: true})).toBeVisible();
+  await expect(panel.getByText("Installed. Original files verified.", {exact: true})).toBeVisible();
   const retainedKey = await page.evaluate(() => {
     const key = Object.keys(localStorage).find(name => name.startsWith("motionwright:runtime-profile:v1:"));
     if (!key) throw new Error("The fixture did not retain its runtime intent.");
@@ -46,7 +46,7 @@ test("an original installed profile remains readable with damaged browser histor
   });
   await page.reload();
   await panel.getByRole("button", {name: "Read original files"}).click();
-  await expect(panel.getByText("Installed · original files verified", {exact: true})).toBeVisible();
+  await expect(panel.getByText("Installed. Original files verified.", {exact: true})).toBeVisible();
   await expect(panel.getByText("The browser’s runtime history could not be read.", {exact: false})).toBeVisible();
   await expect(panel.getByRole("button", {name: "Choose offline runtime package"})).toBeDisabled();
   await expect(panel.getByRole("button", {name: "Roll back and keep files"})).toBeDisabled();

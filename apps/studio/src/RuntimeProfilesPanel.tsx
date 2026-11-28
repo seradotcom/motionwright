@@ -6,8 +6,15 @@ import { acknowledgeRuntimeProfileResult, chooseRuntimeProfile, discardUnsentRun
 import type { Project } from "./types";
 import "./runtime-profiles.css";
 const size=(bytes:number)=>bytes<1024?`${bytes} B`:bytes<1024**2?`${(bytes/1024).toFixed(2)} KiB`:`${(bytes/1024**2).toFixed(2)} MiB`;
-const stateLabel:Record<RuntimeInstallation["state"],string>={installed:"Installed · original files verified",copy_completed:"Copy completed · read files to verify current bytes",
-  outcome_unknown:"Original outcome unconfirmed",partial_copy:"Partial copy retained",files_unverified:"Current files could not be verified",missing_files:"Original files unavailable",rolled_back:"Rolled back · files preserved"};
+const stateLabel: Record<RuntimeInstallation["state"], string> = {
+  installed: "Installed. Original files verified.",
+  copy_completed: "Copy completed. Verify the local files.",
+  outcome_unknown: "Original outcome unconfirmed",
+  partial_copy: "Partial copy retained",
+  files_unverified: "Current files could not be verified",
+  missing_files: "Original files unavailable",
+  rolled_back: "Rolled back. Files preserved.",
+};
 export default function RuntimeProfilesPanel({project,desktop}:{project:Project;desktop:boolean}){
   const [inventory,setInventory]=useState<RuntimeInventory|null>(null),[plan,setPlan]=useState<RuntimePlan|null>(null);
   const [retained,setRetained]=useState<RuntimeRetention[]>([]),[busy,setBusy]=useState<string|null>(null);
@@ -102,8 +109,11 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
       }}>Discard unsent preparation</button>}
     </article>)}
     {plan&&<article className="runtime-profile-plan" aria-label="Reviewed runtime installation">
-      <h4>{plan.label} {plan.version} · {plan.platform}</h4>
-      <dl><div><dt>Files to copy</dt><dd>{plan.file_count.toLocaleString()} files · {size(plan.total_bytes)} · {plan.total_bytes.toLocaleString()} bytes</dd></div>
+      <h4>{plan.label} {plan.version}</h4>
+      <dl>
+        <div><dt>Platform</dt><dd>{plan.platform}</dd></div>
+        <div><dt>Files to copy</dt><dd>{plan.file_count.toLocaleString()}</dd></div>
+        <div><dt>Package size</dt><dd>{size(plan.total_bytes)} ({plan.total_bytes.toLocaleString()} bytes)</dd></div>
         <div><dt>Space required, including reserve</dt><dd>{size(plan.required_free_bytes)}</dd></div>
         <div><dt>Space available at inspection</dt><dd>{size(plan.available_bytes)}</dd></div>
         <div><dt>Destination</dt><dd><code>{plan.destination}</code></dd></div></dl>
@@ -113,8 +123,12 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
     </article>}
     {!!inventory?.profiles.length&&<div className="runtime-profile-list" aria-label="Original runtime installations">{inventory.profiles.map(item=><article key={item.install_id}>
       <div className="runtime-profile-title"><h4>{item.label} {item.version}</h4><span>{stateLabel[item.state]}</span></div>
-      <p>{size(item.total_bytes)} · {item.file_count.toLocaleString()} files · <code>{item.install_id}</code></p>
-      <dl><div><dt>{item.state==="rolled_back"?"Preserved files":"Installation destination"}</dt><dd><code>{item.state==="rolled_back"?item.disabled_destination:item.destination}</code></dd></div></dl>
+      <dl>
+        <div><dt>Files</dt><dd>{item.file_count.toLocaleString()}</dd></div>
+        <div><dt>Size</dt><dd>{size(item.total_bytes)}</dd></div>
+        <div><dt>Installation ID</dt><dd><code>{item.install_id}</code></dd></div>
+        <div><dt>{item.state==="rolled_back"?"Preserved files":"Installation destination"}</dt><dd><code>{item.state==="rolled_back"?item.disabled_destination:item.destination}</code></dd></div>
+      </dl>
       <div className="integration-runtime-actions"><button type="button" className="button secondary" disabled={!!busy} onClick={()=>void read(item)}>Read original files</button>
         <button type="button" className="button secondary" disabled={!!busy||!item.rollback_available||effectBlocked} onClick={()=>void rollback(item)}><ArchiveRestore size={14} aria-hidden="true"/>Roll back and keep files</button></div>
       {item.state==="installed"&&<details><summary>Paths for the separately authorized provider</summary>
