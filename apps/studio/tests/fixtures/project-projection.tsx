@@ -56,7 +56,14 @@ const invoke = async (command: string, args: Record<string, unknown> = {}): Prom
       return { project: selected ? structuredClone(stored(selected)) : null, native_sdk: nativeSdk,
         project_selection: selected ? { status: "selected", project_id: selected } : { status: "unselected" } };
     }
-    case "open_project": return structuredClone(stored(request.project_id));
+    case "open_project": {
+      const project = stored(request.project_id);
+      if (request.expected != null && (check({ identity: request.expected }) !== project
+          || new TextEncoder().encode(JSON.stringify(project)).length > 1_048_576)) {
+        throw new Error("Synthetic project cannot open the expected saved revision within the automatic size limit.");
+      }
+      return structuredClone(project);
+    }
     case "list_projects": return { items: [small, large].map(project => ({
       id: project.id, generation: project.generation, revision: String(project.revision), title: project.title,
       updated_at: "2026-10-21T00:00:00Z",

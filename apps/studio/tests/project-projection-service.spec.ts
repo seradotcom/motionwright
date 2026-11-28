@@ -206,6 +206,48 @@ test("remembered one-scene project above the byte budget opens in saved pages", 
   });
 });
 
+test("automatic opening refuses a larger revision committed after its saved head", async ({ page }, info) => {
+  await withProjection(page, info, 1, async value => {
+    const { service, baseline, bounded, cleanup, peers } = value;
+    const peer = await service.peer();
+    peers.push(peer);
+    const invoke = service.invoke.bind(service);
+    cleanup.push(async () => { service.invoke = invoke; });
+    let concurrentSave: Promise<void> | undefined;
+    service.invoke = async <T = unknown>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
+      if (command === "open_project") {
+        concurrentSave ??= (async () => {
+          for (let index = 0; index < 12; index++) {
+            value.expected = await peer.apply(value.expected, { type: "add_canvas_node", scene_id: baseline.scenes[0].id, node: {
+              ...structuredClone(fixtureBootstrap.project.scenes[0].nodes[0]),
+              id: randomUUID(), name: "Concurrent dense node " + (index + 1), parent_id: null, kind: "text",
+              text: "A".repeat(90_000), relations: [], keyframes: [], property_locks: [],
+            } });
+          }
+        })();
+        await concurrentSave;
+      }
+      return invoke<T>(command, args);
+    };
+    const start = service.transcript.length;
+    await page.goto("/");
+    await expect(page.getByRole("alert", { name: "Project open error" })).toBeVisible();
+    expect(Buffer.byteLength(JSON.stringify(value.expected), "utf8")).toBeGreaterThan(1_048_576);
+    const pending = new Set(requests(service, start).filter(entry => entry.command === "open_project").map(entry => entry.id));
+    expect(pending.size).toBeGreaterThan(0);
+    const observed = service.transcript.slice(start).filter(entry => entry.direction === "response" && pending.has(entry.payload.id));
+    expect(observed.length).toBeGreaterThan(0);
+    expect(observed.some(entry => "ok" in entry.payload && entry.payload.ok)).toBe(false);
+    await bounded("retry opens the peer revision through saved pages", async () => {
+      await button(page, "Retry selected project").click();
+      await expect(heading(page, "Scenes 1–1 of 1")).toBeVisible();
+      await expect(page.getByText("Revision " + value.expected.revision, { exact: true })).toBeVisible();
+      await button(page, "View nodes of Paged scene 1").click();
+      await expect(page.getByRole("list", { name: "Loaded saved nodes" })).toContainText("Concurrent dense node 1");
+    });
+  });
+});
+
 test("explicit small-project browsing pages 129 native nodes and preserves off-page references", async ({ page }, info) => {
   await withProjection(page, info, 1, async value => {
     const { service, baseline, bounded, observations } = value;

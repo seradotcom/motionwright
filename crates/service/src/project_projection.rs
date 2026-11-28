@@ -52,6 +52,17 @@ impl From<ProjectionError> for ProjectionFailure {
 }
 
 impl StudioService {
+    /// Load only the small saved revision observed by the automatic library open.
+    pub fn project_for_bounded_open(
+        &self,
+        project_id: Uuid,
+        expected: &ProjectionIdentity,
+    ) -> ProjectionResult<Project> {
+        self.store
+            .lock()
+            .project_for_bounded_open(project_id, expected)
+    }
+
     pub fn project_projection_head(&self, project_id: Uuid) -> ProjectionResult<ProjectionHead> {
         self.store.lock().project_projection_head(project_id)
     }

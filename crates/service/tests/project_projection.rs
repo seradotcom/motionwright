@@ -105,6 +105,12 @@ fn large_project_opens_in_bounded_pages_and_matches_persisted_content() {
     );
     assert_eq!(head.identity.revision, "0");
     assert_eq!(head.identity.generation, project.generation);
+    assert!(head.document_bytes as usize > MAX_PROJECTION_RESPONSE_BYTES);
+    assert!(
+        service
+            .project_for_bounded_open(project.id, &head.identity)
+            .is_err()
+    );
     let mut cursor = None;
     let mut seen = 0_usize;
     let mut page_count = 0;

@@ -54,7 +54,18 @@ export function installSyntheticProjectReads(
         document_bytes: new TextEncoder().encode(JSON.stringify(project)).length,
       };
     }
-    if (command === "open_project") return structuredClone(project);
+    if (command === "open_project") {
+      const expected = (request as { expected?: unknown }).expected;
+      if (expected != null && (typeof expected !== "object" || Array.isArray(expected)
+          || Object.keys(expected).length !== 3
+          || !("project_id" in expected) || expected.project_id !== project.id
+          || !("generation" in expected) || expected.generation !== project.generation
+          || !("revision" in expected) || expected.revision !== String(project.revision)
+          || new TextEncoder().encode(JSON.stringify(project)).length > 1_048_576)) {
+        throw new Error("Synthetic project cannot open the expected saved revision within the automatic size limit.");
+      }
+      return structuredClone(project);
+    }
     return {
       ...structuredClone(fixture),
       project_selection: { status: "selected", project_id: project.id },

@@ -107,13 +107,8 @@ fn prepare_project_export(
     grants: &EffectGrantRegistry,
     request: ProjectExportRequest,
 ) -> Result<PreparedProjectExport, String> {
-    let project = open_project(
-        service,
-        OpenProjectRequest {
-            project_id: request.project_id,
-        },
-    )
-    .map_err(sanitized)?;
+    let project =
+        open_project(service, OpenProjectRequest::latest(request.project_id)).map_err(sanitized)?;
     if project.generation != request.generation || project.revision != request.revision {
         return Err("Effect grant scope is stale; refresh the project before retrying.".into());
     }
@@ -144,13 +139,8 @@ pub fn verify_bundle_export(
     service: &StudioService,
     request: VerifyBundleExportRequest,
 ) -> Result<BundleExportVerification, String> {
-    let project = open_project(
-        service,
-        OpenProjectRequest {
-            project_id: request.project_id,
-        },
-    )
-    .map_err(sanitized)?;
+    let project =
+        open_project(service, OpenProjectRequest::latest(request.project_id)).map_err(sanitized)?;
     if project.generation != request.generation || project.revision != request.revision {
         return Err("The saved project changed. Refresh it before verifying the export.".into());
     }
@@ -226,13 +216,8 @@ pub fn export_native_capsule_source(
     {
         return Err("Choose a saved native capsule and scene before exporting.".into());
     }
-    let project = open_project(
-        service,
-        OpenProjectRequest {
-            project_id: request.project_id,
-        },
-    )
-    .map_err(sanitized)?;
+    let project =
+        open_project(service, OpenProjectRequest::latest(request.project_id)).map_err(sanitized)?;
     if project.generation != request.generation
         || project.revision != request.revision
         || project.active_branch != request.expected_active_branch

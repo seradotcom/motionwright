@@ -13,7 +13,8 @@ use super::effect_grants::{
 use super::local_error::sanitized;
 use motionwright_domain::Project;
 use motionwright_service::{
-    ProjectCreationIntent, ProjectCreationOutcome, ProjectCursor, ProjectSummary, StudioService,
+    ProjectCreationIntent, ProjectCreationOutcome, ProjectCursor, ProjectSummary,
+    ProjectionIdentity, StudioService,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -39,6 +40,16 @@ pub struct ListProjectsRequest {
 #[serde(deny_unknown_fields)]
 pub struct OpenProjectRequest {
     pub project_id: Uuid,
+    #[serde(default)]
+    pub expected: Option<ProjectionIdentity>,
+}
+impl OpenProjectRequest {
+    pub(crate) fn latest(project_id: Uuid) -> Self {
+        Self {
+            project_id,
+            expected: None,
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -64,7 +75,7 @@ pub fn bootstrap_project(
 ) -> (Option<Project>, BootstrapProjectSelection) {
     match request.project_id {
         None => (None, BootstrapProjectSelection::Unselected),
-        Some(project_id) => match open_project(service, OpenProjectRequest { project_id }) {
+        Some(project_id) => match open_project(service, OpenProjectRequest::latest(project_id)) {
             Ok(project) => (
                 Some(project),
                 BootstrapProjectSelection::Selected { project_id },
@@ -207,6 +218,11 @@ pub fn open_project(
     service: &StudioService,
     request: OpenProjectRequest,
 ) -> Result<Project, String> {
+    if let Some(expected) = request.expected {
+        return service
+            .project_for_bounded_open(request.project_id, &expected)
+            .map_err(|_| "The saved revision could not be opened within the automatic size limit. Retry or browse saved pages.".into());
+    }
     let project = service.project(request.project_id).map_err(|error| {
         format!(
             "The stored project could not be opened: {}",
@@ -275,13 +291,7 @@ mod tests {
                 item.id == expected.id && item.revision == expected.revision.to_string()
             }));
             assert_eq!(
-                open_project(
-                    &service,
-                    OpenProjectRequest {
-                        project_id: expected.id,
-                    }
-                )
-                .unwrap(),
+                open_project(&service, OpenProjectRequest::latest(expected.id)).unwrap(),
                 expected
             );
         }
@@ -334,15 +344,7 @@ mod tests {
             .create_project("Synthetic retained project")
             .unwrap();
         let before = service.export_project(project.id).unwrap();
-        assert!(
-            open_project(
-                &service,
-                OpenProjectRequest {
-                    project_id: Uuid::new_v4()
-                }
-            )
-            .is_err()
-        );
+        assert!(open_project(&service, OpenProjectRequest::latest(Uuid::new_v4())).is_err());
         assert_eq!(first_page(&service, 20).items.len(), 1);
         assert_eq!(
             service.export_project(project.id).unwrap().payload_sha256,
@@ -587,13 +589,7 @@ mod tests {
             assert!(recovered.replayed);
             assert_eq!(recovered.project, original.project);
             assert_eq!(
-                open_project(
-                    &reopened,
-                    OpenProjectRequest {
-                        project_id: recovered.project.id
-                    }
-                )
-                .unwrap(),
+                open_project(&reopened, OpenProjectRequest::latest(recovered.project.id)).unwrap(),
                 current
             );
             let after = reopened.export_project(current.id).unwrap();

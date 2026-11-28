@@ -460,7 +460,7 @@ impl Session {
     ) -> Result<Project, String> {
         let project = project_library::open_project(
             &self.service,
-            project_library::OpenProjectRequest { project_id: id },
+            project_library::OpenProjectRequest::latest(id),
         )
         .map_err(|error| error.to_string())?;
         if project.generation != generation || project.revision != revision {
@@ -556,9 +556,7 @@ impl Session {
         if let Some(backend) = self.graph_backend.as_mut() {
             let project = project_library::open_project(
                 &self.service,
-                project_library::OpenProjectRequest {
-                    project_id: request.source_snapshot.project_id,
-                },
+                project_library::OpenProjectRequest::latest(request.source_snapshot.project_id),
             )
             .map_err(|error| Value::String(error.to_string()))?;
             request
@@ -819,9 +817,7 @@ impl Session {
                 encoded(
                     project_library::open_project(
                         &self.service,
-                        project_library::OpenProjectRequest {
-                            project_id: request.project_id,
-                        },
+                        project_library::OpenProjectRequest::latest(request.project_id),
                     )
                     .map_err(|error| error.to_string())?,
                 )

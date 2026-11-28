@@ -243,7 +243,7 @@ export async function openSavedProjectView(projectId: string, mode: ProjectOpenM
   if (outsideEditorRevisionRange) {
     throw new Error("This saved revision cannot be represented by the complete editor. Choose Browse pages to inspect it.");
   }
-  const project = await openProjectFromLibrary(projectId);
+  const project = await openProjectFromLibrary(mode === "auto" ? head.identity : projectId);
   const identity = { project_id: project.id, generation: project.generation, revision: String(project.revision) };
   if (!validProjectionRevision(identity) || !sameProjectionRevision(identity, head.identity) || project.scenes.length !== head.scene_count) rejectPage();
   return { kind: "full", boot: { project, native_sdk: shell.native_sdk } };

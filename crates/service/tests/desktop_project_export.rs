@@ -42,13 +42,7 @@ fn damaged_project_bootstrap_reports_a_safe_error_and_preserves_both_records() {
             .unwrap();
     });
     let service = StudioService::open(&path).unwrap();
-    let error = open_project(
-        &service,
-        OpenProjectRequest {
-            project_id: damaged.id,
-        },
-    )
-    .unwrap_err();
+    let error = open_project(&service, OpenProjectRequest::latest(damaged.id)).unwrap_err();
     assert!(!error.contains("MW_PRIVATE_LIBRARY_SENTINEL"));
     assert_eq!(
         error,
