@@ -3675,16 +3675,49 @@ async fn prepare_private_delivery(
     .map_err(|_| "Private delivery preparation did not complete.".to_string())?
 }
 
+#[derive(Debug, Serialize)]
+struct PrivateDeliveryFailure {
+    schema: &'static str,
+    subject: String,
+    certainty: &'static str,
+    message: String,
+}
+
+impl PrivateDeliveryFailure {
+    fn new(subject: &str, may_have_published: bool, message: String) -> Self {
+        Self {
+            schema: "motionwright.private-delivery-failure/1",
+            subject: subject.into(),
+            certainty: if may_have_published {
+                "outcome_unknown"
+            } else {
+                "not_started"
+            },
+            message,
+        }
+    }
+}
+
 #[tauri::command]
 async fn commit_private_delivery(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: CommitPrivateDeliveryRequest,
-) -> Result<motionwright_service::PrivateDeliveryManifest, String> {
+) -> Result<motionwright_service::PrivateDeliveryManifest, PrivateDeliveryFailure> {
     let plan = request.plan;
-    let project = state.service.project(plan.project_id).map_err(sanitized)?;
+    let identity = plan
+        .identity()
+        .map_err(|error| PrivateDeliveryFailure::new("", false, sanitized(error)))?;
+    let subject = format!("private-delivery:{identity}");
+    let not_started = |message| PrivateDeliveryFailure::new(&subject, false, message);
+    let project = state
+        .service
+        .project(plan.project_id)
+        .map_err(|error| not_started(sanitized(error)))?;
     if project.generation != plan.generation || project.revision != plan.revision {
-        return Err("The private delivery source is no longer current.".into());
+        return Err(not_started(
+            "The private delivery source is no longer current.".into(),
+        ));
     }
     let store = state.service.store();
     let target = {
@@ -3697,30 +3730,35 @@ async fn commit_private_delivery(
                 plan.mux_receipt_id,
                 &plan.artifact.sha256,
             )
-            .map_err(sanitized)?;
+            .map_err(|error| not_started(sanitized(error)))?;
         if current != plan {
-            return Err(
+            return Err(not_started(
                 "The private delivery slot changed. Inspect it before approving again.".into(),
-            );
+            ));
         }
         store.file_import_capture_target()
     };
-    let connection_path = selected_connection_path(&state, project.id)?
-        .ok_or("Choose the original owner connection before private delivery.")?;
+    let connection_path = selected_connection_path(&state, project.id)
+        .map_err(not_started)?
+        .ok_or_else(|| {
+            not_started("Choose the original owner connection before private delivery.".into())
+        })?;
     let retained_connection_path = connection_path.clone();
     let service = state.service.clone();
     let custody = state.production_receipt_custody.clone();
     let reader = state
         .av_review
         .admit_preparation()
-        .ok_or("Original media read capacity is busy.")?;
-    let subject = format!("private-delivery:{}", plan.identity().map_err(sanitized)?);
-    state.effect_grants.consume(
-        request.effect_grant,
-        EffectKind::PromotePrivateDelivery,
-        EffectScope::project(plan.project_id, plan.generation, plan.revision),
-        &subject,
-    )?;
+        .ok_or_else(|| not_started("Original media read capacity is busy.".into()))?;
+    state
+        .effect_grants
+        .consume(
+            request.effect_grant,
+            EffectKind::PromotePrivateDelivery,
+            EffectScope::project(plan.project_id, plan.generation, plan.revision),
+            &subject,
+        )
+        .map_err(not_started)?;
     let selection = av_delivery::SavedMasterRecoveryRequest {
         project_id: plan.project_id,
         generation: plan.generation,
@@ -3742,15 +3780,20 @@ async fn commit_private_delivery(
             Ok::<_, String>((plan, target, staged, identity, reader))
         })
         .await
-        .map_err(|_| "Private delivery capture did not complete.".to_string())??;
-    owner.begin_phase()?;
+        .map_err(|_| not_started("Private delivery capture did not complete.".into()))?
+        .map_err(not_started)?;
+    owner.begin_phase().map_err(not_started)?;
     let connections = state.runtime_connections.clone();
     let worker = owner.worker_owner();
     let publisher = worker.clone();
+    let worker_subject = subject.clone();
     desktop_owner::spawn_blocking(worker, move || {
         let _reader = reader;
         let mut store = store.lock();
-        target.check_store(&store).map_err(sanitized)?;
+        target.check_store(&store).map_err(|error| {
+            PrivateDeliveryFailure::new(&worker_subject, false, sanitized(error))
+        })?;
+        let mut publication_admitted = false;
         store
             .commit_private_delivery(&plan, &staged, || {
                 let permit = publisher
@@ -3770,14 +3813,22 @@ async fn commit_private_delivery(
                 {
                     return Err(std::io::ErrorKind::PermissionDenied.into());
                 }
+                publication_admitted = true;
                 Ok(permit)
             })
-            .map_err(sanitized)
+            .map_err(|error| {
+                PrivateDeliveryFailure::new(&worker_subject, publication_admitted, sanitized(error))
+            })
     })
     .await
-    .map_err(|_| {
-        "Private delivery outcome is unknown. Inspect the slot before trying another delivery."
-            .to_string()
+    .map_err(|error| match error {
+        desktop_owner::OwnerTaskFailure::OwnerUnavailable => not_started(error.to_string()),
+        desktop_owner::OwnerTaskFailure::WorkerJoinFailure => PrivateDeliveryFailure::new(
+            &subject,
+            true,
+            "Private delivery outcome is unknown. Inspect the slot before trying another delivery."
+                .into(),
+        ),
     })?
 }
 
