@@ -1,7 +1,7 @@
 //! An existing managed Store opened without writer, migration or CAS maintenance authority.
 use super::{
     AssetIntegrityPage, Project, ProjectEvent, Result, STORAGE_SCHEMA_VERSION, StorageError, Store,
-    cas_retention, checked_sqlite_storage_path, sqlite_identity,
+    cas_retention, checked_sqlite_storage_path, sqlite_identity, sqlite_open_path,
     validate_existing_project_store_layout,
 };
 use motionwright_domain::RevisionStamp;
@@ -155,7 +155,8 @@ impl StoreReader {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
-        let conn = Connection::open_with_flags(&path, flags)?;
+        let sqlite_path = sqlite_open_path(&path)?;
+        let conn = Connection::open_with_flags(sqlite_path.as_ref(), flags)?;
         require_read_only_handoff(&conn)?;
         conn.busy_timeout(Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA query_only=ON; PRAGMA foreign_keys=ON;")?;
@@ -823,6 +824,9 @@ mod original_handoff_tests {
     /// the strictly read-only service, then resume the original writer.
     #[test]
     fn original_read_only_handoff_preserves_sqlite_and_cas() {
+        #[cfg(target_os = "macos")]
+        let directory = tempfile::tempdir_in("/tmp").unwrap();
+        #[cfg(not(target_os = "macos"))]
         let directory = tempfile::tempdir().unwrap();
         let database = directory.path().join("state.sqlite3");
         let mut writer = Store::open(&database).unwrap();
@@ -854,6 +858,19 @@ mod original_handoff_tests {
             .unwrap()
             .join("catalog.json");
         let before_catalog = fs::read(&catalog_path).unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            assert!(database.starts_with("/tmp"));
+            assert!(fs::symlink_metadata("/tmp").unwrap().is_symlink());
+            let unresolved = Connection::open_with_flags(
+                &database,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+            );
+            assert!(
+                matches!(unresolved, Err(rusqlite::Error::SqliteFailure(code, _))
+                if code.code == rusqlite::ErrorCode::CannotOpen)
+            );
+        }
         let reader = StoreReader::open(&database).unwrap();
         assert_eq!(
             reader.database_file_identity().unwrap(),
