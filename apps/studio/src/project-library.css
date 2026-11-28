@@ -2,16 +2,16 @@
   width: min(760px, calc(100vw - 40px));
   max-height: min(850px, calc(100dvh - 40px));
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--control-radius);
+  border: 0;
+  border-radius: var(--panel-radius);
   background: var(--surface-1);
   color: var(--text);
-  box-shadow: 0 24px 90px #0008;
+  box-shadow: 0 16px 55px #0006;
   overflow: auto;
 }
 
 .project-library-dialog::backdrop {
-  background: #04080dcc;
+  background: #151b17a6;
 }
 
 .project-library-header,
@@ -29,9 +29,9 @@
 
 .project-library-dialog h2 {
   margin: 0;
-  font-family: Georgia, serif;
-  font-size: clamp(1.625rem, 3vw, 2rem);
-  font-weight: 600;
+  font-family: var(--font-ui);
+  font-size: 1.75rem;
+  font-weight: 650;
   letter-spacing: -0.015em;
 }
 
@@ -49,11 +49,12 @@
   flex: 0 0 auto;
   width: 36px;
   height: 36px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface-2);
-  font-size: 25px;
-  line-height: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
 }
 
@@ -78,8 +79,7 @@
   display: grid;
   gap: 10px;
   padding: 15px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--warning);
+  border: 1px solid color-mix(in srgb, var(--warning) 25%, var(--border-soft));
   border-radius: 8px;
   background: var(--surface-2);
 }
@@ -111,9 +111,9 @@
 
 .project-library-button {
   padding: 8px 13px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--button-fill);
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
@@ -123,13 +123,16 @@
 
 .project-library-button:hover:not(:disabled),
 .project-library-close:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--surface-3);
+  border-color: var(--field-edge);
+  background: var(--tool-hover);
 }
 
 .project-library-dialog button:disabled,
 .project-library-dialog input:disabled {
-  opacity: 0.55;
+  color: var(--disabled-ink);
+  background: var(--disabled-fill);
+  border-color: transparent;
+  opacity: 1;
   cursor: default;
 }
 
@@ -244,6 +247,16 @@
   font-size: 10px;
 }
 
+.project-library-identity {
+  color: var(--muted);
+  font-size: 11px;
+}
+.project-library-identity > summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.project-library-identity code { overflow-wrap: anywhere; }
+
 .project-library-open {
   flex: 0 0 auto;
   min-width: 76px;
@@ -255,9 +268,9 @@
 }
 
 .project-library-empty {
-  padding: 30px 22px;
-  border: 1px dashed var(--border);
-  border-radius: 10px;
+  padding: 22px 16px;
+  border-radius: var(--control-radius);
+  background: var(--field-fill);
   text-align: center;
 }
 
@@ -411,3 +424,12 @@
   white-space: normal;
 }
 .project-library-creations article p { overflow-wrap: anywhere; }
+
+.project-library-dialog input:not([type="checkbox"]):not(:disabled) {
+  border-color: transparent;
+  background-color: var(--field-fill);
+}
+.project-library-dialog input:not([type="checkbox"]):hover:not(:disabled) {
+  border-color: var(--field-edge);
+  background-color: var(--field-hover);
+}

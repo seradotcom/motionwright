@@ -128,16 +128,17 @@ function replace(session: Session, draft: NarrativeDraft, persist = true) {
 export default function NarrativeWorkspace({ project, scene, commit }: Props) {
   const selected = scene && project.scenes.find(candidate => candidate.id === scene.id);
   if (!selected) return <div className="workspace-scroll narrative-view">
-    <header className="workspace-heading"><div><h2>Narrative</h2><p>Editorial intent is available before selecting or creating a scene.</p></div></header>
+    <header className="workspace-heading"><h2>Narrative</h2></header>
     <NarrativeEditingPanel project={project} commit={commit} />
     <div className="empty-workspace"><Type size={24} /><strong>Select a scene for its objective</strong></div>
   </div>;
   const premise: NarrativeTarget = { kind: "premise" };
   const objective: NarrativeTarget = { kind: "objective", sceneId: selected.id };
   return <div className="workspace-scroll narrative-view">
-    <header className="workspace-heading"><div><h2>Narrative</h2>
-      <p>The project premise and selected-scene objective remain semantic intent, independent of renderer code.</p></div>
-      <span className={"status-pill status-" + selected.status}>{selected.status.replace("_", " ").toUpperCase()}</span></header>
+    <header className="workspace-heading">
+      <h2>Narrative</h2>
+      <span className={"status-pill status-" + selected.status}>{selected.status.replace("_", " ").toUpperCase()}</span>
+    </header>
     <div className="narrative-columns">
       <NarrativeEditor key={narrativeScope(project, premise)} project={project} target={premise} commit={commit} />
       <NarrativeEditor key={narrativeScope(project, objective)} project={project} target={objective} commit={commit} />
@@ -385,8 +386,10 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
   }
   const earlierCopies = session.copies.filter(copy => copy.writerId !== session.custody.writerId);
   return <section className="narrative-sheet" aria-label={label + " editor"}>
-    <span className="sheet-label">{target.kind === "premise" ? "Project premise" : "Selected scene objective"}</span>
-    {target.kind === "objective" && <h3>{project.scenes.find(scene => scene.id === target.sceneId)?.name}</h3>}
+    <header className="narrative-editor-heading">
+      <h3>{target.kind === "premise" ? "Project premise" : project.scenes.find(scene => scene.id === target.sceneId)?.name}</h3>
+      {target.kind === "objective" && <p>Scene objective</p>}
+    </header>
     <textarea aria-label={label} rows={8} value={draft.raw} aria-invalid={conflict}
       onChange={event => { session.error = null; session.notice = null; setReview(null);
         replace(session, editNarrativeDraft(session.draft, event.target.value)); }} />
@@ -395,15 +398,16 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       <button type="button" className="button button-primary" disabled={blocked} onClick={() => void save()}>Commit {short}</button></div>
     {session.notice && <p className="production-notice" role="status">{session.notice}</p>}
     {session.error && <p className="production-error" role="alert">{session.error}</p>}
-    <section className="production-notice" aria-label={label + " file recovery"}
-      style={{ display: "grid", gap: 8, marginTop: 16 }}>
-      <strong>Draft file</strong>
-      <p style={{ margin: 0 }}>Download your current text even if local recovery is unavailable. Import a copy to review before using it.</p>
-      <button type="button" className="button" style={{ justifySelf: "start" }}
-        onClick={downloadCurrent}>Download {label} draft</button>
-      <label className="field" style={{ display: "grid", gap: 6 }}><span>Import {label} recovery file · JSON, up to 8 MiB</span>
-        <input type="file" accept="application/json,.json" aria-label={"Import " + label + " recovery file"}
-          onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void readFile(file); }} /></label>
+    <section className="narrative-file-tools" aria-label={label + " file recovery"}>
+      <span>Draft files</span>
+      <div className="narrative-file-actions">
+        <button type="button" className="button compact" aria-label={"Download " + label + " draft"} onClick={downloadCurrent}>Download</button>
+        <label className="button compact narrative-file-import" title="JSON, up to 8 MiB">
+          <span>Import</span>
+          <input type="file" accept="application/json,.json" aria-label={"Import " + label + " recovery file"}
+            onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void readFile(file); }} />
+        </label>
+      </div>
       {readingFile && <p role="status">Reading the Narrative file. Current input remains unchanged.</p>}
       {session.fileCandidate && <section role="region" aria-label={label + " imported candidate"}>
         <p>Selected file: {session.fileCandidate.name}</p>

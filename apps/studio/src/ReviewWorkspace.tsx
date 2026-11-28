@@ -1,4 +1,4 @@
-import { CircleDashed, Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
+import { Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import { previewBranchCombination } from "./api";
@@ -80,17 +80,13 @@ export default function ReviewWorkspace({
       <header className="workspace-heading">
         <div>
           <h2>Review</h2>
-          <p>Comments are anchored to an exact branch and revision. Later content changes never inherit an earlier approval.</p>
         </div>
-        <span className="count-label">{project.reviews.length} anchored</span>
+        {project.reviews.length > 0 && <span className="review-count">{project.reviews.length} {project.reviews.length === 1 ? "review" : "reviews"}</span>}
       </header>
 
-      <CreativeAlternativesPanel project={project} commit={commit} playhead={playhead} onSeek={onSeek}
-        combinationCapability={desktopMode ? {status:"available",preview:previewBranchCombination} : unavailableBranchCombination} />
-
       <div className="review-columns">
-        <section>
-          <span className="section-label">New situated review</span>
+        <section className="review-composer" aria-label="New review">
+          <h3>New review</h3>
           <div className="narrative-sheet">
             <ReviewRecoveryStatus editor={editor} />
             <div className="two-column-fields">
@@ -111,28 +107,25 @@ export default function ReviewWorkspace({
                   {externalGraph && <option value="graph">Saved Graph identity and profile</option>}
                   {externalObject && <option value="object">Selected object</option>}
                 </select>
-                {anchorNode && <span className="review-resource-name">{anchorNode.name}</span>}
-                <span className="review-resource-name mono">{resource}</span>
+                <span className="review-resource-name" title={resource}>{anchorNode?.name ?? anchorScene?.name ?? project.title}</span>
               </label>
             </div>
             {graphUnavailable && <p role="alert">This saved Graph identity or profile is unavailable. Your review input is retained.</p>}
             {objectUnavailable && <p role="alert">This object is unavailable on the saved branch. Your review input is retained.</p>}
             {anchorScope === "graph" ? <p className="review-time-hint">
               Saved Graph deliverable: <span className="mono">{graphAnchor?.profile_id ?? "unavailable"}</span>
-              {" · language: "}{graphAnchor?.locale ?? "unavailable"}. This anchor belongs to the saved Graph.
+              {". Language: "}{graphAnchor?.locale ?? "unavailable"}.
             </p> : <label>
               <span className="field-label">Deliverable and language</span>
               <select aria-label="Review deliverable" value={profileId}
                 onChange={event => editor.edit("profileId", event.target.value)}>
-                <option value="">No deliverable or language anchor</option>
-                {selectedProfileMissing && <option value={profileId}>Unavailable deliverable · {profileId}</option>}
+                <option value="">No deliverable</option>
+                {selectedProfileMissing && <option value={profileId}>Unavailable deliverable ({profileId})</option>}
                 {project.deliverables.map(profile => <option key={profile.id} value={profile.id}>
-                  {profile.name} · {profile.language}
+                  {profile.name} ({profile.language})
                 </option>)}
               </select>
-              <span className="review-time-hint">{profileAnchor?.profile_id
-                ? "Review language: " + profileAnchor.locale + ". Saved with this revision's deliverable."
-                : "No deliverable or language will be inferred from the current preview."}</span>
+              {profileAnchor?.profile_id && <span className="review-time-hint">Language: {profileAnchor.locale}</span>}
             </label>}
             {profileError && !graphUnavailable && <p role="alert">{profileError}</p>}
             <div className="review-time-form">
@@ -201,7 +194,10 @@ export default function ReviewWorkspace({
               />
             </label>
             <div className="sheet-actions">
-              <span>branch {project.branches.find((branch) => branch.id === project.active_branch)?.name ?? "unknown"} · r{project.revision}</span>
+              <span className="review-anchor-meta">
+                <span>{project.branches.find(branch => branch.id === project.active_branch)?.name ?? "Unknown branch"}</span>
+                <span>r{project.revision}</span>
+              </span>
               <button
                 className="button button-primary"
                 type="button"
@@ -219,25 +215,15 @@ export default function ReviewWorkspace({
             </div>
           </div>
 
-          <div className="review-entry">
-            <CircleDashed size={18} />
-            <div>
-              <strong>Technical evidence</strong>
-              <span>No canonical Effect Conformance report is attached by this UI. Creative comments cannot manufacture a PASS.</span>
-            </div>
-            <span className="status-pill status-unknown">UNKNOWN</span>
-          </div>
-          <div className="review-entry">
-            <ShieldCheck size={18} />
-            <div>
-              <strong>Selected-resource locks</strong>
-              <span>{resourceLocks.length ? resourceLocks.map(lock => lock.kind).join(", ") : "No explicit locks on this resource."}</span>
-            </div>
-          </div>
+          {resourceLocks.length > 0 && (
+            <p className="review-lock-note"><ShieldCheck size={15} aria-hidden="true" />
+              {" "}{resourceLocks.map(lock => lock.kind).join(", ")} locked
+            </p>
+          )}
         </section>
 
-        <section>
-          <span className="section-label">Anchored review history</span>
+        <section className="review-history" aria-label="Review history">
+          <h3>History</h3>
           {sortedReviews.map((review) => {
             const branch = project.branches.find((candidate) => candidate.id === review.anchor.branch_id);
             const sameBranch = review.anchor.branch_id === project.active_branch;
@@ -251,20 +237,24 @@ export default function ReviewWorkspace({
                   </span>
                 </div>
                 <p>{review.body}</p>
-                <div className="story-meta">
-                  <span>{branch?.name ?? review.anchor.branch_id.slice(0, 8)} · r{review.anchor.revision}</span>
-                  <span className="mono">{review.anchor.resource}</span>
+                <div className="story-meta review-anchor-meta">
+                  <span>{branch?.name ?? review.anchor.branch_id.slice(0, 8)}</span>
+                  <span>r{review.anchor.revision}</span>
                 </div>
-                <p className="review-history-note" aria-label="Stored review deliverable and language">
-                  Stored deliverable: <span className="mono">{review.anchor.profile_id ?? "none"}</span>
-                  {" · stored language: "}{review.anchor.locale ?? "none"}
-                  {" · values recorded at r"}{review.anchor.revision}; current deliverable settings do not update this anchor.
-                </p>
+                <details className="review-anchor-details">
+                  <summary>Anchor details</summary>
+                  <p className="mono">{review.anchor.resource}</p>
+                  <p className="review-history-note" aria-label="Stored review deliverable and language">
+                    Stored deliverable: <span className="mono">{review.anchor.profile_id ?? "none"}</span>
+                    {", stored language: "}{review.anchor.locale ?? "none"}.
+                    {" Recorded at r"}{review.anchor.revision}.
+                  </p>
+                </details>
                 {review.anchor.start && (
                   <div className="review-time-actions">
                     <span className="mono">
                       {seconds(review.anchor.start).toFixed(3)}s
-                      {review.anchor.end ? " – " + seconds(review.anchor.end).toFixed(3) + "s" : " · point"}
+                      {review.anchor.end ? " – " + seconds(review.anchor.end).toFixed(3) + "s" : ""}
                     </span>
                     <button
                       className="button compact"
@@ -295,12 +285,14 @@ export default function ReviewWorkspace({
           {sortedReviews.length === 0 ? (
             <div className="empty-workspace">
               <MessageSquareText size={24} />
-              <strong>No anchored reviews</strong>
-              <span>Add one against the exact active branch and revision.</span>
+              <strong>No reviews yet</strong>
             </div>
           ) : null}
         </section>
       </div>
+      <CreativeAlternativesPanel project={project} commit={commit} playhead={playhead} onSeek={onSeek}
+        combinationCapability={desktopMode ? {status:"available",preview:previewBranchCombination} : unavailableBranchCombination} />
+
     </div>
   );
 }
@@ -344,7 +336,7 @@ export function ReviewResolution({ project, review, commit }: {
     <ReviewRecoveryStatus editor={editor} />
     {(review.status !== "resolved" || resolution.length > 0) && <div className="inline-save-field">
       <input aria-label={"Resolution for review " + review.id} maxLength={4000}
-        placeholder="What changed or what evidence closed this review?" value={resolution}
+        placeholder="Resolution notes" value={resolution}
         onChange={event => editor.edit("resolution", event.target.value)} />
       <button className="button compact" type="button"
         disabled={editor.blocked || review.status === "resolved" || !resolution.trim()}
