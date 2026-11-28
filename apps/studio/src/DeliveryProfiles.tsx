@@ -1644,8 +1644,9 @@ export default function DeliveryProfiles({
                     ) : (
                       <>
                         <CircleDashed size={14} aria-hidden="true" />
-                        Film projection unsupported: {currentPreflight.reason ?? "Review scene constraints and output profile."}
-                        No native job was dispatched.
+                        <span>
+                          Film projection unsupported: {currentPreflight.reason ?? "Review scene constraints and output profile."}
+                        </span>
                       </>
                     )}
                   </div>
