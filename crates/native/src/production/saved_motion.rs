@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 
 const KEY: &str = "original_motion_reopen";
 const ORIGINAL_SCHEMA: &str = "motionwright.original-motion-reopen/1";
-const SCHEMA: &str = "motionwright.original-motion-reopen/2";
+const PARTITIONED_SCHEMA: &str = "motionwright.original-motion-reopen/2";
+const SCHEMA: &str = "motionwright.original-motion-reopen/3";
+const LEGACY_PLAN_MAX_ELAPSED_MS: u64 = 120_000;
 const VERIFY: &str = "driver.motion-canvas.composition.verify";
 const MAX_SEGMENTS: usize = 64;
 const MAX_FRAMES: u64 = 36_000;
@@ -36,6 +38,15 @@ pub(super) struct SavedMotionReceiptContext {
 
 fn project_digest(project: &Project) -> NativeResult<String> {
     request_digest("motionwright.original-motion.project", &json!(project))
+}
+
+fn saved_plan_budget(schema: &str) -> Value {
+    let max_elapsed_ms = if schema == SCHEMA {
+        MOTION_PLAN_MAX_ELAPSED_MS
+    } else {
+        LEGACY_PLAN_MAX_ELAPSED_MS
+    };
+    motion_plan_budget(max_elapsed_ms)
 }
 
 fn operation_key(project: &Project, deliverable_id: Uuid) -> String {
@@ -113,7 +124,10 @@ impl SavedMotionBase {
     }
 
     fn check(&self, coordinator: &ProductionCoordinator, project: &Project) -> NativeResult<()> {
-        if !matches!(self.schema.as_str(), ORIGINAL_SCHEMA | SCHEMA)
+        if !matches!(
+            self.schema.as_str(),
+            ORIGINAL_SCHEMA | PARTITIONED_SCHEMA | SCHEMA
+        )
             || self.project_sha256 != project_digest(project)?
             || self.connection_identity != coordinator.client.connection().identity()?
             || self.root_id.is_nil()
@@ -472,10 +486,8 @@ impl ProductionCoordinator {
                 &format!("{prefix}:plan"),
                 "driver.motion-canvas.composition.plan",
                 json!({
-                    "film": segment.film, "budget": {
-                        "max_iterations":8, "max_operations":MOTION_PLAN_MAX_OPERATIONS,
-                        "max_findings":1024, "max_observations":128, "max_elapsed_ms":120000
-                    }
+                    "film": segment.film,
+                    "budget": saved_plan_budget(&base.schema),
                 }),
                 false,
             )?;
@@ -889,5 +901,31 @@ impl ProductionCoordinator {
             options: source.base.options,
             owner_root: self.client.connection().output_root.clone(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_budget_preserves_original_capture_inputs() {
+        let historic_budget = json!({
+            "max_iterations": 8,
+            "max_operations": 4_096,
+            "max_findings": 1024,
+            "max_observations": 128,
+            "max_elapsed_ms": 120_000,
+        });
+        assert_eq!(saved_plan_budget(ORIGINAL_SCHEMA), historic_budget);
+        assert_eq!(saved_plan_budget(PARTITIONED_SCHEMA), historic_budget);
+
+        let expected = json!(MOTION_PLAN_MAX_ELAPSED_MS);
+        let mut current = saved_plan_budget(SCHEMA);
+        assert_eq!(current["max_elapsed_ms"], expected);
+        assert!(MOTION_PLAN_MAX_ELAPSED_MS > MOTION_RENDER_POLL_DEADLINE_SECS * 1_000);
+        assert!(MOTION_PLAN_MAX_ELAPSED_MS > MOTION_RENDER_TIMEOUT_MS);
+        current["max_elapsed_ms"] = json!(120_000);
+        assert_eq!(current, historic_budget);
     }
 }
