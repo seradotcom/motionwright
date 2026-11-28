@@ -10,7 +10,8 @@ const KEY: &str = "original_motion_reopen";
 const ORIGINAL_SCHEMA: &str = "motionwright.original-motion-reopen/1";
 const PARTITIONED_SCHEMA: &str = "motionwright.original-motion-reopen/2";
 const BOUNDED_PLAN_SCHEMA: &str = "motionwright.original-motion-reopen/3";
-const SCHEMA: &str = "motionwright.original-motion-reopen/4";
+const RETAINED_MEDIA_SCHEMA: &str = "motionwright.original-motion-reopen/4";
+const SCHEMA: &str = "motionwright.original-motion-reopen/5";
 const LEGACY_PLAN_MAX_ELAPSED_MS: u64 = 120_000;
 const VERIFY: &str = "driver.motion-canvas.composition.verify";
 const MAX_SEGMENTS: usize = 64;
@@ -42,7 +43,7 @@ fn project_digest(project: &Project) -> NativeResult<String> {
 }
 
 fn saved_plan_budget(schema: &str) -> Value {
-    let max_elapsed_ms = if matches!(schema, BOUNDED_PLAN_SCHEMA | SCHEMA) {
+    let max_elapsed_ms = if matches!(schema, BOUNDED_PLAN_SCHEMA | RETAINED_MEDIA_SCHEMA | SCHEMA) {
         MOTION_PLAN_MAX_ELAPSED_MS
     } else {
         LEGACY_PLAN_MAX_ELAPSED_MS
@@ -53,7 +54,8 @@ fn saved_plan_budget(schema: &str) -> Value {
 fn saved_segment_planning(schema: &str) -> MotionSegmentPlanning {
     match schema {
         ORIGINAL_SCHEMA => MotionSegmentPlanning::OriginalRuns,
-        SCHEMA => MotionSegmentPlanning::RetainLaterAssets,
+        RETAINED_MEDIA_SCHEMA => MotionSegmentPlanning::RetainLaterAssets,
+        SCHEMA => MotionSegmentPlanning::ScopeCaptureLabels,
         _ => MotionSegmentPlanning::ObservationPartitions,
     }
 }
@@ -135,7 +137,11 @@ impl SavedMotionBase {
     fn check(&self, coordinator: &ProductionCoordinator, project: &Project) -> NativeResult<()> {
         if !matches!(
             self.schema.as_str(),
-            ORIGINAL_SCHEMA | PARTITIONED_SCHEMA | BOUNDED_PLAN_SCHEMA | SCHEMA
+            ORIGINAL_SCHEMA
+                | PARTITIONED_SCHEMA
+                | BOUNDED_PLAN_SCHEMA
+                | RETAINED_MEDIA_SCHEMA
+                | SCHEMA
         ) || self.project_sha256 != project_digest(project)?
             || self.connection_identity != coordinator.client.connection().identity()?
             || self.root_id.is_nil()
@@ -943,8 +949,12 @@ mod tests {
             MotionSegmentPlanning::ObservationPartitions
         );
         assert_eq!(
-            saved_segment_planning(SCHEMA),
+            saved_segment_planning(RETAINED_MEDIA_SCHEMA),
             MotionSegmentPlanning::RetainLaterAssets
+        );
+        assert_eq!(
+            saved_segment_planning(SCHEMA),
+            MotionSegmentPlanning::ScopeCaptureLabels
         );
         let mut current = saved_plan_budget(SCHEMA);
         assert_eq!(current["max_elapsed_ms"], expected);

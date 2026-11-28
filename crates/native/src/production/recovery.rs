@@ -159,6 +159,7 @@ fn read_previous_motion(
     }
     // An uncertain outcome under a historical projection still blocks redispatch.
     for planning in [
+        MotionSegmentPlanning::RetainLaterAssets,
         MotionSegmentPlanning::ObservationPartitions,
         MotionSegmentPlanning::OriginalRuns,
     ] {
