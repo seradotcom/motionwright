@@ -2375,9 +2375,16 @@ pub(crate) fn ensure_native_motion_verification(value: &Value) -> NativeResult<(
         .and_then(Value::as_array)
         .ok_or_else(|| backend("Motion Canvas verification findings are unavailable"))?;
     if !findings.is_empty() {
-        return Err(backend(
-            "Motion Canvas native verification returned unresolved findings",
-        ));
+        let detail = if findings.iter().all(|finding| {
+            finding.get("verdict").and_then(Value::as_str) == Some("UNKNOWN")
+                && finding.get("reason").and_then(Value::as_str)
+                    == Some("native text clipping unobservable")
+        }) {
+            "Motion Canvas could not verify text clipping for every frame. Native mastering requires a verified cut."
+        } else {
+            "Motion Canvas native verification returned unresolved findings"
+        };
+        return Err(backend(detail));
     }
     let checks = value
         .pointer("/measurement/validation/checks")
@@ -7575,6 +7582,29 @@ printf '{"ok":true,"request_id":"broker-render-request","command":"%s","data":%s
         assert!(ensure_native_motion_verification(&missing).is_err());
         let not_native = json!({"report":{"execution_status":"completed","support_level":"mock"}});
         assert_eq!(native_caption_verification_gate(&not_native), "not_native");
+    }
+
+    #[test]
+    fn unobservable_native_text_remains_a_verification_failure() {
+        let mut view = json!({
+            "report": {"execution_status":"completed", "support_level":"native"},
+            "measurement": {
+                "findings": [{
+                    "verdict": "UNKNOWN",
+                    "reason": "native text clipping unobservable",
+                    "subject": "private-subject-name"
+                }],
+                "validation": {"checks": [{"verdict": "UNKNOWN"}]}
+            }
+        });
+        let error = ensure_native_motion_verification(&view).unwrap_err();
+        assert_eq!(error.code, ErrorCode::BackendFailed);
+        assert!(error.message.contains("could not verify text clipping"));
+        assert!(!error.message.contains("private-subject-name"));
+
+        view["measurement"]["findings"][0]["verdict"] = json!("FAIL");
+        let error = ensure_native_motion_verification(&view).unwrap_err();
+        assert!(error.message.contains("unresolved findings"));
     }
 
     #[test]
