@@ -15,7 +15,7 @@ use std::{
     io::{self, Write},
     path::Path,
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -85,7 +85,7 @@ struct JournalState {
 #[derive(Clone)]
 pub(crate) struct GraphExchangeJournal {
     session: Uuid,
-    inner: Arc<Mutex<JournalState>>,
+    inner: Option<Arc<Mutex<JournalState>>>,
 }
 
 /// Not cloneable or serializable. Keep this guard alive across the one Native
@@ -100,7 +100,24 @@ impl GraphExchangeJournal {
     /// data_dir and workspace_session come only from trusted Desktop setup.
     /// Never accept a destination, filename or session from the WebView. The
     /// file is opened once without replacing any prior evidence and kept open.
-    pub(crate) fn new(data_dir: &Path, workspace_session: Uuid) -> io::Result<Self> {
+    /// Failed admission disables Graph operations for this workspace session.
+    pub(crate) fn new(data_dir: &Path, workspace_session: Uuid) -> Self {
+        let inner = Self::open_private_file(data_dir, workspace_session)
+            .ok()
+            .map(|file| {
+                Arc::new(Mutex::new(JournalState {
+                    writer: Box::new(file),
+                    pending: None,
+                    publication_error: None,
+                }))
+            });
+        Self {
+            session: workspace_session,
+            inner,
+        }
+    }
+
+    fn open_private_file(data_dir: &Path, workspace_session: Uuid) -> io::Result<File> {
         if workspace_session.is_nil() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -118,15 +135,15 @@ impl GraphExchangeJournal {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let file = options.open(path)?;
-        Ok(Self {
-            session: workspace_session,
-            inner: Arc::new(Mutex::new(JournalState {
-                writer: Box::new(file),
-                pending: None,
-                publication_error: None,
-            })),
-        })
+        options.open(path)
+    }
+
+    fn state(&self) -> Result<MutexGuard<'_, JournalState>, GraphCustodyUnavailable> {
+        self.inner
+            .as_ref()
+            .ok_or(GraphCustodyUnavailable)?
+            .lock()
+            .map_err(|_| GraphCustodyUnavailable)
     }
 
     /// Reserve custody before attaching its fresh transport capture to a
@@ -162,7 +179,7 @@ impl GraphExchangeJournal {
                 if key.len() == 36 && Uuid::parse_str(key).is_ok_and(|key| !key.is_nil()) => {}
             _ => return Err(GraphCustodyUnavailable),
         }
-        let mut state = self.inner.lock().map_err(|_| GraphCustodyUnavailable)?;
+        let mut state = self.state()?;
         if state.pending.is_some() {
             return Err(GraphCustodyUnavailable);
         }
@@ -193,7 +210,7 @@ impl GraphExchangeJournal {
     }
 
     fn publish_retained_checked(&self) -> Result<bool, GraphCustodyUnavailable> {
-        let mut state = self.inner.lock().map_err(|_| GraphCustodyUnavailable)?;
+        let mut state = self.state()?;
         let Some(pending) = state.pending.clone() else {
             return Ok(false);
         };
@@ -207,7 +224,7 @@ impl GraphExchangeJournal {
     fn publish_returned(&self, pending: &Arc<PendingAttempt>) -> GraphExchangeRetention {
         // Poison cannot discard an already observed return. It was saved in
         // pending.native_return before this lock and the journal still owns it.
-        let Ok(mut state) = self.inner.lock() else {
+        let Ok(mut state) = self.state() else {
             return GraphExchangeRetention::RetainedInMemory;
         };
         // An explicit resolution can race with this final publication step.
