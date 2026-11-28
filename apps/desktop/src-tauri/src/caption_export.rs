@@ -39,12 +39,7 @@ pub fn export_caption_sidecar(
     grants: &EffectGrantRegistry,
     request: ExportCaptionRequest,
 ) -> Result<CaptionExportResponse, String> {
-    let project = open_project(
-        service,
-        OpenProjectRequest {
-            project_id: request.project_id,
-        },
-    )?;
+    let project = open_project(service, OpenProjectRequest::latest(request.project_id))?;
     if project.generation != request.generation || project.revision != request.revision {
         return Err(
             "Caption export belongs to a previous creative revision. Reopen the project before exporting."
@@ -88,15 +83,10 @@ pub fn export_caption_sidecar(
     })?;
     // A later edit cannot invalidate an already written historical sidecar or
     // justify deleting it. Return its exact source even if rechecking fails.
-    let source_current = open_project(
-        service,
-        OpenProjectRequest {
-            project_id: request.project_id,
-        },
-    )
-    .is_ok_and(|current| {
-        current.generation == request.generation && current.revision == request.revision
-    });
+    let source_current = open_project(service, OpenProjectRequest::latest(request.project_id))
+        .is_ok_and(|current| {
+            current.generation == request.generation && current.revision == request.revision
+        });
     Ok(CaptionExportResponse {
         path: destination.display().to_string(),
         cue_count: sidecar.cue_count,

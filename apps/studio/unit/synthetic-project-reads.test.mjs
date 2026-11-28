@@ -54,6 +54,15 @@ test("full-project read returns the caller's complete clone", () => {
   assert.deepEqual(result, source.project);
   result.scenes.push({ id: "changed-reply-only" });
   assert.equal(source.project.scenes.length, 1);
+  const expected = { project_id: id, generation, revision: "12" };
+  const bounded = expected => read("open_project", { request: { project_id: id, expected } }, source);
+  assert.deepEqual(bounded(expected), source.project);
+  assert.throws(() => bounded({ ...expected, revision: "11" }), /expected saved revision/);
+  assert.throws(() => bounded({ ...expected, generation: id }), /expected saved revision/);
+  assert.throws(() => bounded({ ...expected, project_id: generation }), /expected saved revision/);
+  source.project.extraFixtureField = "x".repeat(1_048_576);
+  assert.throws(() => bounded(expected), /automatic size limit/);
+  assert.deepEqual(read("open_project", request(id), source), source.project);
 });
 
 test("missing, malformed and foreign identities never produce fallback reads", () => {

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { ProjectionRevision } from "./projectMutation";
 import type { Project } from "./types";
 
 export const DEFAULT_PROJECT_PAGE_SIZE = 20;
@@ -36,6 +37,7 @@ export interface ListProjectsRequest {
 
 export interface OpenProjectRequest {
   project_id: string;
+  expected?: ProjectionRevision;
 }
 
 export type ProjectLibraryInvoke = (
@@ -124,11 +126,14 @@ export async function listProjectLibrary(
 
 /** The returned Project is admitted by the application's existing mutation gate. */
 export async function openProjectFromLibrary(
-  requestedId: string,
+  requested: string | ProjectionRevision,
   call: ProjectLibraryInvoke = desktopInvoke,
 ): Promise<Project> {
-  const id = projectId(requestedId);
-  const value = await call("open_project", { request: { project_id: id } });
+  const request = typeof requested === "string"
+    ? { project_id: projectId(requested) }
+    : { project_id: projectId(requested.project_id), expected: requested };
+  const id = request.project_id;
+  const value = await call("open_project", { request });
   return openedProject(value, id);
 }
 

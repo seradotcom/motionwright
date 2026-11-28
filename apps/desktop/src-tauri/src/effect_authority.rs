@@ -24,8 +24,10 @@ pub fn checked_effect_scope(
     generation: Uuid,
     revision: u64,
 ) -> Result<EffectScope, String> {
-    let project =
-        project_library::open_project(service, project_library::OpenProjectRequest { project_id })?;
+    let project = project_library::open_project(
+        service,
+        project_library::OpenProjectRequest::latest(project_id),
+    )?;
     if project.generation != generation || project.revision != revision {
         return Err("Effect grant scope is stale; refresh the project before retrying.".into());
     }

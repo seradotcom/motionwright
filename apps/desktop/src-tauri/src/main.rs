@@ -627,9 +627,7 @@ async fn semantic_graph_authoring_context(
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
         let current = project_library::open_project(
             &service,
-            project_library::OpenProjectRequest {
-                project_id: request.source_snapshot.project_id,
-            },
+            project_library::OpenProjectRequest::latest(request.source_snapshot.project_id),
         )?;
         request
             .source_snapshot
@@ -654,9 +652,7 @@ fn graph_client_for_source(
 ) -> Result<NativeGraphRecipeClient, String> {
     let project = project_library::open_project(
         service,
-        project_library::OpenProjectRequest {
-            project_id: source.project_id,
-        },
+        project_library::OpenProjectRequest::latest(source.project_id),
     )?;
     if project.generation != source.generation {
         return Err("Graph source belongs to another project generation".into());
@@ -4968,9 +4964,7 @@ async fn apply_change(
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
         let current = project_library::open_project(
             &service,
-            project_library::OpenProjectRequest {
-                project_id: request.project_id,
-            },
+            project_library::OpenProjectRequest::latest(request.project_id),
         )?;
         let expected = RevisionStamp {
             resource: current.resource_key(),

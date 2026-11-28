@@ -75,7 +75,10 @@ revision checks.
 Studio opens projects in the saved-pages view automatically when they contain
 more than 64 scenes, the stored document exceeds 1 MiB, or the exact revision
 exceeds the complete editor's numeric range. This applies from the library
-and after an acknowledged portable import. After import, the
+and after an acknowledged portable import. Automatic editor opening checks the
+observed project, generation, revision and stored byte limit in the same SQLite
+read as the complete document. It refuses a newer revision saved by another
+writer and also checks the outgoing document's byte count. After import, the
 opened identity must match the acknowledged project and generation at the
 same or a later revision. This avoids a second complete-project read before
 showing the imported result. The library still offers an explicit editor open.

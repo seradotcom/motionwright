@@ -1,11 +1,11 @@
 //! Read-only, revision-bound project projections. A page validates its own fields;
 //! it is not admission of the entire project or authority to mutate it.
-use crate::{StorageError, Store};
+use crate::{StorageError, Store, StoredProjectRow};
 use motionwright_domain::{
-    CanvasNode, DomainError, LEGACY_PROJECT_SCHEMA_VERSION, PROJECT_SCHEMA_VERSION, RationalTime,
-    RendererKind, RevisionStamp, SceneStatus,
+    CanvasNode, DomainError, LEGACY_PROJECT_SCHEMA_VERSION, PROJECT_SCHEMA_VERSION, Project,
+    RationalTime, RendererKind, RevisionStamp, SceneStatus,
 };
-use rusqlite::{Row, Transaction, TransactionBehavior, params, types::ValueRef};
+use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, params, types::ValueRef};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Write};
 use thiserror::Error;
@@ -167,6 +167,40 @@ pub struct NodePage {
 }
 
 impl Store {
+    /// Open a complete editor snapshot only while its saved identity and budget hold.
+    pub fn project_for_bounded_open(
+        &self,
+        project_id: Uuid,
+        expected: &ProjectionIdentity,
+    ) -> ProjectionResult<Project> {
+        if expected.project_id != project_id {
+            return Err(invalid("project differs from the requested saved revision"));
+        }
+        let stamp = expected.checked_stamp()?;
+        let revision = i64::try_from(stamp.revision)
+            .map_err(|_| invalid("saved revision exceeds the SQLite integer range"))?;
+        // The row predicates and read share one SQLite snapshot. A peer save
+        // cannot substitute a new revision between the size check and the copy.
+        let project = self
+            .conn
+            .query_row(
+                "SELECT id,generation,revision,title,document_json FROM projects
+             WHERE id=?1 AND generation=?2 AND revision=?3 AND octet_length(document_json)<=?4",
+                params![
+                    project_id.to_string(),
+                    stamp.generation.to_string(),
+                    revision,
+                    MAX_PROJECTION_RESPONSE_BYTES as i64
+                ],
+                StoredProjectRow::read,
+            )
+            .optional()?
+            .ok_or_else(|| invalid("saved revision is unavailable for a bounded open"))?
+            .into_project()?;
+        enforce_response_budget(&project)?;
+        Ok(project)
+    }
+
     pub fn project_projection_head(
         &mut self,
         project_id: Uuid,
