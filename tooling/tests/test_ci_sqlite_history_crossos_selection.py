@@ -143,6 +143,10 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
         self.assertIn('"status": "PASS_EXACT_TWO"', selected)
         self.assertIn('"formal_G2": "NOT_GRANTED"', selected)
         self.assertIn("if: always()", selected)
+        self.assertIn('mkdir -m 700 "$work/evidence"', selected)
+        self.assertIn('echo "MW_MACOS_TWO=$work/evidence" >> "$GITHUB_ENV"', selected)
+        self.assertIn('echo "CARGO_TARGET_DIR=$work/target" >> "$GITHUB_ENV"', selected)
+        self.assertIn("path: ${{ env.MW_MACOS_TWO || 'missing-macos-two-originals' }}", selected)
         self.assertEqual(selected.count("run_one orphan-history "), 1)
         self.assertEqual(selected.count("run_one foreign-kind-export "), 1)
 
