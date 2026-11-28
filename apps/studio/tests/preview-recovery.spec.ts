@@ -17,9 +17,9 @@ async function durable(page: Page) {
 }
 async function recoveredPixels(page: Page, revision: number, frame = 1) {
   await expect(historic(page)).toBeVisible();
-  await expect(historic(page)).toContainText(`source r${revision}`);
-  await expect(historic(page)).toContainText("NOT CURRENT");
-  const image = historic(page).getByRole("img", { name: `Retained preview from revision ${revision} · frame ${frame} of 450 · not current`, exact: true });
+  await expect(historic(page)).toContainText(`Source r${revision}`);
+  await expect(historic(page)).toContainText("Historical preview");
+  const image = historic(page).getByRole("img", { name: `Retained preview from revision ${revision}, frame ${frame} of 450, not current`, exact: true });
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate(value => (value as HTMLImageElement).naturalWidth)).toBe(1);
 }
@@ -33,6 +33,10 @@ test("revision changes retain the actually decoded previous PNG and label it not
   await recoveredPixels(page, before.revision);
   await expect(native(page)).toHaveCount(0);
   await expect(page.getByLabel("Scene native render receipt")).toContainText("Stale receipt");
+  const revisions = page.getByRole("group", { name: "Program revisions" });
+  await expect(revisions).toContainText(`Source r${before.revision}`);
+  await expect(revisions).toContainText(`Project r${before.revision + 1}`);
+  await expect(page.locator(".frame-meta")).toContainText("Retained native PNG");
   expect(await historic(page).getByRole("img").getAttribute("src")).not.toBe(currentUrl);
   await testInfo.attach("historical-after-edit", { body: await page.screenshot(), contentType: "image/png" });
 });

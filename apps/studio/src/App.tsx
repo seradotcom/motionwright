@@ -480,28 +480,29 @@ export function PreviewSurface({
   const showingHistorical = recovery.frame !== null && !showingNative && !showingWindow && !showingAv && choice.source !== "design";
   const relative = scene ? Math.max(0, Math.min(seconds(scene.duration), playhead - seconds(scene.start))) : 0;
   const hasProgramDesign = hasEditableProgramDesign(scene);
+  const sourceLabel = showingAv ? (nativeAv?.reviewOnly ? "Captioned MP4" : "Verified H.264/AAC master")
+    : showingWindow ? "Native window preview"
+      : showingNative ? "Verified native PNG"
+        : showingHistorical ? "Historical preview" : "Design representation";
+  const sourceDetail = showingAv ? (nativeAv?.reviewOnly ? "Review only" : "Decoded playback")
+    : showingWindow && currentWindowReceipt ? "Verification " + currentWindowReceipt.response.window.validation.verdict
+      : showingNative ? "Sampled frames"
+        : showingHistorical ? "Recovery copy" : null;
 
   return (
-    <section className="preview-wrap" aria-label="Program preview" style={onWindowEditors ? { gridTemplateRows: "auto minmax(0, 1fr) auto" } : undefined}>
-      <div className="preview-toolbar" style={onWindowEditors ? { flexWrap: "wrap", minHeight: 36 } : undefined}>
+    <section className="preview-wrap" aria-label="Program preview">
+      <div className="preview-toolbar">
         <div className="preview-mode">
-          <span className="preview-dot" />
-          Program
-          <span className="toolbar-divider" />
-          <span className="muted">
-            {showingAv ? (nativeAv?.reviewOnly ? "Original captioned MP4 · review only" : "Verified H.264/AAC master · decoded review") :
-              showingWindow ? "Native window PNG · preview only · " + currentWindowReceipt!.response.window.validation.verdict :
-              showingNative ? "Verified native PNG · sampled frames" :
-              showingHistorical ? "Retained historical preview · not current" : "Design representation"}
+          <strong className="preview-title">Program</strong>
+          <span className="preview-source" role="status" aria-label="Program source">
+            <span>{sourceLabel}</span>
+            {sourceDetail && <span className="preview-source-detail">{sourceDetail}</span>}
           </span>
-          <span
-            className="preview-revision"
-            aria-label={showingHistorical
-              ? `Retained preview source revision ${recovery.frame!.sourceRevision}; current project revision ${project.revision}; not current`
-              : `Preview representation is based on project revision ${project.revision}`}
-          >
-            {showingHistorical ? `SOURCE r${recovery.frame!.sourceRevision} · NOT CURRENT` : `PROJECT r${project.revision}`}
-          </span>
+          <div className="preview-revisions" role="group" aria-label="Program revisions">
+            {showingHistorical && recovery.frame &&
+              <span className="preview-revision preview-revision-historical">Source r{recovery.frame.sourceRevision}</span>}
+            <span className="preview-revision">Project r{project.revision}</span>
+          </div>
         </div>
         {receipt?.kind === "current" && (
           <button type="button" className={"button compact native-frame-toggle " + (showingNative ? "selected" : "")}
@@ -580,7 +581,10 @@ export function PreviewSurface({
             </p>}
             {windowEditor.error && <p role="alert" style={{ margin: 0 }}>{windowEditor.error}</p>}
             {currentWindowReceipt && <div role="status" aria-label="Native window evidence" style={{ minWidth: 0 }}>
-              <strong>WINDOW · {currentWindowReceipt.response.window.validation.verdict} · PREVIEW ONLY · NOT A MASTER</strong>
+              <div className="preview-window-summary">
+                <strong>Preview only</strong>
+                <span>Verification {currentWindowReceipt.response.window.validation.verdict}</span>
+              </div>
               {currentWindowReceipt.response.window.original_revision !== undefined &&
                 <p style={{ margin: "4px 0 0" }}>Original PNGs from revision {currentWindowReceipt.response.window.original_revision}. Film inputs and raster matched the current revision.</p>}
               {currentWindowReceipt.response.window.raster && <p style={{ margin: "4px 0 0" }}>Provider-rendered {currentWindowReceipt.response.window.raster.scale} raster: {currentWindowReceipt.response.window.raster.width} x {currentWindowReceipt.response.window.raster.height}. Not full-resolution fidelity evidence.</p>}
@@ -601,7 +605,7 @@ export function PreviewSurface({
         <div className="safe-frame">
           <div className="frame-meta">
             <span>{showingHistorical ? recovery.frame!.sceneName : scene?.name ?? "No scene selected"}</span>
-            <span>{scene ? rendererLabels[scene.renderer] : "—"}</span>
+            <span>{showingHistorical ? "Retained native PNG" : scene ? rendererLabels[scene.renderer] : "—"}</span>
           </div>
           {scene ? (
             <>

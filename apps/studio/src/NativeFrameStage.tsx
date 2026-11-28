@@ -161,13 +161,17 @@ export default function NativeFrameStage({
   const exact=ready?.frameIndex===selection.frameIndex;
   const visibleFailure=failure?.frameIndex===selection.frameIndex?failure:null;
   const describeFrame=(index:number)=>windowReceipt
-    ?"Local PNG "+index+" · "+selection.frameCount+" selected"
+    ?"Local PNG "+index+" ("+selection.frameCount+" selected)"
     :"Frame "+(index+1)+" / "+selection.frameCount;
   const requested=describeFrame(selection.frameIndex);
   const actual=ready?describeFrame(ready.frameIndex):null;
+  const sourceRevision=windowReceipt?.response.window.original_revision ?? project.revision;
+  const frameStatus=visibleFailure ? "Readback unavailable"
+    : !exact ? "Waiting for requested PNG"
+      : previewTier(editorialPlaying)==="sampled_scrub" ? "Sampled source PNG during scrub" : "Settled exact source PNG";
   return <div className="native-frame-stage" role="region" aria-label={windowReceipt?"Native window PNG frame preview":"Verified native PNG frame preview"}>
     {ready&&<img className="native-frame-image" src={ready.url}
-      alt={(windowReceipt?"Native window PNG · ":"Verified native rendered PNG · ")+actual}
+      alt={(windowReceipt?"Native window PNG, ":"Verified native rendered PNG, ")+actual}
       draggable={false}
       onLoad={event=>{
         if(activeScope.current!==ready.scope||latestFrame.current?.url!==ready.url)return;
@@ -209,15 +213,15 @@ export default function NativeFrameStage({
       The held pixels are not the current transport frame.
     </div>}
     <div className="native-frame-caption">
-      <span>{exact?actual??requested:requested} · source r{project.revision}</span>
-      {windowReceipt&&<span>Source frame {windowReceipt.response.window.source_window.start+(ready?.frameIndex??selection.frameIndex)};
-        segment frame {windowReceipt.response.window.segment_window.start+(ready?.frameIndex??selection.frameIndex)};
-        {" "+windowReceipt.response.window.validation.verdict+" · preview only · not a master"}</span>}
-      {windowReceipt?.response.window.raster && <span>Native {windowReceipt.response.window.raster.scale} raster {windowReceipt.response.window.raster.width} x {windowReceipt.response.window.raster.height}; not full-resolution source fidelity.</span>}
-      <span>{previewTier(editorialPlaying)==="sampled_scrub"
-        ?"Sampled source PNG during scrub · up to 4 reads/s"
-        :"Settled exact source PNG · no synthesized frames"}
-      </span>
+      <strong>{actual ?? requested}</strong>
+      <span>Source r{sourceRevision}</span>
+      {windowReceipt&&<>
+        <span>Source frame {windowReceipt.response.window.source_window.start+(ready?.frameIndex??selection.frameIndex)}</span>
+        <span>Segment frame {windowReceipt.response.window.segment_window.start+(ready?.frameIndex??selection.frameIndex)}</span>
+        <span>Preview only</span>
+      </>}
+      {windowReceipt?.response.window.raster && <span>Native {windowReceipt.response.window.raster.scale} raster {windowReceipt.response.window.raster.width} × {windowReceipt.response.window.raster.height}</span>}
+      <span>{frameStatus}</span>
     </div>
   </div>;
 }

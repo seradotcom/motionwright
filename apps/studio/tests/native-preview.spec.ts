@@ -152,8 +152,11 @@ test("sampled native PNG readback uses only a session grant and follows the edit
   const image = frame.getByRole("img", { name: /Verified native rendered PNG/ });
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
-  await expect(preview).toContainText("Verified native PNG · sampled frames");
-  await expect(frame).toContainText("Settled exact source PNG · no synthesized frames");
+  const programSource = preview.getByLabel("Program source");
+  await expect(programSource).toContainText("Verified native PNG");
+  await expect(programSource).toContainText("Sampled frames");
+  await expect(preview.getByRole("button", { name: "Show design" })).toBeVisible();
+  await expect(frame).toContainText("Settled exact source PNG");
   const revision = await page.locator(".revision-chip").first().innerText();
 
   await page.getByRole("button", { name: "Step forward one frame" }).click();
@@ -593,7 +596,8 @@ test("Window PNG opt-in keeps source, reordered cut and local indices distinct w
   await info.attach("native-window-reflow-720", { body: Buffer.from(JSON.stringify(layout, null, 2)), contentType: "application/json" });
   await page.getByRole("button", { name: "Capture native window", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByLabel("Native window evidence")).toContainText("WINDOW · UNKNOWN · PREVIEW ONLY · NOT A MASTER");
+  await expect(page.getByLabel("Native window evidence")).toContainText("Preview only");
+  await expect(page.getByLabel("Native window evidence")).toContainText("Verification UNKNOWN");
   await page.getByText("Capture details", { exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByText("Exact selected-cut seconds [271/30, 91/10).", { exact: true })).toBeVisible();
@@ -604,7 +608,8 @@ test("Window PNG opt-in keeps source, reordered cut and local indices distinct w
   await page.getByRole("button", { name: "Show window frames", exact: true }).click();
   const frame = page.getByRole("region", { name: "Native window PNG frame preview", exact: true });
   await expect.poll(() => frame.getByRole("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
-  await expect(frame).toContainText("Source frame 1; segment frame 271");
+  await expect(frame).toContainText("Source frame 1");
+  await expect(frame).toContainText("Segment frame 271");
   expect((await nativeWindowTrace(page, "preview_native_frame")).map(request => request.frame_index)).toEqual([0]);
 
   // A later PNG read cannot revive a consumed opt-in after profile A -> B -> A.
@@ -621,7 +626,8 @@ test("Window PNG opt-in keeps source, reordered cut and local indices distinct w
   expect((await nativeWindowTrace(page, "preview_native_frame")).map(request => request.frame_index)).toEqual([0, 1]);
   await page.getByRole("button", { name: "Show window frames", exact: true }).click();
   await expect.poll(() => frame.getByRole("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
-  await expect(frame).toContainText("Source frame 2; segment frame 272");
+  await expect(frame).toContainText("Source frame 2");
+  await expect(frame).toContainText("Segment frame 272");
   const readCount = (await nativeWindowTrace(page, "preview_native_frame")).length;
   await page.getByRole("button", { name: "Step forward one frame", exact: true }).click();
   await expect(frame).toHaveCount(0);
