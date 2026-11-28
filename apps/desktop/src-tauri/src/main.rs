@@ -3616,12 +3616,21 @@ struct PreparedPrivateDelivery {
     subject: String,
 }
 
+#[derive(Serialize)]
+struct PrivateDeliveryInspection {
+    project_id: Uuid,
+    generation: Uuid,
+    deliverable_id: Uuid,
+    revision: u64,
+    manifest: Option<motionwright_service::PrivateDeliveryManifest>,
+}
+
 #[tauri::command]
 async fn inspect_private_delivery(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: PrivateDeliverySlotRequest,
-) -> Result<Option<motionwright_service::PrivateDeliveryManifest>, String> {
+) -> Result<PrivateDeliveryInspection, String> {
     let reader = state
         .av_review
         .admit_preparation()
@@ -3637,8 +3646,15 @@ async fn inspect_private_delivery(
                 request.deliverable_id,
             )
             .map_err(sanitized)?;
-        verify().map_err(|_| {
-            "The saved private delivery could not be verified in the local media store.".into()
+        let (revision, manifest) = verify().map_err(|_| {
+            "The saved private delivery could not be verified in the local media store.".to_owned()
+        })?;
+        Ok(PrivateDeliveryInspection {
+            project_id: request.project_id,
+            generation: request.generation,
+            deliverable_id: request.deliverable_id,
+            revision,
+            manifest,
         })
     })
     .await

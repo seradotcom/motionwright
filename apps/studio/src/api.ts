@@ -3090,6 +3090,14 @@ export interface PrivateDeliveryPlan {
 export interface PreparedPrivateDelivery { plan: PrivateDeliveryPlan; subject: string }
 export interface PrivateDeliveryManifest { commit_id: string; plan: PrivateDeliveryPlan }
 
+interface PrivateDeliveryInspection {
+  project_id: string;
+  generation: string;
+  deliverable_id: string;
+  revision: number;
+  manifest: PrivateDeliveryManifest | null;
+}
+
 function isPrivateDeliveryId(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
     && value !== "00000000-0000-0000-0000-000000000000";
@@ -3120,13 +3128,17 @@ function clearPendingPrivateDelivery(key: string, pending: string) {
   catch { /* Keep effects fenced if local retention is unavailable. */ }
 }
 
-function privateDeliveryResolved(manifest: PrivateDeliveryManifest, pending: string) {
+function privateDeliveryResolved(inspection: PrivateDeliveryInspection, pending: string) {
   try {
     const original: PrivateDeliveryPlan = JSON.parse(pending);
-    return original.project_id === manifest.plan.project_id && original.generation === manifest.plan.generation
-      && original.deliverable_id === manifest.plan.deliverable_id
-      && (original.previous_commit_id === null || isPrivateDeliveryId(original.previous_commit_id))
-      && manifest.commit_id !== original.previous_commit_id;
+    if (original.project_id !== inspection.project_id || original.generation !== inspection.generation
+      || original.deliverable_id !== inspection.deliverable_id || !Number.isSafeInteger(original.revision)
+      || original.revision < 0
+      || !(original.previous_commit_id === null || isPrivateDeliveryId(original.previous_commit_id))) return false;
+    // Both comparisons fence the retained approval at the Store's transactional
+    // CAS. An unchanged slot at the same revision cannot prove it has settled.
+    return inspection.revision > original.revision || (inspection.revision === original.revision
+      && inspection.manifest !== null && inspection.manifest.commit_id !== original.previous_commit_id);
   } catch { return false; }
 }
 
@@ -3143,16 +3155,22 @@ export async function inspectPrivateDelivery(project: Project, deliverableId: st
   if (!isTauri()) throw new Error("Private delivery requires the desktop runtime.");
   const key = privateDeliveryKey(project, deliverableId);
   const pending = readPendingPrivateDelivery(key);
-  const manifest = await invoke<PrivateDeliveryManifest | null>("inspect_private_delivery", {
+  const inspection = await invoke<PrivateDeliveryInspection>("inspect_private_delivery", {
     request: { project_id: project.id, generation: project.generation, deliverable_id: deliverableId },
   });
-  if (manifest && (!isPrivateDeliveryId(manifest.commit_id) || manifest.plan.project_id !== project.id
-    || manifest.plan.generation !== project.generation || manifest.plan.deliverable_id !== deliverableId)) {
+  if (!inspection || inspection.project_id !== project.id || inspection.generation !== project.generation
+    || inspection.deliverable_id !== deliverableId || !Number.isSafeInteger(inspection.revision)
+    || inspection.revision < 0) {
+    throw new Error("Private delivery inspection did not bind this saved slot.");
+  }
+  const { manifest } = inspection;
+  if (manifest !== null && (!manifest?.plan || !isPrivateDeliveryId(manifest.commit_id)
+    || manifest.plan.project_id !== inspection.project_id || manifest.plan.generation !== inspection.generation
+    || manifest.plan.deliverable_id !== inspection.deliverable_id || !Number.isSafeInteger(manifest.plan.revision)
+    || manifest.plan.revision < 0 || manifest.plan.revision > inspection.revision)) {
     throw new Error("Private delivery returned a different slot.");
   }
-  // A different current head fences the old plan at the same transactional CAS.
-  // An empty or unchanged slot cannot tell us whether that plan is still in flight.
-  if (manifest && typeof pending === "string" && privateDeliveryResolved(manifest, pending)) {
+  if (typeof pending === "string" && privateDeliveryResolved(inspection, pending)) {
     clearPendingPrivateDelivery(key, pending);
   }
   return manifest;
