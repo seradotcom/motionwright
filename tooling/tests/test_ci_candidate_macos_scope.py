@@ -161,6 +161,13 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "runner_not_admitted"):
             admit_runner(expected, "Darwin", "x86_64")
 
+    def test_fresh_store_uses_the_library_already_opened_by_studio(self) -> None:
+        source = (ROOT / "tooling/macos_installed_first_use.py").read_text(encoding="utf-8")
+        first = source.split('stage = "launch_first"', 1)[1].split('stage = "launch_cold"', 1)[0]
+        self.assertNotIn('press(ui, "Open project library", guard)', first)
+        self.assertIn('controls(ui, "Create editable motion example", "AXButton", initial_library)', first)
+        self.assertLess(first.index('"create-intent.json"'), first.index('first_ax.perform('))
+
     def test_selected_contract_runs_on_every_macos_only_attempt(self) -> None:
         policy = job_source(self.workflow, "receipt-policy")
         self.assertEqual(
