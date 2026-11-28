@@ -3128,7 +3128,7 @@ impl ProductionCoordinator {
             deliverable_id,
             options,
             scene_ids,
-            MotionSegmentPlanning::RetainLaterAssets,
+            MotionSegmentPlanning::ScopeCaptureLabels,
         )
     }
 

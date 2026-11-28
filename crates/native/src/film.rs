@@ -2660,6 +2660,150 @@ fn attach_continuous_editorial_spans(
     Ok(())
 }
 
+fn capture_board_shots(
+    project: &Project,
+    scene: &Scene,
+    scene_start: RationalTime,
+    spans: &mut Vec<TemporalSpan>,
+    shot: Shot,
+) -> NativeResult<Vec<Shot>> {
+    use motionwright_domain::{CAPTURE_BOARD_ROLES, CaptureBoardMode, capture_board_node_id};
+
+    let Some(board) = project
+        .production_design
+        .capture_boards
+        .iter()
+        .find(|board| {
+            board.scene_id == scene.id && board.mode == CaptureBoardMode::ProductFlowBridge
+        })
+    else {
+        return Ok(vec![shot]);
+    };
+    let board_nodes = CAPTURE_BOARD_ROLES
+        .iter()
+        .map(|role| capture_board_node_id(board.id, role))
+        .collect::<BTreeSet<_>>();
+    // Keep the projection scoped to the complete, fixed board. An authored
+    // scene with a camera, other layers or beats keeps its existing grammar.
+    if !scene.beats.is_empty()
+        || has_camera_reframe(project, scene)
+        || scene.nodes.len() != board_nodes.len()
+        || scene
+            .nodes
+            .iter()
+            .any(|node| !board_nodes.contains(&node.id) || node.parent_id.is_some())
+        || !shot.annotations.is_empty()
+        || !shot.captions.is_empty()
+    {
+        return Ok(vec![shot]);
+    }
+    let label = subject_id(capture_board_node_id(board.id, "label-2"), None);
+    let Some(label_layer) = shot
+        .subjects
+        .iter()
+        .find(|subject| subject.id == label)
+        .and_then(|subject| shot.layers.iter().find(|layer| layer.id == subject.layer))
+    else {
+        return Ok(vec![shot]);
+    };
+    let target_layer_order = label_layer.order;
+    let mut layer_slots = BTreeMap::new();
+    for layer in &shot.layers {
+        let slot = match layer.order.cmp(&target_layer_order) {
+            std::cmp::Ordering::Less => 0,
+            std::cmp::Ordering::Equal => 1,
+            std::cmp::Ordering::Greater => 2,
+        };
+        layer_slots.insert(layer.id.as_str(), slot);
+    }
+    let slots = shot
+        .subjects
+        .iter()
+        .map(|subject| (&subject.id, layer_slots[subject.layer.as_str()]))
+        .collect::<BTreeMap<_, _>>();
+    if !(0..3).all(|slot| slots.values().any(|value| *value == slot))
+        || shot.subjects.iter().any(|subject| {
+            subject
+                .parent
+                .as_ref()
+                .is_some_and(|parent| slots.get(parent) != slots.get(&subject.id))
+        })
+        || shot.constraints.iter().any(|rule| {
+            !matches!(
+                rule,
+                VisualConstraint::NativeText { .. }
+                    | VisualConstraint::FontLoaded { .. }
+                    | VisualConstraint::NoTruncation { .. }
+            )
+        })
+        || shot
+            .motion
+            .iter()
+            .any(|invocation| !matches!(invocation.primitive, Primitive::FadeIn { .. }))
+    {
+        return Ok(vec![shot]);
+    }
+
+    let reveal = RationalTime::new(i64::from(board.reveal_start_frame), 30)
+        .map_err(|error| contract("Capture board reveal clock", error))?;
+    let reveal_start = add(scene_start, reveal, "Capture board reveal timing overflow")?;
+    let duration = sub(
+        scene.duration,
+        reveal,
+        "Capture board reveal duration underflow",
+    )?;
+    let label_span = uid("shotspan-board-reveal", board.id);
+    spans.push(TemporalSpan {
+        id: label_span.clone(),
+        minimum: duration,
+        preferred: duration,
+        maximum: duration,
+        anchor: StartAnchor::Absolute { time: reveal_start },
+        preference_priority: 0,
+    });
+    // Shots may overlap in one sequence. Keep their roots in the same paint
+    // order and keep the label's original visibility curve and text checks.
+    // The checks start with the label's existing reveal instead of its hold.
+    let mut shots = [
+        (shot.id.clone(), shot.span_id.clone()),
+        (uid("shot-board-reveal", board.id), label_span),
+        (uid("shot-board-foreground", board.id), shot.span_id.clone()),
+    ]
+    .map(|(id, span_id)| Shot {
+        id,
+        span_id,
+        archetype: shot.archetype,
+        subjects: Vec::new(),
+        layers: shot.layers.clone(),
+        annotations: Vec::new(),
+        captions: Vec::new(),
+        motion: Vec::new(),
+        constraints: Vec::new(),
+    });
+    for rule in shot.constraints {
+        let subject = match &rule {
+            VisualConstraint::NativeText { subject }
+            | VisualConstraint::FontLoaded { subject }
+            | VisualConstraint::NoTruncation { subject } => subject,
+            _ => unreachable!("capture board uses only independent text checks"),
+        };
+        shots[slots[subject]].constraints.push(rule);
+    }
+    for invocation in shot.motion {
+        let Primitive::FadeIn { target } = &invocation.primitive else {
+            unreachable!("capture board uses only exact entrance fades");
+        };
+        shots[slots[target]].motion.push(invocation);
+    }
+    drop(slots);
+    for subject in shot.subjects {
+        shots[layer_slots[subject.layer.as_str()]]
+            .subjects
+            .push(subject);
+    }
+    Ok(Vec::from(shots))
+}
+
 fn build_segment(
     project: &Project,
     scenes: &[Scene],
@@ -2667,6 +2811,7 @@ fn build_segment(
     profile: &DeliverableProfile,
     options: &FilmBuildOptions,
     intents: &HashMap<Uuid, &SceneFilmIntent>,
+    scope_capture_labels: bool,
 ) -> NativeResult<MotionCanvasSegment> {
     let first = scenes
         .first()
@@ -2746,6 +2891,7 @@ fn build_segment(
             "Canonical Film segment exceeds 128 bounded temporal spans including keyframe motion",
         ));
     }
+    let mut available_label_spans = MAX_TEMPORAL_SPANS - span_capacity;
     let mut spans = Vec::with_capacity(span_capacity);
     let mut constraints = Vec::with_capacity(span_capacity.saturating_sub(scenes.len()));
     let mut sequences = Vec::with_capacity(scenes.len());
@@ -3114,10 +3260,23 @@ fn build_segment(
                 options.frame_rate,
                 &mut spans,
             )?;
+            let shots = if scope_capture_labels
+                && !profile.burn_in_captions
+                && options.frame_rate.num == 30
+                && options.frame_rate.den == 1
+                && available_label_spans > 0
+            {
+                let previous_span_count = spans.len();
+                let scoped = capture_board_shots(project, scene, local_start, &mut spans, shot)?;
+                available_label_spans -= spans.len() - previous_span_count;
+                scoped
+            } else {
+                vec![shot]
+            };
             authoring_beats.push(AuthoringBeat {
                 id: uid("beat", scene.id),
                 role: intent.role,
-                shots: vec![shot],
+                shots,
             });
         } else {
             for beat in &scene.beats {
@@ -3315,6 +3474,7 @@ pub(crate) enum MotionSegmentPlanning {
     OriginalRuns,
     ObservationPartitions,
     RetainLaterAssets,
+    ScopeCaptureLabels,
 }
 
 pub fn build_motion_canvas_segments(
@@ -3327,7 +3487,7 @@ pub fn build_motion_canvas_segments(
         deliverable_id,
         options,
         true,
-        MotionSegmentPlanning::RetainLaterAssets,
+        MotionSegmentPlanning::ScopeCaptureLabels,
     )
 }
 
@@ -3342,7 +3502,7 @@ pub(crate) fn plan_motion_canvas_segments(
         project,
         deliverable_id,
         options,
-        MotionSegmentPlanning::RetainLaterAssets,
+        MotionSegmentPlanning::ScopeCaptureLabels,
     )
 }
 
@@ -3451,6 +3611,7 @@ fn build_motion_canvas_segments_inner(
             deliverable,
             options,
             &intents,
+            planning == MotionSegmentPlanning::ScopeCaptureLabels,
         )?;
         if planning != MotionSegmentPlanning::OriginalRuns
             && scenes.len() > 1
@@ -3465,7 +3626,10 @@ fn build_motion_canvas_segments_inner(
             segments.push(segment);
         }
     }
-    if planning == MotionSegmentPlanning::RetainLaterAssets {
+    if matches!(
+        planning,
+        MotionSegmentPlanning::RetainLaterAssets | MotionSegmentPlanning::ScopeCaptureLabels
+    ) {
         retain_later_motion_assets(&mut segments)?;
     }
     // Burn-in is an explicit saved deliverable choice. Sidecar-only profiles
