@@ -88,6 +88,26 @@ fn assert_unchanged(f: &mut Fixture, before: &ProjectBackup, key: &str) {
 }
 
 #[test]
+fn verified_blob_file_stays_bound_to_captured_bytes() {
+    let f = fixture(b"original");
+    let digest = &f.descriptor.sha256;
+    assert!(matches!(
+        f.store.prepare_verified_blob_file(digest, 7)(),
+        Err(StorageError::BlobTooLarge { size: 8, limit: 7 })
+    ));
+    let captured = f.store.prepare_verified_blob_file(digest, 8)().unwrap();
+    assert_eq!(captured.sha256(), digest);
+    fs::write(&f.blob, b"separate").unwrap();
+    let mut bytes = Vec::new();
+    captured.into_file().read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"original");
+    assert!(matches!(
+        f.store.prepare_verified_blob_file(digest, 8)(),
+        Err(StorageError::InvalidBackup(_))
+    ));
+}
+
+#[test]
 fn verify_blob_refuses_growth_even_when_final_digest_matches() {
     let f = fixture(b"abcde");
     fs::write(&f.blob, b"abcd").unwrap();
