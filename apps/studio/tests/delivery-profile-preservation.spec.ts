@@ -150,7 +150,7 @@ test("raw fields survive A-B-A, an unrelated real revision, in-app reopen and br
   await input(page, "Width").fill(raw.width); await input(page, "Height").fill(raw.height);
   await input(page, "Language / locale").fill(raw.language); await input(page, "Cut label").fill(raw.cut);
   await input(page, "Brand profile").fill(raw.brand);
-  await input(page, "Adaptation notes · one decision per line").fill(raw.notes);
+  await input(page, "Adaptation notes (one decision per line)").fill(raw.notes);
   await page.getByRole("checkbox", { name: /^Lock source timing/ }).check();
   await expect(input(page, "Width")).toHaveValue(raw.width);
   await selectProfile(page, c.b); await input(page, "Profile name").fill(" B unfinished ");
@@ -164,7 +164,7 @@ test("raw fields survive A-B-A, an unrelated real revision, in-app reopen and br
     await expect(input(page, "Width")).toHaveValue(raw.width); await expect(input(page, "Height")).toHaveValue(raw.height);
     await expect(input(page, "Language / locale")).toHaveValue(raw.language);
     await expect(input(page, "Cut label")).toHaveValue(raw.cut); await expect(input(page, "Brand profile")).toHaveValue(raw.brand);
-    await expect(input(page, "Adaptation notes · one decision per line")).toHaveValue(raw.notes);
+    await expect(input(page, "Adaptation notes (one decision per line)")).toHaveValue(raw.notes);
     await expect(page.getByRole("checkbox", { name: /^Lock source timing/ })).toBeChecked();
   };
   await delivery(page, c.a); await verify();
@@ -183,7 +183,7 @@ test("a delayed real save preserves later A input and selected B, then only an e
   await page.goto("/"); await delivery(page, c.a);
   const beforeCount = profileRequests(c.service, c.a.id).length;
   await input(page, "Profile name").fill("A submitted");
-  await input(page, "Adaptation notes · one decision per line").fill("  submitted decision \n\n second \n");
+  await input(page, "Adaptation notes (one decision per line)").fill("  submitted decision \n\n second \n");
   const hold = holdProfile(c.service, "after", c.a.id); c.gates.push(hold);
   await button(page, "Save profile").click();
   const sent = await hold.entered, outcome = await hold.observed;

@@ -394,11 +394,12 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
       }
     }
   }
-  return <section className="caption-export-panel" aria-label="Saved audio measurement recovery">
-    <header><div><strong>Saved audio measurements</strong>
-      <span>Read original receipts for this saved source and output profile.</span></div></header>
-    <button className="button compact" type="button" disabled={state.kind === "loading"}
-      onClick={() => void discover()}>Find saved audio measurements</button>
+  return <section className="caption-export-panel delivery-artifact" aria-label="Saved audio measurement recovery">
+    <header>
+      <div><strong>Saved audio measurements</strong><span>Recover the audio checks for a completed master.</span></div>
+      <button className="button" type="button" disabled={state.kind === "loading"}
+        onClick={() => void discover()}>Find saved audio measurements</button>
+    </header>
     {state.kind === "loading" && <p role="status">Reading original receipt references...</p>}
     {state.kind === "error" && <p role="alert">
       Saved audio measurement references are unavailable. No production or automatic retry was requested.
@@ -429,10 +430,9 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
         </button>
       </li>)}</ul>
     </>}
-    <p className="delivery-truth-note">References are not measurement proof or export permission.
-      Choose an original receipt to revalidate its source, master and complete history.
-      Reviewing the original MP4 creates a fresh local reader after verification;
-      it does not restore export permissions or repeat production.</p>
+    {inventory && inventory.items.length > 0 && <p className="delivery-truth-note">
+      Choose a receipt to verify the master and read its saved measurements.
+    </p>}
     {playbackHint && <NativeAvReview project={project} receiptHint={playbackHint}
       deliverableId={deliverableId} masterSha256={playbackHint.master_sha256} embedded />}
     {selectedHint && <NativeAudioQcReview project={project}

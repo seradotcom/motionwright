@@ -124,7 +124,7 @@ async function syntheticNativeRender(page:Page,first:string,second:string){
   await page.getByRole("button",{name:"Check Film projection"}).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
   await page.getByRole("button",{name:"Render native segments"}).click();
-  await expect(page.getByLabel("Native render evidence")).toContainText("NATIVE · PASS");
+  await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByRole("button",{name:"Pixel contrast",exact:true}).click();
 }

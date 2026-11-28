@@ -179,7 +179,7 @@ test("Program AV monitor reads exact source token only for matching scene, profi
   await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
   await page.getByRole("button", { name: "Render native segments" }).click();
   await page.getByRole("button", { name: "Assemble native AV master" }).click();
-  await expect(page.getByLabel("Native AV master evidence")).toContainText("CURRENT · NATIVE");
+  await expect(page.getByLabel("Native AV master evidence")).toContainText("Current revision");
 
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   const originalRevision = await page.locator(".revision-chip").first().innerText();
@@ -230,7 +230,7 @@ test("Program AV monitor reads exact source token only for matching scene, profi
   await expect(program).toContainText("Design representation");
   const monitor = program.getByLabel("Saved Canvas editorial design monitor", { exact: true });
   await expect(monitor).toHaveAttribute("data-output-cut-scope", "excluded");
-  await expect(monitor.getByRole("status")).toContainText("SCENE EXCLUDED FROM SELECTED OUTPUT CUT");
+  await expect(monitor.getByRole("status")).toContainText("Scene excluded from this output profile.");
   await expect(page.locator(".revision-chip").first()).toHaveText(originalRevision);
   expect(await page.evaluate(() => (
     window as unknown as { __AV_MONITOR_READS__: Array<unknown> }
@@ -250,7 +250,7 @@ test("Program AV monitor reads exact source token only for matching scene, profi
   await page.locator("#project-title-rich").fill("Changed after mastering");
   await page.getByRole("button", { name: "Save title" }).click();
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  await expect(program).toContainText("STALE receipt");
+  await expect(program).toContainText("Stale receipt");
   await expect(program.getByRole("button", { name: "Review final AV" })).toHaveCount(0);
 });
 

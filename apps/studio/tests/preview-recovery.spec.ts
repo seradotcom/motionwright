@@ -32,7 +32,7 @@ test("revision changes retain the actually decoded previous PNG and label it not
   // This is the causal assertion. The pre-change App removes the prior image.
   await recoveredPixels(page, before.revision);
   await expect(native(page)).toHaveCount(0);
-  await expect(page.getByLabel("Scene native render receipt")).toContainText("STALE receipt");
+  await expect(page.getByLabel("Scene native render receipt")).toContainText("Stale receipt");
   expect(await historic(page).getByRole("img").getAttribute("src")).not.toBe(currentUrl);
   await testInfo.attach("historical-after-edit", { body: await page.screenshot(), contentType: "image/png" });
 });

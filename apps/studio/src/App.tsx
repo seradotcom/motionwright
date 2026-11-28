@@ -39,6 +39,7 @@ import {
   MessageSquareText,
   Moon,
   MoveRight,
+  PanelBottom,
   PanelLeftClose,
   PanelRight,
   Pause,
@@ -669,22 +670,22 @@ export function PreviewSurface({
       </div>
       <footer className="preview-footer">
         <span>{profile ? profile.width + " × " + profile.height : "No output profile selected"}</span>
-        <span>{timebaseLabel(rate, mode)} · editorial display</span>
+        <span>{timebaseLabel(rate, mode)} (editorial)</span>
         <span className={"preview-evidence receipt-" + (receipt?.kind ?? "none")} aria-label="Scene native render receipt">
           {receipt?.kind === "current" ? (
             <>
               <CircleCheck size={13} aria-hidden="true" />
-              Native segment receipt · {receipt.segment.frame_count} frames · r{receipt.revision} · metadata only
+              Segment receipt: {receipt.segment.frame_count} frames (r{receipt.revision}, metadata only)
             </>
           ) : receipt?.kind === "stale" ? (
             <>
               <CircleDashed size={13} aria-hidden="true" />
-              STALE receipt r{receipt.revision} · project is r{project.revision}
+              Stale receipt from r{receipt.revision} (project at r{project.revision})
             </>
           ) : receipt?.kind === "other_profile" ? (
             <>
               <CircleDashed size={13} aria-hidden="true" />
-              Receipt for {receipt.profileName} · different display profile
+              Receipt for {receipt.profileName} (different profile)
             </>
           ) : (
             <><CircleDashed size={13} aria-hidden="true" /> No {currentWindowReceipt ? "full " : ""}render evidence attached</>
@@ -1137,9 +1138,8 @@ function DeliverView({
       <header className="workspace-heading">
         <div>
           <h2>Deliver</h2>
-          <p>Variant intent is versioned independently from renderer output.</p>
+          <p>Choose an output profile, render the cut, and export the files.</p>
         </div>
-        <span className="count-label">{project.deliverables.length} profiles</span>
       </header>
 
       <DeliveryProfiles project={project} commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
@@ -1149,10 +1149,10 @@ function DeliverView({
         multiAvEvidence={multiAvEvidence} onMultiAvEvidence={onMultiAvEvidence}
         exportEvidence={exportEvidence} onExportEvidence={onExportEvidence} />
 
-      <OtioCutReviewWorkbench key={[project.id, project.generation, project.active_branch].join(":")}
+      <OtioCutReviewWorkbench key={["otio", project.id, project.generation, project.active_branch].join(":")}
         project={project} commit={commit} desktopMode={desktopMode} busy={portableBusy !== null}/>
 
-      <HyperframesSourceWorkbench key={[project.id, project.generation, project.active_branch].join(":")}
+      <HyperframesSourceWorkbench key={["hyperframes", project.id, project.generation, project.active_branch].join(":")}
         project={project} desktopMode={desktopMode}/>
 
       <section className="portable-project" aria-label="Portable project">
@@ -1655,6 +1655,9 @@ export default function App() {
   const setRailCollapsed = compactRail ? setCompactRailCollapsed : setWideRailCollapsed;
   const [compactInspectorOpen, setCompactInspectorOpen] = useState(false);
   const [wideInspectorOpen, setWideInspectorOpen] = useState(true);
+  const [deliveryInspectorOpen, setDeliveryInspectorOpen] = useState(false);
+  const [deliveryTimelineOpen, setDeliveryTimelineOpen] = useState(false);
+  const inDelivery = workspace === "Deliver";
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
@@ -1663,8 +1666,10 @@ export default function App() {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [canvasSelection, setCanvasSelection] = useState<{ scope: string; nodeId: string | null } | null>(null);
   const [proposalReview, setProposalReview] = useState<{ scope: string; workspace: Workspace; draft?: ScopedChangeDraft } | null>(null);
-  const inspectorOpen = compactWorkspace ? compactInspectorOpen : wideInspectorOpen;
-  const setInspectorOpen = compactWorkspace ? setCompactInspectorOpen : setWideInspectorOpen;
+  const editorInspectorOpen = compactWorkspace ? compactInspectorOpen : wideInspectorOpen;
+  const setEditorInspectorOpen = compactWorkspace ? setCompactInspectorOpen : setWideInspectorOpen;
+  const inspectorOpen = inDelivery ? deliveryInspectorOpen : editorInspectorOpen;
+  const setInspectorOpen = inDelivery ? setDeliveryInspectorOpen : setEditorInspectorOpen;
   useLayoutEffect(() => {
     const target = requestedPanelFocus.current;
     requestedPanelFocus.current = null;
@@ -2644,11 +2649,11 @@ export default function App() {
           {busy && <span className="saving-state" role="status" aria-live="polite"><RefreshCw size={13} className="spin" /> Committing</span>}
           {!online && (
             <span className="offline-chip" title="Network unavailable. Local project editing remains available.">
-              <WifiOff size={13} aria-hidden="true" /> OFFLINE · LOCAL
+              <WifiOff size={13} aria-hidden="true" /> Offline
             </span>
           )}
           <span className="sdk-chip" title={"Pinned Semwright Native SDK: " + boot.native_sdk.pinned_revision + ". Desktop hosting does not verify Broker or renderer readiness; check Integrations."}>
-            Native SDK · {boot.native_sdk.mode === "tauri" ? "desktop mode" : "browser demo"}
+            {boot.native_sdk.mode === "tauri" ? "Desktop" : "Browser preview"}
           </span>
           <button type="button" className="quick-command-trigger" aria-label="Open command palette"
             title="Search workspaces and editor actions" onClick={() => setPaletteOpen(true)}>
@@ -2659,6 +2664,13 @@ export default function App() {
           <IconButton label={theme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
             {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
           </IconButton>
+          {inDelivery && <button type="button" className="icon-button"
+            aria-controls="studio-timeline" aria-expanded={deliveryTimelineOpen}
+            aria-label={deliveryTimelineOpen ? "Hide timeline" : "Show timeline"}
+            title={deliveryTimelineOpen ? "Hide timeline" : "Show timeline"}
+            onClick={() => setDeliveryTimelineOpen(open => !open)}>
+            <PanelBottom size={16} aria-hidden="true" />
+          </button>}
           {workspace !== "Production" && <button type="button" className="icon-button"
             ref={inspectorToggle} aria-controls="studio-inspector-panel" aria-expanded={inspectorOpen && !assistantOpen}
             aria-label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
@@ -2711,7 +2723,7 @@ export default function App() {
         </div>
       )}
 
-      {project.schema_version === 1 && <div className="project-format-notice" role="status"><span>Legacy project format · the next successful edit upgrades to v2. Export a backup before returning to an older client.</span><button className="button compact" onClick={() => setWorkspace("Deliver")}>Open backup export</button></div>}
+      {project.schema_version === 1 && <div className="project-format-notice" role="status"><span>Editing upgrades this project’s format. Export a backup if you need to use it in an older version.</span><button className="button compact" onClick={() => setWorkspace("Deliver")}>Open backup export</button></div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
         + (assistantOpen ? " assistant-layout" : workspace === "Production" ? " production-layout" : inspectorOpen ? "" : " inspector-collapsed")}>
@@ -2786,6 +2798,7 @@ export default function App() {
         onSeek={seekTo} onClose={()=>setAudioReviewSession(null)}/>}
       <Timeline
         key={timelineSelectionScope(project)}
+        hidden={inDelivery && !deliveryTimelineOpen}
         project={project}
         selectedSceneId={selectedSceneId}
         selectScene={selectScene}

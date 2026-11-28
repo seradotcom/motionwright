@@ -75,7 +75,7 @@ function TimelineSeekField({ playhead, duration, rate, mode, onSeek }: {
         aria-invalid={!!error} aria-describedby={id + "-hint" + (error ? " " + id + "-error" : "")}
         onChange={event => { setDraft(event.target.value); setError(""); }} />
       <button type="submit" className="button compact">Go</button>
-      <span id={id + "-hint"} className="timeline-seek-hint">{timebaseLabel(rate, mode)} · e.g. 2.5s or 60f</span>
+      <span id={id + "-hint"} className="timeline-seek-hint">{timebaseLabel(rate, mode)} (try 2.5s or 60f)</span>
       {error && <span id={id + "-error"} role="alert" className="timeline-seek-error">{error}</span>}
     </form>}
   </div>;
@@ -138,13 +138,14 @@ function RangeLane({ kind, entries, selection, position, span, select }: {
       aria-label={kind + ": " + entry.label} aria-pressed={selection?.kind === entry.selection.kind && selection.id === entry.selection.id}
       data-source-id={entry.selection.id} data-start={entry.start.num + "/" + entry.start.den} data-end={entry.end.num + "/" + entry.end.den}
       onPointerDown={event => event.stopPropagation()} onClick={() => select(entry)}
-      title={entry.label + (entry.detail ? " · " + entry.detail : "")}>
+      title={entry.label + (entry.detail ? " (" + entry.detail + ")" : "")}>
       <span>{entry.label}</span>{entry.historical && <small>historical</small>}
     </button>) : <span className="timeline-empty-lane">No saved {kind === "object" ? "animation in the selected scene" : kind + " ranges"}</span>}
   </div>;
 }
 
 export default function Timeline({
+  hidden = false,
   project,
   selectedSceneId,
   selectScene,
@@ -166,6 +167,7 @@ export default function Timeline({
   rendererLabels,
   onEditSelection,
 }: {
+  hidden?: boolean;
   project: Project;
   selectedSceneId: string | null;
   selectScene: (id: string, seekToStart?: boolean) => void;
@@ -317,7 +319,7 @@ export default function Timeline({
   };
 
   return (
-    <section ref={panelRef} className={"timeline-panel timeline-with-navigation" + (view.expanded ? " timeline-expanded" : "")}
+    <section id="studio-timeline" hidden={hidden} ref={panelRef} className={"timeline-panel timeline-with-navigation" + (view.expanded ? " timeline-expanded" : "")}
       aria-label="Timeline" style={requestedHeight === undefined ? undefined : { height: requestedHeight, flexBasis: requestedHeight }}>
       <TimelineResizeHandle controls={timelineBodyId} height={panelHeight} min={minPanelHeight} max={maxPanelHeight}
         onResize={height => setView(current => ({ ...current, height }))} />
@@ -325,7 +327,6 @@ export default function Timeline({
         <div className="timeline-title">
           <Film size={15} />
           Timeline
-          <span className="muted">shared clock</span>
         </div>
         <div className="timeline-selection-context" aria-live="polite">
           {selection ? (
@@ -335,13 +336,12 @@ export default function Timeline({
             </>
           ) : (
             <>
-              <span>context</span>
               <strong>{project.scenes.find((scene) => scene.id === selectedSceneId)?.name ?? "project"}</strong>
             </>
           )}
         </div>
         <div className="timeline-timebase" aria-label="Editor timebase controls">
-          <label htmlFor="editor-timebase">Display profile</label>
+          <label htmlFor="editor-timebase">Preview profile</label>
           <select
             id="editor-timebase"
             aria-label="Editor preview timebase"
@@ -353,9 +353,9 @@ export default function Timeline({
             {project.deliverables.length === 0 ? <option value="">24 fps fallback</option> : null}
             {project.deliverables.map((profile) => (
               <option key={profile.id} value={profile.id}>
-                {profile.name} · {validEditorRate(profile.frame_rate)
+                {profile.name} ({validEditorRate(profile.frame_rate)
                   ? timebaseLabel(profile.frame_rate, "ndf")
-                  : "invalid rate · 24 fps fallback"}
+                  : "24 fps fallback"})
               </option>
             ))}
           </select>
@@ -425,7 +425,7 @@ export default function Timeline({
           commit={commitMarker} refresh={refreshMarkerProject} />
         {desktopMode && <TimelineSceneTiming project={project} sceneId={selectedSceneId} playhead={playhead} rate={rate} mode={mode}
           commit={commitSceneTiming} refresh={refreshMarkerProject} onSaved={id => selectScene(id, false)} />}
-        {(viewWarning || extras.issues.length > 0) && <span className="timeline-view-warning" role="status">{viewWarning || extras.issues.join(" · ")}</span>}
+        {(viewWarning || extras.issues.length > 0) && <span className="timeline-view-warning" role="status">{viewWarning || extras.issues.join(", ")}</span>}
       </div>
       <div id={timelineBodyId} className="timeline-body">
         <div className="track-labels" style={rows} aria-hidden="true">
@@ -522,7 +522,7 @@ export default function Timeline({
                 style={{ left: position(0), right:"auto", width: (seconds(track.measured_duration) / windowRange.span) * 100 + "%" }}
               >
                 <span>{track.label}</span>
-                <small>{track.sample_rate_hz} Hz · {track.channels} ch · measured duration</small>
+                <small>{track.sample_rate_hz / 1000} kHz, {track.channels} ch (measured)</small>
               </div>
             ))}
             {measuredVoice.length === 0 && project.audio.voice_tracks.length > 0 && (
@@ -534,7 +534,7 @@ export default function Timeline({
             {project.audio.voice_tracks.length === 0 && pendingAudio.length > 0 && (
               <div className="audio-pending" aria-label="Audio source awaiting measurement">
                 <span>{pendingAudio[0].name}</span>
-                <small>source attached · duration unmeasured</small>
+                <small>Attached, duration unmeasured</small>
               </div>
             )}
             {project.audio.voice_tracks.length === 0 && pendingAudio.length === 0 && (
@@ -626,7 +626,7 @@ export default function Timeline({
                   aria-pressed={selected}
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={() => selectAt(at, { kind: "cue", id: cue.id },undefined,cue.at)}
-                  title={cue.label + " · " + cue.evidence}
+                  title={cue.label + " (" + cue.evidence + ")"}
                 >
                   <i />
                   <b>{cue.label}</b>

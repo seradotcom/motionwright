@@ -144,7 +144,7 @@ test("sampled native PNG readback uses only a session grant and follows the edit
   await page.getByRole("button", { name: "Check Film projection" }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
   await page.getByRole("button", { name: "Render native segments" }).click();
-  await expect(page.getByLabel("Native render evidence")).toContainText("NATIVE · PASS");
+  await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
 
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await page.getByRole("button", { name: "Show native frames" }).click();
@@ -183,7 +183,7 @@ test("sampled native PNG readback uses only a session grant and follows the edit
   await page.locator("#project-title-rich").fill("New revision after native preview");
   await page.getByRole("button", { name: "Save title" }).click();
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  await expect(preview).toContainText("STALE receipt");
+  await expect(preview).toContainText("Stale receipt");
   await expect(page.getByRole("region", { name: "Verified native PNG frame preview" })).toHaveCount(0);
 });
 

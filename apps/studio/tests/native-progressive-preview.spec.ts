@@ -166,7 +166,7 @@ test("rapid editorial seeks coalesce delayed native reads and settle on exact so
     .toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
   await expect(renderButton).toBeEnabled();
   await renderButton.click();
-  await expect(page.getByLabel("Native render evidence")).toContainText("NATIVE · PASS");
+  await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
   await page.getByRole("button",{name:"Timeline",exact:true}).click();
   await page.getByRole("button",{name:"Show native frames"}).click();
 

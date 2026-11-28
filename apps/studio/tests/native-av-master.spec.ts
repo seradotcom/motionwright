@@ -200,7 +200,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   const masterPanel = page.getByRole("region", { name: "Canonical audiovisual mastering" });
   const assemble = masterPanel.getByRole("button", { name: "Assemble native AV master" });
   await expect(assemble).toBeDisabled();
-  await expect(masterPanel).toContainText("Complete a real native render");
+  await expect(masterPanel).toContainText("Render the saved Motion Canvas cut");
 
   await page.getByLabel(first.name + " narrative role").selectOption("hook");
   await page.getByLabel(first.name + " motion archetype").selectOption("statement");
@@ -210,14 +210,14 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await page.getByRole("button", { name: "Check Film projection" }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
   await page.getByRole("button", { name: "Render native segments" }).click();
-  await expect(page.getByLabel("Native render evidence")).toContainText("NATIVE · PASS");
+  await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
   await expect(assemble).toBeEnabled();
   const revision = await page.locator(".revision-chip").first().innerText();
 
   await assemble.click();
   const receipt = page.getByLabel("Native AV master evidence");
   await expect(receipt).toContainText("480");
-  await expect(receipt).toContainText("CURRENT · NATIVE");
+  await expect(receipt).toContainText("Current revision");
   await expect(receipt).toContainText("SHA-256");
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 
@@ -274,7 +274,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await exportAction.click();
   const exportReceipt = page.getByLabel("Verified MP4 delivery receipt");
   await expect(exportReceipt).toContainText("/tmp/motionwright-delivered-master.mp4");
-  await expect(exportReceipt).toContainText("VERIFIED · CURRENT");
+  await expect(exportReceipt).toContainText("Verified for this revision");
   await expect(exportReceipt).toContainText("8192");
   await expect(exportReceipt).toContainText("motionwright-delivered-master.mp4.motionwright-integrity.json");
   await expect(delivery).toContainText("It is unsigned");
@@ -300,8 +300,8 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await page.locator("#project-title-rich").fill("Changed after native AV master");
   await page.getByRole("button", { name: "Save title" }).click();
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
-  await expect(receipt).toContainText("STALE · HISTORICAL");
-  await expect(exportReceipt).toContainText("VERIFIED · HISTORICAL");
+  await expect(receipt).toContainText("Earlier revision");
+  await expect(exportReceipt).toContainText("Verified for an earlier revision");
   await expect(assemble).toBeDisabled();
   await expect(page.getByRole("button", { name: "Export verified MP4" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Review native MP4" })).toBeDisabled();

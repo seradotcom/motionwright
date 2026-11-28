@@ -33,25 +33,25 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
       if(guard.current.isCurrent(ticket,visible.current))setStored({key:readKey,state:{kind:"error"}});
     }
   }
-  return <section className="caption-export-panel" aria-label="Saved original MP4s">
-    <header><div><strong>Saved original MP4s</strong>
-      <span>Reopen a completed master for this saved project and output profile.</span></div></header>
-    <button type="button" className="button compact" disabled={state.kind==="loading"} onClick={()=>void discover()}>
-      Find saved MP4s
-    </button>
+  return <section className="caption-export-panel delivery-artifact" aria-label="Saved original MP4s">
+    <header>
+      <div><strong>Saved original MP4s</strong><span>Reopen a completed master to review or export it.</span></div>
+      <button type="button" className="button" disabled={state.kind==="loading"} onClick={()=>void discover()}>
+        Find saved MP4s
+      </button>
+    </header>
     {state.kind==="loading"&&<p role="status">Finding completed original masters...</p>}
     {state.kind==="error"&&<p role="alert">Saved originals are unavailable for this source and owner connection. Your project is unchanged.</p>}
     {inventory&&<>
       {inventory.items.length===0&&<p role="status">No saved MP4 with recovery information is available for this profile.</p>}
       <ul>{inventory.items.map(item=><li key={item.mux_receipt_id}>
-        <span>{(item.frame_count*item.fps_den/item.fps_num).toFixed(2)} s · <code>{item.master_sha256}</code></span>
+        <span>{(item.frame_count*item.fps_den/item.fps_num).toFixed(2)} s</span>
+        <code>{item.master_sha256}</code>
         <button type="button" className="button compact" aria-label={"Review saved original "+item.mux_receipt_id}
           onClick={()=>setSelected({key:readKey,hint:item})}>Review saved original</button>
       </li>)}</ul>
       {inventory.truncated&&<p role="status">Showing the 32 most recent original masters for this profile.</p>}
     </>}
-    <p className="delivery-truth-note">Reopening verifies the recorded original and reads its MP4.
-      Audio measurements are optional for review. Export uses a separate fresh destination permission and rechecks the saved profile.</p>
     {hint&&<NativeAvReview project={project} muxReceiptHint={hint} deliverableId={deliverableId}
       masterSha256={hint.master_sha256} embedded
       savedDelivery={currentProjectState&&<SavedMasterDelivery key={JSON.stringify([readKey,hint.mux_receipt_id,hint.master_sha256])}

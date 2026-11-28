@@ -418,7 +418,7 @@ test("delivery profiles are versioned and filesystem claims remain truthful", as
   await expect.poll(async () => page.locator(".revision-chip").first().innerText()).not.toBe(before);
   await expect(name).toHaveValue("Master review");
 
-  await expect(page.getByLabel("Destination · absolute path")).toBeDisabled();
+  await expect(page.getByLabel("Caption file destination")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Export sidecar", exact: true })).toBeDisabled();
   await expect(page.getByText("Desktop filesystem capability is required.").first()).toBeVisible();
 });

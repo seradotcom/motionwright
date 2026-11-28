@@ -142,7 +142,7 @@ test("a sampled native frame becomes a user-authored scoped repair, never an aut
   await page.getByRole("button", { name: "Check Film projection" }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
   await page.getByRole("button", { name: "Render native segments" }).click();
-  await expect(page.getByLabel("Native render evidence")).toContainText("NATIVE · PASS");
+  await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
 
   await page.getByRole("button", { name: "Production", exact: true }).click();
   await page.getByRole("button", { name: "Native inspection", exact: true }).click();

@@ -176,8 +176,8 @@ test("copy-only scene beat edits retain exact fractional frame times in SQLite a
         { type: "upsert_deliverable", profile: ntscProfile },
       ]);
       expect(applied(service)).toHaveLength(profileApplyCount + 2);
-      await page.getByLabel("Editor preview timebase").selectOption({ label: "Exact marker NTSC · 29.97 fps NDF" });
       await button(page, "Timeline").click();
+      await page.getByLabel("Editor preview timebase").selectOption({ label: "Exact marker NTSC (29.97 fps NDF)" });
       const zeroScene = beforeMarker.scenes.find(scene => scene.start.num === "0");
       if (!zeroScene) throw new Error("The observed service project has no scene at zero for the frame-step check.");
       await page.locator(".timeline-clip").filter({ has: page.getByText(zeroScene.name, { exact: true }) }).click();
@@ -213,7 +213,7 @@ test("copy-only scene beat edits retain exact fractional frame times in SQLite a
 
       await service.close(); await service.start(); await page.reload();
       await revision(page, withMarker.revision);
-      await page.getByLabel("Editor preview timebase").selectOption({ label: "Exact marker NTSC · 29.97 fps NDF" });
+      await page.getByLabel("Editor preview timebase").selectOption({ label: "Exact marker NTSC (29.97 fps NDF)" });
       await markerButton.click();
       await expect(timecode).toHaveText("00:00:01");
       await expect(markerButton).toHaveAttribute("aria-pressed", "true");

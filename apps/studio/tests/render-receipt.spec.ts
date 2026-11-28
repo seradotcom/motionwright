@@ -133,25 +133,25 @@ test("synthetic native receipt remains scene/revision scoped across Deliver and 
   await page.getByRole("button", { name: "Check Film projection" }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("ELIGIBLE FOR AUTHORIZED DISPATCH");
   await page.getByRole("button", { name: "Render native segments" }).click();
-  await expect(page.getByLabel("Native render evidence")).toContainText("NATIVE · PASS");
+  await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
 
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  await expect(preview).toContainText("Native segment receipt · 210 frames · r" + (boot.project.revision + 1) + " · metadata only");
+  await expect(preview).toContainText("Segment receipt: 210 frames (r" + (boot.project.revision + 1) + ", metadata only)");
   await expect(preview).toContainText("Design representation");
 
   await page.locator(".tree-row").filter({ hasText: "Semwright acts natively" }).click();
   await expect(preview).toContainText("No render evidence attached");
   await page.locator(".tree-row").filter({ hasText: first.name }).click();
   await page.getByLabel("Editor preview timebase").selectOption(boot.project.deliverables[1].id);
-  await expect(preview).toContainText("Receipt for " + output.name + " · different display profile");
+  await expect(preview).toContainText("Receipt for " + output.name + " (different profile)");
 
   await page.getByRole("button", { name: "Inspect receipt in Deliver" }).click();
-  await expect(page.getByLabel("Native render evidence")).toContainText("NATIVE · PASS");
+  await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
 
   await page.getByRole("button", { name: "Brief", exact: true }).click();
   await page.locator("#project-title-rich").fill("Post-render revision");
   await page.getByRole("button", { name: "Save title" }).click();
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  await expect(preview).toContainText("STALE receipt r" + (boot.project.revision + 1));
-  await expect(preview).toContainText("project is r" + (boot.project.revision + 2));
+  await expect(preview).toContainText("Stale receipt from r" + (boot.project.revision + 1));
+  await expect(preview).toContainText("project at r" + (boot.project.revision + 2));
 });

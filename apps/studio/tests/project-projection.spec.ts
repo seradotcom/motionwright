@@ -59,7 +59,7 @@ test("causal: the library offers explicit saved-page browsing for a small projec
 test("control: the browser demo remains explicitly identified without native projection calls", async ({ page }) => {
   await page.goto(fixture + "?demo=1");
   await expect(page.getByRole("navigation", { name: "Workspaces" })).toBeVisible();
-  await expect(page.getByText("Native SDK · browser demo", { exact: true })).toBeVisible();
+  await expect(page.getByText("Browser preview", { exact: true })).toBeVisible();
   expect(await trace(page)).toEqual([]);
 });
 

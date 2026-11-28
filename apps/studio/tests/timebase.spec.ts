@@ -51,7 +51,8 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await expect(timebase.locator("option").filter({ hasText: "PAL editorial" })).toHaveCount(1);
 
   const revision = await page.locator(".revision-chip").first().innerText();
-  await timebase.selectOption({ label: "PAL editorial · 25 fps NDF" });
+  await page.getByRole("button", { name: "Show timeline", exact: true }).click();
+  await timebase.selectOption({ label: "PAL editorial (25 fps NDF)" });
   await page.getByRole("button", { name: "Step back one frame" }).click();
   await expect(timecode).toHaveText("00:00:00");
   await page.getByRole("button", { name: "Step forward one frame" }).click();
@@ -61,7 +62,7 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   await expect(page.locator(".motion-playhead .mono")).toHaveText("0.04s / 7.00s");
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  await expect(page.locator(".preview-footer")).toContainText("25 fps NDF · editorial display");
+  await expect(page.locator(".preview-footer")).toContainText("25 fps NDF (editorial)");
   await expect(page.locator(".preview-footer")).toContainText("No render evidence attached");
 
   await timecode.click();
@@ -90,7 +91,8 @@ test("drop-frame timecode is a deliberate display mode, not inferred by fraction
   await page.getByLabel("Frame rate", { exact: true }).selectOption("30000/1001");
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
 
-  await page.getByLabel("Editor preview timebase").selectOption({ label: "NTSC review · 29.97 fps NDF" });
+  await page.getByRole("button", { name: "Show timeline", exact: true }).click();
+  await page.getByLabel("Editor preview timebase").selectOption({ label: "NTSC review (29.97 fps NDF)" });
   const mode = page.getByLabel("Timecode numbering");
   await expect(mode).toHaveValue("ndf");
   const revision = await page.locator(".revision-chip").first().innerText();
