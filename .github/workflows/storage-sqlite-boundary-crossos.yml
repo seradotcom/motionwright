@@ -438,7 +438,8 @@ jobs:
           work="$RUNNER_TEMP/mw-macos-two-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           test ! -e "$work"
           mkdir -m 700 "$work"
-          echo "MW_MACOS_TWO=$work" >> "$GITHUB_ENV"
+          mkdir -m 700 "$work/evidence"
+          echo "MW_MACOS_TWO=$work/evidence" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_DIR=$work/target" >> "$GITHUB_ENV"
           python3 -B - <<'PY'
           from pathlib import Path
