@@ -6,7 +6,7 @@ Before creating any parent directory or entering SQLite, storage examines the se
 
 The content-addressed media root passes the same path admission before SQLite is opened and again before the media root is initialized. A redirect at the root or any existing ancestor is refused before initialization. An ordinary separate media directory, including a new nested directory, remains supported.
 
-On macOS, only two exact system root aliases (`/var` -> `/private/var`, `/tmp` -> `/private/tmp`) can be admitted after canonicalizing and checking the precise expected destination; arbitrary aliases under these roots or other selected parent directories are still rejected.
+On macOS, only two exact system root aliases (`/var` -> `/private/var`, `/tmp` -> `/private/tmp`) can be admitted after canonicalizing and checking the precise expected destination; arbitrary aliases under these roots or other selected parent directories are still rejected. The writer and read-only handoff both open the admitted physical parent while keeping SQLite's final-leaf no-follow check.
 
 The original Linux test-only RED source `6bc232508fc844083ae4f03dc6a533da4ef3db02` reproduces three unsafe paths with real temporary SQLite files and symlinks: final-leaf alias to a valid but foreign existing Motionwright store, redirected parent creating an unrelated database, and a symlink ancestor concealed under a regular child directory. It requires no project, journal, WAL or foreign file modification when rejected. The ordinary creation/reopen positive remains supported.
 

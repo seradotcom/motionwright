@@ -828,6 +828,27 @@ fn darwin_system_directory_alias(path: &Path) -> bool {
     fs::canonicalize(path).is_ok_and(|resolved| resolved == Path::new(expected))
 }
 
+/// Use an admitted database spelling without resolving SQLite's final leaf.
+fn sqlite_open_path(path: &Path) -> Result<std::borrow::Cow<'_, Path>> {
+    #[cfg(target_os = "macos")]
+    {
+        // Apple's /var and /tmp are accepted by checked_sqlite_storage_path,
+        // but SQLite NOFOLLOW still requires a physical parent spelling.
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let leaf = path.file_name().ok_or_else(|| {
+            StorageError::UnsafeSourcePath("SQLite storage requires a filename".into())
+        })?;
+        Ok(std::borrow::Cow::Owned(
+            fs::canonicalize(parent)?.join(leaf),
+        ))
+    }
+    #[cfg(not(target_os = "macos"))]
+    Ok(std::borrow::Cow::Borrowed(path))
+}
+
 pub struct Store {
     conn: Connection,
     path: PathBuf,
@@ -884,30 +905,13 @@ impl Store {
             fs::create_dir_all(parent)?;
         }
         checked_sqlite_storage_path(&path)?;
-        // On macOS /var and /tmp are built-in aliases to /private/var and
-        // /private/tmp. The checks above admit only these *exact* privileged
-        // roots, but SQLite NOFOLLOW still rejects the unresolved alias.
-        // Canonicalize the already-checked parent, never the SQLite leaf:
-        // this keeps the SQLite-native final-leaf no-follow protection.
-        #[cfg(target_os = "macos")]
-        let sqlite_path = {
-            let parent = path
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new("."));
-            let leaf = path.file_name().ok_or_else(|| {
-                StorageError::UnsafeSourcePath("SQLite storage requires a filename".into())
-            })?;
-            fs::canonicalize(parent)?.join(leaf)
-        };
-        #[cfg(not(target_os = "macos"))]
-        let sqlite_path = path.clone();
+        let sqlite_path = sqlite_open_path(&path)?;
         // The retained-file identity probe temporarily changes this connection's mmap cap.
         // A private pager prevents other connections from observing or racing that cap.
         let flags = OpenFlags::default()
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
-        let mut conn = Connection::open_with_flags(&sqlite_path, flags)?;
+        let mut conn = Connection::open_with_flags(sqlite_path.as_ref(), flags)?;
         // Register the schema6 connection fence before any transactional writer.
         // Earlier binaries have no such per-connection function, including
         // when their SQLite connection was opened prior to this migration.
