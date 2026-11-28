@@ -37,9 +37,9 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
     def test_reviewed_composed_storage_source_pins_are_exact_in_both_jobs(self):
         source = WORKFLOW.read_text(encoding="utf-8")
         expected = {
-            "crates/storage/src/lib.rs": "4037427f169b11da44718f9c2cf2007e27d9e51951eb71f96a21abd3f729e1c3",
+            "crates/storage/src/lib.rs": "eb51c4ddf7df3e81499a3ba653f869e9cc93339edd56b1594c5facd204732a7a",
             "crates/storage/src/portability.rs": "10ff965eaccde975328cd61b393e42717ed00a920f8ac04d559a6809f4d8cff4",
-            "crates/storage/Cargo.toml": "3d5ddb85a9c2998090a0f0e7be0c0cd4031bfbeb76a7e42b1b3b75be84105c82",
+            "crates/storage/Cargo.toml": "a52848585698d9261cceccf4297daff85c80051ff126ccc229da547bbc5cb88c",
             "crates/storage/src/bundle_export_unix.rs": "61a31e6d255ea0331b12957b02d8281cfe15f54f2f929e03d9fd78cd13beabb7",
             "crates/storage/src/bundle_export_windows.rs": "b0f88151c36c209ca040ac3ca6b49d381f415d8d083ecbbd7d5d230a65a35f96",
             "crates/storage/src/file_import.rs": "9f611342d55082d921bffbb7ca20b95094868a77f26d3cf0b74d007514799d2a",
@@ -48,7 +48,7 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
         }
         maps = re.findall(r"^          pins=(\{[^\n]+\})$", source, flags=re.M)
         self.assertEqual(len(maps), 2, "G0 and real CrossOS must bind the same reviewed inputs")
-        self.assertEqual(source.count('foundation_reviewed_source="3c5386084f967da4cc309fc7758e293e1b85b2e2"'), 2)
+        self.assertEqual(source.count('foundation_reviewed_source="d17a9dfbdaf26959e0018877c7c176e3dee6161c"'), 2)
         self.assertEqual(source.count('source_lock_reviewed_source="576201b3fca3a7a6f7bc57cc4d6cbf5dd7d3d347"'), 2)
         self.assertEqual(source.count('workspace_lock_source="4679ca7b0965409fb9c230e5063dbeec5490108c"'), 2)
         self.assertIn('source_lock_reviewed_source if rel=="SOURCE_LOCK.json"', source)
