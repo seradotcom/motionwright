@@ -5556,6 +5556,7 @@ mod tests {
     #[test]
     fn native_film_preserves_static_camera_zoom_without_reflowing_the_cut() {
         let mut project = fixture_project();
+        project.scenes[0].nodes[0].x = 220.0;
         let profile_id = project.deliverables[0].id;
         let baseline =
             build_motion_canvas_segments(&project, profile_id, &fixture_options(&project)).unwrap();
@@ -5576,7 +5577,7 @@ mod tests {
         let SpatialIntent::Fixed { position, size } = &text.layout else {
             panic!("saved text must keep a fixed layout");
         };
-        assert!((position.x - (160.0 + 320.0 - 970.0) * zoom).abs() < 1e-9);
+        assert!((position.x - (220.0 + 320.0 - 970.0) * zoom).abs() < 1e-9);
         assert!((position.y - (140.0 + 80.0 - 540.0) * zoom).abs() < 1e-9);
         assert_eq!(size.width, 640.0 * zoom);
         assert_eq!(size.height, 160.0 * zoom);
