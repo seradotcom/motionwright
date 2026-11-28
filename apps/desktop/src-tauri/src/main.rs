@@ -5561,7 +5561,7 @@ fn main() {
                 native_renders: hyperframes_render::RenderRegistry::default(),
                 blender_cycle_plans: blender_product_run::CyclePlans::default(),
                 blender_lit_plans: blender_lit::LitPlans::default(),
-                graph_exchange_custody: GraphExchangeJournal::new(&data_dir, workspace_session)?,
+                graph_exchange_custody: GraphExchangeJournal::new(&data_dir, workspace_session),
                 development_audition_custody,
                 semantic_sfx_audition: Default::default(),
             });

@@ -43,11 +43,11 @@ impl JournalWriter for ControlledWriter {
 fn journal(writer: &Arc<Mutex<WriterState>>) -> GraphExchangeJournal {
     GraphExchangeJournal {
         session: Uuid::now_v7(),
-        inner: Arc::new(Mutex::new(JournalState {
+        inner: Some(Arc::new(Mutex::new(JournalState {
             writer: Box::new(ControlledWriter(writer.clone())),
             pending: None,
             publication_error: None,
-        })),
+        }))),
     }
 }
 
@@ -81,7 +81,7 @@ fn graph_custody_partial_append_keeps_original_and_blocks_until_explicit_publica
         attempt.retain_result(&returned),
         GraphExchangeRetention::RetainedInMemory
     );
-    let retained = journal.inner.lock().unwrap().pending.clone().unwrap();
+    let retained = journal.state().unwrap().pending.clone().unwrap();
     assert!(Arc::ptr_eq(&retained, &original_capture));
     assert!(!retained.caller_dropped.load(Ordering::Acquire));
     assert_eq!(
@@ -119,7 +119,7 @@ fn graph_custody_partial_append_keeps_original_and_blocks_until_explicit_publica
             .unwrap()
             .contains("PRIVATE_APPEND_FAILURE")
     );
-    assert!(journal.inner.lock().unwrap().pending.is_none());
+    assert!(journal.state().unwrap().pending.is_none());
     assert_eq!(journal.publish_retained(), Ok(false));
     assert!(clone.begin("recovery", Some(REQUEST_ID)).is_ok());
     // Publication borrowed the Native result and never rewrote its knownness.
@@ -159,7 +159,7 @@ fn graph_custody_sync_failure_keeps_the_same_original_even_after_full_append() {
     assert_eq!(complete[0]["native_return"], complete[1]["native_return"]);
     assert_eq!(complete[0]["transport"], complete[1]["transport"]);
     assert!(retained.published.load(Ordering::Acquire));
-    assert!(journal.inner.lock().unwrap().pending.is_none());
+    assert!(journal.state().unwrap().pending.is_none());
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn graph_custody_dropped_caller_retains_live_capture_and_no_invented_native_retu
     let original = attempt.pending.clone();
     assert!(std::ptr::eq(attempt.custody(), &original.transport));
     drop(attempt);
-    let retained = journal.inner.lock().unwrap().pending.clone().unwrap();
+    let retained = journal.state().unwrap().pending.clone().unwrap();
     assert!(Arc::ptr_eq(&retained, &original));
     assert!(retained.caller_dropped.load(Ordering::Acquire));
     assert!(retained.native_return.get().is_none());
@@ -184,7 +184,7 @@ fn graph_custody_dropped_caller_retains_live_capture_and_no_invented_native_retu
     assert_eq!(record["caller_dropped_without_return"], true);
     assert_eq!(record["native_return"], Value::Null);
     assert_eq!(record["transport"], original.transport.private_snapshot());
-    assert!(journal.inner.lock().unwrap().pending.is_none());
+    assert!(journal.state().unwrap().pending.is_none());
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn graph_custody_active_caller_cannot_be_cleared_by_explicit_resolution() {
         attempt.retain_result(&unknown_return::<()>()),
         GraphExchangeRetention::Published
     );
-    assert!(journal.inner.lock().unwrap().pending.is_none());
+    assert!(journal.state().unwrap().pending.is_none());
 }
 
 #[test]
@@ -230,10 +230,39 @@ fn graph_custody_observation_waits_for_every_real_transport_terminal_kind() {
 }
 
 #[test]
+fn startup_keeps_local_projects_available_when_graph_custody_is_not_admitted() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("studio.sqlite3");
+    let service = motionwright_service::StudioService::open(&database).unwrap();
+    let session = Uuid::now_v7();
+    let path = temp.path().join(format!(
+        "semantic-graph-native-{}.private.jsonl",
+        session.simple()
+    ));
+    let original = b"original private entry";
+    std::fs::write(&path, original).unwrap();
+
+    let journal = GraphExchangeJournal::new(temp.path(), session);
+    let project = service
+        .create_project("Local authoring without Graph")
+        .unwrap();
+    drop(service);
+    let reopened = motionwright_service::StudioService::open(&database).unwrap();
+    assert_eq!(reopened.project(project.id).unwrap(), project);
+
+    assert!(journal.begin("context", None).is_err());
+    for operation in ["upsert", "remove", "recovery"] {
+        assert!(journal.begin(operation, Some(REQUEST_ID)).is_err());
+    }
+    assert!(journal.publish_retained().is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+}
+
+#[test]
 fn graph_custody_real_private_file_is_never_replaced_for_same_session() {
     let temp = tempfile::tempdir().unwrap();
     let session = Uuid::now_v7();
-    let journal = GraphExchangeJournal::new(temp.path(), session).unwrap();
+    let journal = GraphExchangeJournal::new(temp.path(), session);
     let attempt = journal.begin("context", None).unwrap();
     assert_eq!(
         attempt.retain_result(&unknown_return::<()>()),
@@ -245,7 +274,8 @@ fn graph_custody_real_private_file_is_never_replaced_for_same_session() {
     ));
     let original = std::fs::read(&path).unwrap();
     assert_eq!(records(&original).len(), 1);
-    assert!(GraphExchangeJournal::new(temp.path(), session).is_err());
+    let duplicate = GraphExchangeJournal::new(temp.path(), session);
+    assert!(duplicate.begin("context", None).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original);
     #[cfg(unix)]
     {
