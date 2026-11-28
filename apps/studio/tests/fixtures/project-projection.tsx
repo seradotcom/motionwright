@@ -63,7 +63,8 @@ const invoke = async (command: string, args: Record<string, unknown> = {}): Prom
     })), next_cursor: null, truncated: false };
     case "project_projection_head": {
       const project = stored(request.project_id);
-      return { identity: identity(project), schema_version: project.schema_version, title: project.title, scene_count: project.scenes.length };
+      return { identity: identity(project), schema_version: project.schema_version, title: project.title,
+        scene_count: project.scenes.length, document_bytes: new TextEncoder().encode(JSON.stringify(project)).length };
     }
     case "project_scene_page": {
       const project = check(request), cursor = request.cursor as { next_ordinal: number } | null;

@@ -169,6 +169,43 @@ test("remembered 65-scene App opening and process restart use bounded native pag
   });
 });
 
+test("remembered one-scene project above the byte budget opens in saved pages", async ({ page }, info) => {
+  await withProjection(page, info, 1, async value => {
+    const { service, baseline, bounded } = value;
+    let arranged = baseline;
+    for (let index = 0; index < 12; index++) {
+      arranged = await service.apply(arranged, { type: "add_canvas_node", scene_id: baseline.scenes[0].id, node: {
+        ...structuredClone(fixtureBootstrap.project.scenes[0].nodes[0]),
+        id: randomUUID(), name: "Dense saved node " + (index + 1), parent_id: null, kind: "text",
+        text: "A".repeat(90_000), relations: [], keyframes: [], property_locks: [],
+      } });
+      value.expected = arranged;
+    }
+    const bytes = Buffer.byteLength(JSON.stringify(arranged), "utf8");
+    expect(bytes).toBeGreaterThan(1_048_576);
+    const start = service.transcript.length;
+    await bounded("one-scene saved opening respects the document byte budget", async () => {
+      await page.goto("/");
+      await expect.poll(() => requests(service, start).some(entry =>
+        entry.command === "project_scene_page" || entry.command === "open_project")).toBe(true);
+      expect(fullReads(requests(service, start))).toEqual([]);
+      await expect(heading(page, "Scenes 1–1 of 1")).toBeVisible();
+      const head = requests(service, start).find(entry => entry.command === "project_projection_head");
+      const headReply = service.transcript.find(entry => entry.direction === "response" && entry.payload.id === head?.id)?.payload;
+      expect(headReply).toMatchObject({ ok: true, result: { scene_count: 1, document_bytes: expect.any(Number) } });
+      if (!headReply || !("ok" in headReply) || !headReply.ok) throw new Error("Missing saved projection head");
+      expect((headReply.result as { document_bytes: number }).document_bytes).toBeGreaterThan(1_048_576);
+      await button(page, "View nodes of Paged scene 1").click();
+      const nodes = page.getByRole("list", { name: "Loaded saved nodes" }).getByRole("listitem");
+      await expect(nodes.first()).toContainText("Dense saved node 1");
+      const firstPageCount = await nodes.count();
+      expect(firstPageCount).toBeLessThan(12);
+      await button(page, "Next nodes").click();
+      await expect(nodes.last()).toContainText("Dense saved node 12");
+    });
+  });
+});
+
 test("explicit small-project browsing pages 129 native nodes and preserves off-page references", async ({ page }, info) => {
   await withProjection(page, info, 1, async value => {
     const { service, baseline, bounded, observations } = value;

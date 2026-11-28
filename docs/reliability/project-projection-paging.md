@@ -3,7 +3,7 @@
 The storage and service layers expose three read-only operations:
 
 - `project_projection_head(project_id)` returns the row-authoritative identity,
-  title, document schema, and scene count.
+  title, document schema, scene count, and stored document byte count.
 - `project_scene_page(identity, cursor, limit)` returns ordered scene summaries.
 - `project_scene_nodes(identity, scene, cursor, limit)` returns complete canvas
   nodes from one addressed scene.
@@ -72,10 +72,10 @@ It must not construct a partial `Project` and submit it to existing mutation
 logic. Writes continue to use the canonical service operations and their
 revision checks.
 
-Studio opens projects with more than 64 scenes in the saved-pages view from
-the library and after an acknowledged portable import. Automatic opening also
-uses saved pages when the exact revision exceeds the complete editor's numeric
-range. After import, the
+Studio opens projects in the saved-pages view automatically when they contain
+more than 64 scenes, the stored document exceeds 1 MiB, or the exact revision
+exceeds the complete editor's numeric range. This applies from the library
+and after an acknowledged portable import. After import, the
 opened identity must match the acknowledged project and generation at the
 same or a later revision. This avoids a second complete-project read before
 showing the imported result. The library still offers an explicit editor open.

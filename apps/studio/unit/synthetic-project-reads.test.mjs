@@ -35,13 +35,15 @@ test("explicit selected bootstrap preserves the caller's snapshot without aliasi
   assert.equal(source.project.title, "Explicit fixture");
 });
 
-test("projection head uses the current identity, decimal revision and actual scene count", () => {
+test("projection head uses the current identity, decimal revision, scene count and UTF-8 size", () => {
   const read = install(), source = fixture();
   source.project.revision = Number.MAX_SAFE_INTEGER;
+  source.project.title = "Guión denso";
   source.project.scenes.push({ id: "second" });
   assert.deepEqual(read("project_projection_head", request(id), source), {
     identity: { project_id: id, generation, revision: "9007199254740991" },
-    schema_version: 2, title: "Explicit fixture", scene_count: 2,
+    schema_version: 2, title: "Guión denso", scene_count: 2,
+    document_bytes: Buffer.byteLength(JSON.stringify(source.project), "utf8"),
   });
 });
 

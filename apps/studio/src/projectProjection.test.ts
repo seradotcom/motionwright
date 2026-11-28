@@ -8,7 +8,7 @@ import type { Project } from "./types";
 
 const uuid = (n: number) => "f1000000-0000-4000-8000-" + n.toString(16).padStart(12, "0");
 const identity = (revision = "12"): ProjectionIdentity => ({ project_id: uuid(1), generation: uuid(2), revision });
-const head = (scene_count = 1, revision = "12"): ProjectionHead => ({ identity: identity(revision), schema_version: 1, title: "Saved project", scene_count });
+const head = (scene_count = 1, revision = "12"): ProjectionHead => ({ identity: identity(revision), schema_version: 1, title: "Saved project", scene_count, document_bytes: 10_000 });
 const summary = (ordinal = 0, node_count = 1): ProjectionSceneSummary => ({
   ordinal, id: uuid(100 + ordinal), name: "Scene " + (ordinal + 1), start: { num: String(ordinal * 4), den: "1" },
   duration: { num: "4", den: "1" }, renderer: "motion-canvas", status: "draft", beat_count: 0, node_count,
