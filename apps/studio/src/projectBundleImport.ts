@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import { canonicalRevision, projectionUuid } from "./projectMutation";
+import { canonicalRevision, projectionUuid, validProjectionRevision, type ProjectionRevision } from "./projectMutation";
 import { isPortableImportSourceRefusal } from "./projectBundleImportError";
-import type { PortableBundlePlan, Project } from "./types";
+import type { PortableBundlePlan } from "./types";
 
 export const BUNDLE_IMPORT_PREFIX = "motionwright.bundle-import-continuity/1/";
 type StorageView = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
@@ -101,9 +101,9 @@ function currentCopy(copy: BundleImportCopy, storage: StorageView): RetainedBund
  * copy; it is not a native request identity, grant or proof of a commit. */
 export async function importBundleWithRetainedPlan(
   path: string, plan: PortableBundlePlan,
-  dispatch: (path: string, fingerprint: string) => Promise<Project>,
+  dispatch: (path: string, fingerprint: string) => Promise<ProjectionRevision>,
   storage: StorageView = storageView(),
-): Promise<{ project: Project; copy: BundleImportCopy }> {
+): Promise<{ identity: ProjectionRevision; copy: BundleImportCopy }> {
   const existing = readBundleImports(storage);
   if (existing.limited || existing.copies.length) {
     throw new Error("Review the retained portable import before starting another. Saved projects remain available.");
@@ -116,9 +116,9 @@ export async function importBundleWithRetainedPlan(
   const copy: BundleImportCopy = { key, raw, value, error: null };
   currentCopy(copy, storage);
   // Dispatch includes the existing one-time owner grant. Both follow retention.
-  let project: Project;
+  let identity: ProjectionRevision;
   try {
-    project = await dispatch(value.path, value.plan.fingerprint);
+    identity = await dispatch(value.path, value.plan.fingerprint);
   } catch (reason) {
     if (isPortableImportSourceRefusal(reason, value.plan.fingerprint)) {
       discardBundleImportCopy(copy, storage);
@@ -127,12 +127,11 @@ export async function importBundleWithRetainedPlan(
     throw reason;
   }
   currentCopy(copy, storage);
-  if (!project || project.id !== value.plan.project_id || !projectionUuid(project.generation)
-    || project.generation === value.plan.source_generation || !Number.isSafeInteger(project.revision)
-    || String(project.revision) !== value.plan.revision || !projectionUuid(project.active_branch)) {
+  if (!validProjectionRevision(identity) || identity.project_id !== value.plan.project_id
+    || identity.generation === value.plan.source_generation || identity.revision !== value.plan.revision) {
     throw new Error("The import reply does not match its inspected project. Check its original result; no import was repeated.");
   }
-  return { project, copy };
+  return { identity, copy };
 }
 async function recoveryInvoke(command: string, args: Record<string, unknown>): Promise<unknown> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {

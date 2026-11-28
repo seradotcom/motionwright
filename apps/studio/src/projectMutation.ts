@@ -145,6 +145,30 @@ export class ProjectMutationGate {
     pending: (value: boolean) => void = () => {},
     observation?: ProjectViewObservation,
   ): Promise<P> {
+    return this.createDocument(source, current, operation, publish,
+      next => validView({ kind: "full", project: next }) ? next.id : null, pending, observation);
+  }
+
+  /** Imports use the same exclusive latch and may reopen a bounded saved view. */
+  async createView<R>(request: ProjectViewRead<R>): Promise<R> {
+    return this.createDocument(null, () => null, request.load, request.publish, result => {
+      const view = request.view(result);
+      if (view === null || !validView(view)) return null;
+      const { id } = viewIdentity(view);
+      return request.requestedProjectId === null || id.toLowerCase() === request.requestedProjectId.toLowerCase()
+        ? id : null;
+    }, request.pending ?? (() => {}), request);
+  }
+
+  private async createDocument<R>(
+    source: ProjectRevision | null,
+    current: () => ProjectRevision | null,
+    operation: () => Promise<R>,
+    publish: (next: R) => void,
+    admittedId: (next: R) => string | null,
+    pending: (value: boolean) => void,
+    observation?: ProjectViewObservation,
+  ): Promise<R> {
     if (this.active || this.reading) throw new Error("Finish the current project operation before creating another project.");
     const base = source === null ? null : { id: source.id, generation: source.generation,
       revision: source.revision, active_branch: source.active_branch };
@@ -161,8 +185,8 @@ export class ProjectMutationGate {
     try {
       pending(true);
       const next = await operation();
-      if (!next.id || !next.generation || !next.active_branch || (previousId !== null && next.id.toLowerCase() === previousId.toLowerCase())
-          || !Number.isSafeInteger(next.revision) || next.revision < 0) {
+      const nextId = admittedId(next);
+      if (!nextId || (previousId !== null && nextId.toLowerCase() === previousId.toLowerCase())) {
         throw new Error("Creation did not return the expected new document. Recover the original request; no retry was made.");
       }
       if (!matches()) throw new Error("The active project changed during creation. Its view was preserved; recover the original request to open its result.");

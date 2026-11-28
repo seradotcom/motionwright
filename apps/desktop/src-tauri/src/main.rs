@@ -4894,7 +4894,7 @@ async fn import_project_bundle(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: ImportBundleRequest,
-) -> Result<Project, Value> {
+) -> Result<motionwright_service::ProjectionIdentity, Value> {
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
     let worker = owner.worker_owner();
@@ -4913,6 +4913,7 @@ async fn import_project_bundle(
                     .phase()
                     .map_err(|_| std::io::ErrorKind::PermissionDenied.into())
             })
+            .map(project_library::portable_import_identity)
             .map_err(|error| portable_import_error(error, &request.fingerprint))
     })
     .await

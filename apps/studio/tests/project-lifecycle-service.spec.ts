@@ -3,6 +3,7 @@ import { readFile, writeFile, rename } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, test as base, type Page, type TestInfo } from "@playwright/test";
 import type { Project } from "../src/types";
+import type { ProjectionRevision } from "../src/projectMutation";
 import { ScopedChangeService } from "./support/scopedChangeService";
 
 // Actual desktop read/creation modules, grants and StudioService through the
@@ -491,6 +492,14 @@ test("portable library opens a large restored project in saved pages without rec
   await expect(page.getByRole("heading", { name: "Scenes 65–65 of 65", exact: true })).toBeVisible();
   await expect(page.getByRole("list", { name: "Loaded scene summaries" })).toContainText("Portable scene 65");
   const opening = service.transcript.slice(start);
+  const importRequest = opening.find(entry => entry.direction === "request" && "command" in entry.payload
+    && entry.payload.command === "import_project_bundle");
+  const importReply = opening.find(entry => entry.direction === "response" && entry.payload.id === importRequest?.payload.id);
+  if (!importReply || !("ok" in importReply.payload) || !importReply.payload.ok) throw new Error("Missing real import acknowledgement");
+  const acknowledgement = importReply.payload.result;
+  expect(Buffer.byteLength(JSON.stringify(acknowledgement), "utf8")).toBeLessThanOrEqual(192);
+  expect(acknowledgement).toEqual({project_id: original.project.id, generation: expect.any(String),
+    revision: String(original.project.revision)});
   expect(opening.filter(entry => entry.direction === "request" && "command" in entry.payload
     && ["get_project", "open_project", "recover_project_bundle_import"].includes(entry.payload.command))).toEqual([]);
   expect(calls(service, "import_project_bundle")).toHaveLength(1);
@@ -537,7 +546,8 @@ test("portable library recovers a lost import from Delivery using the original c
   service.invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
     const result = await invoke<T>(command, args);
     if (command === "import_project_bundle" && !interrupted) {
-      interrupted = true; imported = result as Project;
+      interrupted = true;
+      imported = await service.project((result as ProjectionRevision).project_id);
       throw new Error("Injected browser response loss after real portable import commit");
     }
     return result;

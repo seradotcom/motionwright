@@ -528,6 +528,7 @@ impl Session {
                 encoded(
                     self.service
                         .import_project_bundle_inspected(&source, &request.fingerprint)
+                        .map(project_library::portable_import_identity)
                         .map_err(|error| {
                             local_error::portable_import_error(error, &request.fingerprint)
                         })?,
