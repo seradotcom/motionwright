@@ -1,4 +1,4 @@
-import { Film, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
+import { ArrowLeft, ArrowRight, Film, Minus, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Change, MarkerChange, Project, RationalTime, RendererKind, SceneTimingChange } from "./types";
@@ -394,52 +394,60 @@ export default function Timeline({
         </div>
       </div>
       <div className="timeline-navigation" aria-label="Timeline view controls">
-        <button className="button compact" aria-label="Zoom out timeline" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}>−</button>
-        <label>Zoom <select aria-label="Timeline zoom" value={view.zoom} onChange={event => zoom(Number(event.target.value))}>
-          {[...new Set([1,2,4,8,16,32,64,128,256,512,1024,2048,4096,view.zoom])].sort((a,b)=>a-b).map(value => <option key={value} value={value}>{value.toFixed(value % 1 ? 2 : 0)}×</option>)}
-        </select></label>
-        <button className="button compact" aria-label="Zoom in timeline" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}>+</button>
-        <button className="button compact" onClick={() => setView(current => ({ ...current, zoom:1,start:0 }))}>Fit project</button>
-        <button className="button compact" disabled={!selectedSceneId} onClick={() => {
-          const scene = project.scenes.find(item => item.id === selectedSceneId);
-          if (scene) setView(current => ({ ...current, zoom: Math.max(1,Math.min(4096,duration / seconds(scene.duration))), start: seconds(scene.start) }));
-        }}>Fit scene</button>
-        <button className="button compact" aria-label="Pan timeline earlier" disabled={windowRange.start <= 0} onClick={() => pan(-windowRange.span / 2)}>←</button>
-        <input type="range" aria-label="Timeline pan" min={0} max={Math.max(0,duration - windowRange.span)} step="any"
-          disabled={view.zoom === 1} value={windowRange.start} onChange={event => setView(current => ({ ...current,start:Number(event.target.value) }))}/>
-        <button className="button compact" aria-label="Pan timeline later" disabled={windowRange.end >= duration} onClick={() => pan(windowRange.span / 2)}>→</button>
-        <button className="button compact" onClick={() => setView(current => ({ ...current,
-          start: timelineWindow(duration,{...current,start:playhead-windowRange.span/2}).start }))}>Show playhead</button>
-        <label>Snap <select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
-          <option value="frames">Frames</option><option value="cues">Cues + frames</option><option value="off">Off</option>
-        </select></label>
-        <button className="button compact" aria-expanded={view.expanded} onClick={() =>
-          setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
-          {view.expanded ? "Compact timeline" : "Expand timeline"}
-        </button>
-        <span className="timeline-window-label">{formatTime(windowRange.start,rate,mode)} — {formatTime(windowRange.end,rate,mode)}</span>
-        {selection && selection.kind !== "marker" && <button className="button compact" onClick={() => onEditSelection(selection)}>
-          {selection.kind === "object" ? "Edit animation" : selection.kind === "camera" ? "Edit camera" : selection.kind === "review" ? "Open review" : selection.kind === "beat" ? "Edit scene beats" : "Open audio editor"}
-        </button>}
-        <TimelineMarkerEditor marker={selectedMarker} project={project} rate={rate} mode={mode}
-          commit={commitMarker} refresh={refreshMarkerProject} />
-        {desktopMode && <TimelineSceneTiming project={project} sceneId={selectedSceneId} playhead={playhead} rate={rate} mode={mode}
-          commit={commitSceneTiming} refresh={refreshMarkerProject} onSaved={id => selectScene(id, false)} />}
+        <div className="timeline-tool-group" role="group" aria-label="Zoom and fit">
+          <button className="button compact" aria-label="Zoom out timeline" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}><Minus size={14} aria-hidden="true" /></button>
+          <label>Zoom <select aria-label="Timeline zoom" value={view.zoom} onChange={event => zoom(Number(event.target.value))}>
+            {[...new Set([1,2,4,8,16,32,64,128,256,512,1024,2048,4096,view.zoom])].sort((a,b)=>a-b).map(value => <option key={value} value={value}>{value.toFixed(value % 1 ? 2 : 0)}×</option>)}
+          </select></label>
+          <button className="button compact" aria-label="Zoom in timeline" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></button>
+          <button className="button compact" onClick={() => setView(current => ({ ...current, zoom:1,start:0 }))}>Fit project</button>
+          <button className="button compact" disabled={!selectedSceneId} onClick={() => {
+            const scene = project.scenes.find(item => item.id === selectedSceneId);
+            if (scene) setView(current => ({ ...current, zoom: Math.max(1,Math.min(4096,duration / seconds(scene.duration))), start: seconds(scene.start) }));
+          }}>Fit scene</button>
+        </div>
+        {view.zoom > 1 && <div className="timeline-tool-group" role="group" aria-label="Pan and locate">
+          <button className="button compact" aria-label="Pan timeline earlier" disabled={windowRange.start <= 0} onClick={() => pan(-windowRange.span / 2)}><ArrowLeft size={14} aria-hidden="true" /></button>
+          <input type="range" aria-label="Timeline pan" min={0} max={Math.max(0,duration - windowRange.span)} step="any"
+            value={windowRange.start} onChange={event => setView(current => ({ ...current,start:Number(event.target.value) }))}/>
+          <button className="button compact" aria-label="Pan timeline later" disabled={windowRange.end >= duration} onClick={() => pan(windowRange.span / 2)}><ArrowRight size={14} aria-hidden="true" /></button>
+          <button className="button compact" onClick={() => setView(current => ({ ...current,
+            start: timelineWindow(duration,{...current,start:playhead-windowRange.span/2}).start }))}>Show playhead</button>
+        </div>}
+        <div className="timeline-tool-group" role="group" aria-label="View settings">
+          <label>Snap <select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
+            <option value="frames">Frames</option><option value="cues">Cues + frames</option><option value="off">Off</option>
+          </select></label>
+          <button className="button compact" aria-expanded={view.expanded} onClick={() =>
+            setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
+            {view.expanded ? "Compact timeline" : "Expand timeline"}
+          </button>
+        </div>
+        {view.zoom > 1 && <span className="timeline-window-label">{formatTime(windowRange.start,rate,mode)} to {formatTime(windowRange.end,rate,mode)}</span>}
+        <div className="timeline-edit-tools" role="group" aria-label="Edit selection">
+          {selection && selection.kind !== "marker" && <button className="button compact" onClick={() => onEditSelection(selection)}>
+            {selection.kind === "object" ? "Edit animation" : selection.kind === "camera" ? "Edit camera" : selection.kind === "review" ? "Open review" : selection.kind === "beat" ? "Edit scene beats" : "Open audio editor"}
+          </button>}
+          <TimelineMarkerEditor marker={selectedMarker} project={project} rate={rate} mode={mode}
+            commit={commitMarker} refresh={refreshMarkerProject} />
+          {desktopMode && <TimelineSceneTiming project={project} sceneId={selectedSceneId} playhead={playhead} rate={rate} mode={mode}
+            commit={commitSceneTiming} refresh={refreshMarkerProject} onSaved={id => selectScene(id, false)} />}
+        </div>
         {(viewWarning || extras.issues.length > 0) && <span className="timeline-view-warning" role="status">{viewWarning || extras.issues.join(", ")}</span>}
       </div>
       <div id={timelineBodyId} className="timeline-body">
         <div className="track-labels" style={rows} aria-hidden="true">
           <div className="ruler-label">time</div>
-          <div><span>Scenes</span><span className="track-type">semantic</span></div>
-          <div><span>Objects</span><span className="track-type">scene</span></div>
-          <div><span>VO</span><span className="track-type">audio</span></div>
-          <div><span>Music</span><span className="track-type">intent</span></div>
-          <div><span>SFX</span><span className="track-type">source</span></div>
-          <div><span>Transcript</span><span className="track-type">text</span></div>
-          <div><span>Beats</span><span className="track-type">story</span></div>
-          <div><span>Camera</span><span className="track-type">path</span></div>
-          <div><span>Cues</span><span className="track-type">markers</span></div>
-          <div><span>Reviews</span><span className="track-type">ranges</span></div>
+          <div>Scenes</div>
+          <div>Objects</div>
+          <div>Voice</div>
+          <div>Music</div>
+          <div>SFX</div>
+          <div>Transcript</div>
+          <div>Beats</div>
+          <div>Camera</div>
+          <div>Cues</div>
+          <div>Reviews</div>
         </div>
         <div
           ref={area}
@@ -491,25 +499,32 @@ export default function Timeline({
             ))}
           </div>
           <div className="track scene-track">
-            {project.scenes.map((scene, index) => (
-              <button
-                key={scene.id}
-                type="button"
-                className={"timeline-clip clip-" + (index % 4) + (selectedSceneId === scene.id ? " selected" : "")}
-                style={{
-                  left: position(seconds(scene.start)),
-                  width: (seconds(scene.duration) / windowRange.span) * 100 + "%",
-                }}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => {
-                  setSelection(null);
-                  selectScene(scene.id);
-                }}
-              >
-                <span>{scene.name}</span>
-                <small>{rendererLabels[scene.renderer]}</small>
-              </button>
-            ))}
+            {project.scenes.map((scene, index) => {
+              const start = Math.max(seconds(scene.start), windowRange.start);
+              const end = Math.min(seconds(scene.start) + seconds(scene.duration), windowRange.end);
+              if (end <= start) return null;
+              return (
+                <button
+                  key={scene.id}
+                  type="button"
+                  className={"timeline-clip clip-" + (index % 4) + (selectedSceneId === scene.id ? " selected" : "")}
+                  aria-label={scene.name + " " + rendererLabels[scene.renderer]}
+                  aria-pressed={selectedSceneId === scene.id}
+                  title={scene.name + " (" + rendererLabels[scene.renderer] + ")"}
+                  style={{
+                    left: position(start),
+                    width: ((end - start) / windowRange.span) * 100 + "%",
+                  }}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => {
+                    setSelection(null);
+                    selectScene(scene.id);
+                  }}
+                >
+                  <span>{scene.name}</span>
+                </button>
+              );
+            })}
           </div>
           <RangeLane kind="object" entries={extras.object} selection={selection} position={position} span={windowRange.span}
             select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>
