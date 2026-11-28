@@ -1031,6 +1031,7 @@ async fn choose_semwright_connection(
     if project.generation != request.generation || project.revision != request.revision {
         return Err("Project changed; refresh before selecting a Semwright connection.".into());
     }
+    state.runtime_connections.validate_root()?;
     let handle = app.clone();
     let selected = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
         handle
@@ -1046,6 +1047,7 @@ async fn choose_semwright_connection(
         return Ok(false); // cancel is not an error or a hidden connection change
     };
     owner.begin_phase()?;
+    state.runtime_connections.validate_root()?;
     let path = selected
         .into_path()
         .map_err(|_| "This native selection is not a local connection file".to_string())?;
@@ -5554,7 +5556,7 @@ fn main() {
                 av_delivery: NativeMasterDeliveryRegistry::default(),
                 av_review: av_delivery::streaming::ReviewStreams::default(),
                 asset_previews: asset_preview::AssetPreviews::default(),
-                runtime_connections: RuntimeConnectionRegistry::new(&data_dir)?,
+                runtime_connections: RuntimeConnectionRegistry::for_desktop_startup(&data_dir),
                 runtime_profiles: runtime_profiles::RuntimeProfiles::new(&data_dir),
                 native_renders: hyperframes_render::RenderRegistry::default(),
                 blender_cycle_plans: blender_product_run::CyclePlans::default(),

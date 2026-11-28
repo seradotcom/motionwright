@@ -15,6 +15,7 @@ use std::{
 };
 use uuid::Uuid;
 
+const REGISTRY_DIRECTORY: &str = "owner-native-connections";
 const REGISTRY_SCHEMA: u32 = 1;
 const MAX_CONFIG_BYTES: u64 = 8 * 1024;
 
@@ -40,7 +41,7 @@ fn read_reference_reader(reader: impl std::io::Read) -> std::io::Result<Vec<u8>>
 #[derive(Debug, Clone)]
 pub(crate) struct RuntimeConnectionRegistry {
     root: PathBuf,
-    root_identity: RuntimeDirectoryIdentity,
+    root_identity: Result<RuntimeDirectoryIdentity, String>,
     // Clones share the same owner-selection mutation boundary. A folder
     // declaration cannot resurrect a connection cleared concurrently here.
     update_lock: Arc<Mutex<font_staging::LiveFontStagingState>>,
@@ -128,8 +129,17 @@ fn is_link_or_reparse(metadata: &fs::Metadata) -> bool {
 }
 
 impl RuntimeConnectionRegistry {
+    /// Retain the registry's admission result independently of the project store.
+    pub(crate) fn for_desktop_startup(app_data_dir: &Path) -> Self {
+        Self::new(app_data_dir).unwrap_or_else(|error| Self {
+            root: app_data_dir.join(REGISTRY_DIRECTORY),
+            root_identity: Err(error),
+            update_lock: Arc::new(Mutex::new(Default::default())),
+        })
+    }
+
     pub(crate) fn new(app_data_dir: &Path) -> Result<Self, String> {
-        let root = app_data_dir.join("owner-native-connections");
+        let root = app_data_dir.join(REGISTRY_DIRECTORY);
         fs::create_dir_all(&root).map_err(|_| "Runtime settings directory could not be created")?;
         let metadata = fs::symlink_metadata(&root)
             .map_err(|_| "Runtime settings directory could not be inspected")?;
@@ -152,14 +162,17 @@ impl RuntimeConnectionRegistry {
             .map_err(|_| "Runtime settings directory identity could not be established")?;
         let registry = Self {
             root,
-            root_identity,
+            root_identity: Ok(root_identity),
             update_lock: Arc::new(Mutex::new(Default::default())),
         };
         registry.validate_root()?;
         Ok(registry)
     }
 
-    fn validate_root(&self) -> Result<(), String> {
+    pub(crate) fn validate_root(&self) -> Result<(), String> {
+        // An unadmitted registry has no authority to inspect a replacement or
+        // take the environment fallback. Only a new startup can admit it.
+        let identity = self.root_identity.as_ref().map_err(Clone::clone)?;
         let metadata = fs::symlink_metadata(&self.root)
             .map_err(|_| "Runtime settings directory is unavailable")?;
         if !metadata.is_dir() || is_link_or_reparse(&metadata) {
@@ -177,8 +190,7 @@ impl RuntimeConnectionRegistry {
         if current != self.root {
             return Err("Runtime settings directory location has changed".into());
         }
-        if !self
-            .root_identity
+        if !identity
             .matches(&self.root)
             .map_err(|_| "Runtime settings directory identity is unavailable")?
         {
@@ -418,6 +430,49 @@ impl RuntimeConnectionRegistry {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn startup_keeps_local_projects_available_when_runtime_settings_are_not_admitted() {
+        let tmp = TempDir::new().unwrap();
+        let settings = tmp.path().join(REGISTRY_DIRECTORY);
+        let original = b"original non-registry file";
+        fs::write(&settings, original).unwrap();
+        let database = tmp.path().join("studio.sqlite3");
+        let service = motionwright_service::StudioService::open(&database).unwrap();
+
+        let runtime = RuntimeConnectionRegistry::for_desktop_startup(tmp.path());
+        let project = service
+            .create_project("Local authoring without a runtime")
+            .unwrap();
+        drop(service);
+        let reopened = motionwright_service::StudioService::open(&database).unwrap();
+        assert_eq!(reopened.project(project.id).unwrap(), project);
+        assert!(runtime.resolve(project.id, project.generation).is_err());
+        assert!(
+            runtime
+                .remember_verified(
+                    project.id,
+                    project.generation,
+                    &tmp.path().join("owner-connection.json"),
+                )
+                .is_err()
+        );
+        assert!(runtime.clear_saved(project.id).is_err());
+        assert_eq!(fs::read(&settings).unwrap(), original);
+
+        let retained = tmp.path().join("retained-original");
+        fs::rename(&settings, &retained).unwrap();
+        fs::create_dir(&settings).unwrap();
+        assert!(runtime.resolve(project.id, project.generation).is_err());
+        assert!(fs::read_dir(&settings).unwrap().next().is_none());
+        assert_eq!(fs::read(retained).unwrap(), original);
+        let restarted = RuntimeConnectionRegistry::for_desktop_startup(tmp.path());
+        assert!(restarted.validate_root().is_ok());
+        assert_eq!(
+            restarted.resolve(project.id, project.generation).unwrap(),
+            std::env::var_os("MOTIONWRIGHT_SEMWRIGHT_CONNECTION").map(PathBuf::from),
+        );
+    }
 
     #[test]
     fn saved_reference_is_project_and_generation_scoped_and_survives_reopen() {
