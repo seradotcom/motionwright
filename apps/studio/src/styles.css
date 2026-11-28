@@ -4238,8 +4238,21 @@ select:focus {
   background: var(--surface-2);
 }
 .delivery-render-controls > .delivery-render-error {
+  display: grid;
+  gap: 4px;
   margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
+  border-radius: var(--control-radius);
+  background: var(--surface-1);
+  font-size: 0.875rem;
   overflow-wrap: anywhere;
+}
+.delivery-render-error > strong {
+  font-size: inherit;
+}
+.delivery-render-error > span {
+  color: var(--text);
 }
 .delivery-render-controls > .delivery-truth-note > svg {
   flex: none;

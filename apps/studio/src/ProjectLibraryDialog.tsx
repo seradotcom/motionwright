@@ -333,7 +333,6 @@ export function ProjectLibraryDialog({
     >
       <header className="project-library-header">
         <div>
-          <span className="project-library-eyebrow">Local projects</span>
           <h2 ref={headingRef} id={titleId} tabIndex={-1}>Project library</h2>
         </div>
         <button type="button" className="project-library-close" onClick={requestClose}
@@ -382,7 +381,10 @@ export function ProjectLibraryDialog({
                       <strong>{item.title || "Untitled stored project"}</strong>
                       {selected && <span className="project-library-current">Current</span>}
                     </div>
-                    <p>Revision {item.revision} <span aria-hidden="true">·</span> <time dateTime={item.updated_at}>{updatedLabel(item.updated_at)}</time></p>
+                    <p className="project-library-row-details">
+                      <span>Revision {item.revision}</span>
+                      <time dateTime={item.updated_at}>Updated {updatedLabel(item.updated_at)}</time>
+                    </p>
                     <span className="project-library-id">{item.id}</span>
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
@@ -420,10 +422,14 @@ export function ProjectLibraryDialog({
           </div>}
           <button type="button" className="project-library-button" disabled={busy || !bundlePath.trim() || unresolvedBundle}
             onClick={() => void bundleOperation("inspect")}>Inspect portable project</button>
-          {bundlePlan && <div role="status" aria-label="Portable project inspection">
+          {bundlePlan && <div className="project-library-bundle-plan" role="status" aria-label="Portable project inspection">
             <strong>{bundlePlan.title}</strong>
-            <p>{bundlePlan.migration_notes ? "New editable snapshot" : "Saved revision " + bundlePlan.revision}
-              {" · "}{bundlePlan.event_count} changes · {bundlePlan.blob_count} original assets · {bundlePlan.total_blob_bytes} bytes</p>
+            <p>{bundlePlan.migration_notes ? "New editable snapshot" : "Saved revision " + bundlePlan.revision}</p>
+            <dl className="project-library-inspection-details">
+              <div><dt>Changes</dt><dd>{bundlePlan.event_count.toLocaleString()}</dd></div>
+              <div><dt>Original assets</dt><dd>{bundlePlan.blob_count.toLocaleString()}</dd></div>
+              <div><dt>Asset size</dt><dd>{bundlePlan.total_blob_bytes.toLocaleString()} bytes</dd></div>
+            </dl>
             {bundlePlan.migration_notes ? <>
               <p>Migration creates a new local project and never overwrites an existing project. Review what stays in the archive before importing.</p>
               <ul>{bundlePlan.migration_notes.map((note) => <li key={note}>{note}</li>)}</ul>
@@ -442,7 +448,10 @@ export function ProjectLibraryDialog({
           {bundleLimited && <p role="status">The retained import list exceeded its reading limit. Its original copies were kept.</p>}
           {bundleCopies.map((copy, index) => <article key={copy.key} aria-label={"Retained portable import " + (index + 1)}>
             <h4>{copy.value?.plan.title ?? "Unreadable portable import"}</h4>
-            <p>{copy.value ? "Result unconfirmed · " + copy.value.path : "The original local bytes were preserved."}</p>
+            {copy.value ? <>
+              <p>Result unconfirmed</p>
+              <code className="project-library-retained-path">{copy.value.path}</code>
+            </> : <p>The original local bytes were preserved.</p>}
             {copy.error && <p className="project-library-error">{copy.error}</p>}
             <div className="project-library-creation-actions">
               {copy.value && onRecoverBundle && <button type="button" className="project-library-button" disabled={busy}
@@ -484,10 +493,11 @@ export function ProjectLibraryDialog({
           {creationLimited && <p role="status">The local request list exceeded its inspection limit. No copies were removed automatically.</p>}
           {creationCopies.map((copy, index) => <article key={copy.key} aria-label={"Retained creation " + (index + 1)}>
             <h4>{copy.value?.intent.title ?? "Unreadable creation request"}</h4>
-            {copy.value?.intent.template && <p>Editable motion example · motion-study-v1</p>}
-            <p>{copy.value ? new Date(copy.value.createdAt).toLocaleString() + " · "
-              + (copy.value.phase === "observed" ? "Creation receipt observed" : "Result unconfirmed")
-              : "The original local bytes were preserved. Download this copy before removing it if you need to inspect it."}</p>
+            {copy.value?.intent.template && <p>Editable motion example (<code>motion-study-v1</code>)</p>}
+            {copy.value ? <p className="project-library-row-details">
+              <span>{copy.value.phase === "observed" ? "Creation receipt observed" : "Result unconfirmed"}</span>
+              <time dateTime={new Date(copy.value.createdAt).toJSON() ?? undefined}>{new Date(copy.value.createdAt).toLocaleString()}</time>
+            </p> : <p>The original local bytes were preserved. Download this copy before removing it if you need to inspect it.</p>}
             {copy.error && <p className="project-library-error">{copy.error}</p>}
             <div className="project-library-creation-actions">
               {copy.value && onRecoverCreation && <button type="button" className="project-library-button" disabled={busy}

@@ -113,7 +113,7 @@ for (const kind of ["asset", "voice"] as const) {
       } };
     }, initial);
     await page.goto("/");
-    await expect(page.locator(".sdk-chip")).toContainText("desktop mode");
+    await expect(page.locator(".sdk-chip")).toHaveText("Desktop");
     await expect(page.locator(".sdk-chip")).not.toContainText("connected");
     await expect(page.locator(".command-bar .revision-chip")).toHaveText("r12");
     const openingReads = await page.evaluate(() => (window as unknown as {

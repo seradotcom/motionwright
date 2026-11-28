@@ -3,7 +3,7 @@
   max-height: min(850px, calc(100dvh - 40px));
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--control-radius);
   background: var(--surface-1);
   color: var(--text);
   box-shadow: 0 24px 90px #0008;
@@ -27,19 +27,12 @@
   padding-bottom: 12px;
 }
 
-.project-library-eyebrow {
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-}
-
 .project-library-dialog h2 {
-  margin: 6px 0 0;
-  font-size: 25px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  margin: 0;
+  font-family: Georgia, serif;
+  font-size: clamp(1.625rem, 3vw, 2rem);
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .project-library-dialog h2:focus {
@@ -197,6 +190,52 @@
   color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.project-library-item-copy .project-library-row-details,
+.project-library-creations article .project-library-row-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 0.8125rem;
+}
+
+.project-library-retained-path {
+  min-width: 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.project-library-bundle-plan {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 14px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+}
+
+.project-library-inspection-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 8px 12px;
+  width: 100%;
+  margin: 0;
+}
+
+.project-library-inspection-details dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.project-library-inspection-details dd {
+  margin: 3px 0 0;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
@@ -360,17 +399,15 @@
 }
 
 
+.project-library-create > .portable-actions {
+  grid-column: 1 / -1;
+  width: 100%;
+  justify-content: flex-start;
+}
+
 .project-library-create > .project-library-button {
   justify-self: start;
   max-width: 100%;
   white-space: normal;
-}
-.project-library-bundle-plan {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
 }
 .project-library-creations article p { overflow-wrap: anywhere; }

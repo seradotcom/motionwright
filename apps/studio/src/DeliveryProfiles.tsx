@@ -1612,7 +1612,7 @@ export default function DeliveryProfiles({
                     {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
                   </button>
                 </div>
-                <div className={"delivery-truth-note " +
+                {(!renderError || !firstRenderReady) && <div className={"delivery-truth-note " +
                   (firstRenderReady ? "" : "warning")}
                   role="status" aria-label="First native production readiness">
                   {firstRenderReady
@@ -1622,10 +1622,10 @@ export default function DeliveryProfiles({
                     ? "Use Check hybrid sources to verify a cut with multiple renderers."
                     : firstRenderReady ? "Ready to request source rendering. Studio will ask for permission."
                       : firstRenderGate.explanation}</span>
-                </div>
+                </div>}
                 {renderError && (
                   <div className="portable-message error delivery-render-error" role="alert">
-                    <strong>Render unavailable</strong>
+                    <strong>Render needs attention</strong>
                     <span>{renderError}</span>
                   </div>
                 )}
