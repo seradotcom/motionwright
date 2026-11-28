@@ -1,5 +1,6 @@
 //! Read-only project pages share the Store snapshot and validation contract.
 use crate::StudioService;
+use motionwright_domain::Project;
 use uuid::Uuid;
 
 pub use motionwright_storage::{
@@ -10,6 +11,15 @@ pub use motionwright_storage::{
 
 use motionwright_storage::StorageError;
 use serde::Serialize;
+
+/// Return the exact saved identity without serializing the imported document.
+pub fn portable_import_identity(project: Project) -> ProjectionIdentity {
+    ProjectionIdentity {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision.to_string(),
+    }
+}
 
 /// Bounded public failure for read-only project projection commands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
