@@ -125,6 +125,8 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
   });
   await render.click();
   await expect(gate).toContainText("The selected runtime is missing, stale, invalid or not locally version-compatible.");
+  const renderPanel = page.getByRole("region", { name: "Native Motion Canvas production" });
+  await expect(renderPanel.getByRole("alert")).toContainText("Native runtime or Film preparation changed");
   await expect(render).toBeDisabled();
   const calls = await page.evaluate(() => (
     window as unknown as { __OWNER_FIRST_RENDER__: {attempts: number; effects: number} }

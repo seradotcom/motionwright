@@ -472,7 +472,7 @@ export default function DeliveryProfiles({
     report: MultiSegmentReadinessReport;
   } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ action: NonNullable<typeof busy>; key: string; message: string } | null>(null);
   const [runtimeObservation, setRuntimeObservation] = useState<ScopedRuntimeObservation | null>(null);
   const [runtimeProbeBusy, setRuntimeProbeBusy] = useState(false);
   const [runtimeProbeSerial, setRuntimeProbeSerial] = useState(0);
@@ -712,6 +712,8 @@ export default function DeliveryProfiles({
     fontError,
     monoFontFamily,
   ]);
+  const renderError = error?.action === "render" && error.key === preflightKey ? error.message : null;
+  const deliveryError = error?.action === "render" ? null : error?.message;
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
   const mltObservationBlocked = !mixedRendererCut && masterProfileSupported
     && (currentMultiSource?.within_mlt_observation_budget ?? currentPreflight?.within_mlt_observation_budget) === false;
@@ -816,7 +818,7 @@ export default function DeliveryProfiles({
   }
 
   const deliveryOperationPending = useRef(false);
-  const run = async (kind: typeof busy, operation: () => Promise<void>) => {
+  const run = async (kind: NonNullable<typeof busy>, operation: () => Promise<void>) => {
     if (deliveryOperationPending.current) return;
     deliveryOperationPending.current = true;
     setBusy(kind);
@@ -825,7 +827,7 @@ export default function DeliveryProfiles({
     try {
       await operation();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError({ action: kind, key: preflightKey, message: reason instanceof Error ? reason.message : String(reason) });
     } finally {
       deliveryOperationPending.current = false;
       setBusy(null);
@@ -1621,6 +1623,12 @@ export default function DeliveryProfiles({
                     : firstRenderReady ? "Ready to request source rendering. Studio will ask for permission."
                       : firstRenderGate.explanation}</span>
                 </div>
+                {renderError && (
+                  <div className="portable-message error delivery-render-error" role="alert">
+                    <strong>Render unavailable</strong>
+                    <span>{renderError}</span>
+                  </div>
+                )}
                 {currentPreflight && (
                   <div className={"delivery-truth-note delivery-projection-result " +
                     (currentPreflight.verdict === "unsupported" || mltObservationBlocked ? "warning" : "")}
@@ -2180,8 +2188,8 @@ export default function DeliveryProfiles({
               )}
             </section>
 
-            {(error || message) && <div className="delivery-feedback">{error
-              ? <div className="portable-message error" role="alert"><strong>Delivery operation blocked.</strong><span>{error}</span></div>
+            {(deliveryError || message) && <div className="delivery-feedback">{deliveryError
+              ? <div className="portable-message error" role="alert"><strong>Delivery operation blocked.</strong><span>{deliveryError}</span></div>
               : <div className="portable-message success" role="status"><CircleCheck size={15} aria-hidden="true" /><span>{message}</span></div>}
             </div>}
           </div>

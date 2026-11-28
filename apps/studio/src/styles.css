@@ -4237,6 +4237,10 @@ select:focus {
   border-radius: var(--panel-radius);
   background: var(--surface-2);
 }
+.delivery-render-controls > .delivery-render-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .delivery-render-controls > .delivery-truth-note > svg {
   flex: none;
 }

@@ -50,6 +50,7 @@ jobs:
           set -euo pipefail
           cargo test --locked -p motionwright-native --lib film::tests::long_film_partitions_native_observations_at_exact_scene_boundaries -- --exact
           cargo test --locked -p motionwright-native --lib assembly::tests::mlt_observation_budget_requires_both_source_encodes_and_complete_cut -- --exact
+          cargo test --locked -p motionwright-native --lib production::tests::unobservable_native_text_remains_a_verification_failure -- --exact
           cargo test --locked -p motionwright-native --lib production::saved_motion::tests::plan_budget_preserves_original_capture_inputs -- --exact
           cargo test --locked -p motionwright-native --lib production::tests::root_budget_productive_tests::saved_capture_reopens_closed_store_without_redispatch_or_new_budget -- --exact
       - name: Build Studio with the embedded frontend
