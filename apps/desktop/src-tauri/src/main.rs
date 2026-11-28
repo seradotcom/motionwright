@@ -4913,7 +4913,7 @@ async fn import_project_bundle(
                     .phase()
                     .map_err(|_| std::io::ErrorKind::PermissionDenied.into())
             })
-            .map(project_library::portable_import_identity)
+            .map(motionwright_service::portable_import_identity)
             .map_err(|error| portable_import_error(error, &request.fingerprint))
     })
     .await
