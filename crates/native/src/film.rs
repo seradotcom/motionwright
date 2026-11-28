@@ -3310,12 +3310,25 @@ fn build_segment(
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MotionSegmentPlanning {
+    OriginalRuns,
+    ObservationPartitions,
+    RetainLaterAssets,
+}
+
 pub fn build_motion_canvas_segments(
     project: &Project,
     deliverable_id: Uuid,
     options: &FilmBuildOptions,
 ) -> NativeResult<Vec<MotionCanvasSegment>> {
-    build_motion_canvas_segments_inner(project, deliverable_id, options, true, true)
+    build_motion_canvas_segments_inner(
+        project,
+        deliverable_id,
+        options,
+        true,
+        MotionSegmentPlanning::RetainLaterAssets,
+    )
 }
 
 /// Pure planning for callers that must inspect original receipts before new
@@ -3325,17 +3338,21 @@ pub(crate) fn plan_motion_canvas_segments(
     deliverable_id: Uuid,
     options: &FilmBuildOptions,
 ) -> NativeResult<Vec<MotionCanvasSegment>> {
-    build_motion_canvas_segments_inner(project, deliverable_id, options, false, true)
+    plan_motion_canvas_segments_with(
+        project,
+        deliverable_id,
+        options,
+        MotionSegmentPlanning::RetainLaterAssets,
+    )
 }
 
-/// Rebuild the original contiguous runs for receipts written before
-/// observation-aware partitioning.
-pub(crate) fn plan_original_motion_canvas_segments(
+pub(crate) fn plan_motion_canvas_segments_with(
     project: &Project,
     deliverable_id: Uuid,
     options: &FilmBuildOptions,
+    planning: MotionSegmentPlanning,
 ) -> NativeResult<Vec<MotionCanvasSegment>> {
-    build_motion_canvas_segments_inner(project, deliverable_id, options, false, false)
+    build_motion_canvas_segments_inner(project, deliverable_id, options, false, planning)
 }
 
 fn exceeds_native_observation_target(segment: &MotionCanvasSegment) -> bool {
@@ -3353,12 +3370,47 @@ fn exceeds_native_observation_target(segment: &MotionCanvasSegment) -> bool {
     segment.frame_count.saturating_mul(bytes_per_frame) > TARGET_NATIVE_OBSERVATION_BYTES
 }
 
+fn retain_later_motion_assets(segments: &mut [MotionCanvasSegment]) -> NativeResult<()> {
+    // Applying a Film replaces the provider's active inventory. Keep the
+    // digest-bound sources required by the remaining segments of this cut.
+    let mut remaining = BTreeMap::<String, AssetRef>::new();
+    for segment in segments.iter_mut().rev() {
+        for asset in &segment.film.assets {
+            if let Some(previous) = remaining.insert(asset.id.clone(), asset.clone())
+                && previous != *asset
+            {
+                return Err(unsupported(
+                    "Native segments disagree about a retained media source",
+                ));
+            }
+        }
+        if remaining.len() > 128 {
+            return Err(unsupported(
+                "Canonical Film supports at most 128 retained media and font assets",
+            ));
+        }
+        let retained: BTreeSet<_> = segment
+            .film
+            .assets
+            .iter()
+            .map(|asset| asset.id.as_str())
+            .collect();
+        let required = remaining
+            .values()
+            .filter(|asset| !retained.contains(asset.id.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        segment.film.assets.extend(required);
+    }
+    Ok(())
+}
+
 fn build_motion_canvas_segments_inner(
     project: &Project,
     deliverable_id: Uuid,
     options: &FilmBuildOptions,
     guard_full_selection: bool,
-    partition_observations: bool,
+    planning: MotionSegmentPlanning,
 ) -> NativeResult<Vec<MotionCanvasSegment>> {
     project
         .validate()
@@ -3400,7 +3452,9 @@ fn build_motion_canvas_segments_inner(
             options,
             &intents,
         )?;
-        if partition_observations && scenes.len() > 1 && exceeds_native_observation_target(&segment)
+        if planning != MotionSegmentPlanning::OriginalRuns
+            && scenes.len() > 1
+            && exceeds_native_observation_target(&segment)
         {
             // Only split between complete scenes; a single scene keeps its
             // authored timing and its existing provider admission behavior.
@@ -3410,6 +3464,9 @@ fn build_motion_canvas_segments_inner(
         } else {
             segments.push(segment);
         }
+    }
+    if planning == MotionSegmentPlanning::RetainLaterAssets {
+        retain_later_motion_assets(&mut segments)?;
     }
     // Burn-in is an explicit saved deliverable choice. Sidecar-only profiles
     // retain their historical native pixels and do not import voice audio.
@@ -3471,7 +3528,12 @@ pub fn build_motion_canvas_window(
     }
     // Window planning is pure. Production admits its actual selected run after
     // checking the original request identity and before staging/native effects.
-    let segments = plan_motion_canvas_segments(project, deliverable_id, options)?;
+    let segments = plan_motion_canvas_segments_with(
+        project,
+        deliverable_id,
+        options,
+        MotionSegmentPlanning::ObservationPartitions,
+    )?;
     let mut selected = segments
         .into_iter()
         .enumerate()
@@ -5153,7 +5215,13 @@ mod tests {
         let source = project.clone();
         let profile = project.deliverables[0].id;
         let options = fixture_options(&project);
-        let original = plan_original_motion_canvas_segments(&project, profile, &options).unwrap();
+        let original = plan_motion_canvas_segments_with(
+            &project,
+            profile,
+            &options,
+            MotionSegmentPlanning::OriginalRuns,
+        )
+        .unwrap();
         assert_eq!(original.len(), 1);
         assert!(exceeds_native_observation_target(&original[0]));
 
@@ -5173,6 +5241,24 @@ mod tests {
             assert!(!exceeds_native_observation_target(segment));
         }
         assert_eq!(project, source);
+
+        let mut bounded = bounded;
+        let later_asset = AssetRef {
+            id: "asset-approved-screen".into(),
+            sha256: Digest::parse("b".repeat(64)).unwrap(),
+            media_type: "image/png".into(),
+            provenance: None,
+            license: None,
+        };
+        assert!(bounded.iter().all(|segment| segment.film.assets.is_empty()));
+        bounded[1].film.assets.push(later_asset.clone());
+
+        retain_later_motion_assets(&mut bounded).unwrap();
+        for segment in &bounded {
+            assert_eq!(segment.film.assets, [later_asset.clone()]);
+            assert_eq!(segment.frame_count, 600);
+            realize(&segment.film).unwrap();
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Source-bound, read-only multi-segment MLT assembly preflight.
 //! This validates native Film partition and already-produced manifest bytes;
 //! no renderer is dispatched, and no finished MP4 is claimed.
-use crate::film::{FilmBuildOptions, plan_motion_canvas_segments};
+use crate::film::{FilmBuildOptions, MotionSegmentPlanning, plan_motion_canvas_segments_with};
 use crate::production::{
     MotionCanvasRenderEvidence, ensure_native_motion_verification,
     read_verified_production_artifact,
@@ -236,7 +236,12 @@ pub fn preflight_multi_segment_mlt(
             "Mixed/missing renderer media cannot be silently mapped into an MLT Motion Canvas master",
         ));
     }
-    let native = plan_motion_canvas_segments(project, profile_id, options)?;
+    let native = plan_motion_canvas_segments_with(
+        project,
+        profile_id,
+        options,
+        MotionSegmentPlanning::ObservationPartitions,
+    )?;
     if native.len() < 2 || native.len() > MAX_SEGMENTS || native.len() != evidence.segments.len() {
         return Err(unsupported(
             "Multi-segment MLT requires exactly 2–64 real canonical Motion Canvas segments",

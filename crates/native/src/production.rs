@@ -1,6 +1,9 @@
 use crate::{
     assembly::fits_mlt_observation_budget,
-    film::{FilmBuildOptions, plan_motion_canvas_segments},
+    film::{
+        FilmBuildOptions, MotionSegmentPlanning, plan_motion_canvas_segments,
+        plan_motion_canvas_segments_with,
+    },
     multi_renderer::{blender_export_path, build_blender_contribution, build_manim_plan},
 };
 use motionwright_domain::{
@@ -3113,7 +3116,13 @@ impl ProductionCoordinator {
         options: &FilmBuildOptions,
         scene_ids: &[Uuid],
     ) -> NativeResult<Self> {
-        self.with_motion_scene_boundary_plan(project, deliverable_id, options, scene_ids, false)
+        self.with_motion_scene_boundary_plan(
+            project,
+            deliverable_id,
+            options,
+            scene_ids,
+            MotionSegmentPlanning::RetainLaterAssets,
+        )
     }
 
     fn with_motion_scene_boundary_plan(
@@ -3122,7 +3131,7 @@ impl ProductionCoordinator {
         deliverable_id: Uuid,
         options: &FilmBuildOptions,
         scene_ids: &[Uuid],
-        original_partition: bool,
+        planning: MotionSegmentPlanning,
     ) -> NativeResult<Self> {
         let scope = crate::native_scene_boundary::ExecutionScope::motion(
             project,
@@ -3150,11 +3159,8 @@ impl ProductionCoordinator {
 
         // Replan from the exact committed project before constructing ANY
         // Motion Canvas provider effect. No client JSON supplies root/limits.
-        let segments = if original_partition {
-            crate::film::plan_original_motion_canvas_segments(project, deliverable_id, options)?
-        } else {
-            plan_motion_canvas_segments(project, deliverable_id, options)?
-        };
+        let segments =
+            plan_motion_canvas_segments_with(project, deliverable_id, options, planning)?;
         if segments.is_empty() {
             return Err(invalid(
                 "Budgeted Motion Canvas root has no native segments",

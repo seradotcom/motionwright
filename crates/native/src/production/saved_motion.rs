@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 const KEY: &str = "original_motion_reopen";
 const ORIGINAL_SCHEMA: &str = "motionwright.original-motion-reopen/1";
 const PARTITIONED_SCHEMA: &str = "motionwright.original-motion-reopen/2";
-const SCHEMA: &str = "motionwright.original-motion-reopen/3";
+const BOUNDED_PLAN_SCHEMA: &str = "motionwright.original-motion-reopen/3";
+const SCHEMA: &str = "motionwright.original-motion-reopen/4";
 const LEGACY_PLAN_MAX_ELAPSED_MS: u64 = 120_000;
 const VERIFY: &str = "driver.motion-canvas.composition.verify";
 const MAX_SEGMENTS: usize = 64;
@@ -41,12 +42,20 @@ fn project_digest(project: &Project) -> NativeResult<String> {
 }
 
 fn saved_plan_budget(schema: &str) -> Value {
-    let max_elapsed_ms = if schema == SCHEMA {
+    let max_elapsed_ms = if matches!(schema, BOUNDED_PLAN_SCHEMA | SCHEMA) {
         MOTION_PLAN_MAX_ELAPSED_MS
     } else {
         LEGACY_PLAN_MAX_ELAPSED_MS
     };
     motion_plan_budget(max_elapsed_ms)
+}
+
+fn saved_segment_planning(schema: &str) -> MotionSegmentPlanning {
+    match schema {
+        ORIGINAL_SCHEMA => MotionSegmentPlanning::OriginalRuns,
+        SCHEMA => MotionSegmentPlanning::RetainLaterAssets,
+        _ => MotionSegmentPlanning::ObservationPartitions,
+    }
 }
 
 fn operation_key(project: &Project, deliverable_id: Uuid) -> String {
@@ -126,9 +135,8 @@ impl SavedMotionBase {
     fn check(&self, coordinator: &ProductionCoordinator, project: &Project) -> NativeResult<()> {
         if !matches!(
             self.schema.as_str(),
-            ORIGINAL_SCHEMA | PARTITIONED_SCHEMA | SCHEMA
-        )
-            || self.project_sha256 != project_digest(project)?
+            ORIGINAL_SCHEMA | PARTITIONED_SCHEMA | BOUNDED_PLAN_SCHEMA | SCHEMA
+        ) || self.project_sha256 != project_digest(project)?
             || self.connection_identity != coordinator.client.connection().identity()?
             || self.root_id.is_nil()
             || self.deliverable_id.is_nil()
@@ -436,15 +444,12 @@ impl ProductionCoordinator {
             ));
         }
         let base = context.source;
-        let segments = if base.schema == ORIGINAL_SCHEMA {
-            crate::film::plan_original_motion_canvas_segments(
-                project,
-                deliverable_id,
-                &base.options,
-            )?
-        } else {
-            plan_motion_canvas_segments(project, deliverable_id, &base.options)?
-        };
+        let segments = plan_motion_canvas_segments_with(
+            project,
+            deliverable_id,
+            &base.options,
+            saved_segment_planning(&base.schema),
+        )?;
         let total = segments.iter().try_fold(0_u64, |total, segment| {
             total
                 .checked_add(segment.frame_count)
@@ -830,7 +835,7 @@ impl ProductionCoordinator {
             deliverable_id,
             &source.base.options,
             &scene_ids,
-            source.base.schema == ORIGINAL_SCHEMA,
+            saved_segment_planning(&source.base.schema),
         )?;
         let scope = scoped
             .active_motion_budget
@@ -921,6 +926,26 @@ mod tests {
         assert_eq!(saved_plan_budget(PARTITIONED_SCHEMA), historic_budget);
 
         let expected = json!(MOTION_PLAN_MAX_ELAPSED_MS);
+        assert_eq!(
+            saved_plan_budget(BOUNDED_PLAN_SCHEMA)["max_elapsed_ms"],
+            expected
+        );
+        assert_eq!(
+            saved_segment_planning(ORIGINAL_SCHEMA),
+            MotionSegmentPlanning::OriginalRuns
+        );
+        assert_eq!(
+            saved_segment_planning(PARTITIONED_SCHEMA),
+            MotionSegmentPlanning::ObservationPartitions
+        );
+        assert_eq!(
+            saved_segment_planning(BOUNDED_PLAN_SCHEMA),
+            MotionSegmentPlanning::ObservationPartitions
+        );
+        assert_eq!(
+            saved_segment_planning(SCHEMA),
+            MotionSegmentPlanning::RetainLaterAssets
+        );
         let mut current = saved_plan_budget(SCHEMA);
         assert_eq!(current["max_elapsed_ms"], expected);
         assert!(MOTION_PLAN_MAX_ELAPSED_MS > MOTION_RENDER_POLL_DEADLINE_SECS * 1_000);
