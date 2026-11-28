@@ -1580,12 +1580,134 @@ export default function DeliveryProfiles({
             <section className="caption-export-panel" id="delivery-render" aria-label="Native Motion Canvas production">
               <header>
                 <div>
-                  <strong>Render the cut</strong>
+                  <h2>Render the cut</h2>
                   <span>Check the saved cut, then render and verify its frames.</span>
                 </div>
               </header>
 
-              <div className="delivery-field-grid">
+              <div className="delivery-render-controls">
+                <div className="delivery-editor-actions delivery-render-actions">
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={!renderReady || busy !== null}
+                    onClick={inspectNativeProjection}
+                  >
+                    <CircleDashed size={14} /> {busy === "preflight" ? "Checking Film…" : "Check Film projection"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={!renderReady || !firstRenderReady || busy !== null || runtimeProbeBusy}
+                    onClick={startNativeRender}
+                    title={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : firstRenderGate.explanation}
+                  >
+                    <Play size={14} /> {busy === "render" ? "Rendering…" : "Render native segments"}
+                  </button>
+                  <button type="button" className="button secondary"
+                    disabled={!desktopMode || runtimeProbeBusy || busy !== null}
+                    onClick={() => setRuntimeProbeSerial((previous) => previous + 1)}>
+                    {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
+                  </button>
+                </div>
+                <div className={"delivery-truth-note " +
+                  (firstRenderReady ? "" : "warning")}
+                  role="status" aria-label="First native production readiness">
+                  {firstRenderReady
+                    ? <CircleCheck size={14} aria-hidden="true" />
+                    : <CircleDashed size={14} aria-hidden="true" />}
+                  <span>{showHybridReadiness
+                    ? "Use Check hybrid sources to verify a cut with multiple renderers."
+                    : firstRenderReady ? "Ready to request source rendering. Studio will ask for permission."
+                      : firstRenderGate.explanation}</span>
+                </div>
+                {currentPreflight && (
+                  <div className={"delivery-truth-note delivery-projection-result " +
+                    (currentPreflight.verdict === "unsupported" || mltObservationBlocked ? "warning" : "")}
+                    role="status" aria-label="Native Film preflight result">
+                    {currentPreflight.verdict === "projection_ready" ? (
+                      <>
+                        <CircleCheck size={14} aria-hidden="true" />
+                        Film projection supports {currentPreflight.segment_count}
+                        {currentPreflight.segment_count === 1 ? " segment" : " segments"} and
+                        {" "}{currentPreflight.total_frames} planned frames at r{currentPreflight.revision}.
+                        {" "}{mltObservationBlocked ? mltLimitMessage : "Render the cut to verify actual frames."}
+                      </>
+                    ) : (
+                      <>
+                        <CircleDashed size={14} aria-hidden="true" />
+                        Film projection unsupported: {currentPreflight.reason ?? "Review scene constraints and output profile."}
+                        No native job was dispatched.
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+              {filmDraftBlocked && <p className="delivery-truth-note warning" role="status">
+                Save or resolve pending scene intent before checking Film, rendering, assembling or exporting a native master. These operations use only the saved recipe at the current revision.
+              </p>}
+
+              {!desktopMode && (
+                <div className="delivery-truth-note"><CircleDashed size={14} /> Native production requires the desktop runtime and an owner-provisioned Semwright connection.</div>
+              )}
+              {profileDraftBlocked && (
+                <div className="delivery-truth-note"><CircleDashed size={14} /> Save the selected output profile before rendering it.</div>
+              )}
+              {selected.framing_strategy === "crop" && (
+                <div className="delivery-truth-note warning"><CircleDashed size={14} /> This profile uses an explicitly approved crop. Replan is the default for alternate aspect ratios.</div>
+              )}
+              {!nativePaletteReady && (
+                <div className="delivery-truth-note warning"><CircleDashed size={14} /> Native Motion Canvas production requires explicit ink/text and surface/background tokens in Visual language.</div>
+              )}
+              {motionScenes.length === 0 && (
+                <div className="delivery-truth-note warning"><CircleDashed size={14} /> This revision has no scenes assigned to Motion Canvas.</div>
+              )}
+              {desktopMode && <SavedMotionCapturePanel project={project} deliverableId={selected.id}
+                blocked={!renderReady||busy!==null} onRecover={reopenSavedCapture} />}
+              {busy==="recover-capture"&&<p role="status">Verifying the saved capture and its original frames...</p>}
+              {currentMotion && currentMotion.segments.length > 1 && (
+                <div className="delivery-multi-source" role="region"
+                  aria-label="Multi-segment native MLT source readiness">
+                  <div>
+                    <strong>Rendered sources</strong>
+                    <span>Verify the rendered segments before assembling the MP4.</span>
+                  </div>
+                  <button type="button" className="button compact"
+                    aria-label="Check native multi-segment sources"
+                    disabled={!multiSourceToken || profileDraftBlocked || !desktopMode || busy !== null}
+                    onClick={checkMultiSegmentSources}>
+                    <CircleDashed size={14} />
+                    {busy === "multi-source" ? "Checking source manifests…" : "Check native sources"}
+                  </button>
+                  {!multiSourceToken && (
+                    <span className="delivery-truth-note warning">
+                      Native source handles are not available in this desktop session. Find and reopen the saved capture above to recover its original source identity.
+                    </span>
+                  )}
+                  {currentMultiSource && (
+                    <div className={"delivery-truth-note" + (mltObservationBlocked ? " warning" : "")}
+                      role="status" aria-label="Multi-segment source preflight result">
+                      <CircleCheck size={14} aria-hidden="true" />
+                      Manifest-ready at r{currentMultiSource.revision}:
+                      {" "}{currentMultiSource.segments.length} segments,
+                      {" "}{currentMultiSource.total_frames} exact frames,
+                      {" "}MLT profile {currentMultiSource.mlt_profile}.
+                      {" "}{currentMultiSource.within_mlt_observation_budget === false ? mltLimitMessage
+                        : currentMultiSource.within_mlt_observation_budget === true ? "Within the native MLT verification limit."
+                          : "Native MLT capacity is unavailable for this result."}
+                    </div>
+                  )}
+                </div>
+              )}
+              {visibleEvidence && (
+                <div className="portable-plan" aria-label="Native render evidence">
+                  <div><span>Revision</span><strong className="mono">r{visibleEvidence.revision}</strong></div>
+                  <div><span>Segments</span><strong>{visibleEvidence.segments.length}</strong></div>
+                  <div><span>Frames</span><strong>{visibleEvidence.segments.reduce((sum, segment) => sum + segment.frame_count, 0)}</strong></div>
+                  <div><span>Verification</span><strong>{visibleEvidence.revision === project.revision ? "Frames verified" : "Earlier revision"}</strong></div>
+                </div>
+              )}
+              <div className="delivery-field-grid delivery-render-settings">
                 <label>
                   <span className="field-label">Saved frame rate</span>
                   <input value={selected.frame_rate.num + "/" + selected.frame_rate.den + " fps"} readOnly aria-readonly="true" />
@@ -1660,126 +1782,6 @@ export default function DeliveryProfiles({
                     : busy !== null ? "Wait for the current delivery operation before saving a recipe change." : null} />
               </div>
 
-              {filmDraftBlocked && <p className="delivery-truth-note warning" role="status">
-                Save or resolve pending scene intent before checking Film, rendering, assembling or exporting a native master. These operations use only the saved recipe at the current revision.
-              </p>}
-
-              <div className="delivery-editor-actions delivery-render-actions">
-                <button
-                  type="button"
-                  className="button"
-                  disabled={!renderReady || busy !== null}
-                  onClick={inspectNativeProjection}
-                >
-                  <CircleDashed size={14} /> {busy === "preflight" ? "Checking Film…" : "Check Film projection"}
-                </button>
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={!renderReady || !firstRenderReady || busy !== null || runtimeProbeBusy}
-                  onClick={startNativeRender}
-                  title={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : firstRenderGate.explanation}
-                >
-                  <Play size={14} /> {busy === "render" ? "Rendering…" : "Render native segments"}
-                </button>
-                <button type="button" className="button secondary"
-                  disabled={!desktopMode || runtimeProbeBusy || busy !== null}
-                  onClick={() => setRuntimeProbeSerial((previous) => previous + 1)}>
-                  {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
-                </button>
-              </div>
-              <div className={"delivery-truth-note " +
-                (firstRenderReady ? "" : "warning")}
-                role="status" aria-label="First native production readiness">
-                {firstRenderReady
-                  ? <CircleCheck size={14} aria-hidden="true" />
-                  : <CircleDashed size={14} aria-hidden="true" />}
-                <span>{showHybridReadiness
-                  ? "Use Check hybrid sources to verify a cut with multiple renderers."
-                  : firstRenderReady ? "Ready to request source rendering. Studio will ask for permission."
-                    : firstRenderGate.explanation}</span>
-              </div>
-              {currentPreflight && (
-                <div className={"delivery-truth-note delivery-projection-result " +
-                  (currentPreflight.verdict === "unsupported" || mltObservationBlocked ? "warning" : "")}
-                  role="status" aria-label="Native Film preflight result">
-                  {currentPreflight.verdict === "projection_ready" ? (
-                    <>
-                      <CircleCheck size={14} aria-hidden="true" />
-                      Film projection supported: {currentPreflight.segment_count} segment(s),
-                      {" "}{currentPreflight.total_frames} planned frames at r{currentPreflight.revision}.
-                      {" "}{mltObservationBlocked ? mltLimitMessage : "Render the cut to verify actual frames."}
-                    </>
-                  ) : (
-                    <>
-                      <CircleDashed size={14} aria-hidden="true" />
-                      Film projection unsupported: {currentPreflight.reason ?? "Review scene constraints and output profile."}
-                      No native job was dispatched.
-                    </>
-                  )}
-                </div>
-              )}
-
-              {!desktopMode && (
-                <div className="delivery-truth-note"><CircleDashed size={14} /> Native production requires the desktop runtime and an owner-provisioned Semwright connection.</div>
-              )}
-              {profileDraftBlocked && (
-                <div className="delivery-truth-note"><CircleDashed size={14} /> Save the selected output profile before rendering it.</div>
-              )}
-              {selected.framing_strategy === "crop" && (
-                <div className="delivery-truth-note warning"><CircleDashed size={14} /> This profile uses an explicitly approved crop. Replan is the default for alternate aspect ratios.</div>
-              )}
-              {!nativePaletteReady && (
-                <div className="delivery-truth-note warning"><CircleDashed size={14} /> Native Motion Canvas production requires explicit ink/text and surface/background tokens in Visual language.</div>
-              )}
-              {motionScenes.length === 0 && (
-                <div className="delivery-truth-note warning"><CircleDashed size={14} /> This revision has no scenes assigned to Motion Canvas.</div>
-              )}
-              {desktopMode && <SavedMotionCapturePanel project={project} deliverableId={selected.id}
-                blocked={!renderReady||busy!==null} onRecover={reopenSavedCapture} />}
-              {busy==="recover-capture"&&<p role="status">Verifying the saved capture and its original frames...</p>}
-              {currentMotion && currentMotion.segments.length > 1 && (
-                <div className="delivery-multi-source" role="region"
-                  aria-label="Multi-segment native MLT source readiness">
-                  <div>
-                    <strong>Rendered sources</strong>
-                    <span>Verify the rendered segments before assembling the MP4.</span>
-                  </div>
-                  <button type="button" className="button compact"
-                    aria-label="Check native multi-segment sources"
-                    disabled={!multiSourceToken || profileDraftBlocked || !desktopMode || busy !== null}
-                    onClick={checkMultiSegmentSources}>
-                    <CircleDashed size={14} />
-                    {busy === "multi-source" ? "Checking source manifests…" : "Check native sources"}
-                  </button>
-                  {!multiSourceToken && (
-                    <span className="delivery-truth-note warning">
-                      Native source handles are not available in this desktop session. Find and reopen the saved capture above to recover its original source identity.
-                    </span>
-                  )}
-                  {currentMultiSource && (
-                    <div className={"delivery-truth-note" + (mltObservationBlocked ? " warning" : "")}
-                      role="status" aria-label="Multi-segment source preflight result">
-                      <CircleCheck size={14} aria-hidden="true" />
-                      Manifest-ready at r{currentMultiSource.revision}:
-                      {" "}{currentMultiSource.segments.length} segments,
-                      {" "}{currentMultiSource.total_frames} exact frames,
-                      {" "}MLT profile {currentMultiSource.mlt_profile}.
-                      {" "}{currentMultiSource.within_mlt_observation_budget === false ? mltLimitMessage
-                        : currentMultiSource.within_mlt_observation_budget === true ? "Within the native MLT verification limit."
-                          : "Native MLT capacity is unavailable for this result."}
-                    </div>
-                  )}
-                </div>
-              )}
-              {visibleEvidence && (
-                <div className="portable-plan" aria-label="Native render evidence">
-                  <div><span>Revision</span><strong className="mono">r{visibleEvidence.revision}</strong></div>
-                  <div><span>Segments</span><strong>{visibleEvidence.segments.length}</strong></div>
-                  <div><span>Frames</span><strong>{visibleEvidence.segments.reduce((sum, segment) => sum + segment.frame_count, 0)}</strong></div>
-                  <div><span>Verification</span><strong>{visibleEvidence.revision === project.revision ? "Frames verified" : "Earlier revision"}</strong></div>
-                </div>
-              )}
             </section>
 
             {mixedRendererCut && selected && <HybridNativeDelivery

@@ -102,7 +102,7 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
   const originalRevision = await page.locator(".revision-chip").first().innerText();
   await page.getByRole("button", { name: "Check Film projection" }).click();
   const report = page.getByLabel("Native Film preflight result");
-  await expect(report).toContainText("Film projection supported: 1 segment(s), 450 planned frames");
+  await expect(report).toContainText("Film projection supports 1 segment and 450 planned frames");
   await expect(report).toContainText("Render the cut to verify actual frames.");
   await expect(page.locator(".revision-chip").first()).toHaveText(originalRevision);
   const result = await page.evaluate(() => (

@@ -3985,7 +3985,11 @@ select:focus {
   border-radius: var(--panel-radius, 10px);
   min-inline-size: 0;
 }
-.deliver-view .workspace-heading {
+.workspace-scroll.deliver-view {
+  padding-block-start: 0;
+}
+.deliver-view > .workspace-heading {
+  padding-block-start: clamp(18px, 2vw, 26px);
   margin-bottom: 28px;
 }
 
@@ -4059,7 +4063,12 @@ select:focus {
   outline-offset: 2px;
 }
 .deliver-view [id^="delivery-"] {
-  scroll-margin-block-start: 72px;
+  scroll-margin-block-start: 44px;
+}
+@media (max-width: 700px) {
+  .deliver-view [id^="delivery-"] {
+    scroll-margin-block-start: 72px;
+  }
 }
 .delivery-profile-layout {
   min-inline-size: 0;
@@ -4212,6 +4221,30 @@ select:focus {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+#delivery-render > header h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.delivery-render-controls {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface-2);
+}
+.delivery-render-controls > .delivery-truth-note > svg {
+  flex: none;
+}
+.delivery-render-controls > .delivery-projection-result {
+  background: var(--surface-1);
+}
+.delivery-field-grid.delivery-render-settings {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
 }
 .delivery-render-actions > .secondary {
   margin-inline-start: auto;
