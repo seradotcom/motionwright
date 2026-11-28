@@ -92,7 +92,7 @@ p.sfx-help {
 }
 .sfx-id,
 .sfx-mono {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -170,7 +170,7 @@ p.sfx-help {
 }
 .semantic-sfx-editor input.sfx-mono,
 .semantic-sfx-editor .sfx-raw {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
 }
 .semantic-sfx-editor textarea {

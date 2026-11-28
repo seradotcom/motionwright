@@ -157,7 +157,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
             revision: request.revision,
             deliverable_id: request.deliverable_id,
             verdict: "unsupported",
-            reason: "Unsupported camera zoom would lose native semantics.",
+            reason: 'Layer "Opening title" crosses the safe area. Move the layer or adjust the scene framing.',
             segment_count: 0,
             total_frames: 0,
             segments: [],
@@ -179,8 +179,13 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   }
   await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
-  await expect(page.getByLabel("Native Film preflight result")).toContainText("Unsupported camera zoom");
-  await expect(page.getByRole("button", { name: "Render native segments" })).toBeDisabled();
+  const report = page.getByLabel("Native Film preflight result");
+  const render = page.getByRole("button", { name: "Render native segments" });
+  await expect(report).toContainText('Layer "Opening title" crosses the safe area.');
+  await expect(report).toHaveAccessibleDescription(/Opening title.*crosses the safe area/);
+  await expect(render).toHaveAccessibleDescription(/Opening title.*crosses the safe area/);
+  await expect(render).toBeDisabled();
+  await expect(page.getByLabel("First native production readiness")).toHaveCount(0);
 
   await page.getByLabel(boot.project.scenes[0].name + " narrative role").selectOption("reveal");
   await expect(page.getByLabel("Native Film preflight result")).toHaveCount(0);
@@ -193,6 +198,9 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
 test("browser demo cannot invent native Film semantic projection readiness", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await page.getByRole("navigation", { name: "Delivery sections" }).getByRole("link", { name: "Render" }).press("Enter");
+  await expect(page.getByRole("region", { name: "Native Motion Canvas production" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Deliver", exact: true })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Check Film projection" })).toBeDisabled();
   await expect(page.getByLabel("Native Film preflight result")).toHaveCount(0);
 });

@@ -220,7 +220,7 @@ test("Studio saves a selected dissolve by profile through the existing recipe ac
   const boundary = outgoing.id + ":" + incoming.id;
   const secondProfile = before.deliverables[1];
   const pane = page.getByRole("region", { name: "Native MLT dissolve intent", exact: true });
-  await expect(pane).toContainText("Native rendering currently supports Motion Canvas followed by Manim.");
+  await expect(pane).toContainText("Dissolve from Motion Canvas to Manim");
   const chooseBoundary = pane.getByRole("combobox", { name: "Dissolve boundary", exact: true });
   const duration = pane.getByRole("textbox", { name: "Dissolve frames", exact: true });
   await chooseBoundary.selectOption(boundary);
@@ -237,7 +237,7 @@ test("Studio saves a selected dissolve by profile through the existing recipe ac
     } },
   });
   await resolve(page, first.id);
-  await expect(pane.getByText("Dissolve intent saved.", { exact: false })).toBeVisible();
+  await expect(pane.getByText("Saved recipe at revision r", { exact: false })).toBeVisible();
   await expect(chooseBoundary).toHaveValue(boundary);
   await expect(duration).toHaveValue("8");
   const saved = await project(page);

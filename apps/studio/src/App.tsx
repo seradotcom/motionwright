@@ -31,9 +31,13 @@ import {
   CircleDashed,
   Clock3,
   Columns3,
+  File,
   FileOutput,
+  FileText,
   Film,
+  FolderOpen,
   GitBranch,
+  Image,
   Layers3,
   LockKeyhole,
   MessageSquareText,
@@ -1142,7 +1146,6 @@ function DeliverView({
       <header className="workspace-heading">
         <div>
           <h2>Deliver</h2>
-          <p>Choose an output profile, render the cut, and export the files.</p>
         </div>
       </header>
 
@@ -1571,26 +1574,33 @@ function ProjectRail({
           </form>
         )}
         <div className="asset-list">
-          {searchResults.assets.map((asset) => (
-            <div className="asset-row" key={asset.id}>
-              <Layers3 size={14} />
+          {searchResults.assets.map((asset) => {
+            const [category, subtype] = asset.media_type.split(";")[0].split("/");
+            const AssetIcon = category === "image" ? Image
+              : category === "audio" ? AudioLines : category === "video" ? Film
+                : category === "text" || subtype === "json" ? FileText : File;
+            const format = !subtype || subtype === "octet-stream" ? "File" : subtype.replace(/^x-/, "").toUpperCase();
+            return <div className="project-asset-row" key={asset.id}>
+              <span className="project-asset-icon" data-kind={category}><AssetIcon size={16} aria-hidden="true" /></span>
               <div className="asset-row-copy">
-                <span>{asset.name}</span>
-                <small>{asset.media_type}</small>
+                <span title={asset.name}>{asset.name}</span>
+                <small title={asset.media_type}>{format}</small>
               </div>
-              <OriginalAssetPreviewButton key={JSON.stringify([project.id,project.generation,project.revision,asset.id])}
-                project={project} asset={asset} disabled={!desktopMode}/>
-              <button
-                type="button"
-                className="plain-icon asset-remove"
-                aria-label={"Remove asset " + asset.name}
-                title="Remove project reference; immutable blob bytes are retained"
-                onClick={() => void commit({ type: "remove_asset", asset_id: asset.id })}
-              >
-                <X size={12} />
-              </button>
-            </div>
-          ))}
+              <div className="project-asset-actions">
+                <OriginalAssetPreviewButton key={JSON.stringify([project.id,project.generation,project.revision,asset.id])}
+                  project={project} asset={asset} disabled={!desktopMode}/>
+                <button
+                  type="button"
+                  className="plain-icon asset-remove"
+                  aria-label={"Remove asset " + asset.name}
+                  title="Remove project reference"
+                  onClick={() => void commit({ type: "remove_asset", asset_id: asset.id })}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>;
+          })}
         </div>
         {!desktopMode && (
           <span className="rail-runtime-note">Local asset import is available in the desktop runtime.</span>
@@ -2638,7 +2648,7 @@ export default function App() {
             </div>
           </div>
           <div className="project-context">
-            <span className="branch-chip"><GitBranch size={13} /> {project.branches.find((branch) => branch.id === project.active_branch)?.name ?? "main"}</span>
+            <span className="branch-chip"><GitBranch size={14} aria-hidden="true" /> {project.branches.find((branch) => branch.id === project.active_branch)?.name ?? "main"}</span>
             <output className="revision-chip">r{project.revision}</output>
             <span className={"status-pill status-" + project.state}>{stateLabel(project.state)}</span>
           </div>
@@ -2648,8 +2658,9 @@ export default function App() {
             aria-current={workspace === name ? "page" : undefined} onClick={() => setWorkspace(name)}>{name}</button>)}
         </nav>
         <div className="command-actions">
-          {desktopBridge && <button type="button" className="button compact"
-            disabled={busy} onClick={() => setLibraryOpen(true)}>Open project library</button>}
+          {desktopBridge && <button type="button" className="button compact command-library"
+            aria-label="Open project library" title="Open project library"
+            disabled={busy} onClick={() => setLibraryOpen(true)}><FolderOpen size={16} aria-hidden="true" /><span>Library</span></button>}
           {busy && <span className="saving-state" role="status" aria-live="polite"><RefreshCw size={13} className="spin" /> Committing</span>}
           {!online && (
             <span className="offline-chip" title="Network unavailable. Local project editing remains available.">
@@ -2659,34 +2670,36 @@ export default function App() {
           <span className="sdk-chip" title={"Pinned Semwright Native SDK: " + boot.native_sdk.pinned_revision + ". Desktop hosting does not verify Broker or renderer readiness; check Integrations."}>
             {boot.native_sdk.mode === "tauri" ? "Desktop" : "Browser preview"}
           </span>
-          <button type="button" className="quick-command-trigger" aria-label="Open command palette"
-            title="Search workspaces and editor actions" onClick={() => setPaletteOpen(true)}>
-            <Search size={15} aria-hidden="true" />
-            <span className="quick-command-label">Commands</span>
-            <kbd>⌘ / Ctrl K</kbd>
-          </button>
-          <IconButton label={theme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-          </IconButton>
-          {inDelivery && <button type="button" className="icon-button"
-            aria-controls="studio-timeline" aria-expanded={deliveryTimelineOpen}
-            aria-label={deliveryTimelineOpen ? "Hide timeline" : "Show timeline"}
-            title={deliveryTimelineOpen ? "Hide timeline" : "Show timeline"}
-            onClick={() => setDeliveryTimelineOpen(open => !open)}>
-            <PanelBottom size={16} aria-hidden="true" />
-          </button>}
-          {workspace !== "Production" && <button type="button" className="icon-button"
-            ref={inspectorToggle} aria-controls="studio-inspector-panel" aria-expanded={inspectorOpen && !assistantOpen}
-            aria-label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
-            title={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
-            onClick={() => {
-              const opening = assistantOpen || !inspectorOpen;
-              if (opening) requestedPanelFocus.current = "inspector";
-              if (assistantOpen) setAssistantOpen(false);
-              setInspectorOpen(opening);
-            }}>
-            <PanelRight size={16} aria-hidden="true" />
-          </button>}
+          <div className="command-utilities" role="group" aria-label="View controls">
+            <button type="button" className="quick-command-trigger" aria-label="Open command palette"
+              title="Search workspaces and editor actions" onClick={() => setPaletteOpen(true)}>
+              <Search size={15} aria-hidden="true" />
+              <span className="quick-command-label">Commands</span>
+              <kbd>⌘ / Ctrl K</kbd>
+            </button>
+            <IconButton label={theme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+            </IconButton>
+            {inDelivery && <button type="button" className="icon-button"
+              aria-controls="studio-timeline" aria-expanded={deliveryTimelineOpen}
+              aria-label={deliveryTimelineOpen ? "Hide timeline" : "Show timeline"}
+              title={deliveryTimelineOpen ? "Hide timeline" : "Show timeline"}
+              onClick={() => setDeliveryTimelineOpen(open => !open)}>
+              <PanelBottom size={16} aria-hidden="true" />
+            </button>}
+            {workspace !== "Production" && <button type="button" className="icon-button"
+              ref={inspectorToggle} aria-controls="studio-inspector-panel" aria-expanded={inspectorOpen && !assistantOpen}
+              aria-label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
+              title={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
+              onClick={() => {
+                const opening = assistantOpen || !inspectorOpen;
+                if (opening) requestedPanelFocus.current = "inspector";
+                if (assistantOpen) setAssistantOpen(false);
+                setInspectorOpen(opening);
+              }}>
+              <PanelRight size={16} aria-hidden="true" />
+            </button>}
+          </div>
           <button type="button" className={"button compact assistant-toggle" + (assistantOpen ? " active" : "")}
             ref={assistantToggle} aria-controls="studio-assistant-panel" aria-expanded={assistantOpen}
             aria-label="Assistant" title="Assistant" onClick={() => {

@@ -1,8 +1,8 @@
 import { CircleCheck, CircleDashed, FileOutput, Play, Plus, Save, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
-import HybridNativeDelivery,{type HybridDeliveryAttempt} from "./HybridNativeDelivery";
+import HybridNativeDelivery,{hybridMasterSectionId,type HybridDeliveryAttempt} from "./HybridNativeDelivery";
 import {HybridNativeOperationError,type HybridSourcePreflight} from "./hybridNative";
 import SavedMotionCapturePanel from "./SavedMotionCapturePanel";
 import type {SavedMotionCaptureHint} from "./savedMotionCapture";
@@ -58,6 +58,21 @@ import type {
 } from "./types";
 
 type Commit = (change: Change) => Promise<void>;
+
+function jumpToDeliverySection(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const hash = event.currentTarget.hash;
+  const target = document.getElementById(hash.slice(1));
+  const viewport = target?.closest<HTMLElement>(".workspace-scroll");
+  if (!target || !viewport) return;
+
+  event.preventDefault();
+  const inset = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+  viewport.scrollTo({ top: viewport.scrollTop + target.getBoundingClientRect().top
+    - viewport.getBoundingClientRect().top - inset, behavior: "auto" });
+  target.focus({ preventScroll: true });
+  window.history.replaceState(window.history.state, "", hash);
+}
 
 function retainOriginalMasterSelection(project: Project, profileId: string,
   evidence: MltAvMasterEvidence | NativeMultisegmentAvMasterEvidence) {
@@ -144,6 +159,9 @@ export function RecipeDraftReview({
   const cannotReplace = controller.dirty || controller.awaiting || controller.pending
     || controller.recoveryBlocked || controller.sourceBehind;
   const showValue = (value: string | undefined) => value === "" || value === undefined ? "Not set" : value;
+  const downloadInput = <button type="button" className="button" onClick={() => afterAction(controller.download)}>
+    Download {title.toLowerCase()} author input
+  </button>;
   const comparison = (field: string) => <div className="portable-plan"
     style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
     {([
@@ -156,7 +174,8 @@ export function RecipeDraftReview({
     </div>)}
   </div>;
   return <section ref={review} aria-label={title + " draft review"} onKeyDown={containRecipeKeyboard}>
-    <p ref={status} tabIndex={-1} role="status" className="production-help">
+    <p ref={status} tabIndex={-1} role="status"
+      className={"production-help" + (cannotReplace || controller.notSent ? "" : " recipe-saved-status")}>
       {controller.pending ? "Save requested; waiting for the project service. You may continue editing recipe inputs."
         : controller.unconfirmed ? "The recipe save result is unconfirmed. Matching saved values cannot acknowledge its original request; your input is retained."
         : controller.notSent ? "The recipe request was not sent. Confirm the recovery copy before an explicit save."
@@ -243,15 +262,15 @@ export function RecipeDraftReview({
       <button type="button" className="button"
         disabled={!hasSavedGroup || cannotReplace || controller.locked || Boolean(blockedReason)}
         onClick={() => afterAction(controller.clearGroup)}><Trash2 size={14} aria-hidden="true" />{clearLabel}</button>
-      <button type="button" className="button" onClick={() => afterAction(controller.download)}>
-        Download {title.toLowerCase()} author input
-      </button>
+      {cannotReplace && downloadInput}
     </div>
-    <p className="production-help">Clearing creates a pending recipe change; save it explicitly. Recovery stores authoring inputs in this browser profile, with a 256 KiB copy limit and a shared 64-copy / 2 MiB budget. It does not store execution grants or review approval.</p>
-    <details aria-label={title + " recovery copies"}>
-      <summary>Recovery copies ({controller.copies.length})</summary>
-      <p className="production-help">Copies from other editing windows are listed for this project, branch and delivery profile. They are applied only when you choose Recover.</p>
-      <button type="button" className="button" onClick={() => afterAction(controller.refreshCopies)}>Refresh {title.toLowerCase()} copies</button>
+    <details className="delivery-recovery" aria-label={title + " recovery copies"}>
+      <summary>{controller.copies.length > 0 ? "Recovery copies (" + controller.copies.length + ")" : "Draft recovery"}</summary>
+      <p className="production-help">Recover a draft from another editing window. Copies are kept on this device.</p>
+      <div className="delivery-editor-actions">
+        <button type="button" className="button" onClick={() => afterAction(controller.refreshCopies)}>Refresh {title.toLowerCase()} copies</button>
+        {!cannotReplace && downloadInput}
+      </div>
       {controller.copies.length === 0 && <p className="production-help">No separate copy is currently listed.</p>}
       {controller.copies.map((copy, index) => <div key={copy.key} className="portable-operation"
         style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
@@ -463,6 +482,7 @@ export default function DeliveryProfiles({
   const visibleEvidence = renderEvidence?.generation === project.generation
     && renderEvidence.deliverable_id === selected?.id ? renderEvidence : null;
   const [busy, setBusy] = useState<"save" | "remove" | "caption" | "otio" | "render" | "preflight" | "multi-source" | "master" | "multi-master" | "export-master" | "verify-media" | "recover-capture" | "hybrid-preflight" | "hybrid-render" | "new" | null>(null);
+  const projectionDetailId = useId();
   const [preflight, setPreflight] = useState<{
     key: string;
     report: MotionCanvasProjectionPreflight;
@@ -786,6 +806,9 @@ export default function DeliveryProfiles({
   });
   const showHybridReadiness = desktopMode && mixedRendererCut;
   const firstRenderReady = !mixedRendererCut && firstRenderGate.may_request_native_render;
+  const projectionBlocked = currentPreflight !== null && currentPreflight.verdict !== "projection_ready";
+  const useProjectionReason = !showHybridReadiness && projectionBlocked
+    && firstRenderGate.code === "FILM_PREFLIGHT_REJECTED";
 
   function filmOptions(): MotionCanvasFilmOptions {
     if (!selected) throw new Error("Select a saved profile before building a Film projection.");
@@ -1113,10 +1136,10 @@ export default function DeliveryProfiles({
       </header>
 
       {selected && <nav className="delivery-section-nav" aria-label="Delivery sections">
-        <a href="#delivery-profile-settings">Profile</a>
-        <a href="#delivery-render">Render</a>
-        <a href="#delivery-master">Master</a>
-        <a href="#delivery-export">Export</a>
+        <a href="#delivery-profile-settings" onClick={jumpToDeliverySection}>Profile</a>
+        <a href="#delivery-render" onClick={jumpToDeliverySection}>Render</a>
+        <a href={mixedRendererCut ? "#" + hybridMasterSectionId : "#delivery-master"} onClick={jumpToDeliverySection}>Master</a>
+        <a href="#delivery-export" onClick={jumpToDeliverySection}>Export</a>
       </nav>}
       <RetainedProfileDrafts project={project} />
 
@@ -1146,12 +1169,12 @@ export default function DeliveryProfiles({
         </div>
 
         {draft && selected && (
-          <div className="delivery-profile-editor" id="delivery-profile-settings">
+          <div className="delivery-profile-editor" id="delivery-profile-settings" tabIndex={-1}>
             <div className="delivery-profile-editor-head">
               <h3>{selected.name}</h3>
-              <span className={profileDraftBlocked ? "status-pill status-stale" : "status-pill status-current"}>
-                {profileDraft.awaiting ? "SAVE UNCONFIRMED" : profileDraftBlocked ? "DRAFT" : "SAVED"}
-              </span>
+              {profileDraftBlocked && <span className="status-pill status-stale">
+                {profileDraft.awaiting ? "Save unconfirmed" : "Draft"}
+              </span>}
             </div>
 
 
@@ -1527,63 +1550,11 @@ export default function DeliveryProfiles({
             </div>
             </fieldset>
 
-            <DeliveryAudioTargets key={JSON.stringify([project.id, project.generation, project.active_branch, selected.id])}
-              controller={targetsDraft} profileId={selected.id} revision={project.revision}
-              blockedReason={profileDraftBlocked ? "Save or resolve the output profile draft before saving audio targets."
-                : busy !== null ? "Wait for the current delivery operation before saving audio targets." : null}
-              onDraftAction={() => { noteNativeInput(); liveFilm.current.ready = false; }} />
-            {targetsDraftBlocked && <p className="delivery-truth-note warning" role="status">
-              Save or resolve pending audio targets before checking Film, rendering, assembling or exporting a native master. Those operations use the saved recipe.
-            </p>}
-
-            <section className="caption-export-panel" aria-label="Native MLT dissolve intent">
-              <header>
-                <div>
-                  <strong>Scene dissolve</strong>
-                  <span>Hold the last outgoing frame over the incoming scene while preserving the cut length and audio timing. Native rendering currently supports Motion Canvas followed by Manim.</span>
-                </div>
-              </header>
-              <div className="delivery-field-grid">
-                <label>
-                  <span className="field-label">Dissolve boundary</span>
-                  <select id={"dissolve-boundary-" + selected.id} value={dissolveDraft.values.boundary}
-                    disabled={dissolveDraft.locked || dissolveDraft.sourceBehind}
-                    onChange={event => { noteNativeInput(); liveFilm.current.ready = false; dissolveDraft.set("boundary", event.target.value); }}>
-                    <option value="">No dissolve</option>
-                    {dissolveCut.slice(1).map((incoming, index) => {
-                      const outgoing = dissolveCut[index];
-                      const boundary = outgoing.id + ":" + incoming.id;
-                      return <option key={boundary} value={boundary}>{outgoing.name} → {incoming.name}</option>;
-                    })}
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Dissolve frames</span>
-                  <input id={"dissolve-duration-" + selected.id} inputMode="numeric" value={dissolveDraft.values.duration_frames}
-                    disabled={!dissolveDraft.values.boundary || dissolveDraft.locked || dissolveDraft.sourceBehind}
-                    onChange={event => { noteNativeInput(); liveFilm.current.ready = false; dissolveDraft.set("duration_frames", event.target.value); }} />
-                </label>
-              </div>
-              {dissolveDraft.savedValues.boundary && <p className="delivery-truth-note" role="status">
-                Dissolve intent saved. Render status appears in native delivery jobs.
-              </p>}
-              <RecipeDraftReview controller={dissolveDraft} title="Dissolve intent" revision={project.revision}
-                fields={{
-                  boundary: { label: "Dissolve boundary", controlId: "dissolve-boundary-" + selected.id },
-                  duration_frames: { label: "Dissolve frames", controlId: "dissolve-duration-" + selected.id },
-                }}
-                saveLabel="Save dissolve intent" clearLabel="Clear saved dissolve intent"
-                hasSavedGroup={Boolean(dissolveDraft.savedValues.boundary)}
-                blockedReason={profileDraftBlocked ? "Save or resolve the delivery profile before saving its dissolve."
-                  : busy !== null ? "Wait for the current delivery operation before saving the dissolve." : null}
-                onDraftAction={noteNativeInput} />
-            </section>
-
-            <section className="caption-export-panel" id="delivery-render" aria-label="Native Motion Canvas production">
+            <section className="caption-export-panel" id="delivery-render" tabIndex={-1} aria-label="Native Motion Canvas production">
               <header>
                 <div>
                   <h2>Render the cut</h2>
-                  <span>Check the saved cut, then render and verify its frames.</span>
+
                 </div>
               </header>
 
@@ -1602,7 +1573,8 @@ export default function DeliveryProfiles({
                     className="button button-primary"
                     disabled={!renderReady || !firstRenderReady || busy !== null || runtimeProbeBusy}
                     onClick={startNativeRender}
-                    title={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : firstRenderGate.explanation}
+                    aria-describedby={useProjectionReason ? projectionDetailId : undefined}
+                    title={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : useProjectionReason ? undefined : firstRenderGate.explanation}
                   >
                     <Play size={14} /> {busy === "render" ? "Rendering…" : "Render native segments"}
                   </button>
@@ -1612,43 +1584,49 @@ export default function DeliveryProfiles({
                     {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
                   </button>
                 </div>
-                {(!renderError || !firstRenderReady) && <div className={"delivery-truth-note " +
-                  (firstRenderReady ? "" : "warning")}
-                  role="status" aria-label="First native production readiness">
-                  {firstRenderReady
-                    ? <CircleCheck size={14} aria-hidden="true" />
-                    : <CircleDashed size={14} aria-hidden="true" />}
-                  <span>{showHybridReadiness
-                    ? "Use Check hybrid sources to verify a cut with multiple renderers."
-                    : firstRenderReady ? "Ready to request source rendering. Studio will ask for permission."
-                      : firstRenderGate.explanation}</span>
-                </div>}
+                <div className="delivery-render-status" role="status" aria-atomic="true">
+                  {!useProjectionReason && (!renderError || !firstRenderReady) && (
+                    <div className={"delivery-truth-note " + (firstRenderReady ? "" : "warning")}
+                      role="group" aria-label="First native production readiness">
+                      {firstRenderReady
+                        ? <CircleCheck size={14} aria-hidden="true" />
+                        : <CircleDashed size={14} aria-hidden="true" />}
+                      <span>{showHybridReadiness
+                        ? <>Use Check hybrid sources in <a href={"#" + hybridMasterSectionId} onClick={jumpToDeliverySection}>Native hybrid master</a>.</>
+                        : firstRenderReady ? "Ready to request source rendering. Studio will ask for permission."
+                          : firstRenderGate.explanation}</span>
+                    </div>
+                  )}
+                  {currentPreflight && (
+                    <div className={"delivery-truth-note delivery-projection-result " +
+                      (projectionBlocked || mltObservationBlocked ? "warning" : "")}
+                      role="group" aria-label="Native Film preflight result" aria-describedby={projectionDetailId}>
+                      {projectionBlocked
+                        ? <CircleDashed size={14} aria-hidden="true" />
+                        : <CircleCheck size={14} aria-hidden="true" />}
+                      <p>
+                        {projectionBlocked ? (
+                          <>
+                            <strong>Film projection blocked</strong>
+                            {" "}<span id={projectionDetailId}>{currentPreflight.reason ?? "Review the scene framing and output profile."}</span>
+                          </>
+                        ) : (
+                          <>
+                            <strong>Film projection supports {currentPreflight.segment_count}
+                              {currentPreflight.segment_count === 1 ? " segment" : " segments"} and
+                              {" "}{currentPreflight.total_frames} planned frames at r{currentPreflight.revision}.
+                            </strong>
+                            {" "}<span id={projectionDetailId}>{mltObservationBlocked ? mltLimitMessage : "Render the cut to verify actual frames."}</span>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  )}
+                </div>
                 {renderError && (
                   <div className="portable-message error delivery-render-error" role="alert">
                     <strong>Render needs attention</strong>
                     <span>{renderError}</span>
-                  </div>
-                )}
-                {currentPreflight && (
-                  <div className={"delivery-truth-note delivery-projection-result " +
-                    (currentPreflight.verdict === "unsupported" || mltObservationBlocked ? "warning" : "")}
-                    role="status" aria-label="Native Film preflight result">
-                    {currentPreflight.verdict === "projection_ready" ? (
-                      <>
-                        <CircleCheck size={14} aria-hidden="true" />
-                        Film projection supports {currentPreflight.segment_count}
-                        {currentPreflight.segment_count === 1 ? " segment" : " segments"} and
-                        {" "}{currentPreflight.total_frames} planned frames at r{currentPreflight.revision}.
-                        {" "}{mltObservationBlocked ? mltLimitMessage : "Render the cut to verify actual frames."}
-                      </>
-                    ) : (
-                      <>
-                        <CircleDashed size={14} aria-hidden="true" />
-                        <span>
-                          Film projection unsupported: {currentPreflight.reason ?? "Review scene constraints and output profile."}
-                        </span>
-                      </>
-                    )}
                   </div>
                 )}
               </div>
@@ -1656,18 +1634,11 @@ export default function DeliveryProfiles({
                 Save or resolve pending scene intent before checking Film, rendering, assembling or exporting a native master. These operations use only the saved recipe at the current revision.
               </p>}
 
-              {!desktopMode && (
-                <div className="delivery-truth-note"><CircleDashed size={14} /> Native production requires the desktop runtime and an owner-provisioned Semwright connection.</div>
-              )}
-              {profileDraftBlocked && (
-                <div className="delivery-truth-note"><CircleDashed size={14} /> Save the selected output profile before rendering it.</div>
-              )}
+
               {selected.framing_strategy === "crop" && (
                 <div className="delivery-truth-note warning"><CircleDashed size={14} /> This profile uses an explicitly approved crop. Replan is the default for alternate aspect ratios.</div>
               )}
-              {!nativePaletteReady && (
-                <div className="delivery-truth-note warning"><CircleDashed size={14} /> Native Motion Canvas production requires explicit ink/text and surface/background tokens in Visual language.</div>
-              )}
+
               {motionScenes.length === 0 && (
                 <div className="delivery-truth-note warning"><CircleDashed size={14} /> This revision has no scenes assigned to Motion Canvas.</div>
               )}
@@ -1716,22 +1687,25 @@ export default function DeliveryProfiles({
                   <div><span>Verification</span><strong>{visibleEvidence.revision === project.revision ? "Frames verified" : "Earlier revision"}</strong></div>
                 </div>
               )}
-              <div className="delivery-field-grid delivery-render-settings">
-                <label>
-                  <span className="field-label">Saved frame rate</span>
-                  <input value={selected.frame_rate.num + "/" + selected.frame_rate.den + " fps"} readOnly aria-readonly="true" />
-                </label>
-                <label>
-                  <span className="field-label">Primary font</span>
-                  <input value={fontFamily ?? ""} readOnly aria-readonly="true"
-                    aria-invalid={Boolean(fontError)}
-                    aria-describedby={fontError ? "film-font-error-" + selected.id : undefined} />
-                </label>
-                <label>
-                  <span className="field-label">Mono font</span>
-                  <input value={monoFontFamily} readOnly aria-readonly="true" />
-                </label>
-              </div>
+              <details className="delivery-recovery">
+                <summary>Render settings</summary>
+                <div className="delivery-render-settings">
+                  <label>
+                    Saved frame rate
+                    <input value={(selected.frame_rate.den === "1" ? selected.frame_rate.num
+                      : selected.frame_rate.num + "/" + selected.frame_rate.den) + " fps"} readOnly aria-readonly="true" />
+                  </label>
+                  <label>
+                    Primary font
+                    <input value={fontFamily ?? ""} readOnly aria-readonly="true" aria-invalid={Boolean(fontError)}
+                      aria-describedby={fontError ? "film-font-error-" + selected.id : undefined} />
+                  </label>
+                  <label>
+                    Monospace font
+                    <input value={monoFontFamily} readOnly aria-readonly="true" />
+                  </label>
+                </div>
+              </details>
 
               {fontError && <p id={"film-font-error-" + selected.id}
                 className="delivery-truth-note warning" role="alert">{fontError}</p>}
@@ -1740,11 +1714,11 @@ export default function DeliveryProfiles({
                 <header className="portable-heading">
                   <div>
                     <strong>Scene intent</strong>
-                    <span>Save each scene's role and visual archetype in this delivery profile. Film checks and rendering use those saved values.</span>
+                    {!renderIntentsComplete && <span>Choose a role and archetype for each scene.</span>}
                   </div>
-                  <span className={renderIntentsComplete && !filmDraftBlocked ? "status-pill status-current" : "status-pill status-unknown"}>
-                    {filmDraftBlocked ? "PENDING REVIEW" : renderIntentsComplete ? "SAVED COMPLETE" : "SAVED INCOMPLETE"}
-                  </span>
+                  {(filmDraftBlocked || !renderIntentsComplete) && <span className="status-pill status-unknown">
+                    {filmDraftBlocked ? "Draft" : "Incomplete"}
+                  </span>}
                 </header>
                 {motionScenes.map((scene) => {
                   const roleKey = scene.id + ":role";
@@ -1793,6 +1767,55 @@ export default function DeliveryProfiles({
 
             </section>
 
+            <DeliveryAudioTargets key={JSON.stringify([project.id, project.generation, project.active_branch, selected.id])}
+              controller={targetsDraft} profileId={selected.id} revision={project.revision}
+              blockedReason={profileDraftBlocked ? "Save or resolve the output profile draft before saving audio targets."
+                : busy !== null ? "Wait for the current delivery operation before saving audio targets." : null}
+              onDraftAction={() => { noteNativeInput(); liveFilm.current.ready = false; }} />
+            {targetsDraftBlocked && <p className="delivery-truth-note warning" role="status">
+              Save or resolve pending audio targets before checking Film, rendering, assembling or exporting a native master. Those operations use the saved recipe.
+            </p>}
+
+            <section className="caption-export-panel" aria-label="Native MLT dissolve intent">
+              <header>
+                <div>
+                  <strong>Scene dissolve</strong>
+                  <span>Dissolve from Motion Canvas to Manim without changing the cut length.</span>
+                </div>
+              </header>
+              <div className="delivery-field-grid">
+                <label>
+                  <span className="field-label">Dissolve boundary</span>
+                  <select id={"dissolve-boundary-" + selected.id} value={dissolveDraft.values.boundary}
+                    disabled={dissolveDraft.locked || dissolveDraft.sourceBehind}
+                    onChange={event => { noteNativeInput(); liveFilm.current.ready = false; dissolveDraft.set("boundary", event.target.value); }}>
+                    <option value="">No dissolve</option>
+                    {dissolveCut.slice(1).map((incoming, index) => {
+                      const outgoing = dissolveCut[index];
+                      const boundary = outgoing.id + ":" + incoming.id;
+                      return <option key={boundary} value={boundary}>{outgoing.name} → {incoming.name}</option>;
+                    })}
+                  </select>
+                </label>
+                <label>
+                  <span className="field-label">Dissolve frames</span>
+                  <input id={"dissolve-duration-" + selected.id} inputMode="numeric" value={dissolveDraft.values.duration_frames}
+                    disabled={!dissolveDraft.values.boundary || dissolveDraft.locked || dissolveDraft.sourceBehind}
+                    onChange={event => { noteNativeInput(); liveFilm.current.ready = false; dissolveDraft.set("duration_frames", event.target.value); }} />
+                </label>
+              </div>
+              <RecipeDraftReview controller={dissolveDraft} title="Dissolve intent" revision={project.revision}
+                fields={{
+                  boundary: { label: "Dissolve boundary", controlId: "dissolve-boundary-" + selected.id },
+                  duration_frames: { label: "Dissolve frames", controlId: "dissolve-duration-" + selected.id },
+                }}
+                saveLabel="Save dissolve intent" clearLabel="Clear saved dissolve intent"
+                hasSavedGroup={Boolean(dissolveDraft.savedValues.boundary)}
+                blockedReason={profileDraftBlocked ? "Save or resolve the delivery profile before saving its dissolve."
+                  : busy !== null ? "Wait for the current delivery operation before saving the dissolve." : null}
+                onDraftAction={noteNativeInput} />
+            </section>
+
             {mixedRendererCut && selected && <HybridNativeDelivery
               project={project} deliverableId={selected.id}
               canCheck={renderReady && busy===null}
@@ -1804,7 +1827,7 @@ export default function DeliveryProfiles({
               onCheck={inspectHybridSources} onRender={createHybridMaster} onOpenAudio={onOpenAudio}
             />}
 
-            <section className="caption-export-panel" id="delivery-master" aria-label="Canonical audiovisual mastering">
+            <section className="caption-export-panel" id="delivery-master" tabIndex={-1} aria-label="Canonical audiovisual mastering">
               <header>
                 <div>
                   <strong>{mixedRendererCut ? "Original master review and delivery" : "Native audiovisual master"}</strong>
@@ -1943,7 +1966,7 @@ export default function DeliveryProfiles({
               )}
             </section>
 
-            <section className="caption-export-panel" id="delivery-export" aria-label="Verified native MP4 delivery">
+            <section className="caption-export-panel" id="delivery-export" tabIndex={-1} aria-label="Verified native MP4 delivery">
               <header>
                 <div>
                   <strong>Export MP4</strong>

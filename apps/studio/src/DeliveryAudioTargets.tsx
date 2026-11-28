@@ -19,8 +19,9 @@ export default function DeliveryAudioTargets({ controller, profileId, revision, 
   const hasSaved = fields.some(field => controller.savedValues[field.key] !== "");
   const pending = controller.dirty || controller.awaiting || controller.pending || controller.recoveryBlocked || controller.sourceBehind;
   return <section className="caption-export-panel" aria-label="Delivery audio targets" onKeyDown={containRecipeKeyboard}>
-    <header><div><strong>Delivery audio targets</strong><span>Author the target values for this saved delivery profile.</span></div>
-      <span className={pending ? "status-pill status-unknown" : "status-pill"}>{pending ? "PENDING INPUT" : hasSaved ? "SAVED TARGETS" : "NO TARGETS"}</span>
+    <header>
+      <div><strong>Audio targets</strong></div>
+      {pending && <span className="status-pill status-unknown">Draft</span>}
     </header>
     <div className="delivery-field-grid">
       {fields.map(field => <label key={field.key} htmlFor={id(field.key)}>
@@ -34,10 +35,8 @@ export default function DeliveryAudioTargets({ controller, profileId, revision, 
       </label>)}
     </div>
     <p id={"delivery-audio-target-help-" + profileId} className="production-help">
-      Leave either field empty to omit that target. Values use exact steps of 0.001; incomplete or finer input stays in your draft until you correct it.
-      Clearing both removes the targets only after you explicitly save.
+      Optional. Enter up to three decimal places.
     </p>
-    <p className="delivery-truth-note">These are authored targets. Measured loudness, true peak and a native QC result are separate evidence.</p>
     <RecipeDraftReview controller={controller} title="Audio targets" revision={revision}
       fields={Object.fromEntries(fields.map(field => [field.key, { label: field.label, controlId: id(field.key) }]))}
       saveLabel="Save audio targets" clearLabel="Clear saved audio targets" hasSavedGroup={hasSaved}
