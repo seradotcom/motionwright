@@ -29,7 +29,7 @@ Source loudness and true peak fields stay UNKNOWN (null) until a qualified, pinn
 
 ## Lazy waveform proxy
 
-Waveform display is derived lazily from the immutable, digest-verified voice source. Motionwright decodes the source as a stream and writes a compact binary proxy one window at a time instead of retaining the whole decoded audio or the whole waveform in memory.
+Waveform display is derived lazily from the immutable voice source. Motionwright streams the original into a size-bounded private temporary file and checks its SHA-256 using the CAS reader. The decoder receives that same seekable capture, and writes the compact proxy one window at a time. The capture and peak generation use bounded buffers. Each page reads from a verified capture of the saved proxy.
 
 The current proxy contract is versioned as `sample-peak-max-abs-v1`:
 
@@ -37,8 +37,8 @@ The current proxy contract is versioned as `sample-peak-max-abs-v1`:
 - each peak is the maximum absolute sample in that window, quantized to an unsigned 16-bit value;
 - the proxy header binds source SHA-256, sample rate, channel count, total decoded frames and peak count;
 - page reads are bounded to at most 2,048 peaks; the Studio currently asks for 192 at a time;
-- a cache fingerprint includes the proxy algorithm version, source digest and frames-per-peak;
-- the proxy uses the verified derived-cache layer and is regenerated on a cache miss.
+- a cache fingerprint binds the producer's source-verification rule, proxy algorithm version, source digest and frames-per-peak;
+- the proxy uses the verified derived-cache layer. An entry from an older producer is regenerated once under the current verification rule.
 
 A sample-peak proxy is a navigation visualization. It is **not** LUFS, inter-sample true peak, mastering compliance or output evidence. Those measurements remain UNKNOWN unless a qualified measurement path supplies them.
 

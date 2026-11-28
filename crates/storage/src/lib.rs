@@ -8,7 +8,7 @@ use std::{
     cell::Cell,
     collections::BTreeSet,
     fs::{self, File},
-    io::{Read, Write},
+    io::{Read, Seek, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -1096,6 +1096,28 @@ impl Store {
             let path = checked_existing_blob_path_from_root(&blob_root, &digest)?;
             verify_blob_digest(&path, &digest)?;
             Ok(path)
+        }
+    }
+
+    /// Capture a verified blob in a private seekable file without retaining SQLite's lock.
+    pub fn prepare_verified_blob_file(
+        &self,
+        digest: &str,
+        limit: u64,
+    ) -> impl FnOnce() -> Result<VerifiedBlobFile> + use<> {
+        let blob_root = self.blob_root.clone();
+        let digest = digest.to_owned();
+        move || {
+            validate_digest(&digest)?;
+            cas_retention::pin_digests(&blob_root, [digest.as_str()])?;
+            ensure_regular_directory(&blob_root, "content-addressed source directory")?;
+            let mut file = tempfile::tempfile_in(&blob_root)?;
+            capture_verified_blob_from_root(&blob_root, &digest, limit, |chunk, _| {
+                file.write_all(chunk)?;
+                Ok(())
+            })?;
+            file.rewind()?;
+            Ok(VerifiedBlobFile { file, digest })
         }
     }
 
@@ -2369,7 +2391,51 @@ fn verified_blob_changed() -> StorageError {
     StorageError::InvalidBackup("content-addressed blob changed during bounded read".into())
 }
 
+/// An anonymous seekable capture of exactly the verified content-addressed bytes.
+pub struct VerifiedBlobFile {
+    file: fs::File,
+    digest: String,
+}
+
+impl VerifiedBlobFile {
+    /// Content identity measured during capture.
+    pub fn sha256(&self) -> &str {
+        &self.digest
+    }
+
+    /// Consume the verified capture without reopening a path.
+    pub fn into_file(self) -> fs::File {
+        self.file
+    }
+}
+
 fn read_verified_blob_from_root(blob_root: &Path, digest: &str, limit: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    capture_verified_blob_from_root(blob_root, digest, limit, |chunk, source_size| {
+        let required = bytes
+            .len()
+            .checked_add(chunk.len())
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
+        if required > bytes.capacity() {
+            let capacity = required
+                .max(bytes.capacity().saturating_mul(2))
+                .min(usize::try_from(source_size).unwrap_or(usize::MAX));
+            bytes
+                .try_reserve_exact(capacity - bytes.len())
+                .map_err(|_| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
+        }
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })?;
+    Ok(bytes)
+}
+
+fn capture_verified_blob_from_root(
+    blob_root: &Path,
+    digest: &str,
+    limit: u64,
+    mut capture: impl FnMut(&[u8], u64) -> Result<()>,
+) -> Result<()> {
     let path = checked_existing_blob_path_from_root(blob_root, digest)?;
     let initial = verified_blob_metadata(&ensure_regular_file(&path, "content-addressed blob")?)?;
     if initial.size > limit {
@@ -2397,7 +2463,7 @@ fn read_verified_blob_from_root(blob_root: &Path, digest: &str, limit: u64) -> R
     // Keep the original handle and charge at most the admitted length plus
     // one byte. A larger caller budget cannot authorize growth during capture.
     let mut limited = (&mut input).take(read_limit);
-    let mut bytes = Vec::new();
+    let mut hasher = Sha256::new();
     let mut size = 0_u64;
     let mut chunk = [0_u8; 128 * 1024];
     loop {
@@ -2430,19 +2496,8 @@ fn read_verified_blob_from_root(blob_root: &Path, digest: &str, limit: u64) -> R
         if next_size > initial.size {
             return Err(verified_blob_changed());
         }
-        let required = bytes
-            .len()
-            .checked_add(count)
-            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
-        if required > bytes.capacity() {
-            let capacity = required
-                .max(bytes.capacity().saturating_mul(2))
-                .min(usize::try_from(initial.size).unwrap_or(usize::MAX));
-            bytes
-                .try_reserve_exact(capacity - bytes.len())
-                .map_err(|_| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
-        }
-        bytes.extend_from_slice(&chunk[..count]);
+        capture(&chunk[..count], initial.size)?;
+        hasher.update(&chunk[..count]);
         size = next_size;
     }
     #[cfg(test)]
@@ -2451,7 +2506,7 @@ fn read_verified_blob_from_root(blob_root: &Path, digest: &str, limit: u64) -> R
     if size != initial.size {
         return Err(verified_blob_changed());
     }
-    if hex::encode(Sha256::digest(&bytes)) != digest {
+    if hex::encode(hasher.finalize()) != digest {
         return Err(StorageError::InvalidBackup(
             "content-addressed blob failed digest verification".into(),
         ));
@@ -2484,7 +2539,7 @@ fn read_verified_blob_from_root(blob_root: &Path, digest: &str, limit: u64) -> R
     {
         return Err(verified_blob_changed());
     }
-    Ok(bytes)
+    Ok(())
 }
 fn blob_relative_path(digest: &str) -> Result<String> {
     validate_digest(digest)?;

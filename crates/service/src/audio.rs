@@ -1,6 +1,6 @@
 use crate::ImportLimits;
 use motionwright_domain::{DomainError, RationalTime};
-use motionwright_storage::{Result, StorageError};
+use motionwright_storage::{Result, StorageError, VerifiedBlobFile};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -77,16 +77,11 @@ fn invalid_proxy(message: impl Into<String>) -> StorageError {
     StorageError::InvalidDerivedCache(message.into())
 }
 
-fn open_audio(path: &Path) -> Result<OpenAudio> {
-    let source = File::open(path)?;
+fn open_audio(source: File) -> Result<OpenAudio> {
     let stream = MediaSourceStream::new(Box::new(source), Default::default());
-    let mut hint = Hint::new();
-    if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
-        hint.with_extension(extension);
-    }
     let format = get_probe()
         .probe(
-            &hint,
+            &Hint::new(),
             stream,
             FormatOptions::default(),
             MetadataOptions::default(),
@@ -417,7 +412,8 @@ pub fn waveform_fingerprint(source_sha256: &str, frames_per_peak: u32) -> Result
         return Err(invalid("waveform fingerprint inputs are invalid"));
     }
     let mut hasher = Sha256::new();
-    hasher.update(b"motionwright.waveform.sample-peak-max-abs");
+    // Earlier proxies could carry the right header without decoding those source bytes.
+    hasher.update(b"motionwright.waveform.sample-peak-max-abs.verified-source");
     hasher.update(WAVEFORM_PROXY_VERSION.to_le_bytes());
     hasher.update(frames_per_peak.to_le_bytes());
     hasher.update(source);
@@ -515,7 +511,7 @@ fn read_waveform_header(input: &mut File) -> Result<WaveformProxySummary> {
 }
 
 pub fn generate_waveform_proxy(
-    source_path: impl AsRef<Path>,
+    source: VerifiedBlobFile,
     source_sha256: &str,
     destination: impl AsRef<Path>,
     frames_per_peak: u32,
@@ -529,8 +525,10 @@ pub fn generate_waveform_proxy(
         return Err(invalid("waveform source digest length is invalid"));
     }
 
-    let source_path = source_path.as_ref();
-    let (mut format, mut decoder, track_id) = open_audio(source_path)?;
+    if source.sha256() != source_sha256 {
+        return Err(StorageError::InvalidBlobDigest);
+    }
+    let (mut format, mut decoder, track_id) = open_audio(source.into_file())?;
     let mut output = OpenOptions::new()
         .write(true)
         .read(true)
@@ -638,7 +636,7 @@ pub(crate) fn waveform_page_start(page_index: u64, page_size: usize) -> Result<u
 }
 
 pub fn read_waveform_page(
-    proxy_path: impl AsRef<Path>,
+    mut input: File,
     expected_source_sha256: &str,
     expected_sample_rate_hz: u32,
     expected_channels: u16,
@@ -646,7 +644,6 @@ pub fn read_waveform_page(
     page_size: usize,
 ) -> Result<WaveformPage> {
     let start_peak = waveform_page_start(page_index, page_size)?;
-    let mut input = File::open(proxy_path)?;
     let summary = read_waveform_header(&mut input)?;
     if !summary
         .source_sha256
@@ -752,6 +749,12 @@ mod tests {
         assert_eq!(measured.duration, RationalTime::new(3, 2).unwrap());
     }
 
+    fn capture_waveform_source(root: &Path, path: &Path) -> VerifiedBlobFile {
+        let store = motionwright_storage::Store::open(root.join("waveform.sqlite3")).unwrap();
+        let blob = store.ingest_blob_file(path).unwrap();
+        store.prepare_verified_blob_file(&blob.sha256, blob.size_bytes)().unwrap()
+    }
+
     #[test]
     fn waveform_proxy_is_paged_and_bound_to_source_measurements() {
         let temp = tempfile::tempdir().unwrap();
@@ -767,24 +770,53 @@ mod tests {
             hex::encode(Sha256::digest(bytes))
         };
         let proxy = temp.path().join("voice.mwpeak");
-        let summary =
-            generate_waveform_proxy(&source, &source_sha256, &proxy, WAVEFORM_FRAMES_PER_PEAK)
-                .unwrap();
+        let summary = generate_waveform_proxy(
+            capture_waveform_source(temp.path(), &source),
+            &source_sha256,
+            &proxy,
+            WAVEFORM_FRAMES_PER_PEAK,
+        )
+        .unwrap();
         assert_eq!(summary.total_frames, 5_000);
         assert_eq!(summary.peak_count, 3);
 
-        let first = read_waveform_page(&proxy, &source_sha256, 8_000, 1, 0, 2).unwrap();
+        let first = read_waveform_page(File::open(&proxy).unwrap(), &source_sha256, 8_000, 1, 0, 2)
+            .unwrap();
         assert_eq!(first.peaks.len(), 2);
         assert!(first.peaks[0] > 0.99);
         assert!((0.49..0.51).contains(&first.peaks[1]));
         assert!(first.has_next);
         assert!(!first.has_previous);
 
-        let second = read_waveform_page(&proxy, &source_sha256, 8_000, 1, 1, 2).unwrap();
+        let second =
+            read_waveform_page(File::open(&proxy).unwrap(), &source_sha256, 8_000, 1, 1, 2)
+                .unwrap();
         assert_eq!(second.peaks.len(), 1);
         assert!((0.24..0.26).contains(&second.peaks[0]));
         assert!(second.has_previous);
         assert!(!second.has_next);
+    }
+
+    #[test]
+    fn waveform_proxy_refuses_to_label_different_pcm_as_the_original() {
+        let temp = tempfile::tempdir().unwrap();
+        let original = temp.path().join("original.wav");
+        let different = temp.path().join("different.wav");
+        write_pcm16_wav(&original, 8_000, 1, &[0_i16; 4_096]);
+        write_pcm16_wav(&different, 8_000, 1, &[17_i16; 4_096]);
+        let original_sha256 = hex::encode(Sha256::digest(std::fs::read(&original).unwrap()));
+        let proxy = temp.path().join("voice.mwpeak");
+
+        let error = generate_waveform_proxy(
+            capture_waveform_source(temp.path(), &different),
+            &original_sha256,
+            &proxy,
+            WAVEFORM_FRAMES_PER_PEAK,
+        )
+        .unwrap_err();
+
+        assert!(matches!(error, StorageError::InvalidBlobDigest));
+        assert!(!proxy.exists());
     }
 
     #[test]
@@ -797,9 +829,23 @@ mod tests {
             hex::encode(Sha256::digest(bytes))
         };
         let proxy = temp.path().join("voice.mwpeak");
-        generate_waveform_proxy(&source, &source_sha256, &proxy, WAVEFORM_FRAMES_PER_PEAK).unwrap();
+        generate_waveform_proxy(
+            capture_waveform_source(temp.path(), &source),
+            &source_sha256,
+            &proxy,
+            WAVEFORM_FRAMES_PER_PEAK,
+        )
+        .unwrap();
 
-        let error = read_waveform_page(&proxy, &source_sha256, 48_000, 1, 0, 32).unwrap_err();
+        let error = read_waveform_page(
+            File::open(&proxy).unwrap(),
+            &source_sha256,
+            48_000,
+            1,
+            0,
+            32,
+        )
+        .unwrap_err();
         assert!(matches!(error, StorageError::InvalidDerivedCache(_)));
     }
 }

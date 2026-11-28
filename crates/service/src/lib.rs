@@ -1010,7 +1010,7 @@ impl StudioService {
     ) -> StorageResult<WaveformPage> {
         let start_peak = audio::waveform_page_start(page_index, page_size)?;
 
-        let (track, verify_original) = {
+        let (track, verify_original, capture_original) = {
             let store = self.store.lock();
             let project = store.load_project(project_id)?;
             let track = project
@@ -1042,9 +1042,12 @@ impl StudioService {
             }
 
             let verify_original = store.prepare_verified_blob_path(&track.source_sha256);
-            (track, verify_original)
+            let capture_original = store.prepare_verified_blob_file(
+                &track.source_sha256,
+                self.import_limits.source_bytes(),
+            );
+            (track, verify_original, capture_original)
         };
-        let immutable_path = verify_original()?;
 
         let fingerprint =
             audio::waveform_fingerprint(&track.source_sha256, audio::WAVEFORM_FRAMES_PER_PEAK)?;
@@ -1055,12 +1058,16 @@ impl StudioService {
         let kind = "waveform-proxy";
 
         let hit = match self.lookup_derived_cache(&scope, kind, &fingerprint)? {
-            Some(hit) => hit,
+            Some(hit) => {
+                verify_original()?;
+                hit
+            }
             None => {
+                let source = capture_original()?;
                 let temporary = std::env::temp_dir()
                     .join(format!("motionwright-waveform-{}.mwpeak", Uuid::now_v7()));
                 let generated = audio::generate_waveform_proxy(
-                    &immutable_path,
+                    source,
                     &track.source_sha256,
                     &temporary,
                     audio::WAVEFORM_FRAMES_PER_PEAK,
@@ -1104,8 +1111,12 @@ impl StudioService {
             }
         };
 
+        let capture_proxy = self
+            .store
+            .lock()
+            .prepare_verified_blob_file(&hit.record.blob_sha256, hit.record.size_bytes);
         audio::read_waveform_page(
-            hit.blob_path,
+            capture_proxy()?.into_file(),
             &track.source_sha256,
             track.sample_rate_hz,
             track.channels,
@@ -2153,6 +2164,8 @@ mod audio_import_tests {
 
     #[test]
     fn waveform_pages_are_generated_from_the_immutable_import_and_then_reused() {
+        use sha2::{Digest, Sha256};
+
         let temp = tempfile::tempdir().unwrap();
         let service = StudioService::open(temp.path().join("studio.sqlite3")).unwrap();
         let initial = service.create_project("Paged waveform").unwrap();
@@ -2174,6 +2187,38 @@ mod audio_import_tests {
             .unwrap()
             .project;
         let track = imported.audio.voice_tracks.first().unwrap();
+
+        // Preserve the earlier key as a fixture even though its PCM is not trustworthy.
+        let legacy = temp.path().join("legacy.mwpeak");
+        let capture = service
+            .store
+            .lock()
+            .prepare_verified_blob_file(&track.source_sha256, 1024 * 1024);
+        let summary = audio::generate_waveform_proxy(
+            capture().unwrap(),
+            &track.source_sha256,
+            &legacy,
+            audio::WAVEFORM_FRAMES_PER_PEAK,
+        )
+        .unwrap();
+        let mut bytes = fs::read(&legacy).unwrap();
+        let peaks_bytes = summary.peak_count as usize * 2;
+        let peaks_start = bytes.len() - peaks_bytes;
+        bytes[peaks_start..].fill(0);
+        fs::write(&legacy, bytes).unwrap();
+        let scope = format!(
+            "project:{}:voice:{}:source:{}",
+            imported.id, track.id, track.source_sha256
+        );
+        let mut legacy_key = Sha256::new();
+        legacy_key.update(b"motionwright.waveform.sample-peak-max-abs");
+        legacy_key.update(1_u32.to_le_bytes());
+        legacy_key.update(2_048_u32.to_le_bytes());
+        legacy_key.update(hex::decode(&track.source_sha256).unwrap());
+        let legacy_key = hex::encode(legacy_key.finalize());
+        service
+            .put_derived_cache_file(&scope, "waveform-proxy", &legacy_key, &legacy, 3)
+            .unwrap();
 
         let first = service.waveform_page(imported.id, track.id, 0, 2).unwrap();
         assert_eq!(first.algorithm, "sample-peak-max-abs-v1");
