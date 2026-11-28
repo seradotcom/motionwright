@@ -12,6 +12,7 @@ Construction now accepts trusted initial app-data aliases, rejects a final link 
 | --- | --- |
 | Valid registry and saved reference | Existing schema, project/generation, size and file checks apply. |
 | Valid registry and absent JSON | Existing environment fallback and idempotent clear remain available. |
+| Registry cannot be admitted at desktop startup | The project library and offline editor still open. Runtime selection and reads return the registry error. Restore the settings directory and restart Motionwright to admit it. |
 | Missing or invalid registry directory | Error before fallback, staging or deletion; operations do not recreate or repair it. |
 | Final directory link/reparse or redirected ancestor detected before an operation | Error; preserved original and alternate registry records remain untouched. |
 | Unix directory gains group/other permissions | Error without changing those permissions or records. |
