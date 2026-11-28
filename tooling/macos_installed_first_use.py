@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Observe first use of the same-job verified macOS DMG copy through LaunchServices."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import signal
+import subprocess
+import sys
+import time
+
+from linux_cold_start import attest_persistence, read_snapshot
+from source_checkout_observation import SHA40, regular_file, require
+from storage_schema_contract import admit_checkout
+
+
+ROOT = Path(__file__).resolve().parents[1]
+REF = "refs/heads/integrate/phase1-final-composition-20261027"
+IDENTIFIER = "com.seradotcom.motionwright"
+PROJECT_TITLE = "Motion study"
+
+
+def admit_runner(env, system, machine):
+    expected = {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REPOSITORY": "seradotcom/motionwright",
+        "GITHUB_REF": REF,
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_WORKFLOW_REF": f"seradotcom/motionwright/.github/workflows/package-candidate.yml@{REF}",
+        "GITHUB_JOB": "macos",
+        "RUNNER_ENVIRONMENT": "github-hosted",
+        "MW_MACOS_CANDIDATE_SCOPE": "macos_bundle",
+        "MW_MACOS_VERIFY_FIRST_USE": "true",
+    }
+    require(system == "Darwin" and machine == "arm64" and
+            all(env.get(name) == value for name, value in expected.items()),
+            "macos_first_use_runner_not_admitted")
+    source = env.get("GITHUB_SHA", "")
+    run = env.get("GITHUB_RUN_ID", "")
+    require(SHA40.fullmatch(source) and env.get("GITHUB_WORKFLOW_SHA") == source
+            and run.isascii() and run.isdecimal(), "macos_first_use_source_not_admitted")
+    return source, run
+
+
+def publish(root, name, value):
+    fd = os.open(root / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        json.dump(value, stream, sort_keys=True, indent=2)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def owned_pids(binary, executable_for_pid):
+    found = subprocess.run(
+        ["/usr/bin/pgrep", "-u", str(os.getuid()), "-f",
+         "[/]motionwright-desktop( |$)"],
+        check=False, capture_output=True, text=True, timeout=4,
+    )
+    require(found.returncode in (0, 1), "macos_first_use_process_list_unavailable")
+    pids = found.stdout.split()
+    require(len(pids) <= 16 and all(raw.isascii() and raw.isdecimal() for raw in pids),
+            "macos_first_use_process_list_invalid")
+    matches = []
+    for raw in pids:
+        pid = int(raw)
+        try:
+            executable = executable_for_pid(pid)
+        except ValueError:
+            # A process that exited between enumeration and path lookup is gone.
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                continue
+            raise
+        if executable == binary:
+            matches.append(pid)
+    return matches
+
+
+@contextmanager
+def launch(app, binary, executable_for_pid):
+    require(not owned_pids(binary, executable_for_pid), "macos_first_use_copy_already_open")
+    child = subprocess.Popen(
+        ["/usr/bin/open", "-n", "-W", "-a", str(app)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    pid = None
+    try:
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            require(child.poll() is None, "macos_first_use_launchservices_exited")
+            matches = owned_pids(binary, executable_for_pid)
+            require(len(matches) <= 1, "macos_first_use_multiple_processes")
+            if matches:
+                pid = matches[0]
+                break
+            time.sleep(0.2)
+        require(pid is not None, "macos_first_use_process_not_observed")
+
+        def guard():
+            require(child.poll() is None and executable_for_pid(pid) == binary,
+                    "macos_first_use_installed_process_changed")
+
+        guard()
+        yield pid, guard
+    finally:
+        try:
+            if child.poll() is None and pid is not None and pid in owned_pids(binary, executable_for_pid):
+                # Close the exact observed instance, never signal by executable name.
+                os.kill(pid, signal.SIGTERM)
+                child.wait(timeout=10)
+            require(not owned_pids(binary, executable_for_pid), "macos_first_use_process_still_running")
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=4)
+
+
+def controls(ui, name, role):
+    ax = ui.ax
+    window = ui.top_window()
+    if (not ax.owns(window) or ax.text(window, "AXRole") != "AXWindow"
+            or ax.text(window, "AXTitle") != "Motionwright" or ax.flag(window, "AXMinimized")):
+        return None
+    matches = []
+    for element in ui.descend([window], limit=260, depth_limit=14):
+        if ax.text(element, "AXRole") != role:
+            continue
+        labels = ("AXTitle", "AXDescription", "AXValue")
+        if not any(ax.text(element, key) == name for key in labels):
+            if role != "AXHeading" or not any(
+                ax.owns(child) and ax.text(child, "AXRole") == "AXStaticText"
+                and ax.text(child, "AXValue") == name
+                for child in ax.children(element)
+            ):
+                continue
+        if role == "AXButton" and (not ax.enabled(element) or "AXPress" not in ax.actions(element)):
+            continue
+        if not any(ax.equal(element, other) for other in matches):
+            matches.append(element)
+    require(len(matches) <= 1, "macos_first_use_ambiguous_accessible_control")
+    return matches[0] if matches else None
+
+
+def press(ui, name, guard):
+    button = ui.await_target(lambda: controls(ui, name, "AXButton"), name)
+    guard()
+    require(ui.ax.owns(button) and ui.ax.perform(button, ui.ax.name("AXPress")) == 0,
+            "macos_first_use_press_not_acknowledged")
+
+
+def observe_project(ui):
+    ui.await_target(lambda: controls(ui, PROJECT_TITLE, "AXHeading"), "saved project heading")
+
+
+def main():
+    source, run = admit_runner(os.environ, platform.system(), platform.machine())
+    require("MOTIONWRIGHT_SEMWRIGHT_CONNECTION" not in os.environ, "macos_first_use_not_offline")
+    temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    output = temp / f"motionwright-macos-first-use-{run}-1"
+    output.mkdir(mode=0o700)
+    result = {"schema": "motionwright.macos-installed-first-use/1",
+              "source_sha": source, "run_id": run, "run_attempt": 1, "status": "NOT_VERIFIED",
+              "human_install_acceptance": "NOT_RUN", "release_published": False}
+    stage = "admit_candidate"
+    try:
+        app = temp / "motionwright-macos-smoke/installed/Motionwright.app"
+        binary = app / "Contents/MacOS/motionwright-desktop"
+        inspected = ROOT / "ci-evidence/macos-dmg-smoke.json"
+        regular_file(inspected, 2 * 1024 * 1024)
+        smoke = json.loads(inspected.read_bytes())
+        inspection = smoke["automated_inspection"]
+        original = inspection["binary"]
+        require(smoke["candidate"]["source_revision"] == source and smoke["bundle_kind"] == "dmg"
+                and inspection["status"] == "PASS"
+                and inspection["cargo_build_binding"]["status"] == "CAPTURED_ROOT_BINARY_BYTE_EXACT"
+                and regular_file(binary, 512 * 1024 * 1024) == {
+                    "bytes": original["binary_bytes"], "sha256": original["binary_sha256"]},
+                "macos_first_use_installed_binary_changed")
+        result.update(dmg_sha256=smoke["candidate_archive"]["sha256"],
+                      binary_sha256=original["binary_sha256"])
+        cohort = admit_checkout(ROOT, source)
+        data = Path.home().resolve(strict=True) / "Library/Application Support" / IDENTIFIER
+        require(not os.path.lexists(data), "macos_first_use_app_data_already_exists")
+
+        # The installed-editor harness already implements bounded, PID-owned AX.
+        sys.path.insert(0, str(ROOT / "tooling/otio-media"))
+        from kdenlive_macos_editor import Accessibility, EditorUI, editor_pid_executable
+
+        stage = "admit_accessibility"
+        first_ax = Accessibility()
+        try:
+            stage = "launch_first"
+            with launch(app, binary, editor_pid_executable) as (first_pid, guard):
+                first_ax.attach(first_pid)
+                stage = "open_first_library"
+                ui = EditorUI(first_ax, guard)
+                press(ui, "Open project library", guard)
+                stage = "create_once"
+                button = ui.await_target(
+                    lambda: controls(ui, "Create editable motion example", "AXButton"),
+                    "create the synthetic example",
+                )
+                guard()
+                publish(output, "create-intent.json", {
+                    "source_sha": source, "pid": first_pid, "title": PROJECT_TITLE,
+                })
+                require(first_ax.owns(button)
+                        and first_ax.perform(button, first_ax.name("AXPress")) == 0,
+                        "macos_first_use_create_not_acknowledged")
+                stage = "observe_created_project"
+                observe_project(ui)
+        finally:
+            first_ax.close()
+        stage = "verify_saved_sqlite"
+        initial = read_snapshot(data, storage_cohort=cohort, expected_title=PROJECT_TITLE)
+
+        stage = "launch_cold"
+        second_ax = Accessibility()
+        try:
+            with launch(app, binary, editor_pid_executable) as (second_pid, guard):
+                require(second_pid != first_pid, "macos_first_use_pid_was_reused")
+                second_ax.attach(second_pid)
+                stage = "observe_reopened_project"
+                ui = EditorUI(second_ax, guard)
+                ui.await_target(lambda: controls(ui, "Open project library", "AXButton"),
+                                "cold workspace or library entry point")
+                # If startup already restored the project, observe it without
+                # another effect. Otherwise open the one original by its title.
+                if not controls(ui, PROJECT_TITLE, "AXHeading"):
+                    press(ui, "Open project library", guard)
+                    press(ui, f"Open {PROJECT_TITLE}", guard)
+                observe_project(ui)
+        finally:
+            second_ax.close()
+        stage = "verify_reopened_sqlite"
+        reopened = read_snapshot(data, storage_cohort=cohort, expected_title=PROJECT_TITLE)
+        persistence = attest_persistence(initial, reopened)
+        require(regular_file(binary, 512 * 1024 * 1024)["sha256"] == result["binary_sha256"]
+                and admit_checkout(ROOT, source) == cohort, "macos_first_use_original_changed")
+        result.update(status="PASS", first_pid=first_pid, cold_pid=second_pid, persistence=persistence)
+        return 0
+    except (ValueError, OSError, TimeoutError, subprocess.SubprocessError, KeyError, TypeError) as error:
+        result.update(failed_stage=stage, error_kind=type(error).__name__)
+        if re.fullmatch(r"macos_first_use_[a-z_]+", str(error)):
+            result["error_code"] = str(error)
+        print(f"macOS installed first use stopped at {stage} ({type(error).__name__})", file=sys.stderr)
+        return 1
+    finally:
+        publish(output, "result.json", result)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
