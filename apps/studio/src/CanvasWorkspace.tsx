@@ -694,6 +694,7 @@ export default function CanvasWorkspace({
   timecodeMode = "ndf",
   onReturnToReview,
   onReturnToDistillation,
+  onReturnToEvaluation,
 }: {
   project: Project;
   scene: Scene | null;
@@ -715,6 +716,7 @@ export default function CanvasWorkspace({
   timecodeMode?: TimecodeMode;
   onReturnToReview?: () => void;
   onReturnToDistillation?: () => void;
+  onReturnToEvaluation?: () => void;
 }) {
   const captureSources = useSceneCaptureSourceImages(project, scene?.id ?? null);
   const firstSelectedNode = () => scene?.nodes.find(node => node.id === initialSelectedNodeId) ?? scene?.nodes[0];
@@ -1262,6 +1264,8 @@ export default function CanvasWorkspace({
         </div>
         <div className="canvas-toolbar-state">
           {visualSystemAction}
+          {onReturnToEvaluation && <button type="button" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToEvaluation}><ArrowLeft size={14} aria-hidden="true" /> Back to Creative evaluation</button>}
           {onReturnToDistillation && <button type="button" className="button compact" disabled={arrangingDisabled}
             onClick={onReturnToDistillation}><ArrowLeft size={14} aria-hidden="true" /> Back to Distillation</button>}
           {onReturnToReview && <button type="button" className="button compact"
