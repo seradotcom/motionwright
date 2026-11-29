@@ -409,18 +409,60 @@ test("editable bundled example is created from the empty library, edited and reo
   await revision(page, 1);
   await button(page, "Brief").click();
   await expect(page.getByLabel("Production objective", { exact:true })).toHaveValue(current.brief.objective);
-  await page.setViewportSize({ width: 1024, height: 768 });
+  current = await service.apply(current, { type: "rename_project",
+    title: "An editable motion study with a long library title and an intact composition frame" });
+  await page.reload();
+  await revision(page, current.revision);
+  await button(page, "Brief").click();
   await openLibrary(page);
-  await expect.poll(async () => Math.round((await dialog(page).boundingBox())!.width)).toBe(1024);
   const featured = dialog(page).locator(".project-library-item.is-current");
-  await expect(featured.locator("svg.scene-thumbnail-image")).toBeVisible();
-  await expect(featured).toContainText(current.title);
-  await page.screenshot({ path: testInfo.outputPath("current-project-cover-1024.png") });
+  const frame = featured.locator("svg.scene-thumbnail-image");
+  for (const width of [390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(async () => Math.round((await dialog(page).boundingBox())!.width)).toBe(width);
+    await expect(frame).toBeVisible();
+    await expect(featured).toContainText(current.title);
+    const contained = await frame.evaluate((element: SVGSVGElement) => {
+      const slot = element.closest(".project-library-cover")!.getBoundingClientRect();
+      const title = element.closest(".project-library-item")!.querySelector(".project-library-item-title")!.getBoundingClientRect();
+      const view = element.viewBox.baseVal, matrix = element.getScreenCTM()!;
+      const first = new DOMPoint(view.x, view.y).matrixTransform(matrix);
+      const last = new DOMPoint(view.x + view.width, view.y + view.height).matrixTransform(matrix);
+      return first.x >= slot.left - 1 && first.y >= slot.top - 1 && last.x <= slot.right + 1 && last.y <= slot.bottom + 1
+        && (title.right <= slot.left + 1 || title.top >= slot.bottom - 1 || title.bottom <= slot.top + 1);
+    });
+    expect(contained).toBe(true);
+    if (width === 390 || width === 1024) {
+      await page.screenshot({ path: testInfo.outputPath("current-project-cover-" + width + ".png") });
+    }
+  }
   await featured.getByRole("button", { name: "Continue editing", exact: true }).press("Enter");
   await expect(dialog(page)).not.toBeVisible();
-  await revision(page, 1);
+  await revision(page, current.revision);
   await expect(page.getByLabel("Production objective", { exact:true })).toHaveValue(current.brief.objective);
   expect(await service.project(current.id)).toEqual(current);
+
+  const [first, second] = current.scenes;
+  for (const node of first.nodes) {
+    current = await service.apply(current, { type: "transform_canvas_node", scene_id: first.id, node_id: node.id,
+      transform: { x: node.x, y: node.y, width: node.width, height: node.height, rotation_deg: node.rotation_deg, opacity: 0 } });
+  }
+  await page.reload();
+  await revision(page, current.revision);
+  await openLibrary(page);
+  await expect(featured.locator(".project-library-cover figcaption")).toContainText(second.name);
+  await button(page, "Close project library").click();
+  expect(await service.project(current.id)).toEqual(current);
+
+  current = await service.apply(current, { type: "set_camera", scene_id: second.id, camera: { ...second.camera, center_x: 5000 } });
+  await page.reload();
+  await revision(page, current.revision);
+  await openLibrary(page);
+  await expect(frame).toHaveCount(0);
+  await expect(featured.getByRole("button", { name: "Continue editing", exact: true })).toBeVisible();
+  await button(page, "Close project library").click();
+  expect(await service.project(current.id)).toEqual(current);
+
   expect(calls(service, "create_project")).toHaveLength(1);
   expect(calls(service, "issue_project_creation_grant")).toHaveLength(1);
   expect(await creationCopies(page)).toEqual([]);

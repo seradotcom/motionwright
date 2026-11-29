@@ -12,8 +12,8 @@ import {
   type ProjectTemplate,
 } from "./projectLibrary";
 import type { Project, PortableBundlePlan } from "./types";
-import ProjectSceneThumbnail, { canPreviewProjectScene } from "./ProjectSceneThumbnail";
-import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
+import ProjectLibraryCover from "./ProjectLibraryCover";
+import { canPreviewProjectScene } from "./ProjectSceneThumbnail";
 import type { PortableProjectSourceKind } from "./api";
 import "./project-library.css";
 
@@ -95,13 +95,19 @@ export function ProjectLibraryDialog({
   const [items, setItems] = useState<ProjectLibrarySummary[]>([]);
   const currentItem = items.find(item => item.id === currentProjectId?.toLowerCase());
   const orderedItems = currentItem ? [currentItem, ...items.filter(item => item !== currentItem)] : items;
-  const coverScene = useMemo(() => {
-    if (!currentProject || currentItem?.id !== currentProject.id.toLowerCase()
+  const coverCandidates = useMemo(() => {
+    if (!open || !currentProject || currentItem?.id !== currentProject.id.toLowerCase()
       || currentItem.generation !== currentProject.generation.toLowerCase()
       || currentItem.revision !== String(currentProject.revision)) return null;
     const captureScenes = new Set(currentProject.production_design?.capture_boards?.map(board => board.scene_id));
-    return currentProject.scenes.find(scene => !captureScenes.has(scene.id) && canPreviewProjectScene(scene)) ?? null;
-  }, [currentItem, currentProject]);
+    const candidates: Project["scenes"] = [];
+    for (const scene of currentProject.scenes) {
+      if (captureScenes.has(scene.id) || !canPreviewProjectScene(scene)) continue;
+      candidates.push(scene);
+      if (candidates.length === 3) break;
+    }
+    return candidates;
+  }, [open, currentItem, currentProject]);
   const [nextCursor, setNextCursor] = useState<ProjectLibraryCursor | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState<"refresh" | "more" | null>(null);
@@ -410,14 +416,10 @@ export function ProjectLibraryDialog({
               const pending = opening?.kind === "open" && opening.projectId === item.id;
               return (
                 <li key={item.id} className={"project-library-item" + (selected ? " is-current" : "")}>
-                  <div className="project-library-cover" aria-hidden="true">
-                    {selected && coverScene && currentProject
-                      ? <ProjectSceneThumbnail scene={coverScene} visible={open}
-                        background={canvasBackground(currentProject.visual_language.palette)}
-                        ink={inheritedTextInk(currentProject.visual_language.palette)}
-                        cameraReframes={currentProject.production_design?.camera_reframes} />
-                      : <Folder size={28} />}
-                  </div>
+                  {selected && coverCandidates && currentProject
+                    ? <ProjectLibraryCover key={JSON.stringify([currentProject.id, currentProject.generation, currentProject.revision])}
+                      project={currentProject} candidates={coverCandidates} />
+                    : <div className="project-library-cover" aria-hidden="true"><Folder size={28} /></div>}
                   <div className="project-library-item-copy">
                     <div className="project-library-item-title">
                       <strong>{item.title || "Untitled stored project"}</strong>
