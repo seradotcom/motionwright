@@ -23,9 +23,8 @@ describe("saved source Canvas is the Timeline Program editorial representation",
     expect(html).toContain('data-canvas-node-id="' + p.text.id + '"');
     expect(html).toContain('data-source-revision="' + p.project.revision + '"');
     expect(html).toContain('aria-label="Program Canvas editorial study: not native output"');
-    expect(html).toContain("DESIGN_PREVIEW");
-    expect(html).toContain("EDITORIAL SOURCE CANVAS");
-    expect(html).toContain("Native frames, crop, fonts and final AV require separate verification");
+    expect(html).toContain('aria-label="Saved Canvas editorial design monitor"');
+    expect(html).toContain('data-output-cut-scope="full"');
   });
 
   it("honors the saved ink palette and an explicit object fill with original IDs intact", () => {
@@ -86,7 +85,7 @@ describe("Program design never presents an excluded source scene as part of the 
     const p = source();
     expect(programSceneCutScope(p.scene, null)).toBe("unselected");
     expect(render(p, null)).toContain('data-output-cut-scope="unselected"');
-    expect(render(p, null)).not.toContain("SCENE EXCLUDED FROM SELECTED OUTPUT CUT");
+    expect(render(p, null)).not.toContain("Scene excluded from this output profile.");
   });
 
   it("uses Film's contract that an empty included_scene_ids list means the full sequence", async () => {
@@ -97,7 +96,7 @@ describe("Program design never presents an excluded source scene as part of the 
     expect(programSceneCutScope(p.scene, profile)).toBe("full");
     const html = render(p, profile);
     expect(html).toContain('data-output-cut-scope="full"');
-    expect(html).not.toContain("SCENE EXCLUDED FROM SELECTED OUTPUT CUT");
+    expect(html).not.toContain("Scene excluded from this output profile.");
   });
 
   it("shows a saved scene included in a partial cut without suppressing the original creative content", async () => {
@@ -109,7 +108,7 @@ describe("Program design never presents an excluded source scene as part of the 
     const html = render(p, profile);
     expect(html).toContain('data-output-cut-scope="included"');
     expect(html).toContain(p.text.text!);
-    expect(html).not.toContain("SCENE EXCLUDED FROM SELECTED OUTPUT CUT");
+    expect(html).not.toContain("Scene excluded from this output profile.");
   });
 
   it("clearly warns about a real output cut excluding the selected editable scene", async () => {
@@ -120,8 +119,7 @@ describe("Program design never presents an excluded source scene as part of the 
     expect(programSceneCutScope(p.scene, profile)).toBe("excluded");
     const html = render(p, profile);
     expect(html).toContain('data-output-cut-scope="excluded"');
-    expect(html).toContain("SCENE EXCLUDED FROM SELECTED OUTPUT CUT");
-    expect(html).toContain("This editable source scene will not be exported in this profile");
+    expect(html).toContain("Scene excluded from this output profile.");
     expect(html).toContain('role="status"');
     expect(html).toContain('data-canvas-node-id="' + p.text.id + '"');
   });

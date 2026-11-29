@@ -40,7 +40,11 @@ test("Timeline Program renders actual saved Canvas text, style and selected loca
     await expect(program(page)).toBeVisible();
     await expect(readProgramText(page,node.id)).toContainText(node.text);
     await expect(page.getByLabel("Semantic composition representation")).toHaveCount(0);
-    await expect(page.getByLabel("Saved Canvas editorial design monitor")).toContainText("Native frames, crop, fonts and final AV require separate verification");
+    await expect(page.getByLabel("Saved Canvas editorial design monitor"))
+      .toHaveAttribute("data-source-revision",String(initial.revision));
+    const thumbnail=page.locator(".tree-row").filter({has:page.getByText(scene.name,{exact:true})})
+      .locator('.scene-thumbnail-image [data-canvas-node-id="'+node.id+'"] text');
+    await expect(thumbnail).toHaveText(node.text);
     await expect(page.getByRole("button",{name:"Review final AV"})).toHaveCount(0);
 
     await button(page,"Canvas").click();
@@ -65,6 +69,8 @@ test("Timeline Program renders actual saved Canvas text, style and selected loca
     const sourceSvg=readProgramText(page,node.id);
     await expect(sourceSvg).toContainText(corrected);
     await expect(sourceSvg).toHaveAttribute("fill","#F7EAD7");
+    await expect(thumbnail).toHaveText(corrected);
+    await expect(thumbnail).toHaveAttribute("fill","#F7EAD7");
     await expect(sourceSvg).toHaveAttribute("data-text-origin","source");
     await expect(page.getByLabel("Saved Canvas editorial design monitor"))
       .toHaveAttribute("data-source-revision",String(saved.revision));
@@ -90,8 +96,9 @@ test("Timeline Program renders actual saved Canvas text, style and selected loca
     expect(localized).toMatch(/^Variante visual localizada/);
 
     const selectProfile=page.getByRole("combobox",{name:"Editor preview timebase",exact:true});
-    await selectProfile.selectOption(variant.id);
     await button(page,"Timeline").click();
+    await expect(selectProfile).toBeVisible();
+    await selectProfile.selectOption(variant.id);
     await expect(readProgramText(page,node.id)).toHaveAttribute("data-text-origin","profile");
     await expect(readProgramText(page,node.id)).toContainText(localized);
     await expect(readProgramText(page,node.id)).toHaveAttribute("fill","#F7EAD7");
@@ -109,10 +116,12 @@ test("Timeline Program renders actual saved Canvas text, style and selected loca
     ]);
     await service.close(); await service.start(); await page.reload();
     await revision(page,final.revision);
-    await selectProfile.selectOption(variant.id);
     await button(page,"Timeline").click();
+    await expect(selectProfile).toBeVisible();
+    await selectProfile.selectOption(variant.id);
     await expect(readProgramText(page,node.id)).toContainText(localized);
     await expect(readProgramText(page,node.id)).toHaveAttribute("data-text-origin","profile");
+    await expect(thumbnail).toHaveText(corrected);
     expect(await service.project(initial.id)).toEqual(final);
     expect(await service.history(initial.id,initial.revision)).toEqual(journal);
     expect(applied(service)).toHaveLength(count);

@@ -777,9 +777,9 @@ kbd {
   margin-inline: 6px;
   border-radius: 7px;
   display: grid;
-  grid-template-columns: 25px minmax(0, 1fr) 8px;
+  grid-template-columns: 48px minmax(0, 1fr) 8px;
   align-items: center;
-  gap: 4px;
+  gap: 7px;
   padding: 0 9px 0 6px;
   border: 0;
   background: transparent;
@@ -812,11 +812,25 @@ kbd {
   color: var(--text);
 }
 
-.tree-index {
-  color: var(--dim);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-variant-numeric: tabular-nums;
+.scene-thumbnail {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--muted);
+}
+
+.scene-thumbnail-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.scene-thumbnail-image + .scene-thumbnail-placeholder {
+  display: none;
 }
 
 .tree-name {
