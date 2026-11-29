@@ -264,9 +264,7 @@ fn sampled_motion_extra_spans(scene: &Scene, fps: RationalTime) -> NativeResult<
                     .iter()
                     .any(|key| key.interpolation == MotionInterpolation::EaseInOut))
         {
-            let intervals = motionwright_domain::exact_canvas_opacity_spans(opacity, scene, fps)
-                .map_err(|error| unsupported(error.to_string()))?
-                .unwrap_or_default();
+            let intervals = native_opacity_spans(opacity, scene, fps)?.unwrap_or_default();
             if opacity_track_needs_frame_samples(&intervals) {
                 let frames = intervals.iter().try_fold(0, |total, span| {
                     easing_interval_frames(span.start, span.end, fps).map(|frames| total + frames)
@@ -673,6 +671,31 @@ fn opacity_track_needs_frame_samples(intervals: &[motionwright_domain::CanvasOpa
             .any(|pair| pair[0].end == pair[1].start)
 }
 
+fn native_opacity_spans(
+    node: &CanvasNode,
+    scene: &Scene,
+    fps: RationalTime,
+) -> NativeResult<Option<Vec<motionwright_domain::CanvasOpacitySpan>>> {
+    motionwright_domain::exact_canvas_opacity_spans(node, scene, fps).map_err(|error| {
+        let partial = node
+            .keyframes
+            .iter()
+            .filter(|key| {
+                key.property == MotionProperty::Opacity && key.value > 0.0 && key.value < 1.0
+            })
+            .min_by_key(|key| key.at);
+        if let Some(key) = partial {
+            let layer = canvas_layer_label(node);
+            unsupported(format!(
+                "{layer} has a partial opacity key ({}). Native Film requires 0 or 1 at opacity keyframes.",
+                key.value
+            ))
+        } else {
+            unsupported(error.to_string())
+        }
+    })
+}
+
 /// Admit the authored binary endpoints and preserve opacity at output ticks.
 fn native_exact_opacity_fade(
     node: &CanvasNode,
@@ -707,9 +730,7 @@ fn native_exact_opacity_fade(
     }
     let fps = RationalTime::new(i64::from(frame_rate.num), i64::from(frame_rate.den))
         .map_err(|_| fail())?;
-    let Some(intervals) = motionwright_domain::exact_canvas_opacity_spans(node, scene, fps)
-        .map_err(|error| unsupported(error.to_string()))?
-    else {
+    let Some(intervals) = native_opacity_spans(node, scene, fps)? else {
         return Ok(None);
     };
     let mut fades = Vec::new();
@@ -7336,6 +7357,24 @@ mod tests {
         set_exact_linear_opacity_keys(&mut baseline.scenes[0].nodes[0]);
         let opts = fixture_options(&baseline);
         let deliverable_id = baseline.deliverables[0].id;
+
+        for curve in [MotionInterpolation::Linear, MotionInterpolation::EaseInOut] {
+            let mut partial_entrance = baseline.clone();
+            let layer = &mut partial_entrance.scenes[0].nodes[0];
+            layer.name = "Active indicator".into();
+            layer.keyframes[0].value = 0.22;
+            layer.keyframes[1].interpolation = curve;
+
+            let saved = partial_entrance.clone();
+            let error =
+                build_motion_canvas_segments(&partial_entrance, deliverable_id, &opts).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Unsupported);
+            assert_eq!(
+                error.message,
+                "Layer \"Active indicator\" has a partial opacity key (0.22). Native Film requires 0 or 1 at opacity keyframes."
+            );
+            assert_eq!(partial_entrance, saved);
+        }
 
         let mut off_frame = baseline.clone();
         off_frame.scenes[0].nodes[0].keyframes[1].at = RationalTime::new(1, 7).unwrap();
