@@ -380,10 +380,10 @@ test("production jobs workspace never fabricates runtime evidence in browser dem
 
   await expect(page.getByRole("region", { name: "Production jobs" })).toBeVisible();
   await expect(page.getByText("No canonical render job receipts yet.", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Browser demo mode intentionally does not fabricate runtime jobs/)).toBeVisible();
-  await expect(page.getByText(/A cancellation request stays unconfirmed until/)).toBeVisible();
+  await expect(page.getByText("Open Studio desktop to view saved job receipts.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Canonical production job receipts" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Refresh production receipts" })).toBeDisabled();
-  await expect(page.getByText(/Local receipts read/)).toBeVisible();
+  await expect(page.getByText(/Last refresh/)).toBeVisible();
 });
 
 test("portable project delivery is truthful in browser demo mode", async ({ page }) => {

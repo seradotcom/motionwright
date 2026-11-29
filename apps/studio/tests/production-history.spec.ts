@@ -96,7 +96,7 @@ test("history enumerates all local jobs beyond recent-window limit with no drive
   await expect(history.getByRole("row")).toHaveCount(43);
   await expect(page.getByText("42 / 42 historical jobs")).toBeVisible();
   await expect(page.getByRole("button", { name: "Load older production jobs" })).toBeDisabled();
-  await expect(page.getByText("complete at verified snapshot")).toBeVisible();
+  await expect(page.getByText("Verified snapshot complete", { exact: true })).toBeVisible();
 
   const snapshotRequests = await page.evaluate(() => (
     window as unknown as { __HISTORY_JOBS__: { requests: Array<Record<string, unknown>> } }
