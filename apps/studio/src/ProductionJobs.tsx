@@ -1,5 +1,4 @@
 import {
-  Activity,
   CircleCheck,
   CircleDashed,
   Clock3,
@@ -132,18 +131,18 @@ function JobRow({
 
   return (
     <div className="jobs-ledger-row" role="row">
-      <div className="job-ref-cell" role="cell">
+      <div className="job-ref-cell" role="cell" data-column="Job">
         <strong className="mono" title={job.job_ref}>{shortRef(job.job_ref)}</strong>
         <span>
           {job.local_observations} observation{job.local_observations === 1 ? "" : "s"}
         </span>
         {job.provider_generation != null && <span>Provider generation {job.provider_generation}</span>}
       </div>
-      <div role="cell">
+      <div role="cell" data-column="Provider">
         <strong>{providerLabel(job.provider)}</strong>
         <span className="mono">{job.provider}</span>
       </div>
-      <div role="cell">
+      <div role="cell" data-column="Execution">
         <span className={"job-state job-state-" + job.state}>
           <StateMark state={job.state} />
           {stateLabels[job.state]}
@@ -187,17 +186,17 @@ function JobRow({
           </span>
         )}
       </div>
-      <div role="cell">
+      <div role="cell" data-column="Base revision">
         <strong className="mono">r{job.revision}</strong>
         <span className="mono" title={job.generation}>{job.generation.slice(0, 8)}…</span>
       </div>
-      <div role="cell">
+      <div role="cell" data-column="Applicability">
         <span className={"job-applicability job-applicability-" + job.applicability}>
           {job.applicability.toUpperCase()}
         </span>
         <span>{job.applicability === "current" ? "Applies to open revision" : "Historical result"}</span>
       </div>
-      <div className="job-observation-cell" role="cell">
+      <div className="job-observation-cell" role="cell" data-column="Last observation">
         <strong>{observationLabel(job)}</strong>
         <span>{observedAt(job.last_observed_at)}</span>
         <span>
@@ -591,10 +590,6 @@ export default function ProductionJobsWorkspace({
       <header className="workspace-heading jobs-heading">
         <div>
           <h2>Production jobs</h2>
-          <p>
-            Durable correlation projected from Motionwright receipts. Semwright remains the
-            execution, cancellation and runtime-state authority.
-          </p>
         </div>
         <div className="jobs-heading-actions">
           <span className="count-label" aria-live="polite">
@@ -604,17 +599,15 @@ export default function ProductionJobsWorkspace({
                 : historicalJobs.length + " / " + historicalTotal + " historical jobs"
               : loading ? "Reading receipts…" : jobs.length + (jobs.length === 1 ? " job" : " jobs")}
           </span>
-          <span className="jobs-read-at">
-            {lastReadAt ? "Local receipts read " + observedAt(lastReadAt) : "No successful receipt read yet"}
-          </span>
+          {lastReadAt && <span className="jobs-read-at">Last refresh {observedAt(lastReadAt)}</span>}
           <button
             type="button"
             className="button compact"
             aria-label={historyOpen ? "Back to recent jobs" : "Browse full production history"}
             disabled={!desktopMode}
             title={historyOpen
-              ? "Return to the lightweight latest-window job projection."
-              : "On-demand, locally persisted historical jobs at a fixed receipt watermark."}
+              ? "Show recent jobs."
+              : "Open a saved snapshot of production job receipts."}
             onClick={openHistory}
           >
             {historyOpen ? "Recent jobs" : "Full history"}
@@ -623,7 +616,7 @@ export default function ProductionJobsWorkspace({
             aria-label="Inspect MLT receipt inventory"
             disabled={!desktopMode || mltInventoryBusy}
             onClick={() => { void readMltInventory(); }}>
-            {mltInventoryBusy ? "Inspecting…" : "MLT lifetime"}
+            {mltInventoryBusy ? "Inspecting…" : "MLT inventory"}
           </button>
           <button
             type="button"
@@ -631,7 +624,7 @@ export default function ProductionJobsWorkspace({
             aria-label="Refresh production receipts"
             disabled={!desktopMode || loading || refreshing}
             title={desktopMode
-              ? "Read persisted Motionwright receipts only; this does not query the driver."
+              ? "Read locally saved production receipts."
               : "Native receipt storage requires the desktop runtime."}
             onClick={() => refreshRef.current()}
           >
@@ -640,19 +633,6 @@ export default function ProductionJobsWorkspace({
           </button>
         </div>
       </header>
-
-      <div className="jobs-authority-strip">
-        <Activity size={15} aria-hidden="true" />
-        <div>
-          <strong>Execution state and result applicability are separate.</strong>
-          <span>
-            A late successful render can be STALE. A cancellation request stays unconfirmed until
-            the canonical driver reports CANCELLED. Automatic refresh only rereads local receipts.
-            The optional Check original status button makes one explicit read-only Broker
-            observation for the original acknowledged job; it never restarts or advances it.
-          </span>
-        </div>
-      </div>
 
       {mltInventoryError && (
         <div className="jobs-inline-error" role="alert" aria-label="MLT inventory unavailable">
@@ -679,17 +659,7 @@ export default function ProductionJobsWorkspace({
               : "Native cancellation has not been confirmed"}</strong>
             <span>{recovery.affectedJobs} current-revision native job
               {recovery.affectedJobs === 1 ? "" : "s"} need owner reconciliation.</span>
-            <span>
-              Do not automatically start a replacement render or mark output complete.
-              Review the original job in the owner-authorized Semwright Broker/Driver Host;
-              only a canonical terminal result plus independently verified media establishes success.
-              If its provider generation is gone, leave the original result UNKNOWN.
-            </span>
-            <span>
-              Refresh receipts only reads Motionwright's local journal; it never queries,
-              restarts, cancels or grants permission to the native provider.
-              Historical snapshots can be incomplete until all pages are loaded.
-            </span>
+            <span>Do not automatically start a replacement render. Verify the original result and its media. If the original provider is unavailable, leave the original result UNKNOWN.</span>
           </div>
         </div>
       )}
@@ -704,8 +674,7 @@ export default function ProductionJobsWorkspace({
         <div className="jobs-history-banner" role="region" aria-label="Historical production snapshot">
           <div>
             <strong>Read-only historical snapshot</strong>
-            <span>All locally persisted job receipts as of one verified watermark.
-              New status receipts require restarting the snapshot; no driver is queried.</span>
+            <span>Restart history to include newer receipts.</span>
             {historicalReadAt && <span>Snapshot read {observedAt(historicalReadAt)}</span>}
           </div>
           <button type="button" className="button compact"
@@ -742,14 +711,12 @@ export default function ProductionJobsWorkspace({
             "No canonical render job receipts yet."}</strong>
           <span>
             {historyOpen
-              ? historicalError
-                ? "The history read failed; restart to validate the receipt stream again."
-                : "All persisted observations are checked without invoking the native driver."
+              ? historicalError && "Restart history to try again."
               : error
-                ? "Receipt read failed. Use Refresh receipts to try again; no driver action was dispatched."
+                ? "Select Refresh receipts to try again."
                 : desktopMode
-                  ? "Start production through the Semwright-backed production boundary to create traceable job evidence."
-                  : "Browser demo mode intentionally does not fabricate runtime jobs or render evidence."}
+                  ? "Render jobs appear here after their first receipt."
+                  : "Open Studio desktop to view saved job receipts."}
           </span>
         </div>
       ) : (
@@ -797,10 +764,6 @@ export default function ProductionJobsWorkspace({
           </button>
         </div>
       )}
-      <footer className="jobs-footnote">
-        Local observations are derived from immutable request receipts; they do not mint Project
-        Graph admission, Effect Conformance PASS, creative approval, or new runtime authority.
-      </footer>
     </section>
   );
 }

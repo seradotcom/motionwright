@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from "react";
-import {Image as ImageIcon,Play,X} from "lucide-react";
+import {CircleDashed,Image as ImageIcon,Play,TriangleAlert,X} from "lucide-react";
 import type {Asset,Project} from "./types";
 import {assetPreviewSupported,closeAssetPreview,openAssetPreview,type AssetPreviewDescriptor} from "./assetPreview";
 import "./original-asset-preview.css";
@@ -9,7 +9,7 @@ export default function OriginalAssetPreviewButton({project,asset,disabled}:{pro
   if(!assetPreviewSupported(asset))return null;
   return <>
     <button type="button" className="plain-icon" aria-label={"Preview original "+asset.name}
-      title="Preview the imported original" disabled={disabled} onClick={()=>setOpen(true)}>{asset.media_type.startsWith("image/")?<ImageIcon size={13}/>:<Play size={13}/>}</button>
+      title="Preview the imported original" disabled={disabled} onClick={()=>setOpen(true)}>{asset.media_type.startsWith("image/")?<ImageIcon size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}</button>
     {open&&<OriginalAssetPreview project={project} asset={asset} onClose={()=>setOpen(false)}/>}
   </>;
 }
@@ -51,29 +51,57 @@ function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Ass
     const value=media.current?.duration;
     if(value!==undefined&&Number.isFinite(value)&&value>0)setDuration(value);
   };
-  const failed=()=>{setReady(false);setError("This original could not be decoded or its saved source changed. Reopen it after checking the file and available media codecs.");};
+  const failed=()=>{
+    setReady(false);
+    setError("Check that the saved file is intact and that Studio can play its format.");
+  };
   return <dialog className="original-asset-preview" ref={dialog} aria-labelledby="original-asset-preview-title"
     onCancel={event=>{event.preventDefault();onClose();}}>
-    <header><div><h2 id="original-asset-preview-title" ref={heading} tabIndex={-1}>Original imported media</h2>
-      <p>{asset.name}</p></div>
-      <button type="button" className="plain-icon" aria-label="Close original preview" onClick={onClose}><X size={18}/></button></header>
-    <p>Review the original file saved with this project. This preview does not change the edit or create a rendered deliverable.</p>
-    {asset.media_type.startsWith("image/")&&<p>Static PNG and JPEG previews support files up to 16 MiB, 8,192 pixels per side and 16,777,216 pixels in total.</p>}
-    {descriptor&&(descriptor.media_type==="image/png"||descriptor.media_type==="image/jpeg"?
-      <img key={descriptor.stream_token} src={descriptor.url} alt={"Original image "+asset.name}
-        onLoad={event=>{const image=event.currentTarget;setDimensions({width:image.naturalWidth,height:image.naturalHeight});setReady(true);}}
-        onError={failed}/>:
-      descriptor.media_type==="video/mp4"?
-      <video ref={attachMedia} aria-label={"Original video "+asset.name} controls playsInline preload="metadata"
-        onLoadedMetadata={loaded} onCanPlay={()=>setReady(true)} onError={failed}/>:
-      <audio ref={attachMedia} aria-label={"Original audio "+asset.name} controls preload="metadata"
-        onLoadedMetadata={loaded} onCanPlay={()=>setReady(true)} onError={failed}/>)}
-    {!descriptor&&!error&&<p role="status">Checking the saved original...</p>}
-    {ready&&!error&&<p role="status">Original media ready{duration!==null?" · "+duration.toFixed(2)+" seconds":""}</p>}
-    {ready&&!error&&dimensions&&<p>{dimensions.width} × {dimensions.height} pixels</p>}
-    {error&&<div><p role="alert">{error}</p><button type="button" className="button" onClick={()=>setAttempt(value=>value+1)}>Reopen original media</button></div>}
-    {descriptor&&<dl><dt>Saved source</dt><dd>Revision {descriptor.revision} · {(descriptor.size_bytes/1024/1024).toFixed(2)} MiB</dd>
-      <dt>SHA-256</dt><dd className="original-asset-digest">{descriptor.sha256}</dd></dl>}
-    <footer><button type="button" className="button button-primary" onClick={onClose}>Close preview</button></footer>
+    <header>
+      <div>
+        <h2 id="original-asset-preview-title" ref={heading} tabIndex={-1}>Original imported media</h2>
+        <p title={asset.name}>{asset.name}</p>
+      </div>
+      <button type="button" className="icon-button" aria-label="Close preview" title="Close preview" onClick={onClose}>
+        <X size={18} aria-hidden="true"/>
+      </button>
+    </header>
+    <div className="original-asset-body">
+      {descriptor&&<div className="original-asset-media" hidden={Boolean(error)}>
+        {descriptor.media_type==="image/png"||descriptor.media_type==="image/jpeg"?
+          <img key={descriptor.stream_token} src={descriptor.url} alt={"Original image "+asset.name}
+            onLoad={event=>{const image=event.currentTarget;setDimensions({width:image.naturalWidth,height:image.naturalHeight});setReady(true);}}
+            onError={failed}/>:
+          descriptor.media_type==="video/mp4"?
+          <video ref={attachMedia} aria-label={"Original video "+asset.name} controls playsInline preload="metadata"
+            onLoadedMetadata={loaded} onCanPlay={()=>setReady(true)} onError={failed}/>:
+          <audio ref={attachMedia} aria-label={"Original audio "+asset.name} controls preload="metadata"
+            onLoadedMetadata={loaded} onCanPlay={()=>setReady(true)} onError={failed}/>}
+      </div>}
+      {!error&&!ready&&<p className="original-asset-status" role="status">
+        <CircleDashed size={16} aria-hidden="true"/> Checking the saved original…
+      </p>}
+      {error&&<div className="original-asset-error">
+        <div role="alert">
+          <TriangleAlert size={16} aria-hidden="true"/>
+          <div><strong>Preview unavailable</strong><p>{error}</p></div>
+        </div>
+        <button type="button" className="button" onClick={()=>setAttempt(value=>value+1)}>Reopen original media</button>
+      </div>}
+      {descriptor&&<div className="original-asset-details">
+        <div>
+          {ready&&!error&&dimensions&&<span>{dimensions.width} × {dimensions.height} pixels</span>}
+          {ready&&!error&&duration!==null&&<span>{duration.toFixed(2)} seconds</span>}
+        </div>
+        <details>
+          <summary>Source details</summary>
+          <dl>
+            <dt>Revision</dt><dd>r{descriptor.revision}</dd>
+            <dt>Size</dt><dd>{(descriptor.size_bytes/1024/1024).toFixed(2)} MiB</dd>
+            <dt>SHA-256</dt><dd className="original-asset-digest">{descriptor.sha256}</dd>
+          </dl>
+        </details>
+      </div>}
+    </div>
   </dialog>;
 }

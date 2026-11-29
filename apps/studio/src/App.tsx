@@ -746,39 +746,36 @@ function StoryboardView({
   return (
     <div className="workspace-scroll storyboard-view">
       <header className="workspace-heading">
-        <div>
-          <h2>Storyboard</h2>
-          <p>Persistent scene identity, timing and realization choice.</p>
+        <h2>Storyboard</h2>
+        <div className="storyboard-actions">
+          <span className="count-label">{project.scenes.length} {project.scenes.length === 1 ? "scene" : "scenes"}</span>
+          <button className="button" disabled={!selectedSceneId} onClick={onEditTiming}>Edit beat timeline</button>
         </div>
-        <button className="secondary-button" disabled={!selectedSceneId} onClick={onEditTiming}>Edit beat timeline</button>
-        <span className="count-label">{project.scenes.length} scenes</span>
       </header>
-      <div className="storyboard-strip">
-        {project.scenes.map((scene, index) => (
-          <button
-            key={scene.id}
-            type="button"
-            className={"story-card " + (scene.id === selectedSceneId ? "selected" : "")}
-            onClick={() => onSelect(scene.id)}
-          >
-            <div className="story-frame">
-              <span>{String(index + 1).padStart(2, "0")}</span>
-              <div className="story-frame-mark">{scene.name.slice(0, 1)}</div>
-            </div>
-            <div className="story-copy">
-              <div className="story-title-row">
+      {project.scenes.length === 0 ? <p className="storyboard-empty">Add a scene to start your storyboard.</p> : (
+        <div className="storyboard-strip" role="group" aria-label="Scenes in storyboard order">
+          {project.scenes.map((scene, index) => (
+            <button
+              key={scene.id}
+              type="button"
+              className="story-card"
+              aria-pressed={scene.id === selectedSceneId}
+              onClick={() => onSelect(scene.id)}
+            >
+              <span className="story-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+              <div className="story-copy">
                 <strong>{scene.name}</strong>
-                <StatusPill state={scene.status} />
+                {scene.objective && <p>{scene.objective}</p>}
               </div>
-              <p>{scene.objective || "No objective yet."}</p>
+              <StatusPill state={scene.status} />
               <div className="story-meta">
-                <span>{formatTime(seconds(scene.duration), rate, mode)}</span>
                 <span>{rendererLabels[scene.renderer]}</span>
+                <span className="mono">{formatTime(seconds(scene.duration), rate, mode)}</span>
               </div>
-            </div>
-          </button>
-        ))}
-      </div>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
