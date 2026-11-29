@@ -1,4 +1,4 @@
-import { Clock3, LockKeyhole, Settings2, Unlock } from "lucide-react";
+import { Clock3, LockKeyhole, Move, Settings2, Unlock } from "lucide-react";
 import SceneBeatEditor from "./SceneBeatEditor";
 import { useRef, useState } from "react";
 import type { Ref } from "react";
@@ -46,6 +46,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
   const locks = project.locks.filter((lock) => lock.resource === resource);
   const timingLocked = locks.some((lock) => lock.kind === "timing");
   const contentLocked = locks.some((lock) => lock.kind === "content");
+  const positionLocked = locks.some((lock) => lock.kind === "position");
   const rendererLocked = locks.some(lock => lock.kind === "renderer");
   const rendererSource = JSON.stringify([project.id, project.generation, project.active_branch, project.revision, scene.id]);
   const [rendererChoice, setRendererChoice] = useState<{ source: string; value: RendererKind } | null>(null);
@@ -241,6 +242,10 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           </button>
           <button type="button" className="button compact" onClick={() => commit({ type: "set_lock", resource, kind: "timing", note: "Protected timing" })}>
             <Clock3 size={13} /> Timing
+          </button>
+          <button type="button" className="button compact" aria-label="Lock position" disabled={positionLocked}
+            onClick={() => commit({ type: "set_lock", resource, kind: "position", note: "Protected position" })}>
+            <Move size={13} aria-hidden="true" /> Position
           </button>
         </div>
       </section>
