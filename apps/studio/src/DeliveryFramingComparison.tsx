@@ -13,24 +13,70 @@ type Props = {
   onOpenCanvas: (sceneId: string, sceneTime: number) => void;
 };
 
-export default function DeliveryFramingComparison(props: Props) {
-  const { project, scene } = props;
-  const [open, setOpen] = useState(false);
-  if (project.deliverables.length < 2) return null;
-  return <details className="delivery-framing-comparison detail-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><ChevronRight size={14} aria-hidden="true" /><PanelsLeftRight size={15} aria-hidden="true" /> Compare framing</summary>
-    {open && (scene?.renderer === "motion-canvas"
-      ? <FramingStudy key={JSON.stringify([project.id, project.generation, project.active_branch, scene.id])}
-        {...props} scene={scene}/>
-      : <p className="production-help">Select a Canvas scene to compare its framing.</p>)}
-  </details>;
+function scenePreviewTime(scene: Scene, playhead: number) {
+  const time = playhead - seconds(scene.start);
+  return time >= 0 && time < seconds(scene.duration) ? Math.round(time * 1000) / 1000 : 0;
 }
 
-function FramingStudy({ project, scene, active, playhead, onOpenCanvas }: Props & { scene: Scene }) {
+function aspectLabel(width: number, height: number) {
+  let left = width;
+  let right = height;
+  while (right) [left, right] = [right, left % right];
+  return left ? (width / left) + ":" + (height / left) : "Unavailable";
+}
+
+export default function DeliveryFramingComparison({ outputStatus, audioFormat, ...props }: Props & {
+  outputStatus: string;
+  audioFormat: string;
+}) {
+  const { project, scene, active, playhead } = props;
+  const [open, setOpen] = useState(false);
+  const canCompare = project.deliverables.length > 1;
+  const canvasScene = scene?.renderer === "motion-canvas" ? scene : null;
+  const previewScene = canvasScene && (!active.included_scene_ids.length || active.included_scene_ids.includes(canvasScene.id))
+    ? canvasScene : null;
+  const images = useSceneCaptureSourceImages(project, canvasScene?.id ?? null);
+  const framesPerSecond = Number(active.frame_rate.num) / Number(active.frame_rate.den);
+  const frameRate = framesPerSecond.toLocaleString(undefined, { maximumFractionDigits: 3 });
+
+  return <div className="delivery-framing-tools">
+    <section className="delivery-profile-overview" aria-label="Saved profile overview">
+      <dl>
+        <div><dt>Aspect</dt><dd>{aspectLabel(active.width, active.height)}</dd></div>
+        <div><dt>Resolution</dt><dd>{active.width} × {active.height}</dd></div>
+        <div><dt>Frame rate</dt><dd>{frameRate} fps</dd></div>
+        <div><dt>Audio</dt><dd>{audioFormat}</dd></div>
+        <div className="delivery-overview-output"><dt>Output</dt><dd>{outputStatus}</dd></div>
+      </dl>
+      {(!open || !canCompare) && <figure className="delivery-profile-preview">
+        {previewScene && !images.error && images.status !== "loading"
+          ? <ProfileCompositionStudy project={project} scene={previewScene} profile={active}
+            time={scenePreviewTime(previewScene, playhead)} label={active.name + " saved framing preview"}
+            imageSources={images.images} compact />
+          : <p role="status">{images.status === "loading" && previewScene ? "Loading saved framing…"
+            : images.error && previewScene ? "Original captures unavailable"
+              : canvasScene ? "Scene excluded from this profile" : "Framing preview unavailable"}</p>}
+        <figcaption>Saved framing{previewScene && <span>{previewScene.name}</span>}</figcaption>
+      </figure>}
+    </section>
+    {canCompare && <details className="delivery-framing-comparison detail-disclosure" open={open}
+      onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary><ChevronRight size={14} aria-hidden="true" /><PanelsLeftRight size={15} aria-hidden="true" /> Compare framing</summary>
+      {open && (canvasScene
+        ? <FramingStudy key={JSON.stringify([project.id, project.generation, project.active_branch, canvasScene.id])}
+          {...props} scene={canvasScene} images={images}/>
+        : <p className="production-help">Select a Canvas scene to compare its framing.</p>)}
+    </details>}
+  </div>;
+}
+
+function FramingStudy({ project, scene, active, playhead, onOpenCanvas, images }: Props & {
+  scene: Scene;
+  images: ReturnType<typeof useSceneCaptureSourceImages>;
+}) {
   const duration = seconds(scene.duration);
   const limit = Math.max(0, Math.floor((duration - .001) * 1000) / 1000);
-  const initial = playhead - seconds(scene.start);
-  const [sceneTime, setSceneTime] = useState(() => initial >= 0 && initial < duration ? Math.round(initial * 1000) / 1000 : 0);
+  const [sceneTime, setSceneTime] = useState(() => scenePreviewTime(scene, playhead));
   const [comparisonId, setComparisonId] = useState("");
   const time = Math.min(sceneTime, limit);
   const alternatives = project.deliverables.filter(profile => profile.id !== active.id);
@@ -38,7 +84,6 @@ function FramingStudy({ project, scene, active, playhead, onOpenCanvas }: Props 
     ?? alternatives.find(profile => profile.id === active.parent_profile_id)
     ?? alternatives.find(profile => profile.width !== active.width || profile.height !== active.height)
     ?? alternatives[0];
-  const images = useSceneCaptureSourceImages(project, scene.id);
   if (!comparison) return null;
 
   return <section className="delivery-framing-study" aria-label="Saved framing comparison">

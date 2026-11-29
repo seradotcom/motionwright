@@ -1,3 +1,58 @@
+.delivery-framing-tools {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+}
+.delivery-profile-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.delivery-profile-overview dl {
+  flex: 1 1 250px;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+.delivery-profile-overview dt,
+.delivery-profile-preview figcaption {
+  color: var(--muted);
+  font-size: 12px;
+}
+.delivery-profile-overview dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.delivery-overview-output { grid-column: 1 / -1; }
+.delivery-profile-preview {
+  flex: 0 1 152px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+}
+.delivery-profile-preview .framing-preview-mat { height: 86px; padding: 4px; }
+.delivery-profile-preview figcaption {
+  display: grid;
+  gap: 2px;
+  margin-block-start: 5px;
+  overflow-wrap: anywhere;
+}
+.delivery-profile-preview figcaption span { font-size: 11px; }
+.delivery-profile-preview p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.delivery-profile-preview .production-error ul { margin-block: 5px 0; padding-inline-start: 16px; }
+
 .delivery-framing-comparison > summary {
   color: var(--text);
   font-size: 13px;

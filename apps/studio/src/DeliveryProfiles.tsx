@@ -90,6 +90,12 @@ function retainOriginalMasterSelection(project: Project, profileId: string,
   if (selection) retainedNativeAvReviewSelections.remember(project, profileId, selection);
 }
 
+const audioCodecLabel: Record<DeliverableProfile["audio_codec"], string> = {
+  aac: "AAC",
+  pcm_s16_le: "PCM 16-bit",
+  opus: "Opus",
+};
+
 const codecLabel: Record<DeliverableProfile["video_codec"], string> = {
   h264: "H.264",
   hevc: "HEVC",
@@ -786,6 +792,17 @@ export default function DeliveryProfiles({
       || currentMultiMaster?.evidence_scope === "native-captioned-multisegment-av-review-only-not-decoded-pixel-approved")
     : Boolean(retainedReview?.reviewOnly);
   const currentExport = exportEvidence?.deliverable_id === selected?.id ? exportEvidence : null;
+  const previousOutputRevision = Math.max(
+    currentExport?.revision ?? -1, currentAv?.revision ?? -1,
+    currentMultiMaster?.revision ?? -1, visibleEvidence?.revision ?? -1,
+  );
+  const outputStatus = currentExport?.revision === project.revision && currentExport.source_current
+    ? "MP4 exported"
+    : activeReviewToken ? "MP4 ready for review"
+      : currentMotion ? "Frames verified"
+        : previousOutputRevision >= 0 && previousOutputRevision < project.revision
+          ? "Earlier output at r" + previousOutputRevision
+          : "No output verified";
   const reviewAvailable = Boolean(desktopMode && selected && !profileDraftBlocked
     && Boolean(reviewToken));
   const exportReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
@@ -1311,7 +1328,8 @@ export default function DeliveryProfiles({
 
 
             <DeliveryFramingComparison project={project} active={selected} scene={scene}
-              playhead={playhead} onOpenCanvas={onOpenCanvas} />
+              playhead={playhead} onOpenCanvas={onOpenCanvas} outputStatus={outputStatus}
+              audioFormat={audioCodecLabel[selected.audio_codec] + ", " + selected.audio_sample_rate_hz / 1000 + " kHz"} />
 
             <fieldset className="delivery-profile-settings" disabled={filmDraft.pending} aria-label="Output profile settings">
             {parentProfile && (
@@ -1408,9 +1426,7 @@ export default function DeliveryProfiles({
                 <label>
                   <span className="field-label">Audio codec</span>
                   <select value={draft.audio_codec} onChange={(event) => setDraft({ ...draft, audio_codec: event.target.value as DeliverableProfile["audio_codec"] })}>
-                    <option value="aac">AAC</option>
-                    <option value="pcm_s16_le">PCM 16-bit</option>
-                    <option value="opus">Opus</option>
+                    {Object.entries(audioCodecLabel).map(([codec, label]) => <option key={codec} value={codec}>{label}</option>)}
                   </select>
                 </label>
                 <label>
