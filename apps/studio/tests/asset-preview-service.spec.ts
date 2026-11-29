@@ -119,7 +119,7 @@ test("Assets decodes original PNG and JPEG from reopened CAS with exact bytes an
     await service.attachFixturePage(page,project.id);await page.goto("/");
     await page.getByRole("button", { name: "Media", exact: true }).press("Enter");
     const media = page.getByRole("region", { name: "Media library", exact: true });
-    await expect(media).toBeVisible();
+    await expect(media.getByRole("heading", { name: "Media", exact: true })).toBeFocused();
     await page.setViewportSize({ width: 390, height: 850 });
     const filter = media.getByRole("searchbox", { name: "Find assets", exact: true });
     for(const item of originals){
@@ -128,6 +128,11 @@ test("Assets decodes original PNG and JPEG from reopened CAS with exact bytes an
       const asset = assets.getByRole("button").filter({ hasText: item.name });
       await asset.press("Enter");
       await expect(asset).toHaveAttribute("aria-pressed", "true");
+      const detail = media.getByRole("heading", { name: item.name, exact: true });
+      await expect(detail).toBeFocused();
+      await expect(detail).toBeInViewport();
+      await media.getByRole("button", { name: "Back to selected file", exact: true }).press("Enter");
+      await expect(asset).toBeFocused();
       await expect(media.getByRole("region", { name: "Selected asset" })).toContainText("Local file");
       await expect.poll(() => media.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
       const preview = media.getByRole("button", { name: "Preview original " + item.name, exact: true });

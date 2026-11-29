@@ -1,13 +1,17 @@
-import { useEffect, useState } from "react";
+import { ArrowUp, BookOpen, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { ProjectReadSupersededError } from "./projectMutation";
 import {
   PROJECT_NODE_PAGE_SIZE, PROJECT_SCENE_PAGE_SIZE, readProjectionNodes, readProjectionScenes,
   type ProjectionNodeCursor, type ProjectionNodePage, type ProjectionSceneCursor, type ProjectionSceneSummary, type StudioProjectView,
 } from "./projectProjection";
+import "./project-projection-workspace.css";
 
 interface Props {
   view: Extract<StudioProjectView, { kind: "projection" }>;
   busy: boolean;
+  libraryOpen: boolean;
+  rendererLabels: Record<ProjectionSceneSummary["renderer"], string>;
   notice: string | null;
   read: <R>(load: () => Promise<R>, publish: (result: R) => void) => Promise<R>;
   onLibrary: () => void;
@@ -19,15 +23,45 @@ function range(label: string, start: number, length: number, total: number): str
 }
 
 /** Bounded presentation of saved observations, never a partial editor Project. */
-export default function ProjectProjectionWorkspace({ view, busy, notice, read, onLibrary, onReload, onOpenEditor }: Props) {
+export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, rendererLabels, notice, read, onLibrary, onReload, onOpenEditor }: Props) {
   const [scenes, setScenes] = useState(view.scenes);
   const [selected, setSelected] = useState<ProjectionSceneSummary | null>(null);
   const [nodes, setNodes] = useState<ProjectionNodePage | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setScenes(view.scenes); setSelected(null); setNodes(null); setError(null); }, [view]);
+  const pendingFocus = useRef<"project" | "scenes" | "nodes" | null>("project");
+  const title = useRef<HTMLHeadingElement>(null);
+  const sceneRange = useRef<HTMLHeadingElement>(null);
+  const nodeRange = useRef<HTMLHeadingElement>(null);
+  const sceneList = useRef<HTMLOListElement>(null);
+  const nodeList = useRef<HTMLOListElement>(null);
+  const nodePanel = useRef<HTMLElement>(null);
+  const selectedScene = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    pendingFocus.current = "project";
+    setScenes(view.scenes);
+    setSelected(null);
+    setNodes(null);
+    setError(null);
+  }, [view]);
+  useEffect(() => {
+    if (busy || libraryOpen || !pendingFocus.current) return;
+    const destination = pendingFocus.current;
+    const heading = destination === "scenes" ? sceneRange.current : destination === "nodes" ? nodeRange.current : title.current;
+    if (!heading) return;
+    pendingFocus.current = null;
+    if (destination === "scenes" && sceneList.current) sceneList.current.scrollTop = 0;
+    if (destination === "nodes" && nodeList.current) nodeList.current.scrollTop = 0;
+    heading.focus({ preventScroll: true });
+    if (destination === "nodes" && matchMedia("(max-width: 719px)").matches) {
+      nodePanel.current?.scrollIntoView({ block: "start" });
+    } else {
+      heading.scrollIntoView({ block: "nearest" });
+    }
+  });
   const { head } = view;
 
   async function perform(operation: () => Promise<unknown>): Promise<void> {
+    if (busy) return;
     setError(null);
     try { await operation(); }
     catch (reason) {
@@ -37,11 +71,11 @@ export default function ProjectProjectionWorkspace({ view, busy, notice, read, o
   }
   const scenePage = (cursor: ProjectionSceneCursor | null) => perform(() => read(
     () => readProjectionScenes(head, cursor),
-    page => { setScenes(page); setSelected(null); setNodes(null); },
+    page => { pendingFocus.current = "scenes"; setScenes(page); setSelected(null); setNodes(null); },
   ));
   const nodePage = (scene: ProjectionSceneSummary, cursor: ProjectionNodeCursor | null = null) => perform(() => read(
     () => readProjectionNodes(head, scene, cursor),
-    page => { setSelected(scene); setNodes(page); },
+    page => { pendingFocus.current = "nodes"; setSelected(scene); setNodes(page); },
   ));
   const loadedNodes = new Set(nodes?.items.map(node => node.id.toLowerCase()) ?? []);
   const reference = (id: string) => id + (loadedNodes.has(id.toLowerCase()) ? " — loaded on this page" : " — not loaded on this page");
@@ -51,72 +85,98 @@ export default function ProjectProjectionWorkspace({ view, busy, notice, read, o
     ? { identity: head.identity, scene: { ordinal: selected.ordinal, id: selected.id }, next_ordinal: nodes.start_ordinal - PROJECT_NODE_PAGE_SIZE }
     : null;
 
-  return (
-    <section aria-label="Saved project pages" style={{ padding: "24px", maxWidth: "1440px", margin: "0 auto", width: "100%", boxSizing: "border-box" }}>
-      <header style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "20px", alignItems: "start" }}>
-        <div>
-          <p className="eyebrow">Saved pages</p>
-          <h1>{head.title}</h1>
-          <p>Revision {head.identity.revision}</p>
-          <p>Browse saved scenes and nodes one page at a time. Open the editor to edit the complete project.</p>
-        </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-          <button type="button" className="button" disabled={busy} onClick={onLibrary}>Open project library</button>
-          <button type="button" className="button" disabled={busy} onClick={() => void perform(onReload)}>Reload saved pages</button>
-          <button type="button" className="button button-primary" disabled={busy}
-            title="Loads the complete project for editing" onClick={() => void perform(onOpenEditor)}>Open editor</button>
-        </div>
-      </header>
+  return <section className="saved-pages" aria-label="Saved project pages">
+    <header className="saved-pages-heading">
+      <div>
+        <p className="eyebrow">Saved pages</p>
+        <h1 ref={title} tabIndex={-1}>{head.title}</h1>
+        <p className="saved-pages-revision">Revision {head.identity.revision}</p>
+      </div>
+      <div className="saved-pages-actions">
+        <button type="button" className="button" aria-disabled={busy} onClick={() => { if (!busy) onLibrary(); }}>
+          <BookOpen size={15} aria-hidden="true" /> Open project library
+        </button>
+        <button type="button" className="button button-primary" aria-disabled={busy}
+          onClick={() => void perform(onOpenEditor)}>Open editor</button>
+      </div>
+    </header>
+    <div className="saved-pages-status">
+      <button type="button" className="button saved-pages-reload" aria-disabled={busy} onClick={() => void perform(onReload)}>
+        <RotateCw size={14} aria-hidden="true" /> Reload saved pages
+      </button>
       {notice && <p role="status">{notice}</p>}
-      {busy && <p role="status" aria-live="polite">Reading saved project…</p>}
-      {error && <p role="alert">{error}</p>}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: "24px", marginTop: "24px" }}>
-        <section aria-label="Saved scenes">
-          <h2>{range("Scenes", scenes.start_ordinal, scenes.items.length, scenes.total_scenes)}</h2>
-          <p>Up to {PROJECT_SCENE_PAGE_SIZE} scene summaries are shown on each page.</p>
-          {!scenes.items.length ? <p>No saved scenes.</p> : (
-            <ol start={scenes.start_ordinal + 1} aria-label="Loaded scene summaries">
-              {scenes.items.map(scene => <li key={scene.id} style={{ marginBottom: "12px" }}>
-                <button type="button" className="button" disabled={busy}
-                  aria-label={"View nodes of " + scene.name} aria-pressed={selected?.id === scene.id}
-                  onClick={() => void nodePage(scene)}>{scene.name}</button>
-                <p>{scene.renderer} · {scene.status} · {scene.beat_count} beats · {scene.node_count} nodes</p>
-                <p>Start {scene.start.num}/{scene.start.den} s · Duration {scene.duration.num}/{scene.duration.den} s</p>
-              </li>)}
-            </ol>
-          )}
-          <nav aria-label="Scene pages" style={{ display: "flex", gap: "8px" }}>
-            <button type="button" className="button" disabled={busy || scenes.start_ordinal === 0}
+      {busy && <p role="status">Reading saved project…</p>}
+      {error && <p className="saved-pages-error" role="alert">{error}</p>}
+    </div>
+    <div className="saved-pages-grid">
+      <section className="saved-pages-panel" aria-label="Saved scenes">
+        <div className="saved-pages-toolbar">
+          <h2 ref={sceneRange} tabIndex={-1}>{range("Scenes", scenes.start_ordinal, scenes.items.length, scenes.total_scenes)}</h2>
+          <nav className="saved-pages-actions" aria-label="Scene pages">
+            <button type="button" className="button" disabled={scenes.start_ordinal === 0} aria-disabled={busy || scenes.start_ordinal === 0}
               onClick={() => void scenePage(previousScenes)}>Previous scenes</button>
-            <button type="button" className="button" disabled={busy || !scenes.next_cursor}
+            <button type="button" className="button" disabled={!scenes.next_cursor} aria-disabled={busy || !scenes.next_cursor}
               onClick={() => void scenePage(scenes.next_cursor)}>Next scenes</button>
           </nav>
-        </section>
-        <section aria-label="Saved nodes">
-          <h2>{selected ? selected.name : "Choose a saved scene"}</h2>
-          {!selected || !nodes ? <p>Choose a scene to load its first node page. Other scenes and nodes remain unloaded.</p> : <>
-            <h3>{range("Nodes", nodes.start_ordinal, nodes.items.length, nodes.total_nodes)}</h3>
-            <p>Only this node page is loaded. References to other nodes are preserved and labelled when they are off the page.</p>
-            {!nodes.items.length ? <p>No saved nodes in this scene.</p> : (
-              <ol start={nodes.start_ordinal + 1} aria-label="Loaded saved nodes">
-                {nodes.items.map(node => <li key={node.id} style={{ marginBottom: "16px", overflowWrap: "anywhere" }}>
-                  <strong>{node.name}</strong><span> · {node.kind}</span>
-                  <p>{node.id}</p>
-                  <p>{node.parent_id === null ? "No saved parent reference." : "Parent: " + reference(node.parent_id)}</p>
-                  {node.relations.slice(0, 8).map(relation => <p key={relation.id}>{relation.kind + ": " + reference(relation.target_id)}</p>)}
-                  {node.relations.length > 8 && <p>{node.relations.length - 8} more saved relationships in this node are not shown in this preview.</p>}
-                </li>)}
-              </ol>
-            )}
-            <nav aria-label="Node pages" style={{ display: "flex", gap: "8px" }}>
-              <button type="button" className="button" disabled={busy || nodes.start_ordinal === 0}
+        </div>
+        {!scenes.items.length ? <p className="saved-pages-empty">No saved scenes.</p> :
+          <ol ref={sceneList} className="saved-pages-list" role="list" start={scenes.start_ordinal + 1} aria-label="Loaded scene summaries">
+            {scenes.items.map(scene => <li key={scene.id}>
+              <button type="button" className="saved-scene-row" ref={selected?.id === scene.id ? selectedScene : undefined}
+                aria-label={"View nodes of " + scene.name} aria-pressed={selected?.id === scene.id} aria-disabled={busy}
+                onClick={() => void nodePage(scene)}>
+                <strong>{scene.name}</strong>
+                <span className="saved-scene-facts">
+                  <span>{rendererLabels[scene.renderer]}</span><span>{scene.status}</span>
+                  <span>{scene.beat_count} {scene.beat_count === 1 ? "beat" : "beats"}</span>
+                  <span>{scene.node_count} {scene.node_count === 1 ? "node" : "nodes"}</span>
+                </span>
+              </button>
+              <details className="saved-scene-time">
+                <summary>Exact timing</summary>
+                <dl>
+                  <div><dt>Start</dt><dd>{scene.start.num}/{scene.start.den} s</dd></div>
+                  <div><dt>Duration</dt><dd>{scene.duration.num}/{scene.duration.den} s</dd></div>
+                </dl>
+              </details>
+            </li>)}
+          </ol>}
+      </section>
+      <section className="saved-pages-panel" aria-label="Saved nodes" ref={nodePanel}>
+        {!selected || !nodes ? <div className="saved-pages-empty">
+          <h2>Choose a saved scene</h2>
+          <p>Its nodes will appear here.</p>
+        </div> : <>
+          <div className="saved-pages-toolbar">
+            <div>
+              <h2>{selected.name}</h2>
+              <h3 ref={nodeRange} tabIndex={-1}>{range("Nodes", nodes.start_ordinal, nodes.items.length, nodes.total_nodes)}</h3>
+            </div>
+            <nav className="saved-pages-actions" aria-label="Node pages">
+              <button type="button" className="button" disabled={nodes.start_ordinal === 0} aria-disabled={busy || nodes.start_ordinal === 0}
                 onClick={() => void nodePage(selected, previousNodes)}>Previous nodes</button>
-              <button type="button" className="button" disabled={busy || !nodes.next_cursor}
+              <button type="button" className="button" disabled={!nodes.next_cursor} aria-disabled={busy || !nodes.next_cursor}
                 onClick={() => void nodePage(selected, nodes.next_cursor)}>Next nodes</button>
             </nav>
-          </>}
-        </section>
-      </div>
-    </section>
-  );
+          </div>
+          {!nodes.items.length ? <p className="saved-pages-empty">No saved nodes in this scene.</p> :
+            <ol ref={nodeList} className="saved-pages-list" role="list" start={nodes.start_ordinal + 1} aria-label="Loaded saved nodes">
+              {nodes.items.map(node => <li key={node.id} className="saved-node-row">
+                <div><strong>{node.name}</strong><span>{node.kind}</span></div>
+                {node.parent_id && <p>{"Parent: " + reference(node.parent_id)}</p>}
+                {node.relations.slice(0, 8).map(relation => <p key={relation.id}>{relation.kind + ": " + reference(relation.target_id)}</p>)}
+                {node.relations.length > 8 && <p>{node.relations.length - 8} more saved relationships in this node are not shown in this preview.</p>}
+                <details className="saved-node-id">
+                  <summary>Node ID</summary><code>{node.id}</code>
+                </details>
+              </li>)}
+            </ol>}
+          <button type="button" className="button saved-pages-back" onClick={() => {
+            selectedScene.current?.focus({ preventScroll: true });
+            selectedScene.current?.scrollIntoView({ block: "nearest" });
+          }}><ArrowUp size={14} aria-hidden="true" /> Back to selected scene</button>
+        </>}
+      </section>
+    </div>
+  </section>;
 }

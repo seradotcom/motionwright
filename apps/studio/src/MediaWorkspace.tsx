@@ -1,5 +1,5 @@
-import { AudioLines, Box, File, FileText, Film, Image, Plus, Search, X } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { ArrowUp, AudioLines, Box, File, FileText, Film, Image, Plus, Search, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPreviewSupported } from "./assetPreview";
 import { normalizeEditorSearch } from "./editorCommandSearch";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
@@ -37,6 +37,21 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   const [type, setType] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const layout = useRef<HTMLDivElement>(null);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const selectedRow = useRef<HTMLButtonElement>(null);
+  const revealDetail = useRef(false);
+  const focusDetail = () => {
+    detailHeading.current?.focus({ preventScroll: true });
+    detailHeading.current?.scrollIntoView({ block: "start", inline: "nearest" });
+  };
+  useEffect(() => { heading.current?.focus(); }, []);
+  useLayoutEffect(() => {
+    if (!revealDetail.current) return;
+    revealDetail.current = false;
+    focusDetail();
+  });
   const groups = useMemo(() => [...new Set(assets.map(item => assetKind(item.asset.media_type)))].sort(), [assets]);
   const currentType = groups.find(kind => kind === type) ?? "";
   const visible = useMemo(() => {
@@ -52,7 +67,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
 
   return <section className="workspace-scroll media-workspace" aria-label="Media library">
     <header className="workspace-heading">
-      <h2>Media</h2>
+      <h2 ref={heading} tabIndex={-1}>Media</h2>
       {desktopMode && <button type="button" className="button button-primary" disabled={busy}
         aria-expanded={importOpen} onClick={() => setImportOpen(open => !open)}>
         {importOpen ? <X size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Import asset
@@ -74,14 +89,20 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
         </select>}
       </div>
       {visible.length === 0 ? <p className="media-note" role="status">No matching assets.</p> :
-        <div className="media-layout">
-          <ul className="media-assets" aria-label="Saved assets">
+        <div className="media-layout" ref={layout}>
+          <ul className="media-assets" role="list" aria-label="Saved assets">
             {visible.map(({ asset, context, qualifier }) => {
               const kind = assetKind(asset.media_type);
               const Glyph = assetKinds[kind];
               return <li key={asset.id}>
                 <button type="button" className="media-asset-row" aria-pressed={selected?.asset.id === asset.id}
-                  onClick={() => setSelectedId(asset.id)}>
+                  ref={selected?.asset.id === asset.id ? selectedRow : undefined}
+                  onClick={() => {
+                    const stacked = layout.current && getComputedStyle(layout.current).getPropertyValue("--media-stacked").trim() === "1";
+                    if (stacked && selected?.asset.id === asset.id) focusDetail();
+                    else revealDetail.current = Boolean(stacked);
+                    setSelectedId(asset.id);
+                  }}>
                   <span className="media-asset-icon"><Glyph size={17} aria-hidden="true" /></span>
                   <span className="media-asset-label">
                     <strong>{asset.name}</strong>
@@ -93,7 +114,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
           </ul>
           {selected && <section className="media-detail" aria-label="Selected asset">
             <div>
-              <h3>{selected.asset.name}</h3>
+              <h3 tabIndex={-1} ref={detailHeading}>{selected.asset.name}</h3>
               {selected.qualifier && <p className="media-note">{selected.qualifier}</p>}
             </div>
             <dl>
@@ -106,6 +127,10 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
               displayName={[selected.asset.name, selected.qualifier].filter(Boolean).join(" ")} showLabel />}
             {!previewable && <p className="media-note">{selected.asset.content_sha256
               ? "Preview unavailable for this file type." : "Original file unavailable."}</p>}
+            <button type="button" className="button media-back" onClick={() => {
+              selectedRow.current?.focus({ preventScroll: true });
+              selectedRow.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }}><ArrowUp size={14} aria-hidden="true" /> Back to selected file</button>
             {selected.asset.content_sha256 && <details>
               <summary>Source digest</summary><code>{selected.asset.content_sha256}</code>
             </details>}
