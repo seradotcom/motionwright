@@ -7,7 +7,10 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { closeOriginalMltProject, inspectMltCleanupInventory, productionJobs, productionJobsHistory, readOriginalNativeJobStatus } from "./api";
+import {
+  closeOriginalMltProject, inspectMltCleanupInventory, mltClosureNeedsReceipt,
+  productionJobs, productionJobsHistory, readOriginalNativeJobStatus, reconcileMltClosureReceipt,
+} from "./api";
 import { RECEIPT_RECHECK_MS, shouldAutoRecheckReceipts } from "./jobRefresh";
 import { nativeRecoveryWarning } from "./nativeRecovery";
 import type {
@@ -41,6 +44,10 @@ function productionJobKey(projectId: string, job: ProductionJobProjection) {
   return JSON.stringify([
     projectId, job.provider, job.generation, job.revision, job.job_ref,
   ]);
+}
+
+function mltClosureRowKey(projectId: string, job: ProductionJobProjection) {
+  return JSON.stringify([productionJobKey(projectId, job), job.root_request_id, job.provider_generation]);
 }
 
 // The Broker read is transient. A newer committed observation for the same
@@ -294,6 +301,7 @@ export default function ProductionJobsWorkspace({
       try {
         const next = await readOnce();
         if (disposed) return;
+        for (const job of next) reconcileMltClosureReceipt(project, job);
         latestJobs = next;
         setJobs(next);
         setLastReadAt(new Date().toISOString());
@@ -459,8 +467,13 @@ export default function ProductionJobsWorkspace({
   }
 
   function closureFor(job: ProductionJobProjection): MltCloseDisposition | undefined {
-    const local = closures[productionJobKey(project.id, job)];
-    const retained = job.mlt_closure?.disposition ?? undefined;
+    if (!job.mlt_closure) return;
+    const retained = job.mlt_closure.disposition ?? undefined;
+    if (retained === "closed" || retained === "refused") return retained;
+    if (mltClosureNeedsReceipt({
+      id: project.id, generation: job.generation, revision: job.revision,
+    }, job.root_request_id)) return "outcome_unknown";
+    const local = closures[mltClosureRowKey(project.id, job)];
     return local && local !== "confirmation_unavailable" ? local : retained ?? local;
   }
 
@@ -470,17 +483,20 @@ export default function ProductionJobsWorkspace({
         || (disposition !== undefined && disposition !== "confirmation_unavailable")
         || job.generation !== project.generation || job.revision !== project.revision) return;
     const scoped = historyKey;
-    const key = productionJobKey(project.id, job);
+    const key = mltClosureRowKey(project.id, job);
     activeMltClose.current = key;
     setClosingJobKey(key);
     setCloseError(null);
     try {
       const disposition = await closeOriginalMltProject(project, job.root_request_id);
       if (historyKeyRef.current !== scoped) return;
-      setClosures(prior => ({ ...prior, [key]: disposition }));
+      if (disposition !== "outcome_unknown") {
+        setClosures(prior => ({ ...prior, [key]: disposition }));
+      }
     } catch (error) {
       if (historyKeyRef.current === scoped) {
-        setCloseError(typeof error === "string" ? error : "Unable to request closure of the original MLT project.");
+        setCloseError(error instanceof Error ? error.message : typeof error === "string"
+          ? error : "Unable to request closure of the original MLT project.");
       }
     } finally {
       activeMltClose.current = null;
@@ -730,7 +746,7 @@ export default function ProductionJobsWorkspace({
               ownerObservation={originalStatusFor(job)}
               onCloseMlt={historyOpen ? undefined : (entry) => { void requestMltClosure(entry); }}
               closeBusy={closingJobKey !== null}
-              closePending={!historyOpen && closingJobKey === productionJobKey(project.id, job)}
+              closePending={!historyOpen && closingJobKey === mltClosureRowKey(project.id, job)}
               closure={closureFor(job)}
               onReadOriginalStatus={(entry) => { void readOwnerOriginal(entry); }}
             />)}

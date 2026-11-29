@@ -212,7 +212,9 @@ test("MLT closure uses the original saved job and fences an unconfirmed outcome"
   const scope = { project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision };
   expect(await page.evaluate(() => Reflect.get(window, "__MLT_CLOSE__"))).toEqual([
     ["issue_effect_grant", { ...scope, effect: "close_mlt_project", subject: job.root_request_id }],
-    ["close_original_mlt_project", { ...scope, root_request_id: job.root_request_id, effect_grant: "test-owner-grant" }],
+    ["close_original_mlt_project", { ...scope, root_request_id: job.root_request_id,
+      effect_grant: "test-owner-grant", attempt_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    }],
   ]);
 
   await page.reload();
@@ -221,3 +223,97 @@ test("MLT closure uses the original saved job and fences an unconfirmed outcome"
   await expect(close).toBeDisabled();
   expect(await page.evaluate(() => Reflect.get(window, "__MLT_CLOSE__"))).toEqual([]);
 });
+
+
+for (const replyLoss of ["IPC rejection", "reload before acknowledgement"]) {
+  test("MLT closure stays fenced after " + replyLoss + " while allowing a known pre-dispatch rejection", async ({ page }) => {
+    const boot = structuredClone(fixtureBootstrap);
+    boot.native_sdk.mode = "tauri";
+    const job = {
+      ...jobFixture(boot), provider: "driver:mlt-video", job_ref: "render:original",
+      root_request_id: "take:mlt:render-start",
+      state: "succeeded", result_available: true, artifact_available: true, provider_generation: 7,
+    };
+    await page.addInitScript(({ initial, original }) => {
+      const app = window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+        __CLOSURE_CALLS__: string[];
+        __LOSE_REPLY__?: () => void;
+      };
+      app.__CLOSURE_CALLS__ = [];
+      let dispatches = 0;
+      app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+        if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
+          return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial));
+        }
+        if (command === "production_jobs") {
+          return [{ ...original, mlt_closure: {
+            disposition: sessionStorage.getItem("fixture-close-receipt") ?? "confirmation_unavailable",
+            retryable_attempt_id: sessionStorage.getItem("fixture-close-terminal-attempt") ?? "old-attempt",
+          } }];
+        }
+        app.__CLOSURE_CALLS__.push(command);
+        if (command === "issue_effect_grant") return { token: "test-owner-grant" };
+        if (command === "close_original_mlt_project") {
+          dispatches += 1;
+          const request = args?.request as { attempt_id: string };
+          if (dispatches === 1) throw {
+            kind: "mlt_close_not_dispatched",
+            attempt_id: request.attempt_id,
+            project_id: initial.project.id,
+            generation: original.generation,
+            revision: original.revision,
+            root_request_id: original.root_request_id,
+            message: "Select the original Semwright production connection first.",
+          };
+          sessionStorage.setItem("fixture-close-sent-attempt", request.attempt_id ?? "not-sent");
+          await new Promise<void>((_, reject) => { app.__LOSE_REPLY__ = () => reject(new Error("IPC reply lost")); });
+        }
+        throw Error("Unexpected native action");
+      } };
+    }, { initial: boot, original: job });
+
+    await page.goto("/");
+    const jobs = page.getByRole("button", { name: "Jobs", exact: true });
+    await jobs.click();
+    const close = page.getByRole("button", { name: "Request MLT project closure" });
+    await close.click();
+    await expect(page.getByText("Select the original Semwright production connection first.")).toBeVisible();
+    await expect(close).toBeEnabled();
+    await close.click();
+    await page.waitForFunction(() => typeof Reflect.get(window, "__LOSE_REPLY__") === "function");
+    if (replyLoss === "IPC rejection") {
+      await page.evaluate(() => Reflect.get(window, "__LOSE_REPLY__")());
+      await expect(page.getByText(/Closure could not be confirmed/)).toBeVisible({ timeout: 4_000 });
+      await expect(close).toBeDisabled();
+    }
+    expect(await page.evaluate(() => Reflect.get(window, "__CLOSURE_CALLS__"))).toEqual([
+      "issue_effect_grant", "close_original_mlt_project",
+      "issue_effect_grant", "close_original_mlt_project",
+    ]);
+
+    await page.reload();
+    await jobs.click();
+    await expect(page.getByText(/Closure could not be confirmed/)).toBeVisible();
+    await expect(close).toBeDisabled();
+    expect(await page.evaluate(() => Reflect.get(window, "__CLOSURE_CALLS__"))).toEqual([]);
+
+    const refresh = page.getByRole("button", { name: "Refresh production receipts" });
+    if (replyLoss === "IPC rejection") {
+      // A receipt that proves this exact attempt never reached the provider
+      // permits another explicit request even though its IPC reply was lost.
+      await page.evaluate(() => sessionStorage.setItem(
+        "fixture-close-terminal-attempt", sessionStorage.getItem("fixture-close-sent-attempt") ?? "missing",
+      ));
+      await refresh.click();
+      await expect(page.getByText(/Broker confirmation was unavailable/)).toBeVisible({ timeout: 4_000 });
+      await expect(close).toBeEnabled();
+    } else {
+      await page.evaluate(() => sessionStorage.setItem("fixture-close-receipt", "closed"));
+      await refresh.click();
+      await expect(page.getByText("Native project closed. The rendered media is retained.")).toBeVisible();
+      await expect(close).toBeDisabled();
+    }
+    expect(await page.evaluate(() => Reflect.get(window, "__CLOSURE_CALLS__"))).toEqual([]);
+  });
+}

@@ -786,6 +786,43 @@ mod tests {
             })
         );
 
+        let mut retryable_intent = intent.clone();
+        let mut unavailable = done.clone();
+        unavailable.stage = "failed_known".into();
+        unavailable.payload["error"] = json!({"code":"ConsentRequired"});
+        unavailable
+            .payload
+            .as_object_mut()
+            .unwrap()
+            .remove("result");
+        let attempt_id = Uuid::now_v7();
+        for receipt in [&mut retryable_intent, &mut unavailable] {
+            receipt.payload["closure_attempt_id"] = json!(attempt_id);
+        }
+        let observe = |terminal: &ProductionReceipt| {
+            let log = prefix
+                .iter()
+                .chain([&retryable_intent, terminal])
+                .cloned()
+                .collect::<Vec<_>>();
+            derive_production_jobs_all(&log, generation, revision)[0]
+                .mlt_closure
+                .unwrap()
+        };
+        let retryable = observe(&unavailable);
+        assert_eq!(
+            retryable.disposition,
+            Some(MltCloseDisposition::ConfirmationUnavailable)
+        );
+        assert_eq!(retryable.retryable_attempt_id, Some(attempt_id));
+        unavailable.payload["closure_attempt_id"] = json!(Uuid::now_v7());
+        let foreign_terminal = observe(&unavailable);
+        assert_eq!(
+            foreign_terminal.disposition,
+            Some(MltCloseDisposition::OutcomeUnknown)
+        );
+        assert_eq!(foreign_terminal.retryable_attempt_id, None);
+
         let mut contradictory = done.clone();
         contradictory.payload["result"]["provider_bound"]["original"]["data"]["result"]["ok"] =
             json!(false);

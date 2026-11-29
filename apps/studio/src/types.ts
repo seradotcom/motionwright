@@ -441,7 +441,7 @@ export interface ProductionJobProjection {
   artifact_available: boolean;
   result_available: boolean;
   last_observation: ProductionObservationState;
-  mlt_closure?: { disposition: MltCloseDisposition | null };
+  mlt_closure?: { disposition: MltCloseDisposition | null; retryable_attempt_id?: string };
 }
 
 /** Read-only source-scoped lifecycle receipt inventory, never evidence

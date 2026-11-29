@@ -15,6 +15,15 @@ pub struct PreparedMltClose {
     result_receipt: Uuid,
     request_id: String,
     request_sha256: String,
+    attempt_id: Option<Uuid>,
+}
+
+impl PreparedMltClose {
+    /// Correlate the owner's pending UI request with both retained receipts.
+    pub fn with_attempt_id(mut self, attempt_id: Uuid) -> Self {
+        self.attempt_id = Some(attempt_id);
+        self
+    }
 }
 
 fn require_original_output(
@@ -103,6 +112,7 @@ impl ProductionCoordinator {
             result_receipt: retained.result_id,
             request_id: retained.request_id,
             request_sha256: retained.request_sha256,
+            attempt_id: None,
         })
     }
 
@@ -201,6 +211,9 @@ impl ProductionCoordinator {
                 "provider_binding": binding.receipt_context(),
             }),
         };
+        if let Some(attempt_id) = prepared.attempt_id {
+            receipt.payload["closure_attempt_id"] = json!(attempt_id);
+        }
         match self
             .service
             .admit_root_operation_dispatch(RootDispatchBudgetInput {
@@ -276,6 +289,8 @@ impl ProductionCoordinator {
         };
         let exact = intent.stage == "dispatching"
             && terminal.id == prior.id
+            && intent.payload.get("closure_attempt_id")
+                == terminal.payload.get("closure_attempt_id")
             && [intent, terminal].iter().all(|receipt| {
                 receipt.project_id == prepared.project
                     && receipt.generation == prepared.stamp.generation
