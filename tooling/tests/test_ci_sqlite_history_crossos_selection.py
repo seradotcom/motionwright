@@ -37,7 +37,7 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
     def test_reviewed_composed_storage_source_pins_are_exact_in_both_jobs(self):
         source = WORKFLOW.read_text(encoding="utf-8")
         expected = {
-            "crates/storage/src/lib.rs": "5055836c1e0d317d4b8126adfb8f530f2026f5f0beef3fe09cfa238fb2014c5f",
+            "crates/storage/src/lib.rs": "57280b3d407b56865124acc1a61e911fd00dc0952243cd8e4d2aa00a3dff8779",
             "crates/storage/src/portability.rs": "10ff965eaccde975328cd61b393e42717ed00a920f8ac04d559a6809f4d8cff4",
             "crates/storage/Cargo.toml": "a52848585698d9261cceccf4297daff85c80051ff126ccc229da547bbc5cb88c",
             "crates/storage/src/bundle_export_unix.rs": "61a31e6d255ea0331b12957b02d8281cfe15f54f2f929e03d9fd78cd13beabb7",
@@ -51,7 +51,7 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
         self.assertEqual(source.count('foundation_reviewed_source="d17a9dfbdaf26959e0018877c7c176e3dee6161c"'), 2)
         self.assertEqual(source.count('source_lock_reviewed_source="576201b3fca3a7a6f7bc57cc4d6cbf5dd7d3d347"'), 2)
         self.assertEqual(source.count('workspace_lock_source="4679ca7b0965409fb9c230e5063dbeec5490108c"'), 2)
-        self.assertEqual(source.count('sqlite_path_reviewed_source="8dbf8197903cbdb097a0428d71ecbd79f964b070"'), 2)
+        self.assertEqual(source.count('sqlite_path_reviewed_source="b9651a293ec56b21b18f0cb714c05e0503a016f2"'), 2)
         self.assertEqual(source.count('sqlite_path_reviewed_source if rel=="crates/storage/src/lib.rs"'), 2)
         self.assertIn('source_lock_reviewed_source if rel=="SOURCE_LOCK.json"', source)
         self.assertIn('workspace_lock_source if rel=="Cargo.lock"', source)
