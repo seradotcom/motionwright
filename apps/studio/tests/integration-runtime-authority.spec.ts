@@ -171,6 +171,40 @@ test("an owner action from source A cannot publish or launch its follow-up probe
   await expect(note(page)).toContainText("No saved project connection was present");
 });
 
+test("an edit refreshes runtime compatibility for the exact saved revision", async ({ page }) => {
+  const initial = (await snapshot(page)).calls[0];
+  await button(page, "Advance source revision").click();
+  await count(page, 2);
+  const current = (await snapshot(page)).calls[1];
+  expect(current.command).toBe("production_runtime_status");
+  expect(current.request).toEqual({ ...initial.request,
+    expected_revision: Number(initial.request.expected_revision) + 1 });
+  await settle(page, 1, "status", "CURRENT REVISION");
+  await settle(page, 0, "reject", "PROJECT CHANGED DURING PROBE");
+  await expect(boundary(page)).toContainText("CURRENT REVISION");
+  await expect(boundary(page)).not.toContainText("UNAVAILABLE");
+});
+
+test("an edit during runtime selection waits for the original picker and checks the current revision", async ({ page }) => {
+  await settle(page, 0, "status", "BEFORE EDIT");
+  await button(page, "Choose Semwright connection").click();
+  await count(page, 2);
+  const before = (await snapshot(page)).calls[1];
+  await button(page, "Advance source revision").click();
+  await runtimeActionsBusy(page);
+  await count(page, 2);
+  await settle(page, 1, "reject", "OLD REVISION SELECTION");
+  await count(page, 3);
+  const current = (await snapshot(page)).calls[2];
+  expect(current.command).toBe("production_runtime_status");
+  expect(current.request.expected_revision).toBe(Number(before.request.revision) + 1);
+  await runtimeActionsBusy(page);
+  await settle(page, 2, "status", "CURRENT AFTER PICKER");
+  await expect(boundary(page)).toContainText("CURRENT AFTER PICKER");
+  await expect(note(page)).not.toContainText("OLD REVISION SELECTION");
+  await expect(button(page, "Choose Semwright connection")).toBeEnabled();
+});
+
 test("signed evidence review sends only saved project scope and displays revocation", async ({ page }) => {
   await settle(page, 0, "status", "LOCAL");
   await button(page, "Review signed evidence").click();

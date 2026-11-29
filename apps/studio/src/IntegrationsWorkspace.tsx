@@ -1,5 +1,5 @@
 import { CircleCheck, CircleDashed, LockKeyhole, Package, ShieldCheck, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import CreativeRuntimeDoctorPanel from "./CreativeRuntimeDoctorPanel";
 import RuntimeProfilesPanel from "./RuntimeProfilesPanel";
 import {sameValue} from "./creativeProduction";
@@ -103,6 +103,10 @@ function SignedObserverPanel({project}: {project: Project}) {
 type IntegrationProps={
   project:Project;nativeSdk:Bootstrap["native_sdk"];commit:(change:Change)=>Promise<Project>;
 };
+type RuntimeSelection =
+  | { phase: "pending" }
+  | { phase: "settled"; revision: Project["revision"]; note: string };
+
 export default function IntegrationsWorkspace(props:IntegrationProps) {
   const key=JSON.stringify([integrationScope(props.project),props.nativeSdk.mode,
     props.nativeSdk.pinned_revision,props.nativeSdk.version]);
@@ -123,16 +127,18 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
   const setShowForm=(next:boolean|((before:boolean)=>boolean))=>
     editor.edit("showExtensionForm",typeof next==="function"?next(showForm):next);
   const mounted = useRef(false);
-  const runtimeEpoch = useRef(0);
   useLayoutEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; runtimeEpoch.current++; };
+    return () => { mounted.current = false; };
   }, []);
   const [runtimeCompatibility, setRuntimeCompatibility] =
     useState<ProductionRuntimeCompatibility | null>(null);
   const [runtimeProbeFailed, setRuntimeProbeFailed] = useState(false);
-  const [runtimeBusy, setRuntimeBusy] = useState(false);
-  const [runtimeActionNote, setRuntimeActionNote] = useState<string | null>(null);
+  const [runtimeSelection, setRuntimeSelection] = useState<RuntimeSelection | null>(null);
+  const [checkedSelection, setCheckedSelection] = useState<RuntimeSelection | null>(null);
+  const runtimeBusy = runtimeSelection !== checkedSelection;
+  const runtimeActionNote = runtimeSelection?.phase === "settled" && runtimeSelection.revision === project.revision
+    ? runtimeSelection.note : null;
   const handoffDraft:HandoffBinding={
     id:input.handoffId,system:"launchwright",direction:input.handoffDirection,external_kind:input.handoffKind,
     external_id:input.handoffExternalId,external_revision:input.handoffRevision,
@@ -151,47 +157,39 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
     [project.extensions],
   );
 
-  useEffect(() => {
-    const epoch = ++runtimeEpoch.current;
-    const current = () => mounted.current && runtimeEpoch.current === epoch;
+  useLayoutEffect(() => {
     setRuntimeCompatibility(null);
     setRuntimeProbeFailed(false);
+    // Wait for an outstanding owner selection before probing the connection it may have changed.
+    if (runtimeSelection?.phase === "pending") return;
+    let current = true;
     void productionRuntimeCompatibility(project)
       .then((status) => {
-        if (current()) setRuntimeCompatibility(status);
+        if (current) setRuntimeCompatibility(status);
       })
       .catch(() => {
-        if (current()) setRuntimeProbeFailed(true);
+        if (current) setRuntimeProbeFailed(true);
+      })
+      .finally(() => {
+        if (current) setCheckedSelection(runtimeSelection);
       });
-    return () => {
-      if (runtimeEpoch.current === epoch) runtimeEpoch.current++;
-    };
-  }, [project.id, project.generation, nativeSdk.mode]);
+    return () => { current = false; };
+  }, [project.id, project.generation, project.revision, nativeSdk.mode, runtimeSelection]);
 
   const updateRuntimeSelection = async (action: "choose" | "clear" | "font") => {
     if (runtimeBusy || nativeSdk.mode !== "tauri" || !mounted.current) return;
-    // Initial compatibility reads and explicit owner actions share authority.
-    // Starting an action revokes older reads; it does not cancel native work.
-    const epoch = ++runtimeEpoch.current;
-    const current = () => mounted.current && runtimeEpoch.current === epoch;
-    setRuntimeCompatibility(null);
-    setRuntimeProbeFailed(false);
-    setRuntimeBusy(true);
-    setRuntimeActionNote(null);
+    setRuntimeSelection({ phase: "pending" });
+
+    let note: string;
     try {
       const changed = action === "choose"
         ? await chooseSemwrightConnection(project)
         : action === "clear"
           ? await clearSavedSemwrightConnection(project)
           : await chooseBrandFontMediaRoot(project);
-      if (!current()) return;
-      // A canceled native chooser does not install/replace anything.
-      // Revoking only the saved pointer never stops an existing provider job.
-      const status = await productionRuntimeCompatibility(project);
-      if (!current()) return;
-      setRuntimeCompatibility(status);
-      setRuntimeProbeFailed(false);
-      setRuntimeActionNote(action === "font"
+
+      // The chooser only records local references. Cancellation preserves the previous one.
+      note = action === "font"
         ? (changed
             ? "Font media folder recorded for this project. Font licensing, folder access and render checks still apply."
             : "Folder selection canceled. The previous font folder selection was preserved.")
@@ -201,23 +199,11 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
               : "File selection canceled. The previous runtime selection was preserved.")
           : (changed
               ? "Saved project connection reference removed. Existing native jobs and the owner's original connection file were not touched."
-              : "No saved project connection was present. An explicit environment connection may still apply."));
+              : "No saved project connection was present. An explicit environment connection may still apply.");
     } catch (error) {
-      if (!current()) return;
-      setRuntimeActionNote(error instanceof Error ? error.message : String(error));
-      // An invalid selection must not overwrite a previously working
-      // connection. Probe again; report its actual live state.
-      try {
-        const status = await productionRuntimeCompatibility(project);
-        if (!current()) return;
-        setRuntimeCompatibility(status);
-        setRuntimeProbeFailed(false);
-      } catch {
-        if (current()) setRuntimeProbeFailed(true);
-      }
-    } finally {
-      if (current()) setRuntimeBusy(false);
+      note = error instanceof Error ? error.message : String(error);
     }
+    if (mounted.current) setRuntimeSelection({ phase: "settled", revision: project.revision, note });
   };
 
   const runtimePresentation = useMemo(() => {

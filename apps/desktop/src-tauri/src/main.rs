@@ -1247,7 +1247,7 @@ async fn production_runtime_status(
             version_compatible: None,
             pinned_revision: SEMWRIGHT_REVISION,
             connection_identity: None,
-            executable_sha256: Some(connection.executable_sha256.clone()),
+            executable_sha256: None,
         });
     }
 
