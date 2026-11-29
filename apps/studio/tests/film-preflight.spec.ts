@@ -123,11 +123,14 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
 test("unsupported Film projection prevents native dispatch for unchanged inputs", async ({ page }) => {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
-  boot.project.deliverables[0].included_scene_ids = boot.project.scenes
+  const profile = boot.project.deliverables[1];
+  const sceneToRepair = boot.project.scenes[1];
+  const layerToRepair = sceneToRepair.nodes[1];
+  profile.included_scene_ids = boot.project.scenes
     .filter(scene => scene.renderer === "motion-canvas")
     .map(scene => scene.id);
   await installRecipeAuthoringFixture(page);
-  await page.addInitScript(({ initial }) => {
+  await page.addInitScript(({ initial, sceneId, nodeId }) => {
     const runtime = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
     };
@@ -158,6 +161,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
             deliverable_id: request.deliverable_id,
             verdict: "unsupported",
             reason: 'Layer "Opening title" crosses the safe area. Move the layer or adjust the scene framing.',
+            repair_target: { scene_id: sceneId, node_id: nodeId },
             segment_count: 0,
             total_frames: 0,
             segments: [],
@@ -166,10 +170,11 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
         throw new Error("Native render must not be dispatched by preflight");
       },
     };
-  }, { initial: boot });
+  }, { initial: boot, sceneId: sceneToRepair.id, nodeId: layerToRepair.id });
 
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await page.getByRole("list", { name: "Delivery profile index" }).getByRole("button", { name: new RegExp(profile.name) }).click();
   for (const [scene, role, archetype] of [
     [boot.project.scenes[0], "hook", "statement"],
     [boot.project.scenes[1], "problem", "diagram_build"],
@@ -188,15 +193,28 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await expect(detailText).toBeHidden();
   await report.getByText("Projection details", { exact: true }).click();
   await expect(detailText).toBeVisible();
+  const repair = page.getByRole("button", { name: "Open layer in Canvas" });
+  await expect(repair).toBeVisible();
   await expect(render).toBeDisabled();
   await expect(page.getByLabel("First native production readiness")).toHaveCount(0);
 
   await page.getByLabel(boot.project.scenes[0].name + " narrative role").selectOption("reveal");
   await expect(page.getByLabel("Native Film preflight result")).toHaveCount(0);
+  await expect(repair).toHaveCount(0);
   // Changing an authored intent invalidates its preflight; never permit a
   // native effect request using evidence from an earlier composition.
   await expect(page.getByRole("button", { name: "Render native segments" })).toBeDisabled();
   await expect(page.getByLabel("First native production readiness")).toContainText("Run the read-only Film projection check");
+  const savedRevision = await saveFixtureRecipe(page);
+  await page.getByRole("button", { name: "Check Film projection" }).click();
+  await repair.press("Enter");
+  const objectTree = page.getByRole("complementary", { name: "Canvas object tree" });
+  const layer = objectTree.getByRole("button", { name: layerToRepair.name, exact: true });
+  await expect(layer).toHaveAttribute("aria-pressed", "true");
+  await expect(layer).toBeFocused();
+  await expect(page.getByRole("button", { name: sceneToRepair.name, exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Editor preview timebase")).toHaveValue(profile.id);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + savedRevision);
 });
 
 test("browser demo cannot invent native Film semantic projection readiness", async ({ page }) => {

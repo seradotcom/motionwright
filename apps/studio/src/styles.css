@@ -4850,9 +4850,11 @@ select:focus {
 .delivery-render-status .delivery-projection-result p > span {
   display: block;
 }
-.delivery-projection-diagnostics {
+.delivery-projection-diagnostics,
+.delivery-projection-repair {
   grid-column: 2;
 }
+.delivery-projection-repair { justify-self: start; margin-block-start: 4px; }
 .delivery-render-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));

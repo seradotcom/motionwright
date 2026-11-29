@@ -111,7 +111,7 @@ import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import DependenciesWorkspace from "./DependenciesWorkspace";
-import DeliveryProfiles from "./DeliveryProfiles";
+import DeliveryProfiles, { type OpenDeliveryCanvas } from "./DeliveryProfiles";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
 import FontPortableCopyEditor from "./FontPortableCopyEditor";
@@ -984,7 +984,7 @@ function DeliverView({
   project: Project;
   scene: Scene | null;
   playhead: number;
-  onOpenCanvas: (sceneId: string, sceneTime: number) => void;
+  onOpenCanvas: OpenDeliveryCanvas;
   commit: (change: Change) => Promise<void>;
   commitRecipe: (change: Change) => Promise<Project>;
   desktopMode: boolean;
@@ -1791,6 +1791,7 @@ export default function App() {
     if (target === "inspector" && inspectorOpen && !assistantOpen) inspectorPanel.current?.focus({ preventScroll: true });
   }, [assistantOpen, inspectorOpen]);
   const editorShellRef = useRef<HTMLElement>(null);
+  const pendingCanvasRepairFocus = useRef<{ scope: string; nodeId: string } | null>(null);
   const bootRef = useRef<Bootstrap | null>(boot);
   const mutationGate = useRef(new ProjectMutationGate());
   const currentProjectState = useCallback((): DeliveryProjectState => ({
@@ -2102,6 +2103,15 @@ export default function App() {
   useEffect(() => {
     if (proposalReview && !activeProposalReview) setProposalReview(null);
   }, [proposalReview, activeProposalReview]);
+  useLayoutEffect(() => {
+    const pending = pendingCanvasRepairFocus.current;
+    if (workspace !== "Canvas" || !pending) return;
+    pendingCanvasRepairFocus.current = null;
+    if (pending.scope !== proposalScope) return;
+    editorShellRef.current?.querySelector<HTMLButtonElement>(
+      '.canvas-object-tree button[data-node-id="' + CSS.escape(pending.nodeId) + '"]',
+    )?.focus();
+  }, [workspace, proposalScope]);
 
   const openSourceReview = (nodeId: string | null) => {
     if (!project || !selectedScene) return;
@@ -2673,11 +2683,25 @@ export default function App() {
             project={project}
             scene={selectedScene}
             playhead={playhead}
-            onOpenCanvas={(sceneId, time) => {
-              if (selectedScene?.id !== sceneId || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            onOpenCanvas={(sceneId, time, repair) => {
+              if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+              const destination = repair ? project.scenes.find(scene => scene.id === sceneId
+                && scene.nodes.some(node => node.id === repair.nodeId)) : selectedScene;
+              if (destination?.id !== sceneId) return;
+              if (repair) {
+                if (!project.deliverables.some(profile => profile.id === repair.profileId)) return;
+                const scope = scopedDraftScope(project, destination);
+                pendingCanvasRepairFocus.current = { scope, nodeId: repair.nodeId };
+                selectScene(sceneId, false);
+                selectAssistantObject(scope, repair.nodeId);
+                if (repair.profileId !== selectedProfile?.id) {
+                  setTimebaseProfileId(repair.profileId);
+                  setTimecodeMode("ndf");
+                }
+              }
               setPlaying(false);
               setTimelineEditorRequest(null);
-              setPlayhead(seconds(selectedScene.start) + time);
+              setPlayhead(seconds(destination.start) + time);
               setWorkspace("Canvas");
             }}
             commit={commitRequired}

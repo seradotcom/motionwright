@@ -346,6 +346,7 @@ struct FilmPreflightResponse {
     deliverable_id: Uuid,
     verdict: &'static str,
     reason: Option<String>,
+    repair_target: Option<motionwright_native::film::FilmCanvasRepairTarget>,
     segment_count: usize,
     total_frames: u64,
     within_mlt_observation_budget: Option<bool>,
@@ -2526,13 +2527,14 @@ async fn motion_canvas_preflight(
     let result = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
         let projected =
             build_motion_canvas_segments(&project, request.deliverable_id, &request.options);
-        let unsupported = |reason: String| FilmPreflightResponse {
+        let unsupported = |reason: String, repair_target| FilmPreflightResponse {
             project_resource: resource.clone(),
             generation: request.generation,
             revision: request.revision,
             deliverable_id: request.deliverable_id,
             verdict: "unsupported",
             reason: Some(reason.chars().take(480).collect()),
+            repair_target,
             segment_count: 0,
             total_frames: 0,
             within_mlt_observation_budget: None,
@@ -2557,6 +2559,7 @@ async fn motion_canvas_preflight(
                             deliverable_id: request.deliverable_id,
                             verdict: "projection_ready",
                             reason: None,
+                            repair_target: None,
                             segment_count: segments.len(),
                             total_frames,
                             within_mlt_observation_budget: profile.map(|profile| {
@@ -2580,11 +2583,23 @@ async fn motion_canvas_preflight(
                                 .collect(),
                         }
                     }
-                    _ => unsupported("Semantic Film has no bounded nonempty frame plan.".into()),
+                    _ => unsupported(
+                        "Semantic Film has no bounded nonempty frame plan.".into(),
+                        None,
+                    ),
                 }
             }
-            Ok(_) => unsupported("This saved profile selects no Motion Canvas scenes.".into()),
-            Err(error) => unsupported(error.message),
+            Ok(_) => unsupported(
+                "This saved profile selects no Motion Canvas scenes.".into(),
+                None,
+            ),
+            Err(error) => {
+                let target =
+                    motionwright_native::film::FilmCanvasRepairTarget::from_projection_error(
+                        &project, &error,
+                    );
+                unsupported(error.message, target)
+            }
         }
     })
     .await
