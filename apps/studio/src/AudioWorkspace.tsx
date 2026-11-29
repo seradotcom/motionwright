@@ -7,8 +7,11 @@ import {
   ChevronRight,
   CircleDashed,
   LocateFixed,
+  Mic,
   Plus,
   Save,
+  SlidersHorizontal,
+  Volume2,
   Trash2,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -42,6 +45,11 @@ import { bootstrap, projectHistory, waveformPage as loadWaveformPage } from "./a
 type Commit = (change: Change) => Promise<void>;
 
 const WAVEFORM_PAGE_SIZE = 192;
+const audioSections = [
+  { id: "voice", label: "Voice and transcript", heading: "#audio-voice-heading", icon: Mic },
+  { id: "effects", label: "Sound effects", heading: '[data-craft-audio-target="sound-events"]', icon: Volume2 },
+  { id: "mix", label: "Original mix", heading: "#audio-mix-heading", icon: SlidersHorizontal },
+] as const;
 
 const valueOf = (time: RationalTime) => Number(time.num) / Number(time.den);
 const secondsLabel = (time: RationalTime) => {
@@ -553,163 +561,179 @@ function AudioWorkspaceEditor({
           <strong className="mono">{playhead.toFixed(2)} s</strong>
         </div>
       </header>
+      <nav className="audio-section-nav" aria-label="Audio sections">
+        {audioSections.map(({ id, label, heading, icon: Icon }) =>
+          <button type="button" key={id} aria-controls={"audio-" + id + "-section"} onClick={() => {
+            const destination = workspace.current?.querySelector<HTMLElement>(heading);
+            destination?.focus({ preventScroll: true });
+            destination?.scrollIntoView({ block: "start", inline: "nearest" });
+          }}><Icon size={15} aria-hidden="true" />{label}</button>
+        )}
+      </nav>
+      <section className="audio-section" id="audio-voice-section" aria-labelledby="audio-voice-heading">
+        <h3 className="audio-section-heading" id="audio-voice-heading" tabIndex={-1}>{audioSections[0].label}</h3>
+        {sourceLocked && <div className="audio-truth-line" role="status">
+          <strong>Original narration is protected.</strong>
+          Release the recorded source to import another voice or edit transcript timing and cues.
+        </div>}
 
-      {sourceLocked && <div className="audio-truth-line" role="status">
-        <strong>Original narration is protected.</strong>
-        Release the recorded source to import another voice or edit transcript timing and cues.
-      </div>}
-
-      <div className="audio-import-strip">
-        <label className="audio-path-field">
-          <span className="field-label">Voice file path</span>
-          <input
-            aria-label="Voice file absolute path"
-            value={path}
-            disabled={!desktopMode || importBusy || sourceLocked}
-            placeholder="/absolute/path/voice.wav"
-            onChange={(event) => setPath(event.target.value)}
-          />
-        </label>
-        <label>
-          <span className="field-label">Take label</span>
-          <input
-            aria-label="Voice take label"
-            value={takeLabel}
-            disabled={!desktopMode || importBusy || sourceLocked}
-            placeholder="Narrator take"
-            maxLength={256}
-            onChange={(event) => setTakeLabel(event.target.value)}
-          />
-        </label>
-        <button type="button" className="button button-primary" disabled={!desktopMode || !path.trim() || importBusy || sourceLocked} onClick={() => void doImport()}>
-          <Plus size={14} /> {importBusy ? "Measuring…" : "Import + measure"}
-        </button>
-      </div>
-      {!desktopMode && <div className="audio-truth-line"><CircleDashed size={14} /> Desktop runtime required for measured file import.</div>}
-      {importError && <div className="portable-message error" role="alert"><strong>Couldn’t import the voice file.</strong><span>{importError}</span></div>}
-
-      <div className="audio-main-grid">
-        <ActiveVoiceSelection project={project} commit={commitRequired} />
-
-        <div className="audio-evidence-editor">
-          {active && <dl className="audio-meter-ledger" aria-label="Audio measurements">
-            <div><dt>Active take</dt><dd>{active.label}</dd></div>
-            <div><dt>Loudness</dt><dd>{active.loudness_lufs == null ? "Not measured" : active.loudness_lufs.toFixed(1) + " LUFS"}</dd></div>
-            <div><dt>True peak</dt><dd>{active.true_peak_dbfs == null ? "Not measured" : active.true_peak_dbfs.toFixed(2) + " dBFS"}</dd></div>
-            <div><dt>Transcript</dt><dd>{activeSegments.length ? activeSegments.length + " segments" : "Not aligned"}</dd></div>
-          </dl>}
-
-          <VoiceTakeAudition key={JSON.stringify([project.id,project.generation,project.active_branch])}
-            project={project} desktopMode={desktopMode} audioReview={audioReview} />
-          <section className="waveform-proxy-section" aria-label="Measured sample peak waveform">
-            <header>
-              <div>
-                <strong>Waveform</strong>
-                <span>Peak sample levels from the original recording.</span>
-              </div>
-              {waveform && (
-                <span className="mono">
-                  {waveformStartSeconds.toFixed(2)}–{waveformEndSeconds.toFixed(2)} s
-                </span>
-              )}
-            </header>
-            {!active && (
-              <div className="waveform-proxy-state">
-                <AudioLines size={18} aria-hidden="true" />
-                <span>Select a measured voice take to view its waveform.</span>
-              </div>
-            )}
-            {active && !desktopMode && (
-              <div className="waveform-proxy-state">
-                <CircleDashed size={18} aria-hidden="true" />
-                <span>Open the desktop app to inspect the original waveform.</span>
-              </div>
-            )}
-            {active && desktopMode && waveformBusy && !waveform && (
-              <div className="waveform-proxy-state" role="status" aria-live="polite">
-                <CircleDashed size={18} aria-hidden="true" />
-                <span>Reading the original recording…</span>
-              </div>
-            )}
-            {active && desktopMode && waveformError && (
-              <div className="waveform-proxy-state error" role="alert">
-                <CircleDashed size={18} />
-                <span>Waveform evidence unavailable: {waveformError}</span>
-              </div>
-            )}
-            {active && desktopMode && waveform && (
-              <>
-                <div
-                  className="waveform-proxy-bars"
-                  role="img"
-                  aria-label={"Measured sample-peak waveform page " + (waveform.page_index + 1) + " of " + waveformPageCount}
-                >
-                  {waveform.peaks.map((peak, index) => (
-                    <span
-                      key={waveform.start_peak + index}
-                      style={{ height: Math.max(2, Math.min(100, peak * 100)) + "%" }}
-                      title={(((waveform.start_peak + index) * waveform.frames_per_peak / waveform.sample_rate_hz).toFixed(3)) + " s · " + (peak * 100).toFixed(1) + "% sample peak"}
-                    />
-                  ))}
-                </div>
-                <footer className="waveform-proxy-footer">
-                  <span>
-                    {waveform.peaks.length.toLocaleString()} peaks loaded · {waveform.frames_per_peak.toLocaleString()} frames/peak
-                  </span>
-                  <div className="waveform-page-controls" aria-label="Waveform page controls">
-                    <button
-                      type="button"
-                      className="icon-action"
-                      aria-label="Previous waveform page"
-                      disabled={waveformBusy || !waveform.has_previous}
-                      onClick={() => setWaveformPageIndex((value) => Math.max(0, value - 1))}
-                    >
-                      <ChevronLeft size={14} />
-                    </button>
-                    <span className="mono">Page {waveform.page_index + 1} / {waveformPageCount}</span>
-                    <button
-                      type="button"
-                      className="icon-action"
-                      aria-label="Next waveform page"
-                      disabled={waveformBusy || !waveform.has_next}
-                      onClick={() => setWaveformPageIndex((value) => value + 1)}
-                    >
-                      <ChevronRight size={14} />
-                    </button>
-                  </div>
-                </footer>
-              </>
-            )}
-          </section>
-
-          <section className="audio-editor-section audio-transcript-section">
-            <header>
-              <div><strong tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong></div>
-              {viewedTake
-                ? <button type="button" className="button compact" onClick={() => setViewedTakeId(null)}>Back to active take</button>
-                : active && <span>{active.label}</span>}
-            </header>
-            {viewedTake && <p className="production-help">Viewing {viewedTake.label}</p>}
-            {transcriptSegments.map(segment => <TranscriptRow key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })} segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
-            {!viewedTake && <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>}
-          </section>
-
-          <section className="audio-editor-section">
-            <header><strong>Cues</strong><span>{project.audio.cues.length}</span></header>
-            {project.audio.cues.map(cue => <CueRow key={audioDraftScope(project, { kind: "cue", id: cue.id })} cue={cue} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
-            <NewCue project={project} commit={commit}/>
-          </section>
-
-          <NarrationTakeReview project={project} desktopMode={desktopMode} commit={commit}/>
-          <NativeOriginalMixReview project={project} desktopMode={desktopMode} commit={commitRecipe} audioReview={audioReview}
-            initiallyExpanded={craftTarget==="music-source"||craftTarget==="silence-release"}
-            focusProfileId={audioTarget?.kind === "music" ? audioTarget.id : undefined} onProfileFocused={finishAudioRequest}/>
-          <SemanticSfxWorkbench project={project} commit={commitRecipe} onSeek={onSeek} craftPreset={soundPreset}
-            focusCueId={audioTarget?.kind === "sfx" ? audioTarget.id : undefined} onCueFocused={finishAudioRequest}/>
-          <MixEditor project={project} commit={commit}/>
-          <AudioRetainedDrafts project={project}/>
+        <div className="audio-import-strip">
+          <label className="audio-path-field">
+            <span className="field-label">Voice file path</span>
+            <input
+              aria-label="Voice file absolute path"
+              value={path}
+              disabled={!desktopMode || importBusy || sourceLocked}
+              placeholder="/absolute/path/voice.wav"
+              onChange={(event) => setPath(event.target.value)}
+            />
+          </label>
+          <label>
+            <span className="field-label">Take label</span>
+            <input
+              aria-label="Voice take label"
+              value={takeLabel}
+              disabled={!desktopMode || importBusy || sourceLocked}
+              placeholder="Narrator take"
+              maxLength={256}
+              onChange={(event) => setTakeLabel(event.target.value)}
+            />
+          </label>
+          <button type="button" className="button button-primary" disabled={!desktopMode || !path.trim() || importBusy || sourceLocked} onClick={() => void doImport()}>
+            <Plus size={14} /> {importBusy ? "Measuring…" : "Import + measure"}
+          </button>
         </div>
+        {!desktopMode && <div className="audio-truth-line"><CircleDashed size={14} /> Desktop runtime required for measured file import.</div>}
+        {importError && <div className="portable-message error" role="alert"><strong>Couldn’t import the voice file.</strong><span>{importError}</span></div>}
+
+        <div className="audio-main-grid">
+          <ActiveVoiceSelection project={project} commit={commitRequired} />
+
+          <div className="audio-evidence-editor">
+            {active && <dl className="audio-meter-ledger" aria-label="Audio measurements">
+              <div><dt>Active take</dt><dd>{active.label}</dd></div>
+              <div><dt>Loudness</dt><dd>{active.loudness_lufs == null ? "Not measured" : active.loudness_lufs.toFixed(1) + " LUFS"}</dd></div>
+              <div><dt>True peak</dt><dd>{active.true_peak_dbfs == null ? "Not measured" : active.true_peak_dbfs.toFixed(2) + " dBFS"}</dd></div>
+              <div><dt>Transcript</dt><dd>{activeSegments.length ? activeSegments.length + " segments" : "Not aligned"}</dd></div>
+            </dl>}
+
+            <VoiceTakeAudition key={JSON.stringify([project.id,project.generation,project.active_branch])}
+              project={project} desktopMode={desktopMode} audioReview={audioReview} />
+            <section className="waveform-proxy-section" aria-label="Measured sample peak waveform">
+              <header>
+                <div>
+                  <strong>Waveform</strong>
+                  <span>Peak sample levels from the original recording.</span>
+                </div>
+                {waveform && (
+                  <span className="mono">
+                    {waveformStartSeconds.toFixed(2)}–{waveformEndSeconds.toFixed(2)} s
+                  </span>
+                )}
+              </header>
+              {!active && (
+                <div className="waveform-proxy-state">
+                  <AudioLines size={18} aria-hidden="true" />
+                  <span>Select a measured voice take to view its waveform.</span>
+                </div>
+              )}
+              {active && !desktopMode && (
+                <div className="waveform-proxy-state">
+                  <CircleDashed size={18} aria-hidden="true" />
+                  <span>Open the desktop app to inspect the original waveform.</span>
+                </div>
+              )}
+              {active && desktopMode && waveformBusy && !waveform && (
+                <div className="waveform-proxy-state" role="status" aria-live="polite">
+                  <CircleDashed size={18} aria-hidden="true" />
+                  <span>Reading the original recording…</span>
+                </div>
+              )}
+              {active && desktopMode && waveformError && (
+                <div className="waveform-proxy-state error" role="alert">
+                  <CircleDashed size={18} />
+                  <span>Waveform evidence unavailable: {waveformError}</span>
+                </div>
+              )}
+              {active && desktopMode && waveform && (
+                <>
+                  <div
+                    className="waveform-proxy-bars"
+                    role="img"
+                    aria-label={"Measured sample-peak waveform page " + (waveform.page_index + 1) + " of " + waveformPageCount}
+                  >
+                    {waveform.peaks.map((peak, index) => (
+                      <span
+                        key={waveform.start_peak + index}
+                        style={{ height: Math.max(2, Math.min(100, peak * 100)) + "%" }}
+                        title={(((waveform.start_peak + index) * waveform.frames_per_peak / waveform.sample_rate_hz).toFixed(3)) + " s · " + (peak * 100).toFixed(1) + "% sample peak"}
+                      />
+                    ))}
+                  </div>
+                  <footer className="waveform-proxy-footer">
+                    <span>
+                      {waveform.peaks.length.toLocaleString()} peaks loaded · {waveform.frames_per_peak.toLocaleString()} frames/peak
+                    </span>
+                    <div className="waveform-page-controls" aria-label="Waveform page controls">
+                      <button
+                        type="button"
+                        className="icon-action"
+                        aria-label="Previous waveform page"
+                        disabled={waveformBusy || !waveform.has_previous}
+                        onClick={() => setWaveformPageIndex((value) => Math.max(0, value - 1))}
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <span className="mono">Page {waveform.page_index + 1} / {waveformPageCount}</span>
+                      <button
+                        type="button"
+                        className="icon-action"
+                        aria-label="Next waveform page"
+                        disabled={waveformBusy || !waveform.has_next}
+                        onClick={() => setWaveformPageIndex((value) => value + 1)}
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </footer>
+                </>
+              )}
+            </section>
+
+            <section className="audio-editor-section audio-transcript-section">
+              <header>
+                <div><strong tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong></div>
+                {viewedTake
+                  ? <button type="button" className="button compact" onClick={() => setViewedTakeId(null)}>Back to active take</button>
+                  : active && <span>{active.label}</span>}
+              </header>
+              {viewedTake && <p className="production-help">Viewing {viewedTake.label}</p>}
+              {transcriptSegments.map(segment => <TranscriptRow key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })} segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
+              {!viewedTake && <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>}
+            </section>
+
+            <section className="audio-editor-section">
+              <header><strong>Cues</strong><span>{project.audio.cues.length}</span></header>
+              {project.audio.cues.map(cue => <CueRow key={audioDraftScope(project, { kind: "cue", id: cue.id })} cue={cue} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
+              <NewCue project={project} commit={commit}/>
+            </section>
+
+            <NarrationTakeReview project={project} desktopMode={desktopMode} commit={commit}/>
+          </div>
+        </div>
+      </section>
+      <div className="audio-section" id="audio-effects-section">
+        <SemanticSfxWorkbench project={project} commit={commitRecipe} onSeek={onSeek} craftPreset={soundPreset}
+          focusCueId={audioTarget?.kind === "sfx" ? audioTarget.id : undefined} onCueFocused={finishAudioRequest}/>
       </div>
+      <section className="audio-section" id="audio-mix-section" aria-labelledby="audio-mix-heading">
+        <h3 className="audio-section-heading" id="audio-mix-heading" tabIndex={-1}>{audioSections[2].label}</h3>
+        <NativeOriginalMixReview project={project} desktopMode={desktopMode} commit={commitRecipe} audioReview={audioReview}
+          initiallyExpanded={craftTarget==="music-source"||craftTarget==="silence-release"}
+          focusProfileId={audioTarget?.kind === "music" ? audioTarget.id : undefined} onProfileFocused={finishAudioRequest}/>
+        <MixEditor project={project} commit={commit}/>
+      </section>
+      <AudioRetainedDrafts project={project}/>
     </section>
   );
 }

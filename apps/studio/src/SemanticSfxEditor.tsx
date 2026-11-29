@@ -252,7 +252,6 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset, focusCueId, onCu
       <div className="sfx-editor-layout">
         <aside className="sfx-sidebar" aria-label="Saved sounds and recovered edits">
           <p className="sfx-list-heading">{savedCues.length} saved sound {savedCues.length === 1 ? "event" : "events"}</p>
-          {targets.length === 0 && <p className="sfx-help">Your saved events and retained edits will appear here.</p>}
           <ul className="sfx-target-list">
             {targets.map((id) => {
               const cue = savedCues.find((item) => item.id === id);
@@ -306,7 +305,7 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset, focusCueId, onCu
               );
             })}
           </ul>
-          <p className="sfx-help">Seek moves to the saved event in the source timeline.</p>
+          {savedCues.length > 0 && <p className="sfx-help">Seek moves to the saved event in the source timeline.</p>}
           {seekError && <p className="sfx-error" role="alert">{seekError}</p>}
         </aside>
         <div id={editorId + "-workspace"} className="sfx-workspace">

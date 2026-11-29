@@ -510,18 +510,29 @@ test("delivery variants keep lineage, replan alternate aspect ratios and require
 });
 
 test("audio workspace keeps measurement claims honest and versions mix intent", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button", { name: "Audio", exact: true }).click();
 
   await expect(page.getByRole("region", { name: "Audio workspace" })).toBeVisible();
-  await expect(page.getByText("No measured take", { exact: true })).toBeVisible();
+  await expect(page.getByText("No measured takes", { exact: true })).toBeVisible();
   await expect(page.getByText("Desktop runtime required for measured file import.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Import + measure", exact: true })).toBeDisabled();
   const waveform = page.getByRole("region", { name: "Measured sample peak waveform" });
-  await expect(waveform).toContainText("No active measured take. No waveform is synthesized.");
+  await expect(waveform).toContainText("Select a measured voice take to view its waveform.");
   await expect(waveform.getByRole("img")).toHaveCount(0);
 
   const before = await page.locator(".revision-chip").first().innerText();
+  const sections = page.getByRole("navigation", { name: "Audio sections", exact: true });
+  for (const [name, title] of [["Sound effects", "Sound events"], ["Voice and transcript", "Voice and transcript"], ["Original mix", "Original mix"]]) {
+    await sections.getByRole("button", { name, exact: true }).press("Enter");
+    const heading = page.getByRole("heading", { name: title, exact: true });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await expect(sections).toBeInViewport();
+    await sections.getByRole("button", { name, exact: true }).click({ trial: true });
+  }
+  await expect(page.locator(".revision-chip").first()).toHaveText(before);
   await page.getByLabel("Voice gain dB").fill("-2");
   await page.getByLabel("Music gain dB").fill("-16");
   await page.getByRole("button", { name: "Save mix intent", exact: true }).click();
