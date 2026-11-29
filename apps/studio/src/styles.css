@@ -3684,6 +3684,47 @@ select:focus {
   font-size: 10px;
 }
 
+.canvas-opacity-editor {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.canvas-opacity-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.canvas-opacity-value {
+  display: block;
+  width: 64px;
+}
+
+.canvas-opacity-value input {
+  padding-inline: 7px;
+  text-align: end;
+  font-family: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-opacity-range {
+  min-height: 27px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.canvas-opacity-range:focus {
+  background: transparent;
+}
+
 .motion-editor {
   margin: 2px 10px 10px;
   padding: 9px;

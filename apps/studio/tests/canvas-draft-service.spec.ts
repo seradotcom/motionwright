@@ -1453,6 +1453,68 @@ for (const failingStore of ["record", "pointer"] as const) {
   });
 }
 
+test("Canvas opacity previews a recoverable draft and saves the exact value once", async ({ page }, testInfo) => {
+  const service = await ScopedChangeService.create({
+    databasePath: testInfo.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true,
+  });
+  let final: Project | undefined;
+  try {
+    const initial = (await service.fixtureBootstrap()).project;
+    final = initial;
+    const scene = sceneNamed(initial, "Independent synthetic scene");
+    const node = scene.nodes[0];
+    const journal = await service.history(initial.id, initial.revision);
+    const applyCount = applyRequests(service).length;
+    await service.attachFixturePage(page, initial.id);
+    await page.goto("/");
+    await openCanvas(page, scene.name, node.name);
+
+    const slider = page.getByRole("slider", { name: "Adjust Canvas opacity", exact: true });
+    const numeric = input(page, "Opacity");
+    const painted = page.getByRole("img", { name: "Editable Canvas source composition", exact: true })
+      .locator('[data-canvas-node-id="' + node.id + '"]');
+    await expect(painted).toHaveAttribute("opacity", String(node.opacity));
+    await expect(slider).toBeVisible();
+    await slider.press("Home");
+    await slider.press("ArrowRight");
+    await expect(numeric).toHaveValue("0.01");
+    await expect(painted).toHaveAttribute("opacity", "0.01");
+    await numeric.fill("");
+    await expect(painted).toHaveAttribute("opacity", String(node.opacity));
+    await expect(button(page, "Commit transform")).toBeDisabled();
+    await numeric.fill("0.625");
+    await expect(slider).toHaveValue("63");
+    await expect(painted).toHaveAttribute("opacity", "0.625");
+    expect(await service.project(initial.id)).toEqual(initial);
+    expect(applyRequests(service)).toHaveLength(applyCount);
+
+    await page.reload();
+    await openCanvas(page, scene.name, node.name);
+    await expect(numeric).toHaveValue("0.625");
+    await expect(painted).toHaveAttribute("opacity", "0.625");
+    await expect(slider).toHaveValue("63");
+    await button(page, "Commit transform").click();
+    await revision(page, initial.revision + 1);
+    final = await service.project(initial.id);
+    expect(storedNode(final, scene.id, node.id)).toEqual({ ...node, opacity: 0.625 });
+    expect((await service.history(initial.id, initial.revision)).slice(journal.length).map(event => event.change.type))
+      .toEqual(["transform_canvas_node"]);
+    expect(applyRequests(service)).toHaveLength(applyCount + 1);
+
+    await service.close();
+    await service.start();
+    await page.reload();
+    await openCanvas(page, scene.name, node.name);
+    await expect(numeric).toHaveValue("0.625");
+    await expect(painted).toHaveAttribute("opacity", "0.625");
+    await expect(button(page, "Commit transform")).toBeDisabled();
+    expect(await service.project(initial.id)).toEqual(final);
+    expect(applyRequests(service)).toHaveLength(applyCount + 1);
+  } finally {
+    await service.finalizeClosedStore(testInfo.outputPath("closed-store"), final, [], [() => page.close()]);
+  }
+});
+
 test("saved parented Canvas text stays visible in real editorial study after service reopen", async ({ page }, testInfo) => {
   const service = await ScopedChangeService.create({
     databasePath: testInfo.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true,
