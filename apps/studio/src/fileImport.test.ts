@@ -179,6 +179,20 @@ describe("retained file import", () => {
     expect(storage.writes).toBe(0); expect(port.grant).not.toHaveBeenCalled(); expect(port.dispatch).not.toHaveBeenCalled();
   });
 
+  it("a rejected grant never deletes a changed local import copy", async () => {
+    const storage = new MemoryStorage(); const port = transport(storage);
+    const refusal = new Error("Import permission declined");
+    port.grant.mockImplementation(async () => {
+      const original = retained(readFileImport(ID, storage));
+      storage.data.set(original.key, "another window's copy");
+      throw refusal;
+    });
+    await expect(importFileWithRetention(source(), input(), port, storage)).rejects.toBe(refusal);
+    expect(port.dispatch).not.toHaveBeenCalled();
+    expect([...storage.data.values()]).toEqual(["another window's copy"]);
+    expect(storage.removals).toBe(0);
+  });
+
   it.each(["generation", "revision", "kind", "nil", "reusable"])("rejects an invalid grant and preserves the copy: %s", async field => {
     const storage = new MemoryStorage(); const port = transport(storage);
     const grant = { token: TOKEN, effect: "import_local", project_id: ID, generation: GEN, revision: 4, one_time: true };

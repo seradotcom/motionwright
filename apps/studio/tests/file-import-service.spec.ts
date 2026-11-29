@@ -421,6 +421,44 @@ test("a failed local backup stops import before grants, while relative paths fai
   observations.behaviorAssertionsCompleted = true;
 });
 
+test("a declined import grant retires only the unsent copy and permits a fresh import", async ({ page, imports }, info) => {
+  const { service, project, cleanup, observations } = imports;
+  const realInvoke = service.invoke.bind(service);
+  let refused = false;
+  service.invoke = async <T>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
+    if (command === "issue_effect_grant" && (args.request as { effect?: string })?.effect === "import_local" && !refused) {
+      refused = true;
+      throw new Error("Injected test fault: local import permission was declined.");
+    }
+    return realInvoke<T>(command, args);
+  };
+  cleanup.push(async () => { service.invoke = realInvoke; });
+  const original = pcm();
+  const path = info.outputPath("owned-declined-import.wav");
+  await writeFile(path, original);
+  await page.goto("/"); await audio(page);
+  await importVoiceUi(page, path, "Voice after explicit permission");
+  await expect(page.getByRole("region", { name: "Audio workspace", exact: true }).getByRole("alert"))
+    .toContainText("local import permission was declined.");
+  expect(refused).toBe(true);
+  expect(await copies(page, project.id)).toEqual([]);
+  expect(requests(service, "import_voice_file")).toEqual([]);
+  expect(await service.project(project.id)).toEqual(project);
+
+  await importVoiceUi(page, path, "Voice after explicit permission");
+  await revision(page, project.revision + 1);
+  const saved = await service.project(project.id);
+  expect(saved.audio.voice_tracks.at(-1)).toMatchObject({ label: "Voice after explicit permission",
+    source_sha256: createHash("sha256").update(original).digest("hex") });
+  expect(await service.history(project.id, project.revision)).toHaveLength(1);
+  expect(importGrants(service)).toHaveLength(1);
+  expect(requests(service, "import_voice_file")).toHaveLength(1);
+  expect(await copies(page, project.id)).toEqual([]);
+  expect(await readFile(path)).toEqual(original);
+  observations.finalProject = saved;
+  observations.behaviorAssertionsCompleted = true;
+});
+
 test("changed intent and a foreign generation remain visible, downloadable and unable to import or recover", async ({ page, imports }, info) => {
   const { service, project, observations } = imports;
   const source = info.outputPath("owned-still-unconfirmed.wav"); await writeFile(source, pcm());

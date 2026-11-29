@@ -388,7 +388,7 @@ export function retainFileImport(
   return retained;
 }
 
-/** Explicit local removal or post-publication cleanup. Never cancels a committed import. */
+/** Remove the exact local recovery copy. Any committed import remains in the Store. */
 export function removeFileImport(projectId: string, key: string, expectedRaw: string, storage?: FileImportStorage): void {
   const target = storage ?? localStorageForImport();
   if (!belongsToProject(key, projectId)) throw new Error("The recovery copy key belongs to another project.");
@@ -458,7 +458,15 @@ export async function importFileWithRetention(
   }
   const retained = retainFileImport(preparation, originalInput, storage);
   requireFileImport(retained, storage);
-  const grant = await port.grant(structuredClone(preparation));
+  let grant: unknown;
+  try {
+    grant = await port.grant(structuredClone(preparation));
+  } catch (reason) {
+    // The grant is a separate command. This invocation never sent an import.
+    try { removeFileImport(project.id, retained.key, retained.raw, storage); }
+    catch { /* Report the original grant failure and preserve any replacement copy. */ }
+    throw reason;
+  }
   if (!record(grant) || grant.effect !== "import_local" || grant.project_id !== project.id
       || grant.generation !== project.generation || grant.revision !== project.revision || grant.one_time !== true) {
     throw new Error("The import grant does not match the original request. Keep its recovery copy.");
