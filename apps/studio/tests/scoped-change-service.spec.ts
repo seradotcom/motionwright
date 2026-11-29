@@ -403,6 +403,14 @@ test("assistant checks the original saved proposal after a lost reply and a late
     expect(final.reviews.at(-1)).toMatchObject({
       body, anchor: { resource: "canvas-node:" + target.id, branch_id: initial.active_branch, revision: commentRevision },
     });
+    await page.locator("[data-review-id]").filter({ hasText: body })
+      .getByRole("button", { name: "Open object " + target.name, exact: true }).press("Enter");
+    const layer = page.getByRole("complementary", { name: "Canvas object tree", exact: true })
+      .getByRole("button", { name: target.name, exact: true });
+    await expect(layer).toHaveAttribute("aria-pressed", "true");
+    await expect(layer).toBeFocused();
+    await expect(layer).toBeInViewport();
+    expect(await service.project(initial.id)).toEqual(final);
     expect(await peer.reopen(initial.id)).toEqual(final);
   } finally {
     await evidence(testInfo, peer ? [service, peer] : [service], final, [() => page.close()]);

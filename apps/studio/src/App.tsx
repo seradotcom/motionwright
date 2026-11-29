@@ -500,7 +500,7 @@ export function PreviewSurface({
         : showingHistorical ? "Recovery copy" : null;
 
   return (
-    <section className="preview-wrap" aria-label="Program preview">
+    <section className="preview-wrap" aria-label="Program preview" tabIndex={-1}>
       <div className="preview-toolbar">
         <div className="preview-mode">
           <strong className="preview-title">Program</strong>
@@ -1794,7 +1794,11 @@ export default function App() {
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
-  const pendingCanvasFocus = useRef<{ scope: string; nodeId: string | null } | null>(null);
+  const pendingEditorFocus = useRef<{
+    scope: string;
+    workspace: "Canvas" | "Timeline";
+    nodeId: string | null;
+  } | null>(null);
   const bootRef = useRef<Bootstrap | null>(boot);
   const mutationGate = useRef(new ProjectMutationGate());
   const currentProjectState = useCallback((): DeliveryProjectState => ({
@@ -2120,12 +2124,13 @@ export default function App() {
     if (proposalReview && !activeProposalReview) setProposalReview(null);
   }, [proposalReview, activeProposalReview]);
   useLayoutEffect(() => {
-    const pending = pendingCanvasFocus.current;
-    if (workspace !== "Canvas" || !pending) return;
-    pendingCanvasFocus.current = null;
+    const pending = pendingEditorFocus.current;
+    if (!pending || workspace !== pending.workspace) return;
+    pendingEditorFocus.current = null;
     if (pending.scope !== proposalScope) return;
-    const selector = pending.nodeId === null ? ".canvas-toolbar"
-      : '.canvas-object-tree button[data-node-id="' + CSS.escape(pending.nodeId) + '"]';
+    const selector = pending.workspace === "Timeline" ? ".preview-wrap"
+      : pending.nodeId === null ? ".canvas-toolbar"
+        : '.canvas-object-tree button[data-node-id="' + CSS.escape(pending.nodeId) + '"]';
     editorShellRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [workspace, proposalScope]);
 
@@ -2531,8 +2536,11 @@ export default function App() {
     selectScene(scene.id, false);
     setPlayhead(time);
     setTimelineEditorRequest(null);
-    if (node) selectAssistantObject(scopedDraftScope(project, scene), node.id);
-    setWorkspace(node ? "Canvas" : "Timeline");
+    const scope = scopedDraftScope(project, scene);
+    const workspace = node ? "Canvas" : "Timeline";
+    if (node) selectAssistantObject(scope, node.id);
+    pendingEditorFocus.current = { scope, workspace, nodeId: node?.id ?? null };
+    setWorkspace(workspace);
   };
 
   const openTimelineEditor = (selection: TimelineSelection) => {
@@ -2589,7 +2597,7 @@ export default function App() {
             rate={timebaseRate} mode={displayMode} onEditTiming={() => setBeatTimelineOpen(true)}
             onOpenCanvas={() => {
               if (!selectedScene) return;
-              pendingCanvasFocus.current = { scope: scopedDraftScope(project, selectedScene), nodeId: null };
+              pendingEditorFocus.current = { scope: scopedDraftScope(project, selectedScene), workspace: "Canvas", nodeId: null };
               setPlaying(false);
               setWorkspace("Canvas");
             }} />;
@@ -2726,7 +2734,7 @@ export default function App() {
                   setTimecodeMode("ndf");
                 }
               }
-              pendingCanvasFocus.current = { scope, nodeId: repair?.nodeId ?? null };
+              pendingEditorFocus.current = { scope, workspace: "Canvas", nodeId: repair?.nodeId ?? null };
               setPlaying(false);
               setTimelineEditorRequest(null);
               setPlayhead(seconds(destination.start) + time);
