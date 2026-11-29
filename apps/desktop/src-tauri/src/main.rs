@@ -1202,7 +1202,10 @@ async fn production_runtime_status(
     if !runtime_status_scope_matches(&initial, &request) {
         return Err("Project changed before the Semwright CLI compatibility probe.".into());
     }
-    let Some(connection_path) = selected_connection_path(&state, request.project_id)? else {
+    let Some(connection_path) = state
+        .runtime_connections
+        .resolve(initial.id, initial.generation)?
+    else {
         return Ok(ProductionRuntimeStatusResponse {
             status: "unconfigured",
             reason: Some(
@@ -1267,6 +1270,12 @@ async fn production_runtime_status(
     {
         return Err("Project changed during the Semwright CLI compatibility probe.".into());
     }
+    // Runtime selection can change independently of the saved project revision.
+    runtime_doctor::require_cli_connection(
+        &state.runtime_connections,
+        &current,
+        client.connection(),
+    )?;
     match probe {
         Ok(probe) => Ok(ProductionRuntimeStatusResponse {
             status: if probe.version_compatible {
