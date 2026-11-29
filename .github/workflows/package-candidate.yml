@@ -1573,6 +1573,8 @@ jobs:
             ci-evidence/linux-cargo/link-layout/same-runpath.completion.json
             ci-evidence/linux-cargo/link-layout/same-runpath.stdout
             ci-evidence/linux-cargo/link-layout/same-runpath.stderr
+            ci-evidence/glib-upstream-source.json
+            ci-evidence/glib-compiled-owner-tree.txt
             ci-evidence/linux-candidate.json
             ci-evidence/linux-deb-smoke.json
             ci-evidence/linux-appimage-prelaunch.json
