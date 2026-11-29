@@ -8,7 +8,7 @@ import type { TimecodeMode } from "./timecode";
 import { resolveTimelineSelection, timelineSelectionScope } from "./timelineSelection";
 import type { TimelineSelection } from "./timelineSelection";
 import { timelineMarkerTime } from "./timelineMarkerTime";
-import { addTimelineTime, defaultTimelineView, packTimelineRanges, projectTimelineDuration, readTimelineView, snapTimelineTime,
+import { addTimelineTime, defaultTimelineView, packTimelineRanges, projectTimelineEnd, readTimelineView, snapTimelineTime,
   timelineExtraTracks, timelineTicks, timelineWindow, timelineSceneAt, zoomTimeline } from "./timelineNavigation";
 import type { TimelineRangeEntry, TimelineSnap } from "./timelineNavigation";
 import "./timeline-navigation.css";
@@ -101,7 +101,7 @@ export default function Timeline({
   useEffect(() => {
     if (playing || exactSeek.current?.value !== playhead) exactSeek.current = null;
   }, [playhead, playing]);
-  const duration = projectTimelineDuration(project);
+  const { value: duration, at: durationTime } = projectTimelineEnd(project);
   const windowRange = timelineWindow(duration, view);
   const position = (time: number) => ((time - windowRange.start) / windowRange.span) * 100 + "%";
   const extras = useMemo(() => timelineExtraTracks(project, selectedProfileId, selectedSceneId, rate),
@@ -111,13 +111,14 @@ export default function Timeline({
   const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum,height) => sum + height,0) };
   const pan = (amount: number) => setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: timelineWindow(duration,current).start + amount }).start }));
   const zoom = (value: number) => setView(current => zoomTimeline(current, duration, value, Math.max(windowRange.start, Math.min(windowRange.end, playhead))));
-  const seek = (time: number, mode: "snap" | "exact" = "snap") => {
+  const seek = (time: number, exact?: RationalTime | null) => {
     try {
       const bounded = Math.max(0, Math.min(duration, time));
-      const at = mode === "snap"
+      const at = exact === undefined
         ? snapTimelineTime(project, bounded, view.snap, rate, windowRange.span * 8 / Math.max(1, pixels))
-        : null;
-      const value = at === null ? bounded : Math.max(0, Math.min(duration, seconds(at)));
+        : exact;
+      const value = exact === undefined && at !== null
+        ? Math.max(0, Math.min(duration, seconds(at))) : bounded;
       exactSeek.current = at !== null && seconds(at) === value ? { at, value } : null;
       setSelection(null); setPlayhead(value);
       const target = timelineSceneAt(project, value);
@@ -289,7 +290,7 @@ export default function Timeline({
             const actions: Record<string,() => void> = {
               ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
               PageUp: () => pan(-windowRange.span/2), PageDown: () => pan(windowRange.span/2),
-              Home: () => seek(0, "exact"), End: () => seek(duration, "exact"),
+              Home: () => seek(0, { num: "0", den: "1" }), End: () => seek(duration, durationTime),
               "+": () => zoom(view.zoom*2), "=": () => zoom(view.zoom*2),
               "-": () => zoom(view.zoom/2), " ": togglePlayback,
             };

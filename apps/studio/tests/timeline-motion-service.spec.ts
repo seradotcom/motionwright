@@ -6,6 +6,42 @@ import { proposalButton as button } from "./support/scopedPaintMotionJourney";
 
 test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,"An exact-source StudioService binary is required.");
 test.describe.configure({timeout:180_000,retries:0});
+test("a marker at the project out point retains the authored fraction across SQLite reopen", async ({ page }, info) => {
+  const service = await ScopedChangeService.create({
+    databasePath: info.outputPath("service", "timeline-out-point.sqlite3"),
+    desktopInvokeFixture: true,
+  });
+  try {
+    const { project } = await service.fixtureBootstrap();
+    const scene = project.scenes[1];
+    expect(scene.start).toEqual({ num: "6", den: "1" });
+    const base = await service.apply(project, {
+      type: "set_scene_duration", scene_id: scene.id, duration: { num: "29", den: "7" },
+    });
+    await service.attachFixturePage(page, base.id);
+    await page.goto("/");
+    const area = page.getByRole("group", { name: "Timeline navigation surface", exact: true });
+    await area.press("End");
+    await expect(area.locator(".splice-line")).toHaveAttribute("style", "left: 100%;");
+    await button(page, "Marker").click();
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (base.revision + 1));
+
+    const saved = await service.project(base.id);
+    expect(saved.markers.at(-1)?.at).toEqual({ num: "71", den: "7" });
+    expect(saved.scenes).toEqual(base.scenes);
+    expect((await service.history(base.id, base.revision, 8)).map(event => event.change.type)).toEqual(["add_marker"]);
+    await service.close();
+    await service.start();
+    await page.reload();
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + saved.revision);
+    expect(await service.project(base.id)).toEqual(saved);
+    expect(service.lifecycleTaints).toEqual([]);
+  } finally {
+    if (!page.isClosed()) await page.close();
+    await service.close();
+  }
+});
+
 test("Timeline animation timing retains incomplete inputs, commits under actual Service authority and survives SQLite restart",async({page},info)=>{
   const service=await ScopedChangeService.create({databasePath:info.outputPath("service","timeline-motion.sqlite3"),desktopInvokeFixture:true});
   let finalized=false;

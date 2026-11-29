@@ -45,13 +45,18 @@ export function timelineTicks(start: number, span: number, pixels: number, rate:
     .filter(time => time <= start + span);
 }
 export { addTimelineTime };
-export function timelineSceneEnd(scene: Pick<Scene, "start" | "duration">): number {
+function sceneEndTime(scene: Pick<Scene, "start" | "duration">): RationalTime | null {
   try {
-    return seconds(addTimelineTime(scene.start, scene.duration));
+    return addTimelineTime(scene.start, scene.duration);
   } catch {
     // A historical interval can exceed the representable derived RationalTime range.
-    return seconds(scene.start) + seconds(scene.duration);
+    return null;
   }
+}
+
+export function timelineSceneEnd(scene: Pick<Scene, "start" | "duration">): number {
+  const end = sceneEndTime(scene);
+  return end === null ? seconds(scene.start) + seconds(scene.duration) : seconds(end);
 }
 
 export function timelineSceneAt(project: Pick<Project, "scenes">, time: number): Scene | null {
@@ -78,18 +83,37 @@ export function snapTimelineTime(project: Project, time: number, mode: TimelineS
   if (!Number.isSafeInteger(frame)) throw new Error("The displayed instant exceeds the frame navigation range.");
   return graphFrameTime(frame, rate);
 }
-export function projectTimelineDuration(project: Project): number {
+/** Keep the authored time alongside the numeric transport boundary. */
+export function projectTimelineEnd(project: Project): { value: number; at: RationalTime | null } {
   const sfx = (project.audio.sfx_cues ?? []).flatMap(cue => {
-    try { return [validateSemanticSfx(project, cue).absolute_end_frame / 30]; } catch { return []; }
+    try { return [graphFrameTime(validateSemanticSfx(project, cue).absolute_end_frame, { num: "30", den: "1" })]; }
+    catch { return []; }
   });
-  return Math.max(1,
-    ...project.scenes.map(timelineSceneEnd),
-    ...project.markers.map(marker => seconds(marker.at)),
-    ...project.audio.voice_tracks.map(track => seconds(track.measured_duration)),
-    ...project.audio.transcript.map(segment => seconds(segment.end)),
-    ...project.audio.cues.map(cue => seconds(cue.at)), ...sfx,
+  const candidates = [
+    ...project.scenes.map(scene => sceneEndTime(scene) ?? seconds(scene.start) + seconds(scene.duration)),
+    ...project.markers.map(marker => marker.at),
+    ...project.audio.voice_tracks.map(track => track.measured_duration),
+    ...project.audio.transcript.map(segment => segment.end),
+    ...project.audio.cues.map(cue => cue.at), ...sfx,
     ...project.reviews.filter(review => review.anchor.branch_id === project.active_branch).flatMap(review =>
-      review.anchor.end ? [seconds(review.anchor.end)] : review.anchor.start ? [seconds(review.anchor.start)] : []));
+      review.anchor.end ? [review.anchor.end] : review.anchor.start ? [review.anchor.start] : []),
+  ];
+  let end: { value: number; at: RationalTime | null } = { value: 1, at: { num: "1", den: "1" } };
+  for (const candidate of candidates) {
+    const at = typeof candidate === "number" ? null : candidate;
+    const value = typeof candidate === "number" ? candidate : seconds(candidate);
+    const later = at !== null && end.at !== null
+      ? BigInt(at.num) * BigInt(end.at.den) > BigInt(end.at.num) * BigInt(at.den)
+      : value > end.value;
+    if (later || Number.isNaN(value) || (at === null && value === end.value)) {
+      end = { value, at };
+    }
+  }
+  return end;
+}
+
+export function projectTimelineDuration(project: Project): number {
+  return projectTimelineEnd(project).value;
 }
 export interface TimelineRangeEntry {
   key: string; selection: TimelineSelection; label: string; start: RationalTime; end: RationalTime;
