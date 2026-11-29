@@ -165,12 +165,27 @@ function WorkflowList({
   );
 }
 
-export default function WorkflowWorkspace({ project }: { project: Project }) {
-  const currentProject = useRef(project); currentProject.current = project;
-  return <WorkflowOwner key={workflowScope(project)} project={project} currentProject={currentProject} />;
+type WorkflowWorkspaceProps = {
+  project: Project;
+  onOpenRuntime?: () => void;
+  onRuntimeFocusRestored?: () => void;
+};
+
+export default function WorkflowWorkspace(props: WorkflowWorkspaceProps) {
+  const currentProject = useRef(props.project);
+  currentProject.current = props.project;
+  return <WorkflowOwner key={workflowScope(props.project)} {...props} currentProject={currentProject} />;
 }
-function WorkflowOwner({ project, currentProject }: { project: Project; currentProject: { current: Project } }) {
+function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusRestored }: WorkflowWorkspaceProps & {
+  currentProject: { current: Project };
+}) {
   const session = workflowSession(project), mounted = useRef(true);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const runtimeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    (onRuntimeFocusRestored ? runtimeButton.current : heading.current)?.focus();
+    onRuntimeFocusRestored?.();
+  }, []);
   const [, repaint] = useState(0);
   const [overview, setOverview] = useState<WorkflowOverview | null>(null);
   const [overviewSource, setOverviewSource] = useState<string | null>(null);
@@ -274,7 +289,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
         ? "NOT CONNECTED"
         : overview?.status === "browser_demo"
           ? "BROWSER DEMO"
-          : "READING";
+          : loading ? "READING" : "UNAVAILABLE";
 
   async function runAction(action: WorkflowActionName, args: Record<string, unknown>) {
     const current = currentProject.current;
@@ -386,8 +401,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
     <div className="workspace-scroll workflow-workspace">
       <header className="workspace-heading workflow-heading">
         <div>
-          <h2>Workflow intelligence</h2>
-
+          <h2 ref={heading} tabIndex={-1}>Workflow intelligence</h2>
         </div>
         <div className="workflow-heading-actions">
           <span className={"status-pill " + (available ? "status-current" : "status-unknown")}>
@@ -423,6 +437,9 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
               connection {short(overview.connection_identity, 54)}
             </code>
           ) : null}
+          {onOpenRuntime && <button type="button" ref={runtimeButton} className="button compact workflow-runtime-link" onClick={onOpenRuntime}>
+            Open runtime settings
+          </button>}
         </div>
       </div>
 
@@ -657,7 +674,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
         </>
       ) : null}
 
-      <div className="workflow-columns">
+      {available && <div className="workflow-columns">
         <WorkflowList
           label="Proposals"
           icon={<Sparkles size={14} />}
@@ -757,7 +774,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
           items={data.promotions}
           empty="No promoted workflow capability is present in the connected session."
         />
-      </div>
+      </div>}
 
       {available && selectedCandidate && selectedCandidateId ? (
         <section className="workflow-candidate-console" aria-label="Candidate verification and replay">
@@ -860,7 +877,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
         </section>
       ) : null}
 
-      <section className="workflow-evidence">
+      {available && <section className="workflow-evidence">
         <header>
           <div>
             <span className="section-label">Evidence ledger</span>
@@ -879,16 +896,14 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
               </div>
             );
           })}
-          {!loading && data.traces.length + data.patterns.length === 0 ? (
+          {data.traces.length + data.patterns.length === 0 ? (
             <div className="workflow-panel-empty">
               <CircleDashed size={16} aria-hidden="true" />
               <span>No trace or pattern evidence is available to display.</span>
             </div>
           ) : null}
         </div>
-      </section>
-
-
+      </section>}
     </div>
   );
 }

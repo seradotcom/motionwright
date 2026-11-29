@@ -6333,6 +6333,11 @@ select:focus {
   display: grid;
   gap: 3px;
 }
+.workflow-runtime-link {
+  justify-self: start;
+  margin-block-start: 4px;
+}
+
 .workflow-authority-strip strong {
   color: var(--text);
   font-size: 12px;
@@ -6856,8 +6861,40 @@ select:focus {
   gap: 3px;
 }
 
-.integration-section-heading strong {
+.integration-section-heading :is(strong, h3) {
+  margin: 0;
   font-size: 12px;
+}
+
+.integration-section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block: 0 14px;
+  padding-block-end: 8px;
+  border-block-end: 1px solid var(--border-soft);
+}
+
+.integration-section-nav a {
+  padding: 6px 10px;
+  border-radius: var(--control-radius);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.integration-section-nav a:hover {
+  background: var(--tool-hover);
+  color: var(--text);
+}
+
+.integrations-view h3[tabindex] { scroll-margin-block-start: 12px; }
+
+:is(.workflow-heading h2, .integrations-view :is(h2, h3)[tabindex], .integration-section-nav a):focus-visible {
+  border-radius: var(--control-radius);
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 
 .integration-section-heading span {

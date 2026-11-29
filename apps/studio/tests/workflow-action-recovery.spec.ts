@@ -128,7 +128,25 @@ test("a not-observed receipt cannot clear UNKNOWN or manufacture a retry route",
   await expect(button(page, "Compile candidate")).toBeDisabled();
   await expect(button(page, "Acknowledge known outcome and keep drafting")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /retry original|resend|recheck result/i })).toHaveCount(0);
-  expect(await requests(page)).toHaveLength(1); expect((await ownCopy(page)).copy.draft.pending.failure.receipt.state).toBe("not_observed");
+  expect(await requests(page)).toHaveLength(1);
+  const original = await ownCopy(page);
+  expect(original.copy.draft.pending.failure.receipt.state).toBe("not_observed");
+
+  await page.goto("/");
+  await button(page, "Workflows").press("Enter");
+  await expect(retained(page)).toContainText(sent.request.request_id);
+  const runtime = button(page, "Open runtime settings");
+  await runtime.press("Enter");
+  await expect(page.getByRole("heading", { name: "Runtime boundaries", exact: true })).toBeFocused();
+  await button(page, "Back to workflows").press("Enter");
+  await expect(runtime).toBeFocused();
+  await expect(retained(page)).toContainText(sent.request.request_id);
+  await expect(retained(page)).toContainText("UNKNOWN");
+  const retainedInput = await page.evaluate(key => {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw).draft.pending.requestJson : null;
+  }, original.key);
+  expect(retainedInput).toBe(original.copy.draft.pending.requestJson);
 });
 
 test("reload while the reply is lost keeps the same operation with no automatic grant or dispatch", async ({ page }) => {

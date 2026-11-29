@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, LockKeyhole, Package, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, CircleCheck, CircleDashed, LockKeyhole, Package, ShieldCheck, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CreativeRuntimeDoctorPanel from "./CreativeRuntimeDoctorPanel";
 import RuntimeProfilesPanel from "./RuntimeProfilesPanel";
@@ -99,13 +99,21 @@ function SignedObserverPanel({project}: {project: Project}) {
 
 type IntegrationProps={
   project:Project;nativeSdk:Bootstrap["native_sdk"];commit:(change:Change)=>Promise<Project>;
+  onBackToWorkflows?: () => void;
 };
 export default function IntegrationsWorkspace(props:IntegrationProps) {
   const key=JSON.stringify([integrationScope(props.project),props.nativeSdk.mode,
     props.nativeSdk.pinned_revision,props.nativeSdk.version]);
   return <IntegrationWorkspaceEditor key={key} {...props}/>;
 }
-function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps) {
+function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows}:IntegrationProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const runtimeHeading = useRef<HTMLHeadingElement>(null);
+  const handoffHeading = useRef<HTMLHeadingElement>(null);
+  const rendererHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    (onBackToWorkflows ? runtimeHeading.current : heading.current)?.focus();
+  }, []);
   const editor=useIntegrationAuthoringDraft(project,commit);
   const input=editor.draft.input;
   const draft:ExtensionProfile={
@@ -322,19 +330,35 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
     <div className="workspace-scroll integrations-view" aria-label="Integrations and extension gates">
       <header className="workspace-heading">
         <div>
-          <h2>Integrations</h2>
+          <h2 ref={heading} tabIndex={-1}>Integrations</h2>
         </div>
         <span className="count-label">{project.extensions.length} descriptors</span>
       </header>
 
+      <nav className="integration-section-nav" aria-label="Integration sections">
+        {[
+          { id: "integration-runtime", label: "Runtime", target: runtimeHeading },
+          { id: "integration-handoffs", label: "Handoffs", target: handoffHeading },
+          { id: "integration-renderers", label: "Renderers", target: rendererHeading },
+        ].map(({ id, label, target }) => (
+          <a href={"#" + id} key={id} onClick={event => {
+            event.preventDefault();
+            target.current?.focus();
+          }}>{label}</a>
+        ))}
+      </nav>
       <IntegrationRecoveryFeedback editor={editor}/>
       <section className="integration-section" aria-label="Runtime boundaries">
         <div className="integration-section-heading">
           <div>
-            <strong>Runtime boundaries</strong>
+            <h3 id="integration-runtime" ref={runtimeHeading} tabIndex={-1}>Runtime boundaries</h3>
             <span>Connections and available capabilities.</span>
           </div>
-          <ShieldCheck size={17} aria-hidden="true" />
+          {onBackToWorkflows ? (
+            <button type="button" className="button compact" onClick={onBackToWorkflows}>
+              <ArrowLeft size={13} aria-hidden="true" /> Back to workflows
+            </button>
+          ) : <ShieldCheck size={17} aria-hidden="true" />}
         </div>
         <div className="integration-boundaries">
           <BoundaryRow
@@ -418,7 +442,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
       <section className="integration-section" aria-label="Launchwright public handoff bindings">
         <div className="integration-section-heading">
           <div>
-            <strong>Launchwright handoff bindings</strong>
+            <h3 id="integration-handoffs" ref={handoffHeading} tabIndex={-1}>Launchwright handoff bindings</h3>
             <span>Only public IDs, revisions and artifact digests cross this boundary. No Launchwright storage or private domain model is mounted here.</span>
           </div>
           <span className="status-pill status-unknown">{project.handoffs.length} BINDINGS</span>
@@ -540,7 +564,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
       <section className="integration-section" aria-label="Optional renderer catalog">
         <div className="integration-section-heading">
           <div>
-            <strong>Optional capabilities</strong>
+            <h3 id="integration-renderers" ref={rendererHeading} tabIndex={-1}>Optional capabilities</h3>
             <span>Remotion and ManimGL are separate opt-in identities. The free base path remains independent.</span>
           </div>
           <button className="button button-primary compact" type="button" onClick={() => setShowForm((value) => !value)}>
