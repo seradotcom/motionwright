@@ -1,0 +1,204 @@
+{
+  "commit": "34d25f741765a0bdb894f8271852e633299352d8",
+  "component": {
+    "crate_sha256": "8322aebea94a6cc288ff884e8a49bdbceef60206c400c6c46d22e62fc4fd91a6",
+    "id": "registry+https://github.com/rust-lang/crates.io-index#selectors@0.41.0",
+    "license": "MPL-2.0",
+    "name": "selectors",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "version": "0.41.0"
+  },
+  "members": [
+    {
+      "bytes": 103,
+      "kind": "cargo_vcs_metadata",
+      "path": ".cargo_vcs_info.json",
+      "sha256": "f226a170c11137299dda27987268e283b50c60c35fd07fbc20c335911d716bc9"
+    },
+    {
+      "bytes": 184,
+      "kind": "git_exact",
+      "path": "CHANGES.md",
+      "sha256": "582a5cbd17faa7ebecf4d43d360bc67f8ee4cc419d056336a0dc64a1c8a1ad02"
+    },
+    {
+      "bytes": 11776,
+      "kind": "cargo_packaged_lock",
+      "path": "Cargo.lock",
+      "sha256": "659656a99d17580f8750441080c47ec71fe1c23448cc33b0faf2eb2a28a594f9"
+    },
+    {
+      "bytes": 1627,
+      "kind": "cargo_normalized_manifest",
+      "path": "Cargo.toml",
+      "sha256": "9bd2ca1d80df7ed7c854d9e56cf9580c3dbcb512d25d11b011cbb8a4e61b7181"
+    },
+    {
+      "bytes": 793,
+      "kind": "git_package_manifest",
+      "path": "Cargo.toml.orig",
+      "sha256": "83a81d4b9309f7a2eefa9e2309c30d131b18e2d6737a2057bcb1583f2a465fb3"
+    },
+    {
+      "bytes": 1171,
+      "kind": "git_exact",
+      "path": "README.md",
+      "sha256": "74030a4dc8cf91e4c7d8eee9cfaff241860671724b70a346d74e3a997ebcf9ab"
+    },
+    {
+      "bytes": 6682,
+      "kind": "git_exact",
+      "path": "attr.rs",
+      "sha256": "ac734a338f114a6f3a6b5176e4356ea9d03365fd3fc9db22f3851f737fce575f"
+    },
+    {
+      "bytes": 11846,
+      "kind": "git_exact",
+      "path": "bloom.rs",
+      "sha256": "9cd80b3bf842566d78ccffa88de86e2dcf5f23562bb4828865ba0f750d12fe19"
+    },
+    {
+      "bytes": 16711,
+      "kind": "git_exact",
+      "path": "builder.rs",
+      "sha256": "be4ce2818710343d2f6841a78013a26c86ca72d8ca62e68f8b580435a92bfc19"
+    },
+    {
+      "bytes": 17280,
+      "kind": "git_exact",
+      "path": "context.rs",
+      "sha256": "ae29c12c063fcfd4f1b121d84688a2c4d16291d6247a0e03f104e57a6361d575"
+    },
+    {
+      "bytes": 3577,
+      "kind": "git_exact",
+      "path": "kleene_value.rs",
+      "sha256": "1932450194f7114d89151a09efa79130f34961e2556fb79b92d4c5e174adb823"
+    },
+    {
+      "bytes": 643,
+      "kind": "git_exact",
+      "path": "lib.rs",
+      "sha256": "d54c6e13e9e952dac17d209171df8657e3cae93beaddace4906150cdec8d02e9"
+    },
+    {
+      "bytes": 57415,
+      "kind": "git_exact",
+      "path": "matching.rs",
+      "sha256": "c07aebf79525f36c6bcdbb5fa6955bc160fb119a9ecb1573b3423a80d31de622"
+    },
+    {
+      "bytes": 3176,
+      "kind": "git_exact",
+      "path": "nth_index_cache.rs",
+      "sha256": "2f4e94a1010c867ce4b96619e90f1574449769fc5f3f419a2b84e4613d4ab39c"
+    },
+    {
+      "bytes": 178306,
+      "kind": "git_exact",
+      "path": "parser.rs",
+      "sha256": "430e0b463cfbcf791eeac5cbcc389ee44dbf169d4a7ac6785e961fc2654d7499"
+    },
+    {
+      "bytes": 2743,
+      "kind": "git_exact",
+      "path": "relative_selector/cache.rs",
+      "sha256": "c6460f5db8c74421af0890c4c69119450397258f64be169c91d0320e2d8626f4"
+    },
+    {
+      "bytes": 6079,
+      "kind": "git_exact",
+      "path": "relative_selector/filter.rs",
+      "sha256": "9909a1766c64bc7e3e432c1dfdea5a5e4b774329cee50afba6d5e51f81de712c"
+    },
+    {
+      "bytes": 238,
+      "kind": "git_exact",
+      "path": "relative_selector/mod.rs",
+      "sha256": "29e305635f471d8467a6eca83ef83dcbda769ecc62976a708c98afa418ab76a6"
+    },
+    {
+      "bytes": 950,
+      "kind": "git_exact",
+      "path": "sink.rs",
+      "sha256": "34d4cd4127a6e4979eba11f8e6c41dbc527c0a996be78bd2e3167916c025a04b"
+    },
+    {
+      "bytes": 6347,
+      "kind": "git_exact",
+      "path": "tree.rs",
+      "sha256": "257a2b30dcdd07bcf0d2519301c4e0678b8ae1a0ba22ad122a7a9132027b62ee"
+    },
+    {
+      "bytes": 4884,
+      "kind": "git_exact",
+      "path": "visitor.rs",
+      "sha256": "3b39f678c2f89c720d2d4fe9bb9064e283609ed49c190cc5a657705522f91dfd"
+    }
+  ],
+  "notices": [
+    {
+      "header_member": "lib.rs",
+      "header_offset": 0,
+      "kind": "mozilla_mpl_2_0",
+      "receipt": {
+        "bytes": 350,
+        "path": "documents/acquisition.json",
+        "sha256": "f018ec54c6c7524a0012fc1b23b55d2b2056c35fc91bf8e8d13d85ef32e6ff5f"
+      },
+      "text": {
+        "bytes": 16726,
+        "path": "documents/MPL-2.0.txt",
+        "sha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04"
+      }
+    }
+  ],
+  "objects": [
+    {
+      "bytes": 793,
+      "oid": "161740876e35075ca4c58fb2ba27004d6a8e6ef0",
+      "path": "objects/161740876e35075ca4c58fb2ba27004d6a8e6ef0.blob",
+      "sha256": "83a81d4b9309f7a2eefa9e2309c30d131b18e2d6737a2057bcb1583f2a465fb3",
+      "type": "blob"
+    },
+    {
+      "bytes": 1277,
+      "oid": "34d25f741765a0bdb894f8271852e633299352d8",
+      "path": "objects/34d25f741765a0bdb894f8271852e633299352d8.commit",
+      "sha256": "73e89d711e93312f6c37813e8b5ba87b5d601d5bcdf3e7a75167f59d58f23c9d",
+      "type": "commit"
+    },
+    {
+      "bytes": 611,
+      "oid": "3ac35147583cdbc53d4686d8532c0418cfd9a422",
+      "path": "objects/3ac35147583cdbc53d4686d8532c0418cfd9a422.tree",
+      "sha256": "0b21affe52b51a38135f1af08edcbe95bcf32463b13be950b4ab6a65148c908a",
+      "type": "tree"
+    },
+    {
+      "bytes": 897,
+      "oid": "764ddf7e5203417565c3dc42c7787abb6896c1b1",
+      "path": "objects/764ddf7e5203417565c3dc42c7787abb6896c1b1.tree",
+      "sha256": "cdb1a216c7929a9bf7fd70b62073408154f30788022595e343c271709a558195",
+      "type": "tree"
+    },
+    {
+      "bytes": 107,
+      "oid": "c9feb46556c412f7b755ac044290a416124690eb",
+      "path": "objects/c9feb46556c412f7b755ac044290a416124690eb.tree",
+      "sha256": "1ef20949bc4dc51d1e3c5b1cee6253e5dac6918542c186a47fe8746587a2b24a",
+      "type": "tree"
+    },
+    {
+      "bytes": 643,
+      "oid": "e60fe5be257f03091569b56a149e7c95ab186bfb",
+      "path": "objects/e60fe5be257f03091569b56a149e7c95ab186bfb.blob",
+      "sha256": "d54c6e13e9e952dac17d209171df8657e3cae93beaddace4906150cdec8d02e9",
+      "type": "blob"
+    }
+  ],
+  "package_path": "selectors",
+  "repository": "https://github.com/servo/stylo",
+  "schema": "motionwright.cargo-notice-supplement/1",
+  "workspace_manifest": null
+}

@@ -226,11 +226,13 @@ def _read(root: _Root, parts: tuple[str, ...], limit: int, budget: _Budget) -> b
         os.close(descriptor)
 
 
-def _walk(root: _Root, base: tuple[str, ...], *, git_metadata: bool = False) -> list[tuple[str, ...]]:
+def _walk(root: _Root, base: tuple[str, ...], *, git_metadata: bool = False,
+          reviewed_readme_pair: frozenset[tuple[str, ...]] = frozenset()) -> list[tuple[str, ...]]:
     root.checked(base, directory=True)
     pending = [base]
     files: list[tuple[str, ...]] = []
-    seen: set[str] = set()
+    seen: dict[str, tuple[str, ...]] = {}
+    count = 0
     while pending:
         relative = pending.pop()
         directory, _ = root.checked(relative, directory=True)
@@ -260,10 +262,15 @@ def _walk(root: _Root, base: tuple[str, ...], *, git_metadata: bool = False) -> 
                     _fail("git_metadata_not_regular", "Git administrative metadata is not regular.")
                 continue
             folded = "/".join(child_parts).casefold()
-            if folded in seen:
+            prior = seen.get(folded)
+            if prior is not None and (
+                not reviewed_readme_pair or {prior, child_parts} != reviewed_readme_pair
+                or not stat.S_ISREG(info.st_mode)
+            ):
                 _fail("source_path_collision", "Source paths collide under case-insensitive comparison.")
-            seen.add(folded)
-            if len(seen) > MAX_PACKAGE_FILES:
+            seen[folded] = child_parts
+            count += 1
+            if count > MAX_PACKAGE_FILES:
                 _fail("source_tree_budget_exceeded", "A source tree has too many entries.")
             if stat.S_ISDIR(info.st_mode):
                 pending.append(child_parts)
@@ -575,6 +582,10 @@ def _decompress(crate: bytes, budget: _Budget) -> bytes:
     return b"".join(chunks)
 
 
+_STATIC_VCRUNTIME_ARCHIVE = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
+_STATIC_VCRUNTIME_README = (2498, "45b9cf6dfd289cf7da6aa64fdc7a152c52cd779af7fa9fb0a1a5d5469bbaa9c2")
+
+
 def _registry_capture(component: dict[str, Any], cargo: _Root,
                       lock_entry: dict[str, Any], budget: _Budget) -> _Capture:
     manifest = cargo.relative(component["manifest_path"])
@@ -593,7 +604,13 @@ def _registry_capture(component: dict[str, Any], cargo: _Root,
     raw = _decompress(crate, budget)
     expected: dict[tuple[str, ...], dict[str, Any]] = {}
     member_names: set[tuple[str, ...]] = set()
-    folded: set[str] = set()
+    folded: dict[str, tuple[str, ...]] = {}
+    # This archive alone contains a second spelling of its README with
+    # exactly the same bytes. Keep both archive entries authenticated.
+    readme_names = ("README.md", "Readme.md")
+    reviewed_members = frozenset((prefix, name) for name in readme_names) if (
+        prefix == "static_vcruntime-3.0.0" and checksum == _STATIC_VCRUNTIME_ARCHIVE
+    ) else frozenset()
     try:
         with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
             for info in archive:
@@ -601,10 +618,14 @@ def _registry_capture(component: dict[str, Any], cargo: _Root,
                 parts = _parts(name)
                 if parts[0] != prefix:
                     _fail("crate_member_root_mismatch", "A crate member is outside its package root.")
-                if parts in member_names or "/".join(parts).casefold() in folded:
+                folded_name = "/".join(parts).casefold()
+                prior = folded.get(folded_name)
+                if parts in member_names or (prior is not None and {prior, parts} != reviewed_members):
                     _fail("crate_member_duplicate", "A crate archive contains duplicate or colliding member paths.")
                 member_names.add(parts)
-                folded.add("/".join(parts).casefold())
+                folded[folded_name] = parts
+                if parts in reviewed_members and not info.isfile():
+                    _fail("crate_member_type_rejected", "A reviewed README member must be a regular file.")
                 if len(member_names) > MAX_PACKAGE_FILES:
                     _fail("crate_member_budget_exceeded", "The crate archive exceeds its member budget.")
                 if info.isdir():
@@ -622,14 +643,20 @@ def _registry_capture(component: dict[str, Any], cargo: _Root,
                 if len(data) != info.size or len(data) > MAX_SOURCE_FILE_BYTES:
                     _fail("crate_member_size_mismatch", "An original crate member has an inconsistent size.")
                 relative = package + parts[1:]
-                expected[relative] = {"sha256": _sha(data), "bytes": len(data)}
+                digest = _sha(data)
+                if parts in reviewed_members and (len(data), digest) != _STATIC_VCRUNTIME_README:
+                    _fail("crate_reviewed_readme_bytes_mismatch", "A reviewed README member has different bytes.")
+                expected[relative] = {"sha256": digest, "bytes": len(data)}
             if any(raw[archive.offset:]):
                 _fail("crate_trailing_payload_rejected", "The crate contains nonzero payload after the tar member sequence.")
     except (tarfile.TarError, OSError, EOFError):
         _fail("crate_archive_malformed", "The original crate tar stream is malformed.")
     if manifest not in expected:
         _fail("crate_manifest_missing", "The original crate does not contain its manifest.")
-    actual_paths = _walk(cargo, package)
+    if not reviewed_members <= member_names:
+        _fail("crate_reviewed_readme_missing", "The original crate lacks its reviewed README pair.")
+    reviewed_paths = frozenset(package + parts[1:] for parts in reviewed_members)
+    actual_paths = _walk(cargo, package, reviewed_readme_pair=reviewed_paths)
     excluded: list[str] = []
     actual: set[tuple[str, ...]] = set()
     for relative in actual_paths:
@@ -639,6 +666,16 @@ def _registry_capture(component: dict[str, Any], cargo: _Root,
             excluded.append(relative[-1])
             continue
         actual.add(relative)
+    missing = set(expected) - actual
+    # Case-insensitive volumes enumerate a single spelling. Both original
+    # names still have to resolve to the same safe regular file.
+    if reviewed_paths and len(missing) == 1 and missing <= reviewed_paths:
+        absent, = missing
+        present, = reviewed_paths - missing
+        _, one = cargo.checked(absent)
+        _, other = cargo.checked(present)
+        if one.st_ino and os.path.samestat(one, other):
+            actual.add(absent)
     if actual != set(expected):
         _fail("registry_source_members_mismatch", "The local registry source has missing or additional package files.")
     for relative, descriptor in expected.items():
@@ -652,6 +689,7 @@ def _registry_capture(component: dict[str, Any], cargo: _Root,
         "archive_path": "/".join(archive_path), "archive_sha256": checksum,
         "scope": "all_regular_package_files_against_original_crate",
         "excluded_untrusted_cargo_metadata": sorted(excluded),
+        **({"verified_readme_case_pair": list(readme_names)} if reviewed_members else {}),
     }, budget)
 
 

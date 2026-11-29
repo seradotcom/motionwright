@@ -1,0 +1,34 @@
+tree 764ddf7e5203417565c3dc42c7787abb6896c1b1
+parent 9e2238d5cef5863c2857e9c95887fcdad010092d
+author Oriol Brufau <obrufau@igalia.com> 1790763718 +0000
+committer GitHub <noreply@github.com> 1790763718 +0000
+gpgsig -----BEGIN PGP SIGNATURE-----
+ 
+ wsFcBAABCAAQBQJqvOLWCRC1aQ7uu5UhlAAAljAQAEQkBQ0Gd6VOcRKxumokx6fW
+ omDSf4TjVj7aZRNQ9GRcXQ4YhG/J+cRicWcj9MIHTm3YL6TClrZTEo95dJ4U4ZuU
+ xF39KaWDwx7ieYHPGjQv3XbmgNK1xQStkFJJy58yvkhGHWRM+H2TOCuyVx1tQx6q
+ 5gj8W6CRkmwDghWxaYuTeCQUoVjpkrmbNeRVuLmDukew1nyhOFEv8H0ga7MmyAa4
+ 5v1ZYm1UCJiT8SZHPToOetJ4NwoK0+kkoA3Ez6wDJ/nPkmKele9P3nMMRyT/Jd24
+ QIc6DJ2d7K5+s7xZcoui6bJnE+l5VZ/vmIzc55rwuMeftAHmbs/Imqy1+rTapuET
+ cELothTU47lAPGZ9mEl229q42STa1qMCwYGWjfbiWArxpTOF3b08yKG81URLWVqm
+ A2jmmgzubnDjYkmGm5lD4VmjAFLA91A2BuzQhYaMJH0A8ZQM9sG9EJhxE10sG971
+ 8EAxTkL9WnzO+HjW6FGiyTqcfCahsXrzzUyrFjE+NWdZpXCNMB3qgqM8VntNLMzl
+ s9BcawvwFEYH7iUWo+IXpLLHxVXhdhwQap0uCHvycINysDAOY2X/SiKIRx8m5OYg
+ 9lu3qKb6aaGcFrHcPcoWT5CnPJesvNiBAdTLCQeJbE1k/ZO9JM+ROPsEb226Cim2
+ VkkGqvx1ZjTtXW0W5/Vs
+ =myxF
+ -----END PGP SIGNATURE-----
+ 
+
+Bump stylo to 0.22.0, and more (#473)
+
+Bumps the version of these crates:
+- stylo to 0.22.0
+- selectors to 0.41.0
+- servo_arc to 0.5.0
+- to_shmem to 0.6.0
+- to_shmem_derive to 0.2.0
+
+Fixes: #472
+
+Signed-off-by: Oriol Brufau <obrufau@igalia.com>

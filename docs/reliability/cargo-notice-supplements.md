@@ -267,3 +267,16 @@ and the 32-MiB boundary. They retain digest/substitution refusals and verify
 that a 32-MiB-plus-one-byte index cannot publish an overlay. Reading the
 retained original index is source-data verification only; the subsequent
 hosted package build must demonstrate the new end-to-end packaging result.
+
+## Registry GLib and Tauri dependency update
+
+The active supplement index uses selectors 0.41.0 and tauri-plugin 2.8.0
+after the Desktop dependency update. Their 30 published members were checked
+against the exact upstream Git trees and their original notices. The older
+records remain available for the locks that selected those releases.
+
+The published static_vcruntime 3.0.0 archive contains README.md and Readme.md
+with the same 2498 bytes. The collector authenticates the exact locked archive
+and both README entries. A volume that reports only one spelling must resolve
+both spellings to the same regular file. Other duplicate archive members and
+source path collisions remain errors.
