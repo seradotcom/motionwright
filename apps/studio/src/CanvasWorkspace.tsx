@@ -16,7 +16,7 @@ import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, static
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
 import { Camera, Check, Circle, CircleDashed, Folder, LockKeyhole, Move, Scan, Square, Type, Unlock } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
 import {
@@ -50,6 +50,7 @@ import {
 import type { CanvasDraftField, CanvasDraftGroup, CanvasRecoveryEntry, CanvasWorkspaceDraft } from "./canvasWorkspaceDraft";
 
 type Commit = (change: Change) => Promise<Project | void>;
+type CanvasOpacityPreview = { scope: string; value: number };
 
 function nodeTransform(node: CanvasNode): CanvasTransform {
   return {
@@ -247,8 +248,9 @@ function CanvasRemovalRecovery({ project, sceneId }: { project: Project; sceneId
   </section>;
 }
 
-function CanvasDraftInspector({ project, scene, node, commit, dragPreview }: {
+function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpacityPreview }: {
   project: Project; scene: Scene; node: CanvasNode; commit: Commit; dragPreview?: CanvasTransform;
+  onOpacityPreview: (preview: CanvasOpacityPreview | null) => void;
 }) {
   const [initial] = useState(() => recoverCanvasDraft(project, scene.id, node.id));
   const session = useRef(initial.session);
@@ -507,12 +509,54 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview }: {
   const transformIssue = canvasGroupIssue(draft, project, "transform"), textIssue = canvasGroupIssue(draft, project, "text");
   const earlier = copies.entries.filter(entry => entry.value.writerId !== session.current.writerId);
 
+  const opacityInput = draft.fields.opacity;
+  const opacityIssue = canvasFieldIssue("opacity", opacityInput.raw);
+  const opacityValue = opacityIssue ? node.opacity : canvasNumber(opacityInput.raw);
+  const opacityPercent = Math.round(opacityValue * 100);
+  const opacityLocked = scenePositionLocked || node.property_locks.includes("opacity");
+  const opacityAnimated = node.keyframes.some(keyframe => keyframe.property === "opacity");
+  const drawable = ["text", "shape", "rectangle", "circle"].includes(node.kind);
+  const opacityDraftValue = drawable && !opacityLocked && !opacityAnimated && !opacityIssue
+    && canvasFieldHasInput(opacityInput) && opacityValue !== node.opacity
+    && !contextConflicts.includes("transform") && !conflicts.some(conflict => conflict.field === "opacity")
+    ? opacityValue : null;
+
+  useLayoutEffect(() => {
+    onOpacityPreview(opacityDraftValue === null ? null : { scope, value: opacityDraftValue });
+    return () => onOpacityPreview(null);
+  }, [onOpacityPreview, opacityDraftValue, scope]);
+
+  function renderTransformField(field: keyof CanvasTransform) {
+    const input = draft.fields[field], issue = canvasFieldIssue(field, input.raw);
+    const shown = dragPreview && !canvasFieldHasInput(input) ? String(dragPreview[field]) : input.raw;
+    return <label key={field}>{field !== "opacity" && <span>{CANVAS_FIELD_LABELS[field]}</span>}
+      <input id={fieldId(field)} aria-label={"Canvas " + CANVAS_FIELD_LABELS[field]}
+        type="text" inputMode="decimal" role="spinbutton"
+        aria-valuenow={issue ? undefined : canvasNumber(shown)}
+        aria-valuemin={field === "opacity" || field === "width" || field === "height" ? 0 : undefined}
+        aria-valuemax={field === "opacity" ? 1 : undefined}
+        aria-invalid={Boolean(issue) || conflicts.some(conflict => conflict.field === field)}
+        aria-describedby={[issue && fieldId(field) + "-error", scenePositionLocked && positionLockId].filter(Boolean).join(" ") || undefined}
+        value={shown} onChange={event => edit(field, event.target.value)}
+        disabled={scenePositionLocked || node.property_locks.includes(propertyLock(field))}
+        onKeyDown={event => {
+          if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
+          event.preventDefault(); event.stopPropagation();
+          let value = (issue ? node[field] : canvasNumber(input.raw)) + (event.key === "ArrowUp" ? 1 : -1) * (field === "opacity" ? 0.05 : 1);
+          if (field === "opacity") value = Math.max(0, Math.min(1, Number(value.toFixed(4))));
+          if (field === "width" || field === "height") value = Math.max(0, value);
+          edit(field, String(value));
+        }}/>
+      {field !== "opacity" && issue && <span id={fieldId(field) + "-error"} className="production-error">{issue}</span>}
+    </label>;
+  }
+
   return <section className="canvas-draft-inspector" aria-label="Canvas object draft">
     <style>{CANVAS_DRAFT_STYLES}</style>
     {canvasDraftHasWork(draft) && <p className="inspector-note" role="status">
       {pending ? draft.awaiting?.group === "removal" ? "Removal pending. No duplicate request will be sent." : "Saving this snapshot. You can keep editing."
         : draft.awaiting?.group === "hierarchy" ? "The retained hierarchy outcome is unconfirmed. No request is sent again automatically."
-        : "Local Canvas draft · not yet committed."}
+        : "Unsaved Canvas changes."}
     </p>}
     {notice && <p className="production-notice" role="status">{notice}</p>}
     {error && <p className="production-error" role="alert" id={"canvas-draft-error-" + node.id}>{error}</p>}
@@ -586,30 +630,20 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview }: {
     </section>}
     {scenePositionLocked && <p className="semantic-footnote" id={positionLockId}>Position is locked for this scene.</p>}
     <div className="canvas-field-grid">
-      {CANVAS_TRANSFORM_FIELDS.map(field => {
-        const input = draft.fields[field], issue = canvasFieldIssue(field, input.raw);
-        const shown = dragPreview && !canvasFieldHasInput(input) ? String(dragPreview[field]) : input.raw;
-        return <label key={field}><span>{CANVAS_FIELD_LABELS[field]}</span>
-          <input id={fieldId(field)} aria-label={"Canvas " + CANVAS_FIELD_LABELS[field]}
-            type="text" inputMode="decimal" role="spinbutton"
-            aria-valuenow={issue ? undefined : canvasNumber(shown)}
-            aria-valuemin={field === "opacity" || field === "width" || field === "height" ? 0 : undefined}
-            aria-valuemax={field === "opacity" ? 1 : undefined}
-            aria-invalid={Boolean(issue) || conflicts.some(conflict => conflict.field === field)}
-            aria-describedby={[issue && fieldId(field) + "-error", scenePositionLocked && positionLockId].filter(Boolean).join(" ") || undefined}
-            value={shown} onChange={event => edit(field, event.target.value)}
-            disabled={scenePositionLocked || node.property_locks.includes(propertyLock(field))}
-            onKeyDown={event => {
-              if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
-              event.preventDefault(); event.stopPropagation();
-              let value = (issue ? node[field] : canvasNumber(input.raw)) + (event.key === "ArrowUp" ? 1 : -1) * (field === "opacity" ? 0.05 : 1);
-              if (field === "opacity") value = Math.max(0, Math.min(1, Number(value.toFixed(4))));
-              if (field === "width" || field === "height") value = Math.max(0, value);
-              edit(field, String(value));
-            }}/>
-          {issue && <span id={fieldId(field) + "-error"} className="production-error">{issue}</span>}
-        </label>;
-      })}
+      {CANVAS_TRANSFORM_FIELDS.filter(field => field !== "opacity").map(renderTransformField)}
+    </div>
+    <div className="canvas-opacity-editor">
+      <div className="canvas-opacity-heading">
+        <strong>Opacity</strong>
+        <div className="canvas-field-grid canvas-opacity-value">{renderTransformField("opacity")}</div>
+      </div>
+      {drawable && <input className="canvas-opacity-range" type="range"
+        aria-label="Adjust Canvas opacity" aria-valuetext={opacityPercent + "%"}
+        aria-describedby={opacityAnimated ? fieldId("opacity") + "-motion" : scenePositionLocked ? positionLockId : undefined}
+        min={0} max={100} step={1} value={opacityPercent} disabled={opacityLocked}
+        onChange={event => edit("opacity", String(event.currentTarget.valueAsNumber / 100))} />}
+      {opacityIssue && <p id={fieldId("opacity") + "-error"} className="production-error">{opacityIssue}</p>}
+      {drawable && opacityAnimated && <p id={fieldId("opacity") + "-motion"} className="inspector-note">Keyframes control playback opacity.</p>}
     </div>
     <button className="button full" type="button" onClick={() => void save("transform")} disabled={pending || transformIssue !== null} title={transformIssue ?? undefined}>Commit transform</button>
     <label className="canvas-text-editor"><span className="field-label">Text</span>
@@ -686,6 +720,7 @@ export default function CanvasWorkspace({
   visibleCreationScope.current = creationScope;
   const localInteractionVersion = useRef(0);
   const [draftTransforms, setDraftTransforms] = useState<Record<string, CanvasTransform>>({});
+  const [opacityPreview, setOpacityPreview] = useState<CanvasOpacityPreview | null>(null);
   const [gestureStatus, setGestureStatus] = useState<string | null>(null);
   const gesturePending = useRef(false);
   const [motionProperty, setMotionProperty] = useState<MotionProperty>("opacity");
@@ -809,6 +844,8 @@ export default function CanvasWorkspace({
     (lock) => lock.resource === "scene:" + scene.id && lock.kind === "content",
   );
   const selecting = arrangementSelection !== null;
+  const draftOpacity = !selecting && scene && selectedNode
+    && opacityPreview?.scope === canvasDraftScope(project, scene.id, selectedNode.id) ? opacityPreview.value : null;
   const sceneNodeIds = selecting ? new Set(scene.nodes.map(node => node.id)) : null;
   const arrangementNodeIds = arrangementSelection?.filter(id => sceneNodeIds?.has(id));
   const arrangementCount = arrangementNodeIds?.length ?? 0;
@@ -1254,8 +1291,12 @@ export default function CanvasWorkspace({
           <div className="canvas-stage-viewport">
           <div className="canvas-stage">
             {viewCamera.camera && !alignment?.issue && !groupProjectionIssue && <div className="canvas-source-study">
-              <CompositionStudy nodes={scene.nodes.map(node => ({...node,...stageTransform(node),
-                keyframes: ["group","clip_group"].includes(node.kind) ? node.keyframes : [], relations: []}))}
+              <CompositionStudy nodes={scene.nodes.map(node => {
+                const transform = stageTransform(node);
+                return { ...node, ...transform,
+                  opacity: node.id === selectedNode?.id && draftOpacity !== null ? draftOpacity : transform.opacity,
+                  keyframes: ["group","clip_group"].includes(node.kind) ? node.keyframes : [], relations: [] };
+              })}
                 time={viewTime} camera={viewCamera.camera} imageSources={captureSources.images}
                 background={canvasBackground(project.visual_language.palette)}
                 ink={inheritedTextInk(project.visual_language.palette)} label="Editable Canvas source composition"/>
@@ -1292,7 +1333,7 @@ export default function CanvasWorkspace({
                     top: ((transform.y / PROJECT_HEIGHT) * 100) + "%",
                     width: ((transform.width / PROJECT_WIDTH) * 100) + "%",
                     height: ((transform.height / PROJECT_HEIGHT) * 100) + "%",
-                    opacity: transform.opacity,
+                    opacity: node.id === selectedNode?.id && draftOpacity !== null ? 1 : transform.opacity,
                     transform: "rotate(" + transform.rotation_deg + "deg)",
                     zIndex: node.z_index + 2,
                     clipPath,
@@ -1351,7 +1392,7 @@ export default function CanvasWorkspace({
 
               <CanvasDraftInspector key={"canvas-draft:" + canvasDraftScope(project, scene.id, selectedNode.id)}
                 project={project} scene={scene} node={selectedNode} commit={commitRequired}
-                dragPreview={draftTransforms[selectedNode.id]}/>
+                dragPreview={draftTransforms[selectedNode.id]} onOpacityPreview={setOpacityPreview}/>
 
               <section className="motion-editor" aria-label="Typed motion keyframes">
                 <div className="motion-editor-heading">
