@@ -140,9 +140,15 @@ on:
       - "tooling/tests/test_windows_tamper_artifact.py"
       - "tooling/ci_windows_tamper_contracts.py"
       - "docs/reliability/windows-uninstall-integrity.md"
-      - "tooling/v01_glib_product_admission.py"
+      - "tooling/glib_owner_chain.py"
       - "tooling/upstream-crates/**"
+      - "tooling/v01_glib_product_admission.py"
       - "vendor/glib-0.18.5/**"
+      - "vendor/tauri-2.13.0/**"
+      - "vendor/tauri-plugin-dialog-2.8.4/**"
+      - "tooling/upstream-crates/tauri-2.13.0.crate"
+      - "tooling/upstream-crates/tauri-plugin-dialog-2.8.4.crate"
+      - "tooling/v01_tauri_ipc_product_admission.py"
       - "tooling/release_manifest.py"
       - "tooling/tests/test_package_receipt.py"
       - "tooling/tests/test_candidate_receipt_source.py"
@@ -277,9 +283,15 @@ on:
       - "tooling/tests/test_windows_tamper_artifact.py"
       - "tooling/ci_windows_tamper_contracts.py"
       - "docs/reliability/windows-uninstall-integrity.md"
-      - "tooling/v01_glib_product_admission.py"
+      - "tooling/glib_owner_chain.py"
       - "tooling/upstream-crates/**"
+      - "tooling/v01_glib_product_admission.py"
       - "vendor/glib-0.18.5/**"
+      - "vendor/tauri-2.13.0/**"
+      - "vendor/tauri-plugin-dialog-2.8.4/**"
+      - "tooling/upstream-crates/tauri-2.13.0.crate"
+      - "tooling/upstream-crates/tauri-plugin-dialog-2.8.4.crate"
+      - "tooling/v01_tauri_ipc_product_admission.py"
       - "tooling/release_manifest.py"
       - "tooling/tests/test_package_receipt.py"
       - "tooling/tests/test_candidate_receipt_source.py"
@@ -1239,7 +1251,7 @@ jobs:
             --features tauri/custom-protocol --message-format=json-render-diagnostics
           python3 -B tooling/ci_linux_dependency_capture.py stage
           python3 -B tooling/ci_linux_dependency_capture.py bundle
-      - name: Verify actual Linux candidate compiled the reviewed local glib source
+      - name: Verify actual Linux candidate compiled reviewed registry GLib
         run: |
           set -euo pipefail
           export CARGO_HOME="$RUNNER_TEMP/motionwright-linux-cargo-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -1248,12 +1260,12 @@ jobs:
           export PATCHELF='/usr/bin/patchelf'
           export NO_STRIP='1'
           mkdir -p ci-evidence
-          /usr/bin/python3 -B -E -s tooling/v01_glib_product_admission.py --output ci-evidence/glib-patched-source.json
+          /usr/bin/python3 -B -E -s tooling/security_advisory_policy.py --output ci-evidence/glib-upstream-source.json
           cargo tree --locked -p motionwright-desktop --target x86_64-unknown-linux-gnu -i glib > ci-evidence/glib-compiled-owner-tree.txt
-          grep -F 'vendor/glib-0.18.5' ci-evidence/glib-compiled-owner-tree.txt >/dev/null
+          grep -Fx 'glib v0.22.11' ci-evidence/glib-compiled-owner-tree.txt >/dev/null
           count="$(find "$MW_LINUX_BUNDLE_ROOT/deps" -maxdepth 1 -type f -name 'libglib-*.rlib' | wc -l)"
           test "$count" -ge 1
-          echo 'v01-glib-product-candidate=LOCAL_BACKPORT_COMPILED linux_installed_gui=NOT_YET_VERIFIED'
+          echo 'v01-glib-product-candidate=PATCHED_REGISTRY_COMPILED linux_installed_gui=NOT_YET_VERIFIED'
       - name: Record exact Linux candidate artifacts
         shell: bash
         run: |
@@ -1709,16 +1721,16 @@ jobs:
             (cd apps/desktop && npm --prefix ../studio exec -- tauri build --bundles deb,appimage)
           fi
           printf 'MW_LINUX_BUNDLE_ROOT=%s\n' "$bundle_root" >> "$GITHUB_ENV"
-      - name: Verify actual Linux candidate compiled the reviewed local glib source
+      - name: Verify actual Linux candidate compiled reviewed registry GLib
         run: |
           set -euo pipefail
           mkdir -p ci-evidence
-          python3 tooling/v01_glib_product_admission.py --output ci-evidence/glib-patched-source.json
+          python3 tooling/security_advisory_policy.py --output ci-evidence/glib-upstream-source.json
           cargo tree --locked -p motionwright-desktop --target x86_64-unknown-linux-gnu -i glib > ci-evidence/glib-compiled-owner-tree.txt
-          grep -F 'vendor/glib-0.18.5' ci-evidence/glib-compiled-owner-tree.txt >/dev/null
+          grep -Fx 'glib v0.22.11' ci-evidence/glib-compiled-owner-tree.txt >/dev/null
           count="$(find "$MW_LINUX_BUNDLE_ROOT/deps" -maxdepth 1 -type f -name 'libglib-*.rlib' | wc -l)"
           test "$count" -ge 1
-          echo 'v01-glib-product-candidate=LOCAL_BACKPORT_COMPILED linux_installed_gui=NOT_YET_VERIFIED'
+          echo 'v01-glib-product-candidate=PATCHED_REGISTRY_COMPILED linux_installed_gui=NOT_YET_VERIFIED'
       - name: Record exact Linux candidate artifacts
         shell: bash
         run: |
@@ -2051,6 +2063,8 @@ jobs:
           name: motionwright-linux-failed-package-originals-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ env.MW_LINUX_BUNDLE_ROOT }}/bundle/appimage/*.AppImage
+            ci-evidence/glib-upstream-source.json
+            ci-evidence/glib-compiled-owner-tree.txt
             ci-evidence/linux-candidate.json
             ci-evidence/linux-appimage-prelaunch.json
             ci-evidence/linux-appimage-window.json

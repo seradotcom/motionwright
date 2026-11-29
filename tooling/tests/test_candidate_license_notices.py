@@ -90,7 +90,7 @@ class CandidateLicenseNoticeTests(unittest.TestCase):
 
     def test_resource_map_must_bind_original_sources_to_declared_locations(self):
         mapping = self.desktop["bundle"]["resources"]
-        mapping["../../../vendor/glib-0.18.5/LICENSE"] = "licenses/wrong/LICENSE"
+        mapping["bundle-licenses/glib-0.18.5/LICENSE"] = "licenses/wrong/LICENSE"
         with self.assertRaisesRegex(mod.CandidateError, "resource_mapping_invalid"):
             self.verify()
 

@@ -42,8 +42,8 @@ MAX_PERMISSION = 1024
 MAX_PERMISSION_TOTAL = 64 * 1024
 # The exact locked providers whose source defines the reviewed byte template.
 GENERATED_PROVIDERS = {
-    "tauri-build": ("2.7.1", "59563ca5b331fd97f27ee9672ec8d36d33bb3c9e2c9f6710a1a5687256052e45"),
-    "tauri-utils": ("2.10.1", "2ff55a614843b9a3f010f211df637c94df2607175b8d0f6e0f4a7c19e18621ee"),
+    "tauri-build": ("2.8.0", "97cc0781e9d66f684d7150507d5423fc05322312ddfd12f24c30e833cf183153"),
+    "tauri-utils": ("2.11.0", "4b3bb2217a2c5632f25a375c305f5a1f9b3beaa7b0614a21e79f297b6b3cbc92"),
 }
 CASE_NAMES = {
     "original_mix": (
@@ -197,7 +197,7 @@ def source_paths(repo, expected_source):
         names.append(path)
     require(names and len(names) == len(set(names)), "missing or duplicated tracked input")
     require(set(GATE_FILES) | {"Cargo.toml", "Cargo.lock", "SOURCE_LOCK.json",
-                              "vendor/glib-0.18.5/Cargo.toml"} <= set(names),
+                              "vendor/tauri-plugin-dialog-2.8.4/Cargo.toml"} <= set(names),
             "missing gate, lock or transitive source input")
     require(sum((repo / name).lstat().st_size for name in names) <= MAX_SOURCE_TOTAL,
             "source snapshot exceeds its byte budget")

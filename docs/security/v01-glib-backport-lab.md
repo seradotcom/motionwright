@@ -1,9 +1,9 @@
-# Motionwright v0.1 ? current product-source GLib FFI conformance
+# Motionwright v0.1 historical GLib FFI conformance
 
-The existing `v01-glib-backport-conformance.yml` exercises the exact
-GLib backport selected by the current product lock. Issue #89 and
-RUSTSEC-2024-0429 remain OPEN. This is isolated native FFI component
-conformance, not installed-product remediation or release approval.
+The historical FFI probe uses the exact GLib 0.18.5 backport and the preserved
+dependency lock. The same workflow verifies the current Desktop dependency policy
+against the current source. Current Desktop uses registry GLib 0.22.11. Issue
+#89 and RUSTSEC-2024-0429 remain open for installed-product verification.
 
 ## Reuse and succession
 
@@ -11,7 +11,7 @@ The historical definition generated a disposable backport and required the
 product to retain registry GLib. Product adoption subsequently checked in
 `vendor/glib-0.18.5` and selected it with a Cargo path override. Its old
 generator correctly refuses an existing directory, and its registry-only
-assertion rejects the current local-path lock before reaching the FFI tests.
+assertion rejects the historical local-path lock before reaching the FFI tests.
 
 The successor reuses the source export, isolated runner directories, command
 exit records, compiler-artifact observations and failure retention from
@@ -22,8 +22,8 @@ fixture lock. Those observations retain their original scope.
 The two additional iterator cases and explicit resolver 2 are reused from
 the frozen source at `c44c44796ec99c95cf459c1c7a7be09031639a6d`.
 Its original lock is preserved as historical material; the successor seeds
-its isolated fixture from the current product lock. The old four-case result
-does not provide credit for the six optimized cases or the current graph.
+its isolated fixture from the historical product lock. The old four-case result
+does not provide credit for the six optimized cases or a later dependency graph.
 
 ## Exact source and dependency boundary
 
@@ -37,7 +37,7 @@ are admitted. The original archive, MIT license and copyright are retained.
 The workflow exports exact regular Git blobs to fresh scratch outside the
 checkout and binds both copies before and after the native probe.
 
-The fixture receives a byte-exact copy of product `Cargo.lock`.
+The fixture receives a byte-exact copy of historical `Cargo.lock`.
 Cargo may prune that copy, but the resolution reader refuses selected
 names, versions, sources or checksums absent from the original product lock.
 Dependency edges must remain within that graph. The sole local dependency

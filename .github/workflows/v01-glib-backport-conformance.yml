@@ -1,4 +1,4 @@
-name: v0.1 current GLib source and optimized FFI conformance
+name: GLib source policy and historical FFI conformance
 
 on:
   workflow_dispatch:
@@ -17,6 +17,12 @@ on:
       - "tooling/tests/test_v01_glib_ffi_conformance.py"
       - "docs/security/v01-glib-backport-lab.md"
       - "tooling/v01-glib-backport-probe/**"
+      - "tooling/glib_owner_chain.py"
+      - "tooling/security_advisory_policy.py"
+      - "tooling/v01_tauri_ipc_product_admission.py"
+      - "docs/security/known-rustsec-advisories.json"
+      - "vendor/tauri-2.13.0/**"
+      - "vendor/tauri-plugin-dialog-2.8.4/**"
       - ".github/workflows/v01-glib-backport-conformance.yml"
 
 permissions:
@@ -37,7 +43,9 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
-      - name: Export exact adopted inputs to fresh scratch outside the checkout
+      - name: Fetch the exact historical GLib dependency lock
+        run: git fetch --no-tags --depth=1 origin 4af7e66e0592a825668a51fdb280ab6a98414049
+      - name: Export exact workflow and historical probe inputs to fresh scratch outside the checkout
         shell: bash
         run: |
           set -euo pipefail
@@ -67,6 +75,8 @@ jobs:
               ".github/workflows/v01-glib-backport-conformance.yml",
           }
           prefixes = ("vendor/glib-0.18.5/", "tooling/v01-glib-backport-probe/", ".cargo/")
+          historical = "4af7e66e0592a825668a51fdb280ab6a98414049"
+          historical_inputs = {'Cargo.toml': '824c3834bbb8bc14cbb99e5e903ccdf269850ee82af0ddb229f9b96adea5c4bc', 'Cargo.lock': 'd47a4192a358b92b55fc9eaa846fbf4af7f413d43544884ab696396660ae6370'}
           entries = {}
           for item in git("ls-tree", "-rz", "--full-tree", source).split(b"\0"):
               if not item:
@@ -91,6 +101,11 @@ jobs:
                   raw = stream.extractfile(member).read()
                   oid = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
                   assert oid == entries[name]["git_blob"], "exported_blob_mismatch"
+                  if name in historical_inputs:
+                      raw = git("show", f"{historical}:{name}")
+                      assert hashlib.sha256(raw).hexdigest() == historical_inputs[name], "historical_input_mismatch"
+                      entries[name]["git_blob"] = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+                      entries[name]["source_sha"] = historical
                   path = work / "source" / name
                   path.parent.mkdir(parents=True, exist_ok=True)
                   with path.open("xb") as output:
@@ -103,7 +118,8 @@ jobs:
               "source_sha": source, "source_tree": git("rev-parse", "HEAD^{tree}").decode().strip(),
               "run_id": os.environ["GITHUB_RUN_ID"], "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
               "job": os.environ["GITHUB_JOB"], "inputs": entries,
-              "source_archive_sha256": hashlib.sha256(archive).hexdigest(),
+              "current_source_archive_sha256": hashlib.sha256(archive).hexdigest(),
+              "historical_lock_source": historical,
           }
           (work / "evidence/inputs.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
           # Publish only after every scratch directory exists. These values are
@@ -116,7 +132,9 @@ jobs:
                   assert path.is_dir() and "\n" not in str(path) and "\r" not in str(path)
                   output.write(f"{name}={path}\n")
           PY
-      - name: Admit the adopted local path and check current lock-boundary controls
+      - name: Verify current Desktop dependency policy
+        run: python3 -B -E -s tooling/security_advisory_policy.py --output "$MW_GLIB_WORK/evidence/current-desktop-security.json"
+      - name: Admit the historical local path and check its lock-boundary controls
         shell: bash
         run: |
           set -euo pipefail
@@ -146,7 +164,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libglib2.0-dev pkg-config
-      - name: Run six optimized FFI cases against current locked dependencies
+      - name: Run six optimized FFI cases against the historical locked dependencies
         shell: bash
         run: |
           set -euo pipefail
@@ -164,7 +182,7 @@ jobs:
           run_logged cargo cargo -Vv
           run_logged glib-runtime pkg-config --modversion glib-2.0
           run_logged glib-link-flags pkg-config --libs --cflags glib-2.0
-          # Seed from the product lock; resolution may only prune reviewed identities.
+          # Seed from the historical product lock; resolution may only prune reviewed identities.
           test ! -e Cargo.lock
           run_logged probe-lock cp ../../Cargo.lock Cargo.lock
           cp Cargo.lock "$MW_GLIB_WORK/evidence/probe-lock-seed.Cargo.lock"
@@ -226,7 +244,17 @@ jobs:
               assert not git("status", "--porcelain", "--untracked-files=all")
               for name, declared in inputs["inputs"].items():
                   expected = {key: declared[key] for key in ("bytes", "sha256")}
-                  assert identity(root / name) == identity(work / "source" / name) == expected, "source_input_changed"
+                  assert identity(work / "source" / name) == expected, "source_input_changed"
+                  if name in ("Cargo.toml", "Cargo.lock"):
+                      historical = inputs["historical_lock_source"]
+                      assert historical == "4af7e66e0592a825668a51fdb280ab6a98414049" and declared.get("source_sha") == historical
+                      raw = git("show", f"{historical}:{name}")
+                      assert {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()} == expected
+                  else:
+                      assert identity(root / name) == expected, "source_input_changed"
+              current = json.loads((evidence / "current-desktop-security.json").read_text())
+              assert current["source_sha"] == record["source_sha"]
+              assert current["glib_owner_chain"]["upstream_patched_registry_selected"] is True
               labels = ("source-admission", "source-guards", "rustc", "cargo", "glib-runtime", "glib-link-flags", "probe-lock", "probe-metadata", "probe-resolution", "ffi-probe")
               record["commands"] = {label: ((evidence / (label + ".exit")).read_text().strip() if (evidence / (label + ".exit")).is_file() else "NOT_RUN") for label in labels}
               for label in labels:
@@ -289,6 +317,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: v01-glib-adopted-source-ffi-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: glib-historical-source-ffi-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/motionwright-v01-glib-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
           if-no-files-found: error

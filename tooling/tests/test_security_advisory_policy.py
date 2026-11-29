@@ -14,14 +14,13 @@ from security_advisory_policy import (
 POLICY = ROOT / "tooling" / "security_advisory_policy.py"
 
 
-def audit_payload(*, changed_class=False, vulnerable=False,
-                  path_crate_warning_reported=True, missing_unmaintained=False,
-                  new_unknown=False, missing_ttf_parser=True, missing_chrono=False):
+def audit_payload(*, changed_class=False, vulnerable=False, glib_warning=False,
+                  retired_macro_warning=False, new_unknown=False,
+                  missing_ttf_parser=True, missing_chrono=False):
     warnings = {
-        "unsound": ([{"advisory": {"id": "RUSTSEC-2024-0429"}}]
-                    if path_crate_warning_reported else []),
-        "unmaintained": ([] if missing_unmaintained
-                         else [{"advisory": {"id": "RUSTSEC-2024-0370"}}])
+        "unsound": [{"advisory": {"id": "RUSTSEC-2024-0429"}}] if glib_warning else [],
+        "unmaintained": ([{"advisory": {"id": "RUSTSEC-2024-0370"}}]
+                         if retired_macro_warning else [])
                         + ([] if missing_chrono
                            else [{"advisory": {"id": "RUSTSEC-2026-0543"}}])
                         + ([] if missing_ttf_parser
@@ -30,7 +29,7 @@ def audit_payload(*, changed_class=False, vulnerable=False,
     if new_unknown:
         warnings["unmaintained"].append({"advisory": {"id": "RUSTSEC-2099-9999"}})
     if changed_class:
-        warnings["notice"] = warnings.pop("unsound")
+        warnings["notice"] = warnings.pop("unmaintained")
     return {
         "vulnerabilities": {
             "found": vulnerable,
@@ -106,18 +105,20 @@ class SecurityAdvisoryPolicyTests(unittest.TestCase):
         self.assertEqual(evidence["vulnerabilities_allowed"], 0)
         self.assertEqual(
             evidence["actual_warning_ids"],
-            ["RUSTSEC-2024-0370", "RUSTSEC-2024-0429", "RUSTSEC-2026-0543"],
+            ["RUSTSEC-2026-0543"],
         )
         self.assertIn("remain OPEN", evidence["statement"])
         self.assertFalse(evidence["upstream_glib_advisory_resolved"])
         self.assertFalse(evidence["local_path_crate_audit_coverage_complete"])
-        self.assertEqual(evidence["open_advisories_absent_from_registry_audit"], ["RUSTSEC-2026-0192"])
-        self.assertEqual(evidence["verified_source_removed_advisories"], ["RUSTSEC-2026-0192"])
-        self.assertEqual(evidence["registry_audit_coverage_gaps"], ["RUSTSEC-2024-0429"])
+        self.assertEqual(evidence["open_advisories_absent_from_registry_audit"],
+                         ["RUSTSEC-2024-0370", "RUSTSEC-2024-0429", "RUSTSEC-2026-0192"])
+        self.assertEqual(evidence["verified_source_removed_advisories"],
+                         ["RUSTSEC-2024-0370", "RUSTSEC-2026-0192"])
+        self.assertEqual(evidence["registry_audit_coverage_gaps"], [])
         chain = evidence["glib_owner_chain"]
         self.assertEqual(chain["schema"], "motionwright.v01-glib-owner-chain/1")
-        self.assertEqual(chain["advisory_status"], "OPEN_UPSTREAM_BLOCKED")
-        self.assertEqual(len(chain["reviewed_direct_owners"]), 12)
+        self.assertEqual(chain["advisory_status"], "OPEN_PATCHED_SOURCE_INSTALLED_UNVERIFIED")
+        self.assertEqual(len(chain["reviewed_direct_owners"]), 11)
         self.assertEqual(len(chain["reviewed_transitive_owners"]), 22)
         self.assertEqual(chain["observed_first_party_owners"], ["motionwright-desktop"])
         self.assertFalse(chain["glib_vulnerability_fixed"])
@@ -125,30 +126,21 @@ class SecurityAdvisoryPolicyTests(unittest.TestCase):
         self.assertFalse(chain["affected_iterator_api_unreachable_proven"])
         self.assertFalse(chain["release_authorized"])
 
-    def test_real_cargo_audit_omits_path_glib_but_not_security_obligation(self):
-        # This is the exact structural outcome from real PR #237 audit:
-        # the local glib source has no registry advisory entry; proc macro
-        # unmaintained warning remains visible.
-        process, evidence = self.run_policy(
-            audit_payload(path_crate_warning_reported=False)
-        )
-        self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertEqual(evidence["actual_warning_ids"],
-                         ["RUSTSEC-2024-0370", "RUSTSEC-2026-0543"])
-        self.assertEqual(evidence["open_advisories_absent_from_registry_audit"],
-                         ["RUSTSEC-2024-0429", "RUSTSEC-2026-0192"])
-        self.assertEqual({row["id"] for row in evidence["known_warnings"]},
-                         {"RUSTSEC-2024-0370", "RUSTSEC-2024-0429",
-                          "RUSTSEC-2026-0192", "RUSTSEC-2026-0543"})
-        self.assertTrue(all(row["status"].startswith("OPEN_")
-                            for row in evidence["known_warnings"]))
-        self.assertFalse(evidence["glib_owner_chain"]["glib_vulnerability_fixed"])
-        self.assertIn("path dependency", evidence["statement"])
-        self.assertIn("glib_remediation=NOT_PROVEN", process.stdout)
+    def test_reappearing_glib_warning_requires_new_review(self):
+        process, evidence = self.run_policy(audit_payload(glib_warning=True))
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIsNone(evidence)
+        self.assertIn("RUSTSEC-2024-0429 warning reappeared", process.stderr)
+
+    def test_reappearing_retired_macro_warning_requires_new_review(self):
+        process, evidence = self.run_policy(audit_payload(retired_macro_warning=True))
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIsNone(evidence)
+        self.assertIn("RUSTSEC-2024-0370 warning reappeared", process.stderr)
 
     def test_verified_fontations_source_removal_keeps_runtime_risk_open(self):
         process, evidence = self.run_policy(
-            audit_payload(path_crate_warning_reported=False)
+            audit_payload()
         )
         self.assertEqual(process.returncode, 0, process.stderr)
         row = evidence["ttf_parser_unmaintained_source"]
@@ -221,7 +213,7 @@ class SecurityAdvisoryPolicyTests(unittest.TestCase):
             verify_ttf_parser_review(lock, reviewed)
 
     def test_reappearing_ttf_parser_warning_cannot_be_hidden_in_another_class(self):
-        payload = audit_payload(path_crate_warning_reported=False)
+        payload = audit_payload()
         payload["warnings"]["unmaintained"] = [
             entry for entry in payload["warnings"]["unmaintained"]
             if entry["advisory"]["id"] != "RUSTSEC-2026-0192"
@@ -236,8 +228,7 @@ class SecurityAdvisoryPolicyTests(unittest.TestCase):
 
     def test_ttf_parser_warning_must_be_absent_after_verified_source_removal(self):
         process, evidence = self.run_policy(
-            audit_payload(path_crate_warning_reported=False,
-                          missing_ttf_parser=False)
+            audit_payload(missing_ttf_parser=False)
         )
         self.assertNotEqual(process.returncode, 0)
         self.assertIsNone(evidence)
@@ -340,19 +331,14 @@ class SecurityAdvisoryPolicyTests(unittest.TestCase):
                     verify_chrono_lock_route(changed, reviewed)
 
     def test_missing_other_reviewed_warning_still_fails(self):
-        for option, advisory in (("missing_unmaintained", "RUSTSEC-2024-0370"),
-                                 ("missing_chrono", "RUSTSEC-2026-0543")):
-            with self.subTest(advisory=advisory):
-                process, evidence = self.run_policy(
-                    audit_payload(path_crate_warning_reported=False, **{option: True})
-                )
-                self.assertNotEqual(process.returncode, 0)
-                self.assertIsNone(evidence)
-                self.assertIn(f"missing=['{advisory}']", process.stderr)
+        process, evidence = self.run_policy(audit_payload(missing_chrono=True))
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIsNone(evidence)
+        self.assertIn("missing=['RUSTSEC-2026-0543']", process.stderr)
 
     def test_new_unknown_warning_still_fails(self):
         process, evidence = self.run_policy(
-            audit_payload(path_crate_warning_reported=False, new_unknown=True)
+            audit_payload(new_unknown=True)
         )
         self.assertNotEqual(process.returncode, 0)
         self.assertIsNone(evidence)

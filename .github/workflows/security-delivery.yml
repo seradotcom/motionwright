@@ -17,9 +17,14 @@ on:
       - "tooling/package_receipt.py"
       - "tooling/security_advisory_policy.py"
       - "tooling/glib_owner_chain.py"
-      - "tooling/v01_glib_product_admission.py"
       - "tooling/upstream-crates/**"
+      - "tooling/v01_glib_product_admission.py"
       - "vendor/glib-0.18.5/**"
+      - "vendor/tauri-2.13.0/**"
+      - "vendor/tauri-plugin-dialog-2.8.4/**"
+      - "tooling/upstream-crates/tauri-2.13.0.crate"
+      - "tooling/upstream-crates/tauri-plugin-dialog-2.8.4.crate"
+      - "tooling/v01_tauri_ipc_product_admission.py"
       - "tooling/tests/**"
       - "docs/security/**"
       - "SOURCE_LOCK.json"
@@ -46,9 +51,14 @@ on:
       - "tooling/package_receipt.py"
       - "tooling/security_advisory_policy.py"
       - "tooling/glib_owner_chain.py"
-      - "tooling/v01_glib_product_admission.py"
       - "tooling/upstream-crates/**"
+      - "tooling/v01_glib_product_admission.py"
       - "vendor/glib-0.18.5/**"
+      - "vendor/tauri-2.13.0/**"
+      - "vendor/tauri-plugin-dialog-2.8.4/**"
+      - "tooling/upstream-crates/tauri-2.13.0.crate"
+      - "tooling/upstream-crates/tauri-plugin-dialog-2.8.4.crate"
+      - "tooling/v01_tauri_ipc_product_admission.py"
       - "tooling/tests/**"
       - "docs/security/**"
       - "SOURCE_LOCK.json"
@@ -131,11 +141,11 @@ jobs:
           python-version: "3.13"
       - name: Public source, WebView and credential policy
         run: python3 tooling/source_policy.py
-      - name: Verify exact crates.io glib two-line FFI backport chosen by Cargo
+      - name: Verify patched registry GLib and reviewed Desktop source custody
         run: |
           mkdir -p ci-evidence
-          python3 tooling/v01_glib_product_admission.py --output ci-evidence/v01-glib-patched-desktop-source.json
-          python3 -m json.tool ci-evidence/v01-glib-patched-desktop-source.json >/dev/null
+          python3 tooling/security_advisory_policy.py --output ci-evidence/glib-upstream-source.json
+          python3 -m json.tool ci-evidence/glib-upstream-source.json >/dev/null
       - name: Install hash-pinned custody test dependencies
         run: |
           python3 -m pip install --disable-pip-version-check --no-input --no-cache-dir \
@@ -180,7 +190,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           cache-on-failure: false
-      - name: Verify reviewed glib 0.18 GTK/Tauri owner graph is unchanged
+      - name: Verify reviewed registry GLib GTK3 and Tauri owner graph
         run: |
           mkdir -p ci-evidence
           python3 -m unittest discover -s tooling/tests -p 'test_glib_owner_chain.py' -v

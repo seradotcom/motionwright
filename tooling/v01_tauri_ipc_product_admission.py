@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline admission of the exact Tauri 2.12.1 IPC diagnostics source patch.
+"""Offline admission of reviewed desktop IPC and GTK source patches.
 
 This checks retained source bytes and Cargo manifest/lock selection only. It
 does not prove target compilation, runtime sink closure or release approval.
@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 import stat
 import tarfile
 import tomllib
+from typing import NamedTuple
 
 SCHEMA = "motionwright.v01-tauri-ipc-desktop-source-admission/1"
 VERSION = "2.12.1"
@@ -45,6 +46,59 @@ PATCHED_FILES = {
         "after_sha256": "797331db70ed3391384c8b9636c46909436a6bcf94bf69e364467313c7b0f23a",
     },
 }
+
+
+class CrateReview(NamedTuple):
+    name: str
+    version: str
+    archive_sha256: str
+    archive_bytes: int
+    file_count: int
+    content_bytes: int
+    patched_files: dict[str, dict]
+
+    @property
+    def archive_root(self) -> str:
+        return f"{self.name}-{self.version}"
+
+
+HISTORICAL_TAURI = CrateReview(
+    "tauri", VERSION, UPSTREAM_SHA256, UPSTREAM_BYTES,
+    UPSTREAM_FILE_COUNT, UPSTREAM_CONTENT_BYTES, PATCHED_FILES,
+)
+UPDATED_TAURI = CrateReview(
+    "tauri", "2.13.0",
+    "ad570590a6620bd7a767910958cdc581308bef2ccae4a2b794f0347aa5169b75",
+    351_377, 145, 1_584_598,
+    {
+        "src/webview/mod.rs": {
+            "before_bytes": 108_759,
+            "before_sha256": "38ca64c7f6bd982df010d3bd7870711edb768c2673fe1ceb4b1d4eb65835f50e",
+            "after_bytes": 108_639,
+            "after_sha256": "dcd8a1d47b6af3dbde6ed2d093339ad9c3bc566b711ddab9cecfcf914b798fba",
+        },
+        "src/ipc/protocol.rs": {
+            "before_bytes": 25_779,
+            "before_sha256": "bf93dc095490db290d5d3fc2a3c81fa0778ca8142911a7c2f97dcbcc98b3be97",
+            "after_bytes": 25_422,
+            "after_sha256": "53e3f0da3575185ced2fc45e10626a755871a22c0a4c4ba9f4bbb607124344e6",
+        },
+        "src/ipc/channel.rs": PATCHED_FILES["src/ipc/channel.rs"],
+    },
+)
+UPDATED_DIALOG = CrateReview(
+    "tauri-plugin-dialog", "2.8.4",
+    "ce0fb9c2b6d34a9720627ed930ebc8af26f61e648695aecaeb03d5c33c5896f5",
+    67_441, 42, 273_734,
+    {
+        "Cargo.toml": {
+            "before_bytes": 2888,
+            "before_sha256": "39f9d584d2523ac5b0955d4d5b675c0f68d5056536cc5baf44daf7b217e9a887",
+            "after_bytes": 2888,
+            "after_sha256": "bba9a721a62f74dd9550b6a1f816af0c65a36c1ee96079a4eba1449555f4a8b6",
+        },
+    },
+)
 
 
 class TauriSourceAdmissionError(ValueError):
@@ -122,7 +176,7 @@ def _read_regular(path: Path, *, max_bytes: int = 8 * 1024 * 1024) -> bytes:
     return data
 
 
-def _archive_inventory(data: bytes) -> dict[str, bytes]:
+def _archive_inventory(data: bytes, review: CrateReview = HISTORICAL_TAURI) -> dict[str, bytes]:
     """Read a bounded regular-file inventory without extracting any archive path."""
     files: dict[str, bytes] = {}
     folded: set[str] = set()
@@ -130,14 +184,14 @@ def _archive_inventory(data: bytes) -> dict[str, bytes]:
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
         for member in archive:
             parts = _portable_parts(member.name)
-            require(len(parts) > 1 and parts[0] == "tauri-2.12.1",
+            require(len(parts) > 1 and parts[0] == review.archive_root,
                     "unexpected_upstream_archive_root")
             require(member.type in (tarfile.REGTYPE, tarfile.AREGTYPE)
                     and not member.linkname, "upstream_archive_member_not_regular")
             name = "/".join(parts[1:])
             require(name.casefold() not in folded, "duplicate_upstream_archive_path")
             require(0 <= member.size <= 2 * 1024 * 1024
-                    and len(files) < UPSTREAM_FILE_COUNT, "upstream_archive_budget_exceeded")
+                    and len(files) < review.file_count, "upstream_archive_budget_exceeded")
             total += member.size
             require(total <= 2 * 1024 * 1024, "upstream_archive_budget_exceeded")
             content = archive.extractfile(member)
@@ -154,15 +208,15 @@ def _archive_inventory(data: bytes) -> dict[str, bytes]:
     return files
 
 
-def read_upstream(path: Path) -> dict[str, bytes]:
-    data = _read_regular(path, max_bytes=UPSTREAM_BYTES)
-    require(len(data) == UPSTREAM_BYTES and _sha256(data) == UPSTREAM_SHA256,
+def read_upstream(path: Path, review: CrateReview = HISTORICAL_TAURI) -> dict[str, bytes]:
+    data = _read_regular(path, max_bytes=review.archive_bytes)
+    require(len(data) == review.archive_bytes and _sha256(data) == review.archive_sha256,
             "tauri_upstream_crate_hash_changed")
-    original = _archive_inventory(data)
-    require(len(original) == UPSTREAM_FILE_COUNT
-            and sum(map(len, original.values())) == UPSTREAM_CONTENT_BYTES,
+    original = _archive_inventory(data, review)
+    require(len(original) == review.file_count
+            and sum(map(len, original.values())) == review.content_bytes,
             "tauri_upstream_inventory_changed")
-    for name, expected in PATCHED_FILES.items():
+    for name, expected in review.patched_files.items():
         require(name in original and len(original[name]) == expected["before_bytes"]
                 and _sha256(original[name]) == expected["before_sha256"],
                 "tauri_patch_preimage_changed")
@@ -198,7 +252,8 @@ def _vendor_inventory(root: Path, expected_files: set[str], expected_directories
     return files, directories
 
 
-def verify_vendor(original: dict[str, bytes], vendor_root: Path) -> dict:
+def verify_vendor(original: dict[str, bytes], vendor_root: Path,
+                  review: CrateReview = HISTORICAL_TAURI) -> dict:
     info = vendor_root.lstat()
     require(stat.S_ISDIR(info.st_mode) and not _is_link(info), "tauri_vendor_root_not_regular")
     expected_directories = {str(parent) for name in original
@@ -208,21 +263,29 @@ def verify_vendor(original: dict[str, bytes], vendor_root: Path) -> dict:
             "tauri_vendor_inventory_changed")
     for name, upstream in original.items():
         actual = files[name]
-        if name in PATCHED_FILES:
-            expected = PATCHED_FILES[name]
+        if name in review.patched_files:
+            expected = review.patched_files[name]
             require(len(actual) == expected["after_bytes"]
                     and _sha256(actual) == expected["after_sha256"],
                     "tauri_patch_postimage_changed")
         else:
             require(actual == upstream, "tauri_unchanged_source_file_changed")
     package = tomllib.loads(files["Cargo.toml"].decode("utf-8")).get("package", {})
-    require(package.get("name") == "tauri" and package.get("version") == VERSION,
+    require(package.get("name") == review.name and package.get("version") == review.version,
             "tauri_vendor_manifest_identity_changed")
-    return {"vendor_file_count": len(files), "patched_files": PATCHED_FILES,
+    return {"vendor_file_count": len(files), "patched_files": review.patched_files,
             "all_other_files_identical_to_upstream": True}
 
 
 def admit_patched_tauri(root: Path) -> dict:
+    return _admit_desktop(root, (HISTORICAL_TAURI,), {"glib": {"path": GLIB_VENDOR}})
+
+
+def admit_updated_desktop(root: Path) -> dict:
+    return _admit_desktop(root, (UPDATED_TAURI, UPDATED_DIALOG), {})
+
+
+def _admit_desktop(root: Path, reviews: tuple[CrateReview, ...], extra_patches: dict) -> dict:
     root = root.absolute()
     try:
         root_info = root.lstat()
@@ -233,45 +296,58 @@ def admit_patched_tauri(root: Path) -> dict:
             return tomllib.loads(_read_regular(_checked_path(root, relative)).decode("utf-8"))
 
         manifest = read_toml("Cargo.toml")
-        require(manifest.get("patch") == {"crates-io": {
-            "glib": {"path": GLIB_VENDOR}, "tauri": {"path": VENDOR},
-        }} and "replace" not in manifest, "unexpected_cargo_source_override")
+        expected_patches = extra_patches | {
+            review.name: {"path": "vendor/" + review.archive_root} for review in reviews
+        }
+        require(manifest.get("patch") == {"crates-io": expected_patches}
+                and "replace" not in manifest, "unexpected_cargo_source_override")
         lock = read_toml("Cargo.lock")
         packages = lock.get("package")
         require(isinstance(packages, list) and all(isinstance(row, dict) for row in packages),
                 "missing_cargo_lock_packages")
-        rows = [row for row in packages if row.get("name") == "tauri"]
-        require(len(rows) == 1 and rows[0].get("version") == VERSION,
-                "tauri_locked_version_or_identity_changed")
-        require("source" not in rows[0] and "checksum" not in rows[0],
-                "tauri_lock_did_not_select_local_patch")
-        desktop = read_toml("apps/desktop/src-tauri/Cargo.toml")
-        dependencies = desktop.get("dependencies")
+        dependencies = read_toml("apps/desktop/src-tauri/Cargo.toml").get("dependencies")
         require(isinstance(dependencies, dict),
                 "desktop_tauri_dependency_not_exact_registry_pin")
-        dependency = dependencies.get("tauri")
-        require(isinstance(dependency, dict) and dependency.get("version") == "=2.12.1"
-                and set(dependency) <= {"version", "features", "default-features", "optional"},
-                "desktop_tauri_dependency_not_exact_registry_pin")
-        original = read_upstream(_checked_path(root, UPSTREAM))
-        custody = verify_vendor(original, _checked_path(root, VENDOR, directory=True))
+        receipts = {}
+        for review in reviews:
+            rows = [row for row in packages if row.get("name") == review.name]
+            require(len(rows) == 1 and rows[0].get("version") == review.version,
+                    "tauri_locked_version_or_identity_changed")
+            require("source" not in rows[0] and "checksum" not in rows[0],
+                    "tauri_lock_did_not_select_local_patch")
+            dependency = dependencies.get(review.name)
+            if review.name == UPDATED_DIALOG.name and isinstance(dependency, str):
+                dependency = {"version": dependency}
+            require(isinstance(dependency, dict) and dependency.get("version") == "=" + review.version
+                    and set(dependency) <= {"version", "features", "default-features", "optional"},
+                    "desktop_tauri_dependency_not_exact_registry_pin")
+
+            crate = review.archive_root
+            original = read_upstream(_checked_path(root, f"tooling/upstream-crates/{crate}.crate"), review)
+            custody = verify_vendor(original, _checked_path(root, "vendor/" + crate, directory=True), review)
+            receipts[review.name] = {
+                "crate": review.name, "selected_version": review.version,
+                "upstream_sha256": review.archive_sha256,
+                "upstream_file_count": custody["vendor_file_count"],
+                "patched_files": custody["patched_files"],
+                "all_other_files_identical_to_upstream": True,
+            }
     except TauriSourceAdmissionError:
         raise
     except (OSError, UnicodeError, ValueError, tarfile.TarError, EOFError) as exc:
         raise TauriSourceAdmissionError("tauri_source_admission_input_invalid") from exc
-    return {
-        "schema": SCHEMA, "crate": "tauri", "selected_version": VERSION,
+    receipt = {
+        **receipts["tauri"], "schema": SCHEMA,
         "source_mode": "local-path-exact-three-file-ipc-diagnostics-patch",
-        "upstream_sha256": UPSTREAM_SHA256,
-        "upstream_file_count": custody["vendor_file_count"],
-        "patched_files": custody["patched_files"],
         "local_cargo_manifest_and_lock_selected": True,
-        "all_other_files_identical_to_upstream": True,
         "target_compilation_verified": False,
         "runtime_diagnostic_sink_closure_verified": False,
         "hostile_input_confidentiality_verified": False,
         "release_authorized": False,
     }
+    if UPDATED_DIALOG.name in receipts:
+        receipt["dialog"] = receipts[UPDATED_DIALOG.name]
+    return receipt
 
 
 def main() -> int:
@@ -279,7 +355,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    result = admit_patched_tauri(args.root)
+    result = admit_updated_desktop(args.root)
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("x", encoding="utf-8") as stream:

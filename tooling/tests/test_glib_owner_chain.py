@@ -34,14 +34,14 @@ class GlibOwnerChainTests(unittest.TestCase):
     def test_actual_locked_gtk3_tauri_owner_chain_remains_explicitly_open(self):
         result = verify_glib_owner_chain(self.lock, self.policy)
         self.assertEqual(result["schema"], "motionwright.v01-glib-owner-chain/1")
-        self.assertEqual(result["advisory_status"], "OPEN_UPSTREAM_BLOCKED")
-        self.assertEqual(result["locked_version"], "0.18.5")
-        self.assertEqual(len(result["reviewed_direct_owners"]), 12)
+        self.assertEqual(result["advisory_status"], "OPEN_PATCHED_SOURCE_INSTALLED_UNVERIFIED")
+        self.assertEqual(result["locked_version"], "0.22.11")
+        self.assertEqual(len(result["reviewed_direct_owners"]), 11)
         self.assertEqual(len(result["reviewed_transitive_owners"]), 22)
         self.assertEqual(result["observed_first_party_owners"], ["motionwright-desktop"])
         self.assertEqual(result["terminal_source_owner"], "motionwright-desktop@0.1.0")
         self.assertFalse(result["glib_vulnerability_fixed"])
-        self.assertTrue(result["reviewed_backport_source_verified"])
+        self.assertTrue(result["upstream_patched_registry_selected"])
         self.assertFalse(result["actual_compiled_linux_glib_verified"])
         self.assertFalse(result["release_authorized"])
         forbidden = self.policy["forbidden_first_party_tokens"]
@@ -50,23 +50,26 @@ class GlibOwnerChainTests(unittest.TestCase):
         self.assertFalse(result["linux_target_reachability_proven"])
         self.assertFalse(result["affected_iterator_api_unreachable_proven"])
 
-    def test_missing_local_backport_review_is_refused(self):
-        self.policy.pop("reviewed_local_backport", None)
-        self.assert_rejected("glib_reviewed_backport_policy_invalid")
+    def test_missing_registry_checksum_review_is_refused(self):
+        del self.policy["registry_checksum"]
+        self.assert_rejected("glib_registry_policy_invalid")
 
-    def test_original_cratesio_glib_cannot_undo_reviewed_patch(self):
-        pkg = self.package("glib")
-        pkg["source"] = "registry+https://github.com/rust-lang/crates.io-index"
-        pkg["checksum"] = "233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5"
+    def test_different_registry_bytes_are_refused(self):
+        self.package("glib")["checksum"] = "a" * 64
+        self.assert_rejected("glib_registry_checksum_changed")
+
+    def test_unreviewed_local_glib_source_is_refused(self):
+        self.package("glib").pop("source")
+        self.package("glib").pop("checksum")
         self.assert_rejected("glib_ancestor_source_changed")
 
-    def test_vendored_patch_admission_failure_is_never_waived(self):
-        with patch("glib_owner_chain.admit_patched_glib",
-                   side_effect=ValueError("tampered physical source")):
-            self.assert_rejected("glib_backport_custody_unverified")
+    def test_dialog_must_use_the_same_gtk_sys_as_tauri(self):
+        rfd = self.package("rfd")
+        rfd["dependencies"].remove("gtk-sys")
+        self.assert_rejected("dialog_gtk_owner_chain_drifted")
 
     def test_local_tauri_patch_requires_exact_independent_source_admission(self):
-        with patch("glib_owner_chain.admit_patched_tauri",
+        with patch("glib_owner_chain.admit_updated_desktop",
                    side_effect=ValueError("changed Tauri upstream source")):
             self.assert_rejected("tauri_source_custody_unverified")
 
@@ -77,9 +80,9 @@ class GlibOwnerChainTests(unittest.TestCase):
         self.assert_rejected("tauri_ancestor_source_changed")
 
     def test_unverified_tauri_receipt_cannot_admit_local_owner(self):
-        with patch("glib_owner_chain.admit_patched_tauri",
+        with patch("glib_owner_chain.admit_updated_desktop",
                    return_value={
-                       "selected_version": "2.12.1",
+                       "selected_version": "2.13.0",
                        "local_cargo_manifest_and_lock_selected": False,
                        "all_other_files_identical_to_upstream": True,
                    }):
@@ -162,7 +165,7 @@ class GlibOwnerChainTests(unittest.TestCase):
         self.assertNotIn("NativeJob", output)
         self.assertNotIn("/home/", output)
         self.assertNotIn("PRIVATE_OWNER", output)
-        self.assertIn("OPEN_UPSTREAM_BLOCKED", output)
+        self.assertIn("OPEN_PATCHED_SOURCE_INSTALLED_UNVERIFIED", output)
 
 
 if __name__ == "__main__":

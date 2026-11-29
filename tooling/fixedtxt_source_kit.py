@@ -128,8 +128,8 @@ def selected_pins():
     # No SDK source override or Cargo replacement is permitted.
     need(pins and all(v.get("git") == row["repository"] and v.get("rev") == SDK for v in pins)
          and cargo.get("patch") == {"crates-io": {
-             "glib": {"path": "vendor/glib-0.18.5"},
-             "tauri": {"path": "vendor/tauri-2.12.1"},
+             "tauri-plugin-dialog": {"path": "vendor/tauri-plugin-dialog-2.8.4"},
+             "tauri": {"path": "vendor/tauri-2.13.0"},
          }} and "replace" not in cargo, "SDK direct pins or overrides changed")
     packages = tomllib.loads(original(ROOT / "Cargo.lock", ROOT, 2 * 1024 * 1024).decode())["package"]
     locked = [p for p in packages if "semwright" in p.get("source", "")]

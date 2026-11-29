@@ -299,11 +299,13 @@ class TauriGeneratedMetadataTests(unittest.TestCase):
         original = self.fixture.lock_bytes
         replacements = (
             (permissions.GENERATOR_PACKAGES[0][2].encode(), b"0" * 64),
-            (b'version = "2.7.1"', b'version = "2.7.2"'),
+            (f'version = "{permissions.GENERATOR_PACKAGES[0][1]}"'.encode(),
+             b'version = "0.0.1"'),
             (REGISTRY.encode(), b"registry+https://example.invalid/registry"),
         )
         for old, new in replacements:
             with self.subTest(replacement=old):
+                self.assertIn(old, original)
                 self.fixture.lock_bytes = original.replace(old, new, 1)
                 (self.fixture.workspace / "Cargo.lock").write_bytes(self.fixture.lock_bytes)
                 self.commit_paths("Cargo.lock")

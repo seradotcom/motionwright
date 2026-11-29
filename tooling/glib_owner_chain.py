@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
-"""Source-only dependency owner-chain guard for the open glib 0.18.5 advisory.
+"""Verify the exact registry GLib and GTK3 owner chain in the candidate lock.
 
-This admits only the exact audited FFI backport, never waives RustSec or
-claims that the compiled/installed binary has been independently verified.
-Cargo.lock includes dependencies of multiple targets, so its reverse graph
-is a conservative *structural* review boundary, not Linux reachability proof.
+Cargo.lock describes all-target source dependencies. Linux compilation and
+installed-product evidence are separate from this source check.
 """
 from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
 import re
-from v01_glib_product_admission import ProductBackportError, admit_patched_glib
 from v01_tauri_ipc_product_admission import (
-    TauriSourceAdmissionError, admit_patched_tauri,
+    TauriSourceAdmissionError, admit_updated_desktop,
 )
 from typing import Any
 
 SCHEMA = "motionwright.v01-glib-owner-chain/1"
+REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
+GLIB = ("glib", "0.22.11")
+GLIB_CHECKSUM = "c9c4cbf1972a07741ae5ce9b23a582a90efc69745fc713f8b037b8d962f604da"
+TAURI = ("tauri", "2.13.0")
+DIALOG = ("tauri-plugin-dialog", "2.8.4")
+GTK_SYS = ("gtk-sys", "0.19.0")
+RFD = ("rfd", "0.18.0")
+OPEN_STATUS = "OPEN_PATCHED_SOURCE_INSTALLED_UNVERIFIED"
 VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?$")
 
 
@@ -80,11 +85,11 @@ def verify_glib_owner_chain(lock: dict[str, Any], glib_policy: dict) -> dict:
     """Check exact reviewed glib owners without claiming zero exploitability."""
     _require(glib_policy.get("id") == "RUSTSEC-2024-0429"
              and glib_policy.get("package") == "glib"
-             and glib_policy.get("status") == "OPEN_UPSTREAM_BLOCKED",
+             and glib_policy.get("status") == OPEN_STATUS,
              "glib_advisory_policy_not_open")
-    version = glib_policy.get("locked_version")
-    _require(isinstance(version, str) and bool(VERSION.fullmatch(version)),
-             "glib_locked_version_invalid")
+    _require(glib_policy.get("locked_version") == GLIB[1]
+             and glib_policy.get("registry_checksum") == GLIB_CHECKSUM,
+             "glib_registry_policy_invalid")
     reviewed = glib_policy.get("reviewed_direct_owners")
     _require(isinstance(reviewed, list) and reviewed
              and all(isinstance(item, str) and re.fullmatch(
@@ -94,8 +99,8 @@ def verify_glib_owner_chain(lock: dict[str, Any], glib_policy: dict) -> dict:
              "glib_reviewed_owners_invalid")
 
     reverse = lock_reverse_edges(lock)
-    source = ("glib", version)
-    _require(source in reverse, "reviewed_glib_absent_or_changed")
+    source = GLIB
+    _require({key for key in reverse if key[0] == "glib"} == {source}, "reviewed_glib_absent_or_changed")
     actual_owners = sorted(f"{name}@{ver}" for name, ver in reverse[source])
     _require(actual_owners == sorted(reviewed),
              "glib_direct_owner_chain_drifted")
@@ -123,60 +128,38 @@ def verify_glib_owner_chain(lock: dict[str, Any], glib_policy: dict) -> dict:
     _require(observed_tree == sorted(expected_tree),
              "glib_indirect_owner_chain_drifted")
 
-    # This exact, source-verified glib 0.18.5 backport is the only approved
-    # exception to a crates.io source within the reviewed GTK3 owner graph.
-    # This is NOT an advisory waiver: the installed product is still unproven.
-    backport = glib_policy.get("reviewed_local_backport")
-    _require(backport == {
-        "mode": "local-path-exact-two-line-upstream-backport",
-        "vendor_path": "vendor/glib-0.18.5",
-        "upstream_archive_sha256":
-            "233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5",
-    }, "glib_reviewed_backport_policy_invalid")
     try:
-        backport_receipt = admit_patched_glib(Path(__file__).resolve().parents[1])
-    except (ProductBackportError, OSError, ValueError) as exc:
-        raise OwnerChainError("glib_backport_custody_unverified") from exc
-    _require(backport_receipt["local_cargo_lock_selected"] is True
-             and backport_receipt["all_other_files_identical_to_upstream"] is True,
-             "glib_backport_source_not_verified")
-
-    # Tauri is also an explicitly reviewed local crates.io patch, not an
-    # arbitrary source substitution. Verify its exact upstream inventory,
-    # three-file patch, workspace manifest and lock before admitting its
-    # single local-path ancestor in the GTK dependency owner chain.
-    try:
-        tauri_receipt = admit_patched_tauri(Path(__file__).resolve().parents[1])
+        desktop = admit_updated_desktop(Path(__file__).resolve().parents[1])
     except (TauriSourceAdmissionError, OSError, ValueError) as exc:
         raise OwnerChainError("tauri_source_custody_unverified") from exc
-    _require(
-        tauri_receipt["selected_version"] == "2.12.1"
-        and tauri_receipt["local_cargo_manifest_and_lock_selected"] is True
-        and tauri_receipt["all_other_files_identical_to_upstream"] is True,
-        "tauri_source_custody_unverified",
-    )
+    dialog = desktop.get("dialog", {})
+    _require(desktop.get("selected_version") == TAURI[1]
+             and desktop.get("local_cargo_manifest_and_lock_selected") is True
+             and desktop.get("all_other_files_identical_to_upstream") is True
+             and dialog.get("selected_version") == DIALOG[1]
+             and dialog.get("all_other_files_identical_to_upstream") is True,
+             "tauri_source_custody_unverified")
+    _require({key for key in reverse if key[0] in {"gtk-sys", "rfd"}} == {GTK_SYS, RFD}
+             and RFD in reverse[GTK_SYS] and ("gtk", "0.19.0") in reverse[GTK_SYS]
+             and DIALOG in reverse[RFD], "dialog_gtk_owner_chain_drifted")
 
-    # Every other reverse ancestor must retain exactly its original locked
-    # crates.io source and checksum. A hostile git/path substitution fails.
     for row in lock["package"]:
         key = _key(row)
-        if key not in ancestors or key == ("motionwright-desktop", "0.1.0"):
+        if key == ("motionwright-desktop", "0.1.0"):
             continue
-        if key == source:
-            _require(row.get("source") is None and "checksum" not in row,
-                     "glib_ancestor_source_changed")
-            continue
-        if key == ("tauri", "2.12.1"):
-            _require(row.get("source") is None and "checksum" not in row,
+        if key in {TAURI, DIALOG}:
+            _require("source" not in row and "checksum" not in row,
                      "tauri_ancestor_source_changed")
             continue
-        _require(row.get("source") ==
-                 "registry+https://github.com/rust-lang/crates.io-index",
-                 "glib_ancestor_source_changed")
+        if key not in ancestors | {GTK_SYS, RFD}:
+            continue
+        _require(row.get("source") == REGISTRY, "glib_ancestor_source_changed")
         checksum = row.get("checksum")
         _require(isinstance(checksum, str)
                  and bool(re.fullmatch(r"[0-9a-f]{64}", checksum)),
                  "glib_ancestor_checksum_missing")
+        if key == source:
+            _require(checksum == GLIB_CHECKSUM, "glib_registry_checksum_changed")
 
     roots = sorted(row for row in ancestors if not reverse[row])
     _require(roots == [("motionwright-desktop", "0.1.0")],
@@ -187,7 +170,7 @@ def verify_glib_owner_chain(lock: dict[str, Any], glib_policy: dict) -> dict:
     _require(observed_first_party == ["motionwright-desktop"],
              "glib_entered_unreviewed_first_party_crate")
     tauri_version = glib_policy.get("required_lock_context", {}).get("tauri")
-    _require(("tauri", tauri_version) in ancestors,
+    _require(tauri_version == TAURI[1] and TAURI in ancestors,
              "glib_not_owned_by_reviewed_tauri_stack")
     _require(any(name == "gtk" for name, _ in ancestors)
              and any(name == "webkit2gtk" for name, _ in ancestors),
@@ -198,7 +181,7 @@ def verify_glib_owner_chain(lock: dict[str, Any], glib_policy: dict) -> dict:
         "advisory_id": glib_policy["id"],
         "package": source[0],
         "locked_version": source[1],
-        "advisory_status": "OPEN_UPSTREAM_BLOCKED",
+        "advisory_status": OPEN_STATUS,
         "reviewed_direct_owners": actual_owners,
         "reviewed_transitive_owners": sorted(
             f"{name}@{version}" for name, version in ancestors
@@ -211,7 +194,7 @@ def verify_glib_owner_chain(lock: dict[str, Any], glib_policy: dict) -> dict:
         "linux_target_reachability_proven": False,
         "affected_iterator_api_unreachable_proven": False,
         "glib_vulnerability_fixed": False,
-        "reviewed_backport_source_verified": True,
+        "upstream_patched_registry_selected": True,
         "actual_compiled_linux_glib_verified": False,
         "release_authorized": False,
     }

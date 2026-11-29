@@ -9,9 +9,9 @@ The caller must authenticate the source Git blob and the pinned Cargo generator
 packages, observe pre-build absence, and authenticate/revalidate actual generated
 files. This module does no filesystem access, process launch, or network access.
 
-The byte template follows tauri-utils 2.10.1 src/acl/build.rs,
+The byte template follows tauri-utils 2.11.0 src/acl/build.rs,
 autogenerate_command_permissions, with an empty license_header and schema_ref
-false, as selected by tauri-build 2.7.1 src/acl.rs.
+false, as selected by tauri-build 2.8.0 src/acl.rs.
 """
 
 from __future__ import annotations
@@ -29,10 +29,10 @@ MAX_TOTAL_PERMISSION_BYTES = 256 * 1024
 
 # The caller must bind these to the authenticated Cargo.lock/archive identities.
 GENERATOR_PACKAGES = (
-    ("tauri-build", "2.7.1",
-     "59563ca5b331fd97f27ee9672ec8d36d33bb3c9e2c9f6710a1a5687256052e45"),
-    ("tauri-utils", "2.10.1",
-     "2ff55a614843b9a3f010f211df637c94df2607175b8d0f6e0f4a7c19e18621ee"),
+    ("tauri-build", "2.8.0",
+     "97cc0781e9d66f684d7150507d5423fc05322312ddfd12f24c30e833cf183153"),
+    ("tauri-utils", "2.11.0",
+     "4b3bb2217a2c5632f25a375c305f5a1f9b3beaa7b0614a21e79f297b6b3cbc92"),
 )
 
 _COMMAND = re.compile(r"[A-Za-z][A-Za-z0-9_]*", re.ASCII)

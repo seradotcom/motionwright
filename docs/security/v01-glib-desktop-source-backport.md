@@ -1,11 +1,11 @@
-# Motionwright v0.1 — actual desktop glib 0.18.5 source backport candidate
+# Historical Motionwright GLib 0.18.5 desktop backport
 
-**Scope:** security issue #89, RUSTSEC-2024-0429. This advances
-the validated experiment in PR #234 to a source-bound product integration
-candidate. This is not a claim of a patched installed binary, a warning
-waiver, or approval to release v0.1.
+The historical Desktop candidate used the exact GLib 0.18.5 FFI backport
+described below. The current dependency lock uses registry GLib 0.22.11,
+with its own source and installed-product verification. Issue #89 and
+RUSTSEC-2024-0429 remain open for the installed candidate.
 
-## Reproducible source and Cargo graph
+## Historical source and Cargo graph
 
 - tooling/upstream-crates/glib-0.18.5.crate is the exact public crates.io
   archive, pinned to SHA-256
@@ -23,9 +23,8 @@ waiver, or approval to release v0.1.
   all 121 vendored files, only the allowed changes, workspace override
   and Cargo.lock selection. The original archive and vendored MIT license
   are retained; no build-time remote download or mutable Git ref is needed.
-- tooling/glib_owner_chain.py still requires every reviewed Tauri, Wry,
-  GTK3 and WebKitGTK ancestor, with original crates.io checksums for all
-  other dependencies. Only the glib source-exact local override is permitted.
+- The historical owner review bound the Tauri, Wry, GTK3 and WebKitGTK
+  ancestors to the backport candidate's lock.
 
 ## Live validation required for product admission
 

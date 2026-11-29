@@ -2,7 +2,7 @@
   "schema": "motionwright.security-known-advisories.v1",
   "policy": {
     "mode": "exact-known-warning-set",
-    "statement": "All reviewed RustSec advisories remain OPEN for installed-product review. Exact-source local-path glib 0.18.5 may disappear from cargo-audit's registry warning output without proving remediation; its lock override and complete source-custody verifier must pass. The retired ttf-parser warning must be absent only after the exact maintained Fontations replacement, local Manim source, pinned SDK source and both owner chains are verified. This verified source removal is distinct from the glib registry-coverage gap. Every other reviewed warning must match exactly; any vulnerability, new warning, missing required warning, reappearing removed-parser warning or dependency drift fails closed. Runtime and distribution acceptance are not inferred.",
+    "statement": "All reviewed RustSec advisories remain OPEN for installed-product review. The current lock selects patched registry GLib and retires proc-macro-error and ttf-parser. Require exact source and owner-chain verification and an exact registry audit warning set. Reject vulnerabilities, missing required warnings, new warnings, reappearing reviewed warnings and dependency drift. Runtime and distribution acceptance require their own evidence.",
     "reviewed_against_cargo_audit": "0.22.2"
   },
   "advisories": [
@@ -11,70 +11,68 @@
       "ghsa": "GHSA-wrw7-89jp-8q8g",
       "class": "unsound",
       "package": "glib",
-      "locked_version": "0.18.5",
-      "status": "OPEN_UPSTREAM_BLOCKED",
-      "reviewed_local_backport": {
-        "mode": "local-path-exact-two-line-upstream-backport",
-        "vendor_path": "vendor/glib-0.18.5",
-        "upstream_archive_sha256": "233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5"
-      },
+      "locked_version": "0.22.11",
+      "status": "OPEN_PATCHED_SOURCE_INSTALLED_UNVERIFIED",
       "first_patched_version": "0.20.0",
       "severity": "medium",
       "direct_dependency": false,
       "required_lock_context": {
-        "tauri": "2.12.1",
-        "gtk": "0.18.2",
-        "glib": "0.18.5"
+        "tauri": "2.13.0",
+        "tauri-plugin-dialog": "2.8.4",
+        "gtk": "0.19.0",
+        "gtk-sys": "0.19.0",
+        "rfd": "0.18.0",
+        "glib": "0.22.11"
       },
       "forbidden_first_party_tokens": [
         "VariantStrIter",
         "array_iter_str"
       ],
       "reviewed_direct_owners": [
-        "atk@0.18.2",
-        "cairo-rs@0.18.5",
-        "gdk@0.18.2",
-        "gdk-pixbuf@0.18.5",
-        "gdkx11@0.18.2",
-        "gio@0.18.4",
-        "gtk@0.18.2",
-        "javascriptcore-rs@1.1.2",
-        "libappindicator@0.9.0",
-        "pango@0.18.3",
-        "soup3@0.5.0",
-        "webkit2gtk@2.0.2"
+        "atk@0.19.0",
+        "cairo-rs@0.22.11",
+        "gdk-pixbuf@0.22.11",
+        "gdk@0.19.0",
+        "gdkx11@0.19.0",
+        "gio@0.22.11",
+        "gtk@0.19.0",
+        "javascriptcore-rs@2.0.0",
+        "pango@0.22.9",
+        "soup3@0.9.0",
+        "webkit2gtk@3.0.0"
       ],
       "reviewed_transitive_owners": [
-        "atk@0.18.2",
-        "cairo-rs@0.18.5",
-        "gdk-pixbuf@0.18.5",
-        "gdk@0.18.2",
-        "gdkx11@0.18.2",
-        "gio@0.18.4",
-        "gtk@0.18.2",
-        "javascriptcore-rs@1.1.2",
-        "libappindicator@0.9.0",
+        "atk@0.19.0",
+        "cairo-rs@0.22.11",
+        "gdk-pixbuf@0.22.11",
+        "gdk@0.19.0",
+        "gdkx11@0.19.0",
+        "gio@0.22.11",
+        "gtk@0.19.0",
+        "javascriptcore-rs@2.0.0",
+        "libappindicator@0.10.0",
         "motionwright-desktop@0.1.0",
-        "muda@0.20.0",
-        "pango@0.18.3",
-        "soup3@0.5.0",
-        "tao@0.37.1",
-        "tauri-plugin-dialog@2.8.1",
-        "tauri-plugin-fs@2.7.0",
-        "tauri-runtime-wry@2.12.1",
-        "tauri-runtime@2.12.1",
-        "tauri@2.12.1",
-        "tray-icon@0.25.1",
-        "webkit2gtk@2.0.2",
-        "wry@0.57.0"
+        "muda@0.22.0",
+        "pango@0.22.9",
+        "soup3@0.9.0",
+        "tao@0.38.0",
+        "tauri-plugin-dialog@2.8.4",
+        "tauri-plugin-fs@2.7.1",
+        "tauri-runtime-wry@2.13.0",
+        "tauri-runtime@2.13.0",
+        "tauri@2.13.0",
+        "tray-icon@0.27.0",
+        "webkit2gtk@3.0.0",
+        "wry@0.58.2"
       ],
-      "review_note": "The reviewed stable Linux desktop dependency graph resolves Tauri through GTK 0.18 and glib 0.18.5. Motionwright does not call VariantStrIter directly. This reduces direct exposure but does not resolve the upstream unsoundness.",
+      "review_note": "The candidate selects the upstream patched registry GLib line, through Tauri GTK3/WebKit and a separately verified one-line dialog source patch aligning its rfd GTK3 bindings. The historical GLib 0.18.5 local backport is retained as source evidence only. Linux compilation, installed verification and human review require separate evidence.",
       "recheck_when": [
         "Cargo.lock changes any required_lock_context version",
-        "the stable Tauri Linux stack supports a non-vulnerable glib line",
+        "the locked GLib, Tauri or dialog source changes",
         "the advisory scope or severity changes",
         "first-party code begins using the affected API"
-      ]
+      ],
+      "registry_checksum": "c9c4cbf1972a07741ae5ce9b23a582a90efc69745fc713f8b037b8d962f604da"
     },
     {
       "id": "RUSTSEC-2026-0192",
@@ -109,7 +107,7 @@
         "ttf_parser",
         "ttf-parser"
       ],
-      "review_note": "New 2026-06-28 upstream maintenance warning, not a reported vulnerability or security fix. The exact registry bytes are locked, and Cargo.lock contains two declared dependency routes (Manim direct and Semwright Motion Canvas via the service); deployed runtime reachability remains unverified. This review tracks an OPEN risk, not a safety waiver, not replacement by skrifa, and not product G2/G3 clearance. Source-pin review 2026-11-13: the 545-package Cargo.lock graph was compared to the previously reviewed revision with only Semwright source identities remapped; ttf-parser 0.25.1 registry checksum, both direct owners, and all six transitive owners were identical. The SDK changed; font-parser runtime reachability was not re-established and this OPEN risk remains neither a security waiver nor release acceptance. Source-pin review 2026-11-15: the composed SDK retains first-error custody and adds bounded RGBA readback release. All 545 locked package records are unchanged apart from the Semwright source identity; registry checksums and dependency edges remain identical. Runtime font-parser reachability and this OPEN risk remain unclosed. Source-removal review 2026-11-15: both existing font admission consumers use exact read-fonts 0.47.0 registry bytes. The current lock must contain no ttf-parser package or unresolved dependency edge and must preserve the reviewed two direct and six transitive owners of the replacement. The locked_version/checksum above retain the retired advisory identity; they do not claim that package is selected now. First-party admission source hashes and the replacement SDK revision are bound. Absence of this warning in a new audit is required only after those checks; it is not treated as an ignore or as the separate local-path glib coverage gap. Installed package removal, runtime acceptance, human review and G2/G3 remain unproven.",
+      "review_note": "New 2026-06-28 upstream maintenance warning, not a reported vulnerability or security fix. The exact registry bytes are locked, and Cargo.lock contains two declared dependency routes (Manim direct and Semwright Motion Canvas via the service); deployed runtime reachability remains unverified. This review tracks an OPEN risk, not a safety waiver, not replacement by skrifa, and not product G2/G3 clearance. Source-pin review 2026-11-13: the 545-package Cargo.lock graph was compared to the previously reviewed revision with only Semwright source identities remapped; ttf-parser 0.25.1 registry checksum, both direct owners, and all six transitive owners were identical. The SDK changed; font-parser runtime reachability was not re-established and this OPEN risk remains neither a security waiver nor release acceptance. Source-pin review 2026-11-15: the composed SDK retains first-error custody and adds bounded RGBA readback release. All 545 locked package records are unchanged apart from the Semwright source identity; registry checksums and dependency edges remain identical. Runtime font-parser reachability and this OPEN risk remain unclosed. Source-removal review 2026-11-15: both existing font admission consumers use exact read-fonts 0.47.0 registry bytes. The current lock must contain no ttf-parser package or unresolved dependency edge and must preserve the reviewed two direct and six transitive owners of the replacement. The locked_version/checksum above retain the retired advisory identity; they do not claim that package is selected now. First-party admission source hashes and the replacement SDK revision are bound. Absence of this warning in a new audit is required only after those checks; it is not treated as an ignore. Installed package removal, runtime acceptance, human review and G2/G3 remain unproven.",
       "recheck_when": [
         "ttf-parser registry source/checksum or locked version changes",
         "direct or transitive Cargo.lock owner closure changes",
@@ -142,9 +140,11 @@
       "registry_checksum": "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327",
       "required_lock_context": {
         "serde_with": "3.24.0",
-        "tauri-utils": "2.10.1"
+        "tauri-utils": "2.11.0"
       },
-      "forbidden_first_party_tokens": ["chrono::"],
+      "forbidden_first_party_tokens": [
+        "chrono::"
+      ],
       "review_note": "RustSec reports that chrono is unmaintained and lists no patched version. First-party timestamps use time. The reviewed Cargo.lock path is tauri-utils to serde_with to its optional chrono dependency. Cargo.lock records the dependency independently of whether it is compiled for distribution.",
       "recheck_when": [
         "chrono registry source, checksum or a reviewed dependency edge or version changes",
@@ -157,19 +157,18 @@
       "class": "unmaintained",
       "package": "proc-macro-error",
       "locked_version": "1.0.4",
-      "status": "OPEN_UPSTREAM_TRANSITIVE",
+      "status": "OPEN_SOURCE_REMOVED_RUNTIME_UNVERIFIED",
       "direct_dependency": false,
       "required_lock_context": {
-        "tauri": "2.12.1",
-        "glib-macros": "0.18.5",
-        "gtk3-macros": "0.18.2",
-        "proc-macro-error": "1.0.4"
+        "tauri": "2.13.0",
+        "glib-macros": "0.22.11",
+        "gtk3-macros": "0.19.0"
       },
       "forbidden_first_party_tokens": [],
-      "review_note": "The unmaintained proc-macro crate is transitive through the GTK 0.18 macro stack. It is a maintenance warning rather than a claimed vulnerability fix.",
+      "review_note": "The registry 1.0.4 maintenance-warning identity records a historical selection. The current lock requires both proc-macro-error and proc-macro-error-attr to be absent after the GTK3 macro update. Installed product review remains open.",
       "recheck_when": [
         "Cargo.lock changes any required_lock_context version",
-        "the stable Tauri/GTK dependency graph removes proc-macro-error",
+        "either historical proc-macro-error package reappears",
         "the advisory classification changes"
       ]
     }
