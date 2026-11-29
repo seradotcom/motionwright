@@ -261,7 +261,7 @@ jobs:
       - name: Check selected Desktop source policy
         run: python -B tooling/source_policy.py
       - name: Verify selected offline runtime host before compilation
-        if: inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'runtime-profiles'
+        if: runner.os != 'Windows' && inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'runtime-profiles'
         shell: bash
         run: |
           python -B - <<'PY_RUNTIME_HOST'
@@ -353,8 +353,17 @@ jobs:
       - name: Runtime doctor failure and provider scope regressions
         if: inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'runtime-profiles'
         run: cargo test --locked --jobs 2 -p motionwright-desktop runtime_doctor::tests
+      - name: Windows owner-selected runtime references
+        if: runner.os == 'Windows' && inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'runtime-profiles'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/runtime-reference-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          cargo test --locked --jobs 2 -p motionwright-desktop runtime_setup::tests -- --test-threads=1 | tee "$log"
+          grep -F 'failed_windows_replace_preserves_last_verified_reference ... ok' "$log"
+          grep -F 'selecting_new_connection_never_overwrites_foreign_project_record ... ok' "$log"
       - name: Original offline runtime files, SQLite reopen and rollback
-        if: github.event_name != 'workflow_dispatch' || !contains(fromJSON('["desktop-compile","desktop-hyperframes","desktop-blender","desktop-playback","desktop-saved-delivery","desktop-workflow"]'), inputs.verification_scope) || (inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'runtime-profiles')
+        if: runner.os != 'Windows' && (github.event_name != 'workflow_dispatch' || !contains(fromJSON('["desktop-compile","desktop-hyperframes","desktop-blender","desktop-playback","desktop-saved-delivery","desktop-workflow"]'), inputs.verification_scope) || (inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'runtime-profiles'))
         shell: bash
         run: |
           set -euo pipefail
