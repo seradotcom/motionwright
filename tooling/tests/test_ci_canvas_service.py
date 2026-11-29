@@ -1508,7 +1508,7 @@ class BrowserContractSelectionTests(unittest.TestCase):
         self.assertEqual(gate.selection_plan("authoring-drafts")["required_tests"], 43)
         plan = gate.selection_plan("browser-contracts")
         self.assertEqual(plan["scope"], "EXPLICIT_SYNTHETIC_BROWSER_CONTRACTS")
-        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 213 + 29 + 60)
+        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 213 + 29 + 64)
         self.assertEqual(len(plan["excluded_service_cases"]), 4)
         self.assertTrue(all(row["technical_credit"] == "NONE"
                             for row in plan["not_selected"] + plan["excluded_service_cases"]))
@@ -2134,7 +2134,7 @@ class CreativeProductionScopeTests(unittest.TestCase):
         self.assertEqual(plan["required_tests"], 58)
         self.assertEqual(plan["discovery_tests"], 58)
         self.assertEqual(plan["excluded_service_cases"], [])
-        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 213 + 148 + 29 + 60)
+        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 213 + 148 + 29 + 64)
         self.assertTrue(all(row["status"] == "NOT_SELECTED" and row["technical_credit"] == "NONE"
                             for row in plan["not_selected"]))
         for selection in ("creative-production-browser ", "browser-creative-production", "creative-production-browser,all"):
@@ -2848,7 +2848,7 @@ class ReviewScopeTests(unittest.TestCase):
         self.assertEqual(gate.selection_plan("creative-production")["required_tests"], 35)
         plan = gate.selection_plan("review-browser")
         self.assertEqual(plan["discovery_tests"], 29)
-        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 213 + 206 + 60)
+        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 213 + 206 + 64)
         self.assertEqual(plan["excluded_service_cases"], [])
         self.assertTrue(all(row["technical_credit"] == "NONE" for row in plan["not_selected"]))
         with self.assertRaises(ValueError):
