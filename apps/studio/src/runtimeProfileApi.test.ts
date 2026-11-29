@@ -96,6 +96,31 @@ describe("original local runtime operations",()=>{
     expect(readRuntimeRetention(p)[0].state).toBe("prepared");release({token});await first;
     expect(invokeMock.mock.calls.map(call=>call[0])).toEqual(["issue_effect_grant","install_runtime_profile"]);
   });
+  it.each([true,false])("isolates a new rollback attempt from an old grant (view retired: %s)",async retired=>{
+    const p=project(),original=installed(p);
+    const permissions:Array<(value:{token:string})=>void>=[];
+    const newToken="cccccccc-3333-4333-8333-cccccccccccc";
+    invokeMock.mockImplementation((command:string)=>command==="issue_effect_grant"
+      ?new Promise(resolve=>permissions.push(resolve))
+      :Promise.resolve(installed(p,"rolled_back")));
+    let viewChanged=false;
+    const first=rollbackRuntimeProfile(p,original,()=>{if(retired&&viewChanged)throw new Error("retired view");});
+    const firstRejected=expect(first).rejects.toThrow(retired?"retired view":"retained runtime operation changed");
+    const discarded=readRuntimeRetention(p)[0];
+    discardUnsentRuntimePreparation(p,discarded);
+    viewChanged=true;
+    const second=rollbackRuntimeProfile(p,original,()=>{});
+    const secondResult=second.catch(error=>error);
+    expect(()=>discardUnsentRuntimePreparation(p,discarded)).toThrow("retained runtime operation changed");
+    permissions[0]({token});
+    await firstRejected;
+    expect(readRuntimeRetention(p)[0].state).toBe("prepared");
+    expect(invokeMock.mock.calls.map(call=>call[0])).toEqual(["issue_effect_grant","issue_effect_grant"]);
+    permissions[1]({token:newToken});
+    expect(await secondResult).toEqual(installed(p,"rolled_back"));
+    expect(invokeMock.mock.calls[2][1].request.effect_grant).toBe(newToken);
+    expect(readRuntimeRetention(p)[0].state).toBe("acknowledged");
+  });
   it("rolls back exactly once and never acknowledges a lost rollback as installation success",async()=>{
     const p=project(),original=installed(p);
     invokeMock.mockResolvedValueOnce({token}).mockRejectedValueOnce(new Error("rollback reply lost"));
@@ -136,6 +161,21 @@ describe("original local runtime operations",()=>{
     discardUnsentRuntimePreparation(p,prepared);release({token});await expect(action).rejects.toThrow("advanced");
     expect(invokeMock).toHaveBeenCalledTimes(1);expect(readRuntimeRetention(p)[0].state).toBe("not_sent");
     expect(()=>discardUnsentRuntimePreparation(p,{...prepared,state:"dispatched"})).toThrow("never dispatched");
+  });
+  it("reads and reconciles retained originals written before attempts had local IDs",async()=>{
+    const p=project(),original=installed(p);
+    const key=RUNTIME_RETENTION_PREFIX+p.id+":"+p.generation;
+    const retained={install_id:id,scope:original.scope,manifest_sha256:original.manifest_sha256,
+      profile:original.profile,kind:"install",state:"dispatched"};
+    const history={schema:"motionwright.runtime-profile-retention/1",operations:[retained]};
+    localStorage.setItem(key,JSON.stringify(history));
+    expect(readRuntimeRetention(p)).toEqual([retained]);
+    invokeMock.mockResolvedValueOnce(original);
+    await readOriginalRuntimeProfile(p,retained);
+    expect(readRuntimeRetention(p)).toEqual([{...retained,state:"acknowledged"}]);
+    localStorage.setItem(key,JSON.stringify({...history,operations:[{...retained,attempt_id:"invalid"}]}));
+    expect(()=>readRuntimeRetention(p)).toThrow("retained runtime identity is invalid");
+    expect(invokeMock.mock.calls.map(call=>call[0])).toEqual(["read_original_runtime_profile"]);
   });
   it("cancelled picker and unsupported platform stay effect-free",async()=>{
     const p=project();invokeMock.mockResolvedValueOnce(null);expect(await chooseRuntimeProfile(p)).toBeNull();
