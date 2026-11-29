@@ -53,6 +53,47 @@ fn unsupported(message: impl Into<String>) -> Error {
     Error::new(ErrorCode::Unsupported, message)
 }
 
+const FILM_CANVAS_CANDIDATE_PREFIX: &str = "canvas-node:";
+
+fn unsupported_canvas_node(node: &CanvasNode, message: impl Into<String>) -> Error {
+    let mut error = unsupported(message);
+    error
+        .candidates
+        .push(format!("{FILM_CANVAS_CANDIDATE_PREFIX}{}", node.id));
+    error
+}
+
+#[derive(Debug, Serialize)]
+pub struct FilmCanvasRepairTarget {
+    pub scene_id: Uuid,
+    pub node_id: Uuid,
+}
+
+impl FilmCanvasRepairTarget {
+    /// Resolve only a unique, persisted Canvas layer identified by the planner.
+    pub fn from_projection_error(project: &Project, error: &Error) -> Option<Self> {
+        let [candidate] = error.candidates.as_slice() else {
+            return None;
+        };
+        if error.code != ErrorCode::Unsupported {
+            return None;
+        }
+        let node_id = candidate
+            .strip_prefix(FILM_CANVAS_CANDIDATE_PREFIX)?
+            .parse()
+            .ok()?;
+        let mut owners = project.scenes.iter().filter(|scene| {
+            scene.renderer == RendererKind::MotionCanvas
+                && scene.nodes.iter().any(|node| node.id == node_id)
+        });
+        let scene_id = owners.next()?.id;
+        if owners.next().is_some() {
+            return None;
+        }
+        Some(Self { scene_id, node_id })
+    }
+}
+
 fn contract(context: &str, error: impl std::fmt::Display) -> Error {
     invalid(format!("{context}: {error}"))
 }
@@ -686,7 +727,7 @@ fn native_opacity_spans(
             .min_by_key(|key| key.at);
         if let Some(key) = partial {
             let layer = canvas_layer_label(node);
-            unsupported(format!(
+            unsupported_canvas_node(node, format!(
                 "{layer} has a partial opacity key ({}). Native Film requires 0 or 1 at opacity keyframes.",
                 key.value
             ))
@@ -1486,9 +1527,10 @@ fn validate_static_safe_area(
         || bottom - epsilon > f64::from(output.height) - output.safe_area.bottom
     {
         let layer = canvas_layer_label(node);
-        return Err(unsupported(format!(
-            "{layer} crosses the safe area. Move the layer or adjust the scene framing."
-        )));
+        return Err(unsupported_canvas_node(
+            node,
+            format!("{layer} crosses the safe area. Move the layer or adjust the scene framing."),
+        ));
     }
     Ok(())
 }
@@ -5666,6 +5708,9 @@ mod tests {
                 .message
                 .starts_with("Layer \"text fixture\" crosses the safe area.")
         );
+        let repair = FilmCanvasRepairTarget::from_projection_error(&project, &error).unwrap();
+        assert_eq!(repair.scene_id, project.scenes[0].id);
+        assert_eq!(repair.node_id, project.scenes[0].nodes[0].id);
     }
 
     #[test]
@@ -7378,6 +7423,10 @@ mod tests {
                 error.message,
                 "Layer \"Active indicator\" has a partial opacity key (0.22). Native Film requires 0 or 1 at opacity keyframes."
             );
+            let repair =
+                FilmCanvasRepairTarget::from_projection_error(&partial_entrance, &error).unwrap();
+            assert_eq!(repair.scene_id, partial_entrance.scenes[0].id);
+            assert_eq!(repair.node_id, partial_entrance.scenes[0].nodes[0].id);
             assert_eq!(partial_entrance, saved);
         }
 

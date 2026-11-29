@@ -1,4 +1,4 @@
-import { ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
@@ -9,7 +9,7 @@ import type {SavedMotionCaptureHint} from "./savedMotionCapture";
 import DeliveryAudioTargets from "./DeliveryAudioTargets";
 import { nativeAvSelectionFromEvidence, retainedNativeAvReviewSelections } from "./nativeAvAudioQc";
 import {
-  evaluateFirstNativeRenderGate, firstRenderRuntimeScope, nativeRuntimeObservationIssue,
+  evaluateFirstNativeRenderGate, filmPreflightMatchesProject, firstRenderRuntimeScope, nativeRuntimeObservationIssue,
   type ScopedRuntimeObservation,
 } from "./firstNativeProduction";
 import VariantContinuityReview from "./VariantContinuityReview";
@@ -59,6 +59,9 @@ import type {
 } from "./types";
 
 type Commit = (change: Change) => Promise<void>;
+
+export type OpenDeliveryCanvas = (sceneId: string, sceneTime: number,
+  repair?: { nodeId: string; profileId: string }) => void;
 
 function jumpToDeliverySection(event: MouseEvent<HTMLAnchorElement>) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -463,7 +466,7 @@ export default function DeliveryProfiles({
   project: Project;
   scene: Project["scenes"][number] | null;
   playhead: number;
-  onOpenCanvas: (sceneId: string, sceneTime: number) => void;
+  onOpenCanvas: OpenDeliveryCanvas;
   commit: Commit;
   commitRecipe: (change: Change) => Promise<Project>;
   desktopMode: boolean;
@@ -790,6 +793,9 @@ export default function DeliveryProfiles({
   const renderError = error?.action === "render" && error.key === preflightKey ? error.message : null;
   const deliveryError = error?.action === "render" ? null : error?.message;
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
+  const repairTarget = currentPreflight?.verdict === "unsupported" ? currentPreflight.repair_target : null;
+  const repairScene = repairTarget && motionScenes.find(scene => scene.id === repairTarget.scene_id
+    && scene.nodes.some(node => node.id === repairTarget.node_id));
   const mltObservationBlocked = !mixedRendererCut && masterProfileSupported
     && (currentMultiSource?.within_mlt_observation_budget ?? currentPreflight?.within_mlt_observation_budget) === false;
   const masterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
@@ -1000,6 +1006,10 @@ export default function DeliveryProfiles({
     void run("preflight", async () => {
       const report = await preflightMotionCanvas(project, selected.id, filmOptions());
       if (!liveFilm.current.mounted || liveFilm.current.key !== key || !liveFilm.current.ready) return;
+      if (!filmPreflightMatchesProject(report, project, selected.id)) {
+        setPreflight(null);
+        throw new Error("The Film projection belongs to a different saved output. Check the current output again.");
+      }
       setPreflight({ key, report });
     });
   };
@@ -1717,6 +1727,10 @@ export default function DeliveryProfiles({
                           <p>{currentPreflight.reason}</p>
                         </details>
                       )}
+                      {repairTarget && repairScene && <button type="button" className="button compact delivery-projection-repair"
+                        onClick={() => onOpenCanvas(repairScene.id, 0, { nodeId: repairTarget.node_id, profileId: selected.id })}>
+                        Open layer in Canvas <ArrowUpRight size={14} aria-hidden="true" />
+                      </button>}
                     </div>
                   )}
                 </div>

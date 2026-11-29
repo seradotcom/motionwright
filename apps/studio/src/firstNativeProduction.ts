@@ -66,6 +66,13 @@ export function nativeRuntimeObservationIssue(project:Project,runtime:ScopedRunt
   return null;
 }
 
+export function filmPreflightMatchesProject(
+  preflight: MotionCanvasProjectionPreflight, project: Project, profileId: string,
+): boolean {
+  return preflight.project_resource === "project:" + project.id && preflight.generation === project.generation
+    && preflight.revision === project.revision && preflight.deliverable_id === profileId;
+}
+
 /** Untrusted Studio data cannot elevate this to actual execution authority.
  * Tauri and pinned Semwright policy still enforce scope, effect grants and
  * provider provenance on every execution.
@@ -93,10 +100,7 @@ export function evaluateFirstNativeRenderGate(input: {
     "Specify ink/text and background/surface palette tokens in Visual language.");
   if (!preflight) return blocked("FILM_PREFLIGHT_REQUIRED",
     "Run the read-only Film projection check for these exact authoring inputs.");
-  if (preflight.project_resource !== "project:" + project.id
-      || preflight.generation !== project.generation
-      || preflight.revision !== project.revision
-      || preflight.deliverable_id !== profileId) {
+  if (!filmPreflightMatchesProject(preflight, project, profileId)) {
     return blocked("FILM_PREFLIGHT_STALE",
       "Film evidence belongs to another project, generation, revision or output profile.");
   }
