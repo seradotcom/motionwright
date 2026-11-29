@@ -16,6 +16,7 @@ import type { StageRaw, WorkbenchInput } from "./creativeWorkbenchDraft";
 import { useCreativeWorkbenchDraft, WorkbenchDraftFeedback } from "./useCreativeWorkbenchDraft";
 import {
   realizeProductStage,
+  projectProductStageStudy,
   PRODUCT_STAGE_DISCLOSURE
 } from "./productStage";
 import type { ProductStageConfig } from "./productStage";
@@ -112,19 +113,24 @@ function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCan
     valid && !brandConflict && !creationIssue && !!preview.length && !previewError && !loading && !editor.blocked && !locked;
   useEffect(()=>{
     let active=true;
-    setLoading(true);setPreviewError(null);setPreview([]);
     setSavedReflow([]);
-    if(stored && aspect!==aspects[0]){
-      void realizeProductStage(stored.id,stored.config,aspect.width,aspect.height).then(
+    if(stored && scene && aspect!==aspects[0]){
+      void projectProductStageStudy(stored.id,stored.config,stored.baseline,scene.nodes,aspect.width,aspect.height).then(
         nodes=>{if(active)setSavedReflow(nodes);},()=>{});
     }
+    return ()=>{active=false;};
+  },[stored,scene,aspect]);
+  useEffect(()=>{
+    let active=true;
+    setLoading(true);setPreviewError(null);setPreview([]);
     void (async()=>{
       const config=stageConfig(draft);
       const base=await realizeProductStage(stored?.id??previewId,config);
       const current=stored && scene ? mergeComponentNodes(stored.baseline,scene.nodes,base)
         .filter(node=>base.some(item=>item.id===node.id)) : base;
-      const nodes=aspect===aspects[0] ? current :
-        await realizeProductStage(stored?.id??previewId,config,aspect.width,aspect.height);
+      const nodes=aspect===aspects[0] ? current : await projectProductStageStudy(
+        stored?.id??previewId,config,base,current,aspect.width,aspect.height,
+      );
       if(active){setPreview(nodes);setLoading(false);}
     })().catch(error=>{
       if(active){setPreview([]);setPreviewError(error instanceof Error?error.message:String(error));setLoading(false);}
@@ -190,7 +196,7 @@ function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCan
           {(!stored || previewMode!=="saved") && renderStage(preview,draft.frame,"Proposed")}
         </div>
         {stored && previewError && <p className="production-help" role="status">Showing the saved stage while the draft needs attention.</p>}
-        {stored && aspect!==aspects[0] && <p className="production-help">Reflow preview uses the authored stage settings.</p>}
+        {stored && aspect!==aspects[0] && <p className="production-help">Reflow keeps compatible Canvas adjustments.</p>}
         <label className="production-field stage-clock"><span>Scene time ({localTime.toFixed(2)} s)</span>
           <input aria-label="ProductStage playhead" type="range" min={0} max={maxTime} step={timeStep}
             value={localTime} disabled={!scene} onChange={e=>onSeek(seconds(scene!.start)+Number(e.target.value))}/>
