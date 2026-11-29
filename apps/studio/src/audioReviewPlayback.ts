@@ -17,7 +17,8 @@ export function useLocalMediaElement<T extends HTMLMediaElement>() {
     if (element.current !== next) release(element.current);
     element.current = next;
   }, []);
-  return { element, bind, claim: () => claimLocalMedia(element.current), pause: () => release(element.current),
+  const pause = useCallback(() => release(element.current), []);
+  return { element, bind, claim: () => claimLocalMedia(element.current), pause,
     ownsPlayback: () => element.current !== null && owner === element.current };
 }
 
