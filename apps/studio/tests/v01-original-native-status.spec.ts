@@ -317,3 +317,51 @@ for (const replyLoss of ["IPC rejection", "reload before acknowledgement"]) {
     expect(await page.evaluate(() => Reflect.get(window, "__CLOSURE_CALLS__"))).toEqual([]);
   });
 }
+
+test("an old Jobs permission cannot open Broker confirmation after leaving and returning", async ({ page }) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const job = {
+    ...jobFixture(boot), provider: "driver:mlt-video", job_ref: "render:original",
+    root_request_id: "take:mlt:render-start", mlt_closure: { disposition: null },
+    state: "succeeded", result_available: true, artifact_available: true, provider_generation: 7,
+  };
+  await page.addInitScript(({ initial, original }) => {
+    const calls: string[] = [];
+    Reflect.set(window, "__MLT_CLOSE_GRANT_CALLS__", calls);
+    Reflect.set(window, "__TAURI_INTERNALS__", { invoke: async (command: string, args: Record<string, unknown>) => {
+      if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
+        return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial));
+      }
+      if (command === "production_jobs") return [original];
+      if (command === "issue_effect_grant") {
+        calls.push(command);
+        if (calls.length === 1) await new Promise<void>(resolve => Reflect.set(window, "__RELEASE_MLT_CLOSE_GRANT__", resolve));
+        return { token: calls.length === 1 ? "old-grant" : "current-grant" };
+      }
+      if (command === "close_original_mlt_project") {
+        const request = args.request as { effect_grant: string };
+        calls.push(request.effect_grant);
+        return "closed";
+      }
+      throw Error("Unexpected native action");
+    } });
+  }, { initial: boot, original: job });
+  await page.goto("/");
+  const jobs = page.getByRole("button", { name: "Jobs", exact: true });
+  const close = page.getByRole("button", { name: "Request MLT project closure" });
+  await jobs.click();
+  await close.click();
+  await page.waitForFunction(() => typeof Reflect.get(window, "__RELEASE_MLT_CLOSE_GRANT__") === "function");
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await jobs.click();
+  await expect(close).toBeEnabled();
+  await page.evaluate(() => Reflect.get(window, "__RELEASE_MLT_CLOSE_GRANT__")());
+  const calls = () => page.evaluate(() => Reflect.get(window, "__MLT_CLOSE_GRANT_CALLS__"));
+  expect(await calls()).toEqual(["issue_effect_grant"]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("motionwright:mlt-close:v1:")))).toEqual([]);
+
+  await close.click();
+  await expect(page.getByText("Native project closed. The rendered media is retained.")).toBeVisible();
+  expect(await calls()).toEqual(["issue_effect_grant", "issue_effect_grant", "current-grant"]);
+});

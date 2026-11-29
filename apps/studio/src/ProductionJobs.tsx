@@ -6,7 +6,7 @@ import {
   RefreshCw,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   closeOriginalMltProject, inspectMltCleanupInventory, mltClosureNeedsReceipt,
   productionJobs, productionJobsHistory, readOriginalNativeJobStatus, reconcileMltClosureReceipt,
@@ -248,6 +248,11 @@ export default function ProductionJobsWorkspace({
   const historyKey = [project.id, project.generation, project.revision].join(":");
   const historyKeyRef = useRef(historyKey);
   historyKeyRef.current = historyKey;
+  const closeView = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    closeView.current = desktopMode && !historyOpen ? Symbol() : null;
+    return () => { closeView.current = null; };
+  }, [historyKey, project.active_branch, desktopMode, historyOpen]);
   const historicalInFlight = useRef<{ key: string; epoch: number } | null>(null);
   // Survives React Strict Mode's effect cleanup/setup; it never caches a settled read.
   const pendingReadRef = useRef<{
@@ -479,7 +484,8 @@ export default function ProductionJobsWorkspace({
 
   async function requestMltClosure(job: ProductionJobProjection) {
     const disposition = closureFor(job);
-    if (!desktopMode || historyOpen || !canCloseMlt(job) || activeMltClose.current
+    const view = closeView.current;
+    if (!view || !canCloseMlt(job) || activeMltClose.current
         || (disposition !== undefined && disposition !== "confirmation_unavailable")
         || job.generation !== project.generation || job.revision !== project.revision) return;
     const scoped = historyKey;
@@ -488,7 +494,11 @@ export default function ProductionJobsWorkspace({
     setClosingJobKey(key);
     setCloseError(null);
     try {
-      const disposition = await closeOriginalMltProject(project, job.root_request_id);
+      const disposition = await closeOriginalMltProject(project, job.root_request_id, () => {
+        if (closeView.current !== view) {
+          throw new Error("The MLT closure request was not sent because the original Jobs view changed.");
+        }
+      });
       if (historyKeyRef.current !== scoped) return;
       if (disposition !== "outcome_unknown") {
         setClosures(prior => ({ ...prior, [key]: disposition }));
