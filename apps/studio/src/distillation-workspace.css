@@ -1,0 +1,89 @@
+.distillation-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  container: distillation / inline-size;
+}
+
+.distillation-heading {
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 2.5vw, 24px);
+  border-block-end: 1px solid var(--border-soft);
+}
+
+.distillation-heading h2 {
+  width: fit-content;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 670;
+  scroll-margin-block-start: 12px;
+}
+
+.distillation-heading h2:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.distillation-heading .production-empty {
+  gap: 7px;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--panel-radius);
+  background: var(--surface-2);
+}
+
+.distillation-heading h3,
+.distillation-comparison h3,
+.distillation-requirements h3 { margin: 0; font-size: 14px; }
+
+.distillation-workspace .distillation-layout {
+  grid-template-columns: minmax(260px, 330px) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.distillation-layout .distillation-controls { grid-column: 1; grid-row: 1; min-width: 0; }
+.distillation-layout .distillation-evidence { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; gap: 12px; }
+
+.distillation-registry {
+  display: grid;
+  gap: 5px;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.distillation-record {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.distillation-record span { color: var(--muted); font-size: 11px; }
+.distillation-record:hover { background: var(--tool-hover); }
+.distillation-record[aria-pressed="true"] { background: var(--accent-wash); }
+
+.distillation-comparison { display: grid; gap: 10px; min-width: 0; }
+.distillation-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.distillation-pair figure { display: grid; grid-template-rows: subgrid; grid-row: span 2; gap: 4px; min-width: 0; margin: 0; }
+.distillation-pair figcaption { font-size: 12px; font-weight: 620; overflow-wrap: anywhere; }
+.distillation-pair .production-study { width: 100%; aspect-ratio: 16 / 9; border-radius: 4px; }
+
+.distillation-comparison ul,
+.distillation-requirements ul { margin: 4px 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+
+@container distillation (max-width: 735px) {
+  .distillation-workspace .distillation-layout { grid-template-columns: minmax(0,1fr); }
+  .distillation-layout .distillation-controls,
+  .distillation-layout .distillation-evidence { grid-column: 1; grid-row: auto; }
+  .distillation-layout .distillation-controls { border-block-start: 1px solid var(--border-soft); }
+}

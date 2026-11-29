@@ -11,7 +11,8 @@ test("Distillation requires genuine source variations and negative evidence befo
   await expect(page.getByRole("heading",{name:"Component distillation"})).toBeVisible();
   await expect(page.getByRole("button",{name:"Propose original component"})).toBeDisabled();
   await expect(page.getByRole("button",{name:"Record review only"})).toBeDisabled();
-  await expect(page.getByText(/no automatic installation/i)).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Component distillation",exact:true})).toBeFocused();
+  await expect(page.getByRole("region",{name:"Source availability",exact:true})).toBeVisible();
   await expect(page.getByLabel("Distillation source A")).toBeVisible();
   await expect(page.getByLabel("Distillation negative scene")).toBeVisible();
   await page.getByLabel("Distillation label").fill("Proposed original editable panel");
@@ -20,6 +21,8 @@ test("Distillation requires genuine source variations and negative evidence befo
   await page.getByLabel("Distillation requirements").fill("Two varied source scenes");
   await expect(page.getByRole("button",{name:"Propose original component"})).toBeDisabled();
   await expect(page.getByText(/No proposals exist/)).toBeVisible();
+  await page.getByRole("button",{name:/Inspect .+ in Canvas/}).click();
+  await expect(page.getByRole("complementary",{name:"Canvas object tree"})).toBeVisible();
 });
 
 test("a reviewed variant becomes normal editable Canvas objects with source provenance", async ({page}) => {
@@ -59,6 +62,10 @@ test("a reviewed variant becomes normal editable Canvas objects with source prov
   await page.getByRole("button", {name: "Production", exact: true}).click();
   await page.getByRole("button", {name: "Distillation", exact: true}).click();
   await page.getByLabel("Distillation review candidate", {exact: true}).selectOption(proposalId);
+  const comparison = page.getByRole("region", { name: "Editable source roles" });
+  await expect(comparison.getByRole("img")).toHaveCount(2);
+  await expect(comparison.getByRole("img").first()).toHaveAttribute("viewBox", "0 0 1920 1080");
+  await expect(comparison.getByRole("img").last()).toContainText("Original title B");
 
   const editor = page.getByRole("region", {name: "Use reviewed component"});
   await editor.getByLabel("Frozen variant").selectOption(right.id);
@@ -69,15 +76,24 @@ test("a reviewed variant becomes normal editable Canvas objects with source prov
   await editor.getByRole("button", {name: "Create editable instance"}).click();
   await expect(editor.getByRole("list", {name: "Saved editable instances"})).toContainText("Variant 2");
   await expect(editor.getByRole("list", {name: "Saved editable instances"})).toContainText("2 of 2 Canvas objects");
-  await editor.getByRole("button", {name: "Open " + left.name + " in Canvas", exact: true}).click();
+  const workingScene = page.getByLabel("Production working scene", { exact: true });
+  await workingScene.selectOption(right.id);
+  const clock = page.getByTitle("Go to timecode");
+  const originalTime = await clock.innerText();
+  const launcher = editor.getByRole("button", {name: "Open " + left.name + " in Canvas", exact: true});
+  await launcher.click();
+  await expect(page.getByRole("complementary", { name: "Canvas object tree" }).getByRole("button", { name: "Distilled panel 1", exact: true })).toBeFocused();
+  await expect(page.getByRole("region", { name: "Distilled component source" })).toContainText("Reviewed title card");
   await page.getByRole("button", {name: "Canvas object Distilled title 1", exact: true}).click();
   await expect(page.getByLabel("Canvas text")).toHaveValue("Editable instance wording");
   await page.getByLabel("Canvas text").fill("Edited with the regular Canvas inspector");
   await page.getByRole("button", {name: "Commit text", exact: true}).click();
   await expect(page.getByRole("button", {name: "Commit text", exact: true})).toBeDisabled();
 
-  await page.getByRole("button", {name: "Production", exact: true}).click();
-  await page.getByRole("button", {name: "Distillation", exact: true}).click();
+  await page.getByRole("button", { name: "Back to Distillation", exact: true }).click();
+  await expect(launcher).toBeFocused();
+  await expect(workingScene).toHaveValue(right.id);
+  await expect(clock).toHaveText(originalTime);
   await expect(editor.getByRole("list", {name: "Saved editable instances"})).toContainText("2 of 2 Canvas objects");
   await expect(editor).toContainText("source revision " + project.revision);
   await expect(page.getByRole("region", {name: "Distillation source evidence"})).toContainText("Preserve title and background as separate editable objects");

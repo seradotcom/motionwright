@@ -20,3 +20,14 @@
 .canvas-stage-header :is(.semantic-footnote, .production-error, .production-help) { margin: 0 0 4px; }
 .canvas-stage-viewport {flex:1;min-height:0;width:100%;display:grid;place-items:center;container-type:size;}
 .canvas-stage-viewport .canvas-stage {width:min(100cqw,calc(100cqh * 16 / 9),920px);height:auto;max-height:none;aspect-ratio:16/9;margin:0;border:0;outline:1px solid var(--border);}
+
+.canvas-distillation-source {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border-block-end: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.canvas-distillation-source strong { color: var(--text); }
