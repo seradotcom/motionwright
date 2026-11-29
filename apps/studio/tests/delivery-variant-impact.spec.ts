@@ -4,6 +4,23 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
   await page.goto("/");
   await page.getByRole("button",{name:"Deliver",exact:true}).click();
   const before=await page.locator(".revision-chip").first().innerText();
+  const overview = page.getByRole("region", { name: "Saved profile overview", exact: true });
+  await expect(overview).toContainText("No output verified");
+  await expect(overview).toContainText("1920 × 1080");
+  await expect(overview).toContainText("30 fps");
+  await expect(overview).toContainText("AAC");
+  await expect(overview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1920 1080");
+  const profiles = page.getByRole("list", { name: "Delivery profile index" });
+  await profiles.getByRole("button", { name: /^Vertical 9:16/ }).click();
+  await expect(overview).toContainText("1080 × 1920");
+  await expect(overview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1080 1920");
+  for (const width of [1440, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(overview.getByText("No output verified", { exact: true })).toBeInViewport();
+  }
+  await overview.screenshot({ path: info.outputPath("saved-profile-overview-768.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await profiles.getByRole("button", { name: /^Master 16:9/ }).click();
   const review=page.getByRole("region",{name:"Delivery variant impact comparison"});
   await expect(review.getByRole("heading",{name:"Variant change impact"})).toBeVisible();
   const saved=review.locator("details.variant-impact-set").first();
