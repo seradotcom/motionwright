@@ -10,7 +10,7 @@ test("Canvas arranges complete animated frames under camera, preserves drafts, c
   await page.goto("/");
   const context = await createArrangementScene(page);
   const base = await readStudioProject(page);
-  await selectArrangement(page, context.ids);
+  await selectArrangement(page, context.ids, info.outputPath("canvas-object-selection.png"));
   await button(page, "Back to object editing").click();
   await button(page, "Arrange objects").click();
   await verifyArrangementSelection(page, context.ids);
@@ -33,7 +33,9 @@ test("Canvas arranges complete animated frames under camera, preserves drafts, c
       expect(text!.x + text!.width).toBeLessThanOrEqual(row!.x + row!.width + 1);
     }
     for (const selector of [".canvas-arrangement", ".production-compare-grid"]) {
-      const content = page.locator(selector);
+      const content = region.locator(selector).filter({ has: selector === ".canvas-arrangement"
+        ? page.getByRole("region", { name: "Canvas arrangement tools", exact: true })
+        : undefined });
       const box = await content.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(bounds!.x);

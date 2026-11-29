@@ -2,6 +2,7 @@ import type { ScopedMutationChange } from "./types";
 import { previewTransform } from "./canvasMotion";
 import { rectangularAncestorClip } from "./canvasClip";
 import { alignmentScale } from "./canvasAlignment";
+import { MAX_ARRANGEMENT_FRAMES } from "./canvasArrangement";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { contextLabelNode } from "./contextLabel";
 import CompositionStudy from "./CompositionStudy";
@@ -14,7 +15,7 @@ import { sampledSceneCamera } from "./cameraReframe";
 import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, staticNativeGroupAncestors, staticNativeGroupParent } from "./nativeGroupHierarchy";
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
-import { Camera, Circle, CircleDashed, Folder, LockKeyhole, Move, Scan, Square, Type, Unlock } from "lucide-react";
+import { Camera, Check, Circle, CircleDashed, Folder, LockKeyhole, Move, Scan, Square, Type, Unlock } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
@@ -669,12 +670,18 @@ export default function CanvasWorkspace({
   const firstSelectedNode = () => scene?.nodes.find(node => node.id === initialSelectedNodeId) ?? scene?.nodes[0];
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() => firstSelectedNode()?.id ?? null);
   const [addBusy, setAddBusy] = useState(false);
-  const [showArrangement, setShowArrangement] = useState(false);
+  const [scopedToolScope, setScopedToolScope] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ scope: string; nodeIds: string[] } | null>(null);
+  const selectionToggle = useRef<HTMLButtonElement>(null);
+  const arrangementButton = useRef<HTMLButtonElement>(null);
+  const arrangementHeading = useRef<HTMLHeadingElement>(null);
   const [scopedToolMode,setScopedToolMode] = useState<"arrange"|"motion">("arrange");
   const [scopedSelectionRequest,setScopedSelectionRequest] = useState<{nonce:number;nodeId:string}|undefined>(undefined);
   const addPending = useRef(false);
   const [addError, setAddError] = useState<string | null>(null);
   const creationScope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id ?? null]);
+  const showArrangement = scopedToolScope === creationScope;
+  const arrangementSelection = selection?.scope === creationScope ? selection.nodeIds : null;
   const visibleCreationScope = useRef(creationScope);
   visibleCreationScope.current = creationScope;
   const localInteractionVersion = useRef(0);
@@ -723,7 +730,17 @@ export default function CanvasWorkspace({
     setGestureStatus(message);
   };
 
-  useEffect(() => { setAddError(null); setGestureStatus(null); setShowArrangement(false); setScopedSelectionRequest(undefined); }, [creationScope]);
+  useEffect(() => {
+    setAddError(null);
+    setGestureStatus(null);
+    setScopedToolScope(null);
+    setSelection(null);
+    setScopedSelectionRequest(undefined);
+  }, [creationScope]);
+  useEffect(() => {
+    if (showArrangement && scopedToolMode === "arrange") arrangementHeading.current?.focus({ preventScroll: true });
+  }, [showArrangement, scopedToolMode]);
+
   useEffect(() => {
     const next = firstSelectedNode();
     setSelectedNodeId(next?.id ?? null);
@@ -737,7 +754,8 @@ export default function CanvasWorkspace({
   useEffect(()=>{
     if (!timelineRequest || timelineRequest.scope!==timelineSelectionScope(project) || timelineRequest.sceneId!==scene?.id
       || timelineRequest.selection.kind!=="object" || !scene.nodes.some(node=>node.id===timelineRequest.selection.id)) return;
-    setSelectedNodeId(timelineRequest.selection.id); setScopedToolMode("motion"); setShowArrangement(true);
+    setSelection(null);
+    setSelectedNodeId(timelineRequest.selection.id); setScopedToolMode("motion"); setScopedToolScope(creationScope);
     setScopedSelectionRequest({nonce:timelineRequest.nonce,nodeId:timelineRequest.selection.id});
     onTimelineRequestHandled?.(timelineRequest.nonce);
     // A navigation request is consumed once; ordinary source revisions do not reopen this panel.
@@ -790,6 +808,10 @@ export default function CanvasWorkspace({
   const sceneContentLocked = project.locks.some(
     (lock) => lock.resource === "scene:" + scene.id && lock.kind === "content",
   );
+  const selecting = arrangementSelection !== null;
+  const sceneNodeIds = selecting ? new Set(scene.nodes.map(node => node.id)) : null;
+  const arrangementNodeIds = arrangementSelection?.filter(id => sceneNodeIds?.has(id));
+  const arrangementCount = arrangementNodeIds?.length ?? 0;
   const sceneDurationSeconds = seconds(scene.duration);
   const nativeFrameRate = profile
     ? Number(profile.frame_rate.num) / Number(profile.frame_rate.den) : Number.NaN;
@@ -881,6 +903,25 @@ export default function CanvasWorkspace({
     setSelectedNodeId(node.id);
   };
 
+  const isObjectSelected = (node: CanvasNode) => arrangementNodeIds
+    ? arrangementNodeIds.includes(node.id)
+    : selectedNodeId === node.id;
+
+  const chooseObject = (node: CanvasNode) => {
+    if (!selecting) {
+      selectNode(node);
+      return;
+    }
+    setSelection(current => {
+      if (current?.scope !== creationScope) return current;
+      const available = current.nodeIds.filter(id => sceneNodeIds?.has(id));
+      const nodeIds = available.includes(node.id)
+        ? available.filter(id => id !== node.id)
+        : available.length < MAX_ARRANGEMENT_FRAMES ? [...available, node.id] : available;
+      return { scope: current.scope, nodeIds };
+    });
+  };
+
   const objectTransform = (node: CanvasNode) => draftTransforms[node.id] ?? nodeTransform(node);
   const stageTransform = (node: CanvasNode) => {
     const followTrack = alignment?.tracks.get(node.id);
@@ -891,7 +932,7 @@ export default function CanvasWorkspace({
   };
 
   const beginDrag = (event: React.PointerEvent<HTMLButtonElement>, node: CanvasNode) => {
-    if (event.button !== 0 || drag.current || gesturePending.current) return;
+    if (selecting || event.button !== 0 || drag.current || gesturePending.current) return;
     selectNode(node);
     if (!viewCamera.camera) { setGestureStatus("Camera preview unavailable: " + viewCamera.issue); return; }
     if (scenePositionLocked || node.property_locks.includes("position")) return;
@@ -1041,18 +1082,36 @@ export default function CanvasWorkspace({
     });
   };
 
+  const openArrangement = () => {
+    cancelDrag("Canvas gesture canceled before arranging saved frames.");
+    setScopedToolMode("arrange");
+    setScopedToolScope(creationScope);
+  };
+  const arrangingDisabled = busy || addBusy || gesturePending.current;
   const objectGlyphs = { text: Type, circle: Circle, group: Folder, clip_group: Scan };
   if (showArrangement) return <section className="production-workspace canvas-arrange-workspace" aria-label={scopedToolMode==="motion"?"Canvas animation workspace":"Canvas arrangement workspace"}>
-    <header><div><h2>{scopedToolMode==="motion"?"Edit canvas animation":"Arrange canvas objects"}</h2><span>{scene.name}</span></div>
-      <button className="secondary-button" disabled={busy} onClick={() => setShowArrangement(false)}>Back to object editing</button></header>
+    <header><div><h2 ref={arrangementHeading} tabIndex={scopedToolMode === "arrange" ? -1 : undefined}>{scopedToolMode==="motion"?"Edit canvas animation":"Arrange canvas objects"}</h2><span>{scene.name}</span></div>
+      <button className="secondary-button" disabled={busy} onClick={() => {
+        setSelection(null);
+        setScopedToolScope(null);
+        if (scopedToolMode === "arrange") requestAnimationFrame(() => arrangementButton.current?.focus({ preventScroll: true }));
+      }}>Back to object editing</button></header>
     <CreativePatchWorkbench project={project} scene={scene} commit={commitScoped} refreshProject={refreshScopedProject}
       busy={busy} playhead={playhead} onSeek={onSeek} displayProfile={profile} repairDraft={null}
       onDismissRepair={() => {}} initialNodeId={selectedNodeId} arrangementOpen={scopedToolMode==="arrange"}
+      initialArrangementNodeIds={scopedToolMode === "arrange" ? arrangementNodeIds : undefined}
       selectionRequest={scopedToolMode==="motion" ? scopedSelectionRequest : undefined}/>
   </section>;
 
   return (
-    <div className="canvas-workspace" onKeyDown={event => {
+    <div className="canvas-workspace" data-selecting={selecting || undefined} onKeyDown={event => {
+      if (event.key === "Escape" && selecting) {
+        event.preventDefault();
+        event.stopPropagation();
+        setSelection(null);
+        selectionToggle.current?.focus();
+        return;
+      }
       if (event.key === "Escape" && drag.current) {
         event.preventDefault(); event.stopPropagation();
         cancelDrag("Canvas gesture canceled. The saved project is unchanged.");
@@ -1067,8 +1126,8 @@ export default function CanvasWorkspace({
           <span>{scene.name}</span>
         </div>
         <div className="canvas-toolbar-state">
-          <button className="button compact" disabled={busy || addBusy || gesturePending.current || scene.nodes.length < 2}
-            onClick={() => { cancelDrag("Canvas gesture canceled before arranging saved frames."); setScopedToolMode("arrange"); setShowArrangement(true); }}>Arrange objects</button>
+          {!selecting && <button className="button compact" ref={arrangementButton}
+            disabled={arrangingDisabled || scene.nodes.length < 2} onClick={openArrangement}>Arrange objects</button>}
           <label className="motion-playhead">
             <span className="mono">{scenePlayhead.toFixed(2)}s / {sceneDurationSeconds.toFixed(2)}s</span>
             <input
@@ -1082,7 +1141,7 @@ export default function CanvasWorkspace({
               onChange={(event) => seekSceneTime(numberValue(event.target.value, 0))}
             />
           </label>
-          <label className="canvas-auto-key" title="When enabled, dragging an object creates one atomic X/Y motion keyframe at the current scene-relative playhead instead of changing its base layout.">
+          {!selecting && <label className="canvas-auto-key" title="When enabled, dragging an object creates one atomic X/Y motion keyframe at the current scene-relative playhead instead of changing its base layout.">
             <input
               type="checkbox"
               aria-label="Auto-key position"
@@ -1091,14 +1150,23 @@ export default function CanvasWorkspace({
               onChange={(event) => setAutoKeyPosition(event.target.checked)}
             />
             <span>{autoKeyPosition ? "KEYED POSITION" : "Auto-key X/Y"}</span>
-          </label>
+          </label>}
         </div>
       </header>
 
       <div className="canvas-body">
         <aside className="canvas-object-tree" aria-label="Canvas object tree">
-          <div className="canvas-panel-heading"><strong>Objects</strong><span>{scene.nodes.length}</span></div>
-          <div className="canvas-create-row" aria-label="Create canvas object">
+          <div className="canvas-panel-heading">
+            <strong>Objects</strong>
+            {(selecting || scene.nodes.length > 1) && <button type="button" ref={selectionToggle}
+              className="canvas-selection-toggle" aria-pressed={selecting}
+              disabled={!selecting && (busy || addBusy || gesturePending.current)}
+              onClick={() => {
+                cancelDrag("Canvas gesture canceled before selecting objects.");
+                setSelection(selecting ? null : { scope: creationScope, nodeIds: [] });
+              }}>Select objects</button>}
+          </div>
+          {!selecting && <div className="canvas-create-row" aria-label="Create canvas object">
             {(["text", "shape", "rectangle", "circle", "group", "clip_group"] as const).map((kind) => (
               <button
                 type="button"
@@ -1116,7 +1184,7 @@ export default function CanvasWorkspace({
               title="Create an editable label linked to the selected object" onClick={() => void addNode("context_label")}>
               context label
             </button>
-          </div>
+          </div>}
           {addError && <p className="production-error" role="alert">{addError}</p>}
           {scene.nodes.length === 0 ? (
             <div className="canvas-empty-note">Add an object to start editing this scene.</div>
@@ -1130,17 +1198,21 @@ export default function CanvasWorkspace({
                   <button
                     type="button"
                     key={node.id}
-                    className={"canvas-tree-row" + (selectedNodeId === node.id ? " selected" : "")}
+                    className={"canvas-tree-row" + (isObjectSelected(node) ? " selected" : "")}
                     style={{ paddingInlineStart: 8 + Math.min(depth, 8) * 10 }}
-                    aria-pressed={selectedNodeId === node.id}
+                    aria-pressed={isObjectSelected(node)}
                     title={node.name + " (" + node.kind.replace("_", " ") + ")"}
+                    data-node-id={node.id}
                     data-parent-id={node.parent_id ?? undefined}
                     data-tree-depth={depth}
-                    onClick={() => selectNode(node)}
+                    onClick={() => chooseObject(node)}
                   >
                     <Glyph className="canvas-kind" size={15} aria-hidden="true" />
                     <span>{node.name}</span>
-                    {node.property_locks.length > 0 && <LockKeyhole size={12} aria-label="Object has property locks" />}
+                    <span className="canvas-tree-trailing">
+                      {node.property_locks.length > 0 && <LockKeyhole size={12} aria-label="Object has property locks" />}
+                      {selecting && isObjectSelected(node) && <Check size={14} aria-hidden="true" />}
+                    </span>
                   </button>
                 );
               })}
@@ -1214,7 +1286,7 @@ export default function CanvasWorkspace({
                     ["text","shape","rectangle","circle","group","clip_group"].includes(node.kind) ? "canvas-source-painted-object" : "",
                     node.kind === "text" ? "text-object" : "",
                     node.kind === "clip_group" ? "clip-group-object" : "",
-                    selectedNodeId === node.id ? "selected" : "",
+                    isObjectSelected(node) ? "selected" : "",
                     positionLocked ? "locked" : "",
                   ].join(" ")}
                   style={{
@@ -1227,6 +1299,8 @@ export default function CanvasWorkspace({
                     zIndex: node.z_index + 2,
                     clipPath,
                   }}
+                  data-node-id={node.id}
+                  aria-pressed={selecting ? isObjectSelected(node) : undefined}
                   data-alignment-resolved={alignment?.positions.has(node.id) ? "true" : undefined}
                   data-follow-resolved={alignment?.tracks.has(node.id) ? "true" : undefined}
                   onPointerDown={(event) => beginDrag(event, node)}
@@ -1234,7 +1308,7 @@ export default function CanvasWorkspace({
                   onPointerUp={endDrag}
                   onPointerCancel={event => cancelDrag("Canvas gesture canceled. The saved project is unchanged.", event.pointerId)}
                   onLostPointerCapture={event => cancelDrag("Canvas gesture canceled when pointer capture ended. The saved project is unchanged.", event.pointerId)}
-                  onClick={() => selectNode(node)}
+                  onClick={() => chooseObject(node)}
                 >
                   <span className="canvas-object-label">{node.text || node.name}</span>
                   {positionLocked && <LockKeyhole className="canvas-object-lock" size={12} />}
@@ -1254,7 +1328,15 @@ export default function CanvasWorkspace({
 
         <aside className="canvas-properties" aria-label="Canvas properties"
           onChangeCapture={() => { localInteractionVersion.current += 1; }}>
-          <div className="canvas-panel-heading">Object</div>
+          <div className="canvas-panel-heading">{selecting ? "Selection" : "Object"}</div>
+          {selecting && <div className="canvas-selection-summary">
+            <strong role="status">{arrangementCount} {arrangementCount === 1 ? "object" : "objects"} selected</strong>
+            {arrangementCount < 2 && <p>Choose at least two objects in the list or on the canvas.</p>}
+            {arrangementCount === MAX_ARRANGEMENT_FRAMES && <p>Selection limit reached.</p>}
+            <button type="button" className="button button-primary"
+              disabled={arrangingDisabled || arrangementCount < 2} onClick={openArrangement}>Arrange selected</button>
+          </div>}
+          <div className="canvas-object-inspector" hidden={selecting}>
           {gestureStatus && <p className="canvas-empty-note" role="status" aria-live="polite">{gestureStatus}</p>}
           <CanvasRemovalRecovery project={project} sceneId={scene.id}/>
           {!selectedNode ? (
@@ -1508,6 +1590,7 @@ export default function CanvasWorkspace({
             sceneTime={scenePlayhead} onSelectNode={selectNode}
           />
           <VisualLanguageEditor project={project} commit={async change => { await commitRequired(change); }} />
+          </div>
         </aside>
       </div>
     </div>

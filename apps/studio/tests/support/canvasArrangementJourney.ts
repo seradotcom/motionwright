@@ -45,10 +45,27 @@ export async function createArrangementScene(page: Page) {
   return { ids, sceneId: scene.id, name, revision: expected };
 }
 
-export async function selectArrangement(page: Page, ids: string[]) {
-  await button(page, "Arrange objects").click();
+export async function selectArrangement(page: Page, ids: string[], selectionCapture?: string) {
+  const selectObjects = button(page, "Select objects");
+  await expect(selectObjects).toBeVisible();
+  await selectObjects.press("Space");
+  await expect(selectObjects).toHaveAttribute("aria-pressed", "true");
+
+  const tree = page.getByRole("complementary", { name: "Canvas object tree", exact: true });
+  const first = tree.locator('[data-node-id="' + ids[0] + '"]');
+  const second = tree.locator('[data-node-id="' + ids[1] + '"]');
+  const third = page.locator('.canvas-camera-layer button[data-node-id="' + ids[2] + '"]');
+  await first.press("Space");
+  await expect(button(page, "Arrange selected")).toBeDisabled();
+  await second.press("Enter");
+  await third.click();
+  for (const control of [first, second, third]) await expect(control).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("3 objects selected", { exact: true })).toBeVisible();
+
+  if (selectionCapture) await page.locator(".canvas-workspace").screenshot({ path: selectionCapture });
+  await button(page, "Arrange selected").click();
   await page.getByLabel("Arrangement operation", { exact: true }).selectOption("gaps_x");
-  for (const id of ids) await page.locator('[id="arrangement-' + id + '"]').check();
+  for (const id of ids) await expect(page.locator('[id="arrangement-' + id + '"]')).toBeChecked();
   await expect(button(page, "Stage arrangement")).toBeEnabled();
 }
 export async function verifyArrangementSelection(page: Page, ids: string[]) {

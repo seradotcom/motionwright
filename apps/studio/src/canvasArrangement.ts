@@ -2,6 +2,8 @@ import type { ScopedCanvasEdit } from "./creativeProduction";
 import { isStaticNativeGroup, staticNativeGroupAncestors } from "./nativeGroupHierarchy";
 import type { CanvasNode, CanvasTransform, Scene } from "./types";
 
+export const MAX_ARRANGEMENT_FRAMES = 128;
+
 export const ARRANGEMENT_ACTIONS = {
   align_left: "Align left", align_center_x: "Align horizontal centers", align_right: "Align right",
   align_top: "Align top", align_center_y: "Align vertical centers", align_bottom: "Align bottom",
@@ -17,7 +19,7 @@ export function validArrangementSelection(value: unknown): value is ArrangementS
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const raw = value as Record<string, unknown>;
   return typeof raw.action === "string" && Object.hasOwn(ARRANGEMENT_ACTIONS, raw.action) &&
-    Array.isArray(raw.nodeIds) && raw.nodeIds.length <= 128 && raw.nodeIds.every(id => typeof id === "string" && id.length <= 256) &&
+    Array.isArray(raw.nodeIds) && raw.nodeIds.length <= MAX_ARRANGEMENT_FRAMES && raw.nodeIds.every(id => typeof id === "string" && id.length <= 256) &&
     new Set(raw.nodeIds).size === raw.nodeIds.length;
 }
 export function arrangementNodeIssue(node: CanvasNode, scene: Scene): string | null {
