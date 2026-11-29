@@ -110,6 +110,7 @@ test("six real revisions preserve an authored plan, pending text, source bytes a
     await revision(page, withClaim.revision + 1);
     await planField(plan, "Reviewer").fill("Automated authoring fixture");
     await planField(plan, "Approval note").fill("Synthetic approval record for preservation testing; not human or renderer acceptance.");
+    await button(page, "Review exact plan").click();
     await button(page, "Approve this concept digest").click();
     await revision(page, withClaim.revision + 2);
     const baseline = await service.project(seed.id);

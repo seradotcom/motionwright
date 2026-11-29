@@ -3,7 +3,7 @@ import { timelineSelectionScope, type TimelineEditorRequest } from "./timelineSe
 import ExpandedStudy from "./ExpandedStudy";
 import NativeInspectionWorkbench from "./NativeInspectionWorkbench";
 import NativeContrastWorkbench from "./NativeContrastWorkbench";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ArrowUpRight, Check, FileBox, Layers, Plus, RefreshCw, Save } from "lucide-react";
 import type { CanvasNode, Change, Project, Scene, DeliverableProfile, MotionCanvasRenderEvidence, SceneBoundaryContextRequest, SceneBoundaryEndpoint, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
@@ -13,7 +13,7 @@ import SceneCompositionStudy from "./SceneCompositionStudy";
 import { buildComponentSceneStudy, type ComponentSceneStudy } from "./componentSceneStudy";
 import { resolvedProfileTextOverrides, sampleProfileLayout } from "./profileComposition";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
-import { parseSceneBoundaryEndpoint, PRODUCT_HERO_DEFINITIONS, realizeVersionedProductHero, sameValue, sceneBoundaryNarrativeRoles, sceneBoundaryArchetypes } from "./creativeProduction";
+import { parseSceneBoundaryEndpoint, PRODUCT_HERO_DEFINITIONS, realizeVersionedProductHero, sameValue, sceneBoundaryNarrativeRoles, sceneBoundaryArchetypes, validateProductionPlanContent, plannedShotSourceIssue } from "./creativeProduction";
 import ComponentRevisionReview, { useComponentRevisionReview } from "./ComponentRevisionReview";
 import { bootstrap, projectHistory, savedNativeWindowFilmOptions, sceneBoundaryAuthoringContext } from "./api";
 import {
@@ -25,7 +25,8 @@ import {
   resolveProductionDraft, retainProductionFailure, retainProductionOrigin, retainReviewedProductionIntent, writeProductionCopy,
 } from "./productionDesignDraft";
 import type { ProductionBoundaryInput, ProductionCustody, ProductionDraft, ProductionInput, ProductionOperation, ProductionOutcomeReview, ProductionRecoveryEntry, ProductionTarget } from "./productionDesignDraft";
-import type { HeroConfig, ProductHeroVersion, ProductionPlan, NarrativeEvidenceKind } from "./creativeProduction";
+import type { HeroConfig, ProductHeroVersion, ProductionPlan, ProductionClock, PlannedShot, NarrativeEvidenceKind } from "./creativeProduction";
+import "./production-plan-workspace.css";
 import PaidGenerationWorkspace from "./PaidGenerationWorkspace";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import ProceduralFieldWorkbench from "./ProceduralFieldWorkbench";
@@ -168,6 +169,8 @@ function replaceProduction(session: ProductionSession, draft: ProductionDraft, p
   const saved = persist ? backupProduction(session) : true;
   notifyProduction(session); return saved;
 }
+type ReviewedPlan = { scope: string; revision: number; plan: ProductionPlan };
+
 function useProductionEditor(project: Project, target: ProductionTarget, commit: ProductionCommit, externalBusy: boolean) {
   const [session] = useState(() => getProductionSession(project, target));
   const [, redraw] = useState(0), [review, setReview] = useState<ProductionOutcomeReview | null>(null), [reviewing, setReviewing] = useState(false);
@@ -197,9 +200,17 @@ function useProductionEditor(project: Project, target: ProductionTarget, commit:
       replaceProduction(session, next);
     } catch (reason) { session.error = message(reason); notifyProduction(session); }
   }
-  async function send(operation: ProductionOperation = "save") {
+  async function send(operation: ProductionOperation = "save", reviewedPlan?: ReviewedPlan) {
     if (externalBusy || productionBusy(current.current) || session.backupError || productionUnconfirmed(session.draft)) return;
     const source = structuredClone(session.draft), sourceProject = structuredClone(current.current), started = epoch.current, id = crypto.randomUUID();
+    if (operation === "approve" && source.input.kind === "plan" && (
+      !reviewedPlan || reviewedPlan.scope !== source.scope || reviewedPlan.revision !== sourceProject.revision
+      || !sameValue(reviewedPlan.plan, cleanProductionPlan(source.input.plan))
+    )) {
+      session.notice = "Review the current plan before recording an approval.";
+      notifyProduction(session);
+      return;
+    }
     session.preparing = true; session.error = null; session.notice = null; notifyProduction(session);
     let prepared: Awaited<ReturnType<typeof prepareProductionSubmission>>;
     try {
@@ -555,54 +566,193 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
   </div>;
 }
 
-function PlanWorkbench({project,commit,commitCamera,busy,onSeek}:{project:Project;commit:Commit;commitCamera:ProductionCommit;busy:boolean;onSeek:(time:number)=>void}) {
+const evidenceLabels = {
+  graphic_study: "Graphic study",
+  real_capture: "Real capture",
+  licensed_footage: "Licensed footage",
+  synthetic_labeled: "Labeled synthetic",
+} satisfies Record<NarrativeEvidenceKind, string>;
+
+function planClockLabel(project: Project, clock: ProductionClock): string {
+  if (clock.kind === "timeline") return "Editorial timeline";
+  if (clock.kind === "voice") {
+    const voice = project.audio.voice_tracks.find(track => track.id === clock.voice_track_id);
+    return voice ? "Measured voice: " + voice.label : "Unavailable voice track";
+  }
+  const asset = project.assets.find(item => item.id === clock.asset_id);
+  return asset ? "Music beats: " + asset.name : "Unavailable music source";
+}
+
+function PlanWorkbench({ project, scene, playhead, commit, commitCamera, busy, onSeek, headingRef }: {
+  project: Project; scene: Scene | null; playhead: number; commit: Commit; commitCamera: ProductionCommit;
+  busy: boolean; onSeek: (time: number) => void; headingRef: Ref<HTMLHeadingElement>;
+}) {
   const stored = project.production_design?.plan;
   const editor = useProductionEditor(project, { kind: "plan" }, commitCamera, busy);
   const input = editor.draft.input as Extract<ProductionInput, { kind: "plan" }>;
   const draft = input.plan, base = editor.draft.baseRevision, reviewer = input.reviewer, note = input.note;
-  const [error,setError] = useState<string|null>(null);
-  const patch = (value:Partial<ProductionPlan>) => editor.edit({...input, plan:{...draft,...value,approval:null}});
-  const setReviewer = (reviewer:string) => editor.edit({...input,reviewer});
-  const setNote = (note:string) => editor.edit({...input,note});
-  return <div className="production-plan">
-    <div className="production-section-title"><Check size={18}/><div><h2>Production plan</h2><p>Narrative, evidence, reference constraints and the governing clock.</p></div></div>
-    <ProductionDraftFeedback editor={editor} project={project}/>
-    <div className="production-plan-grid"><label className="production-field"><span>Objective</span><textarea rows={3} value={draft.objective} onChange={e => patch({objective:e.target.value})}/></label>
-      <label className="production-field"><span>Audience</span><textarea rows={3} value={draft.audience} onChange={e => patch({audience:e.target.value})}/></label></div>
-    <label className="production-field"><span>Creative concept</span><textarea rows={4} value={draft.concept} onChange={e => patch({concept:e.target.value})}/></label>
-    <div className="production-plan-grid"><label className="production-field"><span>Reference-derived constraints · one per line</span><textarea rows={4} value={draft.reference_constraints.join("\n")} onChange={e => patch({reference_constraints:e.target.value.split("\n")})}/></label>
-      <label className="production-field"><span>Exclusions · one per line</span><textarea rows={4} value={draft.exclusions.join("\n")} onChange={e => patch({exclusions:e.target.value.split("\n")})}/></label></div>
-    <label className="production-field"><span>Governing clock</span><select aria-label="Production governing clock" value={draft.clock.kind === "voice" ? draft.clock.voice_track_id : draft.clock.kind} onChange={e => {
-      const selection=e.target.value;
-      if (selection==="timeline") patch({clock:{kind:"timeline"}});
-      else if (selection==="music") {
-        const source=project.assets.find(asset=>asset.media_type.startsWith("audio/") && /^[0-9a-f]{64}$/.test(asset.content_sha256 ?? ""));
-        if (!source) {setError("Import a SHA-256 verified audio asset before selecting the music clock.");return;}
-        patch({clock:{kind:"music",asset_id:source.id,beats:[{num:"0",den:"1"}]}});
-      } else patch({clock:{kind:"voice",voice_track_id:selection}});
-    }}>
-      <option value="timeline">Editorial timeline</option>
-      {project.audio.voice_tracks.map(track => <option key={track.id} value={track.id}>Measured voice · {track.label}</option>)}
-      <option value="music" disabled={!project.assets.some(asset=>asset.media_type.startsWith("audio/") && /^[0-9a-f]{64}$/.test(asset.content_sha256 ?? ""))}>Music · author-marked beat grid</option>
-    </select></label>
-    {draft.clock.kind==="music" && <MusicClockWorkbench project={project} draftClock={draft.clock} storedPlan={stored}
-      draftMatchesSaved={!!stored && sameValue(cleanProductionPlan(draft),cleanProductionPlan(stored))} baseRevision={base} busy={busy || editor.busy || productionUnconfirmed(editor.draft)} onSeek={onSeek} commit={commit}
-      onClockChange={clock=>patch({clock})}/>}
+  const [selectedShotId, setSelectedShotId] = useState(scene?.id ?? null);
+  const [reviewed, setReviewed] = useState<ReviewedPlan | null>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const patch = (value: Partial<ProductionPlan>) => editor.edit({ ...input, plan: { ...draft, ...value, approval: null } });
+  const cleanPlan = cleanProductionPlan(draft);
+  const hasContentLock = project.locks.some(lock => lock.resource === "project:" + project.id && lock.kind === "content");
+  let issue: string | null = null;
+  try { validateProductionPlanContent(project, cleanPlan); }
+  catch (reason) { issue = message(reason); }
+  const blocked = editor.blocked || hasContentLock || issue !== null;
+  const currentReview = reviewed?.scope === editor.draft.scope && reviewed.revision === project.revision
+    && sameValue(cleanPlan, reviewed.plan) ? reviewed : null;
+  useLayoutEffect(() => {
+    if (currentReview) {
+      reviewHeading.current?.focus({ preventScroll: true });
+      reviewHeading.current?.scrollIntoView({ block: "start" });
+    }
+  }, [currentReview]);
 
-    <div className="production-shot-list"><h3>Shot and evidence plan</h3>{draft.shots.map((shot,i) => <div className="production-shot" key={shot.scene_id}>
-      <strong>{String(i+1).padStart(2,"0")} / {project.scenes.find(s => s.id===shot.scene_id)?.name ?? "Missing scene"}</strong>
-      <label className="production-field"><span>Purpose</span><textarea rows={2} value={shot.purpose} onChange={e => patch({shots:draft.shots.map((s,j)=>j===i?{...s,purpose:e.target.value}:s)})}/></label>
-      <label className="production-field"><span>Evidence classification</span><select value={shot.evidence_kind} onChange={e => patch({shots:draft.shots.map((s,j)=>j===i?{...s,evidence_kind:e.target.value as NarrativeEvidenceKind}:s)})}>
-        <option value="graphic_study">Graphic study · not proof of behavior</option><option value="real_capture">Real capture · source required</option><option value="licensed_footage">Licensed footage · source required</option><option value="synthetic_labeled">Synthetic · labeled</option></select></label>
-      <label className="production-field"><span>Source asset</span><select value={shot.asset_ids[0] ?? ""} onChange={e => patch({shots:draft.shots.map((s,j)=>j===i?{...s,asset_ids:e.target.value?[e.target.value]:[]}:s)})}><option value="">No source attached</option>{project.assets.filter(a=>a.content_sha256).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-      {!!project.brief.claims.length && <fieldset className="production-claims"><legend>Claims this shot supports</legend>{project.brief.claims.map(claim=><label key={claim.id}><input type="checkbox" checked={shot.claim_ids.includes(claim.id)} onChange={e=>patch({shots:draft.shots.map((s,j)=>j===i?{...s,claim_ids:e.target.checked?[...s.claim_ids,claim.id]:s.claim_ids.filter(id=>id!==claim.id)}:s)})}/>{claim.text}</label>)}</fieldset>}
-    </div>)}</div>
-    <div className="production-button-row"><button className="primary-button" disabled={editor.blocked} onClick={() => void editor.send("save")}><Save size={14}/> Save production plan</button>
-      <button className="secondary-button" disabled={busy} onClick={() => patch({shots:project.scenes.map(s => draft.shots.find(shot=>shot.scene_id===s.id) ?? {scene_id:s.id,purpose:s.objective || s.name,claim_ids:[],asset_ids:[],evidence_kind:"graphic_study"})})}>Refresh shot list</button></div>
-    <section className="production-approval"><h3>Content-bound concept approval</h3><p>A creative decision only. It does not approve renderer fidelity, capture provenance, rights or technical delivery.</p>
-      <div className="production-plan-grid"><label className="production-field"><span>Reviewer</span><input value={reviewer} onChange={e=>setReviewer(e.target.value)}/></label><label className="production-field"><span>Approval note</span><input value={note} onChange={e=>setNote(e.target.value)}/></label></div>
-      <button className="secondary-button" disabled={editor.blocked || !reviewer.trim() || !note.trim()} onClick={() => void editor.send("approve")}>Approve this concept digest</button>
-      {stored?.approval && <p className="mono">Recorded for {stored.approval.content_sha256.slice(0,16)}… by {stored.approval.reviewer}</p>}{error && <p className="production-error" role="alert">{error}</p>}
+  const scenes = new Map(project.scenes.map((item, index) => [item.id, { item, index }]));
+  const orderedShots = [...draft.shots].sort((a, b) =>
+    (scenes.get(a.scene_id)?.index ?? Infinity) - (scenes.get(b.scene_id)?.index ?? Infinity));
+  const shot = orderedShots.find(item => item.scene_id === selectedShotId) ?? orderedShots[0];
+  const shotScene = shot ? scenes.get(shot.scene_id)?.item : undefined;
+  const sourceIssue = shot ? plannedShotSourceIssue(project, shot) : null;
+  const sourceAssets = project.assets.filter(asset => /^[0-9a-f]{64}$/.test(asset.content_sha256 ?? ""));
+  const musicAssets = sourceAssets.filter(asset => asset.media_type.startsWith("audio/"));
+  const draftDiffers = !!stored && !sameValue(cleanPlan, cleanProductionPlan(stored));
+  const patchShot = (value: Partial<PlannedShot>) => {
+    if (shot) patch({ shots: draft.shots.map(item => item === shot ? { ...item, ...value } : item) });
+  };
+  const selectClock = (selection: string) => {
+    if (selection === "timeline") patch({ clock: { kind: "timeline" } });
+    else if (selection === "music") {
+      if (musicAssets[0]) patch({ clock: { kind: "music", asset_id: musicAssets[0].id, beats: [{ num: "0", den: "1" }] } });
+    } else patch({ clock: { kind: "voice", voice_track_id: selection } });
+  };
+
+  return <div className="production-plan production-plan-workspace">
+    <header className="production-plan-heading">
+      <h2 ref={headingRef} tabIndex={-1}>Production plan</h2>
+      <div><span>Saved revision r{project.revision}</span><span>{planClockLabel(project, draft.clock)}</span>
+        <time>{playhead.toFixed(2)} s</time></div>
+      {stored?.approval && <p className="production-help">Approved by {stored.approval.reviewer} for digest {stored.approval.content_sha256.slice(0, 12)}.
+        {draftDiffers && " The working draft needs its own review."}</p>}
+    </header>
+    <section className="production-planned-shots" aria-label="Shot and evidence plan">
+      <div className="production-planned-shots-list">
+        <h3>Shots</h3>
+        <div className="production-planned-shot-options">
+          {orderedShots.map(item => {
+            const source = scenes.get(item.scene_id)?.item;
+            return <button type="button" className="production-planned-shot" key={item.scene_id} aria-pressed={item === shot}
+              onClick={() => setSelectedShotId(item.scene_id)}>
+              <strong>{source?.name ?? "Unavailable scene"}</strong>
+              <span>{source ? seconds(source.start).toFixed(2) + " s" : ""}</span>
+            </button>;
+          })}
+        </div>
+        <button type="button" className="secondary-button" disabled={busy}
+          onClick={() => patch({ shots: project.scenes.map(item => draft.shots.find(candidate => candidate.scene_id === item.id)
+            ?? { scene_id: item.id, purpose: item.objective || item.name, claim_ids: [], asset_ids: [], evidence_kind: "graphic_study" }) })}>
+          Refresh shot list
+        </button>
+      </div>
+      {shot && <div className="production-shot">
+        <div className="production-plan-shot-title">
+          <h3>{shotScene?.name ?? "Unavailable scene"}</h3>
+          {shotScene && <button type="button" className="secondary-button" onClick={() => onSeek(seconds(shotScene.start))}>Go to shot</button>}
+        </div>
+        <label className="production-field"><span>Purpose</span>
+          <textarea rows={2} value={shot.purpose} onChange={event => patchShot({ purpose: event.target.value })}/>
+        </label>
+        <label className="production-field"><span>Evidence classification</span>
+          <select aria-label="Evidence classification" value={shot.evidence_kind} onChange={event => patchShot({ evidence_kind: event.target.value as NarrativeEvidenceKind })}>
+            {Object.entries(evidenceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className="production-field"><span>Source asset</span>
+          <select aria-label="Source asset" aria-describedby={sourceIssue ? "production-shot-source-issue" : undefined} value={shot.asset_ids[0] ?? ""} onChange={event => patchShot({ asset_ids: event.target.value ? [event.target.value] : [] })}>
+            <option value="">No source attached</option>
+            {shot.asset_ids[0] && !sourceAssets.some(item => item.id === shot.asset_ids[0]) &&
+              <option value={shot.asset_ids[0]}>Unavailable verified source</option>}
+            {sourceAssets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        {sourceIssue && <p className="production-error" id="production-shot-source-issue" role="status">{sourceIssue}</p>}
+        {!!project.brief.claims.length && <fieldset className="production-claims"><legend>Claims this shot supports</legend>
+          {project.brief.claims.map(claim => <label key={claim.id}>
+            <input type="checkbox" checked={shot.claim_ids.includes(claim.id)} onChange={event => patchShot({
+              claim_ids: event.target.checked ? [...shot.claim_ids, claim.id] : shot.claim_ids.filter(id => id !== claim.id),
+            })}/>{claim.text}
+          </label>)}
+        </fieldset>}
+      </div>}
+      {((issue && issue !== sourceIssue) || hasContentLock) && <p className="production-error production-plan-gate" role="status">
+        {hasContentLock ? "Project content is locked." : issue}
+      </p>}
+    </section>
+
+    <ProductionDraftFeedback editor={editor} project={project}/>
+
+    <label className="production-field"><span>Governing clock</span>
+      <select aria-label="Production governing clock" value={draft.clock.kind === "voice" ? draft.clock.voice_track_id : draft.clock.kind}
+        onChange={event => selectClock(event.target.value)}>
+        <option value="timeline">Editorial timeline</option>
+        {project.audio.voice_tracks.map(track => <option key={track.id} value={track.id}>Measured voice: {track.label}</option>)}
+        <option value="music" disabled={!musicAssets.length}>Music: author-marked beat grid</option>
+      </select>
+    </label>
+    {draft.clock.kind === "music" && <MusicClockWorkbench project={project} draftClock={draft.clock} storedPlan={stored}
+      draftMatchesSaved={!!stored && !draftDiffers} baseRevision={base} busy={busy || editor.busy || productionUnconfirmed(editor.draft)}
+      onSeek={onSeek} commit={commit} onClockChange={clock => patch({ clock })}/>}
+
+    <div className="production-plan-grid">
+      <label className="production-field"><span>Objective</span><textarea rows={3} value={draft.objective} onChange={event => patch({ objective: event.target.value })}/></label>
+      <label className="production-field"><span>Audience</span><textarea rows={3} value={draft.audience} onChange={event => patch({ audience: event.target.value })}/></label>
+    </div>
+    <label className="production-field"><span>Creative concept</span>
+      <textarea aria-label="Creative concept" rows={4} value={draft.concept} onChange={event => patch({ concept: event.target.value })}/>
+    </label>
+    <div className="production-plan-grid">
+      <label className="production-field"><span>Reference-derived constraints (one per line)</span>
+        <textarea rows={4} value={draft.reference_constraints.join("\n")} onChange={event => patch({ reference_constraints: event.target.value.split("\n") })}/>
+      </label>
+      <label className="production-field"><span>Exclusions (one per line)</span>
+        <textarea rows={4} value={draft.exclusions.join("\n")} onChange={event => patch({ exclusions: event.target.value.split("\n") })}/>
+      </label>
+    </div>
+
+    <div className="production-button-row">
+      <button type="button" className="primary-button" disabled={blocked} onClick={() => void editor.send("save")}>
+        <Save size={14} aria-hidden="true"/> Save production plan
+      </button>
+      <button type="button" className="secondary-button" disabled={blocked}
+        onClick={() => setReviewed({ scope: editor.draft.scope, revision: project.revision, plan: cleanPlan })}>Review exact plan</button>
+    </div>
+
+    <section className="production-approval" aria-label="Editorial approval">
+      <h3 ref={reviewHeading} tabIndex={-1}>Editorial approval</h3>
+      {currentReview ? <div className="production-plan-review">
+        <div><strong>Content from revision r{currentReview.revision}</strong><p>{planClockLabel(project, currentReview.plan.clock)}</p></div>
+        <dl>
+          <div><dt>Objective</dt><dd>{currentReview.plan.objective}</dd></div>
+          <div><dt>Audience</dt><dd>{currentReview.plan.audience}</dd></div>
+          <div><dt>Creative concept</dt><dd>{currentReview.plan.concept}</dd></div>
+          {currentReview.plan.reference_constraints.length > 0 && <div><dt>Constraints</dt><dd>{currentReview.plan.reference_constraints.join("\n")}</dd></div>}
+          {currentReview.plan.exclusions.length > 0 && <div><dt>Exclusions</dt><dd>{currentReview.plan.exclusions.join("\n")}</dd></div>}
+        </dl>
+        <ul aria-label="Reviewed shots">{currentReview.plan.shots.map(item => <li key={item.scene_id}>
+          <strong>{scenes.get(item.scene_id)?.item.name ?? "Unavailable scene"}</strong>
+          <p>{item.purpose}</p><p>{evidenceLabels[item.evidence_kind]}</p>
+          {item.asset_ids.map(id => <p key={id}>{project.assets.find(asset => asset.id === id)?.name ?? "Unavailable source"}</p>)}
+          {item.claim_ids.map(id => <p key={id}>{project.brief.claims.find(claim => claim.id === id)?.text ?? "Unavailable claim"}</p>)}
+        </li>)}</ul>
+      </div> : <p>Review the current plan before recording an approval.</p>}
+      <div className="production-plan-grid">
+        <label className="production-field"><span>Reviewer</span><input value={reviewer} onChange={event => editor.edit({ ...input, reviewer: event.target.value })}/></label>
+        <label className="production-field"><span>Approval note</span><input value={note} onChange={event => editor.edit({ ...input, note: event.target.value })}/></label>
+      </div>
+      <button type="button" className="secondary-button" disabled={blocked || !currentReview || !reviewer.trim() || !note.trim()}
+        onClick={() => { if (currentReview) void editor.send("approve", currentReview); }}>Approve this concept digest</button>
     </section>
   </div>;
 }
@@ -953,10 +1103,17 @@ type ProductionTool = (typeof productionToolGroups)[number]["tools"][number][0];
 
 export default function ProductionDesignWorkspace(props:{timelineRequest?:TimelineEditorRequest|null;onTimelineRequestHandled?:(nonce:number)=>void;sourceServices:NativeSourceServices;graphServices:Pick<SemanticGraphWorkbenchProps,"commit"|"readContext"|"outcomeTransport"|"refreshProject"|"openReview"|"openRender">;project:Project;scene:Scene|null;commit:Commit; commitCamera:(change:Change)=>Promise<Project>;commitScoped:(change:ScopedMutationChange,requestId:string)=>Promise<Project>;refreshScopedProject:(source:Project)=>Promise<Project>;busy:boolean;playhead:number;onSeek:(time:number)=>void;onSelectScene:(id:string)=>void;onOpenCanvas:()=>void;onOpenAudio?:(target:CraftAudioTarget)=>void;onOpenRender:()=>void;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null}) {
   const [tab, setTab] = useState<ProductionTool>("component");
+  const productionHeading = useRef<HTMLHeadingElement>(null);
+  const planHeading = useRef<HTMLHeadingElement>(null);
   const patchHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { productionHeading.current?.focus(); }, []);
   const graphHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (tab === "patch") patchHeading.current?.focus();
+    if (tab === "plan") {
+      planHeading.current?.focus({ preventScroll: true });
+      planHeading.current?.scrollIntoView({ block: "start" });
+    }
     if (tab === "graph") {
       const heading = graphHeading.current;
       heading?.focus({ preventScroll: true });
@@ -987,7 +1144,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   const sceneOptions=useMemo(()=>props.project.scenes.map(scene=><option key={scene.id} value={scene.id}>{scene.name}</option>),[props.project.scenes]);
   return <section className="production-workspace production-tool-workspace" aria-label="Creative production workstation">
     <header className="production-workspace-header">
-      <h1>Production</h1>
+      <h1 ref={productionHeading} tabIndex={-1}>Production</h1>
       <label className="production-scene-select">
         <span>Working scene</span>
         <select aria-label="Production working scene" value={props.scene?.id ?? ""} onChange={event => {
@@ -1022,7 +1179,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
         </select>
       </label>
       <div className="production-tool-content">
-    {tab==="library"?<CraftLibraryWorkbench onOpen={openCraft}/>:tab==="component"?<HeroWorkbench key={productionScope(props.project,{kind:"hero",sceneId:props.scene?.id ?? null})} {...props} catalogChoice={catalogChoice}/>:tab==="stage"?<ProductStageWorkbench {...props} commit={props.commitCamera} catalogChoice={catalogChoice}/>:tab==="camera"?<CameraReframeWorkbench {...props}/>:tab==="boundary"?<SceneBoundaryWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch,props.scene?.id ?? null])} {...props}/>:tab==="graph"?<SemanticGraphWorkbench {...props} {...props.graphServices} headingRef={graphHeading} preferredKind={craftGraphKind(catalogChoice)}/>:tab==="plan"?<PlanWorkbench key={productionScope(props.project,{kind:"plan"})} {...props}/>:tab==="brand"?<BrandTasteWorkbench project={props.project} commit={props.commitCamera} busy={props.busy}/>:tab==="sources"?<SourcesWorkbench {...props} catalogChoice={catalogChoice}/>:tab==="captures"?<CaptureSourceWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="source_board"?<CaptureBoardWorkbench {...props} commit={props.commitCamera} preferredMode={craftSourceBoardMode(catalogChoice)}/>:tab==="generation"?<PaidGenerationWorkspace key={props.project.generation} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}/>:tab==="identity"?<IdentityOriginWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="data"?<MeasuredDataWorkbench project={props.project} scene={props.scene} busy={props.busy} commit={props.commitCamera} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="procedural"?<ProceduralFieldWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas} displayProfile={props.displayProfile} catalogChoice={catalogChoice}/>:tab==="impact"?<RenderTailWorkbench project={props.project}/>:tab==="evaluator"?<CreativeEvaluatorWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas}/>:tab==="distillation"?<ComponentDistillationWorkbench project={props.project} commit={props.commitCamera} busy={props.busy} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="contrast"?<NativeContrastWorkbench project={props.project} scene={props.scene} displayProfile={props.displayProfile} evidence={props.evidence} busy={props.busy} onOpenRender={props.onOpenRender}/>:tab==="inspection"?<NativeInspectionWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch])} {...props} commit={props.commitCamera} onDraftRepair={draft=>{setRepairDraft(draft);setTab("patch");}}/>:<CreativePatchWorkbench {...props} headingRef={patchHeading} commit={props.commitScoped} refreshProject={props.refreshScopedProject} repairDraft={repairDraft} onDismissRepair={()=>setRepairDraft(null)}/>}
+    {tab==="library"?<CraftLibraryWorkbench onOpen={openCraft}/>:tab==="component"?<HeroWorkbench key={productionScope(props.project,{kind:"hero",sceneId:props.scene?.id ?? null})} {...props} catalogChoice={catalogChoice}/>:tab==="stage"?<ProductStageWorkbench {...props} commit={props.commitCamera} catalogChoice={catalogChoice}/>:tab==="camera"?<CameraReframeWorkbench {...props}/>:tab==="boundary"?<SceneBoundaryWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch,props.scene?.id ?? null])} {...props}/>:tab==="graph"?<SemanticGraphWorkbench {...props} {...props.graphServices} headingRef={graphHeading} preferredKind={craftGraphKind(catalogChoice)}/>:tab==="plan"?<PlanWorkbench key={productionScope(props.project,{kind:"plan"})} {...props} headingRef={planHeading}/>:tab==="brand"?<BrandTasteWorkbench project={props.project} commit={props.commitCamera} busy={props.busy}/>:tab==="sources"?<SourcesWorkbench {...props} catalogChoice={catalogChoice}/>:tab==="captures"?<CaptureSourceWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="source_board"?<CaptureBoardWorkbench {...props} commit={props.commitCamera} preferredMode={craftSourceBoardMode(catalogChoice)}/>:tab==="generation"?<PaidGenerationWorkspace key={props.project.generation} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}/>:tab==="identity"?<IdentityOriginWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="data"?<MeasuredDataWorkbench project={props.project} scene={props.scene} busy={props.busy} commit={props.commitCamera} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="procedural"?<ProceduralFieldWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas} displayProfile={props.displayProfile} catalogChoice={catalogChoice}/>:tab==="impact"?<RenderTailWorkbench project={props.project}/>:tab==="evaluator"?<CreativeEvaluatorWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas}/>:tab==="distillation"?<ComponentDistillationWorkbench project={props.project} commit={props.commitCamera} busy={props.busy} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="contrast"?<NativeContrastWorkbench project={props.project} scene={props.scene} displayProfile={props.displayProfile} evidence={props.evidence} busy={props.busy} onOpenRender={props.onOpenRender}/>:tab==="inspection"?<NativeInspectionWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch])} {...props} commit={props.commitCamera} onDraftRepair={draft=>{setRepairDraft(draft);setTab("patch");}}/>:<CreativePatchWorkbench {...props} headingRef={patchHeading} commit={props.commitScoped} refreshProject={props.refreshScopedProject} repairDraft={repairDraft} onDismissRepair={()=>setRepairDraft(null)}/>}
       </div>
     </div>
   </section>;

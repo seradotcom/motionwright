@@ -678,7 +678,14 @@ export async function planContentDigest(plan: ProductionPlan): Promise<string> {
     clock: plan.clock.kind === "timeline" ? { kind:"timeline" } : plan.clock.kind === "voice" ? { kind:"voice",voice_track_id:plan.clock.voice_track_id } : { kind:"music",asset_id:plan.clock.asset_id,beats:plan.clock.beats.map(at=>({num:at.num,den:at.den})) }, approval:null };
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value)))), b => b.toString(16).padStart(2,"0")).join("");
 }
-export async function validateProductionPlan(project: Project, plan: ProductionPlan) {
+export function plannedShotSourceIssue(project: Project, shot: PlannedShot): string | null {
+  if (shot.evidence_kind !== "real_capture" && shot.evidence_kind !== "licensed_footage") return null;
+  const valid = shot.asset_ids.length > 0 && shot.asset_ids.every(id =>
+    digestPattern.test(project.assets.find(asset => asset.id === id)?.content_sha256 ?? ""));
+  return valid ? null : "Real capture or footage requires a digest-bound source asset.";
+}
+
+export function validateProductionPlanContent(project: Project, plan: ProductionPlan) {
   textBudget(plan.objective,8000,"objective"); textBudget(plan.audience,2000,"audience"); textBudget(plan.concept,12000,"concept");
   for (const list of [plan.reference_constraints,plan.exclusions]) { if (list.length > 64) throw new Error("Too many plan decisions."); list.forEach((value) => textBudget(value,2000,"plan decision")); }
   if (!plan.shots.length || plan.shots.length > 256 || new Set(plan.shots.map(s => s.scene_id)).size !== plan.shots.length) throw new Error("Plan requires unique existing scenes.");
@@ -687,7 +694,8 @@ export async function validateProductionPlan(project: Project, plan: ProductionP
     if (!project.scenes.some(s => s.id === shot.scene_id) || shot.claim_ids.length > 128 || shot.asset_ids.length > 128
       || new Set(shot.claim_ids).size !== shot.claim_ids.length || new Set(shot.asset_ids).size !== shot.asset_ids.length
       || shot.claim_ids.some(id => !project.brief.claims.some(c => c.id === id)) || shot.asset_ids.some(id => !project.assets.some(a => a.id === id))) throw new Error("Shot has duplicate or unknown evidence references.");
-    if (["real_capture","licensed_footage"].includes(shot.evidence_kind) && (!shot.asset_ids.length || shot.asset_ids.some(id => !digestPattern.test(project.assets.find(a => a.id === id)?.content_sha256 ?? "")))) throw new Error("Real capture or footage requires digest-bound source assets, not invented UI.");
+    const sourceIssue = plannedShotSourceIssue(project, shot);
+    if (sourceIssue) throw new Error(sourceIssue);
   }
   if (plan.clock.kind === "voice" && !project.audio.voice_tracks.some(t => t.id === (plan.clock as Extract<ProductionClock,{kind:"voice"}>).voice_track_id)) throw new Error("Voice clock unavailable.");
   if (plan.clock.kind === "music") {
@@ -695,6 +703,10 @@ export async function validateProductionPlan(project: Project, plan: ProductionP
     if (!project.assets.some(a => a.id === clock.asset_id && a.media_type.startsWith("audio/") && a.content_sha256)
       || !clock.beats.length || clock.beats.length > 20000 || clock.beats.some((at,i) => !Number.isFinite(seconds(at)) || seconds(at) < 0 || (i > 0 && seconds(at) <= seconds(clock.beats[i-1])))) throw new Error("Music clock needs a measured asset and ordered beats.");
   }
+}
+
+export async function validateProductionPlan(project: Project, plan: ProductionPlan) {
+  validateProductionPlanContent(project, plan);
   if (plan.approval) {
     textBudget(plan.approval.reviewer,200,"reviewer"); textBudget(plan.approval.note,2000,"approval note");
     if (plan.approval.content_sha256 !== await planContentDigest(plan)) throw new Error("Plan approval is stale.");

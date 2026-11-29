@@ -71,6 +71,15 @@ for (const target of ["component", "plan"] as const) for (const identity of ["id
 test("a deferred Production concept digest cannot overwrite or send later author input", async ({ page }) => {
   await plan(page); await concept(page).fill("Original concept to consider");
   await page.getByLabel("Reviewer", { exact: true }).fill("Editor A"); await page.getByLabel("Approval note", { exact: true }).fill("Original approval reason");
+  const evidence = page.getByLabel("Evidence classification", { exact: true });
+  await evidence.selectOption("real_capture");
+  await expect(button(page, "Review exact plan")).toBeDisabled();
+  await expect(button(page, "Save production plan")).toBeDisabled();
+  await expect(page.getByRole("status").filter({ hasText: "digest-bound source asset" })).toBeVisible();
+  await evidence.selectOption("graphic_study");
+  await expect(button(page, "Approve this concept digest")).toBeDisabled();
+  await button(page, "Review exact plan").click();
+  await expect(page.getByRole("heading", { name: "Editorial approval", exact: true })).toBeFocused();
   await page.evaluate(() => window.__PRODUCTION_AUTHORITY__.holdNextPlanDigest());
   await button(page, "Approve this concept digest").click(); await expect.poll(() => page.evaluate(() => window.__PRODUCTION_AUTHORITY__.heldDigests())).toBe(1);
   await concept(page).fill("Later concept remains unapproved"); await page.getByLabel("Approval note", { exact: true }).fill("New author reason");
@@ -79,6 +88,8 @@ test("a deferred Production concept digest cannot overwrite or send later author
   await expect(page.getByLabel("Approval note", { exact: true })).toHaveValue("New author reason");
   await expect(page.getByRole("status").filter({ hasText: "No change was sent" })).toBeVisible();
   expect(await requests(page)).toEqual([]);
+  await expect(button(page, "Approve this concept digest")).toBeDisabled();
+  await button(page, "Review exact plan").click();
   const request = await submit(page, "Approve this concept digest");
   expect(request.change).toMatchObject({ type: "set_production_plan", plan: { concept: "Later concept remains unapproved", approval: { reviewer: "Editor A", note: "New author reason" } } });
   await page.evaluate(id => window.__PRODUCTION_AUTHORITY__.resolve(id), request.id);
@@ -90,6 +101,7 @@ for (const change of ["owner", "revision", "unmount"] as const) {
     const initial = await page.evaluate(() => window.__PRODUCTION_AUTHORITY__.project()); await plan(page);
     await concept(page).fill("Concept waiting for a scoped digest");
     await page.getByLabel("Reviewer", { exact: true }).fill("Editor A"); await page.getByLabel("Approval note", { exact: true }).fill("Review exact scope");
+    await button(page, "Review exact plan").click();
     await page.evaluate(() => window.__PRODUCTION_AUTHORITY__.holdNextPlanDigest()); await button(page, "Approve this concept digest").click();
     await expect.poll(() => page.evaluate(() => window.__PRODUCTION_AUTHORITY__.heldDigests())).toBe(1);
     if (change === "owner") await page.evaluate(value => window.__PRODUCTION_AUTHORITY__.setIdentity("id", value), initial.id + "-other");
