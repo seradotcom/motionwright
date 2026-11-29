@@ -1696,7 +1696,10 @@ export default function DeliveryProfiles({
                         {projectionBlocked ? (
                           <>
                             <strong>Film projection blocked</strong>
-                            <span id={currentPreflight.reason ? undefined : projectionDetailId}>Review the scene framing and output profile, then check again.</span>
+                            <span>Review the scene framing and output profile, then check again.</span>
+                            <span className="sr-only" id={projectionDetailId}>
+                              {currentPreflight.reason ?? "Review the scene framing and output profile."}
+                            </span>
                           </>
                         ) : (
                           <>
@@ -1711,7 +1714,7 @@ export default function DeliveryProfiles({
                       {projectionBlocked && currentPreflight.reason && (
                         <details className="delivery-recovery delivery-projection-diagnostics">
                           <summary><ChevronRight size={14} aria-hidden="true" />Projection details</summary>
-                          <p id={projectionDetailId}>{currentPreflight.reason}</p>
+                          <p>{currentPreflight.reason}</p>
                         </details>
                       )}
                     </div>

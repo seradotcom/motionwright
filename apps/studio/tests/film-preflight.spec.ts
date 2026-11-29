@@ -184,7 +184,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await expect(report).toContainText('Layer "Opening title" crosses the safe area.');
   await expect(report).toHaveAccessibleDescription(/Opening title.*crosses the safe area/);
   await expect(render).toHaveAccessibleDescription(/Opening title.*crosses the safe area/);
-  const detailText = report.getByText('Layer "Opening title" crosses the safe area.');
+  const detailText = report.locator("details").getByText('Layer "Opening title" crosses the safe area.');
   await expect(detailText).toBeHidden();
   await report.getByText("Projection details", { exact: true }).click();
   await expect(detailText).toBeVisible();

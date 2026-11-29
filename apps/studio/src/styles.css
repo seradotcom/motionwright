@@ -4504,6 +4504,7 @@ select:focus {
   border-radius: 3px;
 }
 :is(.delivery-recovery, .detail-disclosure)[open] > :not(summary) { margin-block: 6px 8px; }
+.sr-only,
 .recipe-saved-status:not(:focus) {
   position: absolute;
   inline-size: 1px;
