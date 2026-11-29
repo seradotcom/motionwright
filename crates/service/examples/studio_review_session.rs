@@ -910,11 +910,11 @@ impl Session {
             )?),
             "read_otio_bridge_status" => {
                 let request: OtioBridgeStatusRequest = request(args)?;
-                self.checked_project(request.project_id, request.generation, request.revision)?;
                 let pending = otio_bridge::unsettled_bridge_operations(
                     &self.service,
                     request.project_id,
                     request.generation,
+                    request.revision,
                 )?;
                 self.checked_project(request.project_id, request.generation, request.revision)?;
                 encoded(pending)
@@ -2011,6 +2011,23 @@ mod otio_status_tests {
             )
             .unwrap()
             .project;
+        let export_attempt = Uuid::now_v7();
+        let mut export = ProductionReceiptInput {
+            project_id: saved.id,
+            generation: saved.generation,
+            revision: saved.revision,
+            request_id: format!("otio-{export_attempt}"),
+            request_sha256: "b".repeat(64),
+            command: OtioBridgeOperation::Export.command().into(),
+            stage: "dispatching".into(),
+            payload: json!({
+                "attempt_id": export_attempt, "workspace_name": ".motionwright-otio-export-TestFixture"
+            }),
+        };
+        original
+            .service
+            .append_production_receipt(export.clone())
+            .unwrap();
         drop(original);
 
         let mut reopened = Session::open(&database, false).unwrap();
@@ -2018,10 +2035,19 @@ mod otio_status_tests {
         let current = reopened.handle(command(saved.revision));
         assert_eq!(current["ok"], true);
         let attempts = current["result"].as_array().unwrap();
-        assert_eq!(attempts.len(), 1);
+        assert_eq!(attempts.len(), 2);
         assert_eq!(attempts[0]["operation"], "preview");
         assert_eq!(attempts[0]["revision"], project.revision);
         assert_eq!(attempts[0]["attempt_id"], attempt.to_string());
+        assert_eq!(attempts[1]["operation"], "export");
+        assert_eq!(attempts[1]["revision"], saved.revision);
+        assert_eq!(attempts[1]["attempt_id"], export_attempt.to_string());
+
+        export.stage = "bridge_stopped".into();
+        reopened.service.append_production_receipt(export).unwrap();
+        let current = reopened.handle(command(saved.revision));
+        assert_eq!(current["ok"], true);
+        assert_eq!(current["result"].as_array().unwrap(), &attempts[..1]);
     }
 }
 

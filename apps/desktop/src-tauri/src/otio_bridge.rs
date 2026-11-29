@@ -732,17 +732,19 @@ pub fn unsettled_bridge_operations(
     service: &StudioService,
     project_id: Uuid,
     generation: Uuid,
+    revision: u64,
 ) -> Result<Vec<OtioBridgeUnsettled>, String> {
-    let mut pending = Vec::new();
-    for operation in [OtioBridgeOperation::Preview, OtioBridgeOperation::Export] {
-        if let Some(receipt) = service
-            .unsettled_otio_bridge(project_id, generation, operation)
-            .map_err(|_| "The original OTIO process state could not be checked.")?
-        {
-            pending.push(unsettled_bridge_details(receipt, operation)?);
-        }
-    }
-    Ok(pending)
+    service
+        .unsettled_otio_bridges_at(project_id, generation, revision)
+        .map_err(|error| match error {
+            StorageError::Conflict { .. } | StorageError::GenerationConflict => {
+                "The saved project changed. Refresh it before reading retained OTIO attempts."
+            }
+            _ => "The original OTIO process state could not be checked.",
+        })?
+        .into_iter()
+        .map(|(operation, receipt)| unsettled_bridge_details(receipt, operation))
+        .collect()
 }
 
 fn require_bridge_idle(
@@ -1675,8 +1677,13 @@ mod tests {
         );
 
         let reopened = StudioService::open(&path).unwrap();
-        let pending =
-            unsettled_bridge_operations(&reopened, project.id, project.generation).unwrap();
+        let pending = unsettled_bridge_operations(
+            &reopened,
+            project.id,
+            project.generation,
+            project.revision,
+        )
+        .unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].attempt_id, original_result.attempt_id);
         assert_eq!(pending[0].workspace_name, original_result.workspace_name);

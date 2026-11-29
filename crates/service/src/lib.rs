@@ -1331,6 +1331,17 @@ impl StudioService {
             .unsettled_otio_bridge(project_id, generation, operation)
     }
 
+    pub fn unsettled_otio_bridges_at(
+        &self,
+        project_id: Uuid,
+        generation: Uuid,
+        revision: u64,
+    ) -> StorageResult<Vec<(OtioBridgeOperation, ProductionReceipt)>> {
+        self.store
+            .lock()
+            .unsettled_otio_bridges_at(project_id, generation, revision)
+    }
+
     pub fn original_production_receipt_pair(
         &self,
         project_id: Uuid,
