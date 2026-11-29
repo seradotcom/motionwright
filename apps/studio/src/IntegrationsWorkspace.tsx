@@ -506,11 +506,11 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows}
                 onChange={(event) => setHandoffDraft({ ...handoffDraft, local_resource: event.target.value })}
               >
                 {!integrationSnapshot(project).resources.includes(handoffDraft.local_resource)&&
-                  <option value={handoffDraft.local_resource}>Missing original binding · {handoffDraft.local_resource}</option>}
-                <option value={"project:" + project.id}>Project · {project.title}</option>
-                {project.scenes.map((scene) => <option key={scene.id} value={"scene:" + scene.id}>Scene · {scene.name}</option>)}
-                {project.assets.map((asset) => <option key={asset.id} value={"asset:" + asset.id}>Asset · {asset.name}</option>)}
-                {project.deliverables.map((profile) => <option key={profile.id} value={"deliverable:" + profile.id}>Deliverable · {profile.name}</option>)}
+                  <option value={handoffDraft.local_resource}>Missing local resource ({handoffDraft.local_resource})</option>}
+                <option value={"project:" + project.id}>{project.title} (project)</option>
+                {project.scenes.map((scene) => <option key={scene.id} value={"scene:" + scene.id}>{scene.name} (scene)</option>)}
+                {project.assets.map((asset) => <option key={asset.id} value={"asset:" + asset.id}>{asset.name} (asset)</option>)}
+                {project.deliverables.map((profile) => <option key={profile.id} value={"deliverable:" + profile.id}>{profile.name} (deliverable)</option>)}
               </select>
             </label>
             {handoffNeedsDigest && (
@@ -546,7 +546,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows}
             <div className="handoff-row" key={binding.id}>
               <div>
                 <strong>{binding.direction.replaceAll("_", " ")}</strong>
-                <span>Launchwright · {binding.external_kind} · <code>{binding.external_id}</code></span>
+                <span>Launchwright {binding.external_kind.replaceAll("_", " ")} <code>{binding.external_id}</code></span>
               </div>
               <span className="mono">{binding.external_revision ?? "unversioned"}</span>
               <span className="mono">{binding.artifact_sha256 ? binding.artifact_sha256.slice(0, 12) + "…" : binding.local_resource}</span>
@@ -685,7 +685,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows}
                     {extension.enabled ? "OPTED IN" : "REGISTERED"}
                   </span>
                 </div>
-                <span>{kindLabels[extension.kind]} · {extension.package_version} · {extension.license}</span>
+                <span>{kindLabels[extension.kind]}, version {extension.package_version} ({extension.license})</span>
                 <code>{extension.digest_sha256.slice(0, 16)}…</code>
               </div>
               <div className="extension-permissions">
