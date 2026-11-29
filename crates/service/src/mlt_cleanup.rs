@@ -1,9 +1,8 @@
 //! v0.1 owner-viewable MLT project lifetime inventory.
 //!
 //! This projects app-owned source receipts only. It never queries the live
-//! Broker, issues grants, closes provider projects or fabricates liveness.
-//! In particular, even a completed project.close cannot be promoted to a
-//! VERIFIED cleanup without separate foreground Broker consent evidence.
+//! Broker, issues grants or closes projects. A retained closure counts only
+//! when its original render and bound Broker/Driver approvals qualify.
 use motionwright_domain::{Project, RevisionStamp};
 use motionwright_storage::{ProductionReceipt, ProductionReceiptWatermark};
 use serde::{Deserialize, Serialize};
@@ -431,6 +430,13 @@ impl<'a> MltClosures<'a> {
     }
 }
 
+/// Retained render jobs with an authenticated foreground closure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MltConfirmedClosures {
+    pub current_revision: usize,
+    pub historical: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MltCleanupInventory {
     pub schema: &'static str,
@@ -442,6 +448,8 @@ pub struct MltCleanupInventory {
     pub confirmed_native_creations_historical: usize,
     pub unconfirmed_or_invalid_creation_requests: usize,
     pub observed_close_request_identities: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirmed_foreground_closures: Option<MltConfirmedClosures>,
     pub disposition: &'static str,
     pub complete_source_receipt_snapshot: bool,
     pub native_provider_liveness_verified: bool,
@@ -496,7 +504,7 @@ fn confirmed_identity(receipt: &ProductionReceipt) -> Option<(Uuid, u64, u64, St
 }
 
 /// Caller guarantees the source snapshot is complete at a stable watermark.
-/// All source receipts must be scoped to this project. Any incomplete window
+/// All source receipts must be scoped to this project and in commit order. An incomplete window
 /// or failed watermark comparison is rejected by the service before calling.
 pub(crate) fn derive_mlt_cleanup_inventory(
     project: &Project,
@@ -512,9 +520,8 @@ pub(crate) fn derive_mlt_cleanup_inventory(
     {
         return None;
     }
-    // UUIDv7 is the durable append-only receipt ordering, but a later
-    // dispatching/unknown receipt cannot undo an earlier completed and
-    // provenance-admitted native create. Keep every distinct confirmed
+    // A later dispatching/unknown receipt cannot undo an earlier
+    // completed and provenance-admitted native create. Keep every distinct confirmed
     // native project identity, per request AND creative source scope.
     //
     // Production storage intentionally allows an identical request ID/digest
@@ -588,7 +595,29 @@ pub(crate) fn derive_mlt_cleanup_inventory(
         })
         .count();
     let historical = created.len() - current;
-    let disposition = if closes > 0 {
+    let confirmed_foreground_closures = if closes > 0 {
+        let retained = MltClosures::new(receipts);
+        let mut confirmed = MltConfirmedClosures {
+            current_revision: 0,
+            historical: 0,
+        };
+        for ((_, revision, _), source) in &retained.timelines {
+            if retained.dispositions.get(&source.result_id) == Some(&MltCloseDisposition::Closed) {
+                if *revision == project.revision {
+                    confirmed.current_revision += 1;
+                } else {
+                    confirmed.historical += 1;
+                }
+            }
+        }
+        (confirmed.current_revision + confirmed.historical > 0).then_some(confirmed)
+    } else {
+        None
+    };
+    let has_confirmed_closure = confirmed_foreground_closures.is_some();
+    let disposition = if has_confirmed_closure {
+        "foreground_cleanup_confirmed_for_retained_mlt_jobs"
+    } else if closes > 0 {
         "close_observed_without_foreground_consent_proof"
     } else if ambiguous > 0 {
         "creation_outcome_not_fully_proven"
@@ -607,11 +636,12 @@ pub(crate) fn derive_mlt_cleanup_inventory(
         confirmed_native_creations_historical: historical,
         unconfirmed_or_invalid_creation_requests: ambiguous,
         observed_close_request_identities: closes,
+        confirmed_foreground_closures,
         disposition,
         complete_source_receipt_snapshot: true,
         native_provider_liveness_verified: false,
-        foreground_cleanup_consent_obtained: false,
-        verified_native_project_cleanup: false,
+        foreground_cleanup_consent_obtained: has_confirmed_closure,
+        verified_native_project_cleanup: has_confirmed_closure,
         automatic_destructive_cleanup_allowed: false,
     })
 }
