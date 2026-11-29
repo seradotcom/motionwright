@@ -28,22 +28,23 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, onReturnToMeasured, onOpenNativeSource, restoredSource, onRestoredSource }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, returnToProduction, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
   desktopMode: boolean;
   renderImport: (close: () => void) => ReactNode;
   onReturnToCapture?: () => void;
-  onReturnToMeasured?: () => void;
+  returnToProduction?: {label: string; action: () => void};
+  originalAssetId?: string | null;
   onOpenNativeSource?: (selection: MediaAssetSelection) => void;
   restoredSource?: MediaAssetSelection;
   onRestoredSource?: () => void;
 }) {
   const [query, setQuery] = useState(restoredSource?.query ?? "");
   const [type, setType] = useState(restoredSource?.assetType ?? "");
-  const [selectedId, setSelectedId] = useState<string | null>(restoredSource?.assetId ?? null);
-  const [importOpen, setImportOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(restoredSource?.assetId ?? originalAssetId ?? null);
+  const [importOpen, setImportOpen] = useState(desktopMode && originalAssetId === null && !restoredSource);
   const heading = useRef<HTMLHeadingElement>(null);
   const restoredLauncher = useRef<HTMLButtonElement>(null);
   const entered = useRef(false);
@@ -58,13 +59,12 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   useLayoutEffect(() => {
     if (entered.current) return;
     entered.current = true;
-    const target = restoredSource ? restoredLauncher.current ?? selectedRow.current ?? heading.current : heading.current;
+    const target = restoredSource ? restoredLauncher.current ?? selectedRow.current ?? heading.current
+      : originalAssetId && assets.some(({asset})=>asset.id===originalAssetId) ? detailHeading.current : heading.current;
     target?.focus({ preventScroll: true });
-    if (restoredSource) {
-      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
-      onRestoredSource?.();
-    }
-  }, [restoredSource, onRestoredSource]);
+    if (originalAssetId || restoredSource) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (restoredSource) onRestoredSource?.();
+  }, [originalAssetId, assets, restoredSource, onRestoredSource]);
   useLayoutEffect(() => {
     if (!revealDetail.current) return;
     revealDetail.current = false;
@@ -89,13 +89,13 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   return <section className="workspace-scroll media-workspace" aria-label="Media library">
     <header className="workspace-heading">
       <h2 ref={heading} tabIndex={-1}>Media</h2>
-      {(desktopMode || onReturnToCapture || onReturnToMeasured) && <div className="media-header-actions">
+      {(desktopMode || onReturnToCapture || returnToProduction) && <div className="media-header-actions">
         {desktopMode && <button type="button" className="button button-primary" disabled={busy}
           aria-expanded={importOpen} onClick={() => setImportOpen(open => !open)}>
           {importOpen ? <X size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Import asset
         </button>}
-        {onReturnToMeasured && <button type="button" className="button" disabled={busy} onClick={onReturnToMeasured}>
-          <ArrowLeft size={15} aria-hidden="true" /> Back to Measured data
+        {returnToProduction && <button type="button" className="button" disabled={busy} onClick={returnToProduction.action}>
+          <ArrowLeft size={15} aria-hidden="true" /> {returnToProduction.label}
         </button>}
         {onReturnToCapture && <button type="button" className="button" disabled={busy} onClick={onReturnToCapture}>
           <ArrowLeft size={15} aria-hidden="true" /> Back to Capture sources

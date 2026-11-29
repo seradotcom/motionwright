@@ -114,6 +114,7 @@ import type { CraftSourceContext } from "./CraftSourceBar";
 import type { CaptureSourceDraft } from "./CaptureSourceWorkbench";
 import type { ProceduralCanvasResume } from "./ProceduralFieldWorkbench";
 import type { MeasuredReturnView } from "./MeasuredDataWorkbench";
+import type { GenerationMediaView } from "./GenerationOutputReview";
 import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import CanvasWorkspace from "./CanvasWorkspace";
 import AssistantDock from "./AssistantDock";
@@ -1878,6 +1879,9 @@ export default function App() {
   const [measuredNavigation, setMeasuredNavigation] = useState<{
     position: SourceBoardOrigin; view: MeasuredReturnView; destination: "Canvas" | "Media" | "Production";
   } | null>(null);
+  const [generationNavigation, setGenerationNavigation] = useState<{
+    position: SourceBoardOrigin; view: GenerationMediaView; destination: "Media" | "Production";
+  } | null>(null);
   const [distillationOrigin, setDistillationOrigin] = useState<{
     scope: string; instanceId: string; sceneId: string | null; sceneTime: number; profileId: string | null;
   } | null>(null);
@@ -2224,6 +2228,14 @@ export default function App() {
   useEffect(() => {
     if (measuredNavigation && !activeMeasured && !inspectingMeasuredMedia) setMeasuredNavigation(null);
   }, [measuredNavigation, activeMeasured, inspectingMeasuredMedia]);
+  const generationOriginExists = generationNavigation?.position.scope === deliveryScope &&
+    project?.paid_generation?.jobs.some(job => job.spec.id === generationNavigation?.view.jobId);
+  const activeGeneration = generationOriginExists && generationNavigation?.destination === workspace ? generationNavigation : null;
+  const inspectingGenerationMedia = generationOriginExists && generationNavigation?.destination === "Media"
+    && activeNativeSource?.origin.workspace === "Media";
+  useEffect(() => {
+    if (generationNavigation && !activeGeneration && !inspectingGenerationMedia) setGenerationNavigation(null);
+  }, [generationNavigation, activeGeneration, inspectingGenerationMedia]);
   const inspectingCraftTool = craftNavigation?.scope === deliveryScope && craftNavigation.destination === "Production"
     && ((activeProcedural?.destination === "Canvas" && Boolean(activeProcedural.view.pattern)) ||
       ((activeMeasured?.destination === "Canvas" || activeMeasured?.destination === "Media" || inspectingMeasuredMedia)
@@ -2828,6 +2840,12 @@ export default function App() {
     setWorkspace("Production");
   } : undefined;
 
+  const returnToGeneration = activeGeneration?.destination === "Media" ? () => {
+    restoreProductionPosition(activeGeneration.position);
+    setGenerationNavigation({ ...activeGeneration, destination: "Production" });
+    setWorkspace("Production");
+  } : undefined;
+
   const openCraftEditor = (
     route: CraftRoute, definition: CraftDefinition, selection: CraftLibrarySelection, audioTarget?: CraftAudioTarget,
   ) => {
@@ -2887,7 +2905,9 @@ export default function App() {
             setCaptureNavigation({ ...activeCapture, destination: "Production" });
             setWorkspace("Production");
           } : undefined}
-          onReturnToMeasured={returnToMeasured}
+          returnToProduction={returnToGeneration ? { label: "Back to Generation journal", action: returnToGeneration }
+            : returnToMeasured ? { label: "Back to Measured data", action: returnToMeasured } : undefined}
+          originalAssetId={activeGeneration?.view.assetId}
           onOpenNativeSource={openNativeSource}
           restoredSource={activeNativeSource?.returning && activeNativeSource.origin.workspace === "Media"
             ? activeNativeSource.origin.selection : undefined}
@@ -3006,6 +3026,14 @@ export default function App() {
             setPlaying(false);
             setTimelineEditorRequest(null);
             setWorkspace("Canvas");
+          }}
+          resumeGeneration={activeGeneration?.view}
+          onGenerationResumed={() => setGenerationNavigation(null)}
+          onOpenGenerationMedia={view => {
+            setGenerationNavigation({ position: rememberProductionPosition(), view, destination: "Media" });
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Media");
           }}
           resumeMeasured={activeMeasured?.view}
           onMeasuredResumed={() => setMeasuredNavigation(null)}

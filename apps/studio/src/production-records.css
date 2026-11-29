@@ -24,7 +24,7 @@
   padding: 10px 12px;
   border-radius: var(--control-radius);
 }
-.production-record p { overflow-wrap: anywhere; }
+.production-record p, .production-records details p { overflow-wrap: anywhere; }
 .production-record-status { color: var(--muted); font-weight: 600; }
 .production-record-metadata {
   display: grid;

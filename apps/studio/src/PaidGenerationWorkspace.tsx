@@ -9,6 +9,8 @@ import {
  nativePaidGenerationJournal,nativePaidGenerationPreflight,
  nativePaidGenerationReservePreflight
 } from './api';
+import GenerationOutputReview, { generationOutputAsset, type GenerationMediaView,
+ type GenerationResultDraft } from './GenerationOutputReview';
 import './production-records.css';
 
 const hex=/^[0-9a-f]{64}$/;
@@ -33,12 +35,23 @@ async function sourceDigest(value:string):Promise<string>{
    .map(n=>n.toString(16).padStart(2,'0')).join('');
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
-type Candidate={kind:'create'|'reserve';edit:PaidGenerationEdit;baseRevision:number;sourceKey:string;
- message:string};
+type Candidate={kind:'create'|'reserve'|'admit'|'approve'|'batch';edit:PaidGenerationEdit;baseRevision:number;sourceKey:string;
+ message:string;output?:{name:string;digest:string}};
+const reviewTitles:Record<Candidate["kind"],string>={
+ create:"Review pilot intent",reserve:"Review budget reservation",admit:"Review output admission",
+ approve:"Review pilot approval",batch:"Review batch intent",
+};
 export default function PaidGenerationWorkspace({
- project,scene,busy,commit
-}:{project:Project;scene:Scene|null;busy:boolean;commit:(change:Change)=>Promise<void>}){
+ project,scene,busy,commit,resume,onResumed,onOpenMedia
+}:{project:Project;scene:Scene|null;busy:boolean;commit:(change:Change)=>Promise<void>;
+ resume?:GenerationMediaView;onResumed?:()=>void;onOpenMedia:(view:GenerationMediaView)=>void}){
+ const [entry]=useState(resume);
+ const resumeLauncher=useRef<HTMLButtonElement>(null);
+ const otherScenes=useRef<HTMLDetailsElement>(null);
+ const resumed=useRef(false);
  const heading=useRef<HTMLHeadingElement>(null);
+ const journalSection=useRef<HTMLElement>(null);
+ const [savedJob,setSavedJob]=useState<{id:string;revision:number}|null>(null);
  const setupHeading=useRef<HTMLHeadingElement>(null);
  const reviewHeading=useRef<HTMLHeadingElement>(null);
  const [journal,setJournal]=useState<PaidGenerationJournalObservation|null>(null);
@@ -125,6 +138,41 @@ export default function PaidGenerationWorkspace({
     message:'Record the pilot specification for later review.'});
   }catch(e){if(current())setError(errorText(e));}finally{if(current())setWorking(false);}
  };
+ const recordOutput=(job:PaidGenerationJob,draft:GenerationResultDraft)=>{
+  const row=observed?.rows.find(row=>row.job_id===job.spec.id);
+  const asset=generationOutputAsset(project,job);
+  const reviewer=draft.reviewer.trim(), note=draft.note.trim();
+  if(!row || !asset?.content_sha256 || !reviewer || !note || working || busy)return;
+  const digest=asset.content_sha256;
+  const admitting=job.state==="provider_reported_success";
+  if(!admitting && (job.state!=="output_admitted" || job.spec.scope.kind!=="pilot"))return;
+  const edit:PaidGenerationEdit={kind:"append",job_id:job.spec.id,expected_history_sha256:row.history_sha256,
+    event:{id:crypto.randomUUID(),kind:admitting ?
+      {kind:"admit_output",asset_id:asset.id,output_sha256:digest,reviewer,rights_note:note} :
+      {kind:"approve_pilot",output_sha256:digest,reviewer,rationale:note}}};
+  setError(null);
+  setPending({kind:admitting?"admit":"approve",edit,baseRevision:project.revision,sourceKey,
+    output:{name:asset.name,digest},
+    message:admitting?"Record the reviewed original and its intended use.":"Approve this pilot for a later batch review."});
+ };
+ const previewBatch=async(job:PaidGenerationJob,value:string)=>{
+  if(!observed || busy || working || job.state!=="pilot_approved" || job.spec.scope.kind!=="pilot" ||
+    !job.reported_output_sha256 || !generationOutputAsset(project,job))return;
+  const token=++serial.current;
+  const current=()=>mounted.current && token===serial.current && latest.current===sourceKey;
+  setWorking(true);setError(null);setPending(null);
+  try{
+   const variant=Math.max(...jobs.filter(entry=>entry.spec.campaign_id===job.spec.campaign_id)
+     .map(entry=>entry.spec.variant_index))+1;
+   const spec:PaidGenerationSpec={...job.spec,id:crypto.randomUUID(),variant_index:variant,
+     scope:{kind:"batch",pilot_job_id:job.spec.id,approved_pilot_sha256:job.reported_output_sha256},
+     max_charge_microusd:toMicroUsd(value),logical_idempotency_sha256:""};
+   const checked=await nativePaidGenerationPreflight(project,spec);
+   if(!current())return;
+   setPending({kind:"batch",edit:checked.normalized_edit,baseRevision:project.revision,sourceKey,
+     message:"Record a new variant tied to the approved pilot."});
+  }catch(e){if(current())setError(errorText(e));}finally{if(current())setWorking(false);}
+ };
  const save=async()=>{
   if(!pending || pending.sourceKey!==sourceKey || latest.current!==sourceKey)return;
   const token=++serial.current;
@@ -134,6 +182,9 @@ export default function PaidGenerationWorkspace({
    if(project.revision!==pending.baseRevision || pending.sourceKey!==sourceKey)
     throw new Error('Project revision changed since the paid-job preflight. Review the latest journal.');
    await commit({type:'edit_paid_generation',edit:pending.edit});
+   if(!mounted.current)return;
+   const id=pending.edit.kind==="create"?pending.edit.spec.id:pending.edit.job_id;
+   setSavedJob({id,revision:pending.baseRevision+1});
    if(current())setPending(null);
   }catch(e){if(current())setError(errorText(e));}finally{if(current())setWorking(false);}
  };
@@ -142,6 +193,20 @@ export default function PaidGenerationWorkspace({
  const jobs=!native||observed ? project.paid_generation?.jobs??[] : [];
  const currentRows=scene ? jobs.filter(job=>job.spec.scene_id===scene.id) : jobs;
  const otherRows=scene ? jobs.filter(job=>job.spec.scene_id!==scene.id) : [];
+ useLayoutEffect(()=>{
+  if(!entry || resumed.current || !observed)return;
+  resumed.current=true;
+  if(otherRows.some(job=>job.spec.id===entry.jobId) && otherScenes.current) otherScenes.current.open=true;
+  focusSection(resumeLauncher.current??heading.current);
+  onResumed?.();
+ },[entry,observed,otherRows,onResumed]);
+ useLayoutEffect(()=>{
+  if(!savedJob || !observed || observed.revision<savedJob.revision)return;
+  if(otherRows.some(job=>job.spec.id===savedJob.id) && otherScenes.current) otherScenes.current.open=true;
+  const title=journalSection.current?.querySelector<HTMLElement>('[data-generation-job="'+savedJob.id+'"] h4');
+  focusSection(title??heading.current);
+  setSavedJob(null);
+ },[savedJob,observed,otherRows]);
  const hasSpendReport=jobs.some(job=>job.provider_reported_spend_microusd!==null);
  const budget=observed?.budget ?? (!native && project.paid_generation ? {
    project_reserved_microusd:jobs.reduce((sum,job)=>sum+job.reserved_microusd,0),
@@ -152,8 +217,8 @@ export default function PaidGenerationWorkspace({
  const cap=currentReview?.edit.kind==="create" ? currentReview.edit.spec.max_charge_microusd
    : currentReview?.edit.event.kind.kind==="reserve" ? currentReview.edit.event.kind.maximum_charge_microusd : null;
  const renderRequest=(job:PaidGenerationJob)=>(
-  <article key={job.spec.id} className="production-record">
-   <h4>{job.spec.kind} <span className="production-record-status">({job.state.replaceAll("_"," ")})</span></h4>
+  <article key={job.spec.id} data-generation-job={job.spec.id} className="production-record">
+   <h4 tabIndex={-1}>{job.spec.kind} <span className="production-record-status">({job.state.replaceAll("_"," ")})</span></h4>
    <p>{job.spec.model_id} ({job.spec.model_version})</p>
    <dl className="production-record-metadata">
     <div><dt>Attempt cap</dt><dd>{displayMoney(job.spec.max_charge_microusd)}</dd></div>
@@ -167,6 +232,10 @@ export default function PaidGenerationWorkspace({
     <button type="button" className="secondary-button" disabled={busy||working}
       onClick={()=>void preview("reserve",job.spec.id)}>Review reservation</button>
    </div>}
+   {job.reported_output_sha256 && <GenerationOutputReview key={job.state} project={project} job={job} busy={busy||working}
+    canReview={Boolean(observed)} resume={entry?.jobId===job.spec.id?entry:undefined}
+    mediaLauncher={entry?.jobId===job.spec.id?resumeLauncher:undefined} onOpenMedia={onOpenMedia}
+    onReview={recordOutput} onReviewBatch={(job,cap)=>void previewBatch(job,cap)}/>}
    <details>
     <summary>Request details</summary>
     <dl className="production-record-metadata">
@@ -191,7 +260,7 @@ export default function PaidGenerationWorkspace({
       </button>
     </div>}
    </header>
-   <section className="production-records-section" aria-labelledby="generation-journal-requests">
+   <section ref={journalSection} className="production-records-section" aria-labelledby="generation-journal-requests">
     <h3 id="generation-journal-requests">{scene ? "Scene requests" : "Project requests"}</h3>
     {scene && <p>{scene.name}</p>}
     {budget && <dl className="production-record-metadata production-budget-summary" aria-label="Project budget">
@@ -202,20 +271,22 @@ export default function PaidGenerationWorkspace({
     {loading && <p className="production-help" role="status">Reading saved requests…</p>}
     {(!native||observed) && currentRows.length===0 && <p>No saved requests for {scene ? "this scene" : "this project"}.</p>}
     {currentRows.map(renderRequest)}
-    {otherRows.length>0 && <details>
+    {otherRows.length>0 && <details ref={otherScenes}>
       <summary>Requests from other scenes ({otherRows.length})</summary>
       {otherRows.map(renderRequest)}
     </details>}
    </section>
    {currentReview && <section className="production-records-section" aria-labelledby="generation-review-heading">
     <h3 id="generation-review-heading" ref={reviewHeading} tabIndex={-1}>
-      {currentReview.kind==="create"?"Review pilot intent":"Review budget reservation"}
+      {reviewTitles[currentReview.kind]}
     </h3>
     <p>{currentReview.message}</p>
     <dl className="production-record-metadata">
      <div><dt>Project revision</dt><dd>r{currentReview.baseRevision}</dd></div>
      {cap!==null && <div><dt>Attempt cap</dt><dd>{displayMoney(cap)}</dd></div>}
+     {currentReview.output && <div><dt>Original file</dt><dd>{currentReview.output.name}</dd></div>}
     </dl>
+    {currentReview.output && <details><summary>Output fingerprint</summary><p>{currentReview.output.digest}</p></details>}
     <div className="production-button-row">
      <button type="button" className="primary-button" disabled={busy||working}
        onClick={()=>void save()}>Save ledger record</button>
