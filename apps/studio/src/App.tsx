@@ -13,6 +13,7 @@ import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
 import { timelineSelectionScope, type TimelineSelection, type TimelineEditorRequest } from "./timelineSelection";
 import Timeline from "./Timeline";
+import type { JobsPreviewOrigin } from "./ProductionJobs";
 import { projectTimelineDuration } from "./timelineNavigation";
 import HyperframesSourceWorkbench from "./HyperframesSourceWorkbench";
 import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
@@ -320,6 +321,7 @@ export function PreviewSurface({
   onWindowEditors,
   onInspectWindow,
   onReturnToReview,
+  onReturnToJobs,
   requestedFrameToken,
   onFrameRequestUsed,
 }: {
@@ -340,6 +342,7 @@ export function PreviewSurface({
   onWindowEditors?: UpdateNativeWindowEditors;
   onInspectWindow?: () => void;
   onReturnToReview?: () => void;
+  onReturnToJobs?: () => void;
   requestedFrameToken?: string;
   onFrameRequestUsed?: () => void;
 }) {
@@ -526,6 +529,9 @@ export function PreviewSurface({
             <span className="preview-revision">Project r{project.revision}</span>
           </div>
         </div>
+        {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>
+          <ArrowLeft size={14} aria-hidden="true" /> Back to jobs
+        </button>}
         {onReturnToReview && <button type="button" className="button compact" onClick={onReturnToReview}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to review
         </button>}
@@ -1812,6 +1818,9 @@ export default function App() {
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
   const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigation | null>(null);
+  const [jobsPreviewReturn, setJobsPreviewReturn] = useState<{
+    scope: string; revision: number; sceneId: string; view: JobsPreviewOrigin;
+  } | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
   const pendingEditorFocus = useRef<{
     scope: string;
@@ -2143,6 +2152,14 @@ export default function App() {
     () => project?.scenes.find((scene) => scene.id === selectedSceneId) ?? null,
     [project, selectedSceneId],
   );
+
+  const activeJobsPreviewReturn = project && jobsPreviewReturn
+    && jobsPreviewReturn.scope === timelineSelectionScope(project) && jobsPreviewReturn.revision === project.revision
+    && (workspace === "Jobs" || (workspace === "Timeline" && jobsPreviewReturn.sceneId === selectedScene?.id))
+    ? jobsPreviewReturn : null;
+  useEffect(() => {
+    if (jobsPreviewReturn && !activeJobsPreviewReturn) setJobsPreviewReturn(null);
+  }, [activeJobsPreviewReturn, jobsPreviewReturn]);
 
   const activeReviewNavigation = project && reviewNavigation
     && reviewNavigation.owner === reviewOwner(project)
@@ -2735,13 +2752,19 @@ export default function App() {
           windowEditors={nativeWindowEditors} onWindowEditors={setNativeWindowEditors}
           onInspectWindow={() => setWorkspace("Jobs")}
           onReturnToReview={returnToReview}
+          onReturnToJobs={activeJobsPreviewReturn ? () => {
+            setPlaying(false);
+            setWorkspace("Jobs");
+          } : undefined}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest} />;
       case "Jobs":
         return (
           <ProductionJobsWorkspace
             project={project}
             desktopMode={boot.native_sdk.mode === "tauri"}
-            onOpenPreview={(evidence, sceneId, token) => {
+            returnView={activeJobsPreviewReturn?.view}
+            onReturnViewFocused={() => setJobsPreviewReturn(null)}
+            onOpenPreview={(evidence, sceneId, token, origin) => {
               const current = bootRef.current?.project;
               if (!current || timelineSelectionScope(current) !== timelineSelectionScope(project)
                   || current.revision !== project.revision) {
@@ -2750,6 +2773,7 @@ export default function App() {
               const sourceScene = current.scenes.find(scene => scene.id === sceneId);
               if (!sourceScene) throw new Error("The original preview scene is no longer saved.");
               pendingEditorFocus.current = { scope: scopedDraftScope(current, sourceScene), workspace: "Timeline", nodeId: null };
+              setJobsPreviewReturn({ scope: timelineSelectionScope(current), revision: current.revision, sceneId, view: origin });
               setNativeRenderReceipt(evidence);
               setPlaying(false);
               setTimebaseProfileId(evidence.deliverable_id);

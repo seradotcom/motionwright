@@ -6,7 +6,7 @@ import {
   Search,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import {
   closeOriginalMltProject, inspectMltCleanupInventory, productionJobs, productionJobsHistory,
   readOriginalNativeJobStatus, readSavedMotionJobCapture, recoverSavedMotionCapture,
@@ -106,10 +106,24 @@ function canOpenOriginalPreview(job: ProductionJobProjection): boolean {
     && /:motion:(0|[1-9]\d?):render-start$/.test(job.root_request_id);
 }
 
+export interface JobsPreviewOrigin {
+  jobKey: string;
+  query: string;
+  recent: { jobs: ProductionJobProjection[]; readAt: string | null; error: string | null };
+  history: {
+    jobs: ProductionJobProjection[];
+    cursor: ProductionJobsHistoryCursor | null;
+    complete: boolean;
+    total: number;
+    readAt: string | null;
+    error: string | null;
+  } | null;
+}
+
 function JobRow({
   job, desktopMode, ownerReadBusy, ownerObservation, onReadOriginalStatus,
   onCloseMlt, closeBusy, closePending, closure,
-  onOpenPreview, previewBusy, previewPending, previewError,
+  onOpenPreview, previewBusy, previewPending, previewError, previewButtonRef,
 }: {
   job: ProductionJobProjection;
   desktopMode: boolean;
@@ -124,6 +138,7 @@ function JobRow({
   previewBusy: boolean;
   previewPending: boolean;
   previewError?: string;
+  previewButtonRef?: Ref<HTMLButtonElement>;
 }) {
   const progress = job.progress
     ? job.progress.total == null
@@ -208,7 +223,7 @@ function JobRow({
         {job.artifact_available && <span>Artifact recorded</span>}
         {desktopMode && canOpenOriginalPreview(job) && <>
           <button type="button" className="button compact job-preview-button"
-            disabled={previewBusy} onClick={() => onOpenPreview(job)}>
+            ref={previewButtonRef} disabled={previewBusy} onClick={() => onOpenPreview(job)}>
             {previewPending ? "Verifying original preview…" : "Open original preview"}
           </button>
           {previewError && <span className="job-secondary-state" role="alert">{previewError}</span>}
@@ -222,19 +237,30 @@ export default function ProductionJobsWorkspace({
   project,
   desktopMode,
   onOpenPreview,
+  returnView,
+  onReturnViewFocused,
 }: {
   project: Project;
   desktopMode: boolean;
-  onOpenPreview: (evidence: MotionCanvasRenderEvidence, sceneId: string, token: string) => void;
+  onOpenPreview: (evidence: MotionCanvasRenderEvidence, sceneId: string, token: string, origin: JobsPreviewOrigin) => void;
+  returnView?: JobsPreviewOrigin;
+  onReturnViewFocused?: () => void;
 }) {
-  const [query, setQuery] = useState("");
+  const historyKey = [project.id, project.generation, project.active_branch, project.revision].join(":");
+  const initialView = useRef({ historyKey, returnView });
+  const restoredView = initialView.current.historyKey === historyKey ? initialView.current.returnView : undefined;
+  const [query, setQuery] = useState(restoredView?.query ?? "");
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
-  const [jobs, setJobs] = useState<ProductionJobProjection[]>([]);
-  const [loading, setLoading] = useState(desktopMode);
+  const restoredButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    (restoredButton.current ?? heading.current)?.focus();
+    if (initialView.current.returnView) onReturnViewFocused?.();
+  }, []);
+  const [jobs, setJobs] = useState<ProductionJobProjection[]>(restoredView?.recent.jobs ?? []);
+  const [loading, setLoading] = useState(desktopMode && !restoredView?.recent.readAt && !restoredView?.recent.error);
   const [refreshing, setRefreshing] = useState(false);
-  const [lastReadAt, setLastReadAt] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [lastReadAt, setLastReadAt] = useState<string | null>(restoredView?.recent.readAt ?? null);
+  const [error, setError] = useState<string | null>(restoredView?.recent.error ?? null);
   const [mltInventory, setMltInventory] = useState<MltCleanupInventory | null>(null);
   const [mltInventoryBusy, setMltInventoryBusy] = useState(false);
   const [mltInventoryError, setMltInventoryError] = useState<string | null>(null);
@@ -249,16 +275,15 @@ export default function ProductionJobsWorkspace({
     observation: OwnerMotionStatusObservation;
   }>>({});
   const refreshRef = useRef<() => void>(() => {});
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [historicalJobs, setHistoricalJobs] = useState<ProductionJobProjection[]>([]);
-  const [historicalCursor, setHistoricalCursor] = useState<ProductionJobsHistoryCursor | null>(null);
-  const [historicalComplete, setHistoricalComplete] = useState(false);
-  const [historicalTotal, setHistoricalTotal] = useState(0);
-  const [historicalReadAt, setHistoricalReadAt] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(Boolean(restoredView?.history));
+  const [historicalJobs, setHistoricalJobs] = useState<ProductionJobProjection[]>(restoredView?.history?.jobs ?? []);
+  const [historicalCursor, setHistoricalCursor] = useState<ProductionJobsHistoryCursor | null>(restoredView?.history?.cursor ?? null);
+  const [historicalComplete, setHistoricalComplete] = useState(restoredView?.history?.complete ?? false);
+  const [historicalTotal, setHistoricalTotal] = useState(restoredView?.history?.total ?? 0);
+  const [historicalReadAt, setHistoricalReadAt] = useState<string | null>(restoredView?.history?.readAt ?? null);
   const [historicalLoading, setHistoricalLoading] = useState(false);
-  const [historicalError, setHistoricalError] = useState<string | null>(null);
+  const [historicalError, setHistoricalError] = useState<string | null>(restoredView?.history?.error ?? null);
   const historyEpochRef = useRef(0);
-  const historyKey = [project.id, project.generation, project.active_branch, project.revision].join(":");
   const previewGuard = useRef(createNativeAvReadGuard());
   const previewScope = previewGuard.current.viewKey(JSON.stringify([historyKey, desktopMode]));
   const previewScopeRef = useRef(previewScope);
@@ -283,7 +308,7 @@ export default function ProductionJobsWorkspace({
     let disposed = false;
     let inFlight = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let latestJobs: ProductionJobProjection[] = [];
+    let latestJobs = restoredView?.recent.jobs ?? [];
     const requestKey = JSON.stringify([project.id, project.generation, project.revision]);
 
     function readOnce(): Promise<ProductionJobProjection[]> {
@@ -353,28 +378,34 @@ export default function ProductionJobsWorkspace({
 
     // Invalidate rows from the previous project or revision before the new read.
     historyEpochRef.current += 1;
-    setHistoryOpen(false);
-    setHistoricalJobs([]);
-    setHistoricalCursor(null);
-    setHistoricalComplete(false);
-    setHistoricalTotal(0);
-    setHistoricalReadAt(null);
-    setHistoricalLoading(false);
-    setHistoricalError(null);
-    setJobs([]);
-    setLastReadAt(null);
-    setError(null);
+    if (!restoredView) {
+      initialView.current.returnView = undefined;
+      setHistoryOpen(false);
+      setHistoricalJobs([]);
+      setHistoricalCursor(null);
+      setHistoricalComplete(false);
+      setHistoricalTotal(0);
+      setHistoricalReadAt(null);
+      setHistoricalLoading(false);
+      setHistoricalError(null);
+      setJobs([]);
+      setLastReadAt(null);
+      setError(null);
+    }
     setMltInventory(null);
     setMltInventoryBusy(false);
     setMltInventoryError(null);
     setOwnerReadBusy(null);
     setOwnerReadError(null);
     setOwnerStatusByJob({});
-    setLoading(desktopMode);
+    setLoading(desktopMode && !restoredView?.recent.readAt && !restoredView?.recent.error);
     setRefreshing(false);
     refreshRef.current = () => { void readReceipts(false); };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    void readReceipts(true);
+    if (!restoredView?.recent.error) {
+      if (restoredView?.recent.readAt) scheduleRead();
+      else void readReceipts(true);
+    }
 
     return () => {
       disposed = true;
@@ -382,7 +413,7 @@ export default function ProductionJobsWorkspace({
       document.removeEventListener("visibilitychange", onVisibilityChange);
       refreshRef.current = () => {};
     };
-  }, [project.id, project.generation, project.active_branch, project.revision, desktopMode]);
+  }, [project.id, project.generation, project.active_branch, project.revision, desktopMode, restoredView]);
 
   // A separate on-demand history view never triggers polling or driver
   // commands. Pages are stable only while both creative revision and the
@@ -547,6 +578,13 @@ export default function ProductionJobsWorkspace({
     if (!desktopMode || activePreview.current || !canOpenOriginalPreview(job)
         || job.generation !== project.generation || job.revision !== project.revision) return;
     const jobKey = productionJobKey(project.id, job);
+    const origin: JobsPreviewOrigin = {
+      jobKey, query, recent: { jobs, readAt: lastReadAt, error },
+      history: historyOpen ? {
+        jobs: historicalJobs, cursor: historicalCursor, complete: historicalComplete,
+        total: historicalTotal, readAt: historicalReadAt, error: historicalError,
+      } : null,
+    };
     const ticket = previewGuard.current.begin(previewScope);
     activePreview.current = ticket;
     const stillCurrent = () => previewGuard.current.isCurrent(ticket, previewScopeRef.current);
@@ -568,7 +606,7 @@ export default function ProductionJobsWorkspace({
         throw new Error("The recovered preview does not match the original job.");
       }
       setPreviewRead(null);
-      onOpenPreview(evidence, scene.id, frame.token);
+      onOpenPreview(evidence, scene.id, frame.token, origin);
     } catch (reason) {
       if (stillCurrent()) {
         const error = reason instanceof Error ? reason.message
@@ -762,6 +800,7 @@ export default function ProductionJobsWorkspace({
               closure={closureFor(job)}
               onReadOriginalStatus={(entry) => { void readOwnerOriginal(entry); }}
               onOpenPreview={(entry) => { void openOriginalPreview(entry); }}
+              previewButtonRef={restoredView?.jobKey === productionJobKey(project.id, job) ? restoredButton : undefined}
               previewBusy={currentPreviewRead?.busy === true}
               previewPending={currentPreviewRead?.busy === true && currentPreviewRead.jobKey === productionJobKey(project.id, job)}
               previewError={currentPreviewRead?.jobKey === productionJobKey(project.id, job) ? currentPreviewRead.error : undefined}
