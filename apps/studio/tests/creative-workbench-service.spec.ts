@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { Change, Project } from "../src/types";
+import { DISCLOSURE_FICTIONAL, DISCLOSURE_HUMAN } from "../src/identityOrigin";
 import { ScopedChangeService, type StoreFinalization } from "./support/scopedChangeService";
 
 async function openFieldDetail(page: Page, name: string) {
@@ -586,4 +588,93 @@ test("saved scene camera follows the same playhead without writes and survives S
     await page.screenshot({ path: info.outputPath("saved-camera-shared-monitor-after-reopen.png"), fullPage: true });
   } catch (reason) { primary = { reason }; }
   finally { await finish(page, info, service, [], final, observations, [], primary); }
+});
+
+test("Identity admits exact imported declarations and revokes only the reviewed source through SQLite", async ({page}, info) => {
+  const service=await setup(info), observations:Record<string, unknown>={};
+  let final:Project|undefined, primary:Failure|undefined;
+  try {
+    let project=await unlocked(service);
+    await mkdir(info.outputPath("identity-evidence"), {recursive:true});
+    const importJson=async (name:string, value:object) => {
+      const path=info.outputPath("identity-evidence", name), bytes=JSON.stringify(value);
+      await writeFile(path, bytes);
+      const previous=project;
+      project=await service.importAsset(project, path, name, "application/json");
+      const asset=project.assets.find(asset=>!previous.assets.some(prior=>prior.id===asset.id));
+      if(!asset?.content_sha256)throw new Error("Identity declaration import did not store its original digest.");
+      return {asset, file:{name,mimeType:"application/json",buffer:Buffer.from(bytes)}};
+    };
+    const clock=(offset:number)=>new Date(Date.now()+offset*86400000).toISOString().replace(/\.\d{3}Z$/,"Z");
+    const fictionalId=randomUUID(), likenessId=randomUUID();
+    const scope={created_at_utc:clock(-14),expires_at_utc:clock(14),
+      allowed_modalities:["presenter"],allowed_purposes:["education"]};
+    const consent=await importJson("consent.json", {schema:"motionwright.identity-consent-declaration/1",
+      identity_id:likenessId,subject_declaration:"Subject named in this test declaration",
+      scope_declaration:"One educational presentation",...scope});
+    const source={schema:"motionwright.identity-origin-evidence/1",source_project_id:project.id,
+      source_generation:project.generation,origin_description:"An original identity record for an educational fixture",
+      created_by_declaration:"The scope is declared by its author",...scope};
+    const fictional=await importJson("fictional.json", {...source,id:fictionalId,origin:"original_fictional",
+      display_label:"Fictional narrator",consent_sha256:null,synthetic_disclosure:DISCLOSURE_FICTIONAL});
+    const likeness=await importJson("likeness.json", {...source,id:likenessId,origin:"human_likeness",
+      display_label:"Consent review record",consent_sha256:consent.asset.content_sha256,synthetic_disclosure:DISCLOSURE_HUMAN});
+    const initial=project;
+    await service.attachFixturePage(page, project.id);
+    await page.goto("/");
+    await button(page,"Production").click();
+    await button(page,"Identity & consent").click();
+    const select=page.getByLabel("Identity provenance source");
+    const verify=page.getByLabel("Verify provenance file");
+    const register=button(page,"Register declared identity source");
+    await select.selectOption(fictional.asset.id);
+    await verify.setInputFiles(likeness.file);
+    await expect(page.getByRole("alert")).toContainText("differs from the imported declaration");
+    await expect(register).toBeDisabled();
+    await verify.setInputFiles(fictional.file);
+    await page.getByText("Declaration and disclosure", {exact:true}).click();
+    await expect(page.getByText(DISCLOSURE_FICTIONAL, {exact:true})).toBeVisible();
+    await register.click();
+    await revision(page, initial.revision+1);
+    const first=page.getByRole("article", {name:"Fictional narrator",exact:true});
+    await expect(first.getByRole("heading")).toBeFocused();
+    await select.selectOption(likeness.asset.id);
+    await verify.setInputFiles(likeness.file);
+    await expect(register).toBeDisabled();
+    await page.getByLabel("Identity consent evidence").selectOption(consent.asset.id);
+    await page.getByLabel("Verify consent file").setInputFiles(consent.file);
+    await register.click();
+    await revision(page, initial.revision+2);
+    const second=page.getByRole("article", {name:"Consent review record",exact:true});
+    await expect(second.getByRole("heading")).toBeFocused();
+    await expect(second).toContainText("Independent consent review required");
+    await expect(second).toContainText("consent.json");
+    const record=page.getByLabel("Identity source",{exact:true});
+    const reason=page.getByLabel("Identity revocation reason");
+    await record.selectOption(fictionalId);
+    await button(page,"Revoke this source").click();
+    await expect(reason).toBeFocused();
+    await reason.fill("Draft for the narrator");
+    await record.selectOption(likenessId);
+    await button(page,"Revoke this source").click();
+    await expect(reason).toHaveValue("");
+    await expect(button(page,"Confirm revocation")).toBeDisabled();
+    await record.selectOption(fictionalId);
+    await button(page,"Revoke this source").click();
+    await reason.fill("Withdraw the narrator declaration");
+    await button(page,"Confirm revocation").click();
+    await revision(page, initial.revision+3);
+    await expect(first.getByRole("heading")).toBeFocused();
+    await expect(first).toContainText("Withdraw the narrator declaration");
+    await page.setViewportSize({width:390,height:940});
+    await first.scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath("identity-revocation-390.png")});
+    final=await service.project(initial.id);
+    expect(final.scenes).toEqual(initial.scenes);
+    expect(final.production_design!.identity_origins?.map(record=>record.id)).toEqual([fictionalId,likenessId]);
+    expect(final.production_design!.identity_revocations?.map(record=>record.identity_id)).toEqual([fictionalId]);
+    await service.close(); await service.start();
+    expect(await service.project(initial.id)).toEqual(final);
+  } catch (reason) { primary={reason}; }
+  finally { await finish(page,info,service,[],final,observations,[],primary); }
 });

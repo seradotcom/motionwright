@@ -1,0 +1,62 @@
+.production-records { gap: 16px; min-width: 0; }
+
+.production-records-heading,
+.production-records-section,
+.production-record,
+.production-record-action { display: grid; gap: 9px; min-width: 0; }
+
+.production-records h2,
+.production-records h3,
+.production-records h4 { width: fit-content; margin: 0; overflow-wrap: anywhere; }
+
+.production-records h2 { font-size: 21px; font-weight: 650; }
+.production-records h3 { font-size: 15px; font-weight: 650; }
+.production-records h4 { font-size: 14px; font-weight: 650; }
+.production-records :is(h2, h3, h4):focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+
+.production-records p { margin: 0; }
+.production-records-heading p,
+.production-records-section > p:not(.production-error) { color: var(--muted); }
+.production-records-section { border-block-start: 1px solid var(--border-soft); padding-block-start: 13px; }
+
+.production-record {
+  background: var(--surface-2);
+  padding: 10px 12px;
+  border-radius: var(--control-radius);
+}
+.production-record p { overflow-wrap: anywhere; }
+.production-record-status { color: var(--muted); font-weight: 600; }
+.production-record-metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+  gap: 6px 12px;
+  min-width: 0;
+  margin: 0;
+}
+.production-record-metadata div { min-width: 0; }
+.production-record-metadata dt { color: var(--muted); font-size: 11px; }
+.production-record-metadata dd { margin: 2px 0 0; overflow-wrap: anywhere; font-size: 12px; }
+.production-budget-summary dd {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.production-record-action { border-block-start: 1px solid var(--border-soft); padding-block-start: 8px; }
+.production-records details { min-width: 0; }
+.production-records summary { width: fit-content; cursor: pointer; color: var(--muted); }
+.production-records details[open] > :not(summary) { margin-block-start: 8px; }
+
+.production-record-file { position: relative; display: inline-flex; justify-self: start; max-width: 100%; }
+.production-record-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.production-record-file > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: var(--control-radius);
+  background: var(--field-fill);
+  color: var(--text);
+}
+.production-record-file:has(input:focus-visible) > span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.production-record-file:has(input:disabled) > span { color: var(--disabled-ink); }
+.production-record-file input:disabled { cursor: default; }

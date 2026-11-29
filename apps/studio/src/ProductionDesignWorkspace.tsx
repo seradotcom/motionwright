@@ -1303,7 +1303,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
       onOpenMedia={props.onOpenCaptureMedia ? draft => props.onOpenCaptureMedia?.(draft,boardOrigin) : undefined}
       onReturnToBoard={boardOrigin ? returnToBoard : undefined}/>:tab==="source_board"?<CaptureBoardWorkbench {...props} commit={props.commitCamera} preferredMode={craftSourceBoardMode(catalogChoice)}
       onOpenCaptures={openCapturesFromBoard} restoreLauncher={restoreBoardLauncher.current}
-      onRestored={()=>{restoreBoardLauncher.current=false;}}/>:tab==="generation"?<PaidGenerationWorkspace key={props.project.generation} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}/>:tab==="identity"?<IdentityOriginWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="data"?<MeasuredDataWorkbench project={props.project} scene={props.scene} busy={props.busy} commit={props.commitCamera}
+      onRestored={()=>{restoreBoardLauncher.current=false;}}/>:tab==="generation"?<PaidGenerationWorkspace key={props.project.generation} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}/>:tab==="identity"?<IdentityOriginWorkbench key={timelineSelectionScope(props.project)} project={props.project} commit={props.commit} busy={props.busy}/>:tab==="data"?<MeasuredDataWorkbench project={props.project} scene={props.scene} busy={props.busy} commit={props.commitCamera}
       playhead={props.playhead} onSeek={props.onSeek} displayProfile={props.displayProfile}
       resume={props.resumeMeasured} onResumed={props.onMeasuredResumed} showsCraftContext={showingCraftSource}
       onOpenMedia={view => props.onOpenMeasuredMedia({...view, pattern:catalogChoice})}

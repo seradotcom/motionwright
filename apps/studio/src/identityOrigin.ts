@@ -64,6 +64,57 @@ function unique<T>(values:T[], options:readonly T[], max:number):boolean {
     values.every(value=>options.includes(value)) &&
     new Set(values).size===values.length;
 }
+type IdentityEvidence = Pick<IdentityOriginRecord, "id" | "source_project_id" | "source_generation" |
+  "origin" | "display_label" | "origin_description" | "created_by_declaration" | "created_at_utc" |
+  "expires_at_utc" | "allowed_modalities" | "allowed_purposes" | "consent_sha256" | "synthetic_disclosure">;
+type ConsentEvidence = { subject_declaration: string; scope_declaration: string };
+
+function evidenceObject(value: unknown): object {
+  if (!value || typeof value !== "object" || Array.isArray(value)) invalid("Choose a JSON declaration.");
+  return value;
+}
+
+export function identitySourceEvidence(value: unknown, project: Project): IdentityEvidence {
+  const object = evidenceObject(value);
+  strict(object, ["schema", "id", "source_project_id", "source_generation", "origin", "display_label",
+    "origin_description", "created_by_declaration", "created_at_utc", "expires_at_utc",
+    "allowed_modalities", "allowed_purposes", "consent_sha256", "synthetic_disclosure"]);
+  const { schema, ...manifest } = object as IdentityEvidence & { schema: string };
+  if (schema !== "motionwright.identity-origin-evidence/1" || typeof manifest.id !== "string" || !uuid.test(manifest.id) ||
+      manifest.source_project_id !== project.id || manifest.source_generation !== project.generation ||
+      !origins.includes(manifest.origin) || !bounded(manifest.display_label, 96) ||
+      !bounded(manifest.origin_description, 300) || !bounded(manifest.created_by_declaration, 160) ||
+      !unique(manifest.allowed_modalities, modalities, 3) || !unique(manifest.allowed_purposes, purposes, 4)) {
+    invalid("The provenance declaration must identify this project and generation and declare its origin and use.");
+  }
+  const human = manifest.origin === "human_likeness";
+  if (human ? typeof manifest.consent_sha256 !== "string" || !hex64.test(manifest.consent_sha256) ||
+    manifest.synthetic_disclosure !== DISCLOSURE_HUMAN
+    : manifest.consent_sha256 !== null || manifest.synthetic_disclosure !== DISCLOSURE_FICTIONAL) {
+    invalid("The provenance declaration has inconsistent consent or disclosure.");
+  }
+  const first = time(manifest.created_at_utc), end = time(manifest.expires_at_utc);
+  if (end <= first || end - first > 366 * 86400 * 1000) invalid("Check the validity dates in the provenance declaration.");
+  return { ...manifest, id: manifest.id.toLowerCase() };
+}
+
+export function identityConsentEvidence(value: unknown, manifest: IdentityEvidence): ConsentEvidence {
+  const object = evidenceObject(value);
+  strict(object, ["schema", "identity_id", "subject_declaration", "scope_declaration", "created_at_utc",
+    "expires_at_utc", "allowed_modalities", "allowed_purposes"]);
+  const consent = object as ConsentEvidence & Pick<IdentityEvidence, "created_at_utc" | "expires_at_utc" |
+    "allowed_modalities" | "allowed_purposes"> & { schema: string; identity_id: string };
+  if (consent.schema !== "motionwright.identity-consent-declaration/1" ||
+      typeof consent.identity_id !== "string" || consent.identity_id.toLowerCase() !== manifest.id ||
+      !bounded(consent.subject_declaration, 160) || !bounded(consent.scope_declaration, 300) ||
+      consent.created_at_utc !== manifest.created_at_utc || consent.expires_at_utc !== manifest.expires_at_utc ||
+      JSON.stringify(consent.allowed_modalities) !== JSON.stringify(manifest.allowed_modalities) ||
+      JSON.stringify(consent.allowed_purposes) !== JSON.stringify(manifest.allowed_purposes)) {
+    invalid("The consent declaration must match the selected provenance, dates and scope.");
+  }
+  return { subject_declaration: consent.subject_declaration, scope_declaration: consent.scope_declaration };
+}
+
 export function validateIdentityOrigin(project:Project, record:IdentityOriginRecord):void {
   if(!record || typeof record!=="object" || Array.isArray(record))invalid("Invalid identity source.");
   strict(record,recordFields);
