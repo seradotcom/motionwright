@@ -630,6 +630,23 @@ export class OtioBridgePreflightError extends Error {
   }
 }
 
+async function issueOtioBridgeGrant(
+  effect: "import_local" | "deliver_local", project: Project, subject: string,
+): Promise<string> {
+  // This request cannot start the bridge. Only the following effect command
+  // can leave an unsettled operation that requires original-status readback.
+  const grant = await issueEffectGrant(effect, project, subject).catch(reason => {
+    const message = reason instanceof Error ? reason.message
+      : typeof reason === "string" ? reason : "Local OTIO permission was not issued.";
+    throw new OtioBridgePreflightError(message);
+  });
+  const token = grant?.token;
+  if (typeof token !== "string" || !token.trim()) {
+    throw new OtioBridgePreflightError("Desktop did not return a usable local OTIO permission.");
+  }
+  return token;
+}
+
 type OtioBridgeOperation = "preview" | "export";
 
 export interface OtioBridgeUnsettled {
@@ -710,7 +727,7 @@ export async function exportPortableOtioMediaBundle(
       && source_path.trim() && source_path.trim().length <= 1800 && !/[\u0000-\u001f\u007f]/.test(source_path.trim()))
       return {scene_id, asset_id, source_start_frame, ...(source_kind === undefined ? {} : {source_kind}),
         source_path: source_path.trim()};
-    throw new Error("Select either the saved Project MP4 or one explicit external original file, never both.");
+    throw new OtioBridgePreflightError("Select either the saved Project MP4 or one explicit external original file, never both.");
   });
   if (!destination || !input.authorized || !input.redistributable
       || !input.reviewer_declaration.trim() || !input.media_owner.trim()
@@ -724,16 +741,16 @@ export async function exportPortableOtioMediaBundle(
         || !Number.isSafeInteger(binding.source_start_frame)
         || binding.source_start_frame < 0 || binding.source_start_frame > 216000
       )) {
-    throw new Error("Select the saved original video assets, their source modes and explicit redistribution rights before exporting.");
+    throw new OtioBridgePreflightError("Select the saved original video assets, their source modes and explicit redistribution rights before exporting.");
   }
-  const grant = await issueEffectGrant("deliver_local", project, destination);
+  const effectGrant = await issueOtioBridgeGrant("deliver_local", project, destination);
   const receipt = await invoke<OtioPortableMediaExportReceipt>("export_portable_otio_media_bundle", {
     request: {
       project_id: project.id, generation: project.generation, revision: project.revision,
       destination, reviewer_declaration: input.reviewer_declaration.trim(),
       media_owner: input.media_owner.trim(), media_license: input.media_license.trim(),
       authorized: true, redistributable: true, allow_synthetic: input.allow_synthetic,
-      bindings, effect_grant: grant.token,
+      bindings, effect_grant: effectGrant,
     },
   }).catch(reason => rethrowOtioBridgeError(reason, project, "export"));
   if (!receipt || receipt.path !== destination
@@ -799,21 +816,21 @@ export async function previewInstalledOtioMediaCut(
   if (!bundle || !validName(edited) || (received !== undefined
       && (!validName(received) || received === edited || received === "timeline.otio"
         || edited === "timeline.otio"))) {
-    throw new Error("Select the original media bundle and distinct original and edited .otio filenames. Preserve timeline.otio as the Motionwright source.");
+    throw new OtioBridgePreflightError("Select the original media bundle and distinct original and edited .otio filenames. Preserve timeline.otio as the Motionwright source.");
   }
   const subject = JSON.stringify(received === undefined
     ? ["otio-bridge-preview/1", bundle, edited]
     : ["otio-kdenlive-pair-preview/1", bundle, received, edited]);
   if (new TextEncoder().encode(subject).length > 2_048) {
-    throw new Error("The original OTIO bundle selection exceeds the local permission scope.");
+    throw new OtioBridgePreflightError("The original OTIO bundle selection exceeds the local permission scope.");
   }
-  const grant = await issueEffectGrant("import_local", project, subject);
+  const effectGrant = await issueOtioBridgeGrant("import_local", project, subject);
   const response = await invoke<InstalledOtioCutPreview>("preview_otio_media_cut", {
     request: {
       project_id: project.id, generation: project.generation, revision: project.revision,
       bundle_path: bundle, edited_file: edited,
       ...(received === undefined ? {} : { received_file: received }),
-      effect_grant: grant.token,
+      effect_grant: effectGrant,
     },
   }).catch(reason => rethrowOtioBridgeError(reason, project, "preview"));
   if (!response || response.input_profile !== (received === undefined
