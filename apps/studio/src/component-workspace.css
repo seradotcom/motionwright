@@ -1,0 +1,35 @@
+.component-workspace { gap: 16px; min-width: 0; container-type: inline-size; }
+.component-heading, .component-viewer, .component-inspector, .component-revision { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.component-heading h2, .component-workspace h3, .component-workspace h4, .component-workspace p { margin: 0; }
+.component-heading h2 { width: fit-content; font-size: 21px; font-weight: 650; }
+.component-workspace h3 { font-size: 15px; font-weight: 650; }
+.component-workspace h4 { font-size: 13px; font-weight: 650; }
+.component-heading p { color: var(--muted); }
+.component-workspace :is(h2,h3):focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.component-layout, .component-previews, .component-revision-grid { display: grid; gap: 12px; min-width: 0; }
+.component-viewer, .component-inspector, .component-revision { padding-block-start: 12px; border-block-start: 1px solid var(--border-soft); }
+.component-view-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.component-previews-compare { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.component-preview, .component-revision-grid > section { min-width: 0; margin: 0; }
+.component-preview figcaption, .component-revision-grid h4 { margin-block-end: 4px; color: var(--muted); }
+.component-preview figcaption { font-size: 12px; }
+.component-preview-mat {
+  display: grid;
+  place-items: center;
+  max-block-size: clamp(120px, 24vh, 240px);
+  overflow: hidden;
+  border-radius: var(--control-radius);
+  background: #0f1216;
+}
+.component-preview-mat .production-study { width: 100%; height: 100%; max-block-size: inherit; display: block; }
+.component-clock { max-width: 360px; }
+.component-clock input { accent-color: var(--accent); }
+.component-revision details, .component-revision td, .component-revision dd { min-width: 0; overflow-wrap: anywhere; }
+.component-revision summary { width: fit-content; cursor: pointer; color: var(--muted); }
+.component-revision table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.component-revision :is(th,td) { padding: 6px; border-block-end: 1px solid var(--border-soft); }
+.component-revision dd { margin: 2px 0 6px; }
+@container (min-width: 700px) {
+  .component-layout { grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); }
+  .component-revision-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
