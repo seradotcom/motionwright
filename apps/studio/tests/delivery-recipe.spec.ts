@@ -489,6 +489,7 @@ for (const keep of ["saved", "draft"] as const) {
     await button(conflicts, (keep === "saved" ? "Keep saved " : "Keep my draft ") + roleLabel).click();
     await expect(page.getByLabel(roleLabel, { exact: true })).toBeFocused();
     expect(await service.project(project.id)).toEqual(winner);
+    await button(page, "Show timeline").click();
     const time = await page.locator(".timeline-header .timecode").textContent();
     await button(page, "Save scene intent").focus(); await page.keyboard.press("Space");
     await revision(page, winner.revision + 1);
@@ -618,7 +619,9 @@ test("a new window with copied session storage offers another window's draft onl
   await expect(popup.getByLabel(label, { exact: true })).toHaveValue("hook");
   const copies = popup.locator('details[aria-label="Scene intent recovery copies"]');
   await copies.locator("summary").click();
-  await button(copies, "Refresh scene intent copies").click();
+  const refreshCopies = button(copies, "Refresh scene intent copies");
+  await refreshCopies.click();
+  await expect(refreshCopies).toBeFocused();
   await expect(button(copies, "Recover scene intent copy 1")).toBeEnabled();
   expect(await service.project(project.id)).toEqual(project);
   await button(copies, "Recover scene intent copy 1").click();

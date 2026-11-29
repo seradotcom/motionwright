@@ -156,7 +156,7 @@ export function RecipeDraftReview({
       <summary><ChevronRight size={14} aria-hidden="true" />{controller.copies.length > 0 ? "Recovery copies (" + controller.copies.length + ")" : "Draft recovery"}</summary>
       <p className="production-help">Recover a draft from another editing window. Copies are kept on this device.</p>
       <div className="delivery-editor-actions">
-        <button type="button" className="button" onClick={() => afterAction(controller.refreshCopies)}>Refresh {title.toLowerCase()} copies</button>
+        <button type="button" className="button" onClick={controller.refreshCopies}>Refresh {title.toLowerCase()} copies</button>
         {!cannotReplace && downloadInput}
       </div>
       {controller.copies.length === 0 && <p className="production-help">No separate copy is currently listed.</p>}
