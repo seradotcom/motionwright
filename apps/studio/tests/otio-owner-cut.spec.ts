@@ -66,13 +66,21 @@ test("owner reviews explicit native changes and accepts one project transaction"
       throw new Error("Synthetic desktop did not implement "+name);
     }};
   },{boot});
+  await page.setViewportSize({width:390,height:844});
   await openStation(page);
+  const station=page.getByRole("region",{name:"OTIO owner cut review"});
+  await page.getByRole("link",{name:"OTIO cut review",exact:true}).press("Enter");
+  await expect(station).toBeFocused();
+  await expect(station.getByRole("heading",{name:"OTIO cut review",exact:true})).toBeInViewport();
   const rev=await page.locator(".revision-chip").innerText();
   await page.getByLabel("OTIO imported cut preview JSON").fill(JSON.stringify(proposal));
   const change=page.getByRole("button",{name:/Commit reviewed OTIO cut/});
   await expect(change).toHaveCount(0);
   await page.getByRole("button",{name:"Review bounded changes"}).click();
-  await expect(page.getByRole("region",{name:"OTIO proposed revision"})).toBeVisible();
+  const preview=page.getByRole("region",{name:"OTIO proposed revision"});
+  const heading=preview.getByRole("heading",{name:"Proposed cut",exact:true});
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
   await expect(page.getByLabel("Exact supported OTIO edits")).toContainText("End-trim");
   await expect(page.locator(".revision-chip")).toHaveText(rev);
   await expect(change).toBeDisabled();
@@ -90,6 +98,9 @@ test("owner reviews explicit native changes and accepts one project transaction"
   await page.screenshot({path:info.outputPath("otio-owner-review-dark.png"),fullPage:true});
   await change.click();
   await expect(page.locator(".revision-chip")).not.toHaveText(rev);
+  const receipt=station.getByText("Reviewed cut saved as r"+(project.revision+1)+".",{exact:true});
+  await expect(receipt).toBeFocused();
+  await expect(receipt).toBeInViewport();
   const calls=await page.evaluate(()=>(window as unknown as {
     __OTIO_ACCEPTANCE_CALLS__:Array<{name:string;args?:Record<string,unknown>}>
   }).__OTIO_ACCEPTANCE_CALLS__);

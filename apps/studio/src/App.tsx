@@ -1192,9 +1192,10 @@ function DeliverView({
         <div>
           <h2>Deliver</h2>
         </div>
-        <a className="button compact" href="#delivery-portable-project" onClick={jumpToDeliverySection}>
-          Portable project
-        </a>
+        <nav className="delivery-handoffs" aria-label="Editable handoffs">
+          <a className="button compact" href="#delivery-otio-cut-review" onClick={jumpToDeliverySection}>OTIO cut review</a>
+          <a className="button compact" href="#delivery-portable-project" onClick={jumpToDeliverySection}>Portable project</a>
+        </nav>
       </header>
 
       <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
@@ -1207,7 +1208,7 @@ function DeliverView({
         exportEvidence={exportEvidence} onExportEvidence={onExportEvidence} />
 
       <OtioCutReviewWorkbench key={["otio", project.id, project.generation, project.active_branch].join(":")}
-        project={project} commit={commit} desktopMode={desktopMode} busy={portableBusy !== null}/>
+        project={project} commit={commitRecipe} desktopMode={desktopMode} busy={portableBusy !== null}/>
 
       <HyperframesSourceWorkbench key={["hyperframes", project.id, project.generation, project.active_branch].join(":")}
         project={project} desktopMode={desktopMode}/>

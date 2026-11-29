@@ -4622,11 +4622,12 @@ select:focus {
   gap: 12px;
 }
 .deliver-view > .workspace-heading a { text-decoration: none; }
+.delivery-handoffs { display: flex; flex-wrap: wrap; gap: 6px; }
 .deliver-view .portable-project {
   max-inline-size: 1180px;
   margin-inline: auto;
 }
-.deliver-view #delivery-portable-project {
+.deliver-view :is(#delivery-portable-project, #delivery-otio-cut-review) {
   scroll-margin-block-start: 12px;
 }
 .deliver-view .portable-plan strong {
@@ -7334,7 +7335,21 @@ select:focus {
 }
 
 /* OTIO acceptance is a restrained editorial change ledger, not a card dashboard. */
-.otio-cut-review .portable-heading strong { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.otio-cut-review .portable-heading h2 { display: flex; align-items: center; gap: 8px; }
+.otio-cut-review h3 { margin: 0; font-size: 16px; scroll-margin-block-start: 12px; }
+.otio-cut-review h3:focus-visible, .otio-commit-result:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+.otio-commit-result {
+  padding: 10px 12px;
+  background: color-mix(in oklab, var(--success) 8%, var(--surface-1));
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  scroll-margin-block-start: 12px;
+}
 .otio-cut-review .portable-operation { align-items: start; }
 .otio-cut-review .portable-operation > .button { align-self: end; }
 
@@ -7344,8 +7359,8 @@ select:focus {
 .otio-cut-review textarea,
 .otio-cut-review .otio-cut-approval input[type="text"],
 .otio-cut-review .otio-cut-approval input:not([type]) {
-  width: 100%; min-width: 0; color: var(--text); background: var(--surface-2);
-  border: 1px solid var(--border); border-radius: var(--control-radius);
+  width: 100%; min-width: 0; color: var(--text); background: var(--field-fill);
+  border: 1px solid transparent; border-radius: var(--control-radius);
   padding: 9px 11px; font-size: 12px; line-height: 1.5; resize: vertical;
 }
 .otio-cut-review textarea::placeholder { color: var(--muted); }
@@ -7353,7 +7368,18 @@ select:focus {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px;
   padding: 15px 0; border-bottom: 1px solid var(--border-soft);
 }
-.otio-cut-review .portable-plan > div { padding: 0; }
+.otio-cut-review .portable-plan > .portable-operation-copy { gap: 6px; padding: 0; }
+.otio-proposal-meta { display: flex; flex-wrap: wrap; gap: 5px 12px; margin: 0; }
+.otio-cut-review :is(.otio-proposal-meta, .otio-cut-order, .otio-cut-approval) span {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.otio-cut-review .otio-cut-order li > span:nth-child(2) { color: var(--text); font-weight: 600; }
+.otio-cut-review details.otio-source-provenance { padding-block-start: 0; border: 0; }
+.otio-source-provenance code { display: block; margin-block-start: 5px; overflow-wrap: anywhere; }
 .otio-cut-order,
 .otio-cut-edits,
 .otio-cut-losses { list-style: none; margin: 0; padding: 0; }
@@ -7368,7 +7394,15 @@ select:focus {
 .otio-cut-losses li::before { content: "–"; position: absolute; left: 1px; color: var(--muted); }
 .otio-cut-review details { border-top: 1px solid var(--border-soft); padding-top: 11px; }
 .otio-cut-review summary { cursor: pointer; font-size: 12px; font-weight: 650; }
-.otio-cut-approval { display: grid; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border-soft); }
+.otio-cut-review .otio-cut-approval {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-column: 1 / -1;
+  gap: 12px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--border-soft);
+}
+.otio-cut-review .otio-cut-approval > .portable-actions { grid-column: 1 / -1; }
 .otio-cut-approval > label:not(.otio-cut-check) { display: grid; gap: 5px; }
 .otio-cut-check { display: flex; align-items: flex-start; gap: 10px;
   max-width: 80ch; color: var(--text); font-size: 12px; line-height: 1.5; }

@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightLeft, FileCheck2, ShieldAlert } from "lucide-react";
+import { revealDeliverySection } from "./deliveryNavigation";
+import { sameProjectRevision } from "./projectMutation";
 import type { Change, Project } from "./types";
 import {
   checkOtioMediaRuntime, chooseBundleExportDestination, chooseOtioMediaBundleFolder, exportPortableOtioMediaBundle,
@@ -17,13 +19,16 @@ import {
 export default function OtioCutReviewWorkbench({
   project, commit, busy, desktopMode,
 }:{
-  project:Project;commit:(change:Change)=>Promise<void>;
+  project:Project;commit:(change:Change)=>Promise<Project>;
   busy:boolean;desktopMode:boolean;
 }){
   const scope=[project.id,project.generation,project.revision].join(":");
   const latest=useRef(scope);latest.current=scope;
   const [raw,setRaw]=useState("");
   const [selected,setSelected]=useState<{scope:string;preview:OtioEditPreview}|null>(null);
+  const [committedRevision,setCommittedRevision]=useState<number|null>(null);
+  const proposalHeading=useRef<HTMLHeadingElement>(null);
+  const commitReceipt=useRef<HTMLParagraphElement>(null);
   const [reviewer,setReviewer]=useState("");
   const [rationale,setRationale]=useState("");
   const [losses,setLosses]=useState(false);
@@ -194,6 +199,7 @@ export default function OtioCutReviewWorkbench({
       if(latest.current!==selectedScope||fileAttempt.current!==attempt)return;
       const preview=inspectOtioCutPreview(project,JSON.stringify(returned.preview));
       setRaw(JSON.stringify(preview));
+      setCommittedRevision(null);
       setSelected({scope:selectedScope,preview});
       setStatus("The installed bridge verified "+returned.media_refs_verified+
         " original media reference(s) against this saved source. Review the proposed cut and every property loss before your one explicit Save. No media or editor was imported."+
@@ -219,6 +225,7 @@ export default function OtioCutReviewWorkbench({
       const result=await readOtioCutProposalFile(project,file);
       if(latest.current!==selectedScope||fileAttempt.current!==attempt)return;
       setRaw(result.text);
+      setCommittedRevision(null);
       setSelected({scope:selectedScope,preview:result.preview});
       setStatus("Loaded "+file.name+" as a bounded review proposal. Confirm losses and the requested cut before committing. No source media, editor or effect was imported.");
     }catch(reason){
@@ -234,11 +241,17 @@ export default function OtioCutReviewWorkbench({
     setError(null);setStatus(null);setSelected(null);
     try {
       const preview=inspectOtioCutPreview(project,raw);
+      setCommittedRevision(null);
       setSelected({scope,preview});
       setLosses(false);setAnchors(false);
     }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
   };
   const current=selected?.scope===scope;
+  const cutSaved=committedRevision===project.revision;
+  useLayoutEffect(()=>{
+    const target=current?proposalHeading.current:cutSaved?commitReceipt.current:null;
+    if(target)revealDeliverySection(target);
+  },[current,selected,cutSaved]);
   const approved=!!(current&&losses&&(!absolute||anchors)&&
     reviewer.trim()&&rationale.trim()&&desktopMode&&!operationBusy);
   const apply=async()=>{
@@ -252,11 +265,12 @@ export default function OtioCutReviewWorkbench({
       confirms_single_revision_change:true,
     };
     try{
-      await commit({type:"apply_otio_owner_cut_review",review});
-      if(latest.current===scope){
-        setSelected(null);
-        setStatus("Reviewed cut committed in one canonical project revision. No source media, renderer or NLE effect imported.");
-      }
+      const saved=await commit({type:"apply_otio_owner_cut_review",review});
+      if(!sameProjectRevision(saved,{
+        id:project.id,generation:project.generation,active_branch:project.active_branch,revision:project.revision+1,
+      }))throw new Error("The cut save returned a different revision. Read the project journal before using this proposal again.");
+      setCommittedRevision(saved.revision);
+      if(latest.current===scope)setSelected(null);
     }catch(reason){
       if(latest.current===scope)setError(reason instanceof Error?reason.message:String(reason));
     }finally{
@@ -264,10 +278,10 @@ export default function OtioCutReviewWorkbench({
     }
   };
   const names=new Map(project.scenes.map(scene=>[scene.id,scene.name]));
-  return <section className="portable-project otio-cut-review" aria-label="OTIO owner cut review">
+  return <section id="delivery-otio-cut-review" className="portable-project otio-cut-review" tabIndex={-1} aria-label="OTIO owner cut review">
     <header className="portable-heading">
       <div>
-        <strong><ArrowRightLeft size={16} aria-hidden="true"/> OTIO cut review</strong>
+        <h2><ArrowRightLeft size={16} aria-hidden="true"/> OTIO cut review</h2>
         <span>Accept an exact cut proposal without losing native objects or media provenance.</span>
       </div>
       <span className="status-pill">OWNER REVIEW REQUIRED</span>
@@ -535,13 +549,22 @@ export default function OtioCutReviewWorkbench({
     {!desktopMode&&<p className="portable-runtime-note" role="status">
       Browser demo: proposals can be inspected, never committed.
     </p>}
+    {cutSaved&&<p role="status" tabIndex={-1} ref={commitReceipt} className="otio-commit-result">
+      Reviewed cut saved as r{committedRevision}.
+    </p>}
     {current&&selected&&<section aria-label="OTIO proposed revision" className="portable-plan">
       <div className="portable-operation-copy">
-        <strong>Proposed single revision · {selected.preview.native_change_proposals.length} edit(s)</strong>
-        <span>Source r{selected.preview.expected_project_revision} · {selected.preview.source_project_sha256.slice(0,14)}… ·
-          {selected.preview.media_refs_verified} bridge-declared verified source(s) and
-          {selected.preview.missing_references_retained} missing reference(s). Media bytes are not imported here.
-        </span>
+        <h3 tabIndex={-1} ref={proposalHeading}>Proposed cut</h3>
+        <p className="otio-proposal-meta">
+          <span>Source r{selected.preview.expected_project_revision}</span>
+          <span>{selected.preview.native_change_proposals.length} {selected.preview.native_change_proposals.length===1?"edit":"edits"}</span>
+          <span>{selected.preview.media_refs_verified} bridge-declared verified {selected.preview.media_refs_verified===1?"source":"sources"}</span>
+          <span>{selected.preview.missing_references_retained} missing {selected.preview.missing_references_retained===1?"reference":"references"}</span>
+        </p>
+        <details className="otio-source-provenance">
+          <summary>Source provenance</summary>
+          <code>{selected.preview.source_project_sha256}</code>
+        </details>
       </div>
       <ol className="otio-cut-order" aria-label="Proposed final scene order">
         {selected.preview.proposed_scene_order.map((id,index)=><li key={id}>
@@ -558,17 +581,17 @@ export default function OtioCutReviewWorkbench({
         </li>)}
       </ul>
       <details open>
-        <summary>Property losses and unsupported NLE features · {selected.preview.property_fidelity.length} classifications</summary>
+        <summary>Property losses and unsupported NLE features ({selected.preview.property_fidelity.length})</summary>
         <ul className="otio-cut-losses">{selected.preview.loss_report.map((description,index)=><li key={index}>{description}</li>)}</ul>
         <p className="portable-runtime-note"><ShieldAlert size={14} aria-hidden="true"/>
           Native camera, typography, audio, captions, locks, source in-points, renderer effects,
           external identity and publishing rights are not copied from OTIO.</p>
       </details>
       <div className="otio-cut-approval" aria-label="Explicit owner cut approval">
-        <label><span className="field-label">Reviewer's declared identity (not independently authenticated)</span>
+        <label><span className="field-label">Declared reviewer</span>
           <input aria-label="OTIO reviewer declaration" value={reviewer} maxLength={160}
             disabled={busy||working} onChange={event=>setReviewer(event.target.value)}/></label>
-        <label><span className="field-label">Reason for accepting exactly these changes</span>
+        <label><span className="field-label">Reason for accepting this cut</span>
           <textarea aria-label="OTIO review rationale" rows={2} value={rationale} maxLength={1600}
             disabled={busy||working} onChange={event=>setRationale(event.target.value)}/></label>
         <label className="otio-cut-check">
@@ -583,7 +606,7 @@ export default function OtioCutReviewWorkbench({
         </label>}
         <div className="portable-actions">
           <button className="button button-primary" type="button" disabled={!approved}
-            onClick={()=>void apply()}>{working?"Committing…":"Commit reviewed OTIO cut · one revision"}</button>
+            onClick={()=>void apply()}>{working?"Committing…":"Commit reviewed OTIO cut"}</button>
           <button className="button" type="button" disabled={busy||working}
             onClick={()=>{setSelected(null);setLosses(false);setAnchors(false);}}>Discard proposal</button>
         </div>
