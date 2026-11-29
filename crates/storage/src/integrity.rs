@@ -171,24 +171,10 @@ impl Store {
                 return (AssetIntegrityStatus::Unsafe, Some(size));
             }
         }
-        let mut sha = Sha256::new();
-        let mut seen = 0_u64;
-        let mut buffer = [0u8; 128 * 1024];
-        loop {
-            let read = match file.read(&mut buffer) {
-                Ok(read) => read,
-                Err(_) => return (AssetIntegrityStatus::Unreadable, Some(size)),
-            };
-            if read == 0 {
-                break;
-            }
-            seen = seen.saturating_add(read as u64);
-            if seen > size || seen > MAX_INTEGRITY_FILE_BYTES {
-                return (AssetIntegrityStatus::Corrupt, Some(size));
-            }
-            sha.update(&buffer[..read]);
-        }
-        *remaining -= size;
+        let (seen, actual_digest) = match hash_integrity_source(&mut file, size, remaining) {
+            Ok(result) => result,
+            Err(status) => return (status, Some(size)),
+        };
         let unchanged = fs::symlink_metadata(&path).ok().is_some_and(|later| {
             if !later.is_file() || later.file_type().is_symlink() || later.len() != size {
                 return false;
@@ -206,12 +192,44 @@ impl Store {
         if !unchanged {
             return (AssetIntegrityStatus::Unsafe, Some(size));
         }
-        if seen != size || hex::encode(sha.finalize()) != digest {
+        if seen != size || actual_digest != digest {
             (AssetIntegrityStatus::Corrupt, Some(size))
         } else {
             (AssetIntegrityStatus::Verified, Some(size))
         }
     }
+}
+
+fn hash_integrity_source(
+    source: &mut impl Read,
+    size: u64,
+    remaining: &mut u64,
+) -> std::result::Result<(u64, String), AssetIntegrityStatus> {
+    let mut bounded = source.take(size);
+    let mut sha = Sha256::new();
+    let mut buffer = [0u8; 128 * 1024];
+    loop {
+        let read = bounded
+            .read(&mut buffer)
+            .map_err(|_| AssetIntegrityStatus::Unreadable)?;
+        if read == 0 {
+            break;
+        }
+        sha.update(&buffer[..read]);
+        *remaining -= read as u64;
+    }
+    let seen = size - bounded.limit();
+    // Detect growth without hashing any bytes outside the admitted size.
+    if seen == size
+        && bounded
+            .into_inner()
+            .read(&mut [0; 1])
+            .map_err(|_| AssetIntegrityStatus::Unreadable)?
+            != 0
+    {
+        return Err(AssetIntegrityStatus::Corrupt);
+    }
+    Ok((seen, hex::encode(sha.finalize())))
 }
 
 #[cfg(test)]
@@ -244,6 +262,48 @@ mod tests {
             .unwrap();
         *project = next.project;
         id
+    }
+
+    #[test]
+    fn integrity_budget_counts_bytes_hashed_before_source_failure() {
+        let mut remaining = 20;
+        struct FailAfterFirstRead<R> {
+            input: R,
+            calls: usize,
+        }
+        impl<R: Read> Read for FailAfterFirstRead<R> {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                self.calls += 1;
+                if self.calls > 1 {
+                    return Err(std::io::Error::other("fixture read failure"));
+                }
+                self.input.read(buffer)
+            }
+        }
+        let mut failed = FailAfterFirstRead {
+            input: b"ab".as_slice(),
+            calls: 0,
+        };
+        assert_eq!(
+            hash_integrity_source(&mut failed, 4, &mut remaining),
+            Err(AssetIntegrityStatus::Unreadable)
+        );
+        assert_eq!(remaining, 18);
+
+        let mut short = b"abc".as_slice();
+        assert_eq!(
+            hash_integrity_source(&mut short, 6, &mut remaining).unwrap(),
+            (3, hex::encode(Sha256::digest(b"abc")))
+        );
+        assert_eq!(remaining, 15);
+
+        let mut grown = b"abcde".as_slice();
+        assert_eq!(
+            hash_integrity_source(&mut grown, 3, &mut remaining),
+            Err(AssetIntegrityStatus::Corrupt)
+        );
+        assert_eq!(remaining, 12);
+        assert_eq!(grown, b"e");
     }
 
     #[test]
