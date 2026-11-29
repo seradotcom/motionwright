@@ -62,8 +62,12 @@ export default function OtioCutReviewWorkbench({
   const exportBlocked=pendingBridge.some(item=>item.operation==="export");
   const previewBlocked=pendingBridge.some(item=>item.operation==="preview");
   const retainBridge=(original:OtioBridgeUnsettled)=>{
-    setRetainedBridge(current=>[...current.filter(item=>item.project_id===original.project_id
-      &&item.generation===original.generation&&item.operation!==original.operation),original]);
+    const sameOperation=(item:OtioBridgeUnsettled)=>item.project_id===original.project_id
+      &&item.generation===original.generation&&item.operation===original.operation;
+    setRetainedBridge(current=>{
+      if(current.some(item=>sameOperation(item)&&item.revision>original.revision))return current;
+      return [...current.filter(item=>!sameOperation(item)),original];
+    });
   };
   const absolute=otioHasAbsoluteAnchors(project);
   const operationBusy=busy||working||fileLoading||bridgeInspecting||exportingBundle||pickingBundle||checkingRuntime||checkingBridgeStatus;
@@ -108,10 +112,11 @@ export default function OtioCutReviewWorkbench({
       setStatus("Original verified OTIO media bundle exported to "+receipt.path+
         ". Open its timeline.otio in your trusted editor, save the edited cut as edited.otio inside that folder, then choose Preview edited OTIO with verified media. MissingReferences remain unbound. No editor was launched or publication approved.");
     }catch(reason){
-      if(latest.current===selectedScope&&fileAttempt.current===attempt){
-        if(reason instanceof OtioBridgeUnsettledError){
-          retainBridge(reason.original);
-        }else if(reason instanceof OtioBridgePreflightError){
+      // An unresolved bridge can still affect its project generation after a save.
+      if(reason instanceof OtioBridgeUnsettledError){
+        retainBridge(reason.original);
+      }else if(latest.current===selectedScope&&fileAttempt.current===attempt){
+        if(reason instanceof OtioBridgePreflightError){
           setExportAttempted(false);
           setError(reason.message);
         }else{
@@ -200,10 +205,11 @@ export default function OtioCutReviewWorkbench({
         (returned.input_profile==="kdenlive-otio-pair"
           ?" The initial and edited Kdenlive file hashes are retained in this review; editor execution and visual approval remain unverified.":""));
     }catch(reason){
-      if(latest.current===selectedScope&&fileAttempt.current===attempt){
+      if(reason instanceof OtioBridgeUnsettledError){
+        retainBridge(reason.original);
+      }else if(latest.current===selectedScope&&fileAttempt.current===attempt){
         if(reason instanceof OtioBridgePreflightError)inspectedSelections.current.delete(inspectionKey);
-        if(reason instanceof OtioBridgeUnsettledError)retainBridge(reason.original);
-        else setError(reason instanceof Error?reason.message:String(reason));
+        setError(reason instanceof Error?reason.message:String(reason));
       }
     }finally{
       if(latest.current===selectedScope&&fileAttempt.current===attempt)setBridgeInspecting(false);

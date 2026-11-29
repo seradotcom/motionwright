@@ -120,14 +120,32 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
       __OTIO_FOLDER_CHOICES__: number;
       __OTIO_RUNTIME_CHECKS__: number;
       __OTIO_PREVIEW_GRANTS__: number;
+      __OTIO_RELEASE_INSPECTION__?: () => void;
     };
+    const stored = sessionStorage.getItem("synthetic-otio-project");
+    const snapshot = stored ? JSON.parse(stored) as typeof boot.project : structuredClone(boot.project);
     runtime.__OTIO_INSPECTIONS__ = 0;
     runtime.__OTIO_FOLDER_CHOICES__ = 0;
     runtime.__OTIO_RUNTIME_CHECKS__ = 0;
     runtime.__OTIO_PREVIEW_GRANTS__ = 0;
     runtime.__TAURI_INTERNALS__ = {invoke: async (name, args) => {
       if (name === "bootstrap" || name === "project_projection_head" || name === "open_project") {
-        return window.__SYNTHETIC_PROJECT_READ__(name, args, boot);
+        return window.__SYNTHETIC_PROJECT_READ__(name, args, { ...boot, project: structuredClone(snapshot) });
+      }
+      if (name === "apply_change") {
+        const request = args?.request as {
+          project_id: string; generation: string; revision: number; effect_grant: string;
+          change: { type: string; profile: typeof snapshot.deliverables[number] };
+        };
+        if (request.project_id !== snapshot.id || request.generation !== snapshot.generation
+          || request.revision !== snapshot.revision || request.change.type !== "upsert_deliverable"
+          || request.effect_grant !== "synthetic-profile-edit-grant") {
+          throw new Error("Synthetic fixture accepts only one saved profile on the current revision");
+        }
+        snapshot.deliverables.push(request.change.profile);
+        snapshot.revision++;
+        sessionStorage.setItem("synthetic-otio-project", JSON.stringify(snapshot));
+        return structuredClone(snapshot);
       }
       if (name === "check_otio_media_runtime") {
         runtime.__OTIO_RUNTIME_CHECKS__++;
@@ -154,14 +172,17 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
         return runtime.__OTIO_FOLDER_CHOICES__ === 1 ? null : "E:/Original cuts/Edición final";
       }
       if (name === "issue_effect_grant") {
+        const request = args?.request as { effect: string };
+        if (request.effect === "project_edit") return { token: "synthetic-profile-edit-grant" };
+        if (request.effect !== "import_local") throw new Error("Unexpected synthetic OTIO permission");
         runtime.__OTIO_PREVIEW_GRANTS__++;
         if (runtime.__OTIO_PREVIEW_GRANTS__ === 1) throw "Local permission was declined.";
         return {token: "synthetic-grant-" + runtime.__OTIO_PREVIEW_GRANTS__};
       }
       if (name === "read_otio_bridge_status") {
         const request = args?.request as {project_id: string; generation: string; revision: number};
-        if (request.project_id !== boot.project.id || request.generation !== boot.project.generation ||
-            request.revision !== boot.project.revision) throw new Error("Status read used another saved project");
+        if (request.project_id !== snapshot.id || request.generation !== snapshot.generation ||
+            request.revision !== snapshot.revision) throw new Error("Status read used another saved project");
         return JSON.parse(sessionStorage.getItem("synthetic-pending-otio") ?? "[]");
       }
       if (name === "preview_otio_media_cut") {
@@ -169,8 +190,8 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
         if (runtime.__OTIO_INSPECTIONS__ === 1) {
           throw "OTIO bridge preflight unavailable: Python 3 or ffprobe is missing.";
         }
-        const request = args?.request as {edited_file: string; effect_grant: string};
-        if (request.edited_file !== "edited.otio"
+        const request = args?.request as {revision: number; edited_file: string; effect_grant: string};
+        if (request.edited_file !== "edited.otio" || request.revision !== snapshot.revision
             || request.effect_grant !== "synthetic-grant-" + runtime.__OTIO_PREVIEW_GRANTS__) {
           throw new Error("Each explicit preview must retain its file selection and use a fresh grant");
         }
@@ -180,9 +201,10 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
         const original = {
           schema: "motionwright.otio-bridge-unsettled/1", certainty: "outcome_unknown",
           operation: "preview", project_id: boot.project.id, generation: boot.project.generation,
-          revision: boot.project.revision, attempt_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+          revision: request.revision, attempt_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
           workspace_name: ".motionwright-otio-preview-original", message: "Confirmed only as unsettled.",
         };
+        await new Promise<void>(release => { runtime.__OTIO_RELEASE_INSPECTION__ = release; });
         sessionStorage.setItem("synthetic-pending-otio", JSON.stringify([original]));
         throw original;
       }
@@ -227,6 +249,10 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(2);
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(3);
   await inspect.click();
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, "__OTIO_RELEASE_INSPECTION__"))).toBe("function");
+  await page.getByRole("button", { name: "New profile", exact: true }).click();
+  await expect(page.getByText((project.deliverables.length + 1) + " profiles", { exact: true })).toBeVisible();
+  await page.evaluate(() => Reflect.get(window, "__OTIO_RELEASE_INSPECTION__")());
   await expect(error).toContainText(".motionwright-otio-preview-original");
   await expect(inspect).toBeDisabled();
   await folder.fill("/owner/another-bundle");
