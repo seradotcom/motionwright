@@ -16,6 +16,7 @@ use motionwright_native::{
 };
 use motionwright_service::StudioService;
 use serde::Serialize;
+use std::path::Path;
 use uuid::Uuid;
 
 const MANIM_RENDERER: &str = "manim-community";
@@ -261,6 +262,17 @@ struct RuntimeIdentity {
     executable: String,
 }
 
+impl RuntimeIdentity {
+    fn from_connection(original: &ProductionConnection) -> Result<Self, String> {
+        Ok(Self {
+            connection: original
+                .identity()
+                .map_err(|_| "The original runtime identity could not be verified.".to_owned())?,
+            executable: original.executable_sha256.clone(),
+        })
+    }
+}
+
 fn require_scope(project: &Project, expected: &RevisionStamp) -> Result<(), String> {
     if project.resource_key() != expected.resource
         || project.generation != expected.generation
@@ -299,6 +311,14 @@ fn selected_verified_connection(
             "The selected runtime connection was removed; choose a connection and recheck."
                 .to_owned()
         })?;
+    verified_connection_at(&path, project, identity)
+}
+
+fn verified_connection_at(
+    path: &Path,
+    project: &Project,
+    identity: &RuntimeIdentity,
+) -> Result<ProductionConnection, String> {
     let connection = ProductionConnection::load(path)
         .map_err(|_| "The selected runtime connection failed local validation.".to_owned())?;
     if connection.resource != project.resource_key() {
@@ -316,13 +336,17 @@ pub(crate) fn require_cli_connection(
     project: &Project,
     original: &ProductionConnection,
 ) -> Result<(), String> {
-    let identity = RuntimeIdentity {
-        connection: original
-            .identity()
-            .map_err(|_| "The original runtime identity could not be verified.".to_owned())?,
-        executable: original.executable_sha256.clone(),
-    };
+    let identity = RuntimeIdentity::from_connection(original)?;
     selected_verified_connection(connections, project, &identity).map(|_| ())
+}
+
+pub(crate) fn require_picked_cli_connection(
+    path: &Path,
+    project: &Project,
+    original: &ProductionConnection,
+) -> Result<(), String> {
+    let identity = RuntimeIdentity::from_connection(original)?;
+    verified_connection_at(path, project, &identity).map(|_| ())
 }
 
 fn current_connection(
@@ -727,8 +751,11 @@ mod tests {
         );
         require_cli_connection(&registry, &project, &replacement).unwrap();
 
+        require_picked_cli_connection(&other_file, &project, &replacement).unwrap();
         std::fs::write(&other_file, serde_json::to_vec(&original).unwrap()).unwrap();
+        assert!(require_picked_cli_connection(&other_file, &project, &replacement).is_err());
         assert!(require_cli_connection(&registry, &project, &replacement).is_err());
+        require_picked_cli_connection(&other_file, &project, &original).unwrap();
         require_cli_connection(&registry, &project, &original).unwrap();
     }
 

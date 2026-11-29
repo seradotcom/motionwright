@@ -1090,6 +1090,9 @@ async fn choose_semwright_connection(
     if current.generation != project.generation || current.revision != project.revision {
         return Err("Project changed during runtime setup; no new selection was stored.".into());
     }
+    // The native picker selects a path; only the descriptor that passed the
+    // compatibility probe can be retained as the result of this selection.
+    runtime_doctor::require_picked_cli_connection(&path, &current, client.connection())?;
     state
         .runtime_connections
         .remember_verified(request.project_id, request.generation, &path)?;
