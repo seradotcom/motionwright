@@ -8,6 +8,7 @@ import type { Project, Scene } from "./types";
 interface Props {
   project: Project;
   panelRef?: Ref<HTMLElement>;
+  showHeader?: boolean;
   scene: Scene | null;
   selectedNodeId: string | null;
   playhead: number;
@@ -18,7 +19,7 @@ interface Props {
   onOpenReview: (nodeId: string | null) => void;
 }
 
-export default function AssistantDock({ project, panelRef, scene, selectedNodeId, playhead, busy, reviewing, onClose, onReview, onOpenReview }: Props) {
+export default function AssistantDock({ project, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, onClose, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
   const [intention, setIntention] = useState("");
   const [rawProposal, setRawProposal] = useState("");
@@ -55,10 +56,10 @@ export default function AssistantDock({ project, panelRef, scene, selectedNodeId
   };
 
   return <aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Assistant">
-    <header className="inspector-heading">
+    {showHeader && <header className="inspector-heading">
       <h2><MessageSquareText size={14} aria-hidden="true" /> Assistant</h2>
       <button type="button" className="icon-button" onClick={onClose} aria-label="Close assistant"><X size={14} aria-hidden="true" /></button>
-    </header>
+    </header>}
     {!scene ? <p className="inspector-empty">Select a scene to define the editing context.</p> : <div className="assistant-fields">
       <p className="assistant-source"><strong>{scene.name}</strong><span>Saved revision {project.revision}</span></p>
       {scene.nodes.length > 0 ? <>

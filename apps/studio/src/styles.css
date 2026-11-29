@@ -607,6 +607,40 @@ textarea:focus-visible {
 
 .editor-grid.assistant-layout { --inspector-width: 330px; }
 
+.workspace-inspector.has-panel-tabs:not([hidden]) { grid-template-rows: auto minmax(0, 1fr); }
+.inspector-tabs, .inspector-tabs [role="tablist"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.inspector-tabs {
+  justify-content: space-between;
+  min-inline-size: 0;
+  background: var(--surface-1);
+  border-block-end: 1px solid var(--border-soft);
+  padding: 5px 8px;
+}
+.inspector-tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 30px;
+  padding-inline: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.inspector-tabs [role="tab"]:hover { background: var(--tool-hover); }
+.inspector-tabs [role="tab"][aria-selected="true"] {
+  color: var(--accent-strong);
+  background: var(--accent-wash);
+}
+.inspector-tabs [role="tab"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
 .inspector-surface:not([hidden]) {
   display: grid;
   min-height: 0;
