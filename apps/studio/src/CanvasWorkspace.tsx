@@ -15,7 +15,7 @@ import { sampledSceneCamera } from "./cameraReframe";
 import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, staticNativeGroupAncestors, staticNativeGroupParent } from "./nativeGroupHierarchy";
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
-import { Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Move, Scan, Square, Tags, Type, Unlock } from "lucide-react";
+import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Move, Scan, Square, Tags, Type, Unlock } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
@@ -687,6 +687,7 @@ export default function CanvasWorkspace({
   onTimelineRequestHandled,
   initialSelectedNodeId,
   onObjectSelectionChange,
+  onReturnToRender,
 }: {
   project: Project;
   scene: Scene | null;
@@ -702,6 +703,7 @@ export default function CanvasWorkspace({
   onTimelineRequestHandled?: (nonce:number)=>void;
   initialSelectedNodeId?: string | null;
   onObjectSelectionChange?: (scope: string, nodeId: string | null) => void;
+  onReturnToRender?: () => void;
 }) {
   const captureSources = useSceneCaptureSourceImages(project, scene?.id ?? null);
   const firstSelectedNode = () => scene?.nodes.find(node => node.id === initialSelectedNodeId) ?? scene?.nodes[0];
@@ -1190,6 +1192,10 @@ export default function CanvasWorkspace({
           <span>{scene.name}</span>
         </div>
         <div className="canvas-toolbar-state">
+          {onReturnToRender && <button type="button" className="button compact"
+            disabled={arrangingDisabled} onClick={onReturnToRender}>
+            <ArrowLeft size={14} aria-hidden="true" />Back to Render
+          </button>}
           {!selecting && <button className="button compact" ref={arrangementButton}
             disabled={arrangingDisabled || scene.nodes.length < 2} onClick={openArrangement}>Arrange objects</button>}
           <label className="motion-playhead">

@@ -111,7 +111,9 @@ import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import DependenciesWorkspace from "./DependenciesWorkspace";
-import DeliveryProfiles, { type OpenDeliveryCanvas } from "./DeliveryProfiles";
+import DeliveryProfiles, {
+  jumpToDeliverySection, revealDeliverySection, type DeliveryRenderResume, type OpenDeliveryCanvas,
+} from "./DeliveryProfiles";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
 import FontPortableCopyEditor from "./FontPortableCopyEditor";
@@ -964,6 +966,10 @@ function DeliverView({
   scene,
   playhead,
   onOpenCanvas,
+  renderResume,
+  onRevealBackup,
+  rememberedProfileId,
+  onSelectProfile,
   commit,
   commitRecipe,
   desktopMode,
@@ -985,6 +991,10 @@ function DeliverView({
   scene: Scene | null;
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
+  renderResume?: DeliveryRenderResume;
+  onRevealBackup?: () => void;
+  rememberedProfileId?: string;
+  onSelectProfile: (profileId: string) => void;
   commit: (change: Change) => Promise<void>;
   commitRecipe: (change: Change) => Promise<Project>;
   desktopMode: boolean;
@@ -1005,6 +1015,12 @@ function DeliverView({
   const [exportPath, setExportPath] = useState("");
   const [importPath, setImportPath] = useState("");
   const portableReport = inspectPortableMaterials(project);
+  const portableSection = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (onRevealBackup && portableSection.current && revealDeliverySection(portableSection.current)) {
+      onRevealBackup();
+    }
+  }, [onRevealBackup]);
   const [bundleInspection, setBundleInspection] = useState<{
     path: string;
     plan: PortableBundlePlan;
@@ -1154,9 +1170,13 @@ function DeliverView({
         <div>
           <h2>Deliver</h2>
         </div>
+        <a className="button compact" href="#delivery-portable-project" onClick={jumpToDeliverySection}>
+          Portable project
+        </a>
       </header>
 
       <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
+        renderResume={renderResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
@@ -1170,24 +1190,18 @@ function DeliverView({
       <HyperframesSourceWorkbench key={["hyperframes", project.id, project.generation, project.active_branch].join(":")}
         project={project} desktopMode={desktopMode}/>
 
-      <section className="portable-project" aria-label="Portable project">
+      <section ref={portableSection} id="delivery-portable-project" className="portable-project"
+        tabIndex={-1} aria-labelledby="portable-project-title">
         <header className="portable-heading">
           <div>
-            <strong>Portable project</strong>
-            <span>Saved Project, revision journal and verified content-addressed sources. Installed runtimes, credentials and external font files are not bundled.</span>
+            <h2 id="portable-project-title">Portable project</h2>
+            <span>Back up your saved project, revision history and original assets.</span>
           </div>
-          <span className="status-pill status-current">PROJECT STATE + CAS</span>
         </header>
+        {!desktopMode && <p className="portable-runtime-note">
+          Desktop filesystem capability is required. Open this project in the desktop app to export or import a bundle.
+        </p>}
 
-        <FontPortableCopyEditor project={project} commit={commitRecipe} busy={portableBusy !== null} desktopMode={desktopMode}/>
-
-        <div className="portable-plan" aria-label="Portable original source coverage">
-          <div><span>Source revision</span><strong className="mono">r{portableReport.revision}</strong></div>
-          <div><span>Original CAS sources</span><strong>{portableReport.expected_unique_blob_count} unique blobs expected from {portableReport.asset_count} asset records</strong></div>
-          <div><span>Saved content locks</span><strong>{portableReport.saved_lock_count} in the Project document</strong></div>
-          <div><span>Measured tables</span><strong>{portableReport.saved_measured_table_count} authored records</strong></div>
-          <div><span>Native capsules</span><strong>{portableReport.saved_native_capsule_count} digest-bound source records</strong></div>
-        </div>
         {portableReport.blocking.length > 0 && (
           <div className="portable-message error" role="alert" aria-label="Portable export blocked by missing originals">
             <strong>Export blocked until original materials are resolved</strong>
@@ -1199,30 +1213,13 @@ function DeliverView({
             ))}</ul>
           </div>
         )}
-        {portableReport.external.length > 0 && (
-          <details className="portable-operation" aria-label="Portable references not included">
-            <summary>{portableReport.external.length} external dependencies are not contained in this bundle</summary>
-            <ul>{portableReport.external.map(issue => (
-              <li key={issue.kind + ":" + issue.id}>
-                <strong>{issue.label}</strong> — {issue.reason}
-              </li>
-            ))}</ul>
-          </details>
-        )}
-        <p className="portable-runtime-note">
-          This inventory describes saved references, not a CAS integrity proof. Original bytes,
-          font redistribution permissions, journal and locks are independently verified by
-          Storage before publication. Installed renderer binaries, cloud accounts and
-          external application licenses remain outside portable project bundles.
-        </p>
-
         <div className="portable-operation">
           <div className="portable-operation-copy">
             <strong>Export active project</strong>
             <span>Creates a new directory and refuses to overwrite an existing destination.</span>
           </div>
           <label>
-            <span className="field-label">Destination · absolute path</span>
+            <span className="field-label">Destination path</span>
             <input
               aria-label="Portable export path"
               value={exportPath}
@@ -1260,7 +1257,7 @@ function DeliverView({
             <span>Inspect a Motionwright folder or a Sequencewright archive (.json) before importing it.</span>
           </div>
           <label>
-            <span className="field-label">Source · absolute path</span>
+            <span className="field-label">Source path</span>
             <input
               aria-label="Portable import path"
               value={importPath}
@@ -1299,13 +1296,6 @@ function DeliverView({
           </div>
         </div>
 
-        {!desktopMode && (
-          <div className="portable-runtime-note">
-            <CircleDashed size={15} />
-            <span>Desktop filesystem capability is required. Browser demo mode never fabricates a portable bundle.</span>
-          </div>
-        )}
-
         {bundlePlan && (
           <div className="portable-plan" aria-label="Portable bundle preflight">
             <div><span>Project</span><strong>{bundlePlan.title}</strong></div>
@@ -1338,15 +1328,28 @@ function DeliverView({
             <span>{portableStatus}</span>
           </div>
         )}
+        <div className="portable-plan" aria-label="Portable original source coverage">
+          <div><span>Source revision</span><strong className="mono">r{portableReport.revision}</strong></div>
+          <div><span>Original CAS sources</span><strong>{portableReport.expected_unique_blob_count} unique blobs expected from {portableReport.asset_count} asset records</strong></div>
+          <div><span>Saved content locks</span><strong>{portableReport.saved_lock_count} in the Project document</strong></div>
+          <div><span>Measured tables</span><strong>{portableReport.saved_measured_table_count} authored records</strong></div>
+          <div><span>Native capsules</span><strong>{portableReport.saved_native_capsule_count} digest-bound source records</strong></div>
+        </div>
+        {portableReport.external.length > 0 && (
+          <details className="portable-operation" aria-label="Portable references not included">
+            <summary>{portableReport.external.length} external dependencies are not contained in this bundle</summary>
+            <ul>{portableReport.external.map(issue => (
+              <li key={issue.kind + ":" + issue.id}>
+                <strong>{issue.label}</strong> — {issue.reason}
+              </li>
+            ))}</ul>
+          </details>
+        )}
+        <p className="portable-runtime-note">Export verifies the journal, locks, original files and font permissions. Runtime installations and external licenses stay outside the bundle.</p>
+
+        <FontPortableCopyEditor project={project} commit={commitRecipe} busy={portableBusy !== null} desktopMode={desktopMode}/>
       </section>
 
-      <div className="evidence-callout">
-        <FileOutput size={18} />
-        <div>
-          <strong>No false media export</strong>
-          <span>Render-profile export stays disabled until a real artifact is associated with the active revision. Portable project export is a separate, verified project-state operation.</span>
-        </div>
-      </div>
     </div>
   );
 }
@@ -1791,6 +1794,9 @@ export default function App() {
     if (target === "inspector" && inspectorOpen && !assistantOpen) inspectorPanel.current?.focus({ preventScroll: true });
   }, [assistantOpen, inspectorOpen]);
   const editorShellRef = useRef<HTMLElement>(null);
+  const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
+  const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
+  const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
   const pendingCanvasRepairFocus = useRef<{ scope: string; nodeId: string } | null>(null);
   const bootRef = useRef<Bootstrap | null>(boot);
   const mutationGate = useRef(new ProjectMutationGate());
@@ -2075,6 +2081,19 @@ export default function App() {
   }, []);
 
   const project = boot?.project ?? null;
+  const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const rememberDeliveryProfile = useCallback((id: string) => {
+    if (deliveryScope) setRememberedDeliveryProfile({ scope: deliveryScope, id });
+  }, [deliveryScope]);
+  const activeFilmRepairReturn = filmRepairReturn && project
+    && (workspace === "Canvas" || workspace === "Deliver")
+    && filmRepairReturn.scope === deliveryScope
+    && project.deliverables.some(profile => profile.id === filmRepairReturn.profileId)
+    ? filmRepairReturn : null;
+  useEffect(() => {
+    if (filmRepairReturn && !activeFilmRepairReturn) setFilmRepairReturn(null);
+  }, [filmRepairReturn, activeFilmRepairReturn]);
+
   useEffect(() => {
     if(audioReviewSession && (!project || audioReviewSession.request.scope!==audioReviewScope(project))) {
       setAudioReviewSession(null);
@@ -2617,6 +2636,10 @@ export default function App() {
           commitRequired={commitCamera} commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch}
           playhead={playhead} onSeek={seekTo} profile={selectedProfile} busy={busy}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
+          onReturnToRender={activeFilmRepairReturn ? () => {
+            setPlaying(false);
+            setWorkspace("Deliver");
+          } : undefined}
           timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest} />;
       case "Timeline":
         return <PreviewSurface
@@ -2692,6 +2715,7 @@ export default function App() {
                 if (!project.deliverables.some(profile => profile.id === repair.profileId)) return;
                 const scope = scopedDraftScope(project, destination);
                 pendingCanvasRepairFocus.current = { scope, nodeId: repair.nodeId };
+                setFilmRepairReturn({ scope: timelineSelectionScope(project), profileId: repair.profileId });
                 selectScene(sceneId, false);
                 selectAssistantObject(scope, repair.nodeId);
                 if (repair.profileId !== selectedProfile?.id) {
@@ -2704,6 +2728,15 @@ export default function App() {
               setPlayhead(seconds(destination.start) + time);
               setWorkspace("Canvas");
             }}
+            renderResume={activeFilmRepairReturn ? {
+              profileId: activeFilmRepairReturn.profileId,
+              onResumed: () => setFilmRepairReturn(null),
+            } : undefined}
+            onRevealBackup={backupExportScope && backupExportScope === deliveryScope
+              ? () => setBackupExportScope(null) : undefined}
+            rememberedProfileId={rememberedDeliveryProfile?.scope === deliveryScope
+              ? rememberedDeliveryProfile.id : undefined}
+            onSelectProfile={rememberDeliveryProfile}
             commit={commitRequired}
             commitRecipe={commitCamera}
             onOpenAudio={() => setWorkspace("Audio")}
@@ -2887,7 +2920,15 @@ export default function App() {
         </div>
       )}
 
-      {project.schema_version === 1 && <div className="project-format-notice" role="status"><span>Editing upgrades this project’s format. Export a backup if you need to use it in an older version.</span><button className="button compact" onClick={() => setWorkspace("Deliver")}>Open backup export</button></div>}
+      {project.schema_version === 1 && <div className="project-format-notice" role="status">
+        <span>Save a backup for older versions before you make edits that upgrade this project.</span>
+        <button type="button" className="button compact" onClick={() => {
+          setFilmRepairReturn(null);
+          setBackupExportScope(deliveryScope);
+          setPlaying(false);
+          setWorkspace("Deliver");
+        }}>Open backup export</button>
+      </div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
         + (assistantOpen ? " assistant-layout" : workspace === "Production" ? " production-layout" : inspectorOpen ? "" : " inspector-collapsed")}>

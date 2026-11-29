@@ -64,7 +64,7 @@ export default function HyperframesSourceWorkbench({ project, desktopMode }: { p
           {!project.deliverables.length && <option value="">No saved profile</option>}
           {project.deliverables.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
         </select></label>
-      <button type="button" className="secondary-button" disabled={!selected}
+      <button type="button" className="button" disabled={!selected}
         onClick={() => void run("inspect")}>Inspect saved HyperFrames source</button>
     </fieldset>
     {inspected && <div className="portable-plan" aria-label="Inspected HyperFrames source">
@@ -85,7 +85,7 @@ export default function HyperframesSourceWorkbench({ project, desktopMode }: { p
       <label className="production-field" htmlFor={id + "-path"}><span>Full destination path ending in {filename}</span>
         <input id={id + "-path"} value={path} autoComplete="off" spellCheck={false}
           onChange={event => { setPath(event.target.value); setStatus(null); setError(null); }}/></label>
-      <button type="button" className="secondary-button" disabled={!path.trim()}
+      <button type="button" className="button" disabled={!path.trim()}
         onClick={() => void run("export")}>Export {format === "html" ? "native HTML" : "editable JSON"}</button>
       <p className="production-help">Choose an existing directory and a new file. To save both formats, export each into the same directory.
         The saved Motionwright project remains unchanged; opening an editor or rendering is a separate action.</p>

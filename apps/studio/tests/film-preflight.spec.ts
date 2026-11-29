@@ -13,13 +13,17 @@ interface RecipeFixtureRequest {
 // simulator branch, not SQLite, Tauri, native rendering or owner authority.
 // The real UI still issues ProjectEdit/apply_change and observes the returned
 // Project revision; no saved recipe is injected directly into the component.
-async function installRecipeAuthoringFixture(page: RecipeFixturePage) {
+async function installRecipeAuthoringFixture(page: RecipeFixturePage, repair?: { sceneId: string; nodeId: string }) {
   await page.exposeFunction("__MW_RECIPE_FIXTURE_APPLY__", async (source: RecipeFixtureProject, request: RecipeFixtureRequest) => {
+    const change = request.change;
+    const changesRepairLayer = repair && change?.type === "transform_canvas_node"
+      && change.scene_id === repair.sceneId && change.node_id === repair.nodeId;
     if (request.project_id !== source.id || request.generation !== source.generation || request.revision !== source.revision
-        || request.effect_grant !== "synthetic-recipe-only" || request.change?.type !== "set_delivery_recipe") {
+        || request.effect_grant !== "synthetic-recipe-only" || !change
+        || (change.type !== "set_delivery_recipe" && !changesRepairLayer)) {
       throw new Error("Synthetic recipe fixture rejected a stale or unsupported authoring request.");
     }
-    return applySyntheticFixtureChange(source, request.change);
+    return applySyntheticFixtureChange(source, change);
   });
 }
 
@@ -126,11 +130,13 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   const profile = boot.project.deliverables[1];
   const sceneToRepair = boot.project.scenes[1];
   const layerToRepair = sceneToRepair.nodes[1];
+  const repair = { sceneId: sceneToRepair.id, nodeId: layerToRepair.id };
+  layerToRepair.x = 0;
   profile.included_scene_ids = boot.project.scenes
     .filter(scene => scene.renderer === "motion-canvas")
     .map(scene => scene.id);
-  await installRecipeAuthoringFixture(page);
-  await page.addInitScript(({ initial, sceneId, nodeId }) => {
+  await installRecipeAuthoringFixture(page, repair);
+  await page.addInitScript(({ initial, sceneId, nodeId, expectedProfileId }) => {
     const runtime = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
     };
@@ -141,7 +147,8 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
         if (command === "issue_effect_grant" && recipeRequest?.effect === "project_edit"
             && recipeRequest.project_id === initial.project.id && recipeRequest.generation === initial.project.generation
             && recipeRequest.revision === initial.project.revision) return { token: "synthetic-recipe-only" };
-        if (command === "apply_change" && recipeRequest?.change?.type === "set_delivery_recipe") {
+        if (command === "apply_change" && (recipeRequest?.change?.type === "set_delivery_recipe"
+            || recipeRequest?.change?.type === "transform_canvas_node")) {
           const apply = (window as unknown as { __MW_RECIPE_FIXTURE_APPLY__: (source: RecipeFixtureProject, request: RecipeFixtureRequest) => Promise<RecipeFixtureProject> }).__MW_RECIPE_FIXTURE_APPLY__;
           initial.project = await apply(initial.project, recipeRequest);
           return structuredClone(initial.project);
@@ -154,11 +161,16 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
           const request = args?.request as {
             project_id: string; generation: string; revision: number; deliverable_id: string;
           };
+          if (request.revision !== initial.project.revision || request.deliverable_id !== expectedProfileId) {
+            throw new Error("Projection did not use the current saved revision and the original output profile.");
+          }
+          const source = { project_resource: "project:" + request.project_id,
+            generation: request.generation, revision: request.revision, deliverable_id: request.deliverable_id };
+          const layer = initial.project.scenes.find(scene => scene.id === sceneId)?.nodes.find(node => node.id === nodeId);
+          if (layer?.x === 120) return { ...source, verdict: "projection_ready", reason: null,
+            segment_count: 1, total_frames: 384, segments: [{ segment_id: "synthetic-verified-cut", frame_count: 384, scene_ids: [sceneId] }] };
           return {
-            project_resource: "project:" + request.project_id,
-            generation: request.generation,
-            revision: request.revision,
-            deliverable_id: request.deliverable_id,
+            ...source,
             verdict: "unsupported",
             reason: 'Layer "Opening title" crosses the safe area. Move the layer or adjust the scene framing.',
             repair_target: { scene_id: sceneId, node_id: nodeId },
@@ -170,7 +182,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
         throw new Error("Native render must not be dispatched by preflight");
       },
     };
-  }, { initial: boot, sceneId: sceneToRepair.id, nodeId: layerToRepair.id });
+  }, { initial: boot, ...repair, expectedProfileId: profile.id });
 
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
@@ -193,28 +205,46 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await expect(detailText).toBeHidden();
   await report.getByText("Projection details", { exact: true }).click();
   await expect(detailText).toBeVisible();
-  const repair = page.getByRole("button", { name: "Open layer in Canvas" });
-  await expect(repair).toBeVisible();
+  const openLayer = page.getByRole("button", { name: "Open layer in Canvas" });
+  await expect(openLayer).toBeVisible();
   await expect(render).toBeDisabled();
   await expect(page.getByLabel("First native production readiness")).toHaveCount(0);
 
   await page.getByLabel(boot.project.scenes[0].name + " narrative role").selectOption("reveal");
   await expect(page.getByLabel("Native Film preflight result")).toHaveCount(0);
-  await expect(repair).toHaveCount(0);
+  await expect(openLayer).toHaveCount(0);
   // Changing an authored intent invalidates its preflight; never permit a
   // native effect request using evidence from an earlier composition.
   await expect(page.getByRole("button", { name: "Render native segments" })).toBeDisabled();
   await expect(page.getByLabel("First native production readiness")).toContainText("Run the read-only Film projection check");
   const savedRevision = await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
-  await repair.press("Enter");
+  await openLayer.press("Enter");
   const objectTree = page.getByRole("complementary", { name: "Canvas object tree" });
   const layer = objectTree.getByRole("button", { name: layerToRepair.name, exact: true });
   await expect(layer).toHaveAttribute("aria-pressed", "true");
   await expect(layer).toBeFocused();
   await expect(page.getByRole("button", { name: sceneToRepair.name, exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Editor preview timebase")).toHaveValue(profile.id);
-  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + savedRevision);
+  const revision = page.locator(".command-bar .revision-chip");
+  await expect(revision).toHaveText("r" + savedRevision);
+  await page.getByLabel("Canvas X", { exact: true }).fill("120");
+  await page.getByRole("button", { name: "Commit transform", exact: true }).click();
+  await expect(revision).toHaveText("r" + (savedRevision + 1));
+
+  await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
+  await expect(page.getByRole("region", { name: "Native Motion Canvas production" })).toBeFocused();
+  await expect(page.getByRole("list", { name: "Delivery profile index" })
+    .getByRole("button", { name: new RegExp(profile.name) })).toHaveAttribute("aria-pressed", "true");
+  const checkFilm = page.getByRole("button", { name: "Check Film projection" });
+  await expect(checkFilm).toBeInViewport();
+  await expect(report).toHaveCount(0);
+  await expect(render).toBeDisabled();
+  await checkFilm.press("Enter");
+  await expect(report).toContainText("384 planned frames at r" + (savedRevision + 1));
+  await expect(revision).toHaveText("r" + (savedRevision + 1));
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Back to Render", exact: true })).toHaveCount(0);
 });
 
 test("browser demo cannot invent native Film semantic projection readiness", async ({ page }) => {
