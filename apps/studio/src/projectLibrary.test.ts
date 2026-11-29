@@ -209,6 +209,22 @@ describe("retained project creation at the UI transport boundary", () => {
     expect(readProjectCreations(storage).copies[0].value).toBeNull();
   });
 
+  it.each([false, true])("handles a rejected grant without deleting another window's copy (replaced: %s)", async replaced => {
+    const storage = new SelectionMemoryStorage();
+    const waiting = deferred<unknown>();
+    const call = vi.fn<ProjectCreationInvoke>(() => waiting.promise);
+    const creation = createProjectWithRetainedIntent("Original project title", call, storage);
+    const original = readProjectCreations(storage).copies[0];
+    const replacement = original.raw + " ";
+    if (replaced) storage.setItem(original.key, replacement);
+    const failure = new Error("Exact creation permission refused");
+    const rejected = expect(creation).rejects.toBe(failure);
+    waiting.reject(failure);
+    await rejected;
+    expect(call.mock.calls.map(([command]) => command)).toEqual(["issue_project_creation_grant"]);
+    expect(storage.getItem(original.key)).toBe(replaced ? replacement : null);
+  });
+
   it("keeps a lost creation response under one UUID and recovery None never dispatches a new grant or creation", async () => {
     const storage = new SelectionMemoryStorage();
     let original: ProjectCreationIntent | undefined;
