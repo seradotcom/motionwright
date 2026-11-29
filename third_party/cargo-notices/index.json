@@ -144,6 +144,17 @@
       "version": "0.3.2"
     },
     {
+      "crate_sha256": "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4",
+      "name": "objc2-uniform-type-identifiers",
+      "record": {
+        "bytes": 7125,
+        "path": "third_party/cargo-notices/objc2-uniform-type-identifiers-0.3.2/record.json",
+        "sha256": "c2db0dcf9714df3b838091a37605f2907ee3e9182e278b2779840c3bdf14bc36"
+      },
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.3.2"
+    },
+    {
       "crate_sha256": "b2e5aaab980c433cf470df9d7af96a7b46a9d892d521a2cbbb2f8a4c16751e7f",
       "name": "objc2-web-kit",
       "record": {

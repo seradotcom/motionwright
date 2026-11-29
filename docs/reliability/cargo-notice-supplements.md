@@ -280,3 +280,10 @@ with the same 2498 bytes. The collector authenticates the exact locked archive
 and both README entries. A volume that reports only one spelling must resolve
 both spellings to the same regular file. Other duplicate archive members and
 source path collisions remain errors.
+
+The macOS build also selects objc2-uniform-type-identifiers 0.3.2. Its
+supplement binds the 14 published members to the framework package and
+its pinned generated submodule. The seven materialized source files
+match the original Git blobs. The upstream notice and all three
+official license references use the same authenticated text as the
+other Objective-C framework crates.
