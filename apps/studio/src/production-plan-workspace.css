@@ -1,0 +1,93 @@
+.production-plan-workspace {
+  container: production-plan / inline-size;
+}
+
+.production-plan-heading h2,
+.production-planned-shots h3,
+.production-approval h3 { margin: 0; }
+.production-plan-heading h2,
+.production-approval h3 { width: fit-content; scroll-margin-block-start: 12px; }
+
+.production-plan-heading h2:focus-visible,
+.production-workspace-header h1:focus-visible,
+.production-approval h3:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.production-plan-heading > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 15px;
+  margin-block-start: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.production-planned-shots {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: 14px;
+  border-block: 1px solid var(--border-soft);
+  padding-block: 16px;
+}
+
+.production-planned-shots-list { display: grid; gap: 5px; min-width: 0; }
+.production-planned-shots-list h3 { margin-block-end: 4px; }
+.production-planned-shot-options { display: grid; gap: 5px; min-width: 0; max-height: min(42dvh, 310px); overflow: auto; }
+.production-planned-shots-list .secondary-button { justify-self: start; margin-block-start: 6px; }
+
+.production-planned-shot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 34px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.production-planned-shot strong { overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
+.production-planned-shot span { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.production-planned-shot:hover { background: var(--tool-hover); }
+.production-planned-shot[aria-pressed="true"] { background: var(--accent-wash); }
+
+.production-planned-shots .production-shot {
+  min-width: 0;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--panel-radius);
+  background: var(--surface-2);
+}
+
+.production-plan-shot-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 7px; }
+.production-plan-gate { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+
+.production-plan-review {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--panel-radius);
+  background: var(--surface-2);
+}
+
+.production-plan-review dl,
+.production-plan-review ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.production-plan-review dt,
+.production-plan-review li strong { font-size: 12px; font-weight: 650; }
+.production-plan-review dd { margin: 3px 0 0; font-size: 12px; white-space: pre-wrap; }
+.production-plan-review :is(dd, p) { overflow-wrap: anywhere; }
+.production-plan-review li { padding-block-start: 8px; border-block-start: 1px solid var(--border-soft); }
+
+@container production-plan (max-width: 620px) {
+  .production-planned-shots { grid-template-columns: minmax(0, 1fr); }
+  .production-planned-shot-options { max-height: min(30dvh, 230px); }
+}

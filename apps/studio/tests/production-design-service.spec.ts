@@ -158,6 +158,7 @@ test("Production plan raw drafts, claim references and content-bound approval su
     expect(plan.concept).toBe(raw); expect(plan.reference_constraints).toEqual(["Keep the source reference", "Preserve the author override"]);
     expect(plan.shots[0].claim_ids).toEqual([claim.id]); expect(plan.shots[0].asset_ids).toEqual(digestAsset ? [digestAsset.id] : []); expect(plan.approval).toBeNull();
     await expect(page.getByLabel("Reviewer", { exact: true })).toHaveValue("Test editor");
+    await button(page, "Review exact plan").click();
     await button(page, "Approve this concept digest").click(); await revision(page, initial.revision + 2);
     final = await service.project(initial.id); expect(final.production_design!.plan!.approval).toMatchObject({ reviewer: "Test editor", note: "Content decision only for this exact authored test plan." });
     expect(final.production_design!.plan!.approval!.content_sha256).toMatch(/^[0-9a-f]{64}$/);
