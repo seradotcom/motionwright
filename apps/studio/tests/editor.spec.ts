@@ -786,9 +786,9 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   await page.addInitScript(({ initialBoot, initialJob }) => {
     const mock = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: {request?: {project_id?:string|null}}) => Promise<unknown> };
-      __TEST_RECEIPTS__: { calls: number; jobs: Array<Record<string, unknown>> };
+      __TEST_RECEIPTS__: { calls: number; historyReads: number[]; failRecent: boolean; jobs: Array<Record<string, unknown>> };
     };
-    mock.__TEST_RECEIPTS__ = { calls: 0, jobs: [structuredClone(initialJob)] };
+    mock.__TEST_RECEIPTS__ = { calls: 0, historyReads: [], failRecent: false, jobs: [structuredClone(initialJob)] };
     mock.__TAURI_INTERNALS__ = {
       invoke: async (command, args) => {
         if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
@@ -796,7 +796,21 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
         }
         if (command === "production_jobs") {
           mock.__TEST_RECEIPTS__.calls += 1;
+          if (mock.__TEST_RECEIPTS__.failRecent) throw new Error("Saved receipts are temporarily unavailable.");
           return structuredClone(mock.__TEST_RECEIPTS__.jobs);
+        }
+        if (command === "production_jobs_history") {
+          const cursor = (args?.request as {cursor?: {offset: number}} | undefined)?.cursor;
+          const offset = cursor?.offset ?? 0;
+          mock.__TEST_RECEIPTS__.historyReads.push(offset);
+          const historical = [
+            { ...initialJob, job_ref: "earlier-result", state: "failed" },
+            mock.__TEST_RECEIPTS__.jobs[0],
+            { ...initialJob, job_ref: "another-result", state: "failed" },
+          ];
+          return { items: [structuredClone(historical[offset])], total_jobs: historical.length,
+            next: offset + 1 < historical.length ? { latest_id: "history-watermark", receipt_count: 3, offset: offset + 1 } : null,
+            complete: offset + 1 === historical.length };
         }
         const profile = initialBoot.project.deliverables[0];
         const hint = {
@@ -877,10 +891,56 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
     mock.jobs[0].state = "succeeded";
   });
   await page.getByRole("button", { name: "Refresh production receipts" }).click();
-  await page.getByRole("button", { name: "Open original preview" }).press("Enter", { timeout: 5_000 });
+  const preview = page.getByRole("button", { name: "Open original preview", exact: true });
+  const back = page.getByRole("button", { name: "Back to jobs", exact: true });
+  const filter = page.getByRole("searchbox", { name: "Find production jobs", exact: true });
+  await expect(preview).toBeVisible();
+  await filter.fill(job.job_ref);
+  const setRecentFailure = (failRecent: boolean) => page.evaluate(value => {
+    (window as unknown as { __TEST_RECEIPTS__: { failRecent: boolean } }).__TEST_RECEIPTS__.failRecent = value;
+  }, failRecent);
+  await setRecentFailure(true);
+  const refresh = page.getByRole("button", { name: "Refresh production receipts", exact: true });
+  await refresh.click();
+  const readError = page.getByRole("alert").filter({ hasText: "Job receipts could not be read." });
+  await expect(readError).toContainText("Last successful local receipt snapshot is still shown");
+  await preview.press("Enter", { timeout: 5_000 });
   await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
   await expect(page.getByRole("button", { name: "Timeline", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("region", { name: "Program preview" }).getByRole("button", { name: "Show design" })).toBeVisible();
   await expect(page.locator(".tree-row.selected")).toContainText(fixtureBootstrap.project.scenes[1].name);
+  await back.press("Enter", { timeout: 5_000 });
+  await expect(ledger.getByRole("button", { name: "Open original preview", exact: true })).toBeFocused();
+  await expect(filter).toHaveValue(job.job_ref);
+  await expect(back).toHaveCount(0);
+  await expect(readError).toContainText("Last successful local receipt snapshot is still shown");
+  await setRecentFailure(false);
+
+  await page.getByRole("button", { name: "Browse full production history", exact: true }).click();
+  const history = page.getByRole("region", { name: "Historical production snapshot", exact: true });
+  const historicalLedger = page.getByRole("table", { name: "Historical production job receipts", exact: true });
+  const older = page.getByRole("button", { name: "Load older production jobs", exact: true });
+  await expect(history).toBeVisible();
+  await expect(older).toBeEnabled();
+  await older.click();
+  await historicalLedger.getByRole("button", { name: "Open original preview", exact: true }).press("Enter");
+  await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await back.press("Enter");
+  await expect(historicalLedger.getByRole("button", { name: "Open original preview", exact: true })).toBeFocused();
+  await expect(historicalLedger.getByRole("button", { name: "Open original preview", exact: true })).toBeInViewport();
+  await expect(filter).toHaveValue(job.job_ref);
+  await expect(page.getByText("2 of 3 persisted jobs", { exact: true })).toBeVisible();
+  const historyReads = () => page.evaluate(() => (
+    window as unknown as { __TEST_RECEIPTS__: { historyReads: number[] } }
+  ).__TEST_RECEIPTS__.historyReads);
+  expect(await historyReads()).toEqual([0, 1]);
+  await older.click();
+  await expect(page.getByText("Verified snapshot complete", { exact: true })).toBeVisible();
+  expect(await historyReads()).toEqual([0, 1, 2]);
+  await page.getByRole("button", { name: "Back to recent jobs", exact: true }).click();
+  await expect(readError).toBeVisible();
+  await refresh.click();
+  await expect(readError).toHaveCount(0);
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 });
