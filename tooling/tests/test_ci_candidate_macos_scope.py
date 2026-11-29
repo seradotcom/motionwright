@@ -210,6 +210,64 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
         self.assertFalse(observation["exact_target_observed"])
         ui.ax.perform.assert_not_called()
 
+    def test_cold_reopen_reads_heading_only_in_the_attached_web_area(self) -> None:
+        import sys
+        from unittest.mock import Mock
+
+        sys.path.insert(0, str(ROOT / "tooling"))
+        from macos_installed_first_use import cold_entry, controls, observe_project
+
+        ui = Mock()
+        ui.top_window.return_value = "window"
+        ui.await_target.side_effect = lambda lookup, _description: lookup()
+        ax = ui.ax
+        ax.app = "app"
+        ax.owns.side_effect = lambda element: element in {"app", "window"}
+        ax.element_pid.side_effect = lambda element: 1 if ax.owns(element) else 2
+        ax.equal.side_effect = lambda left, right: left == right
+        ax.flag.return_value = False
+        ax.actions.return_value = ("AXPress",)
+        ax.children.side_effect = lambda element, attribute="AXChildren": {
+            ("app", "AXWindows"): ("window",),
+            ("window", "AXChildren"): ("group",),
+            ("group", "AXChildren"): ("web",),
+            ("web", "AXChildren"): ("heading", "button"),
+            ("heading", "AXChildren"): ("name",),
+        }.get((element, attribute), ())
+        attributes = {
+            ("window", "AXTitle"): "Motionwright", ("window", "AXRole"): "AXWindow",
+            ("group", "AXRole"): "AXGroup", ("web", "AXRole"): "AXWebArea",
+            ("heading", "AXRole"): "AXHeading", ("name", "AXRole"): "AXStaticText",
+            ("name", "AXValue"): "Motion study", ("button", "AXRole"): "AXButton",
+            ("button", "AXTitle"): "Open project library",
+        }
+        relations = {
+            ("group", "AXParent"): "window", ("group", "AXWindow"): "window",
+            ("group", "AXTopLevelUIElement"): "window", ("web", "AXParent"): "group",
+            ("heading", "AXParent"): "web", ("name", "AXParent"): "heading",
+            ("button", "AXParent"): "web",
+        }
+        ax.text.side_effect = lambda element, key: attributes.get((element, key), "")
+        ax.value.side_effect = lambda element, key: relations.get((element, key))
+
+        self.assertEqual(cold_entry(ui, {}), "opened")
+        self.assertEqual(observe_project(ui, cold=True), "heading")
+        self.assertIsNone(controls(ui, "Open project library", "AXButton", read_attached_heading=True))
+        for key in (("group", "AXParent"), ("group", "AXWindow"),
+                    ("group", "AXTopLevelUIElement"), ("heading", "AXParent"),
+                    ("name", "AXParent")):
+            with self.subTest(disconnected=key):
+                original = relations[key]
+                relations[key] = "unrelated"
+                try:
+                    self.assertIsNone(cold_entry(ui, {}))
+                finally:
+                    relations[key] = original
+        attributes[("web", "AXRole")] = "AXGroup"
+        self.assertIsNone(cold_entry(ui, {}))
+        ax.actions.assert_not_called()
+        ax.perform.assert_not_called()
+
     def test_selected_contract_runs_on_every_macos_only_attempt(self) -> None:
         policy = job_source(self.workflow, "receipt-policy")
         self.assertEqual(

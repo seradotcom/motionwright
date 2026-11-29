@@ -140,8 +140,16 @@ def boundary_observation(ax, element, parent, window):
     }
 
 
-def controls(ui, name, role, observation=None, *, inspect_boundary=False):
+def is_attached_child(ax, child, parent, process):
+    if ax.element_pid(child) != process:
+        return False
+    reported_parent = ax.value(child, "AXParent")
+    return reported_parent is not None and ax.equal(reported_parent, parent)
+
+
+def controls(ui, name, role, observation=None, *, inspect_boundary=False, read_attached_heading=False):
     ax = ui.ax
+    read_attached_heading = read_attached_heading and role == "AXHeading"
     main = ui.top_window()
     windows = []
     for window in (main, *ax.children(ax.app, "AXWindows")):
@@ -151,6 +159,8 @@ def controls(ui, name, role, observation=None, *, inspect_boundary=False):
             windows.append(window)
     details = {"main_window_owned": ax.owns(main), "matching_windows": len(windows),
                "own_web_area": False, "foreign_child": False, "exact_target_observed": False}
+    if read_attached_heading:
+        details["attached_web_area"] = False
     if observation is not None:
         observation.update(details)
     require(len(windows) <= 1, "macos_first_use_ambiguous_window")
@@ -158,29 +168,43 @@ def controls(ui, name, role, observation=None, *, inspect_boundary=False):
         return None
 
     matches = []
-    queue = [(windows[0], 0)]
+    window = windows[0]
+    queue = [(window, 0, None, False)]
     deadline = time.monotonic() + 4
-    for index, (element, depth) in enumerate(queue):
+    for index, (element, depth, attached_process, in_web_area) in enumerate(queue):
         if index >= 260 or time.monotonic() >= deadline:
             break
         element_role = ax.text(element, "AXRole")
         if element_role == "AXWebArea":
-            details["own_web_area"] = True
+            in_web_area = True
+            details["own_web_area" if attached_process is None else "attached_web_area"] = True
         if depth < 14:
             for child in ax.children(element):
-                if ax.owns(child):
-                    queue.append((child, depth + 1))
-                elif ax.element_pid(child) not in (None, 0):
+                if attached_process is not None:
+                    if is_attached_child(ax, child, element, attached_process):
+                        queue.append((child, depth + 1, attached_process, in_web_area))
+                elif ax.owns(child):
+                    queue.append((child, depth + 1, None, False))
+                elif (process := ax.element_pid(child)) not in (None, 0):
                     details["foreign_child"] = True
-                    if inspect_boundary and "foreign_boundary" not in details:
-                        details["foreign_boundary"] = boundary_observation(
-                            ax, child, element, windows[0],
-                        )
-        if element_role != role:
+                    inspect = inspect_boundary and "foreign_boundary" not in details
+                    if inspect or read_attached_heading:
+                        boundary = boundary_observation(ax, child, element, window)
+                        if inspect:
+                            details["foreign_boundary"] = boundary
+                        # WebKit can present the saved view across a process boundary.
+                        # Read only within the branch linked back to this owned window.
+                        if (read_attached_heading and boundary["role"] in {"AXGroup", "AXWebArea"}
+                                and boundary["parent_matches"] and boundary["window_matches"]
+                                and boundary["top_level_matches"]):
+                            queue.append((child, depth + 1, process, False))
+        if element_role != role or (attached_process is not None and not in_web_area):
             continue
         if not any(ax.text(element, key) == name for key in ("AXTitle", "AXDescription", "AXValue")):
             if role != "AXHeading" or not any(
-                ax.owns(child) and ax.text(child, "AXRole") == "AXStaticText"
+                (ax.owns(child) if attached_process is None
+                 else is_attached_child(ax, child, element, attached_process))
+                and ax.text(child, "AXRole") == "AXStaticText"
                 and ax.text(child, "AXValue") == name
                 for child in ax.children(element)
             ):
@@ -204,7 +228,7 @@ def press(ui, name, guard):
 
 
 def cold_entry(ui, observation):
-    opened = controls(ui, PROJECT_TITLE, "AXHeading", observation)
+    opened = controls(ui, PROJECT_TITLE, "AXHeading", observation, read_attached_heading=True)
     if opened:
         return 'opened'
     saved = controls(ui, f"Open {PROJECT_TITLE}", "AXButton", observation)
@@ -215,8 +239,11 @@ def cold_entry(ui, observation):
     return None
 
 
-def observe_project(ui):
-    ui.await_target(lambda: controls(ui, PROJECT_TITLE, "AXHeading"), "saved project heading")
+def observe_project(ui, *, cold=False):
+    return ui.await_target(
+        lambda: controls(ui, PROJECT_TITLE, "AXHeading", read_attached_heading=cold),
+        "saved project heading",
+    )
 
 
 def main():
@@ -315,7 +342,7 @@ def main():
                     if entry == 'library':
                         press(ui, "Open project library", guard)
                     press(ui, f"Open {PROJECT_TITLE}", guard)
-                observe_project(ui)
+                observe_project(ui, cold=True)
         finally:
             second_ax.close()
         stage = "verify_reopened_sqlite"
