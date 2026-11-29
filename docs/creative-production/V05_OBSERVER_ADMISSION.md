@@ -139,6 +139,17 @@ decodes the original PNG. It checks both the saved project and the current
 owner policy before returning the review. The result is a technical
 observation. Creative and release approvals remain separate.
 
+The verifier can bind the signed observation to the saved project by signing an
+`observed-frame.json` payload with schema
+`motionwright.observation-evidence/2`. Keep the existing measurement fields
+and add `project_source` to the signed payload. The source object contains
+`generation` and `project_id` as UUID strings and `revision` as a
+nonnegative integer. Use the same compact, sorted-key JSON signing format.
+The PNG, producer digest, independent signer and owner policy checks still
+apply. A version 2 observation from another project, generation or revision
+is refused even when the PNG bytes match. Version 1 measurements remain
+readable as historical evidence and are ineligible for a saved project gate.
+
 ## Review through Native SDK
 
 For a saved PNG asset, place its signed evidence bundle under
@@ -149,8 +160,10 @@ Observe the saved Project resource with scope `signed-frame-inspection:<asset-uu
 a limit of one and no cursor. Native requires Host resource-read admission and
 the retained mounted Store. It verifies the PNG in the project's CAS, compares
 its SHA-256 with the signed frame and returns one observation for the exact
-saved revision. A revoked verifier yields `gate_eligible=false`. The observation
-carries the method, units, coverage, verifier version and measurement limits.
+saved revision. Eligibility requires a matching version 2 project source and
+current verifier admission. A revoked verifier yields `gate_eligible=false`.
+The observation carries the method, units, coverage, verifier version and
+measurement limits.
 Production effects and creative or release approval keep their existing authorization.
 
 ## Negative tests and limits

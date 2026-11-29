@@ -83,18 +83,73 @@ fn saved_project_accepts_only_current_independently_signed_observation() {
         "verifier_public_key_b64":STANDARD.encode(verifier.verifying_key().to_bytes()),
         "verifier_source_sha256":digest(source), "verifier_version":"1.0.0",
     }))).unwrap();
-    fs::write(evidence.join("observed-frame.json"), signed(&verifier, json!({
+    let payload = json!({
         "admission_id":"owner_png_dimension_v1", "coverage":"single_full_frame", "frame_index":0,
         "height":2, "limitations":limits, "method":"png_dimensions_v1", "producer_id":"native_example",
         "producer_sha256":producer_sha, "schema":"motionwright.observation-evidence/1",
         "source_frame_path":"frame.png", "source_frame_sha256":digest(&png_bytes), "units":"pixels",
         "verifier_id":"independent_png", "verifier_version":"1.0.0", "width":3,
-    }))).unwrap();
+    });
+    fs::write(
+        evidence.join("observed-frame.json"),
+        signed(&verifier, payload.clone()),
+    )
+    .unwrap();
 
     let scope = project.stamp();
     let inspect = || service.review_observer_evidence(project.id, &scope, &trust, &evidence);
+    let foreign = service.create_project("Unrelated observation").unwrap();
+    assert!(
+        !service
+            .review_observer_evidence(foreign.id, &foreign.stamp(), &trust, &evidence)
+            .unwrap()
+            .gate_eligible,
+        "a legacy signature without a project scope must not be eligible for another project"
+    );
+    let historical = inspect().unwrap();
+    assert!(!historical.gate_eligible);
+    assert!(!historical.verifier_revoked);
+    assert_eq!(historical.project_source, None);
+    assert_eq!(historical.width, 3);
+
+    let bound_source = json!({
+        "generation": project.generation,
+        "project_id": project.id,
+        "revision": project.revision,
+    });
+    let mut scoped = payload;
+    scoped["schema"] = json!("motionwright.observation-evidence/2");
+    scoped["project_source"] = bound_source.clone();
+    let mut other_scope = scoped.clone();
+    other_scope["project_source"] = json!({
+        "generation": foreign.generation,
+        "project_id": foreign.id,
+        "revision": foreign.revision,
+    });
+    fs::write(
+        evidence.join("observed-frame.json"),
+        signed(&verifier, other_scope),
+    )
+    .unwrap();
+    assert!(
+        inspect()
+            .unwrap_err()
+            .to_string()
+            .contains("different saved project revision")
+    );
+
+    fs::write(
+        evidence.join("observed-frame.json"),
+        signed(&verifier, scoped),
+    )
+    .unwrap();
     let valid = inspect().unwrap();
     assert!(valid.gate_eligible);
+    assert!(!valid.verifier_revoked);
+    assert_eq!(
+        serde_json::to_value(valid.project_source).unwrap(),
+        bound_source
+    );
     assert_eq!(
         (valid.width, valid.height, valid.owner_generation),
         (3, 2, 7)
@@ -105,8 +160,32 @@ fn saved_project_accepts_only_current_independently_signed_observation() {
         .unwrap();
     assert!(inspect().is_err());
     fs::write(evidence.join("owner-policy.json"), &revoked).unwrap();
-    assert!(!inspect().unwrap().gate_eligible);
+    let historical_revoked = inspect().unwrap();
+    assert!(!historical_revoked.gate_eligible);
+    assert!(historical_revoked.verifier_revoked);
     assert_eq!(service.project(project.id).unwrap(), project);
     fs::write(evidence.join("frame.png"), [1, 2]).unwrap();
     assert!(inspect().is_err());
+    fs::write(evidence.join("frame.png"), &png_bytes).unwrap();
+    let newer = service
+        .apply(
+            project.id,
+            &scope,
+            "new-scene",
+            &motionwright_domain::Change::AddScene {
+                name: "New scene".into(),
+                objective: "Advance the saved revision".into(),
+                duration_seconds: 6,
+            },
+        )
+        .unwrap()
+        .project;
+    let stale = service
+        .review_observer_evidence(project.id, &newer.stamp(), &trust, &evidence)
+        .unwrap_err();
+    assert!(
+        stale
+            .to_string()
+            .contains("different saved project revision")
+    );
 }

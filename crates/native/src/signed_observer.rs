@@ -163,6 +163,8 @@ mod tests {
             width: 320,
             height: 180,
             limitations: vec!["Dimensions only.".into()],
+            project_source: None,
+            verifier_revoked: false,
             gate_eligible: false,
         };
         assert!(require_attached_frame(&expected, &review).is_ok());

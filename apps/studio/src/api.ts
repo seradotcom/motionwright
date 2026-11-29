@@ -1008,14 +1008,25 @@ export interface SignedObserverReview {
   width: number;
   height: number;
   limitations: string[];
+  project_source: {project_id: string; generation: string; revision: number} | null;
+  verifier_revoked: boolean;
   gate_eligible: boolean;
 }
 
 export async function reviewSignedObserverEvidence(project: Project): Promise<SignedObserverReview | null> {
   if (!isTauri()) throw new Error("Signed evidence review requires the installed desktop app.");
-  return invoke<SignedObserverReview | null>("review_signed_observer_evidence", {
+  const result = await invoke<SignedObserverReview | null>("review_signed_observer_evidence", {
     request: {project_id: project.id, generation: project.generation, revision: project.revision},
   });
+  if (result === null) return result;
+  const source = result.project_source;
+  const bound = source?.project_id === project.id && source.generation === project.generation &&
+    source.revision === project.revision;
+  if ((source !== null && !bound) || typeof result.verifier_revoked !== "boolean" ||
+      result.gate_eligible !== (bound && !result.verifier_revoked)) {
+    throw new Error("The reviewed observation does not match this saved project revision.");
+  }
+  return result;
 }
 
 /** Native OS picker only: the WebView never receives the chosen path, file

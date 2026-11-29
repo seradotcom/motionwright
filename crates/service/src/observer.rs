@@ -22,6 +22,14 @@ const MAX_PNG: u64 = 32 * 1024 * 1024;
 const MAX_DECODED: usize = 4096 * 4096 * 8;
 const METHOD: &str = "png_dimensions_v1";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObserverProjectSource {
+    pub generation: Uuid,
+    pub project_id: Uuid,
+    pub revision: u64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct ObserverReview {
     pub owner_generation: u64,
@@ -36,6 +44,8 @@ pub struct ObserverReview {
     pub width: u32,
     pub height: u32,
     pub limitations: Vec<String>,
+    pub project_source: Option<ObserverProjectSource>,
+    pub verifier_revoked: bool,
     pub gate_eligible: bool,
 }
 
@@ -202,6 +212,8 @@ struct Observation {
     method: String,
     producer_id: String,
     producer_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project_source: Option<ObserverProjectSource>,
     schema: String,
     source_frame_path: String,
     source_frame_sha256: String,
@@ -288,7 +300,11 @@ fn decode_png(raw: &[u8], width: u32, height: u32) -> Result<()> {
         .map_err(|_| invalid("the PNG failed independent decoding"))
 }
 
-fn review(config: &Path, evidence: &Path) -> Result<ObserverReview> {
+fn review(
+    config: &Path,
+    evidence: &Path,
+    expected_source: ObserverProjectSource,
+) -> Result<ObserverReview> {
     let config = root(config)?;
     let evidence = root(evidence)?;
     require(
@@ -352,9 +368,23 @@ fn review(config: &Path, evidence: &Path) -> Result<ObserverReview> {
         serde_json::from_slice(&source(&evidence, "observed-frame.json", MAX_JSON)?)?;
     observed.verify(&verifier)?;
     let frame = observed.payload;
+    let project_source = match (frame.schema.as_str(), frame.project_source) {
+        ("motionwright.observation-evidence/1", None) => None,
+        ("motionwright.observation-evidence/2", Some(source)) => {
+            require(
+                source == expected_source,
+                "the signed observation belongs to a different saved project revision",
+            )?;
+            Some(source)
+        }
+        _ => {
+            return Err(invalid(
+                "the signed measurement has an unsupported project source binding",
+            ));
+        }
+    };
     require(
-        frame.schema == "motionwright.observation-evidence/1"
-            && frame.admission_id == admission.admission_id
+        frame.admission_id == admission.admission_id
             && frame.verifier_id == admission.verifier_id
             && frame.verifier_version == admission.verifier_version
             && frame.method == admission.method
@@ -403,7 +433,9 @@ fn review(config: &Path, evidence: &Path) -> Result<ObserverReview> {
         width: frame.width,
         height: frame.height,
         limitations: frame.limitations,
-        gate_eligible: !revoked,
+        project_source,
+        verifier_revoked: revoked,
+        gate_eligible: project_source.is_some() && !revoked,
     })
 }
 
@@ -422,7 +454,12 @@ impl StudioService {
             original.stamp() == *expected,
             "the saved project revision changed",
         )?;
-        let review = review(config, evidence)?;
+        let source = ObserverProjectSource {
+            project_id,
+            generation: original.generation,
+            revision: original.revision,
+        };
+        let review = review(config, evidence, source)?;
         require(
             self.project(project_id)? == original,
             "the saved project changed during observation",
