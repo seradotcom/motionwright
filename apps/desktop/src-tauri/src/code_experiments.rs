@@ -1,5 +1,7 @@
-use motionwright_service::{CodeExperimentDescriptor, PreparedCodeExperiment};
-use serde::Deserialize;
+use motionwright_service::{
+    CodeExperimentDescriptor, CodeExperimentReport, CompletedCodeExperiment, PreparedCodeExperiment,
+};
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -9,6 +11,7 @@ pub(super) struct CodeExperiments(Arc<Mutex<Plans>>);
 #[derive(Default)]
 struct Plans {
     pending: Option<PreparedCodeExperiment>,
+    completed: Option<CompletedCodeExperiment>,
     running: bool,
 }
 
@@ -19,7 +22,54 @@ pub(super) struct RunRequest {
     source_sha256: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct InstallRequest {
+    plan_id: Uuid,
+    source_sha256: String,
+    result_sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReadInstallationRequest {
+    pub project_id: Uuid,
+    pub expected: motionwright_domain::RevisionStamp,
+    pub installation_id: Uuid,
+}
+
+#[derive(Serialize)]
+pub(super) struct ExperimentRunResponse {
+    #[serde(flatten)]
+    report: CodeExperimentReport,
+    installation_candidate: Option<InstallationCandidate>,
+}
+
+#[derive(Serialize)]
+struct InstallationCandidate {
+    result_sha256: String,
+}
+
 pub(super) struct RunLease(CodeExperiments);
+
+impl RunLease {
+    pub(super) fn finish(
+        self,
+        completed: CompletedCodeExperiment,
+    ) -> Result<ExperimentRunResponse, String> {
+        let report = completed.report().clone();
+        let installation_candidate = completed
+            .installation_result_sha256()
+            .map(|result_sha256| InstallationCandidate { result_sha256 });
+        if installation_candidate.is_some() {
+            self.0.0.lock().map_err(|_| UNAVAILABLE)?.completed = Some(completed);
+        }
+        Ok(ExperimentRunResponse {
+            report,
+            installation_candidate,
+        })
+    }
+}
 
 impl Drop for RunLease {
     fn drop(&mut self) {
@@ -42,6 +92,7 @@ impl CodeExperiments {
         }
         let descriptor = prepared.descriptor().clone();
         plans.pending = Some(prepared);
+        plans.completed = None;
         Ok(descriptor)
     }
 
@@ -65,6 +116,27 @@ impl CodeExperiments {
         Ok((prepared, RunLease(self.clone())))
     }
 
+    pub(super) fn take_installation(
+        &self,
+        request: InstallRequest,
+    ) -> Result<(CompletedCodeExperiment, RunLease), String> {
+        let mut plans = self.0.lock().map_err(|_| UNAVAILABLE)?;
+        let Some(completed) = plans.completed.as_ref() else {
+            return Err(UNAVAILABLE.into());
+        };
+        let descriptor = &completed.report().descriptor;
+        if plans.running
+            || descriptor.plan_id != request.plan_id
+            || descriptor.source_sha256 != request.source_sha256
+            || completed.installation_result_sha256().as_deref() != Some(&request.result_sha256)
+        {
+            return Err(UNAVAILABLE.into());
+        }
+        let completed = plans.completed.take().ok_or(UNAVAILABLE)?;
+        plans.running = true;
+        Ok((completed, RunLease(self.clone())))
+    }
+
     pub(super) fn discard(&self, plan_id: Uuid) -> Result<(), String> {
         let mut plans = self.0.lock().map_err(|_| UNAVAILABLE)?;
         if plans
@@ -73,6 +145,13 @@ impl CodeExperiments {
             .is_some_and(|prepared| prepared.descriptor().plan_id == plan_id)
         {
             plans.pending = None;
+        }
+        if plans
+            .completed
+            .as_ref()
+            .is_some_and(|completed| completed.report().descriptor.plan_id == plan_id)
+        {
+            plans.completed = None;
         }
         Ok(())
     }
@@ -133,16 +212,126 @@ mod tests {
                 .retain(service.prepare_code_experiment(request.clone()).unwrap())
                 .is_err()
         );
-        let report = service.run_code_experiment(prepared).unwrap();
+        let completed = service.complete_code_experiment(prepared).unwrap();
+        let report = completed.report();
         assert!(!report.installed && !report.gate_eligible);
         assert_eq!(report.observations[0].scene_id, scene_id);
         assert_eq!(report.observations[0].value.as_deref(), Some("0"));
+        let result_sha256 = lease
+            .finish(completed)
+            .unwrap()
+            .installation_candidate
+            .unwrap()
+            .result_sha256;
+        assert!(
+            service
+                .read_code_installation(project.id, &project.stamp(), plan.plan_id)
+                .unwrap()
+                .is_none()
+        );
+        let install = |result_sha256| InstallRequest {
+            plan_id: plan.plan_id,
+            source_sha256: plan.source_sha256.clone(),
+            result_sha256,
+        };
+        assert!(registry.take_installation(install("b".repeat(64))).is_err());
+        let (approved, installation_lease) = registry
+            .take_installation(install(result_sha256.clone()))
+            .unwrap();
+        assert!(
+            registry
+                .take_installation(install(result_sha256.clone()))
+                .is_err()
+        );
+        let receipt = service.install_code_experiment(approved).unwrap();
+        assert_eq!(receipt.plan_id, plan.plan_id);
+        assert_eq!(receipt.source_sha256, plan.source_sha256);
+        assert_eq!(receipt.result_sha256, result_sha256);
+        drop(installation_lease);
+        let reopened = StudioService::open(tmp.path().join("original.sqlite3")).unwrap();
         assert_eq!(
-            service.project(project.id).unwrap().stamp(),
+            reopened.project(project.id).unwrap().stamp(),
             project.stamp()
         );
-        drop(lease);
+        assert_eq!(
+            reopened
+                .read_code_installation(project.id, &project.stamp(), receipt.installation_id)
+                .unwrap(),
+            Some(receipt.clone())
+        );
+        let duplicate = service
+            .complete_code_experiment(service.prepare_code_experiment(request.clone()).unwrap())
+            .unwrap();
+        assert_eq!(
+            service.install_code_experiment(duplicate).unwrap_err(),
+            motionwright_service::CodeExperimentFailure::InstallationVersionExists
+        );
+        let mut stopped = request.clone();
+        stopped.source.wat =
+            r#"(module (func (export "measure") (param i64 i64 i64) (result i64) unreachable))"#
+                .into();
+        let stopped = service
+            .complete_code_experiment(service.prepare_code_experiment(stopped).unwrap())
+            .unwrap();
+        assert!(stopped.report().observations[0].stopped);
+        assert_eq!(
+            service.install_code_experiment(stopped).unwrap_err(),
+            motionwright_service::CodeExperimentFailure::InstallationUnavailable
+        );
+        let stale = service
+            .complete_code_experiment(service.prepare_code_experiment(request.clone()).unwrap())
+            .unwrap();
+        let updated = service
+            .apply(
+                project.id,
+                &project.stamp(),
+                "next-scene",
+                &Change::AddScene {
+                    name: "Newer scene".into(),
+                    objective: "Advance the revision".into(),
+                    duration_seconds: 6,
+                },
+            )
+            .unwrap()
+            .project;
+        assert_eq!(
+            service.install_code_experiment(stale).unwrap_err(),
+            motionwright_service::CodeExperimentFailure::StaleProject
+        );
+        assert_eq!(
+            reopened
+                .read_code_installation(project.id, &updated.stamp(), receipt.installation_id)
+                .unwrap(),
+            Some(receipt.clone())
+        );
+        let local_use = reopened
+            .prepare_installed_code_experiment(
+                motionwright_service::InstalledCodeExperimentRequest {
+                    project_id: project.id,
+                    expected: updated.stamp(),
+                    scene_ids: vec![scene_id],
+                    installation_id: receipt.installation_id,
+                },
+            )
+            .unwrap();
+        assert_eq!(local_use.descriptor().source_sha256, plan.source_sha256);
+        assert_eq!(
+            local_use.descriptor().source_installation_id,
+            Some(plan.plan_id)
+        );
+        assert_ne!(local_use.descriptor().plan_id, plan.plan_id);
+        let reused = reopened.complete_code_experiment(local_use).unwrap();
+        assert_eq!(reused.report().observations[0].value.as_deref(), Some("0"));
+        assert!(reused.installation_result_sha256().is_none());
+        assert_eq!(
+            reopened.install_code_experiment(reused).unwrap_err(),
+            motionwright_service::CodeExperimentFailure::InstallationUnavailable
+        );
         assert!(registry.take(take(plan.source_sha256)).is_err());
+        let request = CodeExperimentRequest {
+            expected: updated.stamp(),
+            ..request
+        };
         let other = registry
             .retain(service.prepare_code_experiment(request).unwrap())
             .unwrap();

@@ -1977,14 +1977,30 @@ async fn prepare_code_experiment(
 }
 
 #[tauri::command]
+async fn prepare_installed_code_experiment(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: motionwright_service::InstalledCodeExperimentRequest,
+) -> Result<motionwright_service::CodeExperimentDescriptor, String> {
+    let service = state.service.clone();
+    let plans = state.code_experiments.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let prepared = service
+            .prepare_installed_code_experiment(request)
+            .map_err(code_experiment_error)?;
+        plans.retain(prepared)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn run_code_experiment(
     mut owner: desktop_owner::OwnerInvocation,
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     request: code_experiments::RunRequest,
-) -> Result<Option<motionwright_service::CodeExperimentReport>, String> {
-    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogResult};
-
+) -> Result<Option<code_experiments::ExperimentRunResponse>, String> {
     let (prepared, lease) = state.code_experiments.take(request)?;
     let descriptor = prepared.descriptor();
     let question = format!(
@@ -1997,14 +2013,7 @@ async fn run_code_experiment(
         descriptor.fuel_per_fixture,
     );
     let confirmed = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        let decision = window
-            .dialog()
-            .message(question)
-            .title("Confirm code experiment")
-            .parent(&window)
-            .buttons(MessageDialogButtons::YesNo)
-            .blocking_show_with_result();
-        matches!(decision, MessageDialogResult::Yes).then_some((prepared, lease))
+        ask_code_owner(&window, "Confirm code experiment", question).then_some((prepared, lease))
     })
     .await
     .map_err(|error| error.to_string())?;
@@ -2013,10 +2022,84 @@ async fn run_code_experiment(
     };
     let service = state.service.clone();
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let completed = service
+            .complete_code_experiment(prepared)
+            .map_err(code_experiment_error)?;
+        lease.finish(completed).map(Some)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn install_code_experiment(
+    mut owner: desktop_owner::OwnerInvocation,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    request: code_experiments::InstallRequest,
+) -> Result<Option<motionwright_service::CodeInstallationReceipt>, String> {
+    let (completed, lease) = state.code_experiments.take_installation(request)?;
+    let descriptor = &completed.report().descriptor;
+    let result_sha256 = completed
+        .installation_result_sha256()
+        .ok_or("The exact experiment is unavailable for installation.")?;
+    let question = format!(
+        "Install version {} of the reviewed local code?\n\n\
+         Source SHA-256 {}\nResult SHA-256 {}\nProject {} · Revision {}\n\n\
+         The code can read selected scene counts inside the bounded runtime.",
+        descriptor.method_version,
+        descriptor.source_sha256,
+        result_sha256,
+        descriptor.project_id,
+        descriptor.expected.revision,
+    );
+    let confirmed = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        ask_code_owner(&window, "Confirm versioned code installation", question)
+            .then_some((completed, lease))
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let Some((completed, lease)) = confirmed else {
+        return Ok(None);
+    };
+    let service = state.service.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
         let _lease = lease;
         service
-            .run_code_experiment(prepared)
+            .install_code_experiment(completed)
             .map(Some)
+            .map_err(code_experiment_error)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn ask_code_owner(window: &tauri::WebviewWindow, title: &str, question: String) -> bool {
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogResult};
+    let decision = window
+        .dialog()
+        .message(question)
+        .title(title)
+        .parent(window)
+        .buttons(MessageDialogButtons::YesNo)
+        .blocking_show_with_result();
+    matches!(decision, MessageDialogResult::Yes)
+}
+
+#[tauri::command]
+async fn read_code_installation(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: code_experiments::ReadInstallationRequest,
+) -> Result<Option<motionwright_service::CodeInstallationReceipt>, String> {
+    let service = state.service.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        service
+            .read_code_installation(
+                request.project_id,
+                &request.expected,
+                request.installation_id,
+            )
             .map_err(code_experiment_error)
     })
     .await
@@ -2041,6 +2124,10 @@ fn code_experiment_error(error: motionwright_service::CodeExperimentFailure) -> 
         FixtureScope => "Choose a saved scene in the current project.",
         Busy => "Another code experiment is already prepared or running.",
         Expired => "The experiment expired. Inspect the current source again.",
+        InstallationUnavailable => "The exact local installation is unavailable.",
+        InstallationVersionExists => {
+            "That method version is already installed in the current project."
+        }
         StaleProject | ProjectUnavailable => {
             "The saved project changed. Inspect the current source again."
         }
@@ -5739,8 +5826,11 @@ fn main() {
             native_blender_lit_source,
             prepare_blender_lit_still,
             prepare_code_experiment,
+            prepare_installed_code_experiment,
             run_code_experiment,
             discard_code_experiment,
+            install_code_experiment,
+            read_code_installation,
             start_blender_lit_still,
             read_original_blender_lit_still,
             preview_blender_lit_still,

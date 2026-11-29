@@ -29,6 +29,7 @@ mod capture_evidence;
 mod cas_retention;
 #[cfg(test)]
 mod cas_retention_process_tests;
+mod code_installations;
 mod derived_cache;
 mod file_import;
 mod identity_evidence;
@@ -49,6 +50,7 @@ pub use apply_receipt_binding::{
     apply_request_digest_v1,
 };
 pub use cas_retention::{CasBlobLease, CasRecoveryReport, CasRetentionPolicy};
+pub use code_installations::{CodeInstallationOriginal, CodeInstallationReceipt};
 pub use derived_cache::{DERIVED_CACHE_FORMAT_VERSION, DerivedCacheHit, DerivedCacheRecord};
 pub use file_import::{
     FileImportCaptureTarget, FileImportIntent, RecordedFileImport, StagedFileImport,
@@ -117,6 +119,8 @@ pub enum StorageError {
     NotFound,
     #[error("stale project base: expected revision {expected}, current revision {actual}")]
     Conflict { expected: u64, actual: u64 },
+    #[error("invalid or mismatched local code installation")]
+    InvalidCodeInstallation,
     #[error("request id was reused with a different payload")]
     RequestReuse,
     #[error("invalid apply receipt: {0}")]
