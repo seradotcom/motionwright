@@ -2184,8 +2184,15 @@ export default function App() {
         source, current: () => projectViewRevision(viewRef.current), requestedProjectId: committed.project_id,
         load: async () => {
           const current = await openSavedProjectView(committed.project_id);
-          const generation = current.kind === "full" ? current.boot.project.generation : current.head.identity.generation;
-          if (generation !== committed.generation) throw new Error("The saved project no longer belongs to the original import generation.");
+          const identity = current.kind === "full"
+            ? { generation: current.boot.project.generation, revision: String(current.boot.project.revision) }
+            : current.head.identity;
+          if (identity.generation !== committed.generation) {
+            throw new Error("The saved project no longer belongs to the original import generation.");
+          }
+          if (compareDecimalRevision(identity.revision, committed.inspectedRevision) < 0) {
+            throw new Error("The saved project revision predates the original import. Its continuity copy was preserved.");
+          }
           return current;
         },
         view: projectViewRevision, publish: publishOpenedView, pending: setBusy,

@@ -12,11 +12,12 @@ export class PortableImportSourceChanged extends Error {
   }
 }
 
-export interface BundleImportCommit {
+interface RecoveredBundleImport {
   operation_id: string;
   project_id: string;
   generation: string;
   fingerprint: string;
+  inspectedRevision: string;
 }
 interface RetainedBundleImport {
   schema: "motionwright.bundle-import-continuity/1";
@@ -144,7 +145,7 @@ async function recoveryInvoke(command: string, args: Record<string, unknown>): P
  * request a grant, replay an import, or replace a current project document. */
 export async function recoverRetainedBundleImport(
   copy: BundleImportCopy, call: Invoke = recoveryInvoke, storage: StorageView = storageView(),
-): Promise<BundleImportCommit | null> {
+): Promise<RecoveredBundleImport | null> {
   const value = currentCopy(copy, storage);
   const result = await call("recover_project_bundle_import", {
     request: { project_id: value.plan.project_id, fingerprint: value.plan.fingerprint },
@@ -157,7 +158,13 @@ export async function recoverRetainedBundleImport(
     || result.fingerprint !== value.plan.fingerprint) {
     throw new Error("The original import binding is inconsistent. Its continuity copy was preserved.");
   }
-  return result as unknown as BundleImportCommit;
+  return {
+    operation_id: result.operation_id,
+    project_id: result.project_id,
+    generation: result.generation,
+    fingerprint: result.fingerprint,
+    inspectedRevision: value.plan.revision,
+  };
 }
 /** Explicit removal only; canonical projects, CAS and commit markers remain. */
 export function discardBundleImportCopy(copy: BundleImportCopy, storage: StorageView = storageView()): void {
