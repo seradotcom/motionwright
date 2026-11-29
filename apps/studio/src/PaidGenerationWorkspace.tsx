@@ -1,15 +1,15 @@
-import {useEffect,useRef,useState} from 'react';
-import {FileCheck,RefreshCw,ShieldCheck,ShieldAlert} from 'lucide-react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {Plus,ShieldCheck} from 'lucide-react';
 import type {Change,Project,Scene} from './types';
 import type {
  PaidGenerationKind,PaidGenerationSpec,PaidGenerationEdit,
- PaidGenerationDraftPreview,PaidGenerationReservationPreview,
- PaidGenerationJournalObservation
+ PaidGenerationJournalObservation,PaidGenerationJob
 } from './paidGenerationTypes';
 import {
  nativePaidGenerationJournal,nativePaidGenerationPreflight,
  nativePaidGenerationReservePreflight
 } from './api';
+import './production-records.css';
 
 const hex=/^[0-9a-f]{64}$/;
 const desktop=():boolean=>typeof window!=='undefined'&&'__TAURI_INTERNALS__'in window;
@@ -17,7 +17,7 @@ const displayMoney=(micros:number)=>{
  if(!Number.isSafeInteger(micros)||micros<0)return 'INVALID COST';
  const whole=Math.floor(micros/1_000_000);
  const fractional=String(micros%1_000_000).padStart(6,'0');
- return `$${whole}.${fractional} USD (declared, unverified)`;
+ return `$${whole}.${fractional} USD`;
 };
 function toMicroUsd(value:string):number{
  const found=/^(0|[1-9][0-9]{0,5})(?:\.([0-9]{1,6}))?$/.exec(value.trim());
@@ -34,10 +34,13 @@ async function sourceDigest(value:string):Promise<string>{
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 type Candidate={kind:'create'|'reserve';edit:PaidGenerationEdit;baseRevision:number;sourceKey:string;
- message:string;preview:PaidGenerationDraftPreview|PaidGenerationReservationPreview};
+ message:string};
 export default function PaidGenerationWorkspace({
  project,scene,busy,commit
 }:{project:Project;scene:Scene|null;busy:boolean;commit:(change:Change)=>Promise<void>}){
+ const heading=useRef<HTMLHeadingElement>(null);
+ const setupHeading=useRef<HTMLHeadingElement>(null);
+ const reviewHeading=useRef<HTMLHeadingElement>(null);
  const [journal,setJournal]=useState<PaidGenerationJournalObservation|null>(null);
  const [loading,setLoading]=useState(false);
  const [working,setWorking]=useState(false);
@@ -56,7 +59,14 @@ export default function PaidGenerationWorkspace({
  const [policySha,setPolicySha]=useState('');
  const [budgetUsd,setBudgetUsd]=useState('1.00');
  const native=desktop();
- const sourceKey=[project.id,project.generation,project.revision,scene?.id ?? ""].join(":");
+ const sourceKey=JSON.stringify([project.id,project.generation,project.active_branch,project.revision,scene?.id ?? null]);
+ const currentReview=pending?.sourceKey===sourceKey?pending:null;
+ const focusSection=(target:HTMLElement|null)=>{
+  target?.focus({preventScroll:true});
+  target?.scrollIntoView({block:"start",inline:"nearest"});
+ };
+ useLayoutEffect(()=>{focusSection(heading.current);},[]);
+ useLayoutEffect(()=>{if(currentReview)focusSection(reviewHeading.current);},[currentReview]);
  const latest=useRef(sourceKey);latest.current=sourceKey;
  const mounted=useRef(true);
  const serial=useRef(0);
@@ -73,7 +83,7 @@ export default function PaidGenerationWorkspace({
    if(active)setLoading(false);
   });
   return()=>{active=false;};
- },[native,project.id,project.generation,project.revision]);
+ },[native,project.id,project.generation,project.active_branch,project.revision]);
  const preview=async(action:'create'|'reserve',jobId?:string)=>{
   const token=++serial.current;
   const current=()=>mounted.current && serial.current===token && latest.current===sourceKey;
@@ -86,9 +96,9 @@ export default function PaidGenerationWorkspace({
     if(!current())return;
     if(checked.provider_called||checked.payment_charged||checked.owner_execution_grant)
      throw new Error('Unsafe paid reservation preflight response.');
-    setPending({kind:'reserve',edit:checked.normalized_edit,preview:checked,
+    setPending({kind:'reserve',edit:checked.normalized_edit,
       baseRevision:project.revision,sourceKey,
-      message:'Record the fixed maximum budget once in SQLite. This does not call or charge a provider.'});
+      message:'Set aside this amount in the project ledger.'});
     return;
    }
    if(!scene)throw new Error('Select an existing saved scene before preparing a paid source request.');
@@ -110,9 +120,9 @@ export default function PaidGenerationWorkspace({
    if(checked.provider_called||checked.payment_charged||checked.owner_execution_grant
      ||checked.committed||checked.provider_capability_signature_verified)
      throw new Error('Preflight tried to imply remote execution or verified provider identity.');
-   setPending({kind:'create',edit:checked.normalized_edit,preview:checked,
+   setPending({kind:'create',edit:checked.normalized_edit,
     baseRevision:project.revision,sourceKey,
-    message:'Save this pilot INTENT only. No media generation, API request, payment or consent is authorized.'});
+    message:'Record the pilot specification for later review.'});
   }catch(e){if(current())setError(errorText(e));}finally{if(current())setWorking(false);}
  };
  const save=async()=>{
@@ -127,25 +137,94 @@ export default function PaidGenerationWorkspace({
    if(current())setPending(null);
   }catch(e){if(current())setError(errorText(e));}finally{if(current())setWorking(false);}
  };
- return <section className="production-plan" aria-label="Paid generation source intent and budget journal">
-   <div className="production-section-title"><ShieldCheck size={18}/><div>
-    <h2>Generation budget journal</h2>
-    <p>Owner decisions and uncertain external tasks. No live provider connection, charge, signed consent or generated output.</p>
-   </div></div>
-   <p className="production-help">This version records exact semantic intent, one budget reservation, declared source metadata and an auditable task outcome. Real-person requests are not admitted through this journal. It does not promise a provider job is available. Real image, video, TTS or presenter generation requires a separately installed, owner-authorized provider adapter.</p>
-   {!native&&<p role="status" className="production-notice">Browser demo — read-only; cannot fabricate paid API calls, charges, tasks or approvals.</p>}
-   <div className="production-plan-grid">
-    <div className="native-difference"><strong>Maximum budgets reserved</strong>
-     <p>{journal?displayMoney(journal.budget.project_reserved_microusd):'Unverified / unavailable'}</p>
+ const observed=journal?.project_id===project.id && journal.generation===project.generation &&
+   journal.revision===project.revision ? journal : null;
+ const jobs=!native||observed ? project.paid_generation?.jobs??[] : [];
+ const currentRows=scene ? jobs.filter(job=>job.spec.scene_id===scene.id) : jobs;
+ const otherRows=scene ? jobs.filter(job=>job.spec.scene_id!==scene.id) : [];
+ const hasSpendReport=jobs.some(job=>job.provider_reported_spend_microusd!==null);
+ const budget=observed?.budget ?? (!native && project.paid_generation ? {
+   project_reserved_microusd:jobs.reduce((sum,job)=>sum+job.reserved_microusd,0),
+   unresolved_reserved_microusd:jobs.reduce((sum,job)=>sum+
+     (job.state==="reserved"||job.state==="unknown_outcome"?job.reserved_microusd:0),0),
+   provider_reported_cost_microusd:jobs.reduce((sum,job)=>sum+(job.provider_reported_spend_microusd??0),0),
+ } : null);
+ const cap=currentReview?.edit.kind==="create" ? currentReview.edit.spec.max_charge_microusd
+   : currentReview?.edit.event.kind.kind==="reserve" ? currentReview.edit.event.kind.maximum_charge_microusd : null;
+ const renderRequest=(job:PaidGenerationJob)=>(
+  <article key={job.spec.id} className="production-record">
+   <h4>{job.spec.kind} <span className="production-record-status">({job.state.replaceAll("_"," ")})</span></h4>
+   <p>{job.spec.model_id} ({job.spec.model_version})</p>
+   <dl className="production-record-metadata">
+    <div><dt>Attempt cap</dt><dd>{displayMoney(job.spec.max_charge_microusd)}</dd></div>
+    <div><dt>Reported spend</dt><dd>{job.provider_reported_spend_microusd===null?"Unknown":displayMoney(job.provider_reported_spend_microusd)}</dd></div>
+    {job.task_id && <div><dt>Task reference</dt><dd>{job.task_id}</dd></div>}
+   </dl>
+   {job.state==="unknown_outcome" && <p className="production-record-status">
+    Outcome unknown. The reservation stays held pending an observation of this task.
+   </p>}
+   {observed && job.state==="draft" && <div className="production-button-row">
+    <button type="button" className="secondary-button" disabled={busy||working}
+      onClick={()=>void preview("reserve",job.spec.id)}>Review reservation</button>
+   </div>}
+   <details>
+    <summary>Request details</summary>
+    <dl className="production-record-metadata">
+     <div><dt>Provider</dt><dd>{job.spec.provider_id}</dd></div>
+     <div><dt>Intent fingerprint</dt><dd>{job.spec.logical_idempotency_sha256}</dd></div>
+     <div><dt>Capability fingerprint</dt><dd>{job.spec.capability_receipt_sha256}</dd></div>
+     <div><dt>Usage policy fingerprint</dt><dd>{job.spec.rights_policy_sha256}</dd></div>
+    </dl>
+   </details>
+  </article>
+ );
+ return <section className="production-plan production-records" aria-label="Paid generation source intent and budget journal">
+   <header className="production-records-heading">
+    <h2 ref={heading} tabIndex={-1}>Generation budget journal</h2>
+    <p>{native?"Provider connection unavailable.":"Browser preview (read-only)."}</p>
+    {native && scene && <div className="production-button-row">
+      <button type="button" className="secondary-button" disabled={busy||working} onClick={()=>{
+        setDraftId(crypto.randomUUID());setCampaignId(crypto.randomUUID());setPending(null);setError(null);
+        focusSection(setupHeading.current);
+      }}>
+       <Plus size={14} aria-hidden="true"/> New pilot
+      </button>
+    </div>}
+   </header>
+   <section className="production-records-section" aria-labelledby="generation-journal-requests">
+    <h3 id="generation-journal-requests">{scene ? "Scene requests" : "Project requests"}</h3>
+    {scene && <p>{scene.name}</p>}
+    {budget && <dl className="production-record-metadata production-budget-summary" aria-label="Project budget">
+     <div><dt>Project reserved</dt><dd>{displayMoney(budget.project_reserved_microusd)}</dd></div>
+     <div><dt>Held for open attempts</dt><dd>{displayMoney(budget.unresolved_reserved_microusd)}</dd></div>
+     <div><dt>Reported spend</dt><dd>{hasSpendReport?displayMoney(budget.provider_reported_cost_microusd):"Unknown"}</dd></div>
+    </dl>}
+    {loading && <p className="production-help" role="status">Reading saved requests…</p>}
+    {(!native||observed) && currentRows.length===0 && <p>No saved requests for {scene ? "this scene" : "this project"}.</p>}
+    {currentRows.map(renderRequest)}
+    {otherRows.length>0 && <details>
+      <summary>Requests from other scenes ({otherRows.length})</summary>
+      {otherRows.map(renderRequest)}
+    </details>}
+   </section>
+   {currentReview && <section className="production-records-section" aria-labelledby="generation-review-heading">
+    <h3 id="generation-review-heading" ref={reviewHeading} tabIndex={-1}>
+      {currentReview.kind==="create"?"Review pilot intent":"Review budget reservation"}
+    </h3>
+    <p>{currentReview.message}</p>
+    <dl className="production-record-metadata">
+     <div><dt>Project revision</dt><dd>r{currentReview.baseRevision}</dd></div>
+     {cap!==null && <div><dt>Attempt cap</dt><dd>{displayMoney(cap)}</dd></div>}
+    </dl>
+    <div className="production-button-row">
+     <button type="button" className="primary-button" disabled={busy||working}
+       onClick={()=>void save()}>Save ledger record</button>
     </div>
-    <div className="native-difference"><strong>Reserved against uncertain outcomes</strong>
-     <p>{journal?displayMoney(journal.budget.unresolved_reserved_microusd):'Unverified / unavailable'}</p>
-    </div>
-   </div>
-   <div className="production-section-title"><FileCheck size={17}/><div>
-    <h3>Prepare an original synthetic pilot</h3>
-    <p>A pilot must be accepted before any later batch can reserve spend.</p>
-   </div></div>
+   </section>}
+   {error && <p className="production-error" role="alert">{error}</p>}
+   {native && <section className="production-records-section" aria-labelledby="generation-setup-heading">
+   <h3 id="generation-setup-heading" ref={setupHeading} tabIndex={-1}>Prepare an original synthetic pilot</h3>
+   <p>The pilot is the first request in a campaign.</p>
    <div className="production-plan-grid">
     <label className="production-field"><span>Original capability</span><select value={kind} disabled={working||busy}
       onChange={e=>{setKind(e.target.value as PaidGenerationKind);setPending(null);}}>
@@ -175,30 +254,8 @@ export default function PaidGenerationWorkspace({
      disabled={working||busy} onChange={e=>{setVisibleLabel(e.target.value);setPending(null);}}/></label>
    <div className="production-button-row">
     <button type="button" className="secondary-button" disabled={!native||!scene||busy||working}
-      onClick={()=>void preview('create')}><ShieldCheck size={14}/> Preflight original pilot (no spend)</button>
-    <button type="button" className="secondary-button" disabled={busy||working}
-      onClick={()=>{setDraftId(crypto.randomUUID());setCampaignId(crypto.randomUUID());setPending(null);}}>New campaign identity</button>
+      onClick={()=>void preview('create')}><ShieldCheck size={14} aria-hidden="true"/> Review pilot intent</button>
    </div>
-   {error&&<p className="production-error" role="alert">{error}</p>}
-   {pending && pending.sourceKey===sourceKey && <div className="native-difference" role="status">
-    <strong>{pending.kind==='create'?'Original pilot intent preview':'Recorded budget reservation preview'}</strong>
-    <p>{pending.message}</p>
-    <p>Based on exact project revision {pending.baseRevision}; provider signature, consent authentication, task execution and billing remain unverified.</p>
-    <button type="button" className="primary-button" disabled={busy||working||pending.baseRevision!==project.revision||pending.sourceKey!==sourceKey}
-      onClick={()=>void save()}>Commit this project ledger record only</button>
-   </div>}
-   <div className="production-section-title"><RefreshCw size={17}/><div>
-    <h3>Persistent logical requests</h3><p>Unknown provider outcomes must be reconciled with the same task ID or idempotency key; never re-submitted automatically.</p>
-   </div></div>
-   {loading&&<p className="production-help">Reading revision-bound SQLite journal…</p>}
-   {journal?.rows.length===0&&<p className="production-help">No saved paid-generation intent exists in this project yet.</p>}
-   {journal?.rows.map(row=><article key={row.job_id} className="native-difference">
-    <strong>{row.kind} · {row.state.replaceAll('_',' ')} · {row.model_id} / {row.model_version}</strong>
-    <p className="mono">Intent {row.source_sha256.slice(0,18)}… · task {row.known_task_id??'not confirmed'}</p>
-    <p>Per-attempt cap: {displayMoney(row.max_charge_microusd)} · report: {row.reported_spend_microusd===null?'unknown':displayMoney(row.reported_spend_microusd)}</p>
-    {row.reconciliation_query&&<p className="production-help"><ShieldAlert size={13}/> UNKNOWN outcome — query only existing task {row.reconciliation_query.known_task_id??'by semantic idempotency key'}. No new paid submission.</p>}
-    {row.state==='draft'&&<button type="button" className="secondary-button" disabled={!native||busy||working}
-      onClick={()=>void preview('reserve',row.job_id)}>Preflight ledger budget reservation (NOT a payment)</button>}
-   </article>)}
+   </section>}
  </section>;
 }

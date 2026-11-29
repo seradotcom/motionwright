@@ -57,7 +57,7 @@ async function openJournal(page:Page) {
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByRole("button",{name:"Generation journal",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"Generation budget journal",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Generation budget journal",exact:true})).toBeFocused();
 }
 async function fillSource(page:Page) {
   await page.getByLabel("Provider capability source SHA-256").fill("a".repeat(64));
@@ -70,21 +70,25 @@ test("desktop preflight, intent commit, and exact reservation are separate user 
   await openJournal(page);
   await fillSource(page);
   const revision=await page.locator(".revision-chip").innerText();
-  await page.getByRole("button",{name:"Preflight original pilot (no spend)",exact:true}).click();
-  const confirm=page.getByRole("button",{name:"Commit this project ledger record only",exact:true});
+  await page.getByRole("button",{name:"Review pilot intent",exact:true}).click();
+  const confirm=page.getByRole("button",{name:"Save ledger record",exact:true});
+  const review=page.getByRole("heading",{name:"Review pilot intent",exact:true});
+  await expect(review).toBeFocused();
+  await expect(page.getByRole("region",{name:"Review pilot intent"}).getByText("$1.500001 USD",{exact:true})).toBeVisible();
   await expect(confirm).toBeVisible();
   await expect(page.locator(".revision-chip")).toHaveText(revision);
   expect(await page.evaluate(()=>(window as unknown as {__GENERATION_TEST_CALLS__:string[]}).__GENERATION_TEST_CALLS__.filter(n=>n==="apply_change").length)).toBe(0);
   await confirm.click();
-  await expect(page.getByRole("button",{name:"Preflight ledger budget reservation (NOT a payment)",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Review reservation",exact:true})).toBeVisible();
   const after=await page.locator(".revision-chip").innerText();
-  await page.getByRole("button",{name:"Preflight ledger budget reservation (NOT a payment)",exact:true}).click();
+  await page.getByRole("button",{name:"Review reservation",exact:true}).click();
   await expect(confirm).toBeVisible();
   await expect(page.locator(".revision-chip")).toHaveText(after);
   await confirm.click();
-  await expect(page.getByRole("button",{name:"Preflight ledger budget reservation (NOT a payment)",exact:true})).toHaveCount(0);
-  await expect(page.getByText(/image · reserved/)).toBeVisible();
-  await expect(page.getByText("$1.500001 USD (declared, unverified)",{exact:true}).first()).toBeVisible();
+  await expect(page.getByRole("button",{name:"Review reservation",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"image (reserved)",exact:true})).toBeVisible();
+  await expect(page.getByLabel("Project budget").getByText("$1.500001 USD",{exact:true}).first()).toBeVisible();
+  await expect(page.getByLabel("Project budget").getByText("Unknown",{exact:true})).toBeVisible();
   const calls=await page.evaluate(()=>(window as unknown as {__GENERATION_TEST_CALLS__:string[]}).__GENERATION_TEST_CALLS__);
   expect(calls.filter(n=>n==="apply_change")).toHaveLength(2);
   expect(calls.filter(n=>n==="issue_effect_grant")).toHaveLength(2);
@@ -95,17 +99,17 @@ test("desktop preflight, intent commit, and exact reservation are separate user 
 test("late preflight cannot become a confirmation for another working scene",async({page})=>{
   await installSyntheticDesktop(page,true);
   await openJournal(page);await fillSource(page);
-  await page.getByRole("button",{name:"Preflight original pilot (no spend)",exact:true}).click();
+  await page.getByRole("button",{name:"Review pilot intent",exact:true}).click();
   await page.waitForFunction(()=>typeof (window as unknown as {__RELEASE_GENERATION_TEST__?:()=>void}).__RELEASE_GENERATION_TEST__==="function");
   await page.getByLabel("Production working scene").selectOption(fixtureBootstrap.project.scenes[1].id);
   await page.evaluate(()=>(window as unknown as {__RELEASE_GENERATION_TEST__:()=>void}).__RELEASE_GENERATION_TEST__());
-  await expect(page.getByRole("button",{name:"Commit this project ledger record only",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Save ledger record",exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>(window as unknown as {__GENERATION_TEST_CALLS__:string[]}).__GENERATION_TEST_CALLS__.includes("apply_change"))).toBe(false);
 });
 
 test("browser demo never simulates provider jobs or spending",async({page})=>{
   await openJournal(page);
-  await expect(page.getByText(/Browser demo — read-only/)).toBeVisible();
-  await expect(page.getByRole("button",{name:"Preflight original pilot (no spend)",exact:true})).toBeDisabled();
-  await expect(page.getByRole("button",{name:"Commit this project ledger record only",exact:true})).toHaveCount(0);
+  await expect(page.getByText("Browser preview (read-only).")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Review pilot intent",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Save ledger record",exact:true})).toHaveCount(0);
 });

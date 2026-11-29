@@ -1,64 +1,126 @@
-import { useEffect, useState } from "react";
-import { Ban, RefreshCw, Save, ShieldCheck } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Ban, FileUp, Plus, RefreshCw, Save } from "lucide-react";
 import type { Change, Project } from "./types";
 import {
-  DISCLOSURE_FICTIONAL, DISCLOSURE_HUMAN, IDENTITY_SOURCE_SCHEMA,
-  identityUseReview, validateIdentityOrigin,
+  IDENTITY_SOURCE_SCHEMA,
+  identityConsentEvidence, identitySourceEvidence, identityUseReview, validateIdentityOrigin,
 } from "./identityOrigin";
-import type { IdentityModality, IdentityOrigin, IdentityOriginRecord, IdentityPurpose } from "./identityOrigin";
+import type { IdentityOriginRecord, IdentityUseReview } from "./identityOrigin";
+import "./production-records.css";
 
-const MODES:IdentityModality[]=["voice","face","presenter"];
-const USES:IdentityPurpose[]=["product_demonstration","marketing","education","internal_review"];
-const iso=(ms:number)=>new Date(ms).toISOString().replace(".000Z","Z");
+const iso=(ms:number)=>new Date(ms).toISOString().replace(/\.\d{3}Z$/,"Z");
 const explain=(error:unknown)=>error instanceof Error?error.message:String(error);
+const reviewLabel: Record<IdentityUseReview, string> = {
+  revoked: "Revoked",
+  outside_valid_period: "Outside validity period",
+  outside_declared_scope: "Outside declared scope",
+  human_consent_needs_independent_review: "Independent consent review required",
+  fictional_source_needs_owner_approval: "Owner approval required",
+};
 type Props={project:Project;commit:(change:Change)=>Promise<void>;busy:boolean};
+type Provenance = ReturnType<typeof identitySourceEvidence>;
+type Consent = ReturnType<typeof identityConsentEvidence>;
+
+async function readEvidence(file: File, digest: string): Promise<unknown> {
+  if (file.size > 64 * 1024) throw new Error("Choose a declaration of 64 KiB or smaller.");
+  const bytes = await file.arrayBuffer();
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    value => value.toString(16).padStart(2, "0")).join("");
+  if (hash !== digest) throw new Error("The selected file differs from the imported declaration.");
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { throw new Error("The selected declaration must contain UTF-8 JSON."); }
+}
 
 export default function IdentityOriginWorkbench({project,commit,busy}:Props){
   const sources=project.production_design?.identity_origins??[];
   const revoked=project.production_design?.identity_revocations??[];
   const assets=project.assets.filter(a=>a.media_type==="application/json" && /^[0-9a-f]{64}$/.test(a.content_sha256??""));
   const [base,setBase]=useState(project.revision);
-  const [kind,setKind]=useState<IdentityOrigin>("original_fictional");
-  const [label,setLabel]=useState("");
-  const [description,setDescription]=useState("");
-  const [declaration,setDeclaration]=useState("");
   const [sourceId,setSourceId]=useState("");
   const [consentId,setConsentId]=useState("");
-  const [subject,setSubject]=useState("");
-  const [scope,setScope]=useState("");
-  const [modalities,setModalities]=useState<IdentityModality[]>([]);
-  const [purposes,setPurposes]=useState<IdentityPurpose[]>([]);
-  const [issued,setIssued]=useState(()=>iso(Date.now()));
-  const [expiry,setExpiry]=useState(()=>iso(Date.now()+30*86_400_000));
+  const [sourceEvidence,setSourceEvidence]=useState<{ sha256:string; declaration:Provenance }|null>(null);
+  const [consent,setConsent]=useState<Consent|null>(null);
+  const [fileError,setFileError]=useState<string|null>(null);
+  const fileEpoch=useRef(0);
+  const latestRevision=useRef(project.revision);
+  latestRevision.current=project.revision;
+  const sourceAsset=assets.find(asset=>asset.id===sourceId);
+  const consentAsset=assets.find(asset=>asset.id===consentId);
+  const provenance=sourceEvidence && sourceAsset?.content_sha256===sourceEvidence.sha256 ? sourceEvidence.declaration : null;
+  const human=provenance?.origin==="human_likeness";
+  const [selectedId,setSelectedId]=useState("");
+  const [revokingId,setRevokingId]=useState<string|null>(null);
   const [reason,setReason]=useState("");
+  const heading=useRef<HTMLHeadingElement>(null);
+  const intakeHeading=useRef<HTMLHeadingElement>(null);
+  const recordHeading=useRef<HTMLHeadingElement>(null);
+  const reasonInput=useRef<HTMLTextAreaElement>(null);
+  const revokeLauncher=useRef<HTMLButtonElement>(null);
+  const revealRecord=useRef(false);
   const [error,setError]=useState<string|null>(null);
   const [lastAction,setLastAction]=useState<string|null>(null);
   const stale=base!==project.revision;
   const locked=project.locks.some(lock=>lock.resource==="project:"+project.id&&lock.kind==="content");
 
-  useEffect(()=>{
-    setBase(project.revision);setError(null);setLastAction(null);
-    // Preserve human drafts when another edit increments this generation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[project.generation]);
+  const selected=sources.find(source=>source.id===selectedId)??sources[0];
+  const revocation=selected && revoked.find(event=>event.identity_id===selected.id);
+  const status=selected && identityUseReview(project,selected.id,iso(Date.now()),
+    selected.allowed_modalities[0],selected.allowed_purposes[0]);
 
+  const focusSection=(target:HTMLElement|null, block:ScrollLogicalPosition="start")=>{
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block,inline:"nearest"});
+  };
+  useLayoutEffect(()=>{ focusSection(heading.current); },[]);
+  useLayoutEffect(()=>{
+    if(!revealRecord.current || !recordHeading.current) return;
+    revealRecord.current=false;
+    focusSection(recordHeading.current,"nearest");
+  });
+  useLayoutEffect(()=>{
+    if(revokingId) focusSection(reasonInput.current,"nearest");
+  },[revokingId]);
+
+  function selectProvenance(id:string){
+    fileEpoch.current++;
+    setSourceId(id);setSourceEvidence(null);setConsent(null);setConsentId("");setFileError(null);
+  }
+  async function verifyEvidence(file:File|undefined, role:"provenance"|"consent"){
+    const token=++fileEpoch.current;
+    const matches=()=>fileEpoch.current===token && latestRevision.current===project.revision;
+    const asset=role==="provenance"?sourceAsset:consentAsset;
+    setFileError(null);
+    if(role==="provenance"){
+      setSourceEvidence(null);setConsent(null);setConsentId("");
+    }else{
+      setConsent(null);
+    }
+    if(!file || !asset?.content_sha256)return;
+    try{
+      const input=await readEvidence(file,asset.content_sha256);
+      if(!matches())return;
+      if(role==="provenance"){
+        const declaration=identitySourceEvidence(input,project);
+        setSourceEvidence({sha256:asset.content_sha256,declaration});
+      } else if(provenance){
+        if(provenance.consent_sha256!==asset.content_sha256)
+          throw new Error("Choose the separate consent file named by the verified provenance fingerprint.");
+        setConsent(identityConsentEvidence(input,provenance));
+      }
+    } catch(e){if(matches())setFileError(explain(e));}
+  }
   function draft():IdentityOriginRecord {
-    const imported=assets.find(a=>a.id===sourceId);
-    const consent=assets.find(a=>a.id===consentId);
+    if(!provenance || !sourceAsset?.content_sha256)throw new Error("Verify the imported provenance declaration.");
+    if(human && (!consent || consentAsset?.content_sha256!==provenance.consent_sha256))
+      throw new Error("Verify the separate consent declaration.");
+    if(sources.some(source=>source.id===provenance.id || source.provenance_sha256===sourceAsset.content_sha256))
+      throw new Error("This identity declaration is already registered.");
     const record:IdentityOriginRecord={
-      schema:IDENTITY_SOURCE_SCHEMA,
-      id:crypto.randomUUID(),source_project_id:project.id,
-      source_generation:project.generation,origin:kind,
-      display_label:label,origin_description:description,
-      created_by_declaration:declaration,
-      created_at_utc:issued,expires_at_utc:expiry,
-      allowed_modalities:modalities,allowed_purposes:purposes,
-      provenance_asset_id:sourceId,provenance_sha256:imported?.content_sha256??"",
-      consent_asset_id:kind==="human_likeness"?consentId:null,
-      consent_sha256:kind==="human_likeness"?consent?.content_sha256??"":null,
-      consent_subject_declaration:kind==="human_likeness"?subject:null,
-      consent_scope_declaration:kind==="human_likeness"?scope:null,
-      synthetic_disclosure:kind==="human_likeness"?DISCLOSURE_HUMAN:DISCLOSURE_FICTIONAL,
+      schema:IDENTITY_SOURCE_SCHEMA,...provenance,
+      provenance_asset_id:sourceId,provenance_sha256:sourceAsset.content_sha256,
+      consent_asset_id:human?consentId:null,
+      consent_subject_declaration:consent?.subject_declaration??null,
+      consent_scope_declaration:consent?.scope_declaration??null,
     };
     validateIdentityOrigin(project,record);
     return record;
@@ -70,143 +132,173 @@ export default function IdentityOriginWorkbench({project,commit,busy}:Props){
     if(stale||busy||locked||preflight)return;
     setError(null);setLastAction(null);
     try{
-      await commit({type:"register_identity_origin",record:draft()});
-      setBase(project.revision+1);setLastAction("Identity origin registered as a declaration; no media-generation permission was granted.");
+      const record=draft();
+      await commit({type:"register_identity_origin",record});
+      revealRecord.current=true;
+      setSelectedId(record.id);setRevokingId(null);setReason("");
+      setBase(project.revision+1);setLastAction("Identity source registered.");
     }catch(e){setError(explain(e));}
   }
   async function revoke(id:string){
-    if(stale||busy||locked||!reason.trim())return;
-    setError(null);
+    if(stale||busy||locked||selected?.id!==id||revokingId!==id||revocation||!reason.trim())return;
+    setError(null);setLastAction(null);
     try{
       await commit({type:"revoke_identity_origin",revocation:{
         id:crypto.randomUUID(),identity_id:id,revoked_at_utc:iso(Date.now()),reason:reason.trim(),
       }});
-      setBase(project.revision+1);setReason("");
-      setLastAction("Revocation recorded. Previously registered provenance remains immutable.");
+      revealRecord.current=true;
+      setBase(project.revision+1);setRevokingId(null);setReason("");
+      setLastAction("Revocation recorded.");
     }catch(e){setError(explain(e));}
   }
-  function toggle<T extends string>(items:T[],value:T,update:(next:T[])=>void){
-    update(items.includes(value)?items.filter(a=>a!==value):[...items,value]);
-  }
-  return <div className="production-split">
-    <section className="production-inspector" aria-label="Identity source controls">
-      <div className="production-section-title"><ShieldCheck size={18}/>
-        <div><h2>Identity and consent</h2><p>Rights-declared original sources · never an execution grant</p></div>
+  const assetName=(id:string|null)=>assets.find(asset=>asset.id===id)?.name??"Source file unavailable";
+  return <section className="production-plan production-records" aria-label="Identity sources and consent">
+    <header className="production-records-heading">
+      <h2 ref={heading} tabIndex={-1}>Identity and consent</h2>
+      <p>Review origin records, allowed uses and consent evidence.</p>
+      <div className="production-button-row">
+        <button type="button" className="secondary-button" onClick={()=>focusSection(intakeHeading.current)}>
+          <Plus size={14} aria-hidden="true"/> Add identity source
+        </button>
       </div>
-      <p className="production-help">
-        Register the declared origin and narrowly scoped purposes of a synthetic
-        voice, face or presenter. A referenced document is not proof of ownership,
-        identity or an authenticated signature. Human likenesses always require
-        independent consent review. No voice, portrait or presenter is generated here.
-      </p>
-      {stale && <div className="production-notice" role="status">
-        <strong>Origin draft based on revision {base}; project is now {project.revision}.</strong>
+    </header>
+    {stale && <div className="production-notice" role="status">
+        <strong>Draft based on r{base}. Current project is r{project.revision}.</strong>
         <button className="secondary-button" onClick={()=>{setBase(project.revision);setError(null);}}>
           <RefreshCw size={14}/> Reconcile current revision
         </button>
-      </div>}
-      <label className="production-field"><span>Identity category</span>
-        <select aria-label="Identity origin category" value={kind}
-          onChange={e=>{setKind(e.target.value as IdentityOrigin);setError(null);}}>
-          <option value="original_fictional">Entirely fictional original character</option>
-          <option value="human_likeness">Real human likeness · separate consent evidence required</option>
-        </select>
-      </label>
-      <label className="production-field"><span>Project-local name</span>
-        <input aria-label="Identity display label" value={label} maxLength={96}
-          onChange={e=>setLabel(e.target.value)}/></label>
-      <label className="production-field"><span>Where the source comes from</span>
-        <textarea aria-label="Identity origin description" rows={2} maxLength={300}
-          value={description} onChange={e=>setDescription(e.target.value)}/></label>
-      <label className="production-field"><span>Author's rights declaration</span>
-        <textarea aria-label="Identity owner declaration" rows={2} maxLength={160}
-          value={declaration} onChange={e=>setDeclaration(e.target.value)}/></label>
-      <label className="production-field"><span>Original provenance JSON Asset</span>
-        <select aria-label="Identity provenance source" value={sourceId}
-          onChange={e=>setSourceId(e.target.value)}>
-          <option value="">Select an independently imported JSON source</option>
-          {assets.map(a=><option key={a.id} value={a.id}>{a.name} · {a.content_sha256?.slice(0,12)}…</option>)}
-        </select>
-      </label>
-      {kind==="human_likeness" && <>
-        <label className="production-field"><span>Distinct consent JSON Asset</span>
-          <select aria-label="Identity consent evidence" value={consentId}
-            onChange={e=>setConsentId(e.target.value)}>
-            <option value="">Select an independently imported consent source</option>
-            {assets.filter(a=>a.id!==sourceId).map(a=>
-              <option key={a.id} value={a.id}>{a.name} · {a.content_sha256?.slice(0,12)}…</option>)}
+    </div>}
+    <section className="production-records-section" aria-labelledby="identity-registered-heading">
+      <h3 id="identity-registered-heading">Registered identity sources</h3>
+      {!selected && <p>No identity sources are registered.</p>}
+      {selected && <>
+        {sources.length > 1 && <label className="production-field"><span>Identity source</span>
+          <select aria-label="Identity source" value={selected.id} onChange={event=>{
+            setSelectedId(event.target.value);setRevokingId(null);setReason("");setError(null);
+          }}>
+            {sources.map(source=><option key={source.id} value={source.id}>{source.display_label}</option>)}
+          </select>
+        </label>}
+        <article className="production-record" aria-labelledby="identity-selected-heading">
+          <h4 id="identity-selected-heading" ref={recordHeading} tabIndex={-1}>{selected.display_label}</h4>
+          <p>{selected.origin==="human_likeness"?"Human likeness":"Fictional original"}</p>
+          {status && <p className="production-record-status">{reviewLabel[status]}</p>}
+          <dl className="production-record-metadata">
+            <div><dt>Provenance file</dt><dd>{assetName(selected.provenance_asset_id)}</dd></div>
+            {selected.consent_asset_id && <div><dt>Consent file</dt><dd>{assetName(selected.consent_asset_id)}</dd></div>}
+            <div><dt>Issued (UTC)</dt><dd><time dateTime={selected.created_at_utc}>{selected.created_at_utc}</time></dd></div>
+            <div><dt>Expires (UTC)</dt><dd><time dateTime={selected.expires_at_utc}>{selected.expires_at_utc}</time></dd></div>
+            <div><dt>Declared media</dt><dd>{selected.allowed_modalities.join(", ")}</dd></div>
+            <div><dt>Declared uses</dt><dd>{selected.allowed_purposes.map(value=>value.replaceAll("_"," ")).join(", ")}</dd></div>
+          </dl>
+          <details>
+            <summary>Source evidence</summary>
+            <dl className="production-record-metadata">
+              <div><dt>Origin</dt><dd>{selected.origin_description}</dd></div>
+              <div><dt>Rights declaration</dt><dd>{selected.created_by_declaration}</dd></div>
+              <div><dt>Provenance SHA-256</dt><dd>{selected.provenance_sha256}</dd></div>
+              {selected.consent_sha256 && <div><dt>Consent SHA-256</dt><dd>{selected.consent_sha256}</dd></div>}
+              {selected.consent_subject_declaration && <div><dt>Consent subject</dt><dd>{selected.consent_subject_declaration}</dd></div>}
+              {selected.consent_scope_declaration && <div><dt>Consent scope</dt><dd>{selected.consent_scope_declaration}</dd></div>}
+              <div><dt>Disclosure</dt><dd>{selected.synthetic_disclosure}</dd></div>
+            </dl>
+          </details>
+          {revocation ? <p>Revoked on <time dateTime={revocation.revoked_at_utc}>{revocation.revoked_at_utc}</time>. {revocation.reason}</p>
+            : revokingId===selected.id ? <div className="production-record-action">
+              <label className="production-field"><span>Reason to revoke {selected.display_label}</span>
+                <textarea ref={reasonInput} aria-label="Identity revocation reason" maxLength={240} rows={2}
+                  value={reason} onChange={event=>setReason(event.target.value)}/>
+              </label>
+              {error && <p role="alert" className="production-error">{error}</p>}
+              <div className="production-button-row">
+                <button type="button" className="secondary-button" disabled={busy} onClick={()=>{
+                  setRevokingId(null);setReason("");requestAnimationFrame(()=>focusSection(revokeLauncher.current,"nearest"));
+                }}>Cancel</button>
+                <button type="button" className="primary-button" disabled={stale||busy||locked||!reason.trim()}
+                  onClick={()=>void revoke(selected.id)}>Confirm revocation</button>
+              </div>
+            </div> : <div className="production-button-row">
+              <button type="button" ref={revokeLauncher} className="secondary-button" disabled={stale||busy||locked}
+                onClick={()=>{setError(null);setRevokingId(selected.id);}}>
+                <Ban size={14} aria-hidden="true"/> Revoke this source
+              </button>
+            </div>}
+        </article>
+      </>}
+    </section>
+    {lastAction && <p role="status">{lastAction}</p>}
+    <section className="production-records-section" aria-labelledby="identity-intake-heading">
+      <h3 id="identity-intake-heading" ref={intakeHeading} tabIndex={-1}>Add identity source</h3>
+      {!assets.length && <p>Import a provenance JSON file in Media to register a source.</p>}
+      <div className="production-plan-grid">
+        <label className="production-field"><span>Imported provenance</span>
+          <select aria-label="Identity provenance source" value={sourceId} onChange={event=>selectProvenance(event.target.value)}>
+            <option value="">Select an imported JSON declaration</option>
+            {assets.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
-        <label className="production-field"><span>Person's name as declared in consent</span>
-          <input aria-label="Identity consent subject" maxLength={160} value={subject}
-            onChange={e=>setSubject(e.target.value)}/></label>
-        <label className="production-field"><span>Exact permitted use as declared</span>
-          <textarea aria-label="Identity consent scope" maxLength={300} rows={2}
-            value={scope} onChange={e=>setScope(e.target.value)}/></label>
-        <p className="production-error">Consent bytes and an assertion do not authorize likeness synthesis without independent approval.</p>
+        <label className="production-field"><span>Confirm original file</span>
+          <span className="production-record-file">
+            <input type="file" accept=".json,application/json" aria-label="Verify provenance file"
+              disabled={!sourceAsset || busy} onChange={event=>{
+                const file=event.currentTarget.files?.[0];
+                event.currentTarget.value="";
+                void verifyEvidence(file,"provenance");
+              }}/>
+            <span aria-hidden="true"><FileUp size={14}/> {provenance?"Choose again":"Choose file"}</span>
+          </span>
+        </label>
+      </div>
+      {provenance && <article className="production-record" aria-label="Verified declaration">
+        <h4>{provenance.display_label}</h4>
+        <p>{human ? "Human likeness" : "Fictional original"}</p>
+        <p>{provenance.origin_description}</p>
+        <dl className="production-record-metadata">
+          <div><dt>Issued (UTC)</dt><dd>{provenance.created_at_utc}</dd></div>
+          <div><dt>Expires (UTC)</dt><dd>{provenance.expires_at_utc}</dd></div>
+          <div><dt>Declared media</dt><dd>{provenance.allowed_modalities.join(", ")}</dd></div>
+          <div><dt>Declared uses</dt><dd>{provenance.allowed_purposes.map(value=>value.replaceAll("_"," ")).join(", ")}</dd></div>
+        </dl>
+        <details><summary>Declaration and disclosure</summary>
+          <p>{provenance.created_by_declaration}</p>
+          <p>{provenance.synthetic_disclosure}</p>
+        </details>
+      </article>}
+      {human && <>
+        <label className="production-field"><span>Distinct consent JSON Asset</span>
+          <select aria-label="Identity consent evidence" value={consentId}
+            onChange={event=>{fileEpoch.current++;setConsentId(event.target.value);setConsent(null);setFileError(null);}}>
+            <option value="">Select an independently imported consent source</option>
+            {assets.filter(a=>a.id!==sourceId && (!provenance || a.content_sha256===provenance.consent_sha256)).map(a=>
+              <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+        <label className="production-field"><span>Confirm the separate consent file</span>
+          <span className="production-record-file">
+            <input type="file" accept=".json,application/json" aria-label="Verify consent file"
+              disabled={!consentAsset || busy} onChange={event=>{
+                const file=event.currentTarget.files?.[0];
+                event.currentTarget.value="";
+                void verifyEvidence(file,"consent");
+              }}/>
+            <span aria-hidden="true"><FileUp size={14}/> {consent?"Choose again":"Choose file"}</span>
+          </span>
+        </label>
+        {consent && <dl className="production-record-metadata">
+          <div><dt>Declared subject</dt><dd>{consent.subject_declaration}</dd></div>
+          <div><dt>Consent scope</dt><dd>{consent.scope_declaration}</dd></div>
+        </dl>}
+        <p className="production-help">Human likenesses always require independent consent review.</p>
       </>}
-      <div className="production-section-title"><h3>Permitted media and purposes</h3></div>
-      {MODES.map(value=><label className="production-check" key={value}>
-        <input type="checkbox" aria-label={"Identity modality "+value}
-          checked={modalities.includes(value)}
-          onChange={()=>toggle(modalities,value,setModalities)}/> {value}
-      </label>)}
-      {USES.map(value=><label className="production-check" key={value}>
-        <input type="checkbox" aria-label={"Identity purpose "+value}
-          checked={purposes.includes(value)}
-          onChange={()=>toggle(purposes,value,setPurposes)}/> {value.replaceAll("_"," ")}
-      </label>)}
-      <div className="production-plan-grid">
-        <label className="production-field"><span>Origin declaration UTC</span>
-          <input aria-label="Identity issue UTC" value={issued}
-            onChange={e=>setIssued(e.target.value)}/></label>
-        <label className="production-field"><span>Expiry UTC (max 366 days)</span>
-          <input aria-label="Identity expiry UTC" value={expiry}
-            onChange={e=>setExpiry(e.target.value)}/></label>
-      </div>
-      <p className="production-help">{kind==="human_likeness"?DISCLOSURE_HUMAN:DISCLOSURE_FICTIONAL}.
-        Disclosure is mandatory for subsequent content; this record does not certify
-        that a renderer has displayed it or that use has been legally reviewed.</p>
-      {preflight && <p role="status" className="production-help">Admission gate: {preflight}</p>}
-      {error && <p role="alert" className="production-error">{error}</p>}
-      {lastAction && <p role="status">{lastAction}</p>}
-      <button className="primary-button" onClick={()=>void register()}
-        disabled={!!preflight||stale||busy||locked}>
-        <Save size={14}/> Register declared identity source
-      </button>
-    </section>
-    <section className="production-viewer" aria-label="Identity source receipts">
-      <div className="production-section-title"><div>
-        <h2>Registered identity sources</h2>
-        <p>Append-only provenance and revocation history</p></div></div>
-      <label className="production-field"><span>Reason to revoke a declared identity</span>
-        <textarea aria-label="Identity revocation reason" maxLength={240} rows={2}
-          value={reason} onChange={e=>setReason(e.target.value)}/></label>
-      <div className="production-capsule-list">
-        {sources.map(item=>{
-          const revokedItem=revoked.find(event=>event.identity_id===item.id);
-          const status=identityUseReview(project,item.id,iso(Date.now()),
-            item.allowed_modalities[0],item.allowed_purposes[0]);
-          return <article key={item.id}>
-            <header><strong>{item.display_label}</strong>
-              <span>{item.origin==="human_likeness"?"Human likeness":"Fictional original"} · {status.replaceAll("_"," ")}</span>
-            </header>
-            <p>Declared purposes: {item.allowed_purposes.join(", ")} · media: {item.allowed_modalities.join(", ")}</p>
-            <p>Expiry: {item.expires_at_utc}</p>
-            <p className="mono">Provenance SHA-256: {item.provenance_sha256}</p>
-            <p>{item.synthetic_disclosure}</p>
-            {revokedItem?<p>Revoked {revokedItem.revoked_at_utc} · {revokedItem.reason}</p>:
-              <button className="secondary-button" disabled={stale||busy||locked||!reason.trim()}
-                onClick={()=>void revoke(item.id)}>
-                <Ban size={14}/> Revoke this source
-              </button>}
-          </article>;
-        })}
-        {!sources.length&&<p className="production-help">
-          No identity sources are registered. Imported rights declarations are
-          never converted into a presenter or voice automatically.
-        </p>}
+      {!revokingId && error && <p role="alert" className="production-error">{error}</p>}
+      {fileError && <p role="alert" className="production-error">{fileError}</p>}
+      {preflight && !fileError && assets.length>0 && <p role="status" className="production-help">{preflight}</p>}
+      <div className="production-button-row">
+        <button type="button" className="primary-button" onClick={()=>void register()}
+          disabled={!!preflight||stale||busy||locked}>
+          <Save size={14} aria-hidden="true"/> Register declared identity source
+        </button>
       </div>
     </section>
-  </div>;
+  </section>;
 }
