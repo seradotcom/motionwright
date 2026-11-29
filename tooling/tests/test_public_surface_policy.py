@@ -382,20 +382,18 @@ class SourcePolicyConsumerTests(GitFixtureTests):
         }
         for name in ("tooling/source_policy.py", "tooling/public_surface_policy.py"):
             fixtures[name] = (SOURCE_ROOT / name).read_text(encoding="utf-8")
-        # These are synthetic, isolated consumer fixtures, NOT patched glib or
-        # Tauri verification. The full production source policy independently
-        # verifies real vendor bytes on the canonical checkout. Keep the test
-        # modules traceable to the exact temporary checkout so the production
-        # import-origin guard remains active rather than being bypassed.
-        fixtures["tooling/v01_glib_backport_integrity.py"] = (
-            "SOURCE_POLICY_UNIT_FIXTURE_ONLY = True\n"
-        )
-        fixtures["tooling/v01_glib_product_admission.py"] = (
-            "import v01_glib_backport_integrity\n"
-            "def admit_patched_glib(root):\n    return None\n"
+        # Keep the synthetic source admission module in the temporary checkout
+        # so the actual import-origin check still applies.
+        fixtures.setdefault("Cargo.lock", "version = 4\n")
+        fixtures["docs/security/known-rustsec-advisories.json"] = json.dumps(
+            {"advisories": [{"id": "RUSTSEC-2024-0429"}]}
         )
         fixtures["tooling/v01_tauri_ipc_product_admission.py"] = (
-            "def admit_patched_tauri(root):\n    return None\n"
+            "SOURCE_POLICY_UNIT_FIXTURE_ONLY = True\n"
+        )
+        fixtures["tooling/glib_owner_chain.py"] = (
+            "import v01_tauri_ipc_product_admission\n"
+            "def verify_glib_owner_chain(lock, policy):\n    return None\n"
         )
         helper = SOURCE_ROOT / "tooling/source_lock_admission.py"
         if helper.is_file():
@@ -406,7 +404,7 @@ class SourcePolicyConsumerTests(GitFixtureTests):
         return root
 
     def run_policy(self, root):
-        # The unrelated glib and Tauri source-substitution admissions have their
+        # The Tauri and dialog source-substitution admissions have their
         # own independent suites. Source-lock admission, source traversal,
         # public-surface validation and credential checks are real.
         bootstrap = (

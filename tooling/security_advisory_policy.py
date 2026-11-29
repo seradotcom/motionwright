@@ -21,8 +21,7 @@ TOOLING = ROOT / "tooling"
 # security owner-chain policies from the exact source being attested.
 sys.path.insert(0, str(TOOLING))
 from glib_owner_chain import OwnerChainError, verify_glib_owner_chain, lock_reverse_edges
-for _name in ("glib_owner_chain", "v01_glib_product_admission",
-              "v01_tauri_ipc_product_admission"):
+for _name in ("glib_owner_chain", "v01_tauri_ipc_product_admission"):
     _module = sys.modules.get(_name)
     _origin = getattr(_module, "__file__", None)
     if not isinstance(_origin, str) or pathlib.Path(_origin).resolve(strict=True).parent != TOOLING:
@@ -31,6 +30,10 @@ for _name in ("glib_owner_chain", "v01_glib_product_admission",
 
 POLICY_PATH = ROOT / "docs/security/known-rustsec-advisories.json"
 LOCK_PATH = ROOT / "Cargo.lock"
+SOURCE_REMOVED = {
+    "RUSTSEC-2024-0370": {"proc-macro-error", "proc-macro-error-attr"},
+    "RUSTSEC-2026-0192": {"ttf-parser"},
+}
 
 
 def fail(message: str) -> None:
@@ -327,13 +330,12 @@ def main() -> None:
             fail(f"duplicate known advisory {advisory_id}")
         if not status.startswith("OPEN_"):
             fail(f"known advisory {advisory_id} must remain explicitly OPEN")
-        source_removed = (advisory_id == "RUSTSEC-2026-0192"
-                          and status == "OPEN_SOURCE_REMOVED_RUNTIME_UNVERIFIED")
+        source_removed = advisory_id in SOURCE_REMOVED
         if source_removed:
-            # The historical version remains in the policy as the retired review
-            # identity. Its replacement and both owners are checked below.
-            if package in locked:
-                fail(f"{advisory_id}: removed parser is present in the source lock")
+            if status != "OPEN_SOURCE_REMOVED_RUNTIME_UNVERIFIED":
+                fail(f"{advisory_id}: source removal review is missing")
+            if any(name in locked for name in SOURCE_REMOVED[advisory_id]):
+                fail(f"{advisory_id}: removed dependency is present in the source lock")
         elif locked.get(package) != {version}:
             fail(
                 f"{advisory_id} review is stale: expected {package} {version}, "
@@ -350,6 +352,9 @@ def main() -> None:
                     f"{sorted(locked.get(context_package, set()))}"
                 )
         expected[advisory_id] = advisory
+
+    if set(expected) != {*SOURCE_REMOVED, "RUSTSEC-2024-0429", "RUSTSEC-2026-0543"}:
+        fail("known advisory identity set changed")
 
     source_files = first_party_files()
     for advisory_id, advisory in expected.items():
@@ -388,31 +393,23 @@ def main() -> None:
         actual_warnings = collect_warning_ids(audit)
         expected_ids = set(expected)
         actual_ids = set(actual_warnings)
-        # cargo-audit audits registry package identities. The exact reviewed
-        # local-path glib backport is ABSENT from its warning set even though
-        # its upstream RUSTSEC advisory remains OPEN. This is an explicit
-        # coverage gap, not an ignore/waiver and not evidence of remediation.
-        # verify_glib_owner_chain() above already fails closed unless Cargo
-        # selects the one audited local path and EVERY upstream source byte
-        # is compared with the original registry tarball.
-        local_path_advisory = "RUSTSEC-2024-0429"
-        if glib_owner_chain.get("reviewed_backport_source_verified") is not True:
-            fail("local glib source audit gap has no independently verified backport")
-        # Source removal is a different reason for absence from the local-path
-        # glib audit coverage gap. It is allowed only after the exact replacement
-        # and both source owners above were checked against exact source and lock bytes.
-        removed_parser = "RUSTSEC-2026-0192"
         if (ttf_parser_review.get("source_dependency_absent") is not True
                 or ttf_parser_review.get("replacement_source_verified") is not True):
             fail("ttf-parser audit absence has no verified source replacement")
-        if removed_parser in actual_ids:
-            fail("RUSTSEC-2026-0192 warning reappeared after verified source removal")
-        required_ids = expected_ids - {local_path_advisory, removed_parser}
+        if glib_owner_chain.get("upstream_patched_registry_selected") is not True:
+            fail("patched registry GLib selection has no verified source")
+        for advisory_id in SOURCE_REMOVED:
+            if advisory_id in actual_ids:
+                fail(f"{advisory_id} warning reappeared after verified source removal")
+        patched_glib = "RUSTSEC-2024-0429"
+        if patched_glib in actual_ids:
+            fail(f"{patched_glib} warning reappeared after patched registry selection")
+        required_ids = expected_ids - set(SOURCE_REMOVED) - {patched_glib}
         missing = sorted(required_ids - actual_ids)
-        unexpected = sorted(actual_ids - expected_ids)
+        unexpected = sorted(actual_ids - required_ids)
         if missing or unexpected:
             fail(
-                "cargo-audit warning set changed outside reviewed local path; "
+                "cargo-audit warning set changed; "
                 f"missing={missing} unexpected={unexpected}. A new security review is required."
             )
         for advisory_id, category in actual_warnings.items():
@@ -438,7 +435,7 @@ def main() -> None:
                 "package": advisory["package"],
                 "locked_version": advisory["locked_version"],
                 "status": advisory["status"],
-                "source_dependency_present": advisory_id != "RUSTSEC-2026-0192",
+                "source_dependency_present": advisory_id not in SOURCE_REMOVED,
             }
             for advisory_id, advisory in sorted(expected.items())
         ],
@@ -447,19 +444,16 @@ def main() -> None:
             sorted(set(expected) - set(actual_warnings))
             if actual_warnings is not None else None
         ),
-        "verified_source_removed_advisories": ["RUSTSEC-2026-0192"],
-        "registry_audit_coverage_gaps": ["RUSTSEC-2024-0429"],
+        "verified_source_removed_advisories": sorted(SOURCE_REMOVED),
+        "registry_audit_coverage_gaps": [],
         "local_path_crate_audit_coverage_complete": False,
         "upstream_glib_advisory_resolved": False,
         "statement": (
-            "Known advisories remain OPEN for installed-product review. The source "
-            "lock removes ttf-parser and binds Fontations in both prior owners; "
-            "installed binary absence and runtime acceptance are not proven. "
-            "cargo-audit cannot establish that the "
-            "locally patched glib 0.18.5 source is safe: the registry advisory may "
-            "disappear from its report for this path dependency. Exact upstream "
-            "source custody is independently verified, but installed product "
-            "remediation and human acceptance are NOT proven."
+            "Known advisories remain OPEN for installed-product review. "
+            "The source lock selects upstream patched registry GLib, removes "
+            "the retired GTK macro dependency, and binds Fontations in both prior "
+            "font-parser owners. Runtime, installed-product and human acceptance "
+            "require their own evidence."
         ),
     }
     if args.output is not None:
@@ -468,7 +462,7 @@ def main() -> None:
     print(
         "security-advisory-policy=ok "
         f"known_open={len(expected)} audit_checked={str(actual_warnings is not None).lower()}"
-        + (" path_glib_audit_absence="
+        + (" patched_registry_glib_audit_absence="
            + str("RUSTSEC-2024-0429" not in actual_warnings).lower()
            + " glib_remediation=NOT_PROVEN"
            if actual_warnings is not None else "")

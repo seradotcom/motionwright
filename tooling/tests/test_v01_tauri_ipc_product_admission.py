@@ -331,5 +331,47 @@ class ArchiveInventoryTests(unittest.TestCase):
             admission._archive_inventory(self.archive(entries))
 
 
+
+class UpdatedDesktopSourceTests(unittest.TestCase):
+    def test_admits_exact_tauri_and_dialog_and_rejects_mutated_sources(self):
+        with tempfile.TemporaryDirectory(prefix="mw-desktop-stack-") as directory:
+            root = Path(directory)
+            (root / "vendor").mkdir()
+            (root / "tooling/upstream-crates").mkdir(parents=True)
+            desktop = root / "apps/desktop/src-tauri/Cargo.toml"
+            desktop.parent.mkdir(parents=True)
+            desktop.write_text(BASE_DESKTOP.replace("=2.12.1", "=2.13.0")
+                               + 'tauri-plugin-dialog = "=2.8.4"\n')
+            (root / "Cargo.toml").write_text(
+                '[patch.crates-io]\n'
+                'tauri = { path = "vendor/tauri-2.13.0" }\n'
+                'tauri-plugin-dialog = { path = "vendor/tauri-plugin-dialog-2.8.4" }\n'
+            )
+            (root / "Cargo.lock").write_text(BASE_LOCK.replace("2.12.1", "2.13.0")
+                + '\n[[package]]\nname = "tauri-plugin-dialog"\nversion = "2.8.4"\n')
+            for stem in ("tauri-2.13.0", "tauri-plugin-dialog-2.8.4"):
+                shutil.copytree(REPOSITORY / "vendor" / stem, root / "vendor" / stem)
+                archive = f"tooling/upstream-crates/{stem}.crate"
+                shutil.copyfile(REPOSITORY / archive, root / archive)
+            receipt = admission.admit_updated_desktop(root)
+            self.assertEqual(receipt["selected_version"], "2.13.0")
+            self.assertEqual(receipt["dialog"]["selected_version"], "2.8.4")
+            self.assertTrue(receipt["all_other_files_identical_to_upstream"])
+            self.assertFalse(receipt["release_authorized"])
+            for relative in ("vendor/tauri-2.13.0/src/ipc/protocol.rs",
+                             "vendor/tauri-plugin-dialog-2.8.4/Cargo.toml",
+                             "vendor/tauri-plugin-dialog-2.8.4/src/lib.rs"):
+                with self.subTest(relative=relative):
+                    changed = root / relative
+                    original = changed.read_bytes()
+                    changed.write_bytes(original + b"\n# changed\n")
+                    with self.assertRaises(admission.TauriSourceAdmissionError):
+                        admission.admit_updated_desktop(root)
+                    changed.write_bytes(original)
+            with (root / "Cargo.lock").open("a") as lock:
+                lock.write('source = "registry+https://github.com/rust-lang/crates.io-index"\n')
+            with self.assertRaises(admission.TauriSourceAdmissionError):
+                admission.admit_updated_desktop(root)
+
 if __name__ == "__main__":
     unittest.main()

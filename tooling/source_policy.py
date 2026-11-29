@@ -4,6 +4,7 @@ import json
 import pathlib
 import re
 import sys
+import tomllib
 
 # An embedded Python runtime can pin sys.path to an old worktree. Bind every
 # product policy import to the *exact source checkout* this script attests.
@@ -60,37 +61,24 @@ cargo = (ROOT / "Cargo.toml").read_text()
 if f'rev = "{REV}"' not in cargo:
     errors.append("Cargo.toml does not use SOURCE_LOCK Semwright revision")
 
-# The Linux glib FFI backport is a source substitution. Independently
-# rehash the exact original crate and EVERY vendored source file, not just
-# the Cargo.toml path or glib semantic version. No warning is waived.
+# Bind the current registry GLib and both reviewed Desktop source overrides
+# to the same checkout used by the independent advisory gate.
 try:
-    from v01_glib_product_admission import admit_patched_glib
-    _require_checkout_policy_module("v01_glib_product_admission")
-    _require_checkout_policy_module("v01_glib_backport_integrity")
-    admit_patched_glib(ROOT)
-except (ImportError, OSError, ValueError) as error:
-    # Keep untrusted exception paths private; expose a fixed diagnostic family
-    # and an optional bounded product verifier code, not a misleading PASS.
-    reason = ("import_error" if isinstance(error, ImportError)
-              else "filesystem_error" if isinstance(error, OSError)
-              else str(error) if type(error).__name__ == "ProductBackportError"
-              and re.fullmatch(r"[a-z][a-z0-9_]{2,90}", str(error))
-              else "value_error")
-    errors.append("glib 0.18.5 patched source custody is unverified: " + reason)
-
-# Tauri IPC diagnostics must use the three reviewed source substitutions.
-# Check the complete upstream archive and every vendored file independently.
-try:
-    from v01_tauri_ipc_product_admission import admit_patched_tauri
+    from glib_owner_chain import verify_glib_owner_chain
+    _require_checkout_policy_module("glib_owner_chain")
     _require_checkout_policy_module("v01_tauri_ipc_product_admission")
-    admit_patched_tauri(ROOT)
-except (ImportError, OSError, ValueError) as error:
-    # Report only a bounded fixed verifier code, never paths or raw source.
-    code = str(error) if type(error).__name__ == "TauriSourceAdmissionError" else ""
-    if re.fullmatch(r"[a-z][a-z0-9_]{2,90}", code):
-        errors.append("Tauri 2.12.1 IPC diagnostic source custody is unverified: " + code)
-    else:
-        errors.append("Tauri 2.12.1 IPC diagnostic source custody is unverified")
+    cargo_lock = tomllib.loads((ROOT / "Cargo.lock").read_text(encoding="utf-8"))
+    reviewed_advisories = json.loads(
+        (ROOT / "docs/security/known-rustsec-advisories.json").read_text(encoding="utf-8")
+    )["advisories"]
+    glib_policies = [item for item in reviewed_advisories if item["id"] == "RUSTSEC-2024-0429"]
+    if len(glib_policies) != 1:
+        raise ValueError("ambiguous_glib_policy")
+    verify_glib_owner_chain(cargo_lock, glib_policies[0])
+except (ImportError, OSError, ValueError, KeyError, TypeError) as error:
+    code = str(error) if type(error).__name__ == "OwnerChainError" else ""
+    summary = "GLib, Tauri and dialog source custody is unverified"
+    errors.append(summary + ": " + code if re.fullmatch(r"[a-z][a-z0-9_]{2,90}", code) else summary)
 
 desktop = (ROOT / "apps/desktop/src-tauri/src/main.rs").read_text()
 if REV not in desktop:

@@ -45,3 +45,9 @@ third_party/cargo-notices/** -text whitespace=-blank-at-eof,-blank-at-eol
 tooling/requirements/manim-frozen-runtime-42361964881-receipt.json -text
 tooling/requirements/manim-frozen-runtime-42361964881-artifact.json -text
 tooling/tests/fixtures/manim-runtime-reuse-source-lock-0b2406.json -text
+
+# Preserve both reviewed desktop upgrade archives and vendor source trees byte for byte.
+vendor/tauri-2.13.0/** -text whitespace=-blank-at-eof,-blank-at-eol
+tooling/upstream-crates/tauri-2.13.0.crate -text
+vendor/tauri-plugin-dialog-2.8.4/** -text whitespace=-blank-at-eof,-blank-at-eol
+tooling/upstream-crates/tauri-plugin-dialog-2.8.4.crate -text

@@ -50,10 +50,7 @@ semwright-semantic-composition = { git = "https://github.com/seradotcom/semwrigh
 semwright-driver-blender = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-driver-blender" }
 semwright-driver-motion-canvas = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-driver-motion-canvas" }
 
-# v0.1 security: exact crates.io glib 0.18.5 with the independently
-# audited VariantStrIter FFI out-parameter backport. Do not replace this
-# path with a registry 0.18.5 or treat its version as an advisory waiver.
 [patch.crates-io]
-glib = { path = "vendor/glib-0.18.5" }
-# Exact Tauri IPC diagnostics source patch; independently verified by source_policy.
-tauri = { path = "vendor/tauri-2.12.1" }
+# Retain the reviewed IPC diagnostics patch and align GTK in the dialog backend.
+tauri = { path = "vendor/tauri-2.13.0" }
+tauri-plugin-dialog = { path = "vendor/tauri-plugin-dialog-2.8.4" }

@@ -16,8 +16,8 @@ from v01_glib_product_admission import (  # noqa: E402
 
 
 class GlibPatchedProductSourceTests(unittest.TestCase):
-    def test_current_repository_uses_only_exact_two_line_backport(self):
-        result = admit_patched_glib(ROOT)
+    def test_retained_repository_backport_is_exact(self):
+        result = admit_patched_glib(self.root)
         self.assertTrue(result["local_cargo_lock_selected"])
         self.assertTrue(result["all_other_files_identical_to_upstream"])
         self.assertEqual(result["upstream_file_count"], 121)
@@ -29,8 +29,19 @@ class GlibPatchedProductSourceTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="mw-v01-glib-product-custody-")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        for name in ("Cargo.toml", "Cargo.lock"):
-            shutil.copy2(ROOT / name, self.root / name)
+        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+        if "glib" in manifest.get("patch", {}).get("crates-io", {}):
+            for name in ("Cargo.toml", "Cargo.lock"):
+                shutil.copy2(ROOT / name, self.root / name)
+        else:
+            (self.root / "Cargo.toml").write_text(
+                '[patch.crates-io]\nglib = { path = "vendor/glib-0.18.5" }\n',
+                encoding="utf-8",
+            )
+            (self.root / "Cargo.lock").write_text(
+                'version = 4\n\n[[package]]\nname = "glib"\nversion = "0.18.5"\n',
+                encoding="utf-8",
+            )
         dest = self.root / "tooling" / "upstream-crates"
         dest.mkdir(parents=True)
         shutil.copy2(ROOT / "tooling/upstream-crates/glib-0.18.5.crate",

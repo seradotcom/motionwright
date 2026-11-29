@@ -126,7 +126,8 @@ class StreamedWholeSource(unittest.TestCase):
         self.path = self.repo / self.name
         self.path.write_bytes(self.raw)
         required = set(gate.GATE_FILES) | {
-            "Cargo.toml", "Cargo.lock", "SOURCE_LOCK.json", "vendor/glib-0.18.5/Cargo.toml"}
+            "Cargo.toml", "Cargo.lock", "SOURCE_LOCK.json", "vendor/tauri-2.13.0/Cargo.toml",
+            "vendor/tauri-plugin-dialog-2.8.4/Cargo.toml"}
         for name in required:
             path = self.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -435,7 +436,8 @@ class Admission(unittest.TestCase):
 
     def test_tracked_inventory_rejects_missing_lock_duplicate_or_nonregular_inputs(self):
         names = sorted(set(gate.GATE_FILES) | {
-            "Cargo.toml", "Cargo.lock", "SOURCE_LOCK.json", "vendor/glib-0.18.5/Cargo.toml"})
+            "Cargo.toml", "Cargo.lock", "SOURCE_LOCK.json", "vendor/tauri-2.13.0/Cargo.toml",
+            "vendor/tauri-plugin-dialog-2.8.4/Cargo.toml"})
         rows = []
         for name in names:
             path = self.repo / name; path.parent.mkdir(parents=True, exist_ok=True)
@@ -682,10 +684,10 @@ commands.deny = ["bootstrap"]
                                          {"test": "original Git inventory; no Native effects"})
 
     def test_source_roster_and_independent_provider_byte_expectations(self):
-        # Exact 110-command local owner surface. The separate
+        # Exact 114-command local owner surface. The separate
         # registration/capability test compares every command identity.
-        self.assertEqual(len(self.policy), 110)
-        self.assertEqual(sum(map(len, self.policy.values())), 49692)
+        self.assertEqual(len(self.policy), 114)
+        self.assertEqual(sum(map(len, self.policy.values())), 51426)
         self.assertEqual(self.policy[gate.GENERATED_PERMISSION_ROOT + "bootstrap.toml"], self.BOOTSTRAP)
         self.assertEqual(hashlib.sha256(self.BOOTSTRAP).hexdigest(),
                          "e249330f5e035d21dbf7ed00caa59fd1795c8f9500d4e5c5da7d8f989eb21c3e")
