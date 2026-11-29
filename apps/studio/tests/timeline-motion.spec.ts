@@ -3,6 +3,7 @@ import { createArrangementScene } from "./support/canvasArrangementJourney";
 import { openTimelineAnimation,leaveMotionRangeInput,applyMotionRangeProposal } from "./support/timelineMotionJourney";
 import { proposalButton as button,readStudioProject } from "./support/scopedPaintMotionJourney";
 import { graphFrameTime } from "../src/semanticGraph";
+import { fixtureProject } from "../src/fixture";
 
 test("Timeline opens the selected complete animation and fits its range through review, one revision and undo",async({page},info)=>{
   test.setTimeout(120_000);
@@ -36,6 +37,30 @@ test("Timeline opens the selected complete animation and fits its range through 
   await button(page,"Canvas").click();
   await expect(page.getByRole("region",{name:"Semantic canvas",exact:true})).toBeVisible();
   await expect(page.getByRole("region",{name:"Canvas animation workspace",exact:true})).toHaveCount(0);
+});
+
+test("the first step back from the fractional-rate out point shows the last frame", async ({ page }) => {
+  const project = structuredClone(fixtureProject);
+  project.deliverables[0].frame_rate = { num: "30000", den: "1001" };
+  await page.route("**/src/fixture.ts", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()) + "\nfixtureBootstrap.project = " + JSON.stringify(project) + ";\n" });
+  });
+  await page.goto("/");
+  const area = page.getByRole("group", { name: "Timeline navigation surface", exact: true });
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  const timecode = timeline.locator(".timeline-transport .timecode");
+  const playhead = area.locator(".splice-line");
+  await expect(area).toHaveAttribute("data-view-end", "36");
+  await area.press("End");
+  await expect(playhead).toHaveAttribute("style", "left: 100%;");
+  await expect(timecode).toHaveText("00:35:28");
+  await area.press("ArrowLeft");
+  await expect(playhead).not.toHaveAttribute("style", "left: 100%;");
+  await expect(timecode).toHaveText("00:35:28");
+  await area.press("ArrowLeft");
+  await expect(timecode).toHaveText("00:35:27");
+  expect(await readStudioProject(page)).toEqual(project);
 });
 
 test("Timeline zoom, keyboard pan, recovery and exact frame markers share one source clock without incidental project writes",async({page},info)=>{

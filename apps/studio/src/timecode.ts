@@ -45,9 +45,17 @@ export function stepEditorialFrame(
   duration: number,
 ): number {
   if (!Number.isFinite(duration) || duration < 0) throw new Error("invalid project duration");
-  const nextFrame = Math.max(0, projectFrameIndex(seconds, rate) + direction);
+  const currentFrame = projectFrameIndex(seconds, rate);
+  const numerator = Number(rate.num), denominator = Number(rate.den);
+  if (direction === -1 && seconds === duration) {
+    // The out point is exclusive. If it falls inside a frame, that frame
+    // is the first visible frame when stepping back into the project.
+    const frameStart = currentFrame * denominator / numerator;
+    if (frameStart < duration) return frameStart;
+  }
+  const nextFrame = Math.max(0, currentFrame + direction);
   // Match the saved frame instant's numerator and denominator when projecting to seconds.
-  return Math.min(duration, nextFrame * Number(rate.den) / Number(rate.num));
+  return Math.min(duration, nextFrame * denominator / numerator);
 }
 
 export function formatFrameTimecode(
