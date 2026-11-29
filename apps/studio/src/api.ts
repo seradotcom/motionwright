@@ -901,7 +901,9 @@ export async function inspectProjectBundle(path: string): Promise<PortableBundle
   return checkedBundlePlan(await invoke<unknown>("inspect_project_bundle", { request: { path } }));
 }
 
-export async function importProjectBundle(path: string, fingerprint: string): Promise<ProjectionRevision> {
+export async function importProjectBundle(
+  path: string, fingerprint: string, beforeDispatch: () => void,
+): Promise<ProjectionRevision> {
   if (!isTauri()) {
     throw new Error("Portable project bundles require the Motionwright desktop runtime.");
   }
@@ -909,6 +911,7 @@ export async function importProjectBundle(path: string, fingerprint: string): Pr
   // refreshes it, and the existing one-time grant is still required.
   requireBundleFingerprint(fingerprint);
   const grant = await issueEffectGrant("import_local", null, path);
+  beforeDispatch();
   return invoke<ProjectionRevision>("import_project_bundle", {
     request: { path, fingerprint, effect_grant: grant.token },
   });

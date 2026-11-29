@@ -91,7 +91,7 @@ describe("portable import continuity and readonly reconciliation", () => {
     const inspected = { ...plan, fingerprint: "b".repeat(64) };
     const next = vi.fn(async () => project);
     await importBundleWithRetainedPlan("/original", inspected, next, storage);
-    expect(next).toHaveBeenCalledExactlyOnceWith("/original", inspected.fingerprint);
+    expect(next).toHaveBeenCalledExactlyOnceWith("/original", inspected.fingerprint, expect.any(Function));
   });
 
   it("preserves an uncertain or changed retained copy despite a similar refusal", async () => {
