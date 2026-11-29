@@ -34,6 +34,16 @@ export interface CaptionReadabilityReport {
   guidance: string;
 }
 
+export function captionReadingVerdict(report: CaptionReadabilityReport | null): string {
+  switch (report?.verdict) {
+    case "CAPTIONS_DISABLED": return "Disabled";
+    case "STRUCTURAL_BLOCKERS": return "Needs correction";
+    case "EDITOR_REVIEW": return "Editorial review";
+    case "NO_AUTOMATED_FLAGS": return "No automated flags";
+    default: return "Not assessed";
+  }
+}
+
 type Fraction = { n: bigint; d: bigint };
 type Timed = { segment: TranscriptSegment; start: Fraction; end: Fraction };
 const INT = /^-?[0-9]{1,19}$/;
