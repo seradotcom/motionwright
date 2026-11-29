@@ -43,6 +43,11 @@ test("recent-first committed history exposes all 260 revisions with bounded olde
 
   await page.goto("/");
   await page.getByRole("button", { name: "Changes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Changes", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Go to journal", exact: true }).press("Enter");
+  const journalHeading = page.getByRole("heading", { name: "Committed event journal", exact: true });
+  await expect(journalHeading).toBeFocused();
+  await expect(journalHeading).toBeInViewport();
   const table = page.getByRole("table", { name: "Project event journal" });
   const rows = table.locator(".event-row:not(.data-head)");
   const revision = await page.locator(".revision-chip").first().innerText();
@@ -51,6 +56,13 @@ test("recent-first committed history exposes all 260 revisions with bounded olde
   await expect(rows.first()).toContainText("r260");
   await expect(rows.last()).toContainText("r161");
   await expect(table.getByText("r1", { exact: true })).toHaveCount(0);
+  const search = page.getByRole("searchbox", { name: "Find committed changes", exact: true });
+  await search.fill("rename project r260");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("r260");
+  await search.fill("r42");
+  await expect(page.getByText("No matching changes in the loaded revisions.", { exact: true })).toBeVisible();
+  await search.clear();
 
   await page.getByRole("button", { name: "Load earlier changes" }).click();
   await expect(rows).toHaveCount(200);
@@ -60,7 +72,7 @@ test("recent-first committed history exposes all 260 revisions with bounded olde
   await expect(rows).toHaveCount(260);
   await expect(rows.last()).toContainText("r1");
   await expect(page.getByRole("button", { name: "Load earlier changes" })).toHaveCount(0);
-  await expect(page.getByText("Beginning of recorded history")).toBeVisible();
+  await expect(page.getByText("Beginning of recorded history", { exact: true })).toBeFocused();
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 
   const seen = await rows.locator("span:first-child").allTextContents();
@@ -114,6 +126,11 @@ test("an earlier-history read error keeps the recent page and allows retry", asy
 
   await page.goto("/");
   await page.getByRole("button", { name: "Changes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Changes", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Go to journal", exact: true }).press("Enter");
+  const journalHeading = page.getByRole("heading", { name: "Committed event journal", exact: true });
+  await expect(journalHeading).toBeFocused();
+  await expect(journalHeading).toBeInViewport();
   const rows = page.getByRole("table", { name: "Project event journal" })
     .locator(".event-row:not(.data-head)");
   await expect(rows).toHaveCount(100);

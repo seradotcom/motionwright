@@ -1,6 +1,7 @@
-import { Braces, GitBranch, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowDown, Braces, GitBranch, Search, ShieldCheck } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { projectHistoryRecent } from "./api";
+import { normalizeEditorSearch } from "./editorCommandSearch";
 import { HISTORY_PAGE_SIZE, validateRecentHistoryPage } from "./historyPaging";
 import { BranchRecovery, useBranchDraft } from "./useBranchDraft";
 import type { Change, Project, ProjectEvent } from "./types";
@@ -28,6 +29,13 @@ function eventTarget(event: ProjectEvent) {
 export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
   project: Project; commit: Commit; commitBranch: (change: Change) => Promise<Project>; busy: boolean;
 }) {
+  const [query, setQuery] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const journalHeading = useRef<HTMLHeadingElement>(null);
+  const earlierButton = useRef<HTMLButtonElement>(null);
+  const historyBeginning = useRef<HTMLSpanElement>(null);
+  const focusHistoryBeginning = useRef(false);
+  useEffect(() => { heading.current?.focus(); }, []);
   const [events, setEvents] = useState<ProjectEvent[]>([]);
   const branch = useBranchDraft(project, commitBranch, busy);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -70,6 +78,12 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
     return () => { cancelled = true; };
   }, [project.id, project.generation, project.revision, historyRetry]);
 
+  useLayoutEffect(() => {
+    if (hasEarlier || loadingEarlier || !focusHistoryBeginning.current) return;
+    focusHistoryBeginning.current = false;
+    historyBeginning.current?.focus();
+  }, [hasEarlier, loadingEarlier]);
+
   const loadEarlier = async () => {
     const lastRevision = events.at(-1)?.revision;
     if (!hasEarlier || loadingHistory || inFlightEarlier.current || lastRevision == null || lastRevision < 2) return;
@@ -86,6 +100,7 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
         if (current.at(-1)?.revision !== lastRevision) return current;
         return [...current, ...page.events];
       });
+      focusHistoryBeginning.current = !page.hasEarlier && document.activeElement === earlierButton.current;
       setHasEarlier(page.hasEarlier);
     } catch (reason) {
       if (activeRequestKey.current === key) {
@@ -99,13 +114,25 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
     }
   };
 
+  const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
+  const visibleEvents = terms.length === 0 ? events : events.filter(event => {
+    const text = normalizeEditorSearch(["r" + event.revision, event.change.type.replaceAll("_", " "), eventTarget(event)].join(" "));
+    return terms.every(term => text.includes(term));
+  });
+
   return (
     <div className="workspace-scroll table-view changes-view">
       <header className="workspace-heading">
         <div>
-          <h2>Changes</h2>
+          <h2 ref={heading} tabIndex={-1}>Changes</h2>
         </div>
-        <span className="revision-chip">r{project.revision}</span>
+        <div className="changes-heading-actions">
+          <span className="revision-chip">r{project.revision}</span>
+          <button type="button" className="button compact" onClick={() => {
+            journalHeading.current?.focus({ preventScroll: true });
+            journalHeading.current?.scrollIntoView({ block: "start" });
+          }}>Go to journal <ArrowDown size={13} aria-hidden="true" /></button>
+        </div>
       </header>
 
       <section className="changes-section">
@@ -224,10 +251,7 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
 
       <section className="changes-section">
         <div className="section-title-row">
-          <span className="section-label">Committed event journal</span>
-          <span className="count-label" aria-live="polite">
-            {loadingHistory ? "Reading latest…" : events.length + " recent" + (hasEarlier ? ", more available" : "")}
-          </span>
+          <h3 ref={journalHeading} tabIndex={-1} className="journal-heading">Committed event journal</h3>
         </div>
         {historyError && (
           <div className="error-banner inline-error" role="alert">
@@ -239,42 +263,52 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
             </button>
           </div>
         )}
-        <div className="data-table" role="table" aria-label="Project event journal">
-            <div className="data-row event-row data-head" role="row">
-              <span>Revision</span><span>Change</span><span>Target</span><span>Committed</span>
-            </div>
-            {events.map((event) => (
-              <div className="data-row event-row" role="row" key={event.revision}>
-                <span className="mono">r{event.revision}</span>
-                <span>{event.change.type.replaceAll("_", " ")}</span>
-                <span className="mono">{eventTarget(event)}</span>
-                <span>{new Date(event.created_at).toLocaleString()}</span>
-              </div>
-            ))}
-            {!loadingHistory && !historyError && events.length === 0 ? (
-              <div className="journal-empty">
-                <Braces size={16} />
-                <span>No committed changes are stored for this project yet.</span>
-              </div>
-            ) : null}
-          </div>
+        {(events.length > 0 || query !== "") && <div className="workspace-filter-row journal-search">
+          <label><Search size={15} aria-hidden="true" />
+            <input type="search" aria-label="Find committed changes" placeholder="Find changes" value={query}
+              onChange={event => setQuery(event.target.value)} />
+          </label>
+        </div>}
         <div className="journal-pagination" role="group" aria-label="Journal history pagination">
           <span className="journal-range" aria-live="polite">
             {loadingHistory ? "Loading the newest committed changes" :
               events.length === 0 ? "No history rows loaded" :
-              "Showing " + events.length + " committed revisions, newest first"}
+              events.length + " revisions loaded, newest first"}
           </span>
           {hasEarlier && (
-            <button className="button compact" type="button"
-              disabled={loadingHistory || loadingEarlier}
+            <button className="button compact" type="button" ref={earlierButton}
+              aria-disabled={loadingHistory || loadingEarlier}
               onClick={() => void loadEarlier()}>
               {loadingEarlier ? "Reading earlier…" : "Load earlier changes"}
             </button>
           )}
           {!hasEarlier && !loadingHistory && !historyError && events.length > 0 && (
-            <span className="journal-range">Beginning of recorded history</span>
+            <span className="journal-range" tabIndex={-1} ref={historyBeginning}>Beginning of recorded history</span>
           )}
         </div>
+        <div className="data-table" role="table" aria-label="Project event journal">
+          <div className="data-row event-row data-head" role="row">
+            <span role="columnheader">Revision</span><span role="columnheader">Change</span>
+            <span role="columnheader">Target</span><span role="columnheader">Committed</span>
+          </div>
+          {visibleEvents.map((event) => (
+            <div className="data-row event-row" role="row" key={event.revision}>
+              <span role="cell" className="mono">r{event.revision}</span>
+              <span role="cell">{event.change.type.replaceAll("_", " ")}</span>
+              <span role="cell" className="mono">{eventTarget(event)}</span>
+              <span role="cell">{new Date(event.created_at).toLocaleString()}</span>
+            </div>
+          ))}
+        </div>
+        {!loadingHistory && !historyError && events.length === 0 && (
+          <div className="journal-empty" role="status">
+            <Braces size={16} aria-hidden="true" />
+            <span>No committed changes are stored for this project yet.</span>
+          </div>
+        )}
+        {events.length > 0 && visibleEvents.length === 0 && <p className="honesty-note" role="status">
+          No matching changes in the loaded revisions.
+        </p>}
       </section>
     </div>
   );
