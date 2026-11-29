@@ -2187,7 +2187,7 @@ export default function DeliveryProfiles({
               <header>
                 <div>
                   <strong>OpenTimelineIO interchange</strong>
-                  <span>Conservative linear cut only. Unsupported Motionwright semantics are returned as a loss report.</span>
+                  <span>Export the full saved cut. The loss report lists media and edits that OTIO leaves out.</span>
                 </div>
                 <span className="status-pill status-unknown">LOSS-AWARE</span>
               </header>

@@ -1091,6 +1091,23 @@ pub struct OtioInterchange {
 
 pub fn otio_interchange(project: &Project) -> Result<OtioInterchange> {
     project.validate()?;
+    let mut cursor = RationalTime::ZERO;
+    for scene in &project.scenes {
+        let timing_issue = match rational_cmp(scene.start, cursor) {
+            std::cmp::Ordering::Less => Some("overlaps earlier timeline time or is out of order"),
+            std::cmp::Ordering::Greater => Some("starts after a gap"),
+            std::cmp::Ordering::Equal => None,
+        };
+        if let Some(issue) = timing_issue {
+            return Err(DomainError::Invalid(format!(
+                "Scene \"{}\" {issue}. OpenTimelineIO source export requires a continuous cut from zero.",
+                scene.name
+            )));
+        }
+        cursor = cursor.checked_add(scene.duration).map_err(|_| {
+            DomainError::Invalid("OpenTimelineIO source duration overflowed".into())
+        })?;
+    }
     const RATE: f64 = 24.0;
 
     let mut loss_report = vec![
@@ -1349,6 +1366,31 @@ mod tests {
         );
         assert!(export.body.contains("\"motionwright\""));
         assert!(!export.loss_report.is_empty());
+
+        project
+            .apply_change(&crate::Change::AddScene {
+                name: "Closing scene".into(),
+                objective: "Retain the position of the end of the cut.".into(),
+                duration_seconds: 3,
+            })
+            .unwrap();
+        assert_eq!(otio_interchange(&project).unwrap().scene_count, 2);
+
+        project.scenes[1].start = RationalTime::new(241, 30).unwrap();
+        assert!(project.validate().is_ok());
+        let gap = otio_interchange(&project).unwrap_err();
+        assert!(gap.to_string().contains("Closing scene"));
+        assert!(gap.to_string().contains("starts after a gap"));
+
+        project.scenes[1].start = RationalTime::new(209, 30).unwrap();
+        assert!(project.validate().is_ok());
+        let overlap = otio_interchange(&project).unwrap_err();
+        assert!(overlap.to_string().contains("Closing scene"));
+        assert!(
+            overlap
+                .to_string()
+                .contains("overlaps earlier timeline time")
+        );
     }
 
     #[test]
