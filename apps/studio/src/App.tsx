@@ -1846,6 +1846,7 @@ export default function App() {
   const [online, setOnline] = useState(() => typeof navigator === "undefined" ? true : navigator.onLine);
   const compactRail = useCompactLayout("(max-width: 860px)");
   const compactWorkspace = useCompactLayout("(max-width: 1180px)");
+  const compactAssistantReview = useCompactLayout("(max-width: 660px)");
   const [wideRailCollapsed, setWideRailCollapsed] = useState(false);
   const [compactRailCollapsed, setCompactRailCollapsed] = useState(true);
   const railCollapsed = compactRail ? compactRailCollapsed : wideRailCollapsed;
@@ -1859,10 +1860,15 @@ export default function App() {
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
   const assistantPanel = useRef<HTMLElement>(null);
-  const requestedPanelFocus = useRef<"inspector" | "assistant" | null>(null);
+  const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | null>(null);
+  const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
+  const proposalReviewHeading = useRef<HTMLHeadingElement>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [canvasSelection, setCanvasSelection] = useState<{ scope: string; nodeId: string | null } | null>(null);
-  const [proposalReview, setProposalReview] = useState<{ scope: string; workspace: Workspace; draft?: ScopedChangeDraft } | null>(null);
+  const [proposalReview, setProposalReview] = useState<{
+    scope: string; workspace: Workspace; draft?: ScopedChangeDraft;
+    nodeId: string | null; playhead: number; sceneTime: number; revision: number;
+  } | null>(null);
   const editorInspectorOpen = compactWorkspace ? compactInspectorOpen : wideInspectorOpen;
   const setEditorInspectorOpen = compactWorkspace ? setCompactInspectorOpen : setWideInspectorOpen;
   const inspectorOpen = inDelivery ? deliveryInspectorOpen : editorInspectorOpen;
@@ -1871,6 +1877,11 @@ export default function App() {
     const target = requestedPanelFocus.current;
     requestedPanelFocus.current = null;
     if (target === "assistant" && assistantOpen) assistantPanel.current?.focus({ preventScroll: true });
+    if (target === "assistant-review-launcher" && assistantOpen) {
+      const launcher = assistantReviewLauncher.current;
+      if (launcher?.isConnected && !launcher.disabled) launcher.focus();
+      else assistantPanel.current?.focus({ preventScroll: true });
+    }
     if (target === "inspector" && inspectorOpen && !assistantOpen) inspectorPanel.current?.focus({ preventScroll: true });
   }, [assistantOpen, inspectorOpen]);
   const editorShellRef = useRef<HTMLElement>(null);
@@ -2387,6 +2398,10 @@ export default function App() {
   const proposalScope = project ? scopedDraftScope(project, selectedScene) : null;
   const externalReviewResource = project && reviewSelection?.owner === reviewOwner(project) ? reviewSelection.resource : null;
   const activeProposalReview = proposalReview?.scope === proposalScope && proposalReview?.workspace === workspace ? proposalReview : null;
+  const reviewingProposal = Boolean(activeProposalReview);
+  useLayoutEffect(() => {
+    if (reviewingProposal) proposalReviewHeading.current?.focus();
+  }, [reviewingProposal]);
   const selectedAssistantNodeId = canvasSelection && canvasSelection.scope === proposalScope &&
     selectedScene?.nodes.some(node => node.id === canvasSelection.nodeId) ? canvasSelection.nodeId : null;
   const selectAssistantObject = useCallback((scope: string, nodeId: string | null) => {
@@ -3626,13 +3641,37 @@ export default function App() {
         <div className="center-stack">
           <div className="workspace-stage">{activeProposalReview
             ? <section className="production-workspace assistant-review" aria-label="Proposal review">
-              <button type="button" className="button" autoFocus onClick={() => {
-                setProposalReview(null);
-                assistantToggle.current?.focus();
-              }}>Return to editor</button>
+              <header className="assistant-review-heading">
+                <div className="assistant-review-actions">
+                  <button type="button" className="button compact" onClick={() => {
+                    setPlaying(false);
+                    setPlayhead(activeProposalReview.playhead);
+                    requestedPanelFocus.current = "assistant-review-launcher";
+                    setProposalReview(null);
+                    setAssistantOpen(true);
+                  }}><ArrowLeft size={14} aria-hidden="true" /> Back to Assistant</button>
+                  <button type="button" className="button compact" onClick={() => {
+                    setProposalReview(null);
+                    setAssistantOpen(false);
+                    assistantToggle.current?.focus();
+                  }}>Return to editor</button>
+                </div>
+                <h2 ref={proposalReviewHeading} tabIndex={-1}>Proposal review</h2>
+                <section aria-label="Assistant review source">
+                  <dl className="scoped-proposal-scope">
+                    <div><dt>Scene</dt><dd>{selectedScene?.name}</dd></div>
+                    <div><dt>Scope</dt><dd>{activeProposalReview.nodeId
+                      ? selectedScene?.nodes.find(node => node.id === activeProposalReview.nodeId)?.name ?? "Object unavailable"
+                      : "Scene objects"}</dd></div>
+                    <div><dt>Source time</dt><dd>{activeProposalReview.sceneTime.toFixed(3)} s</dd></div>
+                    <div><dt>Source revision</dt><dd>r{activeProposalReview.revision}</dd></div>
+                  </dl>
+                </section>
+              </header>
               <CreativePatchWorkbench project={project} scene={selectedScene} playhead={playhead} onSeek={seekTo}
                 displayProfile={selectedProfile} busy={busy} commit={commitScoped} refreshProject={refreshSavedBranch}
-                repairDraft={null} onDismissRepair={() => {}} initialNodeId={selectedAssistantNodeId}
+                repairDraft={null} onDismissRepair={() => {}} initialNodeId={activeProposalReview.nodeId}
+                assistantReview={compactAssistantReview ? "compact" : "wide"}
                 onOpenReview={openSourceReview}
                 assistantDraft={activeProposalReview.draft}
                 onAssistantDraftHandled={() => setProposalReview(current => current ? { ...current, draft: undefined } : current)} />
@@ -3688,9 +3727,15 @@ export default function App() {
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
               onClose={closeAssistantPanel}
-              onReview={draft => {
-                if (!proposalScope || busy) return;
-                setProposalReview({ scope: proposalScope, workspace, draft });
+              onReview={({ draft, nodeId, launcher }) => {
+                if (!proposalScope || !selectedScene || busy) return;
+                assistantReviewLauncher.current = launcher;
+                setPlaying(false);
+                const start = seconds(selectedScene.start);
+                const sceneTime = Math.min(lastFramingTime(seconds(selectedScene.duration)), Math.max(0, playhead - start));
+                setPlayhead(start + sceneTime);
+                setProposalReview({ scope: proposalScope, workspace, draft, nodeId,
+                  playhead: start + sceneTime, sceneTime, revision: project.revision });
                 setAssistantOpen(false);
               }} />
           </div>

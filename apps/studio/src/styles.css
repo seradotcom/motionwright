@@ -699,22 +699,51 @@ textarea:focus-visible {
 
 .assistant-fields .production-field textarea { resize: vertical; }
 
-.assistant-fields > button { justify-self: start; }
-
-.assistant-fields > p { margin: 0; }
-
 .assistant-source {
   display: grid;
   gap: 3px;
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
-.assistant-source span { color: var(--muted); }
+.assistant-source > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 
-.assistant-proposal { padding-top: 10px; border-top: 1px solid var(--border); }
+.assistant-exchange-step {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
 
-.assistant-review { padding: 14px; }
-.assistant-review > button { margin-bottom: 14px; }
+.assistant-exchange-step h3 { margin: 2px 0 0; font-size: 13px; }
+.assistant-exchange-step p { margin: 0; }
+.assistant-exchange-step > button { justify-self: start; }
+.assistant-exchange-step :is(select, textarea) { background: var(--field-fill); border-color: transparent; }
+.assistant-exchange-step :is(select, textarea):hover { border-color: var(--field-edge); }
+.assistant-exchange-step textarea[aria-invalid="true"] { border-color: var(--danger); }
+
+.assistant-proposal { padding-top: 12px; border-top: 1px solid var(--border-soft); }
+
+.assistant-review-heading {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.assistant-review-heading h2 { margin: 0; font-size: 20px; font-weight: 650; }
+
+.assistant-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
 
 .workspace-inspector:not([hidden]) {
   grid-area: 1 / 4;
