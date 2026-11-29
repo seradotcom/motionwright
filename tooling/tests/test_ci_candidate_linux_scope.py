@@ -96,6 +96,19 @@ class IsolatedLinuxBundleScopeTests(unittest.TestCase):
             self.assertIn("            ci-evidence/" + name + "\n", originals)
         self.assertIn("inputs.verification_scope == 'linux_bundle'", originals)
 
+    def test_linux_bundle_prerequisites_require_fresh_indices_within_deadlines(self):
+        linux = job_source(self.workflow, "linux")
+        step = linux.split("      - name: Install Linux desktop bundling prerequisites", 1)[1]
+        step = step.split("      - name:", 1)[0]
+        self.assertRegex(step, r"(?m)^        timeout-minutes: [1-9][0-9]*$")
+        self.assertIn("          set -euo pipefail", step)
+        update = next(line for line in step.splitlines() if line.rstrip().endswith(" update"))
+        install = next(line for line in step.splitlines() if " install -y " in line)
+        self.assertIn("--error-on=any update", update)
+        self.assertRegex(update, r"timeout .* [1-9][0-9]*s sudo apt-get ")
+        self.assertRegex(install, r"timeout .* [1-9][0-9]*s sudo apt-get ")
+        self.assertLess(step.index(update), step.index(install))
+
     def test_capture_uses_the_same_real_toolchain_cargo_for_metadata_and_build(self):
         linux = job_source(self.workflow, "linux")
         self.assertIn("export RUSTUP_TOOLCHAIN='1.98.1'", linux)
