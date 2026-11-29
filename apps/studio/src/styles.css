@@ -714,7 +714,11 @@ textarea:focus-visible {
 }
 
 .rail-search:focus-within {
-  border-color: var(--accent);
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.rail-search input:focus-visible {
+  outline: none;
 }
 .rail-search input {
   min-width: 0;
@@ -928,6 +932,7 @@ kbd {
   .project-asset-row:not(:hover, :focus-within) .asset-remove {
     inline-size: 0;
     padding: 0;
+    overflow: hidden;
     opacity: 0;
   }
 }
