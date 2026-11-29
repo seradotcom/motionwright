@@ -48,6 +48,7 @@ interface Props {
   onAssistantDraftHandled?: () => void;
   onOpenReview?: (nodeId: string | null) => void;
   headingRef?: Ref<HTMLHeadingElement>;
+  onReturnToInspection?: () => void;
 }
 const displayedNumber = (value: number) => String(Number(value.toFixed(3)));
 const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
@@ -58,7 +59,7 @@ export default function CreativePatchWorkbench(props: Props) {
   return <ScopedEditor key={scopedDraftScope(props.project, props.scene)} {...props}/>;
 }
 
-function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, initialArrangementNodeIds, selectionRequest, assistantDraft, onAssistantDraftHandled, onOpenReview, headingRef }: Props) {
+function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, initialArrangementNodeIds, selectionRequest, assistantDraft, onAssistantDraftHandled, onOpenReview, headingRef, onReturnToInspection }: Props) {
   const scope = scopedDraftScope(project, scene);
   const storageKey = DRAFT_STORAGE_PREFIX + scope;
   const desktop = "__TAURI_INTERNALS__" in window;
@@ -501,6 +502,9 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
     <div className="production-section-title">
       <Eye size={18} aria-hidden="true"/>
       <div><h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>Scoped changes</h2></div>
+      {onReturnToInspection && <button type="button" className="secondary-button" onClick={onReturnToInspection}>
+        Back to Native inspection
+      </button>}
     </div>
     {scene && <dl className="scoped-proposal-scope" aria-label="Proposal scope">
       <div><dt>Scene</dt><dd>{scene.name}</dd></div>

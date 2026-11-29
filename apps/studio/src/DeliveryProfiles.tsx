@@ -268,6 +268,7 @@ export default function DeliveryProfiles({
   playhead,
   onOpenCanvas,
   renderResume,
+  onReturnToNativeInspection,
   framingResume,
   rememberedProfileId,
   onSelectProfile,
@@ -290,6 +291,7 @@ export default function DeliveryProfiles({
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
+  onReturnToNativeInspection?: () => void;
   framingResume?: DeliveryFramingResume;
   rememberedProfileId?: string;
   onSelectProfile?: (profileId: string) => void;
@@ -1500,8 +1502,10 @@ export default function DeliveryProfiles({
               <header>
                 <div>
                   <h2>Render the cut</h2>
-
                 </div>
+                {onReturnToNativeInspection && <button type="button" className="button compact" onClick={onReturnToNativeInspection}>
+                  Back to Native inspection
+                </button>}
               </header>
 
               <div className="delivery-render-controls">

@@ -1014,6 +1014,7 @@ function DeliverView({
   playhead,
   onOpenCanvas,
   renderResume,
+  onReturnToNativeInspection,
   framingResume,
   onRevealBackup,
   rememberedProfileId,
@@ -1040,6 +1041,7 @@ function DeliverView({
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
+  onReturnToNativeInspection?: () => void;
   framingResume?: DeliveryFramingResume;
   onRevealBackup?: () => void;
   rememberedProfileId?: string;
@@ -1226,7 +1228,7 @@ function DeliverView({
       </header>
 
       <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
-        renderResume={renderResume} framingResume={framingResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
+        renderResume={renderResume} onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
@@ -1825,7 +1827,9 @@ export default function App() {
   }, [assistantOpen, inspectorOpen]);
   const editorShellRef = useRef<HTMLElement>(null);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
-  const [graphOutputRequest, setGraphOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
+  const [productionOutputRequest, setProductionOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
+  const [inspectionOrigin, setInspectionOrigin] = useState<{ scope: string; profileId: string; sceneId: string; sceneTime: number } | null>(null);
+  const [inspectionReturnScope, setInspectionReturnScope] = useState<string | null>(null);
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
   const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigation | null>(null);
   const [jobsPreviewReturn, setJobsPreviewReturn] = useState<{
@@ -2142,11 +2146,20 @@ export default function App() {
   const rememberDeliveryProfile = useCallback((id: string) => {
     if (deliveryScope) setRememberedDeliveryProfile({ scope: deliveryScope, id });
   }, [deliveryScope]);
-  const graphOutputResume = workspace === "Deliver" && graphOutputRequest?.scope === deliveryScope &&
-    project?.deliverables.some(profile => profile.id === graphOutputRequest.profileId) ? graphOutputRequest : null;
+  const productionOutputResume = workspace === "Deliver" && productionOutputRequest?.scope === deliveryScope &&
+    project?.deliverables.some(profile => profile.id === productionOutputRequest.profileId) ? productionOutputRequest : null;
+  const activeInspectionOrigin = workspace === "Deliver" && inspectionOrigin?.scope === deliveryScope ? inspectionOrigin : null;
   useEffect(() => {
-    if (graphOutputRequest && !graphOutputResume) setGraphOutputRequest(null);
-  }, [graphOutputRequest, graphOutputResume]);
+    if (productionOutputRequest && !productionOutputResume) setProductionOutputRequest(null);
+    if (inspectionOrigin && !activeInspectionOrigin) setInspectionOrigin(null);
+    if (inspectionReturnScope) setInspectionReturnScope(null);
+  }, [productionOutputRequest, productionOutputResume, inspectionOrigin, activeInspectionOrigin, inspectionReturnScope]);
+  const openProductionRender = (profileId: string) => {
+    if (!deliveryScope || !project?.deliverables.some(profile => profile.id === profileId)) return;
+    setPlaying(false);
+    setProductionOutputRequest({ scope: deliveryScope, profileId });
+    setWorkspace("Deliver");
+  };
   const activeFilmRepairReturn = filmRepairReturn && project
     && (workspace === "Canvas" || workspace === "Deliver")
     && filmRepairReturn.scope === deliveryScope
@@ -2767,16 +2780,23 @@ export default function App() {
               return projectHistory(source, after, limit);
             },
           }, refreshProject: refreshGraphProject, openReview: openGraphReview,
-          openRender: profileId => {
-            if (!deliveryScope || !project.deliverables.some(profile => profile.id === profileId)) return;
-            setPlaying(false);
-            setGraphOutputRequest({ scope: deliveryScope, profileId });
-            setWorkspace("Deliver");
-          },
+          openRender: openProductionRender,
         }} busy={busy} playhead={playhead} onSeek={seekTo} onSelectScene={selectScene} onOpenCanvas={() => setWorkspace("Canvas")} onOpenAudio={target=>{
             setCraftAudioRequest({scope:timelineSelectionScope(project),target});
             setWorkspace("Audio");
-          }} displayProfile={selectedProfile} evidence={nativeRenderReceipt} onOpenRender={() => setWorkspace("Deliver")} />;
+          }} displayProfile={selectedProfile} evidence={nativeRenderReceipt}
+          initialNativeInspection={inspectionReturnScope !== null && inspectionReturnScope === deliveryScope}
+          onOpenRender={() => selectedProfile ? openProductionRender(selectedProfile.id) : setWorkspace("Deliver")}
+          onOpenInspectionRender={() => {
+            if (!selectedProfile) { setWorkspace("Deliver"); return; }
+            if (selectedScene && deliveryScope) {
+              const elapsed = Math.max(0, playhead - seconds(selectedScene.start));
+              const duration = seconds(selectedScene.duration);
+              const sceneTime = elapsed < duration ? elapsed : lastFramingTime(duration);
+              setInspectionOrigin({ scope: deliveryScope, profileId: selectedProfile.id, sceneId: selectedScene.id, sceneTime });
+            }
+            openProductionRender(selectedProfile.id);
+          }} />;
       case "Canvas":
         return <CanvasWorkspace project={project} scene={selectedScene} commit={commit}
           commitRequired={commitCamera} commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch}
@@ -2924,9 +2944,24 @@ export default function App() {
             renderResume={activeFilmRepairReturn ? {
               profileId: activeFilmRepairReturn.profileId,
               onResumed: () => setFilmRepairReturn(null),
-            } : graphOutputResume ? {
-              profileId: graphOutputResume.profileId,
-              onResumed: () => setGraphOutputRequest(null),
+            } : productionOutputResume ? {
+              profileId: productionOutputResume.profileId,
+              onResumed: () => setProductionOutputRequest(null),
+            } : undefined}
+            onReturnToNativeInspection={activeInspectionOrigin ? () => {
+              const origin = activeInspectionOrigin;
+              const previousScene = project.scenes.find(item => item.id === origin.sceneId);
+              if (previousScene) {
+                selectScene(previousScene.id, false);
+                const duration = seconds(previousScene.duration);
+                const sceneTime = origin.sceneTime < duration ? origin.sceneTime : lastFramingTime(duration);
+                setPlayhead(seconds(previousScene.start) + sceneTime);
+              }
+              if (project.deliverables.some(profile => profile.id === origin.profileId)) setTimebaseProfileId(origin.profileId);
+              setPlaying(false);
+              setTimelineEditorRequest(null);
+              setInspectionReturnScope(origin.scope);
+              setWorkspace("Production");
             } : undefined}
             onRevealBackup={backupExportScope && backupExportScope === deliveryScope
               ? () => setBackupExportScope(null) : undefined}
