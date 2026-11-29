@@ -3278,17 +3278,30 @@ export async function preparePrivateDelivery(project: Project, deliverableId: st
   return prepared;
 }
 
+export class PrivateDeliveryNotStartedError extends Error {
+  constructor(reason: unknown) {
+    super(typeof reason === "string" ? reason : reason instanceof Error ? reason.message : "Private delivery did not start.");
+    this.name = "PrivateDeliveryNotStartedError";
+  }
+}
+
 export async function commitPrivateDelivery(project: Project, prepared: PreparedPrivateDelivery, beforeDispatch: NativeDeliveryDispatchCheck) {
   const key = privateDeliveryKey(project, prepared.plan.deliverable_id);
-  beforeDispatch();
-  requirePrivateDeliveryReady(key);
-  const grant = await issueEffectGrant("promote_private_delivery", project, prepared.subject);
-  beforeDispatch();
-  requirePrivateDeliveryReady(key);
-  const pending = JSON.stringify(prepared.plan);
-  localStorage.setItem(key, pending);
-  if (readPendingEffect(key) !== pending) {
-    throw new Error("The private delivery could not be retained before dispatch.");
+  let grant: EffectGrantReceipt;
+  let pending: string;
+  try {
+    beforeDispatch();
+    requirePrivateDeliveryReady(key);
+    grant = await issueEffectGrant("promote_private_delivery", project, prepared.subject);
+    beforeDispatch();
+    requirePrivateDeliveryReady(key);
+    pending = JSON.stringify(prepared.plan);
+    localStorage.setItem(key, pending);
+    if (readPendingEffect(key) !== pending) {
+      throw new Error("The private delivery could not be retained before dispatch.");
+    }
+  } catch (reason) {
+    throw new PrivateDeliveryNotStartedError(reason);
   }
   let manifest: PrivateDeliveryManifest;
   try {
@@ -3297,7 +3310,10 @@ export async function commitPrivateDelivery(project: Project, prepared: Prepared
     });
   } catch (cause) {
     const failure = privateDeliveryFailure(cause, prepared.subject);
-    if (failure?.certainty === "not_started") clearPendingEffect(key, pending);
+    if (failure?.certainty === "not_started") {
+      clearPendingEffect(key, pending);
+      throw new PrivateDeliveryNotStartedError(failure.message);
+    }
     throw failure ? new Error(failure.message) : cause;
   }
   const plan = manifest.plan, expected = prepared.plan;

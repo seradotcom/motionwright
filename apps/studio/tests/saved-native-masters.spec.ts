@@ -186,7 +186,8 @@ test("an unresolved saved delivery is shown once and is never retried automatica
 });
 
 const privateDeliveryReloadCases = [
-  "lost reply", "reload during commit", "confirmed pre-publication refusal", "wrong-plan refusal", "a saved edit",
+  "lost reply", "reload during commit", "declined permission",
+  "confirmed pre-publication refusal", "wrong-plan refusal", "a saved edit",
 ] as const;
 
 async function checkPrivateDeliveryReload(page: Page, outcome: typeof privateDeliveryReloadCases[number]) {
@@ -233,6 +234,19 @@ async function checkPrivateDeliveryReload(page: Page, outcome: typeof privateDel
   await expect.poll(async () => (await calls(page)).at(-1)?.args?.request).toMatchObject({
     effect: "promote_private_delivery", subject: prepared.subject,
   });
+  if (outcome === "declined permission") {
+    await page.evaluate(() => window.__NATIVE_AV_AUDIO_QC__.reject(5, "Local permission was declined."));
+    await expect(slot.getByRole("alert")).toHaveText("Local permission was declined.");
+    await expect(slot.getByRole("status")).toContainText(priorSha256);
+    await expect(prepare).toBeEnabled();
+    await expect(approve).toHaveCount(0);
+    expect((await calls(page)).filter(call => call.command === "commit_private_delivery")).toHaveLength(0);
+    await prepare.click();
+    await expect.poll(async () => (await calls(page)).at(-1)?.command).toBe("prepare_private_delivery");
+    await resolve(page, 6, prepared);
+    await expect(approve).toBeEnabled();
+    return;
+  }
   await resolve(page, 5, {token});
   await expect.poll(async () => (await calls(page)).at(-1)?.args?.request).toEqual({
     plan: prepared.plan, effect_grant: token,
@@ -244,10 +258,17 @@ async function checkPrivateDeliveryReload(page: Page, outcome: typeof privateDel
       certainty: "not_started", message: "Original media read capacity is busy.",
     };
     await page.evaluate(reason => window.__NATIVE_AV_AUDIO_QC__.reject(6, reason), failure);
-    await expect(slot.getByRole("alert")).toContainText("Inspect the slot");
-    await expect(prepare).toBeDisabled();
-    await expect(approve).toBeDisabled();
-    await expect(slot.getByRole("status")).toHaveCount(0);
+    if (outcome === "confirmed pre-publication refusal") {
+      await expect(slot.getByRole("alert")).toHaveText("Original media read capacity is busy.");
+      await expect(slot.getByRole("status")).toContainText(priorSha256);
+      await expect(prepare).toBeEnabled();
+      await expect(approve).toHaveCount(0);
+    } else {
+      await expect(slot.getByRole("alert")).toContainText("Inspect the slot");
+      await expect(prepare).toBeDisabled();
+      await expect(approve).toBeDisabled();
+      await expect(slot.getByRole("status")).toHaveCount(0);
+    }
   }
   expect((await calls(page)).filter(call => call.command === "commit_private_delivery")).toHaveLength(1);
 
@@ -285,6 +306,8 @@ async function checkPrivateDeliveryReload(page: Page, outcome: typeof privateDel
 }
 
 for (const outcome of privateDeliveryReloadCases) {
-  test("private delivery approves the exact plan across reload after " + outcome,
-    ({page}) => checkPrivateDeliveryReload(page, outcome));
+  const title = outcome === "declined permission"
+    ? "private delivery permits fresh review after a declined permission"
+    : "private delivery approves the exact plan across reload after " + outcome;
+  test(title, ({page}) => checkPrivateDeliveryReload(page, outcome));
 }
