@@ -121,7 +121,7 @@ test("saved camera movement follows the shared playhead in Canvas and Program wh
   await button("Add scene").click();
   await page.getByLabel("New scene name").fill("Shared camera source");
   await button("Add").click();
-  await page.getByRole("button", { name: /^05 Shared camera source$/ }).click();
+  await page.getByRole("button", { name: "Shared camera source", exact: true }).click();
   await button("Canvas").click();
   await button("shape").click();
   const node = page.getByRole("button", { name: /^Canvas object / });

@@ -53,6 +53,11 @@
 .production-section-title > svg { flex-shrink: 0; margin-top: 3px; color: var(--muted); }
 .production-section-title h2 { font-size: 16px; font-weight: 550; margin: 0 0 7px; letter-spacing: -.02em; }
 .production-section-title p { font-size: 12px; line-height: 1.6; color: var(--muted); margin: 0; }
+.brand-tool-heading:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
 .production-status { color: var(--warning); font-size: 9px; letter-spacing: .09em; font-weight: 600; }
 .production-help { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 0; }
 .production-field { display: grid; gap: 7px; font-size: 11px; color: var(--muted); }
