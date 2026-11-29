@@ -159,7 +159,16 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   await expect(voiceRow).toHaveCount(0);
   await search.fill("missing-file");
   await expect(page.getByText("No matching dependencies.", { exact: true })).toBeVisible();
-  await search.clear();
+  await search.fill("semantic tree");
+  const sceneReference = illustrationRow.getByRole("button", { name: "Open scene " + scene.name });
+  await sceneReference.press("Enter");
+  const program = page.getByRole("region", { name: "Program preview", exact: true });
+  await expect(program).toBeFocused();
+  await program.getByRole("button", { name: "Back to dependencies", exact: true }).press("Enter");
+  await expect(sceneReference).toBeFocused();
+  await expect(search).toHaveValue("semantic tree");
+  await expect(issues).toHaveAttribute("aria-pressed", "true");
+  await expect(audit).toContainText("10 / 10 assets inspected");
   await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
 
   const requests = await page.evaluate(() => (
@@ -188,7 +197,11 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   await illustrationRow.getByRole("button", { name: "Open scene " + scene.name }).press("Enter");
   await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
   await expect(page.getByRole("button", { name: "Timeline", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("region", { name: "Program preview", exact: true }).getByRole("heading", { name: scene.name, exact: true })).toBeVisible();
+  await expect(program.getByRole("heading", { name: scene.name, exact: true })).toBeVisible();
+  await expect.poll(() => program.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await program.getByRole("button", { name: "Back to dependencies", exact: true }).press("Enter");
+  await expect(sceneReference).toBeFocused();
+  await expect(audit).toContainText("Not checked");
 });
 
 test("browser demo cannot claim local CAS integrity or fabricate Graph associations", async ({ page }) => {

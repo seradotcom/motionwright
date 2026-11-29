@@ -21,30 +21,55 @@ function isProblem(status: AssetIntegrityStatus): boolean {
   return ["missing", "corrupt", "unsafe", "unreadable"].includes(status);
 }
 
+export interface DependencyReferenceOrigin {
+  assetId: string;
+  referenceKey: string;
+  query: string;
+  onlyIssues: boolean;
+  integrity: {
+    rows: AssetIntegrityRecord[];
+    next: number | null;
+    total: number | null;
+    complete: boolean;
+    checkedBytes: number;
+    error: string | null;
+  };
+}
+
 export default function DependenciesWorkspace({
   project,
   desktopMode,
   onOpenScene,
+  returnView,
+  onReturnViewFocused,
 }: {
   project: Project;
   desktopMode: boolean;
-  onOpenScene: (sceneId: string) => void;
+  onOpenScene: (sceneId: string, origin: DependencyReferenceOrigin) => void;
+  returnView?: DependencyReferenceOrigin;
+  onReturnViewFocused: () => void;
 }) {
   const references = useMemo(() => assetReferences(project), [project]);
-  const [query, setQuery] = useState("");
-  const [onlyIssues, setOnlyIssues] = useState(false);
+  const origin = useRef(returnView).current;
+  const integrity = origin?.integrity;
+  const [query, setQuery] = useState(origin?.query ?? "");
+  const [onlyIssues, setOnlyIssues] = useState(origin?.onlyIssues ?? false);
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
-  const [rows, setRows] = useState<AssetIntegrityRecord[]>([]);
-  const [next, setNext] = useState<number | null>(null);
-  const [total, setTotal] = useState<number | null>(null);
-  const [complete, setComplete] = useState(false);
+  const restoredButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    (restoredButton.current ?? heading.current)?.focus();
+    if (origin) onReturnViewFocused();
+  }, []);
+  const [rows, setRows] = useState<AssetIntegrityRecord[]>(integrity?.rows ?? []);
+  const [next, setNext] = useState<number | null>(integrity?.next ?? null);
+  const [total, setTotal] = useState<number | null>(integrity?.total ?? null);
+  const [complete, setComplete] = useState(integrity?.complete ?? false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [checkedBytes, setCheckedBytes] = useState(0);
+  const [error, setError] = useState<string | null>(integrity?.error ?? null);
+  const [checkedBytes, setCheckedBytes] = useState(integrity?.checkedBytes ?? 0);
   const epochRef = useRef(0);
   const requestRef = useRef(false);
-  const sourceStamp = [project.id, project.generation, project.revision].join(":");
+  const sourceStamp = JSON.stringify([project.id, project.generation, project.active_branch, project.revision]);
 
   useEffect(() => {
     // Unmount/change of project invalidates in-flight readback.
@@ -195,7 +220,11 @@ export default function DependenciesWorkspace({
                       <span className="asset-reference-role">{role}</span>
                       {label && <span>{label}</span>}
                       {scene && <button type="button" className="asset-reference-link"
-                        aria-label={"Open scene " + scene.name} onClick={() => onOpenScene(scene.id)}>
+                        ref={origin?.assetId === asset.id && origin.referenceKey === key ? restoredButton : undefined}
+                        aria-label={"Open scene " + scene.name} onClick={() => onOpenScene(scene.id, {
+                          assetId: asset.id, referenceKey: key, query, onlyIssues,
+                          integrity: { rows, next, total, complete, checkedBytes, error },
+                        })}>
                         <span>{scene.name}</span><ArrowUpRight size={12} aria-hidden="true" />
                       </button>}
                     </li>

@@ -14,6 +14,7 @@ import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch"
 import { timelineSelectionScope, type TimelineSelection, type TimelineEditorRequest } from "./timelineSelection";
 import Timeline from "./Timeline";
 import type { JobsPreviewOrigin } from "./ProductionJobs";
+import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
 import { projectTimelineDuration } from "./timelineNavigation";
 import HyperframesSourceWorkbench from "./HyperframesSourceWorkbench";
 import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
@@ -322,6 +323,7 @@ export function PreviewSurface({
   onInspectWindow,
   onReturnToReview,
   onReturnToJobs,
+  onReturnToDependencies,
   requestedFrameToken,
   onFrameRequestUsed,
 }: {
@@ -343,6 +345,7 @@ export function PreviewSurface({
   onInspectWindow?: () => void;
   onReturnToReview?: () => void;
   onReturnToJobs?: () => void;
+  onReturnToDependencies?: () => void;
   requestedFrameToken?: string;
   onFrameRequestUsed?: () => void;
 }) {
@@ -531,6 +534,9 @@ export function PreviewSurface({
         </div>
         {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to jobs
+        </button>}
+        {onReturnToDependencies && <button type="button" className="button compact" onClick={onReturnToDependencies}>
+          <ArrowLeft size={14} aria-hidden="true" /> Back to dependencies
         </button>}
         {onReturnToReview && <button type="button" className="button compact" onClick={onReturnToReview}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to review
@@ -1821,6 +1827,9 @@ export default function App() {
   const [jobsPreviewReturn, setJobsPreviewReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: JobsPreviewOrigin;
   } | null>(null);
+  const [dependencyReturn, setDependencyReturn] = useState<{
+    scope: string; revision: number; sceneId: string; view: DependencyReferenceOrigin;
+  } | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
   const pendingEditorFocus = useRef<{
     scope: string;
@@ -2160,6 +2169,14 @@ export default function App() {
   useEffect(() => {
     if (jobsPreviewReturn && !activeJobsPreviewReturn) setJobsPreviewReturn(null);
   }, [activeJobsPreviewReturn, jobsPreviewReturn]);
+
+  const activeDependencyReturn = project && dependencyReturn
+    && dependencyReturn.scope === deliveryScope && dependencyReturn.revision === project.revision
+    && (workspace === "Dependencies" || (workspace === "Timeline" && dependencyReturn.sceneId === selectedScene?.id))
+    ? dependencyReturn : null;
+  useEffect(() => {
+    if (dependencyReturn && !activeDependencyReturn) setDependencyReturn(null);
+  }, [activeDependencyReturn, dependencyReturn]);
 
   const activeReviewNavigation = project && reviewNavigation
     && reviewNavigation.owner === reviewOwner(project)
@@ -2756,6 +2773,10 @@ export default function App() {
             setPlaying(false);
             setWorkspace("Jobs");
           } : undefined}
+          onReturnToDependencies={activeDependencyReturn ? () => {
+            setPlaying(false);
+            setWorkspace("Dependencies");
+          } : undefined}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest} />;
       case "Jobs":
         return (
@@ -2795,10 +2816,14 @@ export default function App() {
           project={project} commit={commit} commitBranch={commitCamera} busy={busy} />;
       case "Dependencies":
         return <DependenciesWorkspace
-          key={[project.id, project.generation, project.revision].join(":")}
-          project={project} desktopMode={boot.native_sdk.mode === "tauri"} onOpenScene={id => {
+          key={JSON.stringify([deliveryScope, project.revision])}
+          project={project} desktopMode={boot.native_sdk.mode === "tauri"}
+          returnView={activeDependencyReturn?.view}
+          onReturnViewFocused={() => setDependencyReturn(null)}
+          onOpenScene={(id, origin) => {
             const sourceScene = project.scenes.find(scene => scene.id === id);
-            if (!sourceScene) return;
+            if (!sourceScene || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            setDependencyReturn({ scope: timelineSelectionScope(project), revision: project.revision, sceneId: id, view: origin });
             pendingEditorFocus.current = { scope: scopedDraftScope(project, sourceScene), workspace: "Timeline", nodeId: null };
             setPlaying(false);
             selectScene(id);
