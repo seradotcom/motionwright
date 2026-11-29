@@ -170,6 +170,27 @@ test("review raw range survives actual App navigation and reload before one exac
     await expect(page.locator(".tree-row.selected")).toContainText(sceneName);
     await revision(page, saved.revision);
     expect(await observe("open the saved review source without an edit")).toEqual(saved);
+    const clock = page.locator(".timeline-seek-trigger");
+    const frame = await clock.innerText();
+    await button(page, "Back to review").press("Enter", { timeout: 5000 });
+    const savedAnchor = button(history, "Open scene " + sceneName);
+    await expect(savedAnchor).toBeFocused();
+    await expect(savedAnchor).toBeInViewport();
+    await expect(clock).toHaveText(frame);
+    await expect(button(page, "Back to review")).toHaveCount(0);
+    expect(await observe("return to the same saved review without an edit")).toEqual(saved);
+
+    const rangedReview = added[0];
+    await button(page, "review: open \u00b7 " + rangedReview.body).press("Enter");
+    const rangeFrame = await clock.innerText();
+    await button(page, "Open review").press("Enter");
+    const rangedNote = page.locator(`[data-review-id="${rangedReview.id}"]`);
+    await expect(rangedNote).toBeFocused();
+    await expect(rangedNote).toBeInViewport();
+    await button(page, "Open review").press("Enter");
+    await expect(rangedNote).toBeFocused();
+    await expect(clock).toHaveText(rangeFrame);
+    expect(await observe("open the exact saved timeline review without an edit")).toEqual(saved);
     expect(applies(service)).toHaveLength(applyCount + 1);
   });
 });

@@ -20,6 +20,7 @@ export default function ReviewWorkspace({
   playhead,
   onSeek,
   onOpenAnchor,
+  focusReview,
   externalResource = null,
   desktopMode = false,
 }: {
@@ -31,10 +32,20 @@ export default function ReviewWorkspace({
   playhead: number;
   onSeek: (absoluteSeconds: number) => void;
   onOpenAnchor: (review: CreativeReview) => void;
+  focusReview?: { reviewId: string };
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
   const externalGraph = externalResource && isGraphReviewResource(externalResource) ? externalResource : null;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const commentField = useRef<HTMLTextAreaElement>(null);
+  const history = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const note = focusReview ? history.current?.querySelector<HTMLElement>(
+      '[data-review-id="' + CSS.escape(focusReview.reviewId) + '"]',
+    ) : null;
+    const target = note?.querySelector<HTMLElement>("[data-review-open]") ?? note
+      ?? (externalResource && !externalGraph ? commentField.current : heading.current);
+    target?.focus();
+  }, [externalGraph, externalResource, focusReview]);
   const externalObject = externalResource && isCanvasReviewResource(externalResource) ? externalResource : null;
   const [anchorScope, setAnchorScope] = useState<"selection" | "project" | "graph" | "object">(
     externalGraph ? "graph" : externalObject ? "object" : "selection",
@@ -186,11 +197,11 @@ export default function ReviewWorkspace({
             <label>
               <span className="field-label">Comment</span>
               <textarea
+                ref={commentField}
                 aria-label="Review comment"
                 maxLength={8000}
                 rows={5}
                 value={body}
-                autoFocus={externalResource !== null && !externalGraph}
                 placeholder={anchorNode || anchorScene
                   ? "Review " + (anchorNode?.name ?? anchorScene?.name) + " at the current revision…"
                   : "Review the current project revision…"}
@@ -226,7 +237,7 @@ export default function ReviewWorkspace({
           )}
         </section>
 
-        <section className="review-history" aria-label="Review history">
+        <section ref={history} className="review-history" aria-label="Review history">
           <h3>History</h3>
           {sortedReviews.map((review) => {
             const branch = project.branches.find((candidate) => candidate.id === review.anchor.branch_id);
@@ -234,7 +245,7 @@ export default function ReviewWorkspace({
             const isHistorical = review.status === "needs_recheck" || !sameBranch;
             const destination = reviewAnchorDestination(project, review);
             return (
-              <article className="critique-copy" key={review.id} data-review-id={review.id}>
+              <article className="critique-copy" key={review.id} data-review-id={review.id} tabIndex={-1}>
                 <div className="section-title-row">
                   <strong>{review.kind.toUpperCase()}</strong>
                   <span className={"status-pill status-" + (review.status === "needs_recheck" ? "stale" : review.status === "resolved" ? "current" : "unknown")}>
@@ -258,7 +269,7 @@ export default function ReviewWorkspace({
                 {(destination || review.anchor.start) && (
                   <div className="review-time-actions">
                     {destination && (
-                      <button type="button" className="button compact"
+                      <button type="button" className="button compact" data-review-open
                         aria-label={destination.node ? "Open object " + destination.node.name : "Open scene " + destination.scene.name}
                         title={destination.node?.name ?? destination.scene.name}
                         onClick={() => onOpenAnchor(review)}>

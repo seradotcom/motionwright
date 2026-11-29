@@ -24,6 +24,7 @@ import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import {
   Activity,
   AlignLeft,
+  ArrowLeft,
   AudioLines,
   Box,
   Boxes,
@@ -297,6 +298,10 @@ interface NativeWindowEditorState {
 type NativeWindowEditors = Record<string, NativeWindowEditorState>;
 type UpdateNativeWindowEditors = (update: (current: NativeWindowEditors) => NativeWindowEditors) => void;
 
+type ReviewNavigation = { owner: string; reviewId: string } & (
+  { destination: "Review" } | { destination: "Canvas" | "Timeline"; sceneId: string }
+);
+
 export function PreviewSurface({
   scene,
   project,
@@ -314,6 +319,7 @@ export function PreviewSurface({
   windowEditors,
   onWindowEditors,
   onInspectWindow,
+  onReturnToReview,
   requestedFrameToken,
   onFrameRequestUsed,
 }: {
@@ -333,6 +339,7 @@ export function PreviewSurface({
   windowEditors?: NativeWindowEditors;
   onWindowEditors?: UpdateNativeWindowEditors;
   onInspectWindow?: () => void;
+  onReturnToReview?: () => void;
   requestedFrameToken?: string;
   onFrameRequestUsed?: () => void;
 }) {
@@ -519,6 +526,9 @@ export function PreviewSurface({
             <span className="preview-revision">Project r{project.revision}</span>
           </div>
         </div>
+        {onReturnToReview && <button type="button" className="button compact" onClick={onReturnToReview}>
+          <ArrowLeft size={14} aria-hidden="true" /> Back to review
+        </button>}
         {receipt?.kind === "current" && (
           <button type="button" className={"button compact native-frame-toggle " + (showingNative ? "selected" : "")}
             disabled={!showingNative && nativeFrame === null}
@@ -1801,6 +1811,7 @@ export default function App() {
   const editorShellRef = useRef<HTMLElement>(null);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
+  const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigation | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
   const pendingEditorFocus = useRef<{
     scope: string;
@@ -2133,6 +2144,22 @@ export default function App() {
     [project, selectedSceneId],
   );
 
+  const activeReviewNavigation = project && reviewNavigation
+    && reviewNavigation.owner === reviewOwner(project)
+    && reviewNavigation.destination === workspace
+    && project.reviews.some(review => review.id === reviewNavigation.reviewId)
+    && (reviewNavigation.destination === "Review" || reviewNavigation.sceneId === selectedScene?.id)
+    ? reviewNavigation : null;
+  useEffect(() => {
+    if (reviewNavigation && !activeReviewNavigation) setReviewNavigation(null);
+  }, [reviewNavigation, activeReviewNavigation]);
+
+  const returnToReview = activeReviewNavigation && activeReviewNavigation.destination !== "Review" ? () => {
+    setPlaying(false);
+    setReviewNavigation({ owner: activeReviewNavigation.owner, reviewId: activeReviewNavigation.reviewId, destination: "Review" });
+    setWorkspace("Review");
+  } : undefined;
+
   const proposalScope = project ? scopedDraftScope(project, selectedScene) : null;
   const externalReviewResource = project && reviewSelection?.owner === reviewOwner(project) ? reviewSelection.resource : null;
   const activeProposalReview = proposalReview?.scope === proposalScope && proposalReview?.workspace === workspace ? proposalReview : null;
@@ -2163,6 +2190,7 @@ export default function App() {
       setError("The saved review source changed. Select the current scene or object again.");
       return;
     }
+    setReviewNavigation(null);
     setReviewSelection({ owner: reviewOwner(project), resource });
     setAssistantOpen(false);
     setProposalReview(null);
@@ -2308,6 +2336,7 @@ export default function App() {
     if (!source || !graphSame(graphReviewAnchor(source, anchor.resource), anchor)) {
       setError("The saved Graph review source changed. Inspect the current Graph before opening its review."); return;
     }
+    setReviewNavigation(null);
     setReviewSelection({ owner: reviewOwner(source), resource: anchor.resource });
     setWorkspace("Review");
   }, []);
@@ -2562,17 +2591,27 @@ export default function App() {
     const workspace = node ? "Canvas" : "Timeline";
     if (node) selectAssistantObject(scope, node.id);
     pendingEditorFocus.current = { scope, workspace, nodeId: node?.id ?? null };
+    setReviewNavigation({ owner: reviewOwner(project), reviewId: review.id, destination: workspace, sceneId: scene.id });
     setWorkspace(workspace);
   };
 
   const openTimelineEditor = (selection: TimelineSelection) => {
+    if (selection.kind === "review") {
+      if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+        || !project.reviews.some(review => review.id === selection.id)) return;
+      setPlaying(false);
+      setReviewNavigation({ owner: reviewOwner(project), reviewId: selection.id, destination: "Review" });
+      setTimelineEditorRequest(null);
+      setWorkspace("Review");
+      return;
+    }
     const scene = selection.kind === "object" ? project.scenes.find(item=>item.nodes.some(node=>node.id===selection.id))
       : selection.kind === "camera" ? project.scenes.find(item=>item.id===project.production_design?.camera_reframes?.find(move=>move.id===selection.id)?.scene_id)
       : selection.kind === "beat" ? project.scenes.find(item=>item.beats.some(beat=>beat.id===selection.id)) : undefined;
     if (scene) selectScene(scene.id,false);
     if (selection.kind==="beat") setBeatTimelineOpen(true);
     setTimelineEditorRequest({nonce:++timelineRequestSequence.current,scope:timelineSelectionScope(project),selection,sceneId:scene?.id??null});
-    setWorkspace(selection.kind==="object"?"Canvas":selection.kind==="camera"?"Production":selection.kind==="review"?"Review":selection.kind==="beat"?"Storyboard":"Audio");
+    setWorkspace(selection.kind==="object"?"Canvas":selection.kind==="camera"?"Production":selection.kind==="beat"?"Storyboard":"Audio");
   };
 
   const audioReviewActions: AudioReviewActions = {
@@ -2674,6 +2713,7 @@ export default function App() {
           commitRequired={commitCamera} commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch}
           playhead={playhead} onSeek={seekTo} profile={selectedProfile} busy={busy}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
+          onReturnToReview={returnToReview}
           onReturnToRender={activeFilmRepairReturn ? () => {
             setPlaying(false);
             setWorkspace("Deliver");
@@ -2694,6 +2734,7 @@ export default function App() {
           editorialPlaying={playing} desktopMode={boot.native_sdk.mode === "tauri"}
           windowEditors={nativeWindowEditors} onWindowEditors={setNativeWindowEditors}
           onInspectWindow={() => setWorkspace("Jobs")}
+          onReturnToReview={returnToReview}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest} />;
       case "Jobs":
         return (
@@ -2743,6 +2784,7 @@ export default function App() {
         return <ReviewWorkspace project={project} scene={selectedScene} commit={commitCamera} playhead={playhead} onSeek={seekTo}
           desktopMode={boot.native_sdk.mode === "tauri"}
           key={externalReviewResource ?? "selected-resource"} externalResource={externalReviewResource}
+          focusReview={activeReviewNavigation?.destination === "Review" ? activeReviewNavigation : undefined}
           onOpenAnchor={openReviewAnchor} />;
       case "Deliver":
         return (
