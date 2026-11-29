@@ -1366,6 +1366,41 @@ function EmptyWorkspace({
   );
 }
 
+function describeProjectAssets(assets: Project["assets"], design: Project["production_design"]) {
+  const captures = new Map(design?.captures?.map(capture => [capture.id, capture]));
+  const captureLabels = new Map<string, Set<string>>();
+  for (const board of design?.capture_boards ?? []) {
+    for (const { capture_id, label } of board.entries) {
+      const capture = captures.get(capture_id);
+      if (!capture || !label.trim()) continue;
+      for (const id of [capture.screenshot_asset_id, capture.manifest_asset_id, capture.fixture_state_asset_id]) {
+        const labels = captureLabels.get(id) ?? new Set<string>();
+        labels.add(label.trim());
+        captureLabels.set(id, labels);
+      }
+    }
+  }
+
+  const nameCounts = new Map<string, number>();
+  const contextCounts = new Map<string, number>();
+  const descriptions = assets.map(asset => {
+    const nameKey = asset.name.normalize("NFC").toLowerCase();
+    const context = [...(captureLabels.get(asset.id) ?? [])].join(", ");
+    const contextKey = JSON.stringify([nameKey, context.normalize("NFC").toLowerCase()]);
+    const ordinal = (nameCounts.get(nameKey) ?? 0) + 1;
+    nameCounts.set(nameKey, ordinal);
+    contextCounts.set(contextKey, (contextCounts.get(contextKey) ?? 0) + 1);
+    return { asset, nameKey, context, contextKey, ordinal };
+  });
+
+  return descriptions.map(({ asset, nameKey, context, contextKey, ordinal }) => {
+    const qualifier = (nameCounts.get(nameKey) ?? 0) < 2 ? "" :
+      context && contextCounts.get(contextKey) === 1 ? context :
+        context ? context + " (Asset " + ordinal + ")" : "Asset " + ordinal;
+    return { asset, context, qualifier };
+  });
+}
+
 function ProjectRail({
   project,
   selectedSceneId,
@@ -1395,6 +1430,8 @@ function ProjectRail({
   const [addingAsset, setAddingAsset] = useState(false);
   const [assetPath, setAssetPath] = useState("");
   const [projectSearch, setProjectSearch] = useState("");
+  const describedAssets = useMemo(() => describeProjectAssets(project.assets, project.production_design),
+    [project.assets, project.production_design]);
   const searchResults = useMemo(() => {
     const terms = normalizeEditorSearch(projectSearch).trim().split(/\s+/).filter(Boolean);
     const matches = (...values: string[]) => {
@@ -1406,10 +1443,10 @@ function ProjectRail({
       active: terms.length > 0,
       scenes: project.scenes.map((scene, index) => ({ scene, index }))
         .filter(({ scene }) => matches(scene.name)),
-      assets: project.assets.filter(asset => matches(asset.name, asset.media_type)),
+      assets: describedAssets.filter(({ asset, context, qualifier }) => matches(asset.name, asset.media_type, context, qualifier)),
       branches: project.branches.filter(branch => matches(branch.name)),
     };
-  }, [projectSearch, project.scenes, project.assets, project.branches]);
+  }, [projectSearch, project.scenes, describedAssets, project.branches]);
   const [assetBusy, setAssetBusy] = useState(false);
   const [assetError, setAssetError] = useState<string | null>(null);
 
@@ -1579,25 +1616,28 @@ function ProjectRail({
           </form>
         )}
         <div className="asset-list">
-          {searchResults.assets.map((asset) => {
+          {searchResults.assets.map(({ asset, qualifier }) => {
             const [category, subtype] = asset.media_type.split(";")[0].split("/");
             const AssetIcon = category === "image" ? Image
               : category === "audio" ? AudioLines : category === "video" ? Film
                 : category === "text" || subtype === "json" ? FileText : File;
             const format = !subtype || subtype === "octet-stream" ? "File" : subtype.replace(/^x-/, "").toUpperCase();
+            const displayName = qualifier ? asset.name + " (" + qualifier + ")" : asset.name;
             return <div className="project-asset-row" key={asset.id}>
               <span className="project-asset-icon" data-kind={category}><AssetIcon size={16} aria-hidden="true" /></span>
               <div className="asset-row-copy">
-                <span title={asset.name}>{asset.name}</span>
-                <small title={asset.media_type}>{format}</small>
+                <span title={displayName}>{asset.name}</span>
+                <small title={qualifier || asset.media_type} data-context={qualifier ? "" : undefined}>
+                  {qualifier || format}
+                </small>
               </div>
               <div className="project-asset-actions">
                 <OriginalAssetPreviewButton key={JSON.stringify([project.id,project.generation,project.revision,asset.id])}
-                  project={project} asset={asset} disabled={!desktopMode}/>
+                  project={project} asset={asset} displayName={displayName} disabled={!desktopMode}/>
                 <button
                   type="button"
                   className="plain-icon asset-remove"
-                  aria-label={"Remove asset " + asset.name}
+                  aria-label={"Remove asset " + displayName}
                   title="Remove project reference"
                   onClick={() => void commit({ type: "remove_asset", asset_id: asset.id })}
                 >
