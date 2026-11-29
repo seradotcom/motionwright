@@ -95,13 +95,16 @@ test("delivery StepSequence preserves its original index and disclosure while re
   await page.locator('.delivery-profile-row[data-profile-id="'+profile.id+'"]').click();
   for(const node of [index,notice]){
     const input=page.getByLabel("Delivery text for "+node.name+" in "+scene.name,{exact:true});
-    await expect(input).toHaveAttribute("readonly","");
+    await expect(input).toHaveCount(0);
     await button("Retain exact source text for "+node.name+" in "+scene.name).click();
+    await expect(input).toHaveAttribute("readonly","");
     await expect(input).toHaveValue(node.text!);
   }
   const title="Revisa la fuente",copy="Conserva el origen y revisa cada detalle del material.";
-  await page.getByLabel("Delivery text for "+heading.name+" in "+scene.name,{exact:true}).fill(title);
-  await page.getByLabel("Delivery text for "+body.name+" in "+scene.name,{exact:true}).fill(copy);
+  for(const [node, wording] of [[heading, title], [body, copy]] as const){
+    await button("Customize source text for "+node.name+" in "+scene.name).click();
+    await page.getByLabel("Delivery text for "+node.name+" in "+scene.name,{exact:true}).fill(wording);
+  }
   await expect(button("Save profile")).toBeEnabled();
   await button("Save profile").click();
   await expect(button("Save profile")).toBeDisabled();

@@ -4751,8 +4751,26 @@ select:focus {
   text-overflow: ellipsis;
 }
 .delivery-text-entry {
-  padding-bottom: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+  min-height: 52px;
+  padding: 8px 2px;
   border-bottom: 1px solid var(--border-soft);
+}
+.delivery-text-entry.has-editor {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+}
+.delivery-text-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.delivery-source-text {
+  white-space: pre-wrap;
 }
 .delivery-text-actions {
   display: flex;
@@ -4760,33 +4778,11 @@ select:focus {
   justify-content: flex-end;
   gap: 8px;
 }
-.localized-text-ledger label {
-  display: grid;
-  grid-template-columns: minmax(180px, 0.8fr) minmax(240px, 1.2fr);
-  align-items: center;
-  gap: 12px;
-  min-height: 58px;
-  padding: 8px 2px;
-  border-bottom: 1px solid var(--border-soft);
+.delivery-text-entry:not(.has-editor) .button:not(:hover, :disabled) {
+  background: transparent;
 }
-.localized-text-ledger label > span {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-.localized-text-ledger strong,
-.localized-text-ledger small {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.localized-text-ledger .delivery-source-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.delivery-text-entry label {
-  align-items: start;
-  border-bottom: 0;
+.delivery-text-entry.has-editor .delivery-text-actions {
+  grid-column: 2;
 }
 .caption-controls {
   display: grid;
@@ -4961,8 +4957,12 @@ select:focus {
   }
   .caption-controls { grid-template-columns: 1fr; }
   .variant-scene-row,
-  .localized-text-ledger label { grid-template-columns: 1fr; align-items: stretch; }
+  .delivery-text-entry.has-editor { grid-template-columns: minmax(0, 1fr); }
+  .delivery-text-entry.has-editor .delivery-text-actions { grid-column: 1; }
   .variant-scene-row .caption-toggle { min-height: 32px; }
+}
+@media (max-width: 760px) {
+  .delivery-text-entry { grid-template-columns: minmax(0, 1fr); }
 }
 
 
