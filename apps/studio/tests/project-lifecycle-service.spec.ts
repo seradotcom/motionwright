@@ -556,7 +556,24 @@ test("portable library imports original media into an empty Store, edits and reo
   const { service } = lifecycle;
   const original = await originalPortableFixture(testInfo);
   await inspectPortableFromLibrary(page, original.path);
-  await dialog(page).getByRole("button", { name: "Import inspected project", exact: true }).click();
+  const submit = dialog(page).getByRole("button", { name: "Import inspected project", exact: true });
+  const realInvoke = service.invoke.bind(service);
+  service.invoke = async <T>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
+    if (command === "issue_effect_grant" && (args.request as { effect?: string })?.effect === "import_local") {
+      throw new Error("Injected test fault: portable import permission was declined.");
+    }
+    return realInvoke<T>(command, args);
+  };
+  try {
+    await submit.click();
+    await expect(dialog(page).getByRole("alert").filter({ hasText: "portable import permission was declined" })).toBeVisible();
+    expect(await bundleCopies(page)).toEqual([]);
+    expect(calls(service, "import_project_bundle")).toHaveLength(0);
+    const index = await realInvoke<{ items: unknown[] }>("list_projects", { request: { cursor: null, limit: 20 } });
+    expect(index.items).toEqual([]);
+  } finally { service.invoke = realInvoke; }
+
+  await submit.click();
   await revision(page, original.project.revision);
   const imported = await service.project(original.project.id);
   expect(imported.generation).not.toBe(original.project.generation);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  BUNDLE_IMPORT_PREFIX, checkedBundlePlan, discardBundleImportCopy, importBundleWithRetainedPlan,
+  BUNDLE_IMPORT_PREFIX, checkedBundlePlan, discardBundleImportCopy, importBundleWithRetainedPlan, PortableImportGrantError,
   readBundleImports, recoverRetainedBundleImport,
 } from "./projectBundleImport";
 import type { ProjectionRevision } from "./projectMutation";
@@ -78,6 +78,18 @@ describe("portable import continuity and readonly reconciliation", () => {
     expect(recover).toHaveBeenCalledWith("recover_project_bundle_import",
       { request: { project_id: projectId, fingerprint: plan.fingerprint } });
     expect(storage.getItem(copy.key)).toBe(copy.raw);
+  });
+
+  it("preserves another window's replacement when the original grant was declined", async () => {
+    const storage = memory();
+    const error = new PortableImportGrantError("Portable permission declined");
+    let key = "";
+    await expect(importBundleWithRetainedPlan("/original", plan, async () => {
+      key = storage.key(0)!;
+      storage.setItem(key, "another window's original");
+      throw error;
+    }, storage)).rejects.toBe(error);
+    expect(storage.getItem(key)).toBe("another window's original");
   });
 
   it("retires only an exact pre-commit source refusal and waits for a new inspected action", async () => {
