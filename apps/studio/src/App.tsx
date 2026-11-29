@@ -2703,6 +2703,9 @@ export default function App() {
                   || current.revision !== project.revision) {
                 throw new Error("The saved preview belongs to an earlier project view.");
               }
+              const sourceScene = current.scenes.find(scene => scene.id === sceneId);
+              if (!sourceScene) throw new Error("The original preview scene is no longer saved.");
+              pendingEditorFocus.current = { scope: scopedDraftScope(current, sourceScene), workspace: "Timeline", nodeId: null };
               setNativeRenderReceipt(evidence);
               setPlaying(false);
               setTimebaseProfileId(evidence.deliverable_id);

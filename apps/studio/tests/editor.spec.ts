@@ -876,7 +876,8 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
     mock.jobs[0].state = "succeeded";
   });
   await page.getByRole("button", { name: "Refresh production receipts" }).click();
-  await page.getByRole("button", { name: "Open original preview" }).click({ timeout: 5_000 });
+  await page.getByRole("button", { name: "Open original preview" }).press("Enter", { timeout: 5_000 });
+  await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
   await expect(page.getByRole("button", { name: "Timeline", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("region", { name: "Program preview" }).getByRole("button", { name: "Show design" })).toBeVisible();
   await expect(page.locator(".tree-row.selected")).toContainText(fixtureBootstrap.project.scenes[1].name);

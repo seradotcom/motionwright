@@ -80,14 +80,24 @@ test("history enumerates all local jobs beyond recent-window limit with no drive
     };
   }, { initialBoot: boot, historical: jobs });
 
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Production jobs", exact: true })).toBeFocused();
   const recent = page.getByRole("table", { name: "Canonical production job receipts" });
   await expect(recent.getByRole("row")).toHaveCount(2);
   const revision = await page.locator(".revision-chip").first().innerText();
   await page.getByRole("button", { name: "Browse full production history" }).click();
   const history = page.getByRole("table", { name: "Historical production job receipts" });
   await expect(history.getByRole("row")).toHaveCount(17);
+  const search = page.getByRole("searchbox", { name: "Find production jobs", exact: true });
+  await search.fill("Motion Canvas local-job-005");
+  await expect(history.getByRole("row")).toHaveCount(2);
+  await expect(history.getByText("local-job-005", { exact: true })).toBeVisible();
+  await search.fill("local-job-041");
+  await expect(page.getByText("No matching jobs in the loaded receipts.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Load older jobs to search more receipts.", { exact: true })).toBeVisible();
+  await search.clear();
   await expect(page.getByText("16 / 42 historical jobs")).toBeVisible();
   await expect(page.getByLabel("Historical production snapshot")).toContainText("Read-only historical snapshot");
   await page.getByRole("button", { name: "Load older production jobs" }).click();
@@ -95,7 +105,13 @@ test("history enumerates all local jobs beyond recent-window limit with no drive
   await page.getByRole("button", { name: "Load older production jobs" }).click();
   await expect(history.getByRole("row")).toHaveCount(43);
   await expect(page.getByText("42 / 42 historical jobs")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Load older production jobs" })).toBeDisabled();
+  const loadOlder = page.getByRole("button", { name: "Load older production jobs", exact: true });
+  await expect(loadOlder).toBeDisabled();
+  await expect(loadOlder).toBeFocused();
+  await search.fill("local-job-041");
+  await expect(history.getByRole("row")).toHaveCount(2);
+  await expect(history.getByText("local-job-041", { exact: true })).toBeVisible();
+  await search.clear();
   await expect(page.getByText("Verified snapshot complete", { exact: true })).toBeVisible();
 
   const snapshotRequests = await page.evaluate(() => (

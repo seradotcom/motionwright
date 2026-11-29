@@ -1947,14 +1947,14 @@ select:focus {
 
 .dependencies-integrity { container-type: inline-size; }
 .dependencies-integrity h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 2px; }
-.dependency-filters {
+.workspace-filter-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-block-end: 12px;
 }
-.dependency-filters > label {
+.workspace-filter-row > label {
   display: flex;
   align-items: center;
   flex: 1 1 180px;
@@ -1965,8 +1965,8 @@ select:focus {
   background: var(--field-fill);
   color: var(--muted);
 }
-.dependency-filters > label svg { flex: none; }
-.dependency-filters input {
+.workspace-filter-row > label svg { flex: none; }
+.workspace-filter-row input {
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 34px;
@@ -1974,9 +1974,9 @@ select:focus {
   color: var(--text);
   background: transparent;
 }
-.dependency-filters label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-.dependency-filters input:focus-visible { outline: 0; }
-.dependency-filters button[aria-pressed="true"] { color: var(--accent); background: var(--accent-wash); }
+.workspace-filter-row label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.workspace-filter-row input:focus-visible { outline: 0; }
+.workspace-filter-row button[aria-pressed="true"] { color: var(--accent); background: var(--accent-wash); }
 .dependency-row .dependency-source { font-weight: 650; }
 @container (max-width: 560px) {
   .dependencies-integrity .dependency-row:not(.data-head) {
@@ -5708,11 +5708,11 @@ select:focus {
 /* Native production job ledger */
 .jobs-workspace {
   container-type: inline-size;
-  min-height: 100%;
+  block-size: 100%;
   display: flex;
   flex-direction: column;
   background: var(--surface-1);
-  overflow: hidden;
+  overflow: auto;
 }
 .jobs-heading {
   flex: 0 0 auto;
@@ -5728,6 +5728,15 @@ select:focus {
   flex-wrap: wrap;
   gap: 8px 12px;
 }
+.jobs-heading h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 2px; }
+.jobs-search {
+  flex: none;
+  max-inline-size: min(100%, 420px);
+  margin: 10px 0;
+  padding-inline: 14px;
+}
+.jobs-history-pager button[aria-disabled="true"] { color: var(--disabled-ink); background: var(--disabled-fill); cursor: default; }
+.jobs-inline-error { flex: 0 0 auto; }
 .jobs-read-at {
   color: var(--muted);
   font-size: 11px;
@@ -5761,7 +5770,7 @@ select:focus {
 }
 .jobs-empty {
   flex: 1 1 auto;
-  min-height: 260px;
+  min-height: 130px;
   display: grid;
   place-content: center;
   justify-items: center;

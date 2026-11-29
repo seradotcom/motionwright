@@ -168,7 +168,7 @@ export default function DependenciesWorkspace({
           </div>
         )}
       </section>
-      {project.assets.length > 0 && <div className="dependency-filters">
+      {project.assets.length > 0 && <div className="workspace-filter-row">
         <label><Search size={15} aria-hidden="true" />
           <input type="search" aria-label="Find dependencies" placeholder="Find dependencies" value={query}
             onChange={event => setQuery(event.target.value)} />
