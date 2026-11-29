@@ -6,6 +6,13 @@ import type { PortableBundlePlan } from "./types";
 export const BUNDLE_IMPORT_PREFIX = "motionwright.bundle-import-continuity/1/";
 type StorageView = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 type Invoke = (command: string, args: Record<string, unknown>) => Promise<unknown>;
+export class PortableImportGrantError extends Error {
+  constructor(reason: unknown) {
+    super(typeof reason === "string" ? reason : reason instanceof Error ? reason.message : "Portable import permission was unavailable.");
+    this.name = "PortableImportGrantError";
+  }
+}
+
 export class PortableImportSourceChanged extends Error {
   constructor() {
     super("The portable backup changed. Inspect it again before importing.");
@@ -122,6 +129,10 @@ export async function importBundleWithRetainedPlan(
   try {
     identity = await dispatch(value.path, value.plan.fingerprint, assertRetained);
   } catch (reason) {
+    if (reason instanceof PortableImportGrantError) {
+      try { discardBundleImportCopy(copy, storage); }
+      catch { /* Report the grant failure and preserve any replacement copy. */ }
+    }
     if (isPortableImportSourceRefusal(reason, value.plan.fingerprint)) {
       discardBundleImportCopy(copy, storage);
       throw new PortableImportSourceChanged();
