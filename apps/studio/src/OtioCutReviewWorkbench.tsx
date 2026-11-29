@@ -14,6 +14,13 @@ import {
 
 /** A review station inside the existing Deliver work surface, not an NLE or
  * an external-file executor. A source-verified Python bridge precedes it. */
+function retainBridgeAttempt(current: OtioBridgeUnsettled[], original: OtioBridgeUnsettled) {
+  const sameOperation = (item: OtioBridgeUnsettled) => item.project_id === original.project_id
+    && item.generation === original.generation && item.operation === original.operation;
+  if (current.some(item => sameOperation(item) && item.revision > original.revision)) return current;
+  return [...current.filter(item => !sameOperation(item)), original];
+}
+
 export default function OtioCutReviewWorkbench({
   project, commit, busy, desktopMode,
 }:{
@@ -56,26 +63,47 @@ export default function OtioCutReviewWorkbench({
   const [status,setStatus]=useState<string|null>(null);
   const [checkingRuntime,setCheckingRuntime]=useState(false);
   const [runtimeCheck,setRuntimeCheck]=useState<{ok:boolean;message:string}|null>(null);
-  const [checkingBridgeStatus,setCheckingBridgeStatus]=useState(false);
+  const [bridgeReadRequest,setBridgeReadRequest]=useState(0);
+  const [bridgeRead,setBridgeRead]=useState<{key:string;error:string|null}|null>(null);
   const [retainedBridge,setRetainedBridge]=useState<OtioBridgeUnsettled[]>([]);
+  const bridgeNoticeVersion=useRef(0);
+  const bridgeReadKey=JSON.stringify([project.id,project.generation,bridgeReadRequest]);
+  const currentBridgeRead=bridgeRead?.key===bridgeReadKey?bridgeRead:null;
+  const checkingBridgeStatus=desktopMode&&currentBridgeRead===null;
+  const bridgeStatusReady=currentBridgeRead!==null&&currentBridgeRead.error===null;
   const pendingBridge=retainedBridge.filter(item=>item.project_id===project.id&&item.generation===project.generation);
   const exportBlocked=pendingBridge.some(item=>item.operation==="export");
   const previewBlocked=pendingBridge.some(item=>item.operation==="preview");
   const retainBridge=(original:OtioBridgeUnsettled)=>{
-    const sameOperation=(item:OtioBridgeUnsettled)=>item.project_id===original.project_id
-      &&item.generation===original.generation&&item.operation===original.operation;
-    setRetainedBridge(current=>{
-      if(current.some(item=>sameOperation(item)&&item.revision>original.revision))return current;
-      return [...current.filter(item=>!sameOperation(item)),original];
-    });
+    bridgeNoticeVersion.current++;
+    setRetainedBridge(current=>retainBridgeAttempt(current,original));
   };
+  useEffect(()=>{
+    if(!checkingBridgeStatus)return;
+    let current=true;
+    const observedNotice=bridgeNoticeVersion.current;
+    // SQLite is the authority for previous attempts when this view opens.
+    void readOtioBridgeStatus(project).then(original=>{
+      if(!current||latest.current!==scope)return;
+      const hasNewNotice=bridgeNoticeVersion.current!==observedNotice;
+      setRetainedBridge(existing=>hasNewNotice?existing.reduce(retainBridgeAttempt,original):original);
+      setBridgeRead({key:bridgeReadKey,error:null});
+      if(bridgeReadRequest>0&&original.length===0&&!hasNewNotice){
+        setStatus("There are no unsettled OTIO attempts for this project.");
+      }
+    },reason=>{
+      if(!current||latest.current!==scope)return;
+      setBridgeRead({key:bridgeReadKey,error:reason instanceof Error?reason.message:String(reason)});
+    });
+    return()=>{current=false;};
+  },[bridgeReadKey,bridgeReadRequest,checkingBridgeStatus,project,scope]);
   const absolute=otioHasAbsoluteAnchors(project);
   const operationBusy=busy||working||fileLoading||bridgeInspecting||exportingBundle||pickingBundle||checkingRuntime||checkingBridgeStatus;
   useEffect(()=>{
     fileAttempt.current++;
     setSelected(null);setLosses(false);setAnchors(false);
     setStatus(null);setError(null);setWorking(false);setFileLoading(false);
-    setBridgeInspecting(false);setPickingBundle(false);setCheckingBridgeStatus(false);
+    setBridgeInspecting(false);setPickingBundle(false);
     setExportingBundle(false);
     setExportAttempted(false);setExportRights(false);
   },[scope]);
@@ -90,7 +118,7 @@ export default function OtioCutReviewWorkbench({
       position===index?{...binding,...change}:binding));
   };
   const exportOriginalMediaBundle=async()=>{
-    if(!desktopMode||operationBusy
+    if(!desktopMode||operationBusy||!bridgeStatusReady
       ||exportAttempted||exportBlocked||!exportDestination.trim()||!exportReviewer.trim()
       ||!mediaOwner.trim()||!mediaLicense.trim()||!exportRights
       ||!exportBindings.length)return;
@@ -145,22 +173,10 @@ export default function OtioCutReviewWorkbench({
       setCheckingRuntime(false);
     }
   };
-  const checkRetainedBridge=async()=>{
+  const checkRetainedBridge=()=>{
     if(!desktopMode||operationBusy)return;
-    const attempt=++fileAttempt.current;
-    const selectedScope=scope;
-    setCheckingBridgeStatus(true);setError(null);setStatus(null);
-    try{
-      const original=await readOtioBridgeStatus(project);
-      if(fileAttempt.current!==attempt||latest.current!==selectedScope)return;
-      setRetainedBridge(original);
-      if(original.length===0)setStatus("There are no unsettled OTIO attempts for this project.");
-    }catch(reason){
-      if(fileAttempt.current===attempt&&latest.current===selectedScope)
-        setError(reason instanceof Error?reason.message:String(reason));
-    }finally{
-      if(fileAttempt.current===attempt&&latest.current===selectedScope)setCheckingBridgeStatus(false);
-    }
+    setError(null);setStatus(null);
+    setBridgeReadRequest(request=>request+1);
   };
   const changeExportDestination=(path:string)=>{
     setExportDestination(path);setExportAttempted(false);setSelected(null);setStatus(null);setError(null);
@@ -185,7 +201,7 @@ export default function OtioCutReviewWorkbench({
     }
   };
   const previewOwnerMediaCut=async()=>{
-    if(!desktopMode||operationBusy
+    if(!desktopMode||operationBusy||!bridgeStatusReady
        ||!bundlePath.trim()||!editedCut.trim()
        ||(cutOrigin==="kdenlive"&&!receivedCut.trim())||inspectionAttempted||previewBlocked)return;
     const selectedScope=scope;
@@ -285,9 +301,10 @@ export default function OtioCutReviewWorkbench({
         {checkingRuntime?"Checking OTIO runtime files…":"Check OTIO runtime files"}
       </button>
       <button type="button" className="button" disabled={operationBusy}
-        onClick={()=>void checkRetainedBridge()}>
+        onClick={checkRetainedBridge}>
         {checkingBridgeStatus?"Reading retained OTIO attempts…":"Read retained OTIO attempts"}
       </button>
+      {currentBridgeRead?.error&&<p role="alert" className="portable-error">{currentBridgeRead.error}</p>}
       {pendingBridge.map(item=><p key={item.attempt_id} role="alert" className="portable-error">
         {item.operation==="preview"?"OTIO preview":"OTIO export"} is paused. The original process closure is unconfirmed.
         {" "}Attempt <code>{item.attempt_id}</code> from saved r{item.revision}.
@@ -414,7 +431,7 @@ export default function OtioCutReviewWorkbench({
         Explicitly permit synthetic or test-origin video inputs.
       </label>
       <button type="button" className="button button-primary"
-        disabled={!desktopMode||operationBusy||exportAttempted||exportBlocked||!exportRights
+        disabled={!desktopMode||operationBusy||!bridgeStatusReady||exportAttempted||exportBlocked||!exportRights
           ||!exportDestination.trim()||!exportReviewer.trim()
           ||!mediaOwner.trim()||!mediaLicense.trim()||videoAssets.length===0
           ||exportBindings.length===0||exportBindings.some(binding=>
@@ -496,7 +513,7 @@ export default function OtioCutReviewWorkbench({
           }}/>
       </label>
       <button type="button" className="button"
-        disabled={!desktopMode||operationBusy
+        disabled={!desktopMode||operationBusy||!bridgeStatusReady
           ||!bundlePath.trim()||!editedCut.trim()
           ||(cutOrigin==="kdenlive"&&!receivedCut.trim())||inspectionAttempted||previewBlocked}
         onClick={()=>void previewOwnerMediaCut()}>

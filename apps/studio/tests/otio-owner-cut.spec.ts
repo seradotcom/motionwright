@@ -183,6 +183,9 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
         const request = args?.request as {project_id: string; generation: string; revision: number};
         if (request.project_id !== snapshot.id || request.generation !== snapshot.generation ||
             request.revision !== snapshot.revision) throw new Error("Status read used another saved project");
+        if (sessionStorage.getItem("synthetic-fail-otio-status")) {
+          throw "The retained status could not be read.";
+        }
         return JSON.parse(sessionStorage.getItem("synthetic-pending-otio") ?? "[]");
       }
       if (name === "preview_otio_media_cut") {
@@ -261,9 +264,20 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(4);
 
   await openStation(page);
-  await page.getByRole("button", {name: "Read retained OTIO attempts", exact: true}).click();
   await expect(error).toContainText("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
   await folder.fill("/owner/another-bundle");
+  await expect(inspect).toBeDisabled();
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(0);
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(0);
+
+  await page.evaluate(() => sessionStorage.setItem("synthetic-fail-otio-status", "once"));
+  await openStation(page);
+  await expect(error).toContainText("The retained status could not be read.");
+  await folder.fill("/owner/another-bundle");
+  await expect(inspect).toBeDisabled();
+  await page.evaluate(() => sessionStorage.removeItem("synthetic-fail-otio-status"));
+  await page.getByRole("button", {name: "Read retained OTIO attempts", exact: true}).click();
+  await expect(error).toContainText("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
   await expect(inspect).toBeDisabled();
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(0);
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(0);

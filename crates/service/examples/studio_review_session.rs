@@ -226,6 +226,14 @@ struct RecentHistoryRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct OtioBridgeStatusRequest {
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WaveformPageRequest {
     project_id: Uuid,
     track_id: Uuid,
@@ -900,6 +908,17 @@ impl Session {
                 &self.grants,
                 request(args)?,
             )?),
+            "read_otio_bridge_status" => {
+                let request: OtioBridgeStatusRequest = request(args)?;
+                self.checked_project(request.project_id, request.generation, request.revision)?;
+                let pending = otio_bridge::unsettled_bridge_operations(
+                    &self.service,
+                    request.project_id,
+                    request.generation,
+                )?;
+                self.checked_project(request.project_id, request.generation, request.revision)?;
+                encoded(pending)
+            }
             "waveform_page" => {
                 let request: WaveformPageRequest = request(args)?;
                 encoded(
@@ -1930,6 +1949,79 @@ mod graph_backend_tests {
             !seen.changes[0].4,
             "The callback must receive the replacement Store"
         );
+    }
+}
+
+#[cfg(test)]
+mod otio_status_tests {
+    use super::*;
+    use motionwright_storage::{OtioBridgeOperation, ProductionReceiptInput};
+
+    #[test]
+    fn desktop_fixture_otio_status_reads_retained_attempt_after_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("otio-status.sqlite3");
+        let mut original = Session::open(&database, false).unwrap();
+        let project = original
+            .service
+            .create_project("OTIO status fixture")
+            .unwrap();
+        let command = |revision| {
+            json!({
+                "id": revision,
+                "command": "read_otio_bridge_status",
+                "args": {"request": {
+                    "project_id": project.id, "generation": project.generation, "revision": revision
+                }}
+            })
+        };
+        let idle = original.handle(command(project.revision));
+        assert_eq!(idle["result"], json!([]));
+
+        let attempt = Uuid::now_v7();
+        let operation = OtioBridgeOperation::Preview;
+        // Model one uncertain process in the actual journal without starting a bridge.
+        let mut receipt = ProductionReceiptInput {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            request_id: format!("otio-{attempt}"),
+            request_sha256: "a".repeat(64),
+            command: operation.command().into(),
+            stage: "dispatching".into(),
+            payload: json!({
+                "attempt_id": attempt, "workspace_name": ".motionwright-otio-preview-TestFixture"
+            }),
+        };
+        original
+            .service
+            .append_production_receipt(receipt.clone())
+            .unwrap();
+        receipt.stage = "outcome_unknown".into();
+        original.service.append_production_receipt(receipt).unwrap();
+        let saved = original
+            .service
+            .apply(
+                project.id,
+                &project.stamp(),
+                "rename-after-otio",
+                &Change::RenameProject {
+                    title: "Saved after uncertain OTIO".into(),
+                },
+            )
+            .unwrap()
+            .project;
+        drop(original);
+
+        let mut reopened = Session::open(&database, false).unwrap();
+        assert_eq!(reopened.handle(command(project.revision))["ok"], false);
+        let current = reopened.handle(command(saved.revision));
+        assert_eq!(current["ok"], true);
+        let attempts = current["result"].as_array().unwrap();
+        assert_eq!(attempts.len(), 1);
+        assert_eq!(attempts[0]["operation"], "preview");
+        assert_eq!(attempts[0]["revision"], project.revision);
+        assert_eq!(attempts[0]["attempt_id"], attempt.to_string());
     }
 }
 
