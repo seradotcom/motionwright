@@ -72,6 +72,9 @@ test("Auto-key remains opt-in, base editing is distinct, and position locks bloc
   await inspector.getByRole("button", { name: "Lock position", exact: true }).click();
   await expect(page.getByLabel("Canvas X")).toBeDisabled();
   await expect(page.getByLabel("Canvas X")).toHaveAccessibleDescription("Position is locked for this scene.");
+  await expect(checkbox).toBeDisabled();
+  await expect(checkbox).toHaveCSS("width", "14px");
+  await expect(checkbox).toHaveCSS("height", "14px");
 
   await page.getByRole("button", { name: "Brief", exact: true }).click();
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
