@@ -542,6 +542,7 @@ export interface MotionCanvasProjectionPreflight {
   segment_count: number;
   total_frames: number;
   within_mlt_observation_budget?: boolean | null;
+  mlt_observation_frame_limit?: number | null;
   segments: Array<{
     segment_id: string;
     scene_ids: string[];
@@ -618,6 +619,7 @@ export interface MultiSegmentReadinessReport {
   mlt_profile: "h264-1080p" | "h264-720p";
   total_frames: number;
   within_mlt_observation_budget: boolean;
+  mlt_observation_frame_limit?: number | null;
   segments: Array<{
     segment_id: string;
     scene_ids: string[];

@@ -746,7 +746,13 @@ export default function DeliveryProfiles({
     && (currentMultiSource?.within_mlt_observation_budget ?? currentPreflight?.within_mlt_observation_budget) === false;
   const masterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
     && verifiedWavIntent && voiceAligned && masterPreviewToken && masterProfileSupported && !mltObservationBlocked);
-  const mltLimitMessage = "This cut exceeds the native MLT verification limit at this resolution.";
+  const mltReport = currentMultiSource ?? currentPreflight;
+  const mltFrameLimit = mltReport?.mlt_observation_frame_limit;
+  const mltLimitMessage = mltReport && typeof mltFrameLimit === "number" && Number.isSafeInteger(mltFrameLimit)
+    && mltFrameLimit > 0 && mltReport.total_frames > mltFrameLimit
+    ? "This cut needs " + mltReport.total_frames.toLocaleString("en-US")
+      + " frames. Native mastering can verify up to " + mltFrameLimit.toLocaleString("en-US") + " at this resolution."
+    : "This cut exceeds the native MLT verification limit at this resolution.";
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
     && hybridSource?.key === preflightKey ? hybridSource.report : null;
   const currentHybridAttempt = hybridAttempt?.key === preflightKey ? hybridAttempt.attempt : null;

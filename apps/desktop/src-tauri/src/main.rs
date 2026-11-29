@@ -69,7 +69,9 @@ use effect_grants::{EffectGrantReceipt, EffectGrantRegistry, EffectKind, EffectS
 use local_error::{portable_bundle_error, sanitized};
 use motionwright_domain::{Change, Project, RevisionStamp};
 use motionwright_native::{
-    assembly::{fits_mlt_observation_budget, preflight_multi_segment_mlt},
+    assembly::{
+        fits_mlt_observation_budget, mlt_observation_frame_limit, preflight_multi_segment_mlt,
+    },
     build_application,
     creative_doctor::{CliEvidence, require_doctor_scope},
     film::{FilmBuildOptions, build_motion_canvas_segments},
@@ -309,6 +311,7 @@ struct MultiSegmentReadinessResponse {
     mlt_profile: String,
     total_frames: u64,
     within_mlt_observation_budget: bool,
+    mlt_observation_frame_limit: Option<u64>,
     segments: Vec<MultiSegmentReadinessSegment>,
     evidence_scope: String,
 }
@@ -346,6 +349,7 @@ struct FilmPreflightResponse {
     segment_count: usize,
     total_frames: u64,
     within_mlt_observation_budget: Option<bool>,
+    mlt_observation_frame_limit: Option<u64>,
     segments: Vec<FilmPreflightSegment>,
 }
 
@@ -2532,6 +2536,7 @@ async fn motion_canvas_preflight(
             segment_count: 0,
             total_frames: 0,
             within_mlt_observation_budget: None,
+            mlt_observation_frame_limit: None,
             segments: Vec::new(),
         };
         match projected {
@@ -2540,20 +2545,21 @@ async fn motion_canvas_preflight(
                     .iter()
                     .try_fold(0_u64, |sum, item| sum.checked_add(item.frame_count));
                 match total_frames {
-                    Some(total_frames) if total_frames > 0 => FilmPreflightResponse {
-                        project_resource: resource.clone(),
-                        generation: request.generation,
-                        revision: request.revision,
-                        deliverable_id: request.deliverable_id,
-                        verdict: "projection_ready",
-                        reason: None,
-                        segment_count: segments.len(),
-                        total_frames,
-                        within_mlt_observation_budget: project
+                    Some(total_frames) if total_frames > 0 => {
+                        let profile = project
                             .deliverables
                             .iter()
-                            .find(|profile| profile.id == request.deliverable_id)
-                            .map(|profile| {
+                            .find(|profile| profile.id == request.deliverable_id);
+                        FilmPreflightResponse {
+                            project_resource: resource.clone(),
+                            generation: request.generation,
+                            revision: request.revision,
+                            deliverable_id: request.deliverable_id,
+                            verdict: "projection_ready",
+                            reason: None,
+                            segment_count: segments.len(),
+                            total_frames,
+                            within_mlt_observation_budget: profile.map(|profile| {
                                 fits_mlt_observation_budget(
                                     profile.width,
                                     profile.height,
@@ -2561,15 +2567,19 @@ async fn motion_canvas_preflight(
                                     segments.iter().map(|segment| segment.frame_count),
                                 )
                             }),
-                        segments: segments
-                            .into_iter()
-                            .map(|segment| FilmPreflightSegment {
-                                segment_id: segment.id,
-                                scene_ids: segment.scene_ids,
-                                frame_count: segment.frame_count,
-                            })
-                            .collect(),
-                    },
+                            mlt_observation_frame_limit: profile.and_then(|profile| {
+                                mlt_observation_frame_limit(profile.width, profile.height)
+                            }),
+                            segments: segments
+                                .into_iter()
+                                .map(|segment| FilmPreflightSegment {
+                                    segment_id: segment.id,
+                                    scene_ids: segment.scene_ids,
+                                    frame_count: segment.frame_count,
+                                })
+                                .collect(),
+                        }
+                    }
                     _ => unsupported("Semantic Film has no bounded nonempty frame plan.".into()),
                 }
             }
@@ -3141,6 +3151,7 @@ async fn preflight_multi_segment_mlt_readiness(
         mlt_profile: preflight.mlt_profile,
         total_frames: preflight.total_frames,
         within_mlt_observation_budget,
+        mlt_observation_frame_limit: mlt_observation_frame_limit(profile.width, profile.height),
         segments: preflight
             .segments
             .into_iter()
