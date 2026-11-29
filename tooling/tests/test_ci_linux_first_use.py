@@ -665,6 +665,13 @@ class WorkflowContextTests(unittest.TestCase):
         self.assertIn("sha256sum target/debug/semwright", cli_compile)
         self.assertNotIn("secrets.", cli_compile)
         self.assertNotIn("linux_installed_aac31_ci.py", cli_compile)
+        bundle = "${{ runner.temp }}/semwright-observation-cli/"
+        for name in ("semwright", "semwrightd", "SHA256SUMS", "semwright-revision"):
+            self.assertIn(f"            {bundle}{name}\n", cli_compile)
+        self.assertIn('sha256sum semwright semwrightd > SHA256SUMS', cli_compile)
+        self.assertEqual(cli_compile.count(
+            "inputs.check_aac31_cli && inputs.verification_scope == 'linux_first_use_source'"
+        ), 2)
         self.assertIn('if [[ "$MW_CHECK_AAC31_CLI" == true && "$MW_SELECTED_SCOPE" != linux_first_use_source ]]', workflow)
 
 

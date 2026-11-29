@@ -1153,6 +1153,31 @@ jobs:
           printf 'runner_image=%s\n' "${ImageVersion:-unknown}"
           cargo build --locked -p semwright-daemon -p semwright-cli --bins
           sha256sum target/debug/semwright
+          bundle="$RUNNER_TEMP/semwright-observation-cli"
+          umask 077
+          mkdir -- "$bundle"
+          for binary in semwright semwrightd; do
+            test -x "target/debug/$binary"
+            test ! -L "target/debug/$binary"
+            install -m 0700 -- "target/debug/$binary" "$bundle/$binary"
+          done
+          (
+            cd "$bundle"
+            sha256sum semwright semwrightd > SHA256SUMS
+            printf '%s\n' "$EXPECTED_SEMWRIGHT_REVISION" > semwright-revision
+          )
+      - name: Retain the exact Semwright observation binaries
+        if: inputs.check_aac31_cli && inputs.verification_scope == 'linux_first_use_source'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: semwright-observation-cli-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/semwright-observation-cli/semwright
+            ${{ runner.temp }}/semwright-observation-cli/semwrightd
+            ${{ runner.temp }}/semwright-observation-cli/SHA256SUMS
+            ${{ runner.temp }}/semwright-observation-cli/semwright-revision
+          if-no-files-found: error
+          retention-days: 7
 
   linux-first-use-installed:
     if: github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'linux_first_use'
