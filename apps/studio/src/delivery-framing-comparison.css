@@ -1,0 +1,93 @@
+.delivery-framing-comparison {
+  padding-block: 4px 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.delivery-framing-comparison > summary {
+  width: fit-content;
+  padding: 6px 0;
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.delivery-framing-comparison > summary svg {
+  vertical-align: text-bottom;
+  margin-inline: 3px 5px;
+  color: var(--muted);
+}
+
+.delivery-framing-study {
+  display: grid;
+  gap: 12px;
+  padding-block: 8px 2px;
+}
+
+.framing-toolbar, .framing-profile header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.framing-context {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.framing-context span, .framing-profile header span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.framing-controls, .framing-previews {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.framing-controls label, .framing-profile {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.framing-controls label > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.framing-controls input[type="range"] {
+  width: 100%;
+  min-height: 30px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.framing-preview-mat {
+  display: grid;
+  place-items: center;
+  height: 260px;
+  overflow: hidden;
+  padding: 8px;
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+}
+
+.framing-preview-mat .production-study {
+  width: 100%;
+  height: 100%;
+}
+
+.framing-images-error .production-error {
+  margin-block: 0 8px;
+}
+
+@media (max-width: 720px) {
+  .framing-controls, .framing-previews { grid-template-columns: minmax(0, 1fr); }
+}

@@ -958,6 +958,9 @@ function formatByteCount(value: string) {
 
 function DeliverView({
   project,
+  scene,
+  playhead,
+  onOpenCanvas,
   commit,
   commitRecipe,
   desktopMode,
@@ -976,6 +979,9 @@ function DeliverView({
   onExportEvidence,
 }: {
   project: Project;
+  scene: Scene | null;
+  playhead: number;
+  onOpenCanvas: (sceneId: string, sceneTime: number) => void;
   commit: (change: Change) => Promise<void>;
   commitRecipe: (change: Change) => Promise<Project>;
   desktopMode: boolean;
@@ -1147,7 +1153,8 @@ function DeliverView({
         </div>
       </header>
 
-      <DeliveryProfiles project={project} commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
+      <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
+        commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
         avEvidence={avEvidence} onAvEvidence={onAvEvidence}
@@ -2569,6 +2576,15 @@ export default function App() {
         return (
           <DeliverView
             project={project}
+            scene={selectedScene}
+            playhead={playhead}
+            onOpenCanvas={(sceneId, time) => {
+              if (selectedScene?.id !== sceneId || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+              setPlaying(false);
+              setTimelineEditorRequest(null);
+              setPlayhead(seconds(selectedScene.start) + time);
+              setWorkspace("Canvas");
+            }}
             commit={commitRequired}
             commitRecipe={commitCamera}
             onOpenAudio={() => setWorkspace("Audio")}
