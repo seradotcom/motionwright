@@ -53,7 +53,9 @@ class IsolatedLinuxBundleScopeTests(unittest.TestCase):
         self.assertIn("Build unsigned Linux candidate bundles", linux)
         self.assertIn("Verify actual Linux candidate compiled reviewed registry GLib", linux)
         self.assertIn("grep -Fx 'glib v0.22.11' ci-evidence/glib-compiled-owner-tree.txt", linux)
-        self.assertIn("ci-evidence/glib-upstream-source.json", linux)
+        originals = linux[linux.index("      - name: Preserve original isolated Linux dependency records"):]
+        self.assertIn("ci-evidence/glib-upstream-source.json", originals)
+        self.assertIn("ci-evidence/glib-compiled-owner-tree.txt", originals)
         self.assertIn("Record exact Linux candidate artifacts", linux)
         self.assertIn("Inspect extracted Linux packages and launch a rootless AppImage window", linux)
         installed = job_source(self.workflow, "linux-first-use-installed")
