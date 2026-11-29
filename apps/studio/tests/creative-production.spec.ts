@@ -162,6 +162,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const body = page.getByRole("button", { name: "Canvas object ProductHeroReveal / body", exact: true });
   const original = (await body.innerText()).trim();
   await body.click();
+  await page.getByLabel("Motion playhead", { exact: true }).fill("1.25");
   const assistant = page.getByRole("button", { name: "Assistant", exact: true });
   const panels = page.getByRole("tablist", { name: "Inspector panels", exact: true });
   const inspectorTab = panels.getByRole("tab", { name: "Inspector", exact: true });
@@ -187,6 +188,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   expect(request.schema).toBe("motionwright.assistant-request/1");
   expect(request.scope).toHaveLength(1);
   expect(request.scope[0].name).toBe("ProductHeroReveal / body");
+  expect(request.playhead_seconds).toBeGreaterThanOrEqual(1.25);
   const target = request.scope[0];
   const proposal = {
     schema: "motionwright.assistant-proposal/1",
@@ -202,6 +204,8 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await paste.fill(JSON.stringify({ ...proposal, source: { ...request.source, revision: request.source.revision - 1 } }));
   await requestReview.click();
   await expect(dock.getByRole("alert")).toContainText("different project, branch, scene or revision");
+  await expect(paste).toHaveAttribute("aria-invalid", "true");
+  await expect(paste).toHaveAccessibleDescription(/different project, branch, scene or revision/);
   await paste.fill(JSON.stringify({ ...proposal, edits: [{ ...proposal.edits[0], node_id: "other-object" }] }));
   await requestReview.click();
   await expect(dock.getByRole("alert")).toContainText("outside the selected scope");
@@ -211,8 +215,20 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await review.getByLabel("Patch rationale").fill("Keep this recovered manual draft.");
   await review.getByRole("button", { name: "Return to editor", exact: true }).click();
   await assistant.click();
-  await paste.fill(JSON.stringify(proposal));
+  const rawProposal = JSON.stringify(proposal);
+  await paste.fill(rawProposal);
   await requestReview.click();
+  await expect(review.getByRole("heading", { name: "Proposal review", exact: true })).toBeFocused();
+  const reviewSource = review.getByRole("region", { name: "Assistant review source" });
+  await expect(reviewSource).toContainText("ProductHeroReveal / body");
+  await expect(reviewSource).toContainText("1.250 s");
+  await review.getByLabel("Comparison playhead").press("Home");
+  await review.getByRole("button", { name: "Back to Assistant", exact: true }).click();
+  await expect(requestReview).toBeFocused();
+  await expect(paste).toHaveValue(rawProposal);
+  await expect(dock.getByLabel("Editing scope")).toHaveValue("selection");
+  await expect(dock.getByText("1.250 s", { exact: false })).toBeVisible();
+  await requestReview.press("Enter");
   await expect(review.getByLabel("Patch rationale")).toHaveValue("Keep this recovered manual draft.");
   await review.getByRole("button", { name: "Replace draft with assistant proposal", exact: true }).click();
   const queue = review.getByRole("region", { name: "Proposed edits", exact: true });
@@ -231,6 +247,30 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(comparison).toBeFocused();
   await expect(review.getByRole("img", { name: "Before scoped changes", exact: true })).toBeInViewport({ ratio: 0.65 });
   await expect(review.getByRole("img", { name: "After scoped changes", exact: true })).toBeInViewport({ ratio: 0.65 });
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: viewport.height });
+  const proposed = comparison.getByRole("img", { name: "After scoped changes", exact: true });
+  const saved = comparison.getByRole("img", { name: "Before scoped changes", exact: true });
+  await expect(proposed).toBeVisible();
+  await expect(saved).toBeHidden();
+  await expect(comparison.getByRole("button", { name: "Proposed", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect((await proposed.boundingBox())!.width).toBeGreaterThanOrEqual(250);
+  await comparison.screenshot({ path: info.outputPath("assistant-proposed-390.png") });
+  await comparison.getByRole("button", { name: "Saved", exact: true }).click();
+  await expect(saved).toBeVisible();
+  await expect(proposed).toBeHidden();
+  await comparison.getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(saved).toBeVisible();
+  await expect(proposed).toBeVisible();
+  for (const width of [768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: viewport.height });
+    await expect(saved).toBeVisible();
+    await expect(proposed).toBeVisible();
+    const fits = await comparison.evaluate(element => element.scrollWidth <= element.clientWidth + 1);
+    expect(fits).toBe(true);
+  }
+  await page.setViewportSize(viewport);
+  await comparison.screenshot({ path: info.outputPath("assistant-compare.png") });
   await review.getByText("Exact changed object values", { exact: true }).click();
   const diff = JSON.parse((await review.locator("details pre").last().innerText()));
   expect(diff[0].before.text).toBe(target.text);

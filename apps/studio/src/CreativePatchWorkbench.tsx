@@ -14,6 +14,7 @@ import MeasuredComparisonControls from "./MeasuredComparisonControls";
 import MeasuredSeriesRevealControls from "./MeasuredSeriesRevealControls";
 import { scopedMotionIssue, scopedStyleIssues } from "./scopedPaintMotion";
 import { inheritedTextInk } from "./canvasInheritedInk";
+import { lastFramingTime } from "./deliveryNavigation";
 import { nativeRepairDraftIsCurrent } from "./nativeReviewRepair";
 import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
 import {
@@ -45,6 +46,7 @@ interface Props {
   initialArrangementNodeIds?: string[];
   selectionRequest?: { nonce: number; nodeId: string };
   assistantDraft?: ScopedChangeDraft;
+  assistantReview?: "compact" | "wide";
   onAssistantDraftHandled?: () => void;
   onOpenReview?: (nodeId: string | null) => void;
   headingRef?: Ref<HTMLHeadingElement>;
@@ -59,7 +61,7 @@ export default function CreativePatchWorkbench(props: Props) {
   return <ScopedEditor key={scopedDraftScope(props.project, props.scene)} {...props}/>;
 }
 
-function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, initialArrangementNodeIds, selectionRequest, assistantDraft, onAssistantDraftHandled, onOpenReview, headingRef, onReturnToInspection }: Props) {
+function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, initialArrangementNodeIds, selectionRequest, assistantDraft, assistantReview, onAssistantDraftHandled, onOpenReview, headingRef, onReturnToInspection }: Props) {
   const scope = scopedDraftScope(project, scene);
   const storageKey = DRAFT_STORAGE_PREFIX + scope;
   const desktop = "__TAURI_INTERNALS__" in window;
@@ -112,6 +114,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   const [undoTarget, setUndoTarget] = useState<string | null>(null);
   const [enlargedSide, setEnlargedSide] = useState<"before" | "after">("after");
   const [comparisonExpanded, setComparisonExpanded] = useState(false);
+  const [comparisonView, setComparisonView] = useState<"auto" | "saved" | "proposed" | "compare">("auto");
   const [pending, setPending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -258,6 +261,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   };
   const inspect = async () => {
     if (!scene || draftStale || !draft.edits.length || !draft.rationale.trim() || lockedUi || pending) return;
+    setComparisonView("auto");
     invalidate();
     setUndoTarget(null);
     setPending(true);
@@ -422,28 +426,42 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
       label={label} />;
   }
 
+  const defaultComparison = assistantReview === "compact" ? "proposed" : "compare";
+  const proposalFrames = comparisonView === "auto" ? defaultComparison : comparisonView;
+  const shownFrames = assistantReview ? (preview ? proposalFrames : "saved") : "compare";
+  const proposedLabel = undoTarget ? "Proposed undo" : "Proposed";
   const comparison = scene && (
-    <section ref={comparisonRef} tabIndex={-1} className="production-patch-comparison" aria-label="Scoped comparison">
+    <section ref={comparisonRef} tabIndex={-1} className="production-patch-comparison" aria-label="Scoped comparison"
+      data-comparison-view={assistantReview ? shownFrames : undefined}>
+      {assistantReview && <div className="assistant-comparison-heading">
+        <p className="production-help">Editable source study at the shared playhead. Native frames are verified separately.</p>
+        {preview && <div className="production-button-row" role="group" aria-label="Comparison view">
+          <button type="button" className="button compact" aria-pressed={shownFrames === "saved"} onClick={() => setComparisonView("saved")}>Saved</button>
+          <button type="button" className="button compact" aria-pressed={shownFrames === "proposed"} onClick={() => setComparisonView("proposed")}>{proposedLabel}</button>
+          <button type="button" className="button compact" aria-pressed={shownFrames === "compare"} onClick={() => setComparisonView("compare")}>Compare</button>
+        </div>}
+      </div>}
       <div className="production-compare-grid scoped-comparison-frames">
-        <figure>
+        {shownFrames !== "proposed" && <figure>
           <figcaption>Saved</figcaption>
           <div>{comparisonFrame("before", "Before scoped changes")}</div>
-        </figure>
-        <figure>
-          <figcaption>{undoTarget ? "Proposed undo" : "Proposed"}</figcaption>
+        </figure>}
+        {shownFrames !== "saved" && <figure>
+          <figcaption>{proposedLabel}</figcaption>
           <div>{comparisonFrame("after", "After scoped changes")}</div>
-        </figure>
+        </figure>}
       </div>
       <div className="production-transport">
         <span className="mono">{time.toFixed(3)} s</span>
-        <input aria-label="Comparison playhead" type="range" min={0} max={seconds(scene.duration)}
+        <input aria-label="Comparison playhead" type="range" min={0}
+          max={assistantReview ? lastFramingTime(seconds(scene.duration)) : seconds(scene.duration)}
           step={displayProfile ? 1 / seconds(displayProfile.frame_rate) : 1 / 30} value={time}
           onChange={event => onSeek(seconds(scene.start) + Number(event.target.value))}/>
       </div>
       {displayProfile && Object.keys(displayProfile.text_overrides).length > 0 &&
         <p className="production-help" role="status">Editorial text is shown for selected output profile {displayProfile.name}.
           Profile text overrides take precedence over the original Canvas node text. Revise the variant in Deliver to change this displayed copy.</p>}
-      {preview && <details className="production-diff-details scoped-enlarged-comparison" open={comparisonExpanded}
+      {preview && !assistantReview && <details className="production-diff-details scoped-enlarged-comparison" open={comparisonExpanded}
         onToggle={event => setComparisonExpanded(event.currentTarget.open)}>
         <summary>Enlarge comparison</summary>
         {comparisonExpanded && <>
@@ -456,7 +474,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
           {comparisonFrame(enlargedSide, enlargedSide === "after" ? "Expanded proposed composition" : "Expanded saved composition")}
         </>}
       </details>}
-      <p className="production-help">Browser preview at the shared playhead. Review imported media and paint effects in native frames.</p>
+      {!assistantReview && <p className="production-help">Browser preview at the shared playhead. Review imported media and paint effects in native frames.</p>}
       {preview && <ul className="scoped-changed-values" aria-label="Before and after values">
         {preview.after.map((after, index) => {
           const before = preview.before[index];
@@ -473,7 +491,9 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
           return values.length === 0 ? null : <li key={after.id}>
             <strong>{after.name}</strong>
             <dl>{values.map(([field, was, next]) => <div key={field}>
-              <dt>{field}</dt><dd aria-label="Saved value">{was}</dd><dd aria-label="Proposed value">{next}</dd>
+              <dt>{field}</dt>
+              <dd aria-label="Saved value">{assistantReview && <span className="scoped-value-label" aria-hidden="true">Saved</span>}{was}</dd>
+              <dd aria-label="Proposed value">{assistantReview && <span className="scoped-value-label" aria-hidden="true">Proposed</span>}{next}</dd>
             </div>)}</dl>
           </li>;
         })}
@@ -506,7 +526,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
         Back to Native inspection
       </button>}
     </div>
-    {scene && <dl className="scoped-proposal-scope" aria-label="Proposal scope">
+    {scene && !assistantReview && <dl className="scoped-proposal-scope" aria-label="Proposal scope">
       <div><dt>Scene</dt><dd>{scene.name}</dd></div>
       <div><dt>Object</dt><dd>{node?.name ?? "Select an object"}</dd></div>
       <div><dt>Scene time</dt><dd>{time.toFixed(3)} s</dd></div>
