@@ -151,7 +151,7 @@ if any(token in workflow_text for token in automatic_publish_tokens):
 # job bounds the child, and readback precedes any no-clobber publication.
 reviewed_otio_sources = {
     "apps/desktop/src-tauri/src/otio_bridge.rs":
-        "27209787c4a7327d79ee9c1acb40531b767832fcccc7714c8070fd5578c09f2d",
+        "cbf280ae628e026b4b5ffc6fafad031131a74e4f73894679055404759a8bdaea",
     "apps/desktop/src-tauri/src/otio_bridge_macos.rs":
         "3337b54d13cb20ef0e0453a974d3e4e53b2359c7f62cadad501ee8dafe5427b8",
     "apps/desktop/src-tauri/src/otio_bridge_windows_process.rs":

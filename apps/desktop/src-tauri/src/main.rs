@@ -4752,17 +4752,12 @@ async fn read_otio_bridge_status(
     state: State<'_, AppState>,
     request: RuntimeConnectionSelectionRequest,
 ) -> Result<Vec<otio_bridge::OtioBridgeUnsettled>, String> {
-    checked_effect_scope(
-        &state,
-        request.project_id,
-        request.generation,
-        request.revision,
-    )?;
     let service = state.service.clone();
     let project_id = request.project_id;
     let generation = request.generation;
+    let revision = request.revision;
     let pending = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        otio_bridge::unsettled_bridge_operations(&service, project_id, generation)
+        otio_bridge::unsettled_bridge_operations(&service, project_id, generation, revision)
     })
     .await
     .map_err(|_| "The retained OTIO status read did not finish.".to_string())??;

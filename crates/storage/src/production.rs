@@ -667,16 +667,57 @@ impl Store {
         generation: Uuid,
         operation: OtioBridgeOperation,
     ) -> Result<Option<ProductionReceipt>> {
+        let tx = self.otio_bridge_snapshot(project_id, generation, None)?;
+        let pending = latest_otio_bridge_record(&tx, project_id, generation, operation.command())?
+            .filter(|receipt| receipt.stage != "bridge_stopped");
+        tx.commit()?;
+        Ok(pending)
+    }
+
+    /// Read both workflow fences under the same validated project snapshot.
+    /// The request must name the current revision. Older unresolved attempts
+    /// remain relevant to this generation.
+    pub fn unsettled_otio_bridges_at(
+        &self,
+        project_id: Uuid,
+        generation: Uuid,
+        revision: u64,
+    ) -> Result<Vec<(OtioBridgeOperation, ProductionReceipt)>> {
+        let tx = self.otio_bridge_snapshot(project_id, generation, Some(revision))?;
+        let mut pending = Vec::with_capacity(2);
+        for operation in [OtioBridgeOperation::Preview, OtioBridgeOperation::Export] {
+            if let Some(receipt) =
+                latest_otio_bridge_record(&tx, project_id, generation, operation.command())?
+                    .filter(|receipt| receipt.stage != "bridge_stopped")
+            {
+                pending.push((operation, receipt));
+            }
+        }
+        tx.commit()?;
+        Ok(pending)
+    }
+
+    fn otio_bridge_snapshot(
+        &self,
+        project_id: Uuid,
+        generation: Uuid,
+        revision: Option<u64>,
+    ) -> Result<rusqlite::Transaction<'_>> {
         let tx = self.conn.unchecked_transaction()?;
         let project = super::load_project_from_row(&tx, project_id)?;
         if project.generation != generation {
             return Err(StorageError::GenerationConflict);
         }
+        if let Some(expected) = revision
+            && project.revision != expected
+        {
+            return Err(StorageError::Conflict {
+                expected,
+                actual: project.revision,
+            });
+        }
         super::validate_production_receipt_order_integrity(&tx, Some(project_id))?;
-        let pending = latest_otio_bridge_record(&tx, project_id, generation, operation.command())?
-            .filter(|receipt| receipt.stage != "bridge_stopped");
-        tx.commit()?;
-        Ok(pending)
+        Ok(tx)
     }
 
     /// Read only the original dispatch/terminal pair in one SQLite snapshot.
