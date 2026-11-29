@@ -3224,6 +3224,11 @@ async fn assemble_av_master(
         .segments
         .first()
         .ok_or_else(|| "Native AV mastering requires one verified visual segment.".to_string())?;
+    if !fits_mlt_observation_budget(profile.width, profile.height, segment.frame_count, []) {
+        return Err(
+            "Native AV verification cannot retain the full cut at the saved output size.".into(),
+        );
+    }
     validate_master_voice_timing(
         original_mix_native::delivery_voice_output_duration(
             &project,
@@ -3444,6 +3449,16 @@ async fn assemble_multisegment_av_master(
     })?;
     if render.segments.len() < 2 || !(2..=36_000).contains(&total_frames) {
         return Err("Multisegment native master source frame count is unsupported.".into());
+    }
+    if !fits_mlt_observation_budget(
+        profile.width,
+        profile.height,
+        total_frames,
+        render.segments.iter().map(|segment| segment.frame_count),
+    ) {
+        return Err(
+            "Native AV verification cannot retain the full cut at the saved output size.".into(),
+        );
     }
     let selected_voice = project
         .audio
