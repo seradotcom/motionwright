@@ -63,6 +63,31 @@ test("the first step back from the fractional-rate out point shows the last fram
   expect(await readStudioProject(page)).toEqual(project);
 });
 
+test("Timeline Home and End reach the exact project bounds with snapping enabled", async ({ page }) => {
+  const project = structuredClone(fixtureProject);
+  project.deliverables[0].frame_rate = { num: "30000", den: "1001" };
+  project.scenes[0].start = { num: "1", den: "20" };
+  project.scenes[0].duration = { num: "139", den: "20" };
+  project.scenes[3].duration = { num: "801", den: "100" };
+  await page.route("**/src/fixture.ts", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()) + "\nfixtureBootstrap.project = " + JSON.stringify(project) + ";\n" });
+  });
+  await page.goto("/");
+  const area = page.getByRole("group", { name: "Timeline navigation surface", exact: true });
+  const playhead = area.locator(".splice-line");
+  const snapping = page.getByLabel("Timeline snapping", { exact: true });
+  await expect(area).toHaveAttribute("data-view-end", "36.01");
+  await expect(snapping).toHaveValue("frames");
+  await area.press("End");
+  await expect(playhead).toHaveAttribute("style", "left: 100%;");
+
+  await snapping.selectOption("cues");
+  await area.press("Home");
+  await expect(playhead).toHaveAttribute("style", "left: 0%;");
+  expect(await readStudioProject(page)).toEqual(project);
+});
+
 test("Timeline zoom, keyboard pan, recovery and exact frame markers share one source clock without incidental project writes",async({page},info)=>{
   await page.goto("/");
   const base=await readStudioProject(page);

@@ -111,11 +111,14 @@ export default function Timeline({
   const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum,height) => sum + height,0) };
   const pan = (amount: number) => setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: timelineWindow(duration,current).start + amount }).start }));
   const zoom = (value: number) => setView(current => zoomTimeline(current, duration, value, Math.max(windowRange.start, Math.min(windowRange.end, playhead))));
-  const seek = (time: number) => {
+  const seek = (time: number, mode: "snap" | "exact" = "snap") => {
     try {
-      const at = snapTimelineTime(project, Math.max(0,Math.min(duration,time)), view.snap, rate, windowRange.span * 8 / Math.max(1,pixels));
-      const value = Math.max(0,Math.min(duration,seconds(at)));
-      exactSeek.current = seconds(at) === value ? { at, value } : null;
+      const bounded = Math.max(0, Math.min(duration, time));
+      const at = mode === "snap"
+        ? snapTimelineTime(project, bounded, view.snap, rate, windowRange.span * 8 / Math.max(1, pixels))
+        : null;
+      const value = at === null ? bounded : Math.max(0, Math.min(duration, seconds(at)));
+      exactSeek.current = at !== null && seconds(at) === value ? { at, value } : null;
       setSelection(null); setPlayhead(value);
       const target = timelineSceneAt(project, value);
       if (target && target.id !== selectedSceneId) selectScene(target.id, false);
@@ -286,7 +289,8 @@ export default function Timeline({
             const actions: Record<string,() => void> = {
               ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
               PageUp: () => pan(-windowRange.span/2), PageDown: () => pan(windowRange.span/2),
-              Home: () => seek(0), End: () => seek(duration), "+": () => zoom(view.zoom*2), "=": () => zoom(view.zoom*2),
+              Home: () => seek(0, "exact"), End: () => seek(duration, "exact"),
+              "+": () => zoom(view.zoom*2), "=": () => zoom(view.zoom*2),
               "-": () => zoom(view.zoom/2), " ": togglePlayback,
             };
             if (actions[event.key]) { event.preventDefault(); event.stopPropagation(); actions[event.key](); }
