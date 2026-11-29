@@ -4,7 +4,7 @@
 mod project_projection;
 
 use motionwright_domain::{
-    CameraState, CanvasNode, Change, CoordinateSpace, NodeStyle, Project, RationalTime,
+    Asset, CameraState, CanvasNode, Change, CoordinateSpace, NodeStyle, Project, RationalTime,
     RendererKind, RevisionStamp, Scene, SceneStatus,
 };
 use motionwright_service::{MAX_PROJECTION_RESPONSE_BYTES, ProjectionFailure, StudioService};
@@ -75,7 +75,16 @@ fn persist(path: &std::path::Path, project: &Project) -> StudioService {
 fn desktop_pages_round_trip_requests_and_returned_cursors_without_a_full_load() {
     let directory = tempdir().unwrap();
     let path = directory.path().join("project.sqlite");
-    let project = fixture(2, 2);
+    let mut project = fixture(2, 2);
+    project.assets = ["First reference", "Second reference"]
+        .map(|name| Asset {
+            id: Uuid::now_v7(),
+            name: name.into(),
+            media_type: "video/mp4".into(),
+            content_sha256: None,
+            source_revision: None,
+        })
+        .into();
     let service = persist(&path, &project);
     let head =
         project_projection::head(&service, request(json!({"project_id": project.id}))).unwrap();
@@ -120,6 +129,23 @@ fn desktop_pages_round_trip_requests_and_returned_cursors_without_a_full_load() 
     assert_eq!(nodes_second.start_ordinal, 1);
     assert_eq!(nodes_second.total_nodes, 2);
     assert!(nodes_second.next_cursor.is_none());
+    let assets_first =
+        project_projection::assets(&service, request(json!({"identity": identity, "limit": 1})))
+            .unwrap();
+    let assets_first_wire = serde_json::to_value(&assets_first).unwrap();
+    let assets_second = project_projection::assets(
+        &service,
+        request(json!({
+            "identity": identity, "cursor": assets_first_wire["next_cursor"], "limit": 1
+        })),
+    )
+    .unwrap();
+    assert_eq!(assets_first.items, project.assets[..1]);
+    assert_eq!(assets_second.items, project.assets[1..]);
+    assert_eq!(assets_second.start_ordinal, 1);
+    assert_eq!(assets_second.total_assets, 2);
+    assert!(assets_second.next_cursor.is_none());
+
     // Full Project compatibility is checked only after the paged reads.
     assert_eq!(service.project(project.id).unwrap(), project);
 }
@@ -206,6 +232,13 @@ fn desktop_errors_preserve_identity_conflicts_and_reject_malformed_requests() {
     .unwrap_err();
     assert_eq!(
         error_json(stale),
+        json!({"code": "stale_revision", "expected": "0", "actual": "1"})
+    );
+    let stale_assets =
+        project_projection::assets(&service, request(json!({"identity": identity, "limit": 1})))
+            .unwrap_err();
+    assert_eq!(
+        error_json(stale_assets),
         json!({"code": "stale_revision", "expected": "0", "actual": "1"})
     );
     let fresh =
