@@ -1,0 +1,35 @@
+tree 62f293274324a30abf11561501a5ba1e225f28bb
+parent fa3ee9f3994658b4c3553fbae2a992ea2ee8fe30
+author Lucas Nogueira <lucas@tauri.app> 1795867529 -0300
+committer Lucas Nogueira <lucas@tauri.app> 1795867529 -0300
+gpgsig -----BEGIN PGP SIGNATURE-----
+ 
+ iQIzBAABCgAdFiEEg4Yh6YpBMV2tNSWmLArxxU/pY64FAmsKw40ACgkQLArxxU/p
+ Y67LJQ/6A5sb3dj5hsGFf3dzb3p9SIthv4y7BoExIChRfjXy8zk29E/iEWodQSTC
+ eYuwXekA/Fo1UYy5C3T8Kmc65NMuEW9xp6VwQwfk6rk4bE465703OBkGIfSQEClB
+ wCZVkUaKpXKUgXBf9jyEsQb3ezUrpSWJKjIS6LRriRFSAj3nguhWybOHJKOtvrle
+ 2M8nmqBIucArYwGPpo8euyfeDSDC5aKwgTeIonH9kV+J9q2B7O6DsBeM5qyQRto5
+ ETOUQCrmPxR4WxgYsY+CC9VLDwmYCMmbII4MR5MFNER3BiYOloBKj0Gp9E9SDdMd
+ 1fcQmrw5+LAkKFzBBLJxg6v0dpFcPt4/r894cPpWCbJ8ehx6df7L688K4pnbAPQk
+ QbqJ6CdTQ54pfmTTxmoI0bek08n9veBGTDR77akv8mY8Gx94xz/Hyq5lno2szgZh
+ Sb14gmdOigSbvmBAe8HifltqFc8100VWlK0zn82LtoSgYUK4146uJ7Ax9qK/nAlf
+ r9nv1vvHL4DxGe9sWmENzubU3edR5WPRXzyUWmZTdqRXmp8VgyKBfndvsueMEWob
+ L0Jz2hB+Ilu/kGhM0nhAQN/l7hA6SAEVL8i2utyQ9cuwoDXww+rnBXMZyneWDMC/
+ r7+7wAT+LLVrIAkv6qdNli3cifYfgRL7pScPaRQcKW1KZ/FxG0M=
+ =zSVa
+ -----END PGP SIGNATURE-----
+
+fix: tauri-plugin optional dependencies
+
+fixes the following error:
+```
+Warning: [error] error: unused dependency `tauri-utils`
+  --> Cargo.toml:75:15
+   |
+75 | [dependencies.tauri-utils]
+   |               ^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `deny` in `[lints]`
+help: consider removing the dependency on `tauri-utils`
+error: could not finalize `tauri-plugin` (manifest) due to 1 previous error
+```

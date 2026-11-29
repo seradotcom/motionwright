@@ -155,26 +155,26 @@
       "version": "0.3.2"
     },
     {
-      "crate_sha256": "8adfa1c298912827b8a28b223b3b874357397ae706e6190acd9bf28cee99114d",
+      "crate_sha256": "8322aebea94a6cc288ff884e8a49bdbceef60206c400c6c46d22e62fc4fd91a6",
       "name": "selectors",
       "record": {
-        "bytes": 6569,
-        "path": "third_party/cargo-notices/selectors-0.38.0/record.json",
-        "sha256": "2ca856cadf2a53b97030e33f072e285e4a88258d9707f422141b460c63c1ec53"
+        "bytes": 6400,
+        "path": "third_party/cargo-notices/selectors-0.41.0/record.json",
+        "sha256": "07d9564793c980ad2ee34ce4585100ecbcab3fde0887911f08598e5ab835ad47"
       },
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "0.38.0"
+      "version": "0.41.0"
     },
     {
-      "crate_sha256": "1140cf34a3b3b836a13103dcab17f18831d5cc3534cbd435dc01a5c6daa65aa2",
+      "crate_sha256": "7ace389bb5d5ac6379af1e50981a7860e254157c8d333627473a2c9d23134047",
       "name": "tauri-plugin",
       "record": {
-        "bytes": 5634,
-        "path": "third_party/cargo-notices/tauri-plugin-2.7.1/record.json",
-        "sha256": "b1666bceeea4aed47621b0105a3564c08654d137995522612e81c36e26b6c36b"
+        "bytes": 5637,
+        "path": "third_party/cargo-notices/tauri-plugin-2.8.0/record.json",
+        "sha256": "d3283812f679c4ff8628fca3476422d6f20cb96339455b873500c4249c3b00f5"
       },
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "2.7.1"
+      "version": "2.8.0"
     },
     {
       "crate_sha256": "23b082222b4f6619906941c17eb2297fff4c2fb96cb60164170522942a200bd8",

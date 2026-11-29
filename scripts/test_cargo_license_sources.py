@@ -109,8 +109,8 @@ class Fixture:
 
     def registry(self, name: str = "fixture_crate", *,
                  license_expression: str | None = "MIT OR Apache-2.0",
-                 license_file: str | None = None, notices: dict[str, bytes] | None = None) -> dict:
-        version = "1.2.3"
+                 license_file: str | None = None, notices: dict[str, bytes] | None = None,
+                 version: str = "1.2.3") -> dict:
         files = {"Cargo.toml": package_manifest(name, version, license_expression, license_file),
                  "src/lib.rs": SOURCE}
         files.update({"LICENSE": NOTICE} if notices is None else notices)
@@ -254,6 +254,26 @@ class CargoLicenseSourcesTests(unittest.TestCase):
 
     def codes(self, result: dict) -> set[str]:
         return {issue["code"] for issue in result["issues"]}
+
+    def test_static_vcruntime_only_admits_the_reviewed_identical_readme_pair(self):
+        readme = b"Readme content from the fixture archive.\n"
+        component = self.fixture.registry(
+            "static_vcruntime", version="3.0.0",
+            notices={"LICENSE": NOTICE, "README.md": readme, "Readme.md": readme},
+        )
+        self.assertIn("crate_member_duplicate", self.codes(self.fixture.collect([component])))
+        checksum = next(row["checksum"] for row in self.fixture.packages
+                        if row["name"] == "static_vcruntime")
+        with mock.patch.object(collector, "_STATIC_VCRUNTIME_ARCHIVE", checksum), \
+             mock.patch.object(collector, "_STATIC_VCRUNTIME_README", (len(readme), sha(readme))):
+            result = self.fixture.collect([component])
+            self.assertEqual(result["issues"], [])
+            self.assertEqual(set(result["texts"]), {sha(NOTICE)})
+            proof = result["components"][0]["source_authentication"]
+            self.assertEqual(proof["verified_readme_case_pair"], ["README.md", "Readme.md"])
+            (Path(component["manifest_path"]).parent / "Readme.md").write_bytes(b"Different")
+            self.assertIn("registry_source_bytes_mismatch",
+                          self.codes(self.fixture.collect([component])))
 
     def generated_fixture(self):
         desktop = self.fixture.workspace_member(

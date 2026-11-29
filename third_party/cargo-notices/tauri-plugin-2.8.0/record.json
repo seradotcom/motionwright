@@ -1,0 +1,167 @@
+{
+  "commit": "9379ff12ec0d87b969bb3e845acc5e34f19f5b31",
+  "component": {
+    "crate_sha256": "7ace389bb5d5ac6379af1e50981a7860e254157c8d333627473a2c9d23134047",
+    "id": "registry+https://github.com/rust-lang/crates.io-index#tauri-plugin@2.8.0",
+    "license": "Apache-2.0 OR MIT",
+    "name": "tauri-plugin",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "version": "2.8.0"
+  },
+  "members": [
+    {
+      "bytes": 113,
+      "kind": "cargo_vcs_metadata",
+      "path": ".cargo_vcs_info.json",
+      "sha256": "59e763b0fc6644cada487eeeb3e4ef415907b2d436c3e5f00b37edbd048388cc"
+    },
+    {
+      "bytes": 11605,
+      "kind": "git_exact",
+      "path": "CHANGELOG.md",
+      "sha256": "741aa7d6efa7ef149da74acef37d37331158cda6ceb1c87cd1d1939dc0bf9cce"
+    },
+    {
+      "bytes": 46086,
+      "kind": "cargo_packaged_lock",
+      "path": "Cargo.lock",
+      "sha256": "033a1632b978dee32976a1793f6755fb898ddb033bff2cef2b5ce0e934a11f8f"
+    },
+    {
+      "bytes": 1966,
+      "kind": "cargo_normalized_manifest",
+      "path": "Cargo.toml",
+      "sha256": "b2036ca0149bb36702f92552382e6d6c333d9208d98359b7e64b8ef37d6635a4"
+    },
+    {
+      "bytes": 1126,
+      "kind": "git_package_manifest",
+      "path": "Cargo.toml.orig",
+      "sha256": "9885c555b4955a35aa0211f0afade2c0fbb352f83b93e19a1e5e608b67df9969"
+    },
+    {
+      "bytes": 8298,
+      "kind": "git_exact",
+      "path": "src/build/mobile.rs",
+      "sha256": "f937c4c42aa335c28c9c03c70db87a7255e67da53ecbab082cdcb2adc4c92c10"
+    },
+    {
+      "bytes": 7662,
+      "kind": "git_exact",
+      "path": "src/build/mod.rs",
+      "sha256": "ba22a29217222c022b8e4d26f2771f3262b53d7dcedc5bbddd22b3b14f53c556"
+    },
+    {
+      "bytes": 3289,
+      "kind": "git_exact",
+      "path": "src/lib.rs",
+      "sha256": "d150a91db60dd3e3423e631b58a2952fa8f33361a98c007c80728b5f71ad3aac"
+    },
+    {
+      "bytes": 141,
+      "kind": "git_exact",
+      "path": "src/runtime.rs",
+      "sha256": "5ac83667211771c07b88c58fc6cdec8712974d74d2d8ee6e4cbc127f45d0f8e3"
+    }
+  ],
+  "notices": [
+    {
+      "declared_by": "crates/tauri-plugin/Cargo.toml",
+      "kind": "upstream_git",
+      "upstream_path": "LICENSE-APACHE-2.0"
+    },
+    {
+      "declared_by": "crates/tauri-plugin/Cargo.toml",
+      "kind": "upstream_git",
+      "upstream_path": "LICENSE-MIT"
+    },
+    {
+      "declared_by": "crates/tauri-plugin/Cargo.toml",
+      "kind": "upstream_git",
+      "upstream_path": "LICENSE.spdx"
+    }
+  ],
+  "objects": [
+    {
+      "bytes": 71,
+      "oid": "0663a7d32e320c285b03a81e8501865dc7a89ad7",
+      "path": "objects/0663a7d32e320c285b03a81e8501865dc7a89ad7.tree",
+      "sha256": "8f0764409b74c3f4173292d42bf3abe7e87ed69d565ecca2dfc434eeede90710",
+      "type": "tree"
+    },
+    {
+      "bytes": 108,
+      "oid": "16bc5180dc2680c87da34d580743b2663118c47b",
+      "path": "objects/16bc5180dc2680c87da34d580743b2663118c47b.tree",
+      "sha256": "e597ace7ed59c0f96ea86ec73370ce3e4e772d2904889b4afdb6bd7fff686111",
+      "type": "tree"
+    },
+    {
+      "bytes": 889,
+      "oid": "4080281f12fc44a831babb7bb4f531aeb070078b",
+      "path": "objects/4080281f12fc44a831babb7bb4f531aeb070078b.blob",
+      "sha256": "5e834fe9788c524210deda859c46a550ffa5aa0cba9ea0572f0d81120e97c008",
+      "type": "blob"
+    },
+    {
+      "bytes": 1227,
+      "oid": "62f293274324a30abf11561501a5ba1e225f28bb",
+      "path": "objects/62f293274324a30abf11561501a5ba1e225f28bb.tree",
+      "sha256": "b25f2440b6e24e783e4776a62f537b4732fed0b12741394e97546b71fc6773f9",
+      "type": "tree"
+    },
+    {
+      "bytes": 1126,
+      "oid": "7268022f51bce0452045c1f25d47eaff3da00f30",
+      "path": "objects/7268022f51bce0452045c1f25d47eaff3da00f30.blob",
+      "sha256": "9885c555b4955a35aa0211f0afade2c0fbb352f83b93e19a1e5e608b67df9969",
+      "type": "blob"
+    },
+    {
+      "bytes": 3007,
+      "oid": "81705716ba0de5e168b7f95d919e5393bd76f25a",
+      "path": "objects/81705716ba0de5e168b7f95d919e5393bd76f25a.blob",
+      "sha256": "4ecdbe69aa2bac34bb416f25bfefa13aa04ce341e94853265e2d988d47abb743",
+      "type": "blob"
+    },
+    {
+      "bytes": 1498,
+      "oid": "9379ff12ec0d87b969bb3e845acc5e34f19f5b31",
+      "path": "objects/9379ff12ec0d87b969bb3e845acc5e34f19f5b31.commit",
+      "sha256": "e2654796bbb98216bce3be9e4f6391c5fd9c7e394588229af26c6eb23256be42",
+      "type": "commit"
+    },
+    {
+      "bytes": 1090,
+      "oid": "b08530d59433b3060f4fad8751ac2610c0b0aff3",
+      "path": "objects/b08530d59433b3060f4fad8751ac2610c0b0aff3.blob",
+      "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+      "type": "blob"
+    },
+    {
+      "bytes": 104,
+      "oid": "c2fc053c9527ccdc097b54869e8ac98d447b9083",
+      "path": "objects/c2fc053c9527ccdc097b54869e8ac98d447b9083.tree",
+      "sha256": "d80184df955696deb59ebaa1b514d5618284ed9782a8cae66e43f1e2195e9caf",
+      "type": "tree"
+    },
+    {
+      "bytes": 595,
+      "oid": "e230cf7e99d132565eb471986b3597303355577c",
+      "path": "objects/e230cf7e99d132565eb471986b3597303355577c.tree",
+      "sha256": "fc8a35ee349d1a65412a823a7d9f505e48f2278f04beee9cfa8378f10c0ba55f",
+      "type": "tree"
+    },
+    {
+      "bytes": 10174,
+      "oid": "f433b1a53f5b830a205fd2df78e2b34974656c7b",
+      "path": "objects/f433b1a53f5b830a205fd2df78e2b34974656c7b.blob",
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+      "type": "blob"
+    }
+  ],
+  "package_path": "crates/tauri-plugin",
+  "repository": "https://github.com/tauri-apps/tauri",
+  "schema": "motionwright.cargo-notice-supplement/1",
+  "workspace_manifest": "Cargo.toml"
+}
