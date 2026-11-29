@@ -226,6 +226,7 @@ test(flowTitle, async ({ page }, info) => {
     await page.getByRole("button", { name: "Preview edited OTIO with verified media" }).click();
     const station = page.getByRole("region", { name: "OTIO proposed revision" });
     await expectOtioTerminal(page, station);
+    await expect(station.getByRole("heading", { name: "Proposed cut", exact: true })).toBeFocused();
     await expect(page.getByRole("button", { name: "Preview edited OTIO with verified media" }))
       .toBeDisabled();
     const rawProposal = await page.getByLabel("OTIO imported cut preview JSON").inputValue();
@@ -273,6 +274,7 @@ test(flowTitle, async ({ page }, info) => {
     await expect(commit).toBeEnabled();
     await commit.click();
     await expect(page.locator(".revision-chip")).toHaveText("r" + (current.revision + 1));
+    await expect(page.getByText("Reviewed cut saved as r" + (current.revision + 1) + ".", { exact: true })).toBeFocused();
 
     const after = await service.project(current.id);
     expect(after.revision).toBe(current.revision + 1);

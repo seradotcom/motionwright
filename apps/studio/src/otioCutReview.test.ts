@@ -9,7 +9,9 @@ import {
 import {reviewableOtioProject,sampleOtioPreview} from "./otioCutReviewTestFixtures";
 
 it("offers the native bundle folder picker only in Desktop", () => {
-  const props = {project: reviewableOtioProject(), commit: async () => {}, busy: false};
+  const props = {project: reviewableOtioProject(), busy: false, commit: async () => {
+    throw new Error("Static render has no project store");
+  }};
   expect(renderToStaticMarkup(createElement(OtioCutReviewWorkbench, {...props, desktopMode: true})))
     .toContain("Choose OTIO bundle folder");
   expect(renderToStaticMarkup(createElement(OtioCutReviewWorkbench, {...props, desktopMode: false})))
