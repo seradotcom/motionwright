@@ -2091,15 +2091,65 @@ async fn read_code_installation(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: code_experiments::ReadInstallationRequest,
-) -> Result<Option<motionwright_service::CodeInstallationReceipt>, String> {
+) -> Result<Option<motionwright_service::CodeInstallationStatus>, String> {
     let service = state.service.clone();
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
         service
-            .read_code_installation(
+            .code_installation_status(
                 request.project_id,
                 &request.expected,
                 request.installation_id,
             )
+            .map_err(code_experiment_error)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn revoke_code_installation(
+    mut owner: desktop_owner::OwnerInvocation,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    request: code_experiments::ReadInstallationRequest,
+) -> Result<Option<motionwright_service::CodeInstallationStatus>, String> {
+    let service = state.service.clone();
+    let expected = request.expected.clone();
+    let reviewed = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        service
+            .code_installation_status(
+                request.project_id,
+                &request.expected,
+                request.installation_id,
+            )
+            .map_err(code_experiment_error)?
+            .ok_or_else(|| "The exact local installation is unavailable.".to_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    if reviewed.revoked {
+        return Ok(Some(reviewed));
+    }
+    let receipt = reviewed.receipt;
+    let question = format!(
+        "Revoke this local version for future use?\n\n\
+         Project {} · Installation {}\nSource SHA-256 {}\nResult SHA-256 {}\n\n\
+         The original source and measurement receipt will remain in local history.",
+        receipt.project_id, receipt.installation_id, receipt.source_sha256, receipt.result_sha256,
+    );
+    let approved = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        ask_code_owner(&window, "Confirm local code revocation", question)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    if !approved {
+        return Ok(None);
+    }
+    let service = state.service.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        service
+            .revoke_code_installation(&expected, receipt)
+            .map(Some)
             .map_err(code_experiment_error)
     })
     .await
@@ -2125,6 +2175,7 @@ fn code_experiment_error(error: motionwright_service::CodeExperimentFailure) -> 
         Busy => "Another code experiment is already prepared or running.",
         Expired => "The experiment expired. Inspect the current source again.",
         InstallationUnavailable => "The exact local installation is unavailable.",
+        InstallationRevoked => "That local version has been revoked.",
         InstallationVersionExists => {
             "That method version is already installed in the current project."
         }
@@ -5831,6 +5882,7 @@ fn main() {
             discard_code_experiment,
             install_code_experiment,
             read_code_installation,
+            revoke_code_installation,
             start_blender_lit_still,
             read_original_blender_lit_still,
             preview_blender_lit_still,

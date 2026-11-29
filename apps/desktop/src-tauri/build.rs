@@ -53,6 +53,7 @@ fn main() {
             "discard_code_experiment",
             "install_code_experiment",
             "read_code_installation",
+            "revoke_code_installation",
             "start_blender_lit_still",
             "read_original_blender_lit_still",
             "preview_blender_lit_still",

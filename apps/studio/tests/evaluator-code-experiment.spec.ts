@@ -11,7 +11,7 @@ async function experimentInstall(page: Page, loseReply: boolean) {
     const first = initial.project.scenes[0];
     const sha = "a".repeat(64);
     const resultSha = "b".repeat(64);
-    let stored: unknown = null;
+    let stored: Record<string, unknown> | null = null;
 
     const plan = "00000000-0000-4000-8000-0000000000e3";
     const rerunPlan = "00000000-0000-4000-8000-0000000000e4";
@@ -73,9 +73,15 @@ async function experimentInstall(page: Page, loseReply: boolean) {
           installation_id: plan, project_id: initial.project.id, generation: expected.generation,
           revision: expected.revision, plan_id: plan, source_sha256: sha, result_sha256: resultSha,
           method: descriptor.method, version: descriptor.method_version, units: descriptor.units,
-          coverage: descriptor.coverage, limitations: descriptor.limitations,
+          coverage: descriptor.coverage, limitations: descriptor.limitations, revoked: false,
         };
         if (loseReply) throw new Error("Installation response lost after commit");
+        return stored;
+      }
+      if (command === "revoke_code_installation") {
+        if (!stored || request?.installation_id !== plan || request?.project_id !== initial.project.id ||
+            JSON.stringify(request?.expected) !== JSON.stringify(expected)) throw new Error("Revocation requires the exact installation.");
+        stored = { ...stored, revoked: true };
         return stored;
       }
       if (command === "read_code_installation") {
@@ -123,6 +129,12 @@ async function experimentInstall(page: Page, loseReply: boolean) {
     await expect(report).toContainText("Installed source Visible node count v1");
     await expect(report).toContainText("2 nodes");
     await expect(install).toHaveCount(0);
+    await page.getByRole("button", { name: "Revoke installed version" }).click();
+    await expect(page.getByText("Revoked local version", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Inspect installed version" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Read installation receipt" }).click();
+    await expect(page.getByText("Revoked local version", { exact: true })).toBeVisible();
+    await expect(page.getByText("b".repeat(64), { exact: true })).toBeVisible();
   }
 }
 

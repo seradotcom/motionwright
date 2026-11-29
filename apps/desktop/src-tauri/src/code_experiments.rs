@@ -327,6 +327,36 @@ mod tests {
             reopened.install_code_experiment(reused).unwrap_err(),
             motionwright_service::CodeExperimentFailure::InstallationUnavailable
         );
+        let installed_request = motionwright_service::InstalledCodeExperimentRequest {
+            project_id: project.id,
+            expected: updated.stamp(),
+            scene_ids: vec![scene_id],
+            installation_id: receipt.installation_id,
+        };
+        let before_revocation = reopened
+            .prepare_installed_code_experiment(installed_request.clone())
+            .unwrap();
+        let revoked = service
+            .revoke_code_installation(&updated.stamp(), receipt.clone())
+            .unwrap();
+        assert!(revoked.revoked);
+        assert_eq!(revoked.receipt, receipt);
+        assert_eq!(
+            reopened.complete_code_experiment(before_revocation).err(),
+            Some(motionwright_service::CodeExperimentFailure::InstallationRevoked)
+        );
+        assert_eq!(
+            reopened
+                .prepare_installed_code_experiment(installed_request)
+                .err(),
+            Some(motionwright_service::CodeExperimentFailure::InstallationRevoked)
+        );
+        assert_eq!(
+            reopened
+                .code_installation_status(project.id, &updated.stamp(), receipt.installation_id)
+                .unwrap(),
+            Some(revoked)
+        );
         assert!(registry.take(take(plan.source_sha256)).is_err());
         let request = CodeExperimentRequest {
             expected: updated.stamp(),

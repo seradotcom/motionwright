@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   discardCodeExperiment, installCodeExperiment, isCodeInstallationId, prepareCodeExperiment,
-  prepareInstalledCodeExperiment, readCodeInstallation, runCodeExperiment, type CodeExperimentPlan, type CodeExperimentReport, type CodeInstallationReceipt,
+  prepareInstalledCodeExperiment, readCodeInstallation, revokeCodeInstallation, runCodeExperiment, type CodeExperimentPlan, type CodeExperimentReport, type CodeInstallationReceipt,
 } from "./codeExperimentApi";
 import type { Project, Scene } from "./types";
 
@@ -73,7 +73,7 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
   }
 
   async function prepareInstalled() {
-    if (!installation) return;
+    if (!installation || installation.revoked) return;
     retirePlan();
     setWorking(true);
     try {
@@ -159,6 +159,26 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
     }
   }
 
+  async function revokeInstallation() {
+    if (!installation || installation.revoked) return;
+    retirePlan();
+    setWorking(true);
+    setInstallationId(installation.installation_id);
+    try {
+      const revoked = await revokeCodeInstallation(project.id, stamp, installation);
+      if (!mounted.current) return;
+      if (revoked) setInstallation(revoked);
+      else setMessage("Revocation cancelled.");
+    } catch {
+      if (mounted.current) {
+        setInstallation(null);
+        setMessage("Revocation outcome unconfirmed. Read the original receipt.");
+      }
+    } finally {
+      if (mounted.current) setWorking(false);
+    }
+  }
+
   return <section className="production-evidence-note" aria-label="Saved-scene code experiment">
     <h3>Saved-scene code experiment</h3>
     <p>Measure {scene.name} at revision {project.revision}. Export a Wasm function named <code>measure</code> that takes three
@@ -222,10 +242,14 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
       <button type="button" className="secondary-button"
         disabled={busy || working || !isCodeInstallationId(installationId.trim())}
         onClick={() => void readInstallation()}>Read installation receipt</button>
-      {installation && <button type="button" className="secondary-button" disabled={busy || working}
-        onClick={() => void prepareInstalled()}>Inspect installed version</button>}
+      {installation && !installation.revoked && <>
+        <button type="button" className="secondary-button" disabled={busy || working}
+          onClick={() => void prepareInstalled()}>Inspect installed version</button>
+        <button type="button" className="secondary-button" disabled={busy || working}
+          onClick={() => void revokeInstallation()}>Revoke installed version</button>
+      </>}
       {installation && installation.plan_id !== report?.descriptor.plan_id && <dl>
-        <dt>Installed local version</dt><dd>{installation.method} v{installation.version}</dd>
+        <dt>{installation.revoked ? "Revoked local version" : "Installed local version"}</dt><dd>{installation.method} v{installation.version}</dd>
         <dt>Reviewed source revision</dt><dd>{installation.revision}</dd>
         <dt>Source SHA-256</dt><dd><code>{installation.source_sha256}</code></dd>
         <dt>Result SHA-256</dt><dd><code>{installation.result_sha256}</code></dd>

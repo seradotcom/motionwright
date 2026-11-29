@@ -70,6 +70,7 @@ pub enum CodeExperimentFailure {
     ProjectUnavailable,
     InstallationUnavailable,
     InstallationVersionExists,
+    InstallationRevoked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -151,6 +152,13 @@ impl PreparedCodeExperiment {
     pub fn descriptor(&self) -> &CodeExperimentDescriptor {
         &self.descriptor
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CodeInstallationStatus {
+    #[serde(flatten)]
+    pub receipt: CodeInstallationReceipt,
+    pub revoked: bool,
 }
 
 /// The owner transport keeps this value private until a second explicit decision.
@@ -440,6 +448,22 @@ impl StudioService {
             return Err(CodeExperimentFailure::StaleProject);
         }
         let check = || {
+            if let Some(id) = prepared.descriptor.source_installation_id {
+                let original = self
+                    .verified_code_installation(
+                        prepared.descriptor.project_id,
+                        &prepared.descriptor.expected,
+                        id,
+                    )?
+                    .ok_or(CodeExperimentFailure::InstallationUnavailable)?;
+                if original.revoked {
+                    return Err(CodeExperimentFailure::InstallationRevoked);
+                }
+                if original.receipt.source_sha256 != prepared.descriptor.source_sha256 {
+                    return Err(CodeExperimentFailure::InstallationUnavailable);
+                }
+                return Ok(());
+            }
             let project = self
                 .project(prepared.descriptor.project_id)
                 .map_err(|_| CodeExperimentFailure::ProjectUnavailable)?;
@@ -530,6 +554,7 @@ impl StudioService {
             receipt,
             source_json: completed.source_json,
             result_json: completed.result_json,
+            revoked: false,
         };
         self.store
             .lock()
@@ -549,6 +574,9 @@ impl StudioService {
                 request.installation_id,
             )?
             .ok_or(CodeExperimentFailure::InstallationUnavailable)?;
+        if original.revoked {
+            return Err(CodeExperimentFailure::InstallationRevoked);
+        }
         let reviewed: serde_json::Value = serde_json::from_slice(&original.result_json)
             .map_err(|_| CodeExperimentFailure::InstallationUnavailable)?;
         if reviewed
@@ -589,6 +617,36 @@ impl StudioService {
     ) -> Result<Option<CodeInstallationReceipt>, CodeExperimentFailure> {
         self.verified_code_installation(project_id, expected, id)
             .map(|original| original.map(|value| value.receipt))
+    }
+
+    pub fn code_installation_status(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        id: Uuid,
+    ) -> Result<Option<CodeInstallationStatus>, CodeExperimentFailure> {
+        self.verified_code_installation(project_id, expected, id)
+            .map(|original| {
+                original.map(|value| CodeInstallationStatus {
+                    receipt: value.receipt,
+                    revoked: value.revoked,
+                })
+            })
+    }
+
+    pub fn revoke_code_installation(
+        &self,
+        expected: &RevisionStamp,
+        reviewed: CodeInstallationReceipt,
+    ) -> Result<CodeInstallationStatus, CodeExperimentFailure> {
+        self.store
+            .lock()
+            .revoke_local_code_installation(expected, &reviewed)
+            .map_err(installation_error)?;
+        Ok(CodeInstallationStatus {
+            receipt: reviewed,
+            revoked: true,
+        })
     }
 
     fn verified_code_installation(
