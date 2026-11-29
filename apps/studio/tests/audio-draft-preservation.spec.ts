@@ -94,8 +94,11 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await expect(field(page, "Transcript " + segmentId)).toBeFocused();
   await expect(page.locator(".timeline-header .timecode")).toHaveText(transcriptTime);
   await field(page, "Transcript " + segmentId).fill("The revised authored sentence.");
+  await button(page, "Step forward one frame").click();
+  await button(page, "Back to selected item").press("Enter");
+  await expect(button(page, "Transcript: The author's original sentence.")).toBeFocused();
+  await expect(page.locator(".timeline-header .timecode")).toHaveText(transcriptTime);
 
-  await button(page, "Timeline").click();
   await button(page, "Cue: Original cue").press("Enter");
   await button(page, "Open audio editor").press("Enter");
   await expect(field(page, "Cue label " + cueId)).toBeFocused();

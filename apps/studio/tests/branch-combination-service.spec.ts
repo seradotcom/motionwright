@@ -104,6 +104,8 @@ async function recoveryBytes(page:Page,source:Project){return page.evaluate(scop
 test("two real strategies produce a persisted inactive candidate, then editable undo preserves peer style and historical reviews",async({page},info)=>{
   await withCombination(page,info,async value=>{
     const {service,source,sceneId,nodeId}=value;
+    await button(page,"Combine alternatives").press("Enter");
+    await expect(region(page).getByRole("heading",{name:"Combine alternatives",exact:true})).toBeFocused();
     await region(page).getByRole("button",{name:"Start a combination draft",exact:true}).click();
     await expect(region(page).getByRole("heading",{name:"Combine alternatives",exact:true})).toBeFocused();
     await page.getByLabel("Combination donor branch",{exact:true}).selectOption(value.donorId);

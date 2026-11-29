@@ -12,7 +12,7 @@ import { assertPortableExportReceipt, inspectPortableMaterials } from "./portabl
 import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
-import { timelineSelectionScope, type TimelineSelection, type TimelineEditorRequest } from "./timelineSelection";
+import { resolveTimelineSelection, timelineSelectionScope, type TimelineReturnPosition, type TimelineEditorRequest } from "./timelineSelection";
 import Timeline from "./Timeline";
 import type { JobsPreviewOrigin } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
@@ -1800,6 +1800,12 @@ export default function App() {
   }, []);
   const [workspace, setWorkspace] = useState<Workspace>("Timeline");
   const [timelineEditorRequest, setTimelineEditorRequest] = useState<TimelineEditorRequest | null>(null);
+  const [timelineEditorOrigin, setTimelineEditorOrigin] = useState<{
+    scope: string; revision: number; destination: Workspace; sceneId: string | null;
+    profileId: string | null; mode: TimecodeMode; position: TimelineReturnPosition;
+  } | null>(null);
+  const [timelineResume, setTimelineResume] = useState<{ scope: string; position: TimelineReturnPosition } | null>(null);
+  const finishTimelineResume = useCallback(() => setTimelineResume(null), []);
   const [nativeSourceNavigation, setNativeSourceNavigation] = useState<{
     position: SourceBoardOrigin;
     sceneId: string;
@@ -2228,6 +2234,11 @@ export default function App() {
     assistantToggle.current?.focus();
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const activeTimelineOrigin = timelineEditorOrigin?.scope === deliveryScope && timelineEditorOrigin.destination === workspace
+    ? timelineEditorOrigin : null;
+  useEffect(() => {
+    if (timelineEditorOrigin && !activeTimelineOrigin) setTimelineEditorOrigin(null);
+  }, [timelineEditorOrigin, activeTimelineOrigin]);
   const activeNativeSource = nativeSourceNavigation?.position.scope === deliveryScope &&
     workspace === (nativeSourceNavigation.returning ? nativeSourceNavigation.origin.workspace : "Production") &&
     project?.scenes.some(scene => scene.id === nativeSourceNavigation.sceneId) ? nativeSourceNavigation : null;
@@ -2835,11 +2846,18 @@ export default function App() {
     setWorkspace(workspace);
   };
 
-  const openTimelineEditor = (selection: TimelineSelection) => {
+  const openTimelineEditor = (position: TimelineReturnPosition) => {
+    const { selection } = position;
+    if (selection.kind === "marker" || !sameProjectRevision(bootRef.current?.project ?? null, project)
+      || !resolveTimelineSelection(project, selection)) return;
+    const destination = selection.kind === "review" ? "Review" : selection.kind === "object" ? "Canvas"
+      : selection.kind === "camera" ? "Production" : selection.kind === "beat" ? "Storyboard" : "Audio";
+    setTimelineEditorOrigin({
+      scope: timelineSelectionScope(project), revision: project.revision, destination, position,
+      sceneId: selectedSceneId, profileId: selectedProfile?.id ?? null, mode: displayMode,
+    });
+    setPlaying(false);
     if (selection.kind === "review") {
-      if (!sameProjectRevision(bootRef.current?.project ?? null, project)
-        || !project.reviews.some(review => review.id === selection.id)) return;
-      setPlaying(false);
       setReviewNavigation({ owner: reviewOwner(project), reviewId: selection.id, destination: "Review" });
       setTimelineEditorRequest(null);
       setWorkspace("Review");
@@ -2851,7 +2869,23 @@ export default function App() {
     if (scene) selectScene(scene.id,false);
     if (selection.kind==="beat") setBeatTimelineOpen(true);
     setTimelineEditorRequest({nonce:++timelineRequestSequence.current,scope:timelineSelectionScope(project),selection,sceneId:scene?.id??null});
-    setWorkspace(selection.kind==="object"?"Canvas":selection.kind==="camera"?"Production":selection.kind==="beat"?"Storyboard":"Audio");
+    setWorkspace(destination);
+  };
+
+  const returnToTimeline = () => {
+    if (!activeTimelineOrigin || activeTimelineOrigin.scope !== timelineSelectionScope(project)) return;
+    const { position, sceneId, profileId, mode, scope } = activeTimelineOrigin;
+    const playhead = Math.min(position.playhead, projectTimelineDuration(project));
+    if (sceneId && project.scenes.some(scene => scene.id === sceneId)) selectScene(sceneId, false);
+    if (profileId && project.deliverables.some(profile => profile.id === profileId)) {
+      setTimebaseProfileId(profileId);
+      setTimecodeMode(mode);
+    }
+    setPlayhead(playhead);
+    setPlaying(false);
+    setTimelineEditorRequest(null);
+    setTimelineResume({ scope, position: { ...position, playhead } });
+    setWorkspace("Timeline");
   };
 
   const audioReviewActions: AudioReviewActions = {
@@ -3638,7 +3672,16 @@ export default function App() {
           collapsed={railCollapsed}
           setCollapsed={setRailCollapsed}
         />
-        <div className="center-stack">
+        <div className={"center-stack" + (activeTimelineOrigin ? " timeline-context-open" : "")}>
+          {activeTimelineOrigin && <div className="timeline-source-return" role="region" aria-label="Timeline selection">
+            <button type="button" className="button compact" onClick={returnToTimeline}>
+              <ArrowLeft size={14} aria-hidden="true" /> Back to selected item
+            </button>
+            {!resolveTimelineSelection(project, activeTimelineOrigin.position.selection)
+              ? <span role="status">The selected item is no longer saved.</span>
+              : activeTimelineOrigin.revision !== project.revision
+                ? <span role="status">The project changed since you opened this item.</span> : null}
+          </div>}
           <div className="workspace-stage">{activeProposalReview
             ? <section className="production-workspace assistant-review" aria-label="Proposal review">
               <header className="assistant-review-heading">
@@ -3771,6 +3814,8 @@ export default function App() {
         }}
         rendererLabels={rendererLabels}
         onEditSelection={openTimelineEditor}
+        resume={timelineResume?.scope === deliveryScope ? timelineResume?.position : undefined}
+        onResumed={finishTimelineResume}
         onSelectMode={(mode) => {
           setPlaying(false);
           setTimecodeMode(mode);

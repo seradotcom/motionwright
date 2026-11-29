@@ -1,6 +1,15 @@
-import type { Project } from "./types";
+import type { Project, RationalTime } from "./types";
+import type { TimelineView } from "./timelineNavigation";
 
 export interface TimelineEditorRequest { nonce: number; scope: string; selection: TimelineSelection; sceneId: string | null }
+
+export interface TimelineReturnPosition {
+  selection: TimelineSelection;
+  playhead: number;
+  exactTime: RationalTime | null;
+  view: TimelineView;
+  scrollTop: number;
+}
 
 export type TimelineSelection = {
   kind: "transcript" | "beat" | "cue" | "marker" | "object" | "camera" | "music" | "sfx" | "review";

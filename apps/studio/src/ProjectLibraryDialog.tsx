@@ -416,9 +416,9 @@ export function ProjectLibraryDialog({
               const pending = opening?.kind === "open" && opening.projectId === item.id;
               return (
                 <li key={item.id} className={"project-library-item" + (selected ? " is-current" : "")}>
-                  {selected && coverCandidates && currentProject
-                    ? <ProjectLibraryCover key={JSON.stringify([currentProject.id, currentProject.generation, currentProject.revision])}
-                      project={currentProject} candidates={coverCandidates} />
+                  {selected && currentProject
+                    ? <ProjectLibraryCover key={JSON.stringify([currentProject.id, currentProject.generation, currentProject.revision, Boolean(coverCandidates)])}
+                      project={currentProject} candidates={coverCandidates ?? []} />
                     : <div className="project-library-cover" aria-hidden="true"><Folder size={28} /></div>}
                   <div className="project-library-item-copy">
                     <div className="project-library-item-title">

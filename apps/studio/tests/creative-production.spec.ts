@@ -149,7 +149,34 @@ test("applied scoped changes can be inspected and undone without rewinding the p
 });
 
 test("assistant reviews only current scoped edits and keeps draft replacement explicit", async ({ page }, info) => {
+  test.setTimeout(60_000);
+  const desktopViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: desktopViewport.height });
   await page.goto("/");
+  await page.getByRole("button", { name: "Assistant", exact: true }).click();
+  const coldDock = page.getByRole("complementary", { name: "Assistant", exact: true });
+  await coldDock.getByLabel("Editing instruction").fill("Make the existing statement shorter.");
+  const [coldDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    coldDock.getByRole("button", { name: "Download context", exact: true }).click(),
+  ]);
+  const coldPath = await coldDownload.path();
+  if (!coldPath) throw new Error("Missing compact Assistant context download");
+  const coldRequest = JSON.parse(await readFile(coldPath, "utf8"));
+  const statement = coldRequest.scope.find((node: { kind: string }) => node.kind === "text");
+  expect(statement).toBeDefined();
+  await coldDock.getByLabel("Proposal JSON").fill(JSON.stringify({
+    schema: "motionwright.assistant-proposal/1", source: coldRequest.source, rationale: "Review a shorter statement.",
+    edits: [{ kind: "text", node_id: statement.id, text: "A short statement." }],
+  }));
+  await coldDock.getByRole("button", { name: "Review proposal", exact: true }).click();
+  await page.getByRole("button", { name: "Preview scoped changes", exact: true }).click();
+  const coldComposition = page.getByRole("img", { name: "After scoped changes", exact: true });
+  await expect(coldComposition).toBeVisible();
+  expect((await coldComposition.boundingBox())!.width).toBeGreaterThanOrEqual(250);
+  await page.getByRole("region", { name: "Scoped comparison", exact: true }).screenshot({ path: info.outputPath("assistant-cold-390.png") });
+  await page.setViewportSize(desktopViewport);
+  await page.reload();
   await page.getByRole("button", { name: "Add scene", exact: true }).click();
   await page.getByLabel("New scene name").fill("Assistant study");
   await page.getByRole("button", { name: "Add", exact: true }).click();
