@@ -756,6 +756,8 @@ function StoryboardView({
   onEditTiming: () => void;
   onOpenCanvas: () => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const viewport = useRef<HTMLDivElement>(null);
   const storyList = useRef<HTMLDivElement>(null);
   const captureBoards = project.production_design?.capture_boards;
@@ -772,7 +774,7 @@ function StoryboardView({
   return (
     <div className="workspace-scroll storyboard-view" ref={viewport}>
       <header className="workspace-heading">
-        <h2>Storyboard</h2>
+        <h2 ref={heading} tabIndex={-1}>Storyboard</h2>
         {selectedSceneId && <div className="storyboard-actions">
           <button type="button" className="button" onClick={onEditTiming}>Edit beat timeline</button>
           <button type="button" className="button" onClick={onOpenCanvas}>Open in Canvas <MoveRight size={14} aria-hidden="true" /></button>

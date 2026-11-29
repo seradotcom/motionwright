@@ -1,5 +1,5 @@
 import { ArrowRight, Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import { previewBranchCombination } from "./api";
 import { unavailableBranchCombination } from "./branchCombinationDraft";
@@ -32,6 +32,8 @@ export default function ReviewWorkspace({
   onSeek: (absoluteSeconds: number) => void;
   onOpenAnchor: (review: CreativeReview) => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const externalGraph = externalResource && isGraphReviewResource(externalResource) ? externalResource : null;
   const externalObject = externalResource && isCanvasReviewResource(externalResource) ? externalResource : null;
   const [anchorScope, setAnchorScope] = useState<"selection" | "project" | "graph" | "object">(
@@ -81,7 +83,7 @@ export default function ReviewWorkspace({
     <div className="workspace-scroll review-view">
       <header className="workspace-heading">
         <div>
-          <h2>Review</h2>
+          <h2 ref={heading} tabIndex={-1}>Review</h2>
         </div>
         {project.reviews.length > 0 && <span className="review-count">{project.reviews.length} {project.reviews.length === 1 ? "review" : "reviews"}</span>}
       </header>
