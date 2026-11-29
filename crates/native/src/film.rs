@@ -3268,7 +3268,16 @@ fn build_segment(
         .get(&profile.id)
         .is_some_and(|recipe| recipe.motion_canvas_audio_cues.is_some())
     {
-        film_audio_cues::project_audio_cues(project, scenes, start, duration, options.frame_rate)?
+        film_audio_cues::project_audio_cues(
+            project,
+            profile
+                .voice_track_id
+                .or(project.audio.active_voice_track_id),
+            scenes,
+            start,
+            duration,
+            options.frame_rate,
+        )?
     } else {
         (
             CueGraph {
@@ -5113,6 +5122,122 @@ mod tests {
             assert_eq!(before.film.timing, after.film.timing);
             assert_eq!(before.film.sequences, after.film.sequences);
         }
+    }
+
+    #[test]
+    fn film_cue_measurements_require_the_selected_voice_and_original_clock() {
+        use motionwright_domain::{
+            AlignmentEvidence, Asset, AudioCue, CueEvidence, DeliveryRecipe, TranscriptSegment,
+            VoiceTrack,
+        };
+
+        let mut project = fixture_project();
+        let mut profile = project.deliverables[0].clone();
+        profile.burn_in_captions = false;
+        let active = Uuid::new_v4();
+        let selected = Uuid::new_v4();
+        for (track_id, sha) in [(active, "a".repeat(64)), (selected, "b".repeat(64))] {
+            let asset_id = Uuid::new_v4();
+            project.assets.push(Asset {
+                id: asset_id,
+                name: "Measured voice".into(),
+                media_type: "audio/wav".into(),
+                content_sha256: Some(sha.clone()),
+                source_revision: None,
+            });
+            project
+                .apply_change(&Change::AddVoiceTrack {
+                    track: VoiceTrack {
+                        id: track_id,
+                        asset_id,
+                        label: "Voice take".into(),
+                        sample_rate_hz: 48_000,
+                        channels: 2,
+                        measured_duration: RationalTime::new(2, 1).unwrap(),
+                        source_sha256: sha,
+                        loudness_lufs: None,
+                        true_peak_dbfs: None,
+                    },
+                })
+                .unwrap();
+        }
+        project
+            .apply_change(&Change::SetActiveVoiceTrack { track_id: active })
+            .unwrap();
+        profile.voice_track_id = Some(selected);
+        project
+            .apply_change(&Change::UpsertDeliverable {
+                profile: profile.clone(),
+            })
+            .unwrap();
+        let recipe: DeliveryRecipe = serde_json::from_value(serde_json::json!({
+            "schema": "motionwright.delivery-recipe/1", "scene_intents": [], "original_mix": null,
+            "motion_canvas_audio_cues": "preserve_authored_time",
+        }))
+        .unwrap();
+        project
+            .apply_change(&Change::SetDeliveryRecipe {
+                deliverable_profile_id: profile.id,
+                recipe: Some(recipe),
+            })
+            .unwrap();
+
+        let other_take = Uuid::new_v4();
+        let valid = Uuid::new_v4();
+        let beyond_original = Uuid::new_v4();
+        for (cue_id, voice_track_id, digest, start, end, at) in [
+            (other_take, active, "a", 0, 2, 1),
+            (valid, selected, "b", 0, 2, 1),
+            (beyond_original, selected, "b", 2, 3, 5),
+        ] {
+            let segment = TranscriptSegment {
+                id: Uuid::new_v4(),
+                voice_track_id,
+                start: RationalTime::new(start, 1).unwrap(),
+                end: RationalTime::new(end, 1).unwrap(),
+                text: "Measured words".into(),
+                speaker: None,
+                alignment: AlignmentEvidence::Measured {
+                    engine: "fixture".into(),
+                    source_sha256: digest.repeat(64),
+                    confidence_millis: Some(900),
+                },
+                emphasis: vec![],
+            };
+            let source_segment_id = Some(segment.id);
+            project
+                .apply_change(&Change::AddTranscriptSegment { segment })
+                .unwrap();
+            project
+                .apply_change(&Change::UpsertAudioCue {
+                    cue: AudioCue {
+                        id: cue_id,
+                        label: "Measured cue".into(),
+                        at: RationalTime::new(at, 2).unwrap(),
+                        source_segment_id,
+                        evidence: CueEvidence::Measured,
+                    },
+                })
+                .unwrap();
+        }
+
+        let segments =
+            build_motion_canvas_segments(&project, profile.id, &fixture_options(&project)).unwrap();
+        let [film] = &segments[..] else {
+            panic!("expected one Film");
+        };
+        assert_eq!(film.film.cues.cues.len(), 1);
+        assert_eq!(film.film.cues.cues[0].id, uid("audio-cue", valid));
+        let unknown: BTreeSet<Uuid> = film
+            .audio_cue_alignment
+            .iter()
+            .filter_map(|row| match row {
+                MotionCanvasAudioCueAlignment::Unknown { cue_id, .. } => Some(*cue_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(unknown, BTreeSet::from([other_take, beyond_original]));
+        assert_eq!(project.audio.cues.len(), 3);
     }
 
     #[test]

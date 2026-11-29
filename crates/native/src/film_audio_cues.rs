@@ -31,6 +31,7 @@ pub enum MotionCanvasAudioCueAlignment {
 
 fn cue_evidence(
     project: &Project,
+    selected_voice_track: Option<Uuid>,
     cue: &AudioCue,
     segment: Option<&TranscriptSegment>,
 ) -> Option<(&'static str, Option<u16>)> {
@@ -39,7 +40,11 @@ fn cue_evidence(
         CueEvidence::Unknown => return None,
         CueEvidence::Measured | CueEvidence::TranscriptAligned => {}
     }
-    let segment = segment.filter(|segment| segment.start <= cue.at && cue.at < segment.end)?;
+    let segment = segment.filter(|segment| {
+        selected_voice_track.is_none_or(|selected| selected == segment.voice_track_id)
+            && segment.start <= cue.at
+            && cue.at < segment.end
+    })?;
     match &segment.alignment {
         AlignmentEvidence::Manual if cue.evidence == CueEvidence::TranscriptAligned => {
             Some(("motionwright-manual-transcript-cue", None))
@@ -50,10 +55,14 @@ fn cue_evidence(
             ..
         } => {
             let track = project.audio.voice_tracks.iter().find(|track| {
-                track.id == segment.voice_track_id && &track.source_sha256 == source_sha256
+                track.id == segment.voice_track_id
+                    && &track.source_sha256 == source_sha256
+                    && segment.end <= track.measured_duration
             })?;
             project.assets.iter().find(|asset| {
-                asset.id == track.asset_id && asset.content_sha256.as_ref() == Some(source_sha256)
+                asset.id == track.asset_id
+                    && asset.content_sha256.as_ref() == Some(source_sha256)
+                    && asset.media_type.starts_with("audio/")
             })?;
             Some((
                 "motionwright-measured-transcript-cue",
@@ -66,6 +75,7 @@ fn cue_evidence(
 
 pub(super) fn project_audio_cues(
     project: &Project,
+    selected_voice_track: Option<Uuid>,
     scenes: &[Scene],
     segment_start: Rational,
     duration: Rational,
@@ -112,7 +122,9 @@ pub(super) fn project_audio_cues(
                 .iter()
                 .find(|segment| segment.id == id)
         });
-        let Some((method, confidence)) = cue_evidence(project, cue, transcript) else {
+        let Some((method, confidence)) =
+            cue_evidence(project, selected_voice_track, cue, transcript)
+        else {
             // The pinned driver's unresolved-cues rule is aggregate. Keep a
             // note of unknown alignment without adding a fabricated Native time.
             alignment.push(MotionCanvasAudioCueAlignment::Unknown {
