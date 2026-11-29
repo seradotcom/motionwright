@@ -3180,14 +3180,14 @@ class WorkflowPreviewScopeTests(unittest.TestCase):
     @staticmethod
     def route_log():
         return "".join(f"test {name} ... ok\n" for name in gate.WORKFLOW_ROUTE_CASES) + (
-            "test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.1s\n")
+            "test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.1s\n")
 
-    def test_native_closed_roster_includes_all_nine_routes_and_eleven_grants(self):
-        self.assertEqual(len(gate.WORKFLOW_ROUTE_CASES), 20)
+    def test_native_closed_roster_includes_all_fourteen_routes_and_eleven_grants(self):
+        self.assertEqual(len(gate.WORKFLOW_ROUTE_CASES), 25)
         self.assertEqual(sum(name.startswith("effect_grants::") for name in gate.WORKFLOW_ROUTE_CASES), 11)
-        self.assertEqual(sum(name.startswith("routed::") for name in gate.WORKFLOW_ROUTE_CASES), 8)
+        self.assertEqual(sum(name.startswith("routed::") for name in gate.WORKFLOW_ROUTE_CASES), 13)
         result = gate.validate_workflow_route_output(0, self.route_log())
-        self.assertEqual(result["passed"], 20)
+        self.assertEqual(result["passed"], 25)
         self.assertFalse(result["formal_acceptance"])
         self.assertEqual(result["native_application_execution"], "NOT_RUN")
 
@@ -3199,7 +3199,7 @@ class WorkflowPreviewScopeTests(unittest.TestCase):
                     original.replace(f"test {first} ... ok", f"test {second} ... ok"),
                     original.replace(f"test {first} ... ok", f"test {first} ... ignored"),
                     original.replace("0 filtered out", "1 filtered out"),
-                    original.replace("20 passed", "19 passed"),
+                    original.replace("25 passed", "24 passed"),
                     original.replace("0 failed", "1 failed")]
         for value in variants:
             with self.assertRaises(ValueError): gate.validate_workflow_route_output(0, value)
