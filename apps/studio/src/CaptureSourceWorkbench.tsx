@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FileCheck2, RefreshCw, Save } from "lucide-react";
+import { ChevronRight, FileCheck2, Info, RefreshCw, Save } from "lucide-react";
 import type { Change, Claim, Project } from "./types";
 import { validateCaptureRecord } from "./captureSource";
 import type { CaptureSourceRecord } from "./captureSource";
@@ -68,7 +68,7 @@ export default function CaptureSourceWorkbench({project,busy,commit}:Props){
       !fixture?.content_sha256 || fixtureId===manifestId ||
       revision===null || !commitHash.test(sourceCommit)
       || [maskX,maskY,maskWidth,maskHeight].some(value=>value.trim()==="")){
-      throw new Error("Choose a source PNG, JSON receipt, pinned claim and SHA-256, plus explicit redaction coordinates.");
+      throw new Error("Choose the three source files and a claim. Enter the source commit and all redaction coordinates.");
     }
     const record:CaptureSourceRecord={
       schema:"motionwright.capture-source/1",
@@ -95,6 +95,11 @@ export default function CaptureSourceWorkbench({project,busy,commit}:Props){
   const preflight=(()=>{
     try{candidate();return null;}catch(e){return readable(e);}
   })();
+  const missingFiles = [
+    ...(!images.length ? ["a redacted PNG"] : []),
+    ...(manifests.length < 2 ? ["two separate JSON files (capture receipt and fixture state)"] : []),
+  ];
+  const showPreflight = Boolean(screenshotId || manifestId || fixtureId || sourceCommit || maskX || maskY || maskWidth || maskHeight);
   const canRegister=!stale && !busy && !locked && !preflight;
   async function register(){
     if(!canRegister)return;
@@ -116,114 +121,122 @@ export default function CaptureSourceWorkbench({project,busy,commit}:Props){
       setClaimText("");
     }catch(e){setError(readable(e));}
   }
-  return <section className="production-plan" aria-label="First-party capture provenance">
-    <div className="production-section-title">
-      <FileCheck2 size={18}/>
-      <div><h2>First-party capture provenance</h2>
-        <p>Immutable imported PNG/JSON identities · synthetic fixtures only</p></div>
-    </div>
-    <p className="production-help">
-      This interface records the evidence of a previously performed, reviewed first-party
-      browser capture. It cannot take screenshots, import customer sessions, verify content
-      truth or substitute media into a deliverable. Import the already-redacted PNG and
-      JSON receipt through the project's existing Assets workflow before registering.
-      Import the original fixture-state JSON as a third source and verify
-      the original capture bundle with the independent decoded-pixel test.
-    </p>
-    {stale && <div className="production-notice" role="status">
-      <strong>Draft from revision {base}; project is now revision {project.revision}.</strong>
-      <span>Source metadata was not overwritten. Reload to reconcile it.</span>
-      <button className="secondary-button" onClick={()=>{setBase(project.revision);setError(null);}}>
-        <RefreshCw size={14}/> Reload source revision</button>
+  return <section className="production-plan capture-source" aria-label="First-party capture provenance">
+    <header className="capture-source-heading">
+      <h2>First-party capture provenance</h2>
+      <p>Register an existing redacted Studio capture from a synthetic fixture.</p>
+    </header>
+    {missingFiles.length > 0 && <div className="capture-source-notice" role="status">
+      <Info size={17} aria-hidden="true" />
+      <div>
+        <strong>Import the source files in Assets</strong>
+        <p>Still needed: {missingFiles.join(" and ")}.</p>
+      </div>
     </div>}
-    {!images.length && <p role="status">No imported SHA-256 PNG source asset is available.</p>}
-    {!manifests.length && <p role="status">No imported SHA-256 JSON capture receipt is available.</p>}
-    {!manifests.length && <p role="status">No imported SHA-256 JSON fixture-state asset is available.</p>}
-    {!claims.length && <p role="status">No authored synthetic first-party source claim is available.</p>}
-    <div className="production-section-title"><h3>1. Author a source-revision claim</h3></div>
-    <label className="production-field"><span>Precisely describe an observable first-party screen fact</span>
-      <textarea aria-label="First-party capture claim" rows={2} value={claimText}
-        placeholder="Describe only what the source screenshot actually demonstrates"
-        onChange={e=>setClaimText(e.target.value)}/>
-    </label>
-    <button className="secondary-button" disabled={busy||stale||locked||claimText.trim().length<10}
-      onClick={()=>void addClaim()}>
-      <Save size={14}/> Record source-revision claim
-    </button>
-    <div className="production-section-title"><h3>2. Register reviewed imported evidence</h3></div>
-    <div className="production-plan-grid">
-      <label className="production-field"><span>First-party source claim</span>
-        <select aria-label="Capture source claim" value={claimId} onChange={e=>setClaimId(e.target.value)}>
-          <option value="">Choose an existing source-revision claim</option>
-          {claims.map(c=><option key={c.id} value={c.id}>
-            {c.text.slice(0,64)} · revision {sourceRevision(c)}</option>)}
-        </select>
+    {stale && <div className="capture-source-notice is-stale" role="status">
+      <Info size={17} aria-hidden="true" />
+      <div><strong>Project revision changed</strong>
+        <p>Your draft is from r{base}. Reload before registering at r{project.revision}.</p></div>
+      <button type="button" className="secondary-button" onClick={()=>{setBase(project.revision);setError(null);}}>
+        <RefreshCw size={14} aria-hidden="true" /> Reload source revision
+      </button>
+    </div>}
+    <section className="capture-source-section" aria-labelledby="capture-claim-heading">
+      <h3 id="capture-claim-heading">Source claim</h3>
+      <label className="production-field">
+        <span>What can you see in the capture?</span>
+        <textarea aria-label="First-party capture claim" rows={2} value={claimText}
+          placeholder="Describe one observable detail"
+          onChange={e=>setClaimText(e.target.value)}/>
       </label>
-      <label className="production-field"><span>Redacted PNG from Assets</span>
-        <select aria-label="Capture PNG asset" value={screenshotId} onChange={e=>setScreenshotId(e.target.value)}>
-          <option value="">Choose immutable PNG source</option>
-          {images.map(a=><option key={a.id} value={a.id}>{a.name} · {a.content_sha256?.slice(0,12)}…</option>)}
-        </select>
-      </label>
-      <label className="production-field"><span>JSON receipt from Assets</span>
-        <select aria-label="Capture JSON asset" value={manifestId} onChange={e=>setManifestId(e.target.value)}>
-          <option value="">Choose immutable JSON receipt</option>
-          {manifests.map(a=><option key={a.id} value={a.id}>{a.name} · {a.content_sha256?.slice(0,12)}…</option>)}
-        </select>
-      </label>
-      <label className="production-field"><span>Original fixture-state JSON from Assets</span>
-        <select aria-label="Capture fixture-state asset" value={fixtureId}
-          onChange={e=>setFixtureId(e.target.value)}>
-          <option value="">Choose an independently imported fixture-state file</option>
-          {manifests.map(a=><option key={a.id} value={a.id}>
-            {a.name} ? {a.content_sha256?.slice(0,12)}?</option>)}
-        </select>
-      </label>
-      <label className="production-field"><span>Studio source commit</span>
-        <input aria-label="Capture source commit" maxLength={40} spellCheck={false}
-          value={sourceCommit} onChange={e=>setSourceCommit(e.target.value)}
-          placeholder="Exact 40-digit Git commit"/>
-      </label>
-      <label className="production-field"><span>Captured Studio version</span>
-        <input aria-label="Capture Studio version" value={version}
-          onChange={e=>setVersion(e.target.value)}/>
-      </label>
-      {([
-        ["maskX","Redaction X",maskX,setMaskX],
-        ["maskY","Redaction Y",maskY,setMaskY],
-        ["maskWidth","Redaction width",maskWidth,setMaskWidth],
-        ["maskHeight","Redaction height",maskHeight,setMaskHeight],
-      ] as const).map(([key,label,value,update])=><label key={key} className="production-field">
-        <span>{label} (px)</span>
-        <input aria-label={label} inputMode="numeric" value={value}
-          onChange={e=>update(e.target.value)}/>
-      </label>)}
-    </div>
-    <p className="production-help">
-      Fixed authorization: Motionwright Studio / local origin / Chromium 1440 × 940 /
-      no credentials or external requests. The only admitted mask selector is
-      .revision-chip, opaque #0B0B0B. Values must come from the actual independent
-      capture manifest. No screenshot is created or inspected by this form.
-    </p>
-    {preflight && <p role="status" className="production-help">Admission preflight: {preflight}</p>}
-    {error && <p role="alert" className="production-error">{error}</p>}
-    <button className="primary-button" disabled={!canRegister} onClick={()=>void register()}>
-      <Save size={14}/> Register first-party capture source
-    </button>
-    <div className="production-section-title"><h3>Bound provenance records</h3></div>
-    <div className="production-capsule-list">
-      {registered.map(c=><article key={c.id}>
-        <header><strong>Original Studio capture · {c.source_revision}</strong>
-          <span>Source declaration / human review required</span></header>
-        <p className="mono">PNG sha256:{c.screenshot_sha256}</p>
-        <p className="mono">Manifest sha256:{c.manifest_sha256}</p>
-        <p className="mono">Fixture sha256:{c.fixture_state_sha256}</p>
-        <p>App revision {c.source_commit.slice(0,12)}… · {c.app_version} ·
-          {c.viewport_width} × {c.viewport_height} · {c.declared_scope}</p>
-        <p>Redacted source metadata, not independent proof of customer usage,
-          privacy clearance or creative approval.</p>
-      </article>)}
+      <button type="button" className="secondary-button" disabled={busy||stale||locked||claimText.trim().length<10}
+        onClick={()=>void addClaim()}>Record source-revision claim</button>
+    </section>
+    <section className="capture-source-section" aria-labelledby="capture-evidence-heading">
+      <h3 id="capture-evidence-heading">Capture evidence</h3>
+      <div className="production-plan-grid">
+        <label className="production-field"><span>Source claim</span>
+          <select aria-label="Capture source claim" value={claimId} onChange={e=>setClaimId(e.target.value)}>
+            <option value="">{claims.length ? "Choose a claim" : "Record a source claim above"}</option>
+            {claims.map(c=><option key={c.id} value={c.id}>
+              {c.text.slice(0,64)} (r{sourceRevision(c)})</option>)}
+          </select>
+        </label>
+        <label className="production-field"><span>Redacted PNG</span>
+          <select aria-label="Capture PNG asset" value={screenshotId} onChange={e=>setScreenshotId(e.target.value)}>
+            <option value="">{images.length ? "Choose a PNG" : "Import a PNG in Assets"}</option>
+            {images.map(a=><option key={a.id} value={a.id}>{a.name} ({a.content_sha256?.slice(0,12)})</option>)}
+          </select>
+        </label>
+        <label className="production-field"><span>Capture receipt</span>
+          <select aria-label="Capture JSON asset" value={manifestId} onChange={e=>setManifestId(e.target.value)}>
+            <option value="">{manifests.length ? "Choose a receipt" : "Import a receipt JSON in Assets"}</option>
+            {manifests.map(a=><option key={a.id} value={a.id} disabled={a.id===fixtureId}>{a.name} ({a.content_sha256?.slice(0,12)})</option>)}
+          </select>
+        </label>
+        <label className="production-field"><span>Fixture state</span>
+          <select aria-label="Capture fixture-state asset" value={fixtureId} onChange={e=>setFixtureId(e.target.value)}>
+            <option value="">{manifests.length ? "Choose the fixture-state JSON" : "Import a fixture-state JSON in Assets"}</option>
+            {manifests.map(a=><option key={a.id} value={a.id} disabled={a.id===manifestId}>{a.name} ({a.content_sha256?.slice(0,12)})</option>)}
+          </select>
+        </label>
+        <label className="production-field"><span>Studio commit</span>
+          <input aria-label="Capture source commit" maxLength={40} spellCheck={false}
+            value={sourceCommit} onChange={e=>setSourceCommit(e.target.value)} placeholder="40-character Git commit"/>
+        </label>
+        <label className="production-field"><span>Studio version</span>
+          <input aria-label="Capture Studio version" value={version} onChange={e=>setVersion(e.target.value)}/>
+        </label>
+      </div>
+    </section>
+    <section className="capture-source-section" aria-labelledby="capture-redaction-heading">
+      <h3 id="capture-redaction-heading">Redaction</h3>
+      <p className="production-help">Copy the revision mask coordinates from the capture receipt.</p>
+      <div className="capture-redaction-grid">
+        {([
+          ["maskX","X","Redaction X",maskX,setMaskX],
+          ["maskY","Y","Redaction Y",maskY,setMaskY],
+          ["maskWidth","Width","Redaction width",maskWidth,setMaskWidth],
+          ["maskHeight","Height","Redaction height",maskHeight,setMaskHeight],
+        ] as const).map(([key,label,name,value,update])=><label key={key} className="production-field">
+          <span>{label} (px)</span>
+          <input aria-label={name} inputMode="numeric" value={value} onChange={e=>update(e.target.value)}/>
+        </label>)}
+      </div>
+      <details className="detail-disclosure">
+        <summary><ChevronRight size={15} aria-hidden="true" />Capture requirements</summary>
+        <p>Use a reviewed local Studio capture at 1440 × 940 in Chromium, with no credentials or external requests. The revision mask covers <code>.revision-chip</code> in opaque <code>#0B0B0B</code>.</p>
+        <p>Verify the original bundle with the independent decoded-pixel check. Registration records source metadata for human review.</p>
+      </details>
+      {locked && <p className="production-help" role="status">Unlock project content to register a capture.</p>}
+      {showPreflight && preflight && <p role="status" className="production-help">{preflight}</p>}
+      {error && <p role="alert" className="production-error">{error}</p>}
+      <button type="button" className="primary-button" disabled={!canRegister} onClick={()=>void register()}>
+        <Save size={15} aria-hidden="true" /> Register first-party capture source
+      </button>
+    </section>
+    <section className="capture-source-section" aria-labelledby="capture-registered-heading">
+      <h3 id="capture-registered-heading">Registered captures</h3>
       {!registered.length && <p className="production-help">No first-party evidence sources registered in this project.</p>}
-    </div>
+      <ul className="capture-records">
+        {registered.map(c=><li key={c.id}>
+          <details className="detail-disclosure capture-record">
+            <summary>
+              <ChevronRight size={15} aria-hidden="true" />
+              <FileCheck2 size={17} aria-hidden="true" />
+              <span><strong>Studio capture at r{c.source_revision}</strong>
+                <small>{c.app_version} / {c.viewport_width} × {c.viewport_height}</small></span>
+            </summary>
+            <dl>
+              <dt>PNG SHA-256</dt><dd><code>{c.screenshot_sha256}</code></dd>
+              <dt>Receipt SHA-256</dt><dd><code>{c.manifest_sha256}</code></dd>
+              <dt>Fixture SHA-256</dt><dd><code>{c.fixture_state_sha256}</code></dd>
+              <dt>Studio commit</dt><dd><code>{c.source_commit}</code></dd>
+              <dt>Scope</dt><dd>{c.declared_scope}</dd>
+            </dl>
+          </details>
+        </li>)}
+      </ul>
+    </section>
   </section>;
 }

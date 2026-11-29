@@ -1,21 +1,8 @@
-.delivery-framing-comparison {
-  padding-block: 4px 10px;
-  border-bottom: 1px solid var(--border-soft);
-}
-
 .delivery-framing-comparison > summary {
-  width: fit-content;
-  padding: 6px 0;
-  cursor: pointer;
   color: var(--text);
-  font-weight: 600;
+  font-size: 13px;
 }
-
-.delivery-framing-comparison > summary svg {
-  vertical-align: text-bottom;
-  margin-inline: 3px 5px;
-  color: var(--muted);
-}
+.delivery-framing-comparison > summary svg { color: var(--muted); }
 
 .delivery-framing-study {
   display: grid;

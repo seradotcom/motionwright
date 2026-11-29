@@ -3,8 +3,8 @@ import type { useDeliveryRecipeDraft } from "./deliveryRecipe";
 
 type TargetController = ReturnType<typeof useDeliveryRecipeDraft>;
 const fields = [
-  { key: "target_lufs", label: "Integrated loudness target (LUFS)", placeholder: "Optional LUFS target" },
-  { key: "target_true_peak_dbtp", label: "True peak ceiling (dBTP)", placeholder: "Optional dBTP ceiling" },
+  { key: "target_lufs", label: "Integrated loudness target (LUFS)" },
+  { key: "target_true_peak_dbtp", label: "True peak ceiling (dBTP)" },
 ] as const;
 
 /** Editable delivery intent. The native measurement/QC path owns all verdicts. */
@@ -27,7 +27,7 @@ export default function DeliveryAudioTargets({ controller, profileId, revision, 
       {fields.map(field => <label key={field.key} htmlFor={id(field.key)}>
         <span className="field-label">{field.label}</span>
         <input id={id(field.key)} type="text" inputMode="decimal" aria-label={field.label}
-          value={controller.values[field.key] ?? ""} placeholder={field.placeholder}
+          value={controller.values[field.key] ?? ""}
           disabled={controller.locked || controller.sourceBehind}
           aria-invalid={controller.conflicts.includes(field.key)}
           aria-describedby={"delivery-audio-target-help-" + profileId}
@@ -35,7 +35,7 @@ export default function DeliveryAudioTargets({ controller, profileId, revision, 
       </label>)}
     </div>
     <p id={"delivery-audio-target-help-" + profileId} className="production-help">
-      Optional. Enter up to three decimal places.
+      Leave a field blank to omit its target. Use up to three decimal places.
     </p>
     <RecipeDraftReview controller={controller} title="Audio targets" revision={revision}
       fields={Object.fromEntries(fields.map(field => [field.key, { label: field.label, controlId: id(field.key) }]))}

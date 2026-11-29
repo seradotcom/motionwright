@@ -1665,15 +1665,20 @@ function ProjectRail({
           <ProjectAssetImportForm key={assetScope} ingestAsset={ingestAsset}
             onImported={() => setAssetImport(current => current === assetImport ? null : current)} />
         )}
-        <div className="asset-list">
+        {searchResults.assets.length === 0 && <p className="rail-empty-assets">
+          {searchResults.active ? "No matching assets." : "Import media or source files for this project."}
+        </p>}
+        <ul className="asset-list" aria-label="Project assets">
           {searchResults.assets.map(({ asset, qualifier }) => {
             const [category, subtype] = asset.media_type.split(";")[0].split("/");
             const AssetIcon = category === "image" ? Image
               : category === "audio" ? AudioLines : category === "video" ? Film
                 : category === "text" || subtype === "json" ? FileText : File;
-            const format = !subtype || subtype === "octet-stream" ? "File" : subtype.replace(/^x-/, "").toUpperCase();
+            const extension = /\.([a-z0-9]+)$/i.exec(asset.name)?.[1];
+            const format = extension?.toUpperCase()
+              ?? (!subtype || subtype === "octet-stream" ? "File" : subtype.replace(/^x-/, "").toUpperCase());
             const displayName = qualifier ? asset.name + " (" + qualifier + ")" : asset.name;
-            return <div className="project-asset-row" key={asset.id}>
+            return <li className="project-asset-row" key={asset.id}>
               <span className="project-asset-icon" data-kind={category}><AssetIcon size={16} aria-hidden="true" /></span>
               <div className="asset-row-copy">
                 <span title={displayName}>{asset.name}</span>
@@ -1694,9 +1699,9 @@ function ProjectRail({
                   <X size={14} aria-hidden="true" />
                 </button>
               </div>
-            </div>;
+            </li>;
           })}
-        </div>
+        </ul>
         {!desktopMode && (
           <span className="rail-runtime-note">Local asset import is available in the desktop runtime.</span>
         )}
@@ -2787,9 +2792,7 @@ export default function App() {
               <WifiOff size={13} aria-hidden="true" /> Offline
             </span>
           )}
-          <span className="sdk-chip" title={"Pinned Semwright Native SDK: " + boot.native_sdk.pinned_revision + ". Desktop hosting does not verify Broker or renderer readiness; check Integrations."}>
-            {boot.native_sdk.mode === "tauri" ? "Desktop" : "Browser preview"}
-          </span>
+          {boot.native_sdk.mode !== "tauri" && <span className="sdk-chip">Browser preview</span>}
           <div className="command-utilities" role="group" aria-label="View controls">
             <button type="button" className="quick-command-trigger" aria-label="Open command palette"
               title="Search workspaces and editor actions" onClick={() => setPaletteOpen(true)}>
