@@ -641,7 +641,16 @@ CURRENT_OBSERVED = {
     "RED": "ea1e87522ea8d0363a7213fbfb3454f20d4ab5b5e8124ca1e967973f2efcd482",
     "GREEN": "19b3e19e050e21f8976e37dc7fcfad1c6c5bea74fa428a00e331b3364a86825f",
 }
-CURRENT_OBSERVED_BYTES = {"RED": 66893, "GREEN": 67343}
+SHOT_CLOCK_SDK = "79b26b4164408356a53d1257765c2c2c0b344b25"
+SHOT_CLOCK_TREE = "6d0926cf84065d86ad7a8e7b3de2af3ff3909e7e"
+SHOT_CLOCK_OBSERVED = {
+    "RED": "7ba1d0866ad71b9a515bb1aa68588038f75a3c2528e9297ba99caa4a5a3a6d0a",
+    "GREEN": "6b60ea15a56fe4413f0f4ab1120535a5014966190f38b5a46f6300df1c856df0",
+}
+OBSERVED_PROFILES = {
+    CURRENT_SDK: (CURRENT_SDK_TREE, CURRENT_OBSERVED, {"RED": 66893, "GREEN": 67343}),
+    SHOT_CLOCK_SDK: (SHOT_CLOCK_TREE, SHOT_CLOCK_OBSERVED, {"RED": 67146, "GREEN": 67596}),
+}
 HISTORICAL_BYTES = {"RED": 33809, "GREEN": 34259}
 OBSERVED_BYTES = {'RED': 65732, 'GREEN': 66182}
 MANIFEST_PATH = "observer-derivation.original.json"
@@ -658,12 +667,18 @@ def canonical(value: dict) -> bytes:
     return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
 
 
+def pixel_observers(arm):
+    return (OBSERVED[arm], *(pair[arm] for _, pair, _ in OBSERVED_PROFILES.values()))
+
+
 def observed_pair(sdk=None) -> dict[str, str]:
-    return CURRENT_OBSERVED if sdk == CURRENT_SDK else OBSERVED
+    profile = OBSERVED_PROFILES.get(sdk)
+    return OBSERVED if profile is None else profile[1]
 
 
 def observed_descriptors(sdk=None) -> dict[str, dict]:
-    sizes = CURRENT_OBSERVED_BYTES if sdk == CURRENT_SDK else OBSERVED_BYTES
+    profile = OBSERVED_PROFILES.get(sdk)
+    sizes = OBSERVED_BYTES if profile is None else profile[2]
     return {arm: {"bytes": sizes[arm], "sha256": digest}
             for arm, digest in observed_pair(sdk).items()}
 
@@ -689,11 +704,11 @@ def derivation_manifest(sdk=None) -> dict:
         "G2_accepted": False,
         "F_accepted": False,
     }
-    if sdk == CURRENT_SDK:
+    if sdk in OBSERVED_PROFILES:
         previous_derivation = sha(canonical(manifest))
         manifest.update(
             schema="motionwright.fixedtxt.observation-overlay/5",
-            producer_sdk_revision=sdk, producer_sdk_tree=CURRENT_SDK_TREE,
+            producer_sdk_revision=sdk, producer_sdk_tree=OBSERVED_PROFILES[sdk][0],
             previous_observer_derivation_sha256=previous_derivation,
             derived=observed_descriptors(sdk),
         )
@@ -721,7 +736,7 @@ def build_bundle(historical_red: bytes, committed_green: bytes, sdk=None) -> dic
     expected = observed_descriptors(sdk)
     need(len(committed_green) == expected["GREEN"]["bytes"]
          and sha(committed_green) == expected["GREEN"]["sha256"], "committed_observer_green_identity")
-    if sdk == CURRENT_SDK:
+    if sdk in OBSERVED_PROFILES:
         red_attachment, green_attachment = RED_ATTACHMENT.encode(), GREEN_ATTACHMENT.encode()
         need(len(historical_red) == HISTORICAL_BYTES["RED"], "historical_source_identity")
         historical_green = historical_red.replace(red_attachment, green_attachment, 1)
@@ -774,7 +789,9 @@ def validate_bundle_plan(plan: dict) -> bool:
     selected = {arm: sources[arm].get("native_source_sha256") for arm in HISTORICAL}
     context = plan.get("context")
     sdk = context.get("semwright_sha") if type(context) is dict else None
-    known = (*OBSERVED.values(), *CURRENT_OBSERVED.values())
+    known = set(OBSERVED.values())
+    for _, pair, _ in OBSERVED_PROFILES.values():
+        known.update(pair.values())
     if not any(value in known for value in selected.values()):
         return False
     need(selected == observed_pair(sdk), "observer_pair_partial_or_foreign")
@@ -786,7 +803,7 @@ def validate_bundle_plan(plan: dict) -> bool:
                  for arm in HISTORICAL),
          "observer_pair_common_pinned_sdk")
     need(type(plan.get("members")) is list, "observer_member_roster")
-    need(sdk != CURRENT_SDK or tree == CURRENT_SDK_TREE, "observer_candidate_sdk_tree")
+    need(sdk not in OBSERVED_PROFILES or tree == OBSERVED_PROFILES[sdk][0], "observer_candidate_sdk_tree")
     expected = bundle_descriptors(sdk)
     actual = {}
     for row in plan["members"]:

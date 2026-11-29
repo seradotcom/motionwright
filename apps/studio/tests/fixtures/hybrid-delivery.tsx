@@ -58,7 +58,7 @@ Object.assign(window,{__TAURI_INTERNALS__:{invoke:async(command:string,args:{req
   if(command==="production_runtime_status")return {
     status:"ready",version_compatible:true,expected_version:"1.0.0",observed_version:"1.0.0",
     executable_sha256:"d".repeat(64),connection_identity:"e".repeat(64),
-    pinned_revision:"00ef6d6bb7d842827e8a5dcf00a417199aa72188",
+    pinned_revision:"79b26b4164408356a53d1257765c2c2c0b344b25",
   };
   if(command==="native_hybrid_preflight")return {
     schema:"motionwright.hybrid-source-preflight/1",...scope(request),

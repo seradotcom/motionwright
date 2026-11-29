@@ -451,8 +451,9 @@ class OriginalBudgetAndPreparationTests(unittest.TestCase):
         original = fixed.strict(self.p,512*1024)
         request = source_request(self.current,original)
         import native_fixedtxt_observer_overlay as overlay
-        if self.current["semwright_sha"] == overlay.CURRENT_SDK:
-            request["semwright_tree"] = overlay.CURRENT_SDK_TREE
+        profile = overlay.OBSERVED_PROFILES.get(self.current["semwright_sha"])
+        if profile is not None:
+            request["semwright_tree"] = profile[0]
         source = {'files':{row['path']:row['sha256'] for row in original['source_bindings']}}
         known = {('inputs',fixed.CYCLE_MEMBER):self.q,('control','request.original.json'):route.canonical(request)}
         # This older structural fixture has no observed source bundle. Its
@@ -897,9 +898,33 @@ class FixedTxtSourceKitPinTests(unittest.TestCase):
         rust = (root / 'crates/native/examples/native-film180-e2e.rs').read_text()
         block = rust.split('const OBSERVED_NATIVE_SOURCES:', 1)[1].split('];', 1)[0]
         pins = set(re.findall(r'\(\s*"(RED|GREEN)",\s*"([0-9a-f]{64})",?\s*\)', block))
-        self.assertEqual(pins, set(overlay.OBSERVED.items()) | set(overlay.CURRENT_OBSERVED.items()))
+        successor = "79b26b4164408356a53d1257765c2c2c0b344b25"
+        successor_pair = {
+            "RED": "7ba1d0866ad71b9a515bb1aa68588038f75a3c2528e9297ba99caa4a5a3a6d0a",
+            "GREEN": "6b60ea15a56fe4413f0f4ab1120535a5014966190f38b5a46f6300df1c856df0",
+        }
+        self.assertEqual(route.reviewed_pair(successor), successor_pair)
+        self.assertEqual(overlay.observed_pair(successor), successor_pair)
+        self.assertEqual(pins, set(overlay.OBSERVED.items()) | set(overlay.CURRENT_OBSERVED.items())
+                         | set(successor_pair.items()))
         self.assertEqual(route.PAIR, overlay.OBSERVED)
         self.assertEqual(route.reviewed_pair(overlay.CURRENT_SDK), overlay.CURRENT_OBSERVED)
+
+        from native_fixedtxt_g2_admission import verify_text_pixel_host_samples
+        frames = [0, 29, 30, 45, 119, 120, 179]
+        config = {"textPixelObservationFrames": frames}
+        manifest = {"plan": {"text_pixel_observation_frames": frames}}
+        for pair in (overlay.OBSERVED, overlay.CURRENT_OBSERVED, successor_pair):
+            for arm in ("RED", "GREEN"):
+                plan = {"fixture": "fixed-counter-captions", "arm": arm,
+                        "arm_sources": {side: {"native_source_sha256": digest}
+                                        for side, digest in pair.items()}}
+                verify_text_pixel_host_samples(plan, config, manifest)
+                other_arm = "GREEN" if arm == "RED" else "RED"
+                plan["arm_sources"][arm]["native_source_sha256"] = pair[other_arm]
+                with self.assertRaisesRegex(fixed.FixedTxtRejected,
+                                            "fixedtxt-v2-text-pixel-profile-foreign-observer"):
+                    verify_text_pixel_host_samples(plan, config, manifest)
 
         # Cross-language producer/selector contract. Derive the filename from
         # the actual Python argv, Rust command route, retained directory and
@@ -1805,7 +1830,9 @@ class ReusedObserverBundleTests(unittest.TestCase):
                                     for name, desc in descriptors.items() if name in names]}
 
             for revision, source_tree, pair in (("b" * 40, "c" * 40, overlay.OBSERVED),
-                                                  (sdk, tree, current_pair)):
+                                                  (sdk, tree, current_pair),
+                                                  (overlay.SHOT_CLOCK_SDK, overlay.SHOT_CLOCK_TREE,
+                                                   overlay.SHOT_CLOCK_OBSERVED)):
                 with self.subTest(sdk=revision):
                     descriptors = overlay.bundle_descriptors(revision)
                     args = (revision, source_tree, pair, descriptors)
@@ -1820,6 +1847,15 @@ class ReusedObserverBundleTests(unittest.TestCase):
                 overlay.validate_bundle_plan(plan(selected, sdk, "c" * 40, current_pair, descriptors))
             with self.assertRaises(overlay.OverlayRejected):
                 overlay.validate_bundle_plan(plan(selected, "b" * 40, tree, current_pair, descriptors))
+            successor = overlay.SHOT_CLOCK_SDK
+            successor_descriptors = overlay.bundle_descriptors(successor)
+            with self.assertRaisesRegex(overlay.OverlayRejected, "observer_candidate_sdk_tree"):
+                overlay.validate_bundle_plan(plan(selected, successor, tree, overlay.SHOT_CLOCK_OBSERVED,
+                                                  successor_descriptors))
+            mixed = {"RED": current_pair["RED"], "GREEN": overlay.SHOT_CLOCK_OBSERVED["GREEN"]}
+            with self.assertRaisesRegex(overlay.OverlayRejected, "observer_pair_partial_or_foreign"):
+                overlay.validate_bundle_plan(plan(selected, successor, overlay.SHOT_CLOCK_TREE, mixed,
+                                                  successor_descriptors))
 
     def test_reused_source_and_asset_paths_stay_inside_the_original_input_root(self):
         import native_fixedtxt_session as serial
