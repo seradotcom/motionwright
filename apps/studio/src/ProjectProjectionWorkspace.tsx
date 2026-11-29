@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { ProjectReadSupersededError } from "./projectMutation";
 import {
-  PROJECT_SCENE_PAGE_SIZE, readProjectionNodesWithinBudget, readProjectionScenesWithinBudget,
+  PROJECT_SCENE_PAGE_SIZE, readProjectionAssets, readProjectionNodesWithinBudget, readProjectionScenesWithinBudget,
+  type ProjectionAssetCursor, type ProjectionAssetPage,
   type ProjectionNodeCursor, type ProjectionNodePage, type ProjectionSceneCursor, type ProjectionScenePage,
   type ProjectionSceneSummary, type StudioProjectView,
 } from "./projectProjection";
@@ -27,10 +28,12 @@ export default function ProjectProjectionWorkspace({ view, busy, notice, read, o
   const [nodePages, setNodePages] = useState<{
     scene: ProjectionSceneSummary; page: ProjectionNodePage; earlier: number[];
   } | null>(null);
+  const [assetPages, setAssetPages] = useState<{ page: ProjectionAssetPage; earlier: number[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setScenePages({ page: view.scenes, earlier: [] });
     setNodePages(null);
+    setAssetPages(null);
     setError(null);
   }, [view]);
   const { head } = view;
@@ -55,6 +58,12 @@ export default function ProjectProjectionWorkspace({ view, busy, notice, read, o
     () => readProjectionNodesWithinBudget(head, scene, cursor, limit),
     page => setNodePages({ scene, page, earlier }),
   ));
+  const assetPage = (cursor: ProjectionAssetCursor | null, earlier: number[] = [], limit?: number) => perform(() => read(
+    () => readProjectionAssets(head, cursor, limit),
+    page => setAssetPages({ page, earlier }),
+  ));
+  const assets = assetPages?.page;
+  const previousAssetStart = assetPages?.earlier.at(-1);
   const loadedNodes = new Set(nodes?.items.map(node => node.id.toLowerCase()) ?? []);
   const reference = (id: string) => id + (loadedNodes.has(id.toLowerCase()) ? " — loaded on this page" : " — not loaded on this page");
   const previousSceneStart = earlierScenes.at(-1);
@@ -67,7 +76,7 @@ export default function ProjectProjectionWorkspace({ view, busy, notice, read, o
           <p className="eyebrow">Saved pages</p>
           <h1>{head.title}</h1>
           <p>Revision {head.identity.revision}</p>
-          <p>Browse saved scenes and nodes one page at a time. Open the editor to edit the complete project.</p>
+          <p>Browse saved scenes, nodes and assets one page at a time. Open the editor to edit the complete project.</p>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
           <button type="button" className="button" disabled={busy} onClick={onLibrary}>Open project library</button>
@@ -106,6 +115,34 @@ export default function ProjectProjectionWorkspace({ view, busy, notice, read, o
                 if (scenes.next_cursor) void scenePage(scenes.next_cursor, [...earlierScenes, scenes.start_ordinal]);
               }}>Next scenes</button>
           </nav>
+        </section>
+        <section aria-label="Saved assets">
+          <h2>{assets ? range("Assets", assets.start_ordinal, assets.items.length, assets.total_assets) : "Saved assets"}</h2>
+          {!assets || !assetPages ? (
+            <button type="button" className="button" disabled={busy}
+              onClick={() => void assetPage(null)}>Browse saved assets</button>
+          ) : <>
+            {!assets.items.length ? <p>No saved assets.</p> : (
+              <ol start={assets.start_ordinal + 1} aria-label="Loaded saved assets">
+                {assets.items.map(asset => <li key={asset.id} style={{ marginBottom: "12px", overflowWrap: "anywhere" }}>
+                  <strong>{asset.name}</strong><span> · {asset.media_type}</span>
+                  <p>{asset.content_sha256 ? "Stored SHA-256: " + asset.content_sha256 : "No stored content digest."}</p>
+                </li>)}
+              </ol>
+            )}
+            <nav aria-label="Asset pages" style={{ display: "flex", gap: "8px" }}>
+              <button type="button" className="button" disabled={busy || previousAssetStart === undefined}
+                onClick={() => {
+                  if (previousAssetStart === undefined) return;
+                  void assetPage({ identity: head.identity, next_ordinal: previousAssetStart },
+                    assetPages.earlier.slice(0, -1), assets.start_ordinal - previousAssetStart);
+                }}>Previous assets</button>
+              <button type="button" className="button" disabled={busy || !assets.next_cursor}
+                onClick={() => {
+                  if (assets.next_cursor) void assetPage(assets.next_cursor, [...assetPages.earlier, assets.start_ordinal]);
+                }}>Next assets</button>
+            </nav>
+          </>}
         </section>
         <section aria-label="Saved nodes">
           <h2>{selected ? selected.name : "Choose a saved scene"}</h2>

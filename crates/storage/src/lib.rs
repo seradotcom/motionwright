@@ -89,9 +89,10 @@ pub use production::{
 };
 pub use project_creation::{ProjectCreationIntent, ProjectCreationOutcome};
 pub use project_projection::{
-    MAX_NODE_PAGE_ITEMS, MAX_PROJECTION_RESPONSE_BYTES, MAX_SCENE_PAGE_ITEMS, NodePage,
-    NodePageCursor, ProjectionError, ProjectionHead, ProjectionIdentity, ProjectionResult,
-    ScenePage, ScenePageCursor, SceneRef, SceneSummary,
+    AssetPage, AssetPageCursor, MAX_ASSET_PAGE_ITEMS, MAX_NODE_PAGE_ITEMS,
+    MAX_PROJECTION_RESPONSE_BYTES, MAX_SCENE_PAGE_ITEMS, NodePage, NodePageCursor, ProjectionError,
+    ProjectionHead, ProjectionIdentity, ProjectionResult, ScenePage, ScenePageCursor, SceneRef,
+    SceneSummary,
 };
 pub use read_only::StoreReader;
 pub use render_window_cache::{

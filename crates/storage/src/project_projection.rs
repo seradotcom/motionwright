@@ -2,7 +2,7 @@
 //! it is not admission of the entire project or authority to mutate it.
 use crate::{StorageError, Store, StoredProjectRow};
 use motionwright_domain::{
-    CanvasNode, DomainError, LEGACY_PROJECT_SCHEMA_VERSION, PROJECT_SCHEMA_VERSION, Project,
+    Asset, CanvasNode, DomainError, LEGACY_PROJECT_SCHEMA_VERSION, PROJECT_SCHEMA_VERSION, Project,
     RationalTime, RendererKind, RevisionStamp, SceneStatus,
 };
 use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, params, types::ValueRef};
@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 pub const MAX_SCENE_PAGE_ITEMS: u16 = 64;
 pub const MAX_NODE_PAGE_ITEMS: u16 = 128;
+pub const MAX_ASSET_PAGE_ITEMS: u16 = 64;
 pub const MAX_PROJECTION_RESPONSE_BYTES: usize = 1_048_576;
 // SQLite BLOB byte counts use database encoding. UTF-16 needs at most twice
 // the UTF-8 budget; borrowed UTF-8 bytes are checked before deserialization.
@@ -98,6 +99,13 @@ pub struct ScenePageCursor {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AssetPageCursor {
+    pub identity: ProjectionIdentity,
+    pub next_ordinal: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NodePageCursor {
     pub identity: ProjectionIdentity,
     pub scene: SceneRef,
@@ -154,6 +162,15 @@ pub struct ScenePage {
     pub start_ordinal: u32,
     pub items: Vec<SceneSummary>,
     pub next_cursor: Option<ScenePageCursor>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AssetPage {
+    pub identity: ProjectionIdentity,
+    pub total_assets: u32,
+    pub start_ordinal: u32,
+    pub items: Vec<Asset>,
+    pub next_cursor: Option<AssetPageCursor>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -246,6 +263,58 @@ impl Store {
             let page = ScenePage {
                 identity: head.identity,
                 total_scenes: head.scene_count,
+                start_ordinal: start,
+                items,
+                next_cursor,
+            };
+            enforce_response_budget(&page)?;
+            Ok(page)
+        })?;
+        tx.commit()?;
+        Ok(page)
+    }
+
+    /// List saved asset metadata without inspecting any CAS blob.
+    pub fn project_asset_page(
+        &mut self,
+        identity: &ProjectionIdentity,
+        cursor: Option<&AssetPageCursor>,
+        limit: u16,
+    ) -> ProjectionResult<AssetPage> {
+        identity.checked_stamp()?;
+        let start = match cursor {
+            Some(cursor) if &cursor.identity == identity => cursor.next_ordinal,
+            Some(_) => return Err(invalid("asset cursor belongs to another snapshot")),
+            None => 0,
+        };
+        validate_limit(limit, MAX_ASSET_PAGE_ITEMS)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let page = with_projection_jsonb(&tx, identity.project_id, |document| {
+            let head = read_head(&tx, identity.project_id, document)?;
+            require_identity(identity, &head.identity)?;
+            let total_assets = read_asset_count(&tx, document)?;
+            let end = checked_end(start, limit, total_assets)?;
+            let mut ids = std::collections::BTreeSet::new();
+            let items = read_object_page(&tx, document, "$.assets", start, end, |json| {
+                let asset: Asset = serde_json::from_str(json)?;
+                asset.validate().map_err(|_| {
+                    invalid("selected asset metadata violates its domain constraints")
+                })?;
+                if !ids.insert(asset.id) {
+                    return Err(invalid("duplicate asset ID in the selected page"));
+                }
+                Ok(asset)
+            })?;
+            require_contiguous_count(items.len(), start, end)?;
+            let next_cursor = (end < total_assets).then(|| AssetPageCursor {
+                identity: head.identity.clone(),
+                next_ordinal: end,
+            });
+            let page = AssetPage {
+                identity: head.identity,
+                total_assets,
                 start_ordinal: start,
                 items,
                 next_cursor,
@@ -645,7 +714,21 @@ fn read_scene_summaries(
     Ok(items)
 }
 
-const NODE_PAGE_SQL: &str = r#"
+// Asset authority is checked only when this collection is actually read.
+fn read_asset_count(tx: &Transaction<'_>, document: &[u8]) -> ProjectionResult<u32> {
+    let count: Option<u32> = tx.query_row(
+        r#"SELECT CASE WHEN json_type(?1,'$.assets') = 'array'
+            AND (SELECT count(*) FROM json_each(?1) WHERE key = 'assets') = 1
+            AND NOT EXISTS (SELECT 1 FROM json_each(?1)
+                WHERE key = 'assets' AND instr(fullkey, '\u0000') > 0)
+        THEN json_array_length(?1,'$.assets') END"#,
+        [document],
+        |row| row.get(0),
+    )?;
+    count.ok_or_else(|| invalid("invalid or ambiguous assets array"))
+}
+
+const OBJECT_PAGE_SQL: &str = r#"
 SELECT item.key, item.type, length(CAST(item.value AS BLOB)),
     CASE WHEN item.type = 'object' AND length(CAST(item.value AS BLOB)) <= ?5
          THEN item.value END
@@ -663,7 +746,29 @@ fn read_nodes(
     duration: RationalTime,
 ) -> ProjectionResult<Vec<CanvasNode>> {
     let path = format!("$.scenes[{scene_ordinal}].nodes");
-    let mut statement = tx.prepare(NODE_PAGE_SQL)?;
+    read_object_page(tx, document, &path, start, end, |json| {
+        let node: CanvasNode = serde_json::from_str(json)?;
+        node.validate()?;
+        if node
+            .keyframes
+            .iter()
+            .any(|keyframe| keyframe.at >= duration)
+        {
+            return Err(invalid("canvas keyframe exceeds its scene interval"));
+        }
+        Ok(node)
+    })
+}
+
+fn read_object_page<T>(
+    tx: &Transaction<'_>,
+    document: &[u8],
+    path: &str,
+    start: u32,
+    end: u32,
+    mut decode: impl FnMut(&str) -> ProjectionResult<T>,
+) -> ProjectionResult<Vec<T>> {
+    let mut statement = tx.prepare(OBJECT_PAGE_SQL)?;
     let mut rows = statement.query(params![
         document,
         path,
@@ -676,10 +781,10 @@ fn read_nodes(
     let mut ordinal = start;
     while let Some(row) = rows.next()? {
         if row.get::<_, i64>(0)? != i64::from(ordinal) {
-            return Err(invalid("node page order is not contiguous"));
+            return Err(invalid("object page order is not contiguous"));
         }
         if text(row, 1, 16)? != "object" {
-            return Err(invalid("node is not an object"));
+            return Err(invalid("selected page item is not an object"));
         }
         let source_bytes = usize::try_from(row.get::<_, i64>(2)?).map_err(|_| too_large())?;
         if source_bytes > MAX_SQL_FRAGMENT_BYTES {
@@ -687,19 +792,10 @@ fn read_nodes(
         }
         let json = text(row, 3, MAX_PROJECTION_RESPONSE_BYTES)?;
         add_input_bytes(&mut input_bytes, json.len())?;
-        let node: CanvasNode = serde_json::from_str(json)?;
-        node.validate()?;
-        if node
-            .keyframes
-            .iter()
-            .any(|keyframe| keyframe.at >= duration)
-        {
-            return Err(invalid("canvas keyframe exceeds its scene interval"));
-        }
-        items.push(node);
+        items.push(decode(json)?);
         ordinal = ordinal
             .checked_add(1)
-            .ok_or_else(|| invalid("node ordinal overflow"))?;
+            .ok_or_else(|| invalid("object page ordinal overflow"))?;
     }
     Ok(items)
 }
@@ -762,6 +858,64 @@ mod tests {
                 params![project_id.to_string(), raw],
             )
             .unwrap();
+    }
+
+    #[test]
+    fn asset_pages_preserve_saved_metadata_without_opening_blobs() {
+        let (_directory, mut store, project) = persisted();
+        let original_id = Uuid::now_v7();
+        let mut document = serde_json::to_value(&project).unwrap();
+        let digest = "ab".repeat(32);
+        document["assets"] = json!([
+            {"id": original_id, "name": "Recorded original", "media_type": "video/mp4",
+                "content_sha256": digest, "source_revision": "source-1"},
+            {"id": Uuid::now_v7(), "name": "Reference only", "media_type": "text/plain",
+                "content_sha256": null, "source_revision": null}
+        ]);
+        let raw = serde_json::to_string(&document).unwrap();
+        replace_document(&store, project.id, &raw);
+        let head = store.project_projection_head(project.id).unwrap();
+        let first = store.project_asset_page(&head.identity, None, 1).unwrap();
+        assert_eq!(first.total_assets, 2);
+        assert_eq!(first.items[0].id, original_id);
+        assert_eq!(first.items[0].content_sha256, Some(digest));
+        let cursor = first.next_cursor.unwrap();
+        let second = store
+            .project_asset_page(&head.identity, Some(&cursor), 1)
+            .unwrap();
+        assert_eq!(second.start_ordinal, 1);
+        assert_eq!(second.items[0].name, "Reference only");
+        assert!(second.next_cursor.is_none());
+        assert!(
+            store
+                .project_asset_page(&head.identity, None, MAX_ASSET_PAGE_ITEMS + 1)
+                .is_err()
+        );
+
+        // Selecting a page admits its array independently of scene-only readers.
+        for suffix in [r#","assets":[]}"#, r#","assets\u0000tail":[]}"#] {
+            let ambiguous = format!("{}{suffix}", raw.strip_suffix('}').unwrap());
+            replace_document(&store, project.id, &ambiguous);
+            assert!(matches!(
+                store.project_asset_page(&head.identity, None, 1),
+                Err(ProjectionError::Invalid(_))
+            ));
+        }
+        replace_document(&store, project.id, &raw);
+        store
+            .apply(
+                project.id,
+                &project.stamp(),
+                "new-project-revision",
+                &Change::RenameProject {
+                    title: "Renamed".into(),
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            store.project_asset_page(&head.identity, Some(&cursor), 1),
+            Err(ProjectionError::Storage(StorageError::Conflict { .. }))
+        ));
     }
 
     #[test]

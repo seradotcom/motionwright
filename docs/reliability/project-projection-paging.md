@@ -1,12 +1,16 @@
 # Revision-bound project pages
 
-The storage and service layers expose three read-only operations:
+The storage and service layers expose the following read-only operations:
 
 - `project_projection_head(project_id)` returns the row-authoritative identity,
   title, document schema, scene count, and stored document byte count.
 - `project_scene_page(identity, cursor, limit)` returns ordered scene summaries.
 - `project_scene_nodes(identity, scene, cursor, limit)` returns complete canvas
   nodes from one addressed scene.
+- `project_asset_page(identity, cursor, limit)` returns up to 64 saved asset
+  metadata records in document order. It reports recorded digests and source
+  revisions. It does not open or verify CAS files.
+
 
 The head and page operations do not deserialize a full `Project` or return
 `document_json` to Rust. They query the persisted document using SQLite JSON1.
@@ -62,7 +66,7 @@ single-item budget remains a complete node in storage; the API does not
 truncate it or redefine the project's validity.
 
 These bounds are operational limits. They are not an acceptance latency target
-for large projects.
+for large projects. Studio loads asset metadata on demand in the saved-pages view.
 
 ## Consumers and validation
 

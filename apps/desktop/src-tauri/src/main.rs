@@ -556,6 +556,20 @@ async fn project_projection_head(
 }
 
 #[tauri::command]
+async fn project_asset_page(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: project_projection::Assets,
+) -> Result<motionwright_service::AssetPage, motionwright_service::ProjectionFailure> {
+    let service = state.service.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        project_projection::assets(&service, request)
+    })
+    .await
+    .map_err(|_| motionwright_service::ProjectionFailure::Unavailable)?
+}
+
+#[tauri::command]
 async fn project_scene_page(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
@@ -5575,6 +5589,7 @@ fn main() {
             project_projection_head,
             project_scene_page,
             project_scene_nodes,
+            project_asset_page,
             semantic_graph_authoring_context,
             semantic_graph_operation_recovery,
             scene_boundary_authoring_context,

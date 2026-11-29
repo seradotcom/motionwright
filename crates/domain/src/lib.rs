@@ -454,7 +454,8 @@ pub struct Asset {
 }
 
 impl Asset {
-    fn validate(&self) -> Result<()> {
+    /// Validate the saved metadata without opening the original media.
+    pub fn validate(&self) -> Result<()> {
         if self.name.trim().is_empty() || self.name.len() > 512 {
             return Err(DomainError::Invalid("asset name is out of bounds".into()));
         }

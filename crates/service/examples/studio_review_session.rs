@@ -543,6 +543,10 @@ impl Session {
                 &self.service,
                 projection_request(args)?,
             )),
+            "project_asset_page" => projection_encoded(project_projection::assets(
+                &self.service,
+                projection_request(args)?,
+            )),
             "project_scene_nodes" => projection_encoded(project_projection::nodes(
                 &self.service,
                 projection_request(args)?,

@@ -5,7 +5,7 @@ import {
   canonicalRevision, compareDecimalRevision, projectionUuid, sameProjectionRevision, validProjectionRevision,
   type ProjectionRevision, type ProjectViewRevision,
 } from "./projectMutation";
-import type { Bootstrap, CanvasNode, RationalTime, RendererKind, SceneStatus } from "./types";
+import type { Asset, Bootstrap, CanvasNode, RationalTime, RendererKind, SceneStatus } from "./types";
 
 export type ProjectionIdentity = ProjectionRevision;
 export interface ProjectionHead {
@@ -26,6 +26,11 @@ export interface ProjectionScenePage {
   identity: ProjectionIdentity; total_scenes: number; start_ordinal: number;
   items: ProjectionSceneSummary[]; next_cursor: ProjectionSceneCursor | null;
 }
+export type ProjectionAssetCursor = ProjectionSceneCursor;
+export interface ProjectionAssetPage {
+  identity: ProjectionIdentity; total_assets: number; start_ordinal: number;
+  items: Asset[]; next_cursor: ProjectionAssetCursor | null;
+}
 export interface ProjectionNodePage {
   identity: ProjectionIdentity; scene: ProjectionSceneRef; total_nodes: number; start_ordinal: number;
   items: Readonly<CanvasNode>[]; next_cursor: ProjectionNodeCursor | null;
@@ -37,10 +42,11 @@ export type StudioProjectView =
 
 export const PROJECT_AUTO_SCENE_THRESHOLD = 64;
 export const PROJECT_SCENE_PAGE_SIZE = 64;
+export const PROJECT_ASSET_PAGE_SIZE = 64;
 export const PROJECT_NODE_PAGE_SIZE = 128;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_EDITOR_REVISION = "9007199254740991";
-type ProjectionCommand = "project_projection_head" | "project_scene_page" | "project_scene_nodes";
+type ProjectionCommand = "project_projection_head" | "project_scene_page" | "project_scene_nodes" | "project_asset_page";
 export type ProjectionInvoke = (command: ProjectionCommand, args: { request: unknown }) => Promise<unknown>;
 const desktopInvoke: ProjectionInvoke = (command, args) => invoke(command, args);
 
@@ -185,6 +191,35 @@ export async function readProjectionNodes(head: ProjectionHead, scene: Projectio
         || !sceneRef(next.scene) || !sameScene(next.scene, ref) || next.next_ordinal !== end) rejectPage();
   } else if (value.next_cursor !== null) rejectPage();
   return value as unknown as ProjectionNodePage;
+}
+
+export async function readProjectionAssets(head: ProjectionHead, cursor: ProjectionAssetCursor | null = null,
+  limit = PROJECT_ASSET_PAGE_SIZE, call: ProjectionInvoke = desktopInvoke): Promise<ProjectionAssetPage> {
+  const start = requestStart(cursor, head.identity, 0xffff_ffff, limit, PROJECT_ASSET_PAGE_SIZE);
+  const value = await read("project_asset_page", { identity: head.identity, cursor, limit }, call);
+  responseBudget(value);
+  if (!record(value) || !keys(value, ["identity", "total_assets", "start_ordinal", "items", "next_cursor"])
+      || !count(value.total_assets) || start > value.total_assets || value.start_ordinal !== start
+      || !Array.isArray(value.items)) rejectPage();
+  requireIdentity(value.identity, head.identity);
+  const end = Math.min(start + limit, value.total_assets);
+  if (value.items.length !== end - start) rejectPage();
+  const ids = new Set<string>();
+  const encoder = new TextEncoder();
+  for (const item of value.items as unknown[]) {
+    if (!record(item) || !keys(item, ["id", "name", "media_type", "content_sha256", "source_revision"])
+        || !projectionUuid(item.id) || ids.has(item.id.toLowerCase())
+        || typeof item.name !== "string" || /^\p{White_Space}*$/u.test(item.name) || encoder.encode(item.name).length > 512
+        || typeof item.media_type !== "string" || !item.media_type || /\p{White_Space}/u.test(item.media_type)
+        || encoder.encode(item.media_type).length > 255
+        || !(item.content_sha256 === null || (typeof item.content_sha256 === "string"
+          && /^[0-9a-f]{64}$/.test(item.content_sha256)))
+        || !(item.source_revision === null || (typeof item.source_revision === "string"
+          && encoder.encode(item.source_revision).length <= 512 && !/\p{Cc}/u.test(item.source_revision)))) rejectPage();
+    ids.add(item.id.toLowerCase());
+  }
+  if (end < value.total_assets ? !validCursor(value.next_cursor, head.identity, end) : value.next_cursor !== null) rejectPage();
+  return value as unknown as ProjectionAssetPage;
 }
 
 async function fitProjectionPage<T>(
