@@ -50,6 +50,20 @@ impl Store {
         offset: Option<usize>,
         limit: usize,
     ) -> Result<AssetIntegrityPage> {
+        let inspect = self.prepare_asset_integrity_page(project_id, expected, offset, limit)?;
+        Ok(inspect())
+    }
+
+    /// Copy only the selected asset identities so the caller can release its
+    /// Store lock before hashing. The caller must recheck the project revision
+    /// before publishing this observation as current.
+    pub fn prepare_asset_integrity_page(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        offset: Option<usize>,
+        limit: usize,
+    ) -> Result<impl FnOnce() -> AssetIntegrityPage + use<>> {
         if !(1..=MAX_ASSET_INTEGRITY_PAGE).contains(&limit) {
             return Err(StorageError::Domain(DomainError::Invalid(
                 "Asset integrity page size must be 1–16".into(),
@@ -76,61 +90,73 @@ impl Store {
             )));
         }
         let end = start.saturating_add(limit).min(project.assets.len());
-        let mut remaining = MAX_INTEGRITY_PAGE_BYTES;
-        let mut checked_bytes = 0;
-        // One content-addressed source may be referenced by multiple assets.
-        // Reuse the same verified result in a page, never skip the first hash.
-        let mut checked_sources: HashMap<&str, (AssetIntegrityStatus, Option<u64>)> =
-            HashMap::new();
-        let mut items = Vec::with_capacity(end - start);
-        for asset in &project.assets[start..end] {
-            let (status, size_bytes) = match asset.content_sha256.as_deref() {
-                None => (AssetIntegrityStatus::NotContentAddressed, None),
-                Some(digest) => {
-                    if let Some(cached) = checked_sources.get(digest) {
-                        *cached
-                    } else {
-                        let before = remaining;
-                        let result = self.inspect_integrity_digest(digest, &mut remaining);
-                        checked_bytes += before - remaining;
-                        checked_sources.insert(digest, result);
-                        result
+        let total_assets = project.assets.len();
+        let generation = project.generation;
+        let revision = project.revision;
+        let assets: Vec<_> = project.assets[start..end]
+            .iter()
+            .map(|asset| {
+                let source = asset
+                    .content_sha256
+                    .as_ref()
+                    .map(|digest| (digest.clone(), self.blob_path(digest).ok()));
+                (asset.id, source)
+            })
+            .collect();
+        let blob_root = self.blob_root.clone();
+        Ok(move || {
+            let mut remaining = MAX_INTEGRITY_PAGE_BYTES;
+            // Several assets may reference one blob. Charge its hash once.
+            let mut checked_sources = HashMap::new();
+            let items = assets
+                .iter()
+                .map(|(asset_id, source)| {
+                    let (status, size_bytes) = match source {
+                        None => (AssetIntegrityStatus::NotContentAddressed, None),
+                        Some((_, None)) => (AssetIntegrityStatus::Unsafe, None),
+                        Some((digest, Some(path))) => {
+                            *checked_sources.entry(digest.as_str()).or_insert_with(|| {
+                                Self::inspect_integrity_digest(
+                                    &blob_root,
+                                    path,
+                                    digest,
+                                    &mut remaining,
+                                )
+                            })
+                        }
+                    };
+                    AssetIntegrityRecord {
+                        asset_id: *asset_id,
+                        status,
+                        size_bytes,
                     }
-                }
-            };
-            items.push(AssetIntegrityRecord {
-                asset_id: asset.id,
-                status,
-                size_bytes,
-            });
-        }
-        Ok(AssetIntegrityPage {
-            project_id,
-            generation: project.generation,
-            revision: project.revision,
-            total_assets: project.assets.len(),
-            items,
-            next: (end < project.assets.len()).then_some(end),
-            complete: end == project.assets.len(),
-            checked_bytes,
+                })
+                .collect();
+            AssetIntegrityPage {
+                project_id,
+                generation,
+                revision,
+                total_assets,
+                items,
+                next: (end < total_assets).then_some(end),
+                complete: end == total_assets,
+                checked_bytes: MAX_INTEGRITY_PAGE_BYTES - remaining,
+            }
         })
     }
 
     fn inspect_integrity_digest(
-        &self,
+        blob_root: &Path,
+        path: &Path,
         digest: &str,
         remaining: &mut u64,
     ) -> (AssetIntegrityStatus, Option<u64>) {
-        let path = match self.blob_path(digest) {
-            Ok(path) => path,
-            Err(_) => return (AssetIntegrityStatus::Unsafe, None),
-        };
         // A content-addressed leaf alone cannot provide path isolation when
         // an ancestor shard was swapped for a symlink.
         for directory in [
-            self.blob_root.clone(),
-            self.blob_root.join("sha256"),
-            self.blob_root.join("sha256").join(&digest[..2]),
+            blob_root.to_path_buf(),
+            blob_root.join("sha256"),
+            blob_root.join("sha256").join(&digest[..2]),
         ] {
             match fs::symlink_metadata(&directory) {
                 Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
@@ -141,7 +167,7 @@ impl Store {
                 Err(_) => return (AssetIntegrityStatus::Unreadable, None),
             }
         }
-        let meta = match fs::symlink_metadata(&path) {
+        let meta = match fs::symlink_metadata(path) {
             Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
                 return (AssetIntegrityStatus::Unsafe, None);
             }
@@ -156,7 +182,7 @@ impl Store {
             return (AssetIntegrityStatus::DeferredByBudget, Some(size));
         }
 
-        let mut file = match File::open(&path) {
+        let mut file = match File::open(path) {
             Ok(file) => file,
             Err(_) => return (AssetIntegrityStatus::Unreadable, Some(size)),
         };
@@ -175,7 +201,7 @@ impl Store {
             Ok(result) => result,
             Err(status) => return (status, Some(size)),
         };
-        let unchanged = fs::symlink_metadata(&path).ok().is_some_and(|later| {
+        let unchanged = fs::symlink_metadata(path).ok().is_some_and(|later| {
             if !later.is_file() || later.file_type().is_symlink() || later.len() != size {
                 return false;
             }

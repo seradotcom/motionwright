@@ -485,6 +485,7 @@ fn validate_importable_asset_reader(
 pub struct StudioService {
     store: Arc<Mutex<Store>>,
     file_import_capture: Arc<Mutex<()>>,
+    asset_integrity_scan: Arc<Mutex<()>>,
     import_limits: ImportLimits,
 }
 
@@ -529,6 +530,7 @@ impl StudioService {
         Self {
             store: Arc::new(Mutex::new(store)),
             file_import_capture: Arc::new(Mutex::new(())),
+            asset_integrity_scan: Arc::new(Mutex::new(())),
             import_limits: limits,
         }
     }
@@ -691,9 +693,27 @@ impl StudioService {
         offset: Option<usize>,
         limit: usize,
     ) -> StorageResult<AssetIntegrityPage> {
-        self.store
+        // Preserve one bounded scan at a time while leaving SQLite available
+        // for normal reads and saves during filesystem I/O.
+        let _scan = self.asset_integrity_scan.lock();
+        let inspect = self
+            .store
             .lock()
-            .inspect_asset_integrity_page(project_id, expected, offset, limit)
+            .prepare_asset_integrity_page(project_id, expected, offset, limit)?;
+        #[cfg(test)]
+        asset_integrity_concurrency_tests::before_hash();
+        let report = inspect();
+        let current = self.project(project_id)?.stamp();
+        if current.resource != expected.resource || current.generation != expected.generation {
+            return Err(StorageError::GenerationConflict);
+        }
+        if current.revision != expected.revision {
+            return Err(StorageError::Conflict {
+                expected: expected.revision,
+                actual: current.revision,
+            });
+        }
+        Ok(report)
     }
 
     pub fn projects(&self, limit: usize) -> StorageResult<Vec<Project>> {
@@ -1557,6 +1577,92 @@ impl StudioService {
     ) -> StorageResult<ApplyOutcome> {
         self.require_semantic_graph_write_admission(change)?;
         self.store.lock().apply(id, expected, request_id, change)
+    }
+}
+
+#[cfg(test)]
+mod asset_integrity_concurrency_tests {
+    use super::*;
+    use motionwright_domain::Asset;
+
+    std::thread_local! {
+        static BEFORE_HASH: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) fn before_hash() {
+        if let Some(observe) = BEFORE_HASH.with(|slot| slot.borrow_mut().take()) {
+            observe();
+        }
+    }
+
+    #[test]
+    fn asset_integrity_yields_the_store_and_rejects_a_superseded_page() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("original.txt");
+        let bytes = b"Original asset for the integrity audit.";
+        fs::write(&source, bytes).unwrap();
+        let service = StudioService::open(directory.path().join("studio.sqlite3")).unwrap();
+        let initial = service.create_project("Integrity audit snapshot").unwrap();
+        let blob = service.store.lock().ingest_blob_file(&source).unwrap();
+        let asset_id = Uuid::new_v4();
+        let project = service
+            .apply(
+                initial.id,
+                &initial.stamp(),
+                "register-original-asset",
+                &Change::AddAsset {
+                    asset: Asset {
+                        id: asset_id,
+                        name: "original.txt".into(),
+                        media_type: "text/plain".into(),
+                        content_sha256: Some(blob.sha256),
+                        source_revision: None,
+                    },
+                },
+            )
+            .unwrap()
+            .project;
+        let id = project.id;
+        let stamp = project.stamp();
+        let during_hash = service.clone();
+        let before_edit = stamp.clone();
+        BEFORE_HASH.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                assert!(
+                    during_hash.store.try_lock().is_some(),
+                    "hashing retained the Store"
+                );
+                assert!(during_hash.asset_integrity_scan.try_lock().is_none());
+                during_hash
+                    .apply(
+                        id,
+                        &before_edit,
+                        "edit-during-integrity-read",
+                        &Change::RenameProject {
+                            title: "Edited during integrity audit".into(),
+                        },
+                    )
+                    .unwrap();
+            }));
+        });
+        let result = service.asset_integrity_page(id, &stamp, None, 8);
+        assert!(
+            matches!(result, Err(StorageError::Conflict { expected, actual })
+            if expected == stamp.revision && actual == stamp.revision + 1)
+        );
+
+        let current = service.project(id).unwrap();
+        let report = service
+            .asset_integrity_page(id, &current.stamp(), None, 8)
+            .unwrap();
+        assert!(report.complete);
+        assert_eq!(report.checked_bytes, bytes.len() as u64);
+        assert_eq!(report.items[0].asset_id, asset_id);
+        assert_eq!(
+            report.items[0].status,
+            motionwright_storage::AssetIntegrityStatus::Verified
+        );
     }
 }
 
