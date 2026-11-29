@@ -1,8 +1,8 @@
 /**
  * Actual Studio UI -> shared desktop import module -> StudioService/SQLite/CAS.
  * Own PCM signals and authored words are test inputs, not recorded narration.
- * A lost reply, delay or damaged local copy is an explicit fault arrangement;
- * no Project, receipt, measurement or service response is manufactured.
+ * Lost, delayed or truncated browser replies and damaged local copies are
+ * explicit faults. The accepted projects, receipts and measurements come from Service.
  * These gates do not certify installed Tauri, native delivery or human quality.
  */
 import { createHash, randomUUID } from "node:crypto";
@@ -271,7 +271,9 @@ test("the waveform rejects another measured take and accepts the selected origin
 
   const realInvoke = service.invoke.bind(service);
   let differentReply = true;
+  let omitLastPeak = true;
   const readDigests: string[] = [];
+  const selectedPageRequests: number[] = [];
   service.invoke = async <T>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
     if (command !== "waveform_page") return realInvoke<T>(command, args);
     const request = args.request as Record<string, unknown>;
@@ -280,6 +282,12 @@ test("the waveform rejects another measured take and accepts the selected origin
       request: { ...request, track_id: differentReply ? other.id : selected.id },
     });
     readDigests.push(result.source_sha256);
+    if (!differentReply) selectedPageRequests.push(result.page_index);
+    // Simulate truncation after the real Store supplied its page.
+    if (!differentReply && result.page_index === 1 && omitLastPeak) {
+      omitLastPeak = false;
+      return { ...result, peaks: result.peaks.slice(0, -1) } as T;
+    }
     return result as T;
   };
   cleanup.push(async () => { service.invoke = realInvoke; });
@@ -291,11 +299,19 @@ test("the waveform rejects another measured take and accepts the selected origin
   expect([...new Set(readDigests)]).toEqual([other.source_sha256]);
 
   differentReply = false;
+  await waveform.getByRole("button", { name: "Retry waveform page" }).click();
+  await expect(waveform.getByRole("img", { name: "Measured sample-peak waveform page 1 of 2" })).toBeVisible();
   await button(page, "Brief").click(); await audio(page);
   await expect(waveform.getByRole("img", { name: "Measured sample-peak waveform page 1 of 2" })).toBeVisible();
   await expect(waveform.getByRole("alert")).toHaveCount(0);
   await button(page, "Next waveform page").click();
+  await expect(waveform.getByRole("alert")).toContainText("does not match the selected voice take");
+  await expect(waveform.getByRole("img", { name: "Measured sample-peak waveform page 1 of 2" })).toBeVisible();
+  await expect(button(page, "Next waveform page")).toBeDisabled();
+  await waveform.getByRole("button", { name: "Retry waveform page" }).click();
+  await expect(waveform.getByRole("alert")).toHaveCount(0);
   await expect(waveform.getByRole("img", { name: "Measured sample-peak waveform page 2 of 2" })).toBeVisible();
+  expect(selectedPageRequests.slice(-3)).toEqual([0, 1, 1]);
   expect(readDigests.at(-1)).toBe(selected.source_sha256);
   expect(await service.project(project.id)).toEqual(saved);
 });

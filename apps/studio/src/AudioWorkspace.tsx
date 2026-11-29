@@ -439,10 +439,12 @@ function AudioWorkspaceEditor({
   const [importError, setImportError] = useState<string | null>(null);
   const waveformScope = desktopMode && active ? JSON.stringify([
     project.id, project.generation, active.id, active.source_sha256, active.sample_rate_hz, active.channels,
+    active.measured_duration.num, active.measured_duration.den,
   ]) : null;
   const [waveformNavigation, setWaveformNavigation] = useState<{ scope: string | null; index: number }>({ scope: null, index: 0 });
   const [waveformReply, setWaveformReply] = useState<{ scope: string; page: WaveformPage | null; error: string | null } | null>(null);
   const [waveformBusy, setWaveformBusy] = useState(false);
+  const [waveformRetry, setWaveformRetry] = useState(0);
   const waveformPageIndex = waveformNavigation.scope === waveformScope ? waveformNavigation.index : 0;
   const currentWaveform = waveformReply?.scope === waveformScope ? waveformReply : null;
   const waveform = currentWaveform?.page ?? null;
@@ -450,7 +452,9 @@ function AudioWorkspaceEditor({
 
   useEffect(() => {
     setWaveformNavigation(current => current.scope === waveformScope ? current : { scope: waveformScope, index: 0 });
-    setWaveformReply(current => current?.scope === waveformScope && !current.error ? current : null);
+    setWaveformReply(current => current?.scope === waveformScope
+      ? { ...current, error: null }
+      : null);
     if (!waveformScope || !active) {
       setWaveformBusy(false);
       return;
@@ -462,8 +466,11 @@ function AudioWorkspaceEditor({
         if (!cancelled) setWaveformReply({ scope: waveformScope, page, error: null });
       })
       .catch(reason => {
-        if (!cancelled) setWaveformReply({ scope: waveformScope, page: null,
-          error: reason instanceof Error ? reason.message : String(reason) });
+        if (!cancelled) setWaveformReply(current => ({
+          scope: waveformScope,
+          page: current?.scope === waveformScope ? current.page : null,
+          error: reason instanceof Error ? reason.message : String(reason),
+        }));
       })
       .finally(() => {
         if (!cancelled) setWaveformBusy(false);
@@ -471,7 +478,7 @@ function AudioWorkspaceEditor({
     return () => {
       cancelled = true;
     };
-  }, [waveformScope, waveformPageIndex]);
+  }, [waveformScope, waveformPageIndex, waveformRetry]);
 
   const doImport = async () => {
     if (!path.trim() || !desktopMode || sourceLocked) return;
@@ -602,7 +609,9 @@ function AudioWorkspaceEditor({
             {active && desktopMode && waveformError && (
               <div className="waveform-proxy-state error" role="alert">
                 <CircleDashed size={18} />
-                <span>Waveform evidence unavailable: {waveformError}</span>
+                <span>Waveform page {waveformPageIndex + 1} unavailable. {waveformError}</span>
+                <button type="button" className="button compact" disabled={waveformBusy}
+                  onClick={() => setWaveformRetry(retry => retry + 1)}>Retry waveform page</button>
               </div>
             )}
             {active && desktopMode && waveform && (
@@ -629,7 +638,7 @@ function AudioWorkspaceEditor({
                       type="button"
                       className="icon-action"
                       aria-label="Previous waveform page"
-                      disabled={waveformBusy || !waveform.has_previous}
+                      disabled={waveformBusy || waveformError !== null || !waveform.has_previous}
                       onClick={() => setWaveformNavigation({ scope: waveformScope, index: Math.max(0, waveformPageIndex - 1) })}
                     >
                       <ChevronLeft size={14} />
@@ -639,7 +648,7 @@ function AudioWorkspaceEditor({
                       type="button"
                       className="icon-action"
                       aria-label="Next waveform page"
-                      disabled={waveformBusy || !waveform.has_next}
+                      disabled={waveformBusy || waveformError !== null || !waveform.has_next}
                       onClick={() => setWaveformNavigation({ scope: waveformScope, index: waveformPageIndex + 1 })}
                     >
                       <ChevronRight size={14} />

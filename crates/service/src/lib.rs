@@ -1070,6 +1070,10 @@ impl StudioService {
             (track, verify_original, capture_original)
         };
 
+        let duration_matches = |frames: u64| {
+            i128::from(frames) * i128::from(track.measured_duration.den)
+                == i128::from(track.measured_duration.num) * i128::from(track.sample_rate_hz)
+        };
         let fingerprint =
             audio::waveform_fingerprint(&track.source_sha256, audio::WAVEFORM_FRAMES_PER_PEAK)?;
         let scope = format!(
@@ -1101,12 +1105,9 @@ impl StudioService {
                     }
                 };
 
-                let duration_matches = i128::from(summary.total_frames)
-                    * i128::from(track.measured_duration.den)
-                    == i128::from(track.measured_duration.num) * i128::from(track.sample_rate_hz);
                 if summary.sample_rate_hz != track.sample_rate_hz
                     || summary.channels != track.channels
-                    || !duration_matches
+                    || !duration_matches(summary.total_frames)
                 {
                     let _ = fs::remove_file(&temporary);
                     return Err(StorageError::InvalidDerivedCache(
@@ -1136,14 +1137,20 @@ impl StudioService {
             .store
             .lock()
             .prepare_verified_blob_file(&hit.record.blob_sha256, hit.record.size_bytes);
-        audio::read_waveform_page(
+        let page = audio::read_waveform_page(
             capture_proxy()?.into_file(),
             &track.source_sha256,
             track.sample_rate_hz,
             track.channels,
             page_index,
             page_size,
-        )
+        )?;
+        if !duration_matches(page.total_frames) {
+            return Err(StorageError::InvalidDerivedCache(
+                "waveform proxy does not match measured voice-track duration".into(),
+            ));
+        }
+        Ok(page)
     }
 
     /// Return an existing immutable, SHA-256-verified WAV source bound to a
@@ -2354,6 +2361,58 @@ mod audio_import_tests {
         assert!(second.has_previous);
         assert!(!second.has_next);
         assert_eq!(second.source_sha256, track.source_sha256);
+
+        // The same source digest and number of peaks cannot prove cached duration.
+        let fingerprint =
+            audio::waveform_fingerprint(&track.source_sha256, audio::WAVEFORM_FRAMES_PER_PEAK)
+                .unwrap();
+        let hit = service
+            .lookup_derived_cache(&scope, "waveform-proxy", &fingerprint)
+            .unwrap()
+            .unwrap();
+        let cache = temp.path().join("mismatched-duration.mwpeak");
+        let mut cached = fs::read(hit.blob_path).unwrap();
+        assert_eq!(&cached[24..32], &6000_u64.to_le_bytes());
+        cached[24..32].copy_from_slice(&5999_u64.to_le_bytes());
+        fs::write(&cache, cached).unwrap();
+        let structurally_valid = audio::read_waveform_page(
+            File::open(&cache).unwrap(),
+            &track.source_sha256,
+            track.sample_rate_hz,
+            track.channels,
+            1,
+            2,
+        )
+        .unwrap();
+        assert_eq!(structurally_valid.total_frames, 5999);
+        let reimported = service
+            .import_voice_file(
+                imported.id,
+                &imported.stamp(),
+                "second-waveform-import",
+                &source,
+                VoiceImportMetadata {
+                    name: "same-original.wav".into(),
+                    media_type: "audio/wav".into(),
+                    label: "Second reference to the same original".into(),
+                },
+            )
+            .unwrap()
+            .project;
+        let alternate = reimported.audio.voice_tracks.last().unwrap();
+        assert_ne!(track.id, alternate.id);
+        assert_eq!(track.source_sha256, alternate.source_sha256);
+        let alternate_scope = format!(
+            "project:{}:voice:{}:source:{}",
+            reimported.id, alternate.id, alternate.source_sha256
+        );
+        service
+            .put_derived_cache_file(&alternate_scope, "waveform-proxy", &fingerprint, &cache, 3)
+            .unwrap();
+        assert!(matches!(
+            service.waveform_page(reimported.id, alternate.id, 1, 2),
+            Err(StorageError::InvalidDerivedCache(message)) if message.contains("voice-track duration")
+        ));
     }
     #[test]
     fn original_mix_decodes_captured_cas_bytes_despite_a_b_a_replacement() {
