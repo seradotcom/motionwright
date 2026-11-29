@@ -215,7 +215,7 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
         from unittest.mock import Mock
 
         sys.path.insert(0, str(ROOT / "tooling"))
-        from macos_installed_first_use import cold_entry, controls, observe_project
+        import macos_installed_first_use as first_use
 
         ui = Mock()
         ui.top_window.return_value = "window"
@@ -250,9 +250,13 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
         ax.text.side_effect = lambda element, key: attributes.get((element, key), "")
         ax.value.side_effect = lambda element, key: relations.get((element, key))
 
-        self.assertEqual(cold_entry(ui, {}), "opened")
-        self.assertEqual(observe_project(ui, cold=True), "heading")
-        self.assertIsNone(controls(ui, "Open project library", "AXButton", read_attached_heading=True))
+        self.assertEqual(first_use.cold_entry(ui, {}), ("opened", None))
+        receipt = {}
+        first_use.observe_cold_reopen(ui, lambda: None, receipt)
+        self.assertEqual(receipt["cold_entry"], "opened")
+        ui.await_target.assert_called_once()
+        self.assertEqual(first_use.observe_project(ui, cold=True), "heading")
+        self.assertIsNone(first_use.controls(ui, "Open project library", "AXButton", read_attached_heading=True))
         for key in (("group", "AXParent"), ("group", "AXWindow"),
                     ("group", "AXTopLevelUIElement"), ("heading", "AXParent"),
                     ("name", "AXParent")):
@@ -260,13 +264,44 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
                 original = relations[key]
                 relations[key] = "unrelated"
                 try:
-                    self.assertIsNone(cold_entry(ui, {}))
+                    self.assertIsNone(first_use.cold_entry(ui, {}))
                 finally:
                     relations[key] = original
         attributes[("web", "AXRole")] = "AXGroup"
-        self.assertIsNone(cold_entry(ui, {}))
+        self.assertIsNone(first_use.cold_entry(ui, {}))
         ax.actions.assert_not_called()
         ax.perform.assert_not_called()
+
+    def test_cold_saved_button_is_reused_only_while_owned(self) -> None:
+        import sys
+        from unittest.mock import Mock
+
+        sys.path.insert(0, str(ROOT / "tooling"))
+        from macos_installed_first_use import observe_cold_reopen
+
+        for owned in (True, False):
+            with self.subTest(owned=owned):
+                ui = Mock()
+                ui.await_target.side_effect = [("saved", "save-button"), "heading"]
+                ui.ax.owns.return_value = owned
+                ui.ax.text.side_effect = lambda _element, key: {
+                    "AXRole": "AXButton", "AXTitle": "Open Motion study",
+                }.get(key, "")
+                ui.ax.enabled.return_value = True
+                ui.ax.actions.return_value = ("AXPress",)
+                ui.ax.name.return_value = "AXPress"
+                ui.ax.perform.return_value = 0
+                result = {}
+                if owned:
+                    observe_cold_reopen(ui, lambda: None, result)
+                    self.assertEqual(ui.await_target.call_count, 2)
+                    ui.ax.perform.assert_called_once_with("save-button", "AXPress")
+                    self.assertEqual(result["cold_phase"], "heading_verified")
+                else:
+                    with self.assertRaises(ValueError):
+                        observe_cold_reopen(ui, lambda: None, result)
+                    ui.ax.perform.assert_not_called()
+                    self.assertEqual(result["cold_phase"], "select_saved_project")
 
     def test_selected_contract_runs_on_every_macos_only_attempt(self) -> None:
         policy = job_source(self.workflow, "receipt-policy")
