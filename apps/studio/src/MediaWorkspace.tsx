@@ -1,0 +1,116 @@
+import { AudioLines, Box, File, FileText, Film, Image, Plus, Search, X } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { assetPreviewSupported } from "./assetPreview";
+import { normalizeEditorSearch } from "./editorCommandSearch";
+import OriginalAssetPreviewButton from "./OriginalAssetPreview";
+import type { Asset, Project } from "./types";
+import "./media-workspace.css";
+
+export interface AssetDescription {
+  asset: Asset;
+  context: string;
+  qualifier: string;
+}
+
+const assetKinds = {
+  Image: Image, Video: Film, Audio: AudioLines, Model: Box, Document: FileText, File,
+};
+
+function assetKind(mediaType: string): keyof typeof assetKinds {
+  const format = mediaType.split("/", 1)[0];
+  if (format === "image") return "Image";
+  if (format === "video") return "Video";
+  if (format === "audio") return "Audio";
+  if (format === "model") return "Model";
+  if (format === "text" || mediaType === "application/json" || mediaType === "application/pdf") return "Document";
+  return "File";
+}
+
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport }: {
+  project: Project;
+  assets: readonly AssetDescription[];
+  busy: boolean;
+  desktopMode: boolean;
+  renderImport: (close: () => void) => ReactNode;
+}) {
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const groups = useMemo(() => [...new Set(assets.map(item => assetKind(item.asset.media_type)))].sort(), [assets]);
+  const currentType = groups.find(kind => kind === type) ?? "";
+  const visible = useMemo(() => {
+    const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
+    return assets.filter(({ asset, context, qualifier }) => {
+      if (currentType && assetKind(asset.media_type) !== currentType) return false;
+      const text = normalizeEditorSearch([asset.name, asset.media_type, context, qualifier].join(" "));
+      return terms.every(term => text.includes(term));
+    });
+  }, [assets, currentType, query]);
+  const selected = visible.find(item => item.asset.id === selectedId) ?? visible[0];
+  const previewable = selected ? assetPreviewSupported(selected.asset) : false;
+
+  return <section className="workspace-scroll media-workspace" aria-label="Media library">
+    <header className="workspace-heading">
+      <h2>Media</h2>
+      {desktopMode && <button type="button" className="button button-primary" disabled={busy}
+        aria-expanded={importOpen} onClick={() => setImportOpen(open => !open)}>
+        {importOpen ? <X size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Import asset
+      </button>}
+    </header>
+    {desktopMode && importOpen && <div className="media-import">
+      {renderImport(() => setImportOpen(false))}
+    </div>}
+    {!desktopMode && <p className="media-note">Open the desktop app to import or preview original files.</p>}
+    {assets.length === 0 ? <p className="media-note">No assets saved in this project.</p> : <>
+      <div className="media-filters">
+        <label className="media-search"><Search size={16} aria-hidden="true" />
+          <input type="search" aria-label="Find assets" placeholder="Find assets" value={query}
+            onChange={event => setQuery(event.target.value)} />
+        </label>
+        {groups.length > 1 && <select aria-label="Asset type" value={currentType} onChange={event => setType(event.target.value)}>
+          <option value="">All file types</option>
+          {groups.map(kind => <option key={kind}>{kind}</option>)}
+        </select>}
+      </div>
+      {visible.length === 0 ? <p className="media-note" role="status">No matching assets.</p> :
+        <div className="media-layout">
+          <ul className="media-assets" aria-label="Saved assets">
+            {visible.map(({ asset, context, qualifier }) => {
+              const kind = assetKind(asset.media_type);
+              const Glyph = assetKinds[kind];
+              return <li key={asset.id}>
+                <button type="button" className="media-asset-row" aria-pressed={selected?.asset.id === asset.id}
+                  onClick={() => setSelectedId(asset.id)}>
+                  <span className="media-asset-icon"><Glyph size={17} aria-hidden="true" /></span>
+                  <span className="media-asset-label">
+                    <strong>{asset.name}</strong>
+                    <span>{qualifier || context || kind}</span>
+                  </span>
+                </button>
+              </li>;
+            })}
+          </ul>
+          {selected && <section className="media-detail" aria-label="Selected asset">
+            <div>
+              <h3>{selected.asset.name}</h3>
+              {selected.qualifier && <p className="media-note">{selected.qualifier}</p>}
+            </div>
+            <dl>
+              <div><dt>File type</dt><dd>{selected.asset.media_type}</dd></div>
+              {selected.asset.source_revision === "local-import" ? <div><dt>Source</dt><dd>Local file</dd></div>
+                : selected.asset.source_revision && <div><dt>Source revision</dt><dd>{selected.asset.source_revision}</dd></div>}
+            </dl>
+            {previewable && desktopMode && <OriginalAssetPreviewButton key={selected.asset.id}
+              project={project} asset={selected.asset} disabled={busy}
+              displayName={[selected.asset.name, selected.qualifier].filter(Boolean).join(" ")} showLabel />}
+            {!previewable && <p className="media-note">{selected.asset.content_sha256
+              ? "Preview unavailable for this file type." : "Original file unavailable."}</p>}
+            {selected.asset.content_sha256 && <details>
+              <summary>Source digest</summary><code>{selected.asset.content_sha256}</code>
+            </details>}
+          </section>}
+        </div>}
+    </>}
+  </section>;
+}

@@ -2766,7 +2766,13 @@ select:focus {
   .timeline-timebase label { display: none; }
 }
 @media (max-width: 670px) {
-  .timeline-timebase select { max-width: 110px; }
+  .timeline-timebase { flex: 1 1 180px; }
+  #editor-timebase {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    text-overflow: ellipsis;
+  }
 }
 
 .timeline-body {

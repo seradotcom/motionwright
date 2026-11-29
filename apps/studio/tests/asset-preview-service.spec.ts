@@ -117,8 +117,22 @@ test("Assets decodes original PNG and JPEG from reopened CAS with exact bytes an
       await route.fulfill({status:response.status,headers,body:Buffer.from(response.body)});
     });
     await service.attachFixturePage(page,project.id);await page.goto("/");
+    await page.getByRole("button", { name: "Media", exact: true }).press("Enter");
+    const media = page.getByRole("region", { name: "Media library", exact: true });
+    await expect(media).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 850 });
+    const filter = media.getByRole("searchbox", { name: "Find assets", exact: true });
     for(const item of originals){
-      await page.getByRole("button",{name:"Preview original "+item.name,exact:true}).click();
+      await filter.fill(item.name);
+      const assets = media.getByRole("list", { name: "Saved assets" });
+      const asset = assets.getByRole("button").filter({ hasText: item.name });
+      await asset.press("Enter");
+      await expect(asset).toHaveAttribute("aria-pressed", "true");
+      await expect(media.getByRole("region", { name: "Selected asset" })).toContainText("Local file");
+      await expect.poll(() => media.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
+      const preview = media.getByRole("button", { name: "Preview original " + item.name, exact: true });
+      if (item.mime === "image/png") await page.screenshot({ path: info.outputPath("media-390.png") });
+      await preview.press("Enter");
       const dialog=page.getByRole("dialog",{name:"Original imported media",exact:true});
       const image=dialog.getByRole("img",{name:"Original image "+item.name,exact:true});
       await expect(image).toBeVisible();
@@ -132,6 +146,7 @@ test("Assets decodes original PNG and JPEG from reopened CAS with exact bytes an
       expect(sha(Buffer.from(actual.body))).toBe(sha(item.bytes));
       await dialog.getByRole("button",{name:"Close preview",exact:true}).click();
       await expect(dialog).toHaveCount(0);
+      await expect(preview).toBeFocused();
       await expect.poll(async()=> (await service.invoke<{status:number}>("asset_preview_test_range",
         {request:{stream_token:token,method:"HEAD",range:null}})).status).toBe(410);
     }

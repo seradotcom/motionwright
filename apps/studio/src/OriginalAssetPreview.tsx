@@ -4,12 +4,17 @@ import type {Asset,Project} from "./types";
 import {assetPreviewSupported,closeAssetPreview,openAssetPreview,type AssetPreviewDescriptor} from "./assetPreview";
 import "./original-asset-preview.css";
 
-export default function OriginalAssetPreviewButton({project,asset,displayName=asset.name,disabled}:{project:Project;asset:Asset;displayName?:string;disabled:boolean}){
+export default function OriginalAssetPreviewButton({project,asset,displayName=asset.name,disabled,showLabel=false}:{
+  project:Project;asset:Asset;displayName?:string;disabled:boolean;showLabel?:boolean;
+}){
   const [open,setOpen]=useState(false);
   if(!assetPreviewSupported(asset))return null;
   return <>
-    <button type="button" className="plain-icon" aria-label={"Preview original "+displayName}
-      title={"Preview original "+displayName} disabled={disabled} onClick={()=>setOpen(true)}>{asset.media_type.startsWith("image/")?<ImageIcon size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}</button>
+    <button type="button" className={showLabel ? "button" : "plain-icon"} aria-label={"Preview original "+displayName}
+      title={"Preview original "+displayName} disabled={disabled} onClick={()=>setOpen(true)}>
+      {asset.media_type.startsWith("image/")?<ImageIcon size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}
+      {showLabel && "Preview original"}
+    </button>
     {open&&<OriginalAssetPreview project={project} asset={asset} displayName={displayName} onClose={()=>setOpen(false)}/>}
   </>;
 }
