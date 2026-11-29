@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("Deliver comparison shows exactly the saved profile and never mutates the project",async ({page})=>{
+test("Deliver comparison shows exactly the saved profile and never mutates the project",async ({page}, info)=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Deliver",exact:true}).click();
   const before=await page.locator(".revision-chip").first().innerText();
@@ -11,6 +11,24 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
   await expect(saved).toContainText("No differences among the explicitly compared profile fields");
   await expect(saved).toContainText("not a cache invalidation oracle");
   await expect(saved).toContainText("No changed-field count is a verification PASS");
+  await page.getByText("Compare framing", { exact: true }).click();
+  const framing = page.getByRole("region", { name: "Saved framing comparison", exact: true });
+  const landscape = framing.getByRole("img", { name: "Master 16:9 framing", exact: true });
+  const portrait = framing.getByRole("img", { name: "Vertical 9:16 framing", exact: true });
+  await expect(landscape).toHaveAttribute("viewBox", "0 0 1920 1080");
+  await expect(portrait).toHaveAttribute("viewBox", "0 0 1080 1920");
+  const profile = framing.getByRole("combobox", { name: "Comparison profile", exact: true });
+  await profile.selectOption({ label: "Square 1:1" });
+  await expect(framing.getByRole("img", { name: "Square 1:1 framing", exact: true })).toHaveAttribute("viewBox", "0 0 1080 1080");
+  await profile.selectOption({ label: "Vertical 9:16" });
+  const firstX = await landscape.getByText("AI agents can reason.", { exact: true }).getAttribute("x");
+  const secondX = await portrait.getByText("AI agents can reason.", { exact: true }).getAttribute("x");
+  expect(firstX).not.toBe(secondX);
+  await framing.getByLabel("Scene time", { exact: true }).fill("2.5");
+  await expect(framing.getByText("2.50 s", { exact: true })).toBeVisible();
+  await framing.screenshot({ path: info.outputPath("saved-framing-comparison.png") });
+  await framing.getByRole("button", { name: "Open in Canvas", exact: true }).press("Enter");
+  await expect(page.getByLabel("Motion playhead", { exact: true })).toHaveValue("2.5");
   await expect(page.locator(".revision-chip").first()).toHaveText(before);
 });
 

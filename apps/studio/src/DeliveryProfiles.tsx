@@ -15,6 +15,7 @@ import {
 import VariantContinuityReview from "./VariantContinuityReview";
 import DeliveryVariantImpactReview from "./DeliveryVariantImpactReview";
 import DeliveryFamilyWorkbench from "./DeliveryFamilyWorkbench";
+import DeliveryFramingComparison from "./DeliveryFramingComparison";
 import { deliveryTextSourceConflict, protectedDeliveryText } from "./deliveryTextSources";
 import CaptionReadabilityReview from "./CaptionReadabilityReview";
 import { inspectCaptionReadability } from "./captionReadability";
@@ -394,6 +395,9 @@ function RetainedProfileDrafts({ project }: { project: Project }) {
 
 export default function DeliveryProfiles({
   project,
+  scene,
+  playhead,
+  onOpenCanvas,
   commit,
   commitRecipe,
   desktopMode,
@@ -409,6 +413,9 @@ export default function DeliveryProfiles({
   currentProjectState,
 }: {
   project: Project;
+  scene: Project["scenes"][number] | null;
+  playhead: number;
+  onOpenCanvas: (sceneId: string, sceneTime: number) => void;
   commit: Commit;
   commitRecipe: (change: Change) => Promise<Project>;
   desktopMode: boolean;
@@ -1177,6 +1184,9 @@ export default function DeliveryProfiles({
               </span>}
             </div>
 
+
+            <DeliveryFramingComparison project={project} active={selected} scene={scene}
+              playhead={playhead} onOpenCanvas={onOpenCanvas} />
 
             <section className="caption-export-panel" aria-label="Output profile draft review" onKeyDown={containRecipeKeyboard}>
               <p role="status" className="production-help">

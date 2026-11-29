@@ -96,9 +96,16 @@ describe("responsive procedural composition in the existing profile path", () =>
   });
   it("exposes unavailable camera and safe-area conflicts without clamping source coordinates", async () => {
     const p = await saved(), target = profile(p);
+    const original = sampleProfileLayout(p, p.scenes[0], target, 0).nodes[0];
     p.scenes[0].camera.zoom = 2;
+    const zoomed = sampleProfileLayout(p, p.scenes[0], target, 0).nodes[0];
+    expect(zoomed.width).toBeCloseTo(original.width * 2);
+    expect(zoomed.x + zoomed.width / 2).toBeCloseTo(target.width / 2
+      + (original.x + original.width / 2 - target.width / 2) * 2);
+    p.scenes[0].camera.rotation_deg = 15;
     expect(() => sampleProfileLayout(p, p.scenes[0], target, 0)).toThrow("planar camera");
     p.scenes[0].camera.zoom = 1;
+    p.scenes[0].camera.rotation_deg = 0;
     p.scenes[0].nodes[0].x = -20;
     const source = structuredClone(p);
     const sample = sampleProfileLayout(p, p.scenes[0], target, 0);

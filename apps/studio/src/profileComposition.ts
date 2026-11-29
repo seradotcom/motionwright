@@ -143,7 +143,7 @@ export function sampleProfileLayout(project: Project, scene: Scene, profile: Del
   const sampled = sampledSceneCamera(scene, project.production_design?.camera_reframes, time);
   if (!sampled.camera) throw new Error(sampled.issue);
   const detailSource=project.production_design?.camera_reframes?.find(camera=>camera.id===sampled.sourceId&&camera.component_version===CAMERA_DETAIL_RETURN_VERSION);
-  if ((!detailSource&&sampled.camera.zoom!==1)||sampled.camera.rotation_deg!==0)
+  if (sampled.camera.rotation_deg !== 0 || (sampled.sourceId && !detailSource && sampled.camera.zoom !== 1))
     throw new Error("This output study requires the planar camera profile. Review other camera poses in Native.");
   if(detailSource){
     if(profile.framing_strategy!=="replan"||profile.frame_rate.num!=="30"||profile.frame_rate.den!=="1")
