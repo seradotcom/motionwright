@@ -1743,7 +1743,13 @@ WORKFLOW_PREVIEW_UNITS = (('src/workflowActionDraft.test.ts',
    ('A known invocation rejection cannot settle an uncertain original workflow',
     'retains the original bytes and blocks a legacy retired failure with an uncertain receipt'),
    ('A known invocation rejection cannot settle an uncertain original workflow',
-    'does not decode or close NOT_SENT when a native failure contradicts that local claim'))),
+    'does not decode or close NOT_SENT when a native failure contradicts that local claim'),
+   ('Stored completion read custody',
+    'recovers the exact retained request after reopen and preserves later author input'),
+   ('Stored completion read custody',
+    'cannot settle UNKNOWN from null, live-only, foreign, copied-ticket or changed-custody values'),
+   ('Stored completion read custody',
+    'requires an unresolved original rather than creating a new workflow identity'))),
  ('src/previewRecovery.test.ts',
   (('decoded preview recovery envelope',
     'preserves bytes independently and hashes scope, source revision and metadata as well as PNG'),
@@ -1772,7 +1778,22 @@ WORKFLOW_PREVIEW_UNITS = (('src/workflowActionDraft.test.ts',
    ('source-bound Program AV monitor clock projection',
     'rejects silently reinterpreting a different frame rate, scene cut or master length'),
    ('source-bound Program AV monitor clock projection',
-    'maps explicitly selected noncontiguous cuts onto authored project offsets'))))
+    'maps explicitly selected noncontiguous cuts onto authored project offsets'),
+   ('source-bound multi-segment Program originals',
+    'uses one original media clock across segment and scene boundaries'),
+   ('source-bound multi-segment Program originals',
+    'preserves compacted media time across an omitted project interval'),
+   ('source-bound multi-segment Program originals',
+    'rejects shuffled, duplicate, missing and misclocked segment sources'),
+   ('source-bound multi-segment Program originals',
+    'carries caption review-only status and rejects inconsistent scope claims'),
+   ('source-bound multi-segment Program originals', 'rejects a different original identity or declared extent 0'),
+   ('source-bound multi-segment Program originals', 'rejects a different original identity or declared extent 1'),
+   ('source-bound multi-segment Program originals', 'rejects a different original identity or declared extent 2'),
+   ('source-bound multi-segment Program originals', 'rejects a different original identity or declared extent 3'),
+   ('source-bound multi-segment Program originals', 'rejects a different original identity or declared extent 4'),
+   ('source-bound multi-segment Program originals', 'rejects a different original identity or declared extent 5'),
+   ('source-bound multi-segment Program originals', 'rejects a different original identity or declared extent 6'))))
 WORKFLOW_PREVIEW_BROWSER_SELECTIONS = (('browser-workflow-recovery',
   'workflow-action-recovery.spec.ts',
   ('raw recorder/compiler and separate candidate inputs survive navigation and reload without dispatch',
@@ -1809,7 +1830,11 @@ WORKFLOW_PREVIEW_BROWSER_SELECTIONS = (('browser-workflow-recovery',
    'a known rejection with completed cannot release the original workflow action',
    'an imported UNKNOWN survives a silent first adoption write and later author edits',
    'an imported UNKNOWN survives a throw first adoption write and later author edits',
-   'an imported UNKNOWN survives a write-then-throw first adoption write and later author edits')),
+   'an imported UNKNOWN survives a write-then-throw first adoption write and later author edits',
+   'stored completion restores a lost compile reply after reload without another grant or action',
+   'missing and mismatched stored results preserve UNKNOWN and never retry',
+   'late stored read cannot settle after revision ABA or editor unmount',
+   'stored recorder acknowledgement restores only the historical hint with fresh UI consent still required')),
  ('browser-preview-recovery',
   'preview-recovery.spec.ts',
   ('revision changes retain the actually decoded previous PNG and label it not current',
@@ -3425,7 +3450,7 @@ def selected_unit_inventory(selection):
     rows, expected_files, expected_tests = {
         "creative-production": (CREATIVE_PRODUCTION_UNITS, 2, 177),
         "review": (REVIEW_UNITS, 1, 72),
-        "workflow-preview": (WORKFLOW_PREVIEW_UNITS, 3, 79),
+        "workflow-preview": (WORKFLOW_PREVIEW_UNITS, 3, 93),
         "branch-claim": (BRANCH_CLAIM_UNITS, 2, 134),
     }[selection]
     require(isinstance(rows, tuple) and len(rows) == expected_files
@@ -5844,7 +5869,7 @@ def browser_selections(scope="browser-contracts"):
     require(len(WORKFLOW_PREVIEW_BROWSER_SELECTIONS) == 2
             and tuple((label, filename, len(titles)) for label, filename, titles
                       in WORKFLOW_PREVIEW_BROWSER_SELECTIONS) == (
-                ("browser-workflow-recovery", "workflow-action-recovery.spec.ts", 33),
+                ("browser-workflow-recovery", "workflow-action-recovery.spec.ts", 37),
                 ("browser-preview-recovery", "preview-recovery.spec.ts", 27)),
             "workflow and preview browser inventory differs")
     for label, filename, titles in WORKFLOW_PREVIEW_BROWSER_SELECTIONS:
@@ -5858,7 +5883,7 @@ def browser_selections(scope="browser-contracts"):
         "browser-contracts": (tuple(row[0] for row in BROWSER_SELECTIONS), 206),
         "creative-production-browser": (("browser-production-design", "browser-creative-workbench"), 58),
         "review-browser": (("browser-review",), 29),
-        "workflow-preview-browser": (("browser-program-av-monitor", "browser-workflow-recovery", "browser-preview-recovery"), 62),
+        "workflow-preview-browser": (("browser-program-av-monitor", "browser-workflow-recovery", "browser-preview-recovery"), 66),
     }[scope]
     require(selected_labels == expected_labels, "browser scope inventory differs")
     chosen = tuple(row for row in (*BROWSER_SELECTIONS, *REVIEW_BROWSER_SELECTIONS,

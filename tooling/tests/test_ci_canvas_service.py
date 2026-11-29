@@ -2686,7 +2686,7 @@ class CreativeProductionUnitTests(unittest.TestCase):
         self.assertIn(selection, ("creative-production", "review", "workflow-preview"))
         rows, count = {"creative-production": (gate.CREATIVE_PRODUCTION_UNITS, 177),
                        "review": (gate.REVIEW_UNITS, 72),
-                       "workflow-preview": (gate.WORKFLOW_PREVIEW_UNITS, 79)}[selection]
+                       "workflow-preview": (gate.WORKFLOW_PREVIEW_UNITS, 93)}[selection]
         return {"success": True, "numTotalTests": count, "numPassedTests": count,
                 "numFailedTests": 0, "numPendingTests": 0, "numTodoTests": 0,
                 "numFailedTestSuites": 0, "numPendingTestSuites": 0,
@@ -3105,10 +3105,10 @@ class ReviewScopeTests(unittest.TestCase):
 class WorkflowPreviewScopeTests(unittest.TestCase):
     def test_recovery_rosters_are_closed_and_historical_scopes_unchanged(self):
         units = gate.selected_unit_inventory("workflow-preview")
-        self.assertEqual([len(titles) for _, titles in units], [60, 15, 4])
+        self.assertEqual([len(titles) for _, titles in units], [63, 15, 15])
         browser = gate.browser_selections("workflow-preview-browser")
         self.assertEqual([(name, len(titles)) for _, name, titles in browser], [
-            ("program-av-monitor.spec.ts", 2), ("workflow-action-recovery.spec.ts", 33),
+            ("program-av-monitor.spec.ts", 2), ("workflow-action-recovery.spec.ts", 37),
             ("preview-recovery.spec.ts", 27)])
         self.assertEqual(browser[0], next(row for row in gate.BROWSER_SELECTIONS
                                          if row[1] == "program-av-monitor.spec.ts"))
@@ -3119,7 +3119,7 @@ class WorkflowPreviewScopeTests(unittest.TestCase):
     def test_recovery_unit_report_rejects_omitted_foreign_skipped_duplicate_cases(self):
         studio = Path("/repo/apps/studio")
         document = CreativeProductionUnitTests().document(studio, "workflow-preview")
-        self.assertEqual(gate.validate_creative_production_units(document, studio, "workflow-preview")["passed"], 79)
+        self.assertEqual(gate.validate_creative_production_units(document, studio, "workflow-preview")["passed"], 93)
         for mutation in ("missing", "foreign", "skip", "duplicate", "summary", "file"):
             changed = copy.deepcopy(document)
             rows = changed["testResults"][0]["assertionResults"]
@@ -3127,7 +3127,7 @@ class WorkflowPreviewScopeTests(unittest.TestCase):
             elif mutation == "foreign": rows[0]["title"] = "foreign"
             elif mutation == "skip": rows[0]["status"] = "pending"
             elif mutation == "duplicate": rows[-1] = copy.deepcopy(rows[0])
-            elif mutation == "summary": changed["numPassedTests"] = 78
+            elif mutation == "summary": changed["numPassedTests"] = 92
             else: changed["testResults"][0]["name"] = str(studio / "foreign.test.ts")
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 gate.validate_creative_production_units(changed, studio, "workflow-preview")
