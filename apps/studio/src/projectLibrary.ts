@@ -287,9 +287,15 @@ export async function createProjectWithRetainedIntent(
   storage.setItem(key, raw);
   if (storage.getItem(key) !== raw) throw new Error("The original creation request could not be retained. No operation was dispatched.");
   const copy: ProjectCreationCopy = { key, raw, value, error: null };
-  // The barrier above precedes both IPC calls. A grant failure, timeout or lost
-  // result leaves the same original request available only for read recovery.
-  const grant = await call("issue_project_creation_grant", { request: structuredClone(intent) });
+  let grant: unknown;
+  try {
+    grant = await call("issue_project_creation_grant", { request: structuredClone(intent) });
+  } catch (reason) {
+    // This IPC only issues a grant. No creation has been sent.
+    try { discardProjectCreationCopy(copy, storage); }
+    catch { /* Preserve any replacement copy and report the original grant failure. */ }
+    throw reason;
+  }
   if (!record(grant) || projectId(grant.token) === NIL_UUID || grant.effect !== "project_create"
       || grant.project_id !== null || grant.generation !== null || grant.revision !== null
       || projectId(grant.workspace_session) === NIL_UUID || grant.one_time !== true

@@ -272,6 +272,51 @@ test("typing a second project title during first creation survives the empty-to-
   } finally { release.resolve(); service.invoke = original; }
 });
 
+test("a lost first-use grant reply permits one fresh explicit creation", async ({ page, lifecycle }) => {
+  const { service } = lifecycle;
+  const invoke = service.invoke.bind(service);
+  let loseGrant = true;
+  service.invoke = async <T>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
+    const result = await invoke<T>(command, args);
+    if (command === "issue_project_creation_grant" && loseGrant) {
+      loseGrant = false;
+      throw new Error("The first permission response was lost.");
+    }
+    return result;
+  };
+  try {
+    await page.goto("/");
+    await openLibrary(page);
+    const title = dialog(page).getByLabel("Project title", { exact: true });
+    await title.fill("First-use project kept in the title field");
+    await button(page, "Create project").click();
+    await expect(dialog(page).getByText(/The first permission response was lost/)).toBeVisible();
+    await expect(title).toHaveValue("First-use project kept in the title field");
+    expect(calls(service, "issue_project_creation_grant")).toHaveLength(1);
+    expect(calls(service, "create_project")).toHaveLength(0);
+    expect((await service.invoke<{ items: unknown[] }>("list_projects", { request: { cursor: null, limit: 20 } })).items).toEqual([]);
+    expect(await creationCopies(page)).toEqual([]);
+
+    await button(page, "Create project").click();
+    await revision(page, 0);
+    const grants = calls(service, "issue_project_creation_grant");
+    const creates = calls(service, "create_project");
+    expect(grants).toHaveLength(2);
+    expect(creates).toHaveLength(1);
+    const first = grants[0].payload as { args: { request: { request_id: string } } };
+    const second = grants[1].payload as typeof first;
+    const sent = creates[0].payload as { args: { request: { intent: { request_id: string } } } };
+    expect(second.args.request.request_id).not.toBe(first.args.request.request_id);
+    expect(sent.args.request.intent.request_id).toBe(second.args.request.request_id);
+    const index = await service.invoke<{ items: { id: string }[] }>("list_projects", { request: { cursor: null, limit: 20 } });
+    expect(index.items).toHaveLength(1);
+    expect(await service.reopen(index.items[0].id)).toMatchObject({
+      title: "First-use project kept in the title field", revision: 0,
+    });
+    expect(await creationCopies(page)).toEqual([]);
+  } finally { service.invoke = invoke; }
+});
+
 test("unknown retained creation is checked repeatedly without issuing a new key, grant or project", async ({ page, lifecycle }) => {
   const { service } = lifecycle; const intent = { request_id: randomUUID(), title: "An unconfirmed original action" };
   const key = PREFIX + intent.request_id, raw = JSON.stringify({ schema: "motionwright.project-creation-intent/1", intent, createdAt: Date.now(), phase: "unconfirmed", projectId: null });
