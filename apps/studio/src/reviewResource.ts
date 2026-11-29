@@ -1,5 +1,5 @@
 import { projectionUuid } from "./projectMutation";
-import type { Project, Scene } from "./types";
+import { seconds, type CreativeReview, type Project, type Scene } from "./types";
 
 export const canvasReviewResource = (nodeId: string) => "canvas-node:" + nodeId;
 export const isCanvasReviewResource = (resource: string) => resource.startsWith("canvas-node:");
@@ -11,4 +11,19 @@ export function reviewResourceScene(project: Project, resource: string): Scene |
   if (!projectionUuid(id)) return null;
   const scenes = project.scenes.filter(scene => scene.nodes.some(node => node.id === id));
   return scenes.length === 1 ? scenes[0] : null;
+}
+
+export function reviewAnchorDestination(project: Project, review: CreativeReview) {
+  const { anchor, status } = review;
+  if (anchor.branch_id !== project.active_branch) return null;
+  const scene = reviewResourceScene(project, anchor.resource);
+  if (!scene) return null;
+  const node = scene.nodes.find(candidate => canvasReviewResource(candidate.id) === anchor.resource);
+  const start = seconds(scene.start);
+  const time = status !== "needs_recheck" && anchor.start ? seconds(anchor.start) : start;
+  return {
+    scene,
+    node,
+    time: time >= start && time < start + seconds(scene.duration) ? time : start,
+  };
 }

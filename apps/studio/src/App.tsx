@@ -65,7 +65,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
-import { canvasReviewResource, reviewResourceScene } from "./reviewResource";
+import { canvasReviewResource, reviewAnchorDestination, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
 import { ProjectLibraryDialog } from "./ProjectLibraryDialog";
 import ProjectProjectionWorkspace from "./ProjectProjectionWorkspace";
@@ -149,6 +149,7 @@ import type {
   ProjectState,
   RationalTime,
   ReviewAnchor,
+  CreativeReview,
   RendererKind,
   Scene,
   SourceFrameWindow,
@@ -2391,6 +2392,21 @@ export default function App() {
     );
   }
 
+  const openReviewAnchor = (review: CreativeReview) => {
+    const destination = reviewAnchorDestination(project, review);
+    if (!sameProjectRevision(bootRef.current?.project ?? null, project) || !destination) {
+      setError("The saved review source changed. Open the current review again.");
+      return;
+    }
+    const { scene, node, time } = destination;
+    setPlaying(false);
+    selectScene(scene.id, false);
+    setPlayhead(time);
+    setTimelineEditorRequest(null);
+    if (node) selectAssistantObject(scopedDraftScope(project, scene), node.id);
+    setWorkspace(node ? "Canvas" : "Timeline");
+  };
+
   const openTimelineEditor = (selection: TimelineSelection) => {
     const scene = selection.kind === "object" ? project.scenes.find(item=>item.nodes.some(node=>node.id===selection.id))
       : selection.kind === "camera" ? project.scenes.find(item=>item.id===project.production_design?.camera_reframes?.find(move=>move.id===selection.id)?.scene_id)
@@ -2547,7 +2563,8 @@ export default function App() {
       case "Review":
         return <ReviewWorkspace project={project} scene={selectedScene} commit={commitCamera} playhead={playhead} onSeek={seekTo}
           desktopMode={boot.native_sdk.mode === "tauri"}
-          key={externalReviewResource ?? "selected-resource"} externalResource={externalReviewResource} />;
+          key={externalReviewResource ?? "selected-resource"} externalResource={externalReviewResource}
+          onOpenAnchor={openReviewAnchor} />;
       case "Deliver":
         return (
           <DeliverView

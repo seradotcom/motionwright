@@ -160,7 +160,15 @@ test("review raw range survives actual App navigation and reload before one exac
       anchor: { resource: "project:" + baseline.id, branch_id: baseline.active_branch, revision: baseline.revision,
         start: { num: "1001", den: "30000" }, end: { num: "1", den: "2" } } });
     expect((await service.history(baseline.id, baseline.revision)).map(event => event.change.type)).toEqual(["add_review"]);
-    await restart(saved); expect(applies(service)).toHaveLength(applyCount + 1);
+    await restart(saved);
+    await page.locator(".tree-row").first().click();
+    const history = page.getByRole("region", { name: "Review history", exact: true });
+    await button(history, "Open scene " + sceneName).click();
+    await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeVisible();
+    await expect(page.locator(".tree-row.selected")).toContainText(sceneName);
+    await revision(page, saved.revision);
+    expect(await observe("open the saved review source without an edit")).toEqual(saved);
+    expect(applies(service)).toHaveLength(applyCount + 1);
   });
 });
 test("a held original review reply preserves later input before a distinct granted save", async ({ page }, info) => {
