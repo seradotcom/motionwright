@@ -8,7 +8,7 @@ mod film_captions;
 #[cfg(test)]
 use crate::semantic_graph_source_fixture as graph_source_guard_fixture;
 
-use crate::component_text::{fixed_canvas_text, fixed_component_text};
+use crate::component_text::{canvas_layer_label, fixed_canvas_text, fixed_component_text};
 use crate::expressive::{entry_motion, responsive_scene};
 use motionwright_domain::{
     BlendMode, CameraReframe, CanvasNode, CoordinateSpace, DeliverableProfile, FramingStrategy,
@@ -1464,12 +1464,7 @@ fn validate_static_safe_area(
         || right - epsilon > f64::from(output.width) - output.safe_area.right
         || bottom - epsilon > f64::from(output.height) - output.safe_area.bottom
     {
-        let name = node.name.trim();
-        let layer = if name.is_empty() || name.chars().any(char::is_control) {
-            format!("Layer {}", node.id)
-        } else {
-            format!("Layer \"{name}\"")
-        };
+        let layer = canvas_layer_label(node);
         return Err(unsupported(format!(
             "{layer} crosses the safe area. Move the layer or adjust the scene framing."
         )));
@@ -5645,6 +5640,32 @@ mod tests {
                 .message
                 .starts_with("Layer \"text fixture\" crosses the safe area.")
         );
+    }
+
+    #[test]
+    fn multiline_canvas_text_reports_the_layer_and_minimum_height() {
+        let mut project = fixture_project();
+        let profile_id = project.deliverables[0].id;
+        project.scenes[0].camera.zoom = 1.075;
+        let title = &mut project.scenes[0].nodes[0];
+        title.name = "Opening title".into();
+        title.text = Some("First line\nSecond line".into());
+        title.style.font_size = Some(62.0);
+        title.style.line_height = Some(1.08);
+        let options = fixture_options(&project);
+
+        for height in [81.0, 150.0] {
+            project.scenes[0].nodes[0].height = height;
+            let error = build_motion_canvas_segments(&project, profile_id, &options).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Unsupported);
+            assert_eq!(
+                error.message,
+                "Layer \"Opening title\" needs at least 154 px of height. Increase H in Canvas to fit the authored lines."
+            );
+        }
+
+        project.scenes[0].nodes[0].height = 154.0;
+        assert!(build_motion_canvas_segments(&project, profile_id, &options).is_ok());
     }
 
     fn assert_continuous_editorial_projection(mut project: Project) {

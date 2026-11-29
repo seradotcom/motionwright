@@ -5,6 +5,15 @@ use semwright_motion_authoring::{
 };
 use semwright_native_sdk::{Error, ErrorCode, Result};
 
+pub(crate) fn canvas_layer_label(node: &CanvasNode) -> String {
+    let name = node.name.trim();
+    if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+        format!("Layer {}", node.id)
+    } else {
+        format!("Layer \"{name}\"")
+    }
+}
+
 pub(crate) fn fixed_component_text(
     node: &CanvasNode,
     mapped: Subject,
@@ -154,25 +163,25 @@ pub(crate) fn fixed_canvas_text(
             "Canvas text has invalid projected dimensions or font geometry",
         ));
     }
-    let logical_height = advance * lines.len() as f64;
-    if !logical_height.is_finite() || logical_height > height {
-        return Err(Error::new(
-            ErrorCode::Unsupported,
-            "Canvas authored lines exceed the text box; automatic font shrinking is not applied",
-        ));
-    }
     let last_visible_index = lines
         .iter()
         .rposition(|line| !line.is_empty())
         .expect("a nonempty authored line was required above");
-    // Preserve the full existing native glyph box for every leaf. Silently
-    // shrinking its height to fit would be unverified clipping, not fidelity.
-    let required_height = advance * last_visible_index as f64 + nominal_leaf_height;
-    if !required_height.is_finite() || required_height > height {
-        return Err(Error::new(
-            ErrorCode::Unsupported,
-            "Canvas authored line glyph boxes exceed the text box; clipping is not applied",
-        ));
+    // Include both the line advances and the full native glyph box at the
+    // last visible line, including when either bound is larger than the other.
+    let minimum_height = (advance * lines.len() as f64)
+        .max(advance * last_visible_index as f64 + nominal_leaf_height);
+    if !minimum_height.is_finite() || minimum_height > height {
+        let layer = canvas_layer_label(node);
+        let minimum_canvas_px = (minimum_height / scale).ceil();
+        let message = if minimum_canvas_px.is_finite() {
+            format!(
+                "{layer} needs at least {minimum_canvas_px:.0} px of height. Increase H in Canvas to fit the authored lines."
+            )
+        } else {
+            format!("{layer} needs a taller text box to keep its authored lines.")
+        };
+        return Err(Error::new(ErrorCode::Unsupported, message));
     }
     let leaf_height = nominal_leaf_height;
     emit_fixed_text(
