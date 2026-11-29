@@ -5,7 +5,7 @@ import { createBlenderLitIntent, inspectBlenderLitSource, prepareBlenderLitStill
   readBlenderLitAttempt, readBlenderLitPng, type BlenderLitIntent, type BlenderLitPlan,
   type BlenderLitSource, type BlenderLitAttempt } from "./blenderLitApi";
 import { readBlenderAttempt, type BlenderSourceSnapshot } from "./blenderSourceApi";
-import { readBlenderOperations, retainBlenderOperation, type BlenderOperation } from "./blenderOperationRetention";
+import { discardBlenderPreparation, readBlenderOperations, retainBlenderOperation, type BlenderOperation } from "./blenderOperationRetention";
 import type { Project } from "./types";
 
 interface Props {
@@ -41,7 +41,8 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
   const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const refreshCopies = () => {
     try {
-      const rows = readBlenderOperations(project.id).filter(row => row.kind === mode && row.intent.source.scene_id === sceneId
+      const rows = readBlenderOperations(project.id).filter(row => row.state !== "prepared" && row.kind === mode
+        && row.intent.source.scene_id === sceneId
         && (mode !== "cycle" || ("capsule_id" in row.intent.source && row.intent.source.capsule_id === source?.capsule_id)));
       setOriginals(rows); setRetentionError(null);
       setSelected(prior => rows.some(row => row.intent.request_id === prior) ? prior : rows.at(-1)?.intent.request_id ?? "");
@@ -63,16 +64,12 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
   const sameSource = (row: BlenderOperation) => mode === "lit"
     ? "fingerprint" in row.intent && row.intent.fingerprint === litSource?.fingerprint
     : row.intent.source_sha256 === source?.current_source.sha256;
-  const originalAttempted = originals.some(row => row.state !== "prepared" && sameSource(row));
+  const originalAttempted = originals.some(sameSource);
   const pending = busy || phase !== null;
   const canPrepare = mode === "lit" ? !!litSource && !litSource.attempted && !originalAttempted
     : !!source && source.source_kind === "authored_recipe" && !source.attempt && !originalAttempted
       && /^[\x20-\x7e]+(?:\n[\x20-\x7e]+)?$/.test(annotation)
       && annotation.split("\n").every(line => line.length <= 32) && annotation !== source.effective_recipe.annotation;
-  const retain = (value: Prepared, state: BlenderOperation["state"]) => {
-    retainBlenderOperation({ schema: "motionwright.blender.original-operation/1", kind: value.kind, intent: value.intent, state });
-    if (live.current && scopeRef.current === scope) refreshCopies();
-  };
   const markRead = (original: BlenderOperation | undefined, state: BlenderOperation["state"]) => {
     if (!original || original.state === "prepared" || original.state === "completed" || original.state === "failed_known") return;
     retainBlenderOperation({ ...original, state });
@@ -117,15 +114,22 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
         }
       } else if (kind === "start" && prepared) {
         const original = prepared;
+        const copy = { schema: "motionwright.blender.original-operation/1", kind: original.kind,
+          intent: original.intent, state: "prepared" } as const;
+        const retain = (state: BlenderOperation["state"]) => {
+          retainBlenderOperation({ ...copy, state });
+          if (current()) refreshCopies();
+        };
         let gates = 0;
         const beforeDispatch = () => {
           barrier();
-          retain(original, ++gates === 1 ? "prepared" : "sent");
+          retain(gates === 0 ? "prepared" : "sent");
+          gates++;
         };
         try {
           if (original.kind === "lit") {
             const outcome = await startBlenderLitStill(project, original.intent, original.plan, beforeDispatch);
-            retain(original, operationState(outcome));
+            retain(operationState(outcome));
             if (current()) {
               setResult(outcome); setPrepared(null);
               setNotice(outcome.state === "completed"
@@ -135,7 +139,7 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
           } else {
             const outcome = await startBlenderCycle(project, original.intent, original.plan, beforeDispatch);
             const state = "Ok" in outcome.outcome ? "completed" : knownFailure(outcome.outcome.Err) ? "failed_known" : "unconfirmed";
-            retain(original, state);
+            retain(state);
             if (current()) {
               setPrepared(null);
               setNotice(state === "completed"
@@ -145,7 +149,12 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
           }
         } catch (reason) {
           if (gates >= 2) {
-            try { retain(original, "unconfirmed"); } catch { /* Never replace the original transport failure or retry it. */ }
+            try { retain("unconfirmed"); } catch { /* Preserve the transport failure and the retained original. */ }
+          } else if (gates === 1) {
+            try {
+              discardBlenderPreparation(copy);
+              if (current()) refreshCopies();
+            } catch { /* Preserve the original permission or selection error. */ }
           }
           if (current()) { setPrepared(null); throw reason; }
         }

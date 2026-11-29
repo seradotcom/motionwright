@@ -8,6 +8,7 @@ import NativeSourceWorkbench from "../../src/NativeSourceWorkbench";
 import { BLENDER_RECIPE_MEDIA_TYPE, type BlenderSourceSnapshot, type BlenderAttemptProjection } from "../../src/blenderSourceApi";
 import { fixtureProject } from "../../src/fixture";
 import type { Project } from "../../src/types";
+import type { BlenderLitIntent } from "../../src/blenderLitApi";
 
 const capsuleId = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
 const assetId = "dddddddd-4444-4444-8444-dddddddddddd";
@@ -30,8 +31,9 @@ const host = document.getElementById("source-root");
 if (!host) throw new Error("Missing source fixture root.");
 const root = createRoot(host);
 const unavailable = async (): Promise<never> => { throw new Error("Mutation is outside this read-only fixture."); };
+let view = 0;
 const render = () => flushSync(() => root.render(<StrictMode>
-  <NativeSourceWorkbench project={project} scene={project.scenes[0]} busy={false}
+  <NativeSourceWorkbench key={view} project={project} scene={project.scenes[0]} busy={false}
     saveSource={unavailable} refreshProject={unavailable} exportSource={unavailable}/>
 </StrictMode>));
 const settle = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -60,8 +62,55 @@ const unknownAttempt = (p: Project, request: string): BlenderAttemptProjection =
   }, lineage: null, current_source_matches: false, source_cas_verified: false, effective_recipe: null,
   source_unavailable_reason: "original_attempt_has_no_completed_lineage", automatic_retry: false, ...flags,
 });
+const litFixture = new URL(location.href).searchParams.has("lit-permission");
+const litFingerprint = "b".repeat(64), litKey = "blender-lit-" + litFingerprint;
+let litGrants = 0, litOriginal: BlenderLitIntent | null = null;
+const litSource = {
+  project_id: project.id, generation: project.generation, scene_id: project.scenes[0].id, revision: project.revision,
+};
+function litReply(command: string, request: unknown) {
+  const original = litOriginal;
+  switch (command) {
+    case "native_blender_lit_source":
+      return { schema: "motionwright.blender.desktop-lit-source/1", source: litSource,
+        source_sha256: digest, fingerprint: litFingerprint, attempt_key: litKey, attempted: !!original,
+        width: 64, height: 64, object_count: 1, profile: "planar-project-cycles-lit-still-v1",
+        native_dispatch_performed: false };
+    case "prepare_blender_lit_still":
+      return { schema: "motionwright.blender.desktop-lit-plan/1", intent: request, plan_id: capsuleId, capsule_id: capsuleId,
+        effect_subject: "blender-lit|" + capsuleId + "|" + digest, attempt_key: litKey,
+        expires_in_seconds: 120, native_dispatch_performed: false, execution_grant_inherited: false };
+    case "issue_effect_grant":
+      if (++litGrants === 1) throw new Error("Owner declined this synthetic render permission.");
+      return { ...litSource, token: assetId, effect: "render_local", one_time: true };
+    case "start_blender_lit_still":
+      if (original) throw new Error("Synthetic render dispatched twice.");
+      litOriginal = (request as { intent: BlenderLitIntent }).intent;
+      throw new Error("Synthetic reply lost after the original dispatch.");
+    case "read_original_blender_lit_still":
+      if (!original || (request as { attempt_key: string }).attempt_key !== litKey) return null;
+      return { schema: "motionwright.blender.desktop-lit-attempt/1", attempt_key: litKey,
+        original_request_id: original.request_id, source: original.source, source_sha256: original.source_sha256,
+        fingerprint: original.fingerprint, state: "outcome_unknown", source_current: true,
+        native_outcome: { Err: { outcome_known: false } }, saved_assets: null, journal: null, receipt_id: assetId,
+        automatic_retry: false, execution_grant_inherited: false, visual_acceptance: false };
+    default: throw new Error("Unexpected command in Blender permission fixture: " + command);
+  }
+}
+if (litFixture) {
+  const request_id = "blit-ui-ffffffff-ffff-4fff-8fff-ffffffffffff";
+  const intent = { source: litSource, source_sha256: digest, fingerprint: litFingerprint, request_id };
+  // A preparation left by an earlier webview is not a dispatched original.
+  localStorage.setItem("motionwright.blender-original.v1:" + project.id + ":lit:" + request_id,
+    JSON.stringify({ schema: "motionwright.blender.original-operation/1", kind: "lit", intent, state: "prepared" }));
+}
+
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke(command: string, args: { request: unknown }) {
+    if (litFixture) {
+      records.push({ id: records.length + 1, command, request: structuredClone(args.request) });
+      return Promise.resolve().then(() => litReply(command, args.request));
+    }
     if (!["native_blender_product_source", "native_blender_product_attempt"].includes(command) || !args?.request)
       return Promise.reject(new Error("Unexpected command in read-only fixture: " + command));
     const record = { id: records.length + 1, command, request: structuredClone(args.request) }; records.push(record);
@@ -73,6 +122,7 @@ const unknownAttempt = (p: Project, request: string): BlenderAttemptProjection =
 interface Harness {
   capsuleId: string;
   requests(): Read[];
+  reopen(): Promise<void>;
   setRevision(revision: number): Promise<void>;
   source(id: number, annotation: string): Promise<void>;
   unknown(id: number): Promise<void>;
@@ -81,6 +131,7 @@ interface Harness {
 declare global { interface Window { __BLENDER_SOURCE__: Harness } }
 window.__BLENDER_SOURCE__ = {
   capsuleId, requests: () => structuredClone(records),
+  async reopen() { view++; render(); await settle(); },
   async setRevision(revision) { project = { ...project, revision }; render(); await settle(); },
   async source(id, annotation) { const read = take(id); read.resolve(source(read.project, annotation)); await settle(); },
   async unknown(id) {

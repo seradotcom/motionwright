@@ -54,6 +54,15 @@ export function readBlenderOperations(projectId: string): BlenderOperation[] {
   }
   return rows.sort((a, b) => a.intent.source.revision - b.intent.source.revision || a.intent.request_id.localeCompare(b.intent.request_id));
 }
+export function discardBlenderPreparation(value: BlenderOperation & { state: "prepared" }): void {
+  const planned = parse(value), storage = window.localStorage, key = storageKey(planned);
+  const before = storage.getItem(key);
+  if (before !== null && before.length <= 8192
+      && sameValue(parse(JSON.parse(before)), planned) && storage.getItem(key) === before) {
+    storage.removeItem(key);
+  }
+}
+
 export function retainBlenderOperation(value: BlenderOperation): void {
   const row = parse(value), storage = window.localStorage, key = storageKey(row);
   const originals = readBlenderOperations(row.intent.source.project_id), before = storage.getItem(key);

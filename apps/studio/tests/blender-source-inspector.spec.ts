@@ -5,6 +5,32 @@ test.beforeEach(async ({ page }) => {
 });
 const panelName = "Saved Blender source inspector";
 
+test("Blender still recovery selects the dispatched intent after a permission decline", async ({ page }) => {
+  await page.goto("/tests/fixtures/blender-source-inspector.html?lit-permission");
+  const panel = page.getByRole("region", { name: "Blender illuminated still" });
+  const prepare = panel.getByRole("button", { name: "Prepare Blender still", exact: true });
+  const start = panel.getByRole("button", { name: "Render and save Blender still", exact: true });
+  await panel.getByRole("button", { name: "Inspect saved Blender scene", exact: true }).click();
+  await prepare.click();
+  await start.click();
+  await expect(panel.getByRole("alert")).toContainText("Owner declined this synthetic render permission.");
+  await prepare.click();
+  await start.click();
+  await expect(panel.getByRole("alert")).toContainText("The original Blender still is unconfirmed.");
+  await page.evaluate(() => window.__BLENDER_SOURCE__.reopen());
+  await panel.getByRole("button", { name: "Read original Blender result", exact: true }).click();
+  await expect(panel.getByText("Original still: outcome unknown", { exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(panel.getByLabel("Original Blender operation").getByRole("option")).toHaveCount(1);
+  const retained = await page.evaluate(() => Object.values(localStorage)
+    .filter(value => value.includes("motionwright.blender.original-operation/1")).map(value => JSON.parse(value).state));
+  expect(retained.sort()).toEqual(["prepared", "unconfirmed"]);
+  const requests = await page.evaluate(() => window.__BLENDER_SOURCE__.requests());
+  expect(requests.map(read => read.command)).toEqual([
+    "native_blender_lit_source", "prepare_blender_lit_still", "issue_effect_grant",
+    "prepare_blender_lit_still", "issue_effect_grant", "start_blender_lit_still", "read_original_blender_lit_still",
+  ]);
+});
+
 test("saved recipe and UNKNOWN attempt are usable through the real native-source workbench", async ({ page }) => {
   const panel = page.getByRole("region", { name: panelName });
   const read = panel.getByRole("button", { name: "Read saved Blender source", exact: true });
