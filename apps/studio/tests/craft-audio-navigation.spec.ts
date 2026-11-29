@@ -38,6 +38,12 @@ test("caption and sound craft entries focus their original audio controls withou
       await expect(audio.getByLabel("SFX Offset frames")).toHaveValue("5");
       await expect(audio.getByLabel("SFX imported WAV")).toHaveValue("");
     }
+    if(definition==="Silence release"){
+      await expect(audio.getByRole("region",{name:"Craft library source"})).toContainText(definition);
+      await button(page,"Back to Craft library").click();
+      await expect(library.getByRole("heading",{name:definition,exact:true})).toBeVisible();
+      await expect(library.getByRole("button",{name:"Open authoring editor",exact:true})).toBeFocused();
+    }
   }
   expect((await readStudioProject(page)).revision).toBe(original.revision);
 });
