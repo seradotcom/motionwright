@@ -1,0 +1,165 @@
+"""Readback contracts for the installed saved-scene evaluator."""
+from contextlib import closing
+from hashlib import sha256
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from linux_cold_start import ColdStartError, ProjectSnapshot
+import linux_installed_code_experiment as experiment
+from linux_installed_code_experiment import expect_uninstalled
+
+
+class UninstalledExperimentTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(
+            prefix="mw-installed-evaluator-test-", dir=os.environ.get("MOTIONWRIGHT_EVALUATOR_TEST_TEMP")
+        )
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name).resolve()
+        self.database = self.root / "motionwright.sqlite3"
+        document = '{"title":"evaluation"}'
+        self.subject = ProjectSnapshot(
+            id="1", generation="2", revision=4, title="evaluation",
+            document_sha256=sha256(document.encode()).hexdigest(), schema_version=6, event_count=1,
+        )
+        with closing(sqlite3.connect(self.database)) as connection:
+            connection.executescript("""
+                PRAGMA user_version = 6;
+                CREATE TABLE projects(id, generation, revision, title, document_json);
+                CREATE TABLE events(id);
+                CREATE TABLE production_receipts(id);
+                CREATE TABLE local_code_installations(id);
+                CREATE TABLE local_code_revocations(id);
+                INSERT INTO events VALUES (1);
+            """)
+            connection.execute("INSERT INTO projects VALUES ('1', '2', 4, 'evaluation', ?)", (document,))
+            connection.commit()
+
+    def test_observes_an_empty_installation_store_on_the_same_saved_revision(self):
+        self.assertEqual(expect_uninstalled(self.root, self.subject),
+                         {"installed_versions": 0, "revocations": 0, "production_receipts": 0})
+
+    def test_existing_installation_or_unrelated_store_cannot_prove_cancellation(self):
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("INSERT INTO local_code_installations VALUES (1)")
+        with self.assertRaises(ColdStartError):
+            expect_uninstalled(self.root, self.subject)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("DELETE FROM local_code_installations")
+            connection.execute("UPDATE projects SET revision = 5")
+        with self.assertRaises(ColdStartError):
+            expect_uninstalled(self.root, self.subject)
+
+    def test_aborts_before_requesting_installation_if_the_experiment_installed_code(self):
+        binding = {"pid": 2, "window": "0x2", "start_time": "2"}
+        attempted = []
+
+        def observe_stage(evidence, stage, actual_binding, deadline):
+            attempted.append(stage)
+            self.assertEqual(actual_binding, binding)
+            if stage == "observed-experiment":
+                with closing(sqlite3.connect(self.database)) as connection, connection:
+                    connection.execute("INSERT INTO local_code_installations VALUES (1)")
+
+        evidence = self.root / "installed-observation"
+        binary_hash = "a" * 64
+        with (patch.object(experiment, "regular_file", return_value={"sha256": binary_hash}),
+              patch.object(experiment, "executing_desktop", return_value={"sha256": binary_hash}),
+              patch.object(experiment.ui, "x11_identity", return_value=binding),
+              patch.object(experiment, "observe_stage", side_effect=observe_stage),
+              self.assertRaises(ColdStartError)):
+            experiment.observe_declined_installation(
+                evidence=evidence, binding=binding, installed_binary=self.root / "AppRun",
+                expected_binary_sha=binary_hash, data_root=self.root, subject=self.subject,
+                deadline=10, allow_fixture_experiment=True,
+            )
+        self.assertEqual(attempted[-2:], ["confirm-fixture-run", "observed-experiment"])
+        self.assertNotIn("request-install", attempted)
+        self.assertFalse((evidence / "negative-result.json").exists())
+
+    def test_scope_without_explicit_fixture_run_rejects_before_launch_binding(self):
+        evidence = self.root / "installed-observation"
+        with self.assertRaisesRegex(experiment.ui.ProbeError, "FIXTURE_RUN_NOT_ADMITTED"):
+            experiment.observe_declined_installation(
+                evidence=evidence, binding={}, installed_binary=self.root / "missing",
+                expected_binary_sha="a" * 64, data_root=self.root, subject=self.subject,
+                deadline=10, allow_fixture_experiment=False,
+            )
+        self.assertFalse(evidence.exists())
+
+    def test_measurement_requires_the_saved_scene_value_and_rejects_a_conflict(self):
+        exact = "New scene " + chr(183) + " 0 nodes " + chr(183) + " 2 fuel used"
+        self.assertEqual(experiment.exact_measurement({exact}),
+                         {"scene": "New scene", "visible_nodes": 0, "fuel_used": 2})
+        self.assertIsNone(experiment.exact_measurement({experiment.REPORT}))
+        self.assertIsNone(experiment.exact_measurement({exact.replace("0 nodes", "1 nodes")}))
+        self.assertIsNone(experiment.exact_measurement({exact, exact.replace("0 nodes", "1 nodes")}))
+        self.assertIsNone(experiment.exact_measurement({exact.replace("New scene", "Another scene")}))
+
+
+class EvaluatorAdmissionTests(unittest.TestCase):
+    def test_requires_exact_verifier_and_single_explicit_fixture_authority(self):
+        from linux_installed_code_experiment_ci import admit_run
+        sha = "a" * 40
+        allowed = {
+            "GITHUB_REPOSITORY": "seradotcom/motionwright",
+            "GITHUB_REF": "refs/heads/integrate/phase1-final-composition-20261027",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_JOB": "linux-evaluator-decline",
+            "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_RUN_ID": "42",
+            "GITHUB_SHA": sha,
+            "MW_EVALUATOR_VERIFIER_SHA": sha,
+            "MW_EVALUATOR_AUTHORITY": "allow-one-experiment-and-decline",
+        }
+        self.assertEqual(admit_run(allowed), sha)
+        for key, value in (
+            ("MW_EVALUATOR_AUTHORITY", "deny"),
+            ("GITHUB_EVENT_NAME", "push"),
+            ("GITHUB_RUN_ATTEMPT", "2"),
+            ("MW_EVALUATOR_VERIFIER_SHA", "b" * 40),
+            ("GITHUB_JOB", "linux-first-use-installed"),
+        ):
+            with self.subTest(key=key), self.assertRaises(experiment.ui.ProbeError):
+                admit_run({**allowed, key: value})
+
+
+    def test_original_archive_preserves_member_names_and_checks_raw_identity(self):
+        import linux_installed_code_experiment_ci as ci
+
+        def identity(data):
+            return {"bytes": len(data), "sha256": sha256(data).hexdigest()}
+
+        with tempfile.TemporaryDirectory(
+            dir=os.environ.get("MOTIONWRIGHT_EVALUATOR_TEST_TEMP")
+        ) as scratch:
+            root = Path(scratch)
+            image_data = b"synthetic image data"
+            receipt_data = b"synthetic receipt"
+            archive = root / "candidate.zip"
+            with zipfile.ZipFile(archive, "x") as bundle:
+                bundle.writestr(ci.IMAGE_MEMBER, image_data)
+                bundle.writestr(ci.RECEIPT_MEMBER, receipt_data)
+            with patch.object(ci, "ARCHIVE", identity(archive.read_bytes())), (
+                patch.object(ci, "RECEIPT", identity(receipt_data))
+            ):
+                with patch.object(ci, "IMAGE", identity(b"synthetic fake data!")):
+                    with self.assertRaisesRegex(experiment.ui.ProbeError, "ORIGINAL_MEMBER_CHANGED"):
+                        ci.extract_archive_inputs(root)
+                wrong = root / Path(ci.IMAGE_MEMBER).name
+                self.assertEqual(wrong.read_bytes(), image_data)
+                wrong.unlink()
+                self.assertFalse((root / Path(ci.RECEIPT_MEMBER).name).exists())
+                with patch.object(ci, "IMAGE", identity(image_data)):
+                    image, receipt = ci.extract_archive_inputs(root)
+            self.assertEqual(image.name, Path(ci.IMAGE_MEMBER).name)
+            self.assertEqual(receipt.name, Path(ci.RECEIPT_MEMBER).name)
+            self.assertEqual(image.read_bytes(), image_data)
+            self.assertEqual(receipt.read_bytes(), receipt_data)

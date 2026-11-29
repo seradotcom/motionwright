@@ -31,16 +31,21 @@ on:
   workflow_dispatch:
     inputs:
       verification_scope:
-        description: Select preflight-only for test-runner/import changes; registry behavior changes require all
+        description: Select runtime preflight, installed evaluator refusal, or all runtime controls
         type: choice
-        options: [all, preflight]
+        options: [all, preflight, installed-evaluator-decline]
         required: true
         default: all
       source_sha:
-        description: Full lowercase source commit SHA; empty uses the event checkout
+        description: Full lowercase source commit SHA; required for the installed evaluator case
         type: string
         required: false
         default: ""
+      linux_evaluator_authority:
+        description: Explicit permission for one disposable public evaluator experiment and a declined installation
+        type: choice
+        options: [deny, allow-one-experiment-and-decline]
+        default: deny
 
 permissions:
   contents: read
@@ -55,10 +60,11 @@ env:
 
 concurrency:
   group: first-use-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || '' }}-${{ inputs.verification_scope || 'all' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ inputs.verification_scope != 'installed-evaluator-decline' }}
 
 jobs:
   portable-preflight:
+    if: github.event_name != 'workflow_dispatch' || inputs.verification_scope != 'installed-evaluator-decline'
     name: First-use preflight (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -346,7 +352,7 @@ jobs:
         run: python tooling/source_policy.py
 
   windows-reference-preservation:
-    if: github.event_name != 'workflow_dispatch' || inputs.verification_scope != 'preflight'
+    if: github.event_name != 'workflow_dispatch' || (inputs.verification_scope != 'preflight' && inputs.verification_scope != 'installed-evaluator-decline')
     name: ${{ matrix.check_name }}
     needs: portable-preflight
     runs-on: ${{ matrix.os }}
@@ -576,3 +582,66 @@ jobs:
               "ignored": ignored,
               "required_test_ids": sorted(required),
           }, sort_keys=True), flush=True)
+
+  linux-evaluator-decline:
+    name: Installed Linux evaluator experiment and declined installation
+    if: github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'installed-evaluator-decline'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    env:
+      MW_EVALUATOR_AUTHORITY: ${{ inputs.linux_evaluator_authority }}
+      MW_EVALUATOR_VERIFIER_SHA: ${{ inputs.source_sha }}
+    defaults:
+      run:
+        working-directory: g
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: g
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check exact fixture authority without launching the app
+        env:
+          MOTIONWRIGHT_EVALUATOR_TEST_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tooling python3 -B -c 'import os; from linux_installed_code_experiment_ci import admit_run; admit_run(os.environ)'
+          python3 -B tooling/source_policy.py
+          python3 -B tooling/public_surface_policy.py
+          python3 -B -m unittest tooling.tests.test_linux_installed_code_experiment -v
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: p
+          ref: dac0f6b0f4ad289bf76c58dd83c346968c52e972
+          persist-credentials: false
+      - name: Retrieve the original public AppImage archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 -B -E -s tooling/linux_installed_code_experiment_ci.py download
+      - name: Provision the accessibility and GTK runtime prerequisites
+        timeout-minutes: 12
+        run: bash tooling/ci_linux_candidate_apt.sh --no-install-recommends libwebkit2gtk-4.1-0 libappindicator3-1 librsvg2-2 libfuse2 xvfb xauth x11-utils dbus-x11 python3-gi python3-cryptography gir1.2-atspi-2.0 at-spi2-core libatk-adaptor
+      - name: Observe one fixture result and decline its separate installation
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 1440x940x24" dbus-run-session -- /usr/bin/python3 -B -E -s \
+            tooling/linux_installed_code_experiment_ci.py observe
+      - name: Retain original bounded stage observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-installed-evaluator-decline-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/source-binding.json
+            ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/appimage-extraction-terminal.json
+            ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/appimage-extraction-closure.json
+            ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/evaluator/candidate-*.json
+            ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/evaluator/process-closure.json
+            ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/evaluator/experiment/negative-result.json
+            ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/evaluator/experiment/*/*.json
+          if-no-files-found: ignore
+          retention-days: 14
