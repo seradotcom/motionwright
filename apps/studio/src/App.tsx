@@ -1794,7 +1794,7 @@ export default function App() {
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
-  const pendingCanvasRepairFocus = useRef<{ scope: string; nodeId: string } | null>(null);
+  const pendingCanvasFocus = useRef<{ scope: string; nodeId: string | null } | null>(null);
   const bootRef = useRef<Bootstrap | null>(boot);
   const mutationGate = useRef(new ProjectMutationGate());
   const currentProjectState = useCallback((): DeliveryProjectState => ({
@@ -2120,13 +2120,13 @@ export default function App() {
     if (proposalReview && !activeProposalReview) setProposalReview(null);
   }, [proposalReview, activeProposalReview]);
   useLayoutEffect(() => {
-    const pending = pendingCanvasRepairFocus.current;
+    const pending = pendingCanvasFocus.current;
     if (workspace !== "Canvas" || !pending) return;
-    pendingCanvasRepairFocus.current = null;
+    pendingCanvasFocus.current = null;
     if (pending.scope !== proposalScope) return;
-    editorShellRef.current?.querySelector<HTMLButtonElement>(
-      '.canvas-object-tree button[data-node-id="' + CSS.escape(pending.nodeId) + '"]',
-    )?.focus();
+    const selector = pending.nodeId === null ? ".canvas-toolbar"
+      : '.canvas-object-tree button[data-node-id="' + CSS.escape(pending.nodeId) + '"]';
+    editorShellRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [workspace, proposalScope]);
 
   const openSourceReview = (nodeId: string | null) => {
@@ -2463,7 +2463,7 @@ export default function App() {
 
   const libraryDialog = desktopBridge ? (
     <ProjectLibraryDialog key="project-library" open={libraryOpen}
-      currentProjectId={view ? projectViewId(view) : null}
+      currentProjectId={view ? projectViewId(view) : null} currentProject={project}
       focusRetainedImports={focusRetainedImports}
       onClose={() => { setLibraryOpen(false); setFocusRetainedImports(false); }}
       onList={listProjectLibrary} onOpen={openLibraryProject}
@@ -2588,9 +2588,10 @@ export default function App() {
           : <StoryboardView project={project} selectedSceneId={selectedSceneId} onSelect={selectScene}
             rate={timebaseRate} mode={displayMode} onEditTiming={() => setBeatTimelineOpen(true)}
             onOpenCanvas={() => {
+              if (!selectedScene) return;
+              pendingCanvasFocus.current = { scope: scopedDraftScope(project, selectedScene), nodeId: null };
               setPlaying(false);
               setWorkspace("Canvas");
-              requestAnimationFrame(() => editorShellRef.current?.querySelector<HTMLElement>(".canvas-toolbar")?.focus());
             }} />;
       case "Production":
         return <ProductionDesignWorkspace timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest} project={project} scene={selectedScene} commit={commit} commitCamera={commitCamera}
@@ -2714,10 +2715,9 @@ export default function App() {
               const destination = repair ? project.scenes.find(scene => scene.id === sceneId
                 && scene.nodes.some(node => node.id === repair.nodeId)) : selectedScene;
               if (destination?.id !== sceneId) return;
+              const scope = scopedDraftScope(project, destination);
               if (repair) {
                 if (!project.deliverables.some(profile => profile.id === repair.profileId)) return;
-                const scope = scopedDraftScope(project, destination);
-                pendingCanvasRepairFocus.current = { scope, nodeId: repair.nodeId };
                 setFilmRepairReturn({ scope: timelineSelectionScope(project), profileId: repair.profileId });
                 selectScene(sceneId, false);
                 selectAssistantObject(scope, repair.nodeId);
@@ -2726,6 +2726,7 @@ export default function App() {
                   setTimecodeMode("ndf");
                 }
               }
+              pendingCanvasFocus.current = { scope, nodeId: repair?.nodeId ?? null };
               setPlaying(false);
               setTimelineEditorRequest(null);
               setPlayhead(seconds(destination.start) + time);

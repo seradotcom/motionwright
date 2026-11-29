@@ -84,9 +84,9 @@ test("first-use native keyboard sequence submits one exact creation from the tit
   await expect(create).toBeInViewport({ ratio: 1 });
   await expect(openImport).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath("library-first-use-390.png") });
-  // The initial heading is intentionally not a tab stop. Tab enters the
-  // first control, and reverse navigation wraps to the footer Close control.
   await page.keyboard.press("Tab");
+  await expect(create).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
   await expect(button(page, "Close project library")).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(dialog(page).getByRole("button", { name: "Close", exact: true })).toBeFocused();
@@ -331,9 +331,12 @@ test("real pagination preserves all identities and library keyboard focus surviv
   const selected = projects[0];
   await dialog(page).getByRole("button", { name: "Open " + selected.title, exact: true }).focus(); await page.keyboard.press("Enter"); await revision(page, 0);
   const trigger = button(page, "Open project library");
+  await page.setViewportSize({ width: 390, height: 768 });
   for (let attempt = 0; attempt < 2; attempt++) {
     await trigger.focus(); await page.keyboard.press("Enter"); await expect(dialog(page)).toBeVisible();
     await expect(dialog(page).getByRole("heading", { name: "Project library", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab"); await expect(button(page, "New project")).toBeFocused();
+    await page.keyboard.press("Shift+Tab"); await expect(button(page, "Close project library")).toBeFocused();
     await page.keyboard.press("Shift+Tab"); await expect(dialog(page).getByRole("button", { name: "Close", exact: true })).toBeFocused();
     await page.keyboard.press("Tab"); await expect(button(page, "Close project library")).toBeFocused();
     await page.keyboard.press("Escape"); await expect(dialog(page)).not.toBeVisible(); await expect(trigger).toBeFocused();
@@ -372,7 +375,7 @@ test("real pagination preserves all identities and library keyboard focus surviv
   for (const original of projects) expect(await service.project(original.id)).toEqual(original);
 });
 
-test("editable bundled example is created from the empty library, edited and reopened from its original Store", async ({ page, lifecycle }) => {
+test("editable bundled example is created from the empty library, edited and reopened from its original Store", async ({ page, lifecycle }, testInfo) => {
   const { service } = lifecycle;
   await page.goto("/"); await openLibrary(page);
   await expect(dialog(page).getByText("No saved projects", { exact:true })).toBeVisible();
@@ -405,6 +408,17 @@ test("editable bundled example is created from the empty library, edited and reo
   await service.close(); await service.start(); await page.reload();
   await revision(page, 1);
   await button(page, "Brief").click();
+  await expect(page.getByLabel("Production objective", { exact:true })).toHaveValue(current.brief.objective);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await openLibrary(page);
+  await expect.poll(async () => Math.round((await dialog(page).boundingBox())!.width)).toBe(1024);
+  const featured = dialog(page).locator(".project-library-item.is-current");
+  await expect(featured.locator("svg.scene-thumbnail-image")).toBeVisible();
+  await expect(featured).toContainText(current.title);
+  await page.screenshot({ path: testInfo.outputPath("current-project-cover-1024.png") });
+  await featured.getByRole("button", { name: "Continue editing", exact: true }).press("Enter");
+  await expect(dialog(page)).not.toBeVisible();
+  await revision(page, 1);
   await expect(page.getByLabel("Production objective", { exact:true })).toHaveValue(current.brief.objective);
   expect(await service.project(current.id)).toEqual(current);
   expect(calls(service, "create_project")).toHaveLength(1);

@@ -44,9 +44,22 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
   await framing.getByLabel("Scene time", { exact: true }).fill("2.5");
   await expect(framing.getByText("2.50 s", { exact: true })).toBeVisible();
   await framing.screenshot({ path: info.outputPath("saved-framing-comparison.png") });
-  await framing.getByRole("button", { name: "Open in Canvas", exact: true }).press("Enter");
-  await expect(page.getByLabel("Motion playhead", { exact: true })).toHaveValue("2.5");
-  await expect(page.locator(".revision-chip").first()).toHaveText(before);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await framing.getByRole("button", { name: "Open in Canvas", exact: true }).press("Enter");
+    const canvas = page.locator(".canvas-workspace");
+    await expect(canvas.locator(".canvas-toolbar")).toBeFocused();
+    await expect(canvas.locator(".canvas-toolbar")).toBeInViewport();
+    await expect(page.getByLabel("Motion playhead", { exact: true })).toHaveValue("2.5");
+    await expect(page.locator(".revision-chip").first()).toHaveText(before);
+    await page.keyboard.press("Tab");
+    await expect.poll(() => canvas.evaluate(element => element.contains(document.activeElement))).toBe(true);
+    if (width === 1440) {
+      await page.getByRole("button", { name: "Deliver", exact: true }).click();
+      await page.getByText("Compare framing", { exact: true }).click();
+      await expect(framing.getByLabel("Scene time", { exact: true })).toHaveValue("2.5");
+    }
+  }
 });
 
 test("unsaved cut changes reveal affected source stages without committing",async ({page})=>{
