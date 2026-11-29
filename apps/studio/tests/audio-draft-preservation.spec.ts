@@ -85,7 +85,23 @@ function mutationCount(service: ScopedChangeService) { return service.transcript
 
 test("three audio groups retain one another's drafts, rational timing and canonical revisions through reopen", async ({ page, audio }, testInfo) => {
   const { service, initial, segmentId, cueId } = audio;
-  await field(page, "Voice gain dB").fill("-4.5"); await field(page, "Transcript " + segmentId).fill("The revised authored sentence.");
+  const mutationsBefore = mutationCount(service);
+  await field(page, "Voice gain dB").fill("-4.5");
+  await button(page, "Timeline").click();
+  await button(page, "Transcript: The author's original sentence.").press("Enter");
+  const transcriptTime = await page.locator(".timeline-header .timecode").innerText();
+  await button(page, "Open audio editor").press("Enter");
+  await expect(field(page, "Transcript " + segmentId)).toBeFocused();
+  await expect(page.locator(".timeline-header .timecode")).toHaveText(transcriptTime);
+  await field(page, "Transcript " + segmentId).fill("The revised authored sentence.");
+
+  await button(page, "Timeline").click();
+  await button(page, "Cue: Original cue").press("Enter");
+  await button(page, "Open audio editor").press("Enter");
+  await expect(field(page, "Cue label " + cueId)).toBeFocused();
+  await expect(page.locator(".timeline-header .timecode")).toHaveText(transcriptTime);
+  await revision(page, initial.revision);
+  expect(mutationCount(service)).toBe(mutationsBefore);
   await field(page, "Cue label " + cueId).fill("The director's new cue");
   await button(page, "Save mix intent").click(); await revision(page, initial.revision + 1);
   await expect(field(page, "Transcript " + segmentId)).toHaveValue("The revised authored sentence.");

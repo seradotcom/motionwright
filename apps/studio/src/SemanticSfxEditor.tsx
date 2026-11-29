@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Change, Project } from "./types";
 import { validateSemanticSfx } from "./semanticSfx";
 import {
@@ -17,6 +17,8 @@ type Props = {
   commit: (change: Change) => Promise<Project>;
   onSeek: (seconds: number) => void;
   craftPreset?: CraftSoundPreset;
+  focusCueId?: string;
+  onCueFocused?: () => void;
 };
 
 type Option = { value: string; label: string };
@@ -181,11 +183,14 @@ export default function SemanticSfxEditor(props: Props) {
   return <SfxOwnerEditor key={sfxScope(props.project, "new")} {...props} />;
 }
 
-function SfxOwnerEditor({ project, commit, onSeek, craftPreset }: Props) {
+function SfxOwnerEditor({ project, commit, onSeek, craftPreset, focusCueId, onCueFocused }: Props) {
   const owner = sfxScope(project, "new");
   const editorId = useId();
   const [preset] = useState(craftPreset);
-  const [target, setTarget] = useState(() => preset ? "new" : selectedByOwner.get(owner) ?? "new");
+  const [selectedTarget, setTarget] = useState(() => preset ? "new" : selectedByOwner.get(owner) ?? "new");
+  const requestedCue = project.audio.sfx_cues?.find(cue => cue.id === focusCueId);
+  const target = requestedCue?.id ?? selectedTarget;
+  const requestedButton = useRef<HTMLButtonElement>(null);
   const [catalogue, setCatalogue] = useState(() => catalogueFor(project));
   const [seekError, setSeekError] = useState<string | null>(null);
   const refreshCatalogue = useCallback(() => setCatalogue(previous => {
@@ -203,6 +208,15 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset }: Props) {
       window.removeEventListener("motionwright-sfx-draft", refreshCatalogue);
     };
   }, [refreshCatalogue]);
+
+  useLayoutEffect(() => {
+    if (!requestedCue) return;
+    selectedByOwner.set(owner, requestedCue.id);
+    setTarget(requestedCue.id);
+    setSeekError(null);
+    requestedButton.current?.focus();
+    onCueFocused?.();
+  }, [owner, requestedCue, onCueFocused]);
 
   function select(next: string) {
     selectedByOwner.set(owner, next);
@@ -259,6 +273,7 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset }: Props) {
               return (
                 <li key={id} className="sfx-target">
                   <button className="button sfx-target-button" type="button"
+                    ref={requestedCue?.id === id ? requestedButton : undefined}
                     onClick={() => select(id)} aria-pressed={target === id}
                     aria-controls={editorId + "-workspace"}>
                     <span className="sfx-target-label">{label}</span>

@@ -361,6 +361,19 @@ async function withSfx(page: Page, info: TestInfo, run: (value: SfxCase) => Prom
 
 test("SFX edits preserve the stable ID, other cues, imported asset order and a nonempty recipe through service restart", async ({ page }, info) => {
   await withSfx(page, info, async ({ service, baseline, cue, other, assetB, editor, initialCounts, observe, restart }) => {
+    for (const [label, id] of [
+      ["sfx: impact · Synthetic SFX source 2", other.id],
+      ["sfx: scene reveal · Synthetic SFX source 1", cue.id],
+    ]) {
+      await button(page, "Timeline").click();
+      await button(page, label).press("Enter");
+      await button(page, "Open audio editor").press("Enter");
+      const target = workspace(page).locator(".sfx-target-button").filter({ has: page.getByText(id, { exact: true }) });
+      await expect(target).toBeFocused();
+      await expect(target).toHaveAttribute("aria-pressed", "true");
+      await revision(page, baseline.revision);
+    }
+    expect(mutationCounts(service)).toEqual(initialCounts);
     await expect(field(editor, "SFX source scene")).toBeDisabled();
     await field(editor, "SFX semantic event").selectOption("confirmation");
     await field(editor, "SFX imported WAV").selectOption(assetB.id);

@@ -6,7 +6,7 @@ test("the actual mix editor compares exact saved and draft source windows", asyn
   const project = structuredClone(fixtureProject);
   project.schema_version = 2;
   project.locks = [];
-  const profile = project.deliverables[0];
+  const profile = project.deliverables[1];
   profile.audio_sample_rate_hz = 48000;
   profile.included_scene_ids = [];
   const original = "aaaabbbb-cccc-4000-8000-000000000091";
@@ -19,18 +19,29 @@ test("the actual mix editor compares exact saved and draft source windows", asyn
   ].map(asset => ({ ...asset, media_type: "audio/wav", source_revision: null })));
   project.production_design = {
     plan: null, heroes: [], capsules: [],
-    delivery_recipes: { [profile.id]: {
-      schema: "motionwright.delivery-recipe/1", scene_intents: [],
-      original_mix: { ...defaultOriginalMix(), music_asset_id: original, sfx_asset_id: base, music_source_start_sample: 24000 },
-    } },
+    delivery_recipes: {
+      [project.deliverables[0].id]: {
+        schema: "motionwright.delivery-recipe/1", scene_intents: [],
+        original_mix: { ...defaultOriginalMix(), music_asset_id: original },
+      },
+      [profile.id]: {
+        schema: "motionwright.delivery-recipe/1", scene_intents: [],
+        original_mix: { ...defaultOriginalMix(), music_asset_id: original, sfx_asset_id: base, music_source_start_sample: 24000 },
+      },
+    },
   };
   await page.route("**/src/fixture.ts", async route => {
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()) + "\nfixtureBootstrap.project = " + JSON.stringify(project) + ";\n" });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Audio", exact: true }).click();
-  await page.getByRole("button", { name: /Voice \/ music \/ SFX · original source mix/ }).click();
+  await page.getByLabel("Editor preview timebase", { exact: true }).selectOption(profile.id);
+  await page.getByRole("button", { name: "music: Music intent · Retained music", exact: true }).first().press("Enter");
+  await page.getByRole("button", { name: "Open audio editor", exact: true }).press("Enter");
+  const mix = page.getByRole("region", { name: "Original three-bus native PCM audition" });
+  await expect(mix.getByText("Original music asset", { exact: true })).toBeFocused();
+  await expect(mix.getByLabel("Delivery language / profile", { exact: true })).toHaveValue(profile.id);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + project.revision);
   const review = page.getByRole("region", { name: "Original mix dependency comparison" });
   await expect(review).toHaveCount(0);
 

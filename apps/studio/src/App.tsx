@@ -2574,6 +2574,7 @@ export default function App() {
             audioReview={audioReviewActions}
             craftTarget={craftAudioRequest?.scope===timelineSelectionScope(project)?craftAudioRequest.target:undefined}
             onCraftTargetHandled={consumeCraftAudioRequest}
+            timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest}
             playhead={playhead}
             onSeek={seekTo}
           />
