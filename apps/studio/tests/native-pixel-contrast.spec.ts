@@ -131,10 +131,16 @@ async function syntheticNativeRender(page:Page,first:string,second:string){
 test("browser demo without native source never fabricates visual metrics",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Pixel contrast",exact:true}).click();
+  await page.getByRole("button",{name:"Pixel contrast",exact:true}).press("Enter");
+  await expect(page.getByRole("heading",{name:"Native pixel contrast",exact:true})).toBeFocused();
   await expect(page.getByRole("heading",{name:"No current native frame grant"})).toBeVisible();
   await expect(page.getByLabel("Measured source-pixel contrast")).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Measure source-pixel contrast"})).toHaveCount(0);
+  const openRender=page.getByRole("button",{name:"Open native Deliver",exact:true});
+  await page.keyboard.press("Tab");
+  await expect(openRender).toBeFocused();
+  await openRender.press("Enter");
+  await expect(page.locator("#delivery-render")).toBeFocused();
 });
 test("exact native PNG and two manually chosen opaque colors measure 21:1, never change the project",async({page},info)=>{
   const {first,second,boot,profile}=await installSyntheticSource(page);
@@ -162,6 +168,8 @@ test("exact native PNG and two manually chosen opaque colors measure 21:1, never
   expect(calls).not.toContain("apply_change");
   expect(calls).not.toContain("render_mlt_av_master");
   await page.screenshot({path:info.outputPath("native-source-contrast-dark.png"),fullPage:true});
+  await page.getByLabel("Foreground X percent").fill("26");
+  await expect(result).toHaveCount(0);
   await page.getByLabel("Editor preview timebase").selectOption(boot.project.deliverables[1].id);
   await expect(page.getByRole("heading",{name:"No current native frame grant"})).toBeVisible();
   await expect(page.getByLabel("Measured source-pixel contrast")).toHaveCount(0);

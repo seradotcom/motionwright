@@ -1,7 +1,8 @@
-import { useEffect,useMemo,useRef,useState,type MouseEvent } from "react";
+import { useEffect,useMemo,useRef,useState,type MouseEvent,type Ref } from "react";
 import { ExternalLink, ScanEye, RefreshCw } from "lucide-react";
 import { readNativePreviewFrame } from "./api";
 import { planNativeInspection } from "./nativeInspection";
+import type { NativeFindingSource } from "./nativeFindingDraft";
 import {
   checkedNativePng,exactContrastPoint,measureNativeSourceContext,
   sourcePngSha256,type ContrastPoint,type PixelContrastMeasurement,
@@ -23,13 +24,23 @@ const valuePoint=(x:string,y:string):ContrastPoint|null=>{
 const textError=(error:unknown)=>error instanceof Error?error.message:String(error);
 
 export default function NativeContrastWorkbench({
-  project,scene,displayProfile,evidence,busy,onOpenRender,
+  project,scene,displayProfile,evidence,busy,onOpenRender,headingRef,inspectionSource,onReturnToInspection,
 }:{
   project:Project;scene:Scene|null;displayProfile:DeliverableProfile|null;
   evidence:MotionCanvasRenderEvidence|null;busy:boolean;onOpenRender:()=>void;
+  headingRef?:Ref<HTMLHeadingElement>;inspectionSource?:NativeFindingSource;onReturnToInspection?:()=>void;
 }){
   const plan=useMemo(()=>planNativeInspection(project,scene,displayProfile,evidence),
     [project,scene,displayProfile,evidence]);
+  const requestedIndex = inspectionSource && plan && inspectionSource.projectId === plan.projectId
+    && inspectionSource.generation === plan.generation && inspectionSource.branchId === project.active_branch
+    && inspectionSource.revision === plan.revision && inspectionSource.sceneId === plan.sceneId
+    && inspectionSource.profileId === plan.profileId && inspectionSource.width === plan.width && inspectionSource.height === plan.height
+    && inspectionSource.frameRate.num === plan.frameRate.num && inspectionSource.frameRate.den === plan.frameRate.den
+    ? plan.samples.findIndex(sample => sample.frameIndex === inspectionSource.frameIndex
+      && sample.timelineTime.num === inspectionSource.timelineTime.num && sample.timelineTime.den === inspectionSource.timelineTime.den)
+    : -1;
+  const initialIndex = inspectionSource ? requestedIndex : 0;
   const signature=plan?
     [plan.projectId,plan.generation,plan.revision,plan.sceneId,plan.profileId,plan.samples[0]?.token].join(":"):
     "not-authorized";
@@ -37,7 +48,8 @@ export default function NativeContrastWorkbench({
   const epoch=useRef(0);
   const uri=useRef<string|null>(null);
   const bytes=useRef<{scope:string;frameIndex:number;sha:string;source:Uint8Array}|null>(null);
-  const [selected,setSelected]=useState(0);
+  const [frameSelection,setFrameSelection]=useState<{ signature: string; index: number } | null>(null);
+  const selected = frameSelection?.signature === signature ? frameSelection.index : initialIndex;
   const [original,setOriginal]=useState<NativeOriginal|null>(null);
   const [loading,setLoading]=useState(false);
   const [measuring,setMeasuring]=useState(false);
@@ -57,17 +69,17 @@ export default function NativeContrastWorkbench({
     if(uri.current)URL.revokeObjectURL(uri.current);
     uri.current=null;bytes.current=null;setOriginal(null);setMetric(null);
     setFgX("");setFgY("");setBgX("");setBgY("");
-    setSelected(0);setTarget("foreground");setLoading(false);setMeasuring(false);
+    setFrameSelection(null);setTarget("foreground");setLoading(false);setMeasuring(false);
     setError(null);setStatus(null);
     return()=>{
       epoch.current++;
       if(uri.current)URL.revokeObjectURL(uri.current);
       uri.current=null;bytes.current=null;
     };
-  },[signature]);
+  },[signature,initialIndex]);
   const selectFrame=(next:number)=>{
     epoch.current++;clearSource();setError(null);setStatus(null);
-    setSelected(next);setLoading(false);setMeasuring(false);
+    setFrameSelection({ signature, index: next });setLoading(false);setMeasuring(false);
   };
   const read=async()=>{
     if(!plan || !plan.samples[selected] || busy || loading || measuring)return;
@@ -81,6 +93,9 @@ export default function NativeContrastWorkbench({
       const copy=new Uint8Array(returned.length);copy.set(returned);
       const sha=await sourcePngSha256(copy);
       if(!/^[a-f0-9]{64}$/.test(sha))throw new Error("Original source digest failed validation.");
+      if (inspectionSource && selected === requestedIndex && sha !== inspectionSource.pngSha256) {
+        throw new Error("The native frame differs from the original inspected source.");
+      }
       if(typeof createImageBitmap!=="function")throw new Error("Exact native PNG decode unavailable in this WebView.");
       const targetWidth=Math.min(plan.width,768);
       const targetHeight=Math.max(1,Math.round(plan.height*targetWidth/plan.width));
@@ -103,7 +118,7 @@ export default function NativeContrastWorkbench({
       bytes.current={scope:sourceScope,frameIndex:sample.frameIndex,sha,source:copy};
       setOriginal({url,frameIndex:sample.frameIndex,pngSha256:sha,
         width:plan.width,height:plan.height,scope:sourceScope});
-      setStatus("Exact native source loaded. Choose one solid foreground color and one solid background color.");
+      setStatus("Source frame loaded. Choose a solid foreground and background point.");
     }catch(reason){
       if(token===epoch.current && latest.current===sourceScope)setError(textError(reason));
     }finally{
@@ -167,17 +182,15 @@ export default function NativeContrastWorkbench({
   return <section className="native-contrast" aria-label="Native source pixel contrast">
     <header className="production-section-title">
       <ScanEye size={19} aria-hidden="true"/>
-      <div><h2>Native pixel contrast</h2><p>Two deliberate source-pixel samples · sRGB luminance, not an AI aesthetic verdict.</p></div>
+      <div><h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>Native pixel contrast</h2>
+        {scene && displayProfile && <p>{scene.name} / {displayProfile.name}</p>}</div>
+      {onReturnToInspection && <button type="button" className="secondary-button" onClick={onReturnToInspection}>
+        Back to Native inspection
+      </button>}
     </header>
-    <div className="native-contrast-notice">
-      <strong>Original-resolution evidence only</strong>
-      <span>Read a frame through the existing Semwright native grant. No screenshot,
-        CSS composition, thumbnail pixel or external image substitutes for the source PNG.</span>
-    </div>
     {!plan?<section className="production-empty">
       <h3>No current native frame grant</h3>
-      <p>Choose a scene and deliverable, then render a native Motion Canvas preview in Deliver.
-        Changed revisions or profiles require a new frame source.</p>
+      <p>Produce a native preview for the current scene and profile to read its source pixels.</p>
       <button className="secondary-button" type="button" onClick={onOpenRender}>
         <ExternalLink size={14}/> Open native Deliver
       </button>
@@ -186,17 +199,21 @@ export default function NativeContrastWorkbench({
         <label className="production-field"><span>Exact source frame</span>
           <select aria-label="Pixel probe source frame" value={selected} disabled={busy||loading||measuring}
             onChange={event=>selectFrame(Number(event.target.value))}>
+            {selected < 0 && <option value={-1} disabled>Choose a source frame</option>}
             {plan.samples.map((sample,index)=><option key={sample.frameIndex} value={index}>
               Frame {sample.frameIndex} · {seconds(sample.timelineTime).toFixed(3)} s
             </option>)}
           </select>
         </label>
         <button type="button" className="primary-button" onClick={()=>void read()}
-          disabled={busy||loading||measuring}>
+          disabled={!plan.samples[selected] || busy || loading || measuring}>
           <RefreshCw size={14}/>{loading?"Reading original pixels…":"Read exact native source frame"}
         </button>
-        <span className="production-help">{plan.width} × {plan.height} · r{plan.revision} · source-bound to {plan.profileId.slice(0,8)}…</span>
+        <span className="production-help">{plan.width} × {plan.height} (source r{plan.revision})</span>
       </div>
+      {inspectionSource && requestedIndex < 0 && <p className="production-help" role="status">
+        The inspected frame is no longer available for this source. Select a current frame.
+      </p>}
       {previewIsCurrent&&original&&<div className="native-contrast-workspace">
         <section className="native-contrast-preview" aria-label="Pixel sample viewer">
           <div className="native-contrast-source"><span>f{original.frameIndex} · original {original.width} × {original.height}</span>

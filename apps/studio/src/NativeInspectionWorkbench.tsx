@@ -3,7 +3,7 @@ import { Eye, Flag, RefreshCw } from "lucide-react";
 import { readNativePreviewFrame } from "./api";
 import NativeExactFrameComparison from "./NativeExactFrameComparison";
 import { planNativeInspection } from "./nativeInspection";
-import { nativeFindingSource, nativeFindingUnknown, nativeFindingCurrent } from "./nativeFindingDraft";
+import { nativeFindingSource, nativeFindingUnknown, nativeFindingCurrent, type NativeFindingSource } from "./nativeFindingDraft";
 import { useNativeFindingDraft } from "./useNativeFindingDraft";
 import { createNativeReviewRepairDraft } from "./nativeReviewRepair";
 import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
@@ -47,12 +47,14 @@ function NativeComparison({first,second,mode}:{first:Sample;second:Sample;mode:"
   },[first.url,second.url,mode]);
   return <div className="native-inspection-comparison">{error?<p role="alert">{error}</p>:<canvas ref={ref} aria-label={mode==="onion"?"Onion overlay of two native-frame thumbnails":"Absolute channel difference of two native-frame thumbnails"}/>}</div>;
 }
-export default function NativeInspectionWorkbench({project,scene,displayProfile,evidence,commit,busy,onSeek,onOpenRender,onDraftRepair,headingRef,repairTriggerRef,hidden}: {
+export default function NativeInspectionWorkbench({project,scene,displayProfile,evidence,commit,busy,onSeek,onOpenRender,onDraftRepair,onOpenContrast,headingRef,repairTriggerRef,contrastTriggerRef,hidden}: {
   project:Project;scene:Scene|null;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null;
   commit:(change:Change)=>Promise<Project>;busy:boolean;onSeek:(time:number)=>void;onOpenRender:()=>void;
   onDraftRepair:(draft:NativeReviewRepairDraft)=>void;
   headingRef?:Ref<HTMLHeadingElement>;
   repairTriggerRef?:Ref<HTMLButtonElement>;
+  contrastTriggerRef?:Ref<HTMLButtonElement>;
+  onOpenContrast?:(source:NativeFindingSource)=>void;
   hidden?:boolean;
 }) {
   const plan=useMemo(()=>planNativeInspection(project,scene,displayProfile,evidence),[project,scene,displayProfile,evidence]);
@@ -109,6 +111,10 @@ export default function NativeInspectionWorkbench({project,scene,displayProfile,
       {error && <p className="production-error" role="alert">{error}</p>}
       <div className="native-inspection-grid">{currentSamples.map((sample,index)=><button key={sample.frameIndex} className={firstIndex===index?"selected":""} onClick={()=>{setFirstIndex(index);onSeek(seconds(sample.timelineTime));}} aria-label={`Inspect native frame ${sample.frameIndex}`}>
         <img src={sample.url} alt={`Native frame ${sample.frameIndex}, source r${plan.revision}`} draggable={false}/><span>f{sample.frameIndex} · {seconds(sample.timelineTime).toFixed(3)} s</span><small>SHA-256 {sample.pngSha256.slice(0,12)}…</small></button>)}</div>
+      {source && onOpenContrast && <div className="production-button-row">
+        <button type="button" ref={contrastTriggerRef} className="secondary-button" disabled={busy || loading}
+          onClick={() => onOpenContrast(source)}>Measure contrast in frame {source.frameIndex}</button>
+      </div>}
       {first && second && <><div className="production-button-row"><label className="production-field"><span>Compare with</span><select value={secondIndex} onChange={e=>setSecondIndex(Number(e.target.value))}>{currentSamples.map((sample,index)=><option key={sample.frameIndex} value={index}>Frame {sample.frameIndex} · {seconds(sample.timelineTime).toFixed(3)} s</option>)}</select></label><label className="production-field"><span>Inspection mode</span><select value={mode} onChange={e=>setMode(e.target.value as "onion"|"difference")}><option value="onion">50% onion overlay</option><option value="difference">Channel difference</option></select></label></div>
         <NativeComparison first={first} second={second} mode={mode}/><p className="production-help">Comparison uses downsampled, color-managed browser thumbnails. Source PNG digests are preserved; zero thumbnail difference is not an assertion of full-resolution equivalence.</p>
         <NativeExactFrameComparison key={JSON.stringify([signature,first.frameIndex,first.pngSha256,second.frameIndex,second.pngSha256])}

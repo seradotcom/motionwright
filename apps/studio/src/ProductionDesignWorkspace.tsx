@@ -3,6 +3,7 @@ import { timelineSelectionScope, type TimelineEditorRequest } from "./timelineSe
 import ExpandedStudy from "./ExpandedStudy";
 import NativeInspectionWorkbench from "./NativeInspectionWorkbench";
 import NativeContrastWorkbench from "./NativeContrastWorkbench";
+import type { NativeFindingSource } from "./nativeFindingDraft";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ArrowUpRight, Check, FileBox, Layers, Plus, RefreshCw, Save } from "lucide-react";
 import type { CanvasNode, Change, Project, Scene, DeliverableProfile, MotionCanvasRenderEvidence, SceneBoundaryContextRequest, SceneBoundaryEndpoint, ScopedMutationChange } from "./types";
@@ -1110,26 +1111,32 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   const graphHeading = useRef<HTMLHeadingElement>(null);
   const inspectionHeading = useRef<HTMLHeadingElement>(null);
   const repairTrigger = useRef<HTMLButtonElement>(null);
-  const returningFromRepair = useRef(false);
-  const [repairReturnScope, setRepairReturnScope] = useState<string | null>(null);
+  const contrastHeading = useRef<HTMLHeadingElement>(null);
+  const contrastTrigger = useRef<HTMLButtonElement>(null);
+  const returningFromInspectionTool = useRef<"patch" | "contrast" | null>(null);
+  const [inspectionHandoff, setInspectionHandoff] = useState<
+    { scope: string; tool: "patch" } | { scope: string; tool: "contrast"; source: NativeFindingSource } | null
+  >(null);
   const inspectionScope = JSON.stringify([timelineSelectionScope(props.project), props.scene?.id ?? null]);
-  const canReturnToInspection = repairReturnScope === inspectionScope;
+  const currentHandoff = inspectionHandoff?.scope === inspectionScope && inspectionHandoff.tool === tab ? inspectionHandoff : null;
   useEffect(() => {
-    if (repairReturnScope && (!canReturnToInspection || (tab !== "inspection" && tab !== "patch"))) {
-      setRepairReturnScope(null);
-    }
-  }, [canReturnToInspection, repairReturnScope, tab]);
+    if (inspectionHandoff && !currentHandoff) setInspectionHandoff(null);
+  }, [inspectionHandoff, currentHandoff]);
   useLayoutEffect(() => {
     if (tab === "patch") patchHeading.current?.focus();
     if (tab === "inspection") {
-      const trigger = repairTrigger.current;
-      if (returningFromRepair.current && trigger && !trigger.disabled) {
+      const trigger = returningFromInspectionTool.current === "contrast" ? contrastTrigger.current : repairTrigger.current;
+      if (returningFromInspectionTool.current && trigger && !trigger.disabled) {
         trigger.focus();
       } else {
         inspectionHeading.current?.focus({ preventScroll: true });
         inspectionHeading.current?.scrollIntoView({ block: "start" });
       }
-      returningFromRepair.current = false;
+      returningFromInspectionTool.current = null;
+    }
+    if (tab === "contrast") {
+      contrastHeading.current?.focus({ preventScroll: true });
+      contrastHeading.current?.scrollIntoView({ block: "start" });
     }
     if (tab === "plan") {
       planHeading.current?.focus({ preventScroll: true });
@@ -1156,12 +1163,15 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
       && props.timelineRequest.sceneId===props.scene?.id) { setTab("camera"); props.onTimelineRequestHandled?.(props.timelineRequest.nonce); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[props.timelineRequest?.nonce,props.project.id,props.project.generation,props.project.active_branch,props.scene?.id]);
+  const returnToInspection = currentHandoff ? () => {
+    returningFromInspectionTool.current = currentHandoff.tool;
+    setRepairDraft(null);
+    setInspectionHandoff(null);
+    setTab("inspection");
+  } : undefined;
   const selectTool = (next: ProductionTool) => {
     if (tab === "patch" && next === "patch") patchHeading.current?.focus();
-    if (tab === "patch" && next !== "patch") {
-      setRepairDraft(null);
-      setRepairReturnScope(null);
-    }
+    if (tab === "patch" && next !== "patch") setRepairDraft(null);
     setCatalogChoice(null);
     setTab(next);
   };
@@ -1203,20 +1213,22 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
         </select>
       </label>
       <div className="production-tool-content">
-    {tab==="library"?<CraftLibraryWorkbench onOpen={openCraft}/>:tab==="component"?<HeroWorkbench key={productionScope(props.project,{kind:"hero",sceneId:props.scene?.id ?? null})} {...props} catalogChoice={catalogChoice}/>:tab==="stage"?<ProductStageWorkbench {...props} commit={props.commitCamera} catalogChoice={catalogChoice}/>:tab==="camera"?<CameraReframeWorkbench {...props}/>:tab==="boundary"?<SceneBoundaryWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch,props.scene?.id ?? null])} {...props}/>:tab==="graph"?<SemanticGraphWorkbench {...props} {...props.graphServices} headingRef={graphHeading} preferredKind={craftGraphKind(catalogChoice)}/>:tab==="plan"?<PlanWorkbench key={productionScope(props.project,{kind:"plan"})} {...props} headingRef={planHeading}/>:tab==="brand"?<BrandTasteWorkbench project={props.project} commit={props.commitCamera} busy={props.busy}/>:tab==="sources"?<SourcesWorkbench {...props} catalogChoice={catalogChoice}/>:tab==="captures"?<CaptureSourceWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="source_board"?<CaptureBoardWorkbench {...props} commit={props.commitCamera} preferredMode={craftSourceBoardMode(catalogChoice)}/>:tab==="generation"?<PaidGenerationWorkspace key={props.project.generation} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}/>:tab==="identity"?<IdentityOriginWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="data"?<MeasuredDataWorkbench project={props.project} scene={props.scene} busy={props.busy} commit={props.commitCamera} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="procedural"?<ProceduralFieldWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas} displayProfile={props.displayProfile} catalogChoice={catalogChoice}/>:tab==="impact"?<RenderTailWorkbench project={props.project}/>:tab==="evaluator"?<CreativeEvaluatorWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas}/>:tab==="distillation"?<ComponentDistillationWorkbench project={props.project} commit={props.commitCamera} busy={props.busy} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="contrast"?<NativeContrastWorkbench project={props.project} scene={props.scene} displayProfile={props.displayProfile} evidence={props.evidence} busy={props.busy} onOpenRender={props.onOpenRender}/>:tab==="inspection"?null:<CreativePatchWorkbench {...props} headingRef={patchHeading} commit={props.commitScoped}
+    {tab==="library"?<CraftLibraryWorkbench onOpen={openCraft}/>:tab==="component"?<HeroWorkbench key={productionScope(props.project,{kind:"hero",sceneId:props.scene?.id ?? null})} {...props} catalogChoice={catalogChoice}/>:tab==="stage"?<ProductStageWorkbench {...props} commit={props.commitCamera} catalogChoice={catalogChoice}/>:tab==="camera"?<CameraReframeWorkbench {...props}/>:tab==="boundary"?<SceneBoundaryWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch,props.scene?.id ?? null])} {...props}/>:tab==="graph"?<SemanticGraphWorkbench {...props} {...props.graphServices} headingRef={graphHeading} preferredKind={craftGraphKind(catalogChoice)}/>:tab==="plan"?<PlanWorkbench key={productionScope(props.project,{kind:"plan"})} {...props} headingRef={planHeading}/>:tab==="brand"?<BrandTasteWorkbench project={props.project} commit={props.commitCamera} busy={props.busy}/>:tab==="sources"?<SourcesWorkbench {...props} catalogChoice={catalogChoice}/>:tab==="captures"?<CaptureSourceWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="source_board"?<CaptureBoardWorkbench {...props} commit={props.commitCamera} preferredMode={craftSourceBoardMode(catalogChoice)}/>:tab==="generation"?<PaidGenerationWorkspace key={props.project.generation} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}/>:tab==="identity"?<IdentityOriginWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="data"?<MeasuredDataWorkbench project={props.project} scene={props.scene} busy={props.busy} commit={props.commitCamera} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="procedural"?<ProceduralFieldWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas} displayProfile={props.displayProfile} catalogChoice={catalogChoice}/>:tab==="impact"?<RenderTailWorkbench project={props.project}/>:tab==="evaluator"?<CreativeEvaluatorWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas}/>:tab==="distillation"?<ComponentDistillationWorkbench project={props.project} commit={props.commitCamera} busy={props.busy} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="contrast"?<NativeContrastWorkbench project={props.project} scene={props.scene} displayProfile={props.displayProfile}
+      evidence={props.evidence} busy={props.busy} onOpenRender={props.onOpenRender} headingRef={contrastHeading}
+      inspectionSource={currentHandoff?.tool === "contrast" ? currentHandoff.source : undefined} onReturnToInspection={returnToInspection}/>:tab==="inspection"?null:<CreativePatchWorkbench {...props} headingRef={patchHeading} commit={props.commitScoped}
       refreshProject={props.refreshScopedProject} repairDraft={repairDraft} onDismissRepair={()=>setRepairDraft(null)}
-      onReturnToInspection={canReturnToInspection ? () => {
-        returningFromRepair.current = true;
-        setRepairDraft(null);
-        setRepairReturnScope(null);
-        setTab("inspection");
-      } : undefined}/>}
-        {(tab === "inspection" || canReturnToInspection) &&
+      onReturnToInspection={returnToInspection}/>}
+        {(tab === "inspection" || currentHandoff) &&
           <NativeInspectionWorkbench key={timelineSelectionScope(props.project)} {...props} hidden={tab !== "inspection"}
-            headingRef={inspectionHeading} repairTriggerRef={repairTrigger}
-            onOpenRender={props.onOpenInspectionRender ?? props.onOpenRender} commit={props.commitCamera} onDraftRepair={draft => {
+            headingRef={inspectionHeading} repairTriggerRef={repairTrigger} contrastTriggerRef={contrastTrigger}
+            onOpenRender={props.onOpenInspectionRender ?? props.onOpenRender} commit={props.commitCamera}
+            onOpenContrast={source => {
+              setInspectionHandoff({ scope: inspectionScope, tool: "contrast", source });
+              setTab("contrast");
+            }}
+            onDraftRepair={draft => {
               setRepairDraft(draft);
-              setRepairReturnScope(inspectionScope);
+              setInspectionHandoff({ scope: inspectionScope, tool: "patch" });
               setTab("patch");
             }}/>}
       </div>
