@@ -3,6 +3,7 @@ import {
   CircleDashed,
   Clock3,
   RefreshCw,
+  Search,
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import { nativeFrameAtPlayhead } from "./nativeFrameSelection";
 import { seconds } from "./types";
 import { RECEIPT_RECHECK_MS, shouldAutoRecheckReceipts } from "./jobRefresh";
 import { nativeRecoveryWarning } from "./nativeRecovery";
+import { normalizeEditorSearch } from "./editorCommandSearch";
 import type {
   MotionCanvasRenderEvidence,
   ProductionJobProjection,
@@ -225,6 +227,9 @@ export default function ProductionJobsWorkspace({
   desktopMode: boolean;
   onOpenPreview: (evidence: MotionCanvasRenderEvidence, sceneId: string, token: string) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const [jobs, setJobs] = useState<ProductionJobProjection[]>([]);
   const [loading, setLoading] = useState(desktopMode);
   const [refreshing, setRefreshing] = useState(false);
@@ -581,15 +586,21 @@ export default function ProductionJobsWorkspace({
     return stored?.scope === historyKey ? stored.observation : undefined;
   }
 
-  const visibleJobs = historyOpen ? historicalJobs : jobs;
-  const recovery = nativeRecoveryWarning(project, visibleJobs);
+  const receipts = historyOpen ? historicalJobs : jobs;
+  const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
+  const visibleJobs = terms.length === 0 ? receipts : receipts.filter(job => {
+    const text = normalizeEditorSearch([job.job_ref, providerLabel(job.provider), job.provider,
+      stateLabels[job.state], "r" + job.revision, job.applicability].join(" "));
+    return terms.every(term => text.includes(term));
+  });
+  const recovery = nativeRecoveryWarning(project, receipts);
   const waitingForFirstPage = historyOpen ? historicalLoading && historicalJobs.length === 0 : loading;
 
   return (
     <section className="jobs-workspace" aria-label="Production jobs">
       <header className="workspace-heading jobs-heading">
         <div>
-          <h2>Production jobs</h2>
+          <h2 ref={heading} tabIndex={-1}>Production jobs</h2>
         </div>
         <div className="jobs-heading-actions">
           <span className="count-label" aria-live="polite">
@@ -704,7 +715,18 @@ export default function ProductionJobsWorkspace({
         </div>
       )}
 
-      {!waitingForFirstPage && visibleJobs.length === 0 ? (
+      {(receipts.length > 0 || query !== "") && <div className="jobs-search workspace-filter-row">
+        <label><Search size={15} aria-hidden="true" />
+          <input type="search" aria-label="Find production jobs" placeholder="Find jobs" value={query}
+            onChange={event => setQuery(event.target.value)} />
+        </label>
+      </div>}
+      {!waitingForFirstPage && receipts.length > 0 && visibleJobs.length === 0 ? (
+        <div className="jobs-empty" role="status">
+          <strong>No matching jobs in the loaded receipts.</strong>
+          {historyOpen && historicalCursor && <span>Load older jobs to search more receipts.</span>}
+        </div>
+      ) : !waitingForFirstPage && receipts.length === 0 ? (
         <div className="jobs-empty">
           <CircleDashed size={20} aria-hidden="true" />
           <strong>{historyOpen ? "No historical production jobs in this snapshot." :
@@ -750,15 +772,15 @@ export default function ProductionJobsWorkspace({
 
       {historyOpen && (
         <div className="jobs-history-pager">
-          <div className="jobs-history-summary">
+          <div className="jobs-history-summary" role="status">
             <span className="mono">{historicalJobs.length} of {historicalTotal} persisted jobs</span>
             <span>{historicalComplete ? "Verified snapshot complete" : "More jobs may remain"}</span>
           </div>
           <button type="button" className="button compact"
             aria-label="Load older production jobs"
-            disabled={historicalLoading || historicalError !== null || historicalCursor === null}
+            aria-disabled={historicalLoading || historicalError !== null || historicalCursor === null}
             onClick={() => {
-              if (historicalCursor) void readHistory(historicalCursor, historyEpochRef.current);
+              if (!historicalLoading && !historicalError && historicalCursor) void readHistory(historicalCursor, historyEpochRef.current);
             }}>
             {historicalLoading ? "Reading…" : "Load older jobs"}
           </button>
