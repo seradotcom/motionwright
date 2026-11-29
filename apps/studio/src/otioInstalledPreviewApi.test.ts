@@ -107,6 +107,19 @@ describe("original Kdenlive export pair", () => {
     });
   }
 
+  it("leaves the same preview eligible after a grant error before bridge dispatch", async () => {
+    const project = reviewableOtioProject();
+    invokeMock.mockRejectedValueOnce("Local permission was declined.");
+    await expect(previewInstalledOtioMediaCut(project, bundle, "edited.otio", "received.otio"))
+      .rejects.toMatchObject({ name: "OtioBridgePreflightError", message: expect.stringContaining("Local permission was declined.") });
+    expect(invokeMock.mock.calls.map(row => row[0])).toEqual(["issue_effect_grant"]);
+    invokeMock.mockResolvedValueOnce({ token }).mockResolvedValueOnce(response());
+    await expect(previewInstalledOtioMediaCut(project, bundle, "edited.otio", "received.otio"))
+      .resolves.toEqual(response());
+    expect(invokeMock.mock.calls.map(row => row[0]))
+      .toEqual(["issue_effect_grant", "issue_effect_grant", "preview_otio_media_cut"]);
+  });
+
   it("reports an unavailable bridge before any review workspace was created", async () => {
     invokeMock.mockResolvedValueOnce({ token })
       .mockRejectedValueOnce("OTIO bridge preflight unavailable: Python 3 or ffprobe is missing.");
@@ -151,6 +164,14 @@ describe("portable OTIO original source selection", () => {
       project_modified:false,nle_import_verified:false,publication_authorized:false};
     return {project,binding,input,result};
   }
+  it("does not dispatch an export when the grant reply contains no usable token", async () => {
+    const {project,binding,input}=fixture();
+    invokeMock.mockResolvedValueOnce({ token: "" });
+    await expect(exportPortableOtioMediaBundle(project, input([{ ...binding, source_kind: "project_cas" }])))
+      .rejects.toMatchObject({ name: "OtioBridgePreflightError" });
+    expect(invokeMock.mock.calls.map(row => row[0])).toEqual(["issue_effect_grant"]);
+  });
+
   it("uses the exact saved asset identity with no caller path or implicit fallback", async () => {
     const {project,binding,input,result}=fixture();
     const source={...binding,source_kind:"project_cas" as const};
