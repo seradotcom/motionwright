@@ -713,6 +713,8 @@ export default function DeliveryProfiles({
   const showHybridReadiness = desktopMode && mixedRendererCut;
   const firstRenderReady = !mixedRendererCut && firstRenderGate.may_request_native_render;
   const projectionBlocked = currentPreflight !== null && currentPreflight.verdict !== "projection_ready";
+  const projectionDetail = mltObservationBlocked ? mltLimitMessage
+    : currentMotion ? null : "Render the cut to verify actual frames.";
   const useProjectionReason = !showHybridReadiness && projectionBlocked
     && firstRenderGate.code === "FILM_PREFLIGHT_REJECTED";
 
@@ -1518,7 +1520,7 @@ export default function DeliveryProfiles({
                     aria-describedby={useProjectionReason ? projectionDetailId : undefined}
                     title={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : useProjectionReason ? undefined : firstRenderGate.explanation}
                   >
-                    <Play size={14} /> {busy === "render" ? "Rendering…" : "Render native segments"}
+                    <Play size={14} /> {busy === "render" ? "Rendering…" : currentMotion ? "Render native segments again" : "Render native segments"}
                   </button>
                   <button type="button" className="button secondary"
                     disabled={!desktopMode || runtimeProbeBusy || busy !== null}
@@ -1527,7 +1529,7 @@ export default function DeliveryProfiles({
                   </button>
                 </div>
                 <div className="delivery-render-status" role="status" aria-atomic="true">
-                  {!useProjectionReason && (!renderError || !firstRenderReady) && (
+                  {!useProjectionReason && (!firstRenderReady || (!renderError && !currentMotion)) && (
                     <div className={"delivery-truth-note " + (firstRenderReady ? "" : "warning")}
                       role="group" aria-label="First native production readiness">
                       {firstRenderReady
@@ -1542,7 +1544,8 @@ export default function DeliveryProfiles({
                   {currentPreflight && (
                     <div className={"delivery-truth-note delivery-projection-result " +
                       (projectionBlocked || mltObservationBlocked ? "warning" : "")}
-                      role="group" aria-label="Native Film preflight result" aria-describedby={projectionDetailId}>
+                      role="group" aria-label="Native Film preflight result"
+                      aria-describedby={projectionBlocked || projectionDetail ? projectionDetailId : undefined}>
                       {projectionBlocked
                         ? <CircleDashed size={14} aria-hidden="true" />
                         : <CircleCheck size={14} aria-hidden="true" />}
@@ -1561,7 +1564,7 @@ export default function DeliveryProfiles({
                               {currentPreflight.segment_count === 1 ? " segment" : " segments"} and
                               {" "}{currentPreflight.total_frames} planned frames at r{currentPreflight.revision}.
                             </strong>
-                            {" "}<span id={projectionDetailId}>{mltObservationBlocked ? mltLimitMessage : "Render the cut to verify actual frames."}</span>
+                            {projectionDetail && <span id={projectionDetailId}>{projectionDetail}</span>}
                           </>
                         )}
                       </p>

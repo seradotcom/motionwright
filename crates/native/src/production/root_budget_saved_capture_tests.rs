@@ -19,6 +19,7 @@ fn saved_capture_connection(temp: &tempfile::TempDir, resource: String) -> Produ
     fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     let digest = sha256_file(&manifest_path).unwrap();
     let script = fs::read_to_string(&connection.executable).unwrap()
+        .replace(r#""untrusted_metadata":false"#, r#""untrusted_metadata":true"#)
         .replace(&format!("\"manifest_sha256\":\"{}\"","b".repeat(64)),
             &format!("\"manifest\":\"render-native-1/artifact-manifest.json\",\"manifest_sha256\":\"{digest}\""))
         .replace("case \"$command\" in\n",
@@ -143,6 +144,18 @@ async fn saved_capture_reopens_closed_store_without_redispatch_or_new_budget() {
         completed_saved_capture_fixture().await;
     let watermark = service.production_receipt_watermark(project.id).unwrap();
     let profile = project.deliverables[0].id;
+    let receipts = service.production_receipts(project.id, 32).unwrap();
+    let render_start = receipts
+        .iter()
+        .find(|row| row.command == "driver.motion-canvas.render.start" && row.stage == "completed")
+        .unwrap();
+    assert_eq!(
+        render_start
+            .payload
+            .pointer("/result/execution/provenance/untrusted_metadata")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
     drop(service); // All original Coordinators and Store Arcs are now dropped.
     let reopened = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
     let custody = ProductionReceiptCustody::default();

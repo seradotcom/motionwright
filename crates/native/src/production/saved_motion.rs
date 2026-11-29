@@ -369,8 +369,11 @@ fn original<'a>(
         .provenance
         .as_ref()
         .ok_or_else(|| invalid("Saved capture provider is absent"))?;
+    // Semwright labels external driver catalog metadata untrusted. The original
+    // Broker execution is bound by the checked receipt, route and provider below.
     if execution.dry_run
-        || provenance.untrusted_metadata
+        || execution.backend != "driver:motion-canvas"
+        || execution.policy_decision != "allow"
         || provenance.provider != "driver:motion-canvas"
         || provenance.source != SourceKind::Driver
         || provenance.execution_provider.as_deref() != Some("driver:motion-canvas")
