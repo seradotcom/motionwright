@@ -6,6 +6,7 @@ import CommandPalette, { type EditorCommand } from "./CommandPalette";
 import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import MediaWorkspace, { type AssetDescription } from "./MediaWorkspace";
+import type { MediaAssetSelection } from "./MediaWorkspace";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
 import SceneInspector from "./SceneInspector";
@@ -330,6 +331,9 @@ export function PreviewSurface({
   onReturnToReview,
   onReturnToJobs,
   onReturnToDependencies,
+  onOpenNativeSources,
+  restoringNativeSources,
+  onNativeSourcesRestored,
   requestedFrameToken,
   onFrameRequestUsed,
 }: {
@@ -352,9 +356,21 @@ export function PreviewSurface({
   onReturnToReview?: () => void;
   onReturnToJobs?: () => void;
   onReturnToDependencies?: () => void;
+  onOpenNativeSources?: () => void;
+  restoringNativeSources?: boolean;
+  onNativeSourcesRestored?: () => void;
   requestedFrameToken?: string;
   onFrameRequestUsed?: () => void;
 }) {
+  const sourceLauncher = useRef<HTMLButtonElement>(null);
+  const previewPane = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!restoringNativeSources) return;
+    const target = sourceLauncher.current ?? previewPane.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    onNativeSourcesRestored?.();
+  }, [restoringNativeSources, onNativeSourcesRestored]);
   const receipt = resolveSceneRenderReceipt(project, scene, profile, renderEvidence);
   const nativeFrame = nativeFrameAtPlayhead(project, scene, profile, renderEvidence, playhead);
   const nativeAv = programMasterAtPlayhead(project, scene, profile, renderEvidence, avEvidence, playhead);
@@ -524,7 +540,7 @@ export function PreviewSurface({
         : showingHistorical ? "Recovery copy" : null;
 
   return (
-    <section className="preview-wrap" aria-label="Program preview" tabIndex={-1}>
+    <section className="preview-wrap" ref={previewPane} aria-label="Program preview" tabIndex={-1}>
       <div className="preview-toolbar">
         <div className="preview-mode">
           <strong className="preview-title">Program</strong>
@@ -546,6 +562,9 @@ export function PreviewSurface({
         </button>}
         {onReturnToReview && <button type="button" className="button compact" onClick={onReturnToReview}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to review
+        </button>}
+        {onOpenNativeSources && <button type="button" className="button compact" ref={sourceLauncher} onClick={onOpenNativeSources}>
+          <FolderOpen size={14} aria-hidden="true" /> Open native sources
         </button>}
         {receipt?.kind === "current" && (
           <button type="button" className={"button compact native-frame-toggle " + (showingNative ? "selected" : "")}
@@ -1773,6 +1792,13 @@ export default function App() {
   }, []);
   const [workspace, setWorkspace] = useState<Workspace>("Timeline");
   const [timelineEditorRequest, setTimelineEditorRequest] = useState<TimelineEditorRequest | null>(null);
+  const [nativeSourceNavigation, setNativeSourceNavigation] = useState<{
+    position: SourceBoardOrigin;
+    sceneId: string;
+    capsuleId?: string;
+    origin: { workspace: "Timeline" } | { workspace: "Media"; selection: MediaAssetSelection };
+    returning: boolean;
+  } | null>(null);
   const [captureNavigation, setCaptureNavigation] = useState<{
     scope: string; destination: "Media" | "Production"; draft: CaptureSourceDraft; boardOrigin?: SourceBoardOrigin;
     sceneId: string | null; sceneTime: number; profileId: string | null;
@@ -2164,11 +2190,19 @@ export default function App() {
     assistantToggle.current?.focus();
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const activeNativeSource = nativeSourceNavigation?.position.scope === deliveryScope &&
+    workspace === (nativeSourceNavigation.returning ? nativeSourceNavigation.origin.workspace : "Production") &&
+    project?.scenes.some(scene => scene.id === nativeSourceNavigation.sceneId) ? nativeSourceNavigation : null;
+  useEffect(() => {
+    if (nativeSourceNavigation && !activeNativeSource) setNativeSourceNavigation(null);
+  }, [nativeSourceNavigation, activeNativeSource]);
   const activeCapture = captureNavigation?.scope === deliveryScope && captureNavigation.destination === workspace &&
     (!captureNavigation.sceneId || project?.scenes.some(scene => scene.id === captureNavigation.sceneId)) ? captureNavigation : null;
+  const inspectingCaptureMedia = captureNavigation?.scope === deliveryScope && captureNavigation.destination === "Media"
+    && activeNativeSource?.origin.workspace === "Media";
   useEffect(() => {
-    if (captureNavigation && !activeCapture) setCaptureNavigation(null);
-  }, [captureNavigation, activeCapture]);
+    if (captureNavigation && !activeCapture && !inspectingCaptureMedia) setCaptureNavigation(null);
+  }, [captureNavigation, activeCapture, inspectingCaptureMedia]);
   const activeCraft = craftNavigation?.scope === deliveryScope && craftNavigation.destination === workspace &&
     (craftNavigation.sceneId === null || project?.scenes.some(scene => scene.id === craftNavigation.sceneId)) ? craftNavigation : null;
   useEffect(() => {
@@ -2745,17 +2779,31 @@ export default function App() {
     invalidate: source => setAudioReviewSession(current => current?.request.kind===source.kind &&
       current.request.sourceId===source.sourceId?null:current),
   };
+  const restoreProductionPosition = (origin: SourceBoardOrigin) => {
+    if (origin.scope !== deliveryScope) return;
+    const scene = project.scenes.find(scene => scene.id === origin.sceneId);
+    if (scene) {
+      selectScene(scene.id, false);
+      setPlayhead(seconds(scene.start) + Math.min(origin.sceneTime, lastFramingTime(seconds(scene.duration))));
+    }
+    if (project.deliverables.some(profile => profile.id === origin.profileId)) setTimebaseProfileId(origin.profileId);
+    setPlaying(false);
+    setTimelineEditorRequest(null);
+  };
+
+  const rememberProductionPosition = (): SourceBoardOrigin => {
+    const sceneTime = selectedScene
+      ? Math.min(Math.max(0, playhead-seconds(selectedScene.start)), lastFramingTime(seconds(selectedScene.duration))) : 0;
+    return { scope: timelineSelectionScope(project), sceneId: selectedScene?.id ?? null,
+      sceneTime, profileId: selectedProfile?.id ?? null };
+  };
   const openCraftEditor = (
     route: CraftRoute, definition: CraftDefinition, selection: CraftLibrarySelection, audioTarget?: CraftAudioTarget,
   ) => {
     if (!deliveryScope) return;
     const destination = route === "audio" ? "Audio" : route === "canvas" ? "Canvas" : "Production";
     if (destination === "Audio" && !audioTarget) return;
-    const sceneTime = selectedScene
-      ? Math.min(Math.max(0, playhead - seconds(selectedScene.start)), lastFramingTime(seconds(selectedScene.duration)))
-      : 0;
-    setCraftNavigation({ scope: deliveryScope, destination, returning: false, selection,
-      pattern: definition.title, sceneId: selectedScene?.id ?? null, sceneTime, profileId: selectedProfile?.id ?? null });
+    setCraftNavigation({ ...rememberProductionPosition(), destination, returning: false, selection, pattern: definition.title });
     setPlaying(false);
     setTimelineEditorRequest(null);
     if (audioTarget) setCraftAudioRequest({ scope: deliveryScope, target: audioTarget });
@@ -2769,31 +2817,34 @@ export default function App() {
     scene: selectedScene?.name ?? null,
     profile: selectedProfile?.name ?? null,
     onReturn: () => {
-      const previous = project.scenes.find(scene => scene.id === activeCraft.sceneId);
-      if (previous) {
-        selectScene(previous.id, false);
-        const offset = Math.min(activeCraft.sceneTime, lastFramingTime(seconds(previous.duration)));
-        setPlayhead(seconds(previous.start) + offset);
-      }
-      if (project.deliverables.some(profile => profile.id === activeCraft.profileId)) setTimebaseProfileId(activeCraft.profileId);
-      setPlaying(false);
-      setTimelineEditorRequest(null);
+      restoreProductionPosition(activeCraft);
       setCraftNavigation({ ...activeCraft, destination: "Production", returning: true });
       setWorkspace("Production");
     },
   } : undefined;
 
-  const restoreProductionPosition = (origin: SourceBoardOrigin) => {
-    if (origin.scope !== deliveryScope) return;
-    const scene = project.scenes.find(scene => scene.id === origin.sceneId);
-    if (scene) {
-      selectScene(scene.id, false);
-      setPlayhead(seconds(scene.start) + Math.min(origin.sceneTime, lastFramingTime(seconds(scene.duration))));
-    }
-    if (project.deliverables.some(profile => profile.id === origin.profileId)) setTimebaseProfileId(origin.profileId);
+  const openNativeSource = (selection?: MediaAssetSelection) => {
+    const capsules = project.production_design?.capsules ?? [];
+    const linked = selection ? capsules.find(capsule => capsule.id === selection.capsuleId &&
+      project.assets.some(asset => asset.id === selection.assetId && asset.id === capsule.source_asset_id &&
+        asset.content_sha256 === capsule.source_sha256)) : undefined;
+    const scene = selection ? project.scenes.find(scene => scene.id === linked?.scene_id) : selectedScene;
+    if (!scene) return;
+    const sources = capsules.filter(capsule => capsule.scene_id === scene.id);
+    if (!sources.length) return;
+    const capsuleId = linked?.id ?? (sources.length === 1 ? sources[0].id : undefined);
+    setNativeSourceNavigation({ position: rememberProductionPosition(), sceneId: scene.id, capsuleId,
+      origin: selection ? { workspace: "Media", selection } : { workspace: "Timeline" }, returning: false });
+    if (scene.id !== selectedScene?.id) selectScene(scene.id);
     setPlaying(false);
     setTimelineEditorRequest(null);
+    setWorkspace("Production");
   };
+  const backToNativeSourceOrigin = activeNativeSource ? () => {
+    restoreProductionPosition(activeNativeSource.position);
+    setNativeSourceNavigation({ ...activeNativeSource, returning: true });
+    setWorkspace(activeNativeSource.origin.workspace);
+  } : undefined;
 
   const renderWorkspace = () => {
     switch (workspace) {
@@ -2805,6 +2856,10 @@ export default function App() {
             setCaptureNavigation({ ...activeCapture, destination: "Production" });
             setWorkspace("Production");
           } : undefined}
+          onOpenNativeSource={openNativeSource}
+          restoredSource={activeNativeSource?.returning && activeNativeSource.origin.workspace === "Media"
+            ? activeNativeSource.origin.selection : undefined}
+          onRestoredSource={() => setNativeSourceNavigation(null)}
           renderImport={close => <ProjectAssetImportForm ingestAsset={ingestAsset} onImported={close} />} />;
       case "Brief":
         return <RichBriefView project={project} commit={commitReportedRequired} commitClaim={commitCamera} />;
@@ -2891,13 +2946,15 @@ export default function App() {
           desktopMode={boot.native_sdk.mode === "tauri"}
           onOpenCaptureMedia={(draft,boardOrigin) => {
             if (!deliveryScope) return;
-            const sceneTime=selectedScene ? Math.min(Math.max(0, playhead-seconds(selectedScene.start)), lastFramingTime(seconds(selectedScene.duration))) : 0;
-            setCaptureNavigation({ scope: deliveryScope, destination: "Media", draft, boardOrigin,
-              sceneId: selectedScene?.id ?? null, sceneTime, profileId: selectedProfile?.id ?? null });
+            setCaptureNavigation({ ...rememberProductionPosition(), destination: "Media", draft, boardOrigin });
             setPlaying(false);
             setTimelineEditorRequest(null);
             setWorkspace("Media");
           }}
+          nativeSourceEntry={activeNativeSource && !activeNativeSource.returning && backToNativeSourceOrigin
+            ? { capsuleId: activeNativeSource.capsuleId, origin: activeNativeSource.origin.workspace, onReturn: backToNativeSourceOrigin }
+            : undefined}
+          onLeaveNativeSource={() => setNativeSourceNavigation(null)}
           initialNativeInspection={inspectionReturnScope !== null && inspectionReturnScope === deliveryScope}
           resumeEvaluationLauncher={activeEvaluationNavigation?.launcher}
           onEvaluationResumed={() => setEvaluationNavigation(null)}
@@ -3012,6 +3069,10 @@ export default function App() {
             setPlaying(false);
             setWorkspace("Dependencies");
           } : undefined}
+          onOpenNativeSources={project.production_design?.capsules.some(capsule => capsule.scene_id === selectedScene?.id)
+            ? () => openNativeSource() : undefined}
+          restoringNativeSources={Boolean(activeNativeSource?.returning)}
+          onNativeSourcesRestored={() => setNativeSourceNavigation(null)}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest} />;
       case "Jobs":
         return (

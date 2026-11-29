@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Download, RefreshCw, Save } from "lucide-react";
+import { ChevronRight, Download, RefreshCw, Save } from "lucide-react";
 import BlenderSourceInspector from "./BlenderSourceInspector";
 import BlenderExecutionPanel from "./BlenderExecutionPanel";
 import { BLENDER_RECIPE_MEDIA_TYPE } from "./blenderSourceApi";
@@ -32,7 +32,13 @@ export interface NativeSourceServices {
   refreshProject: () => Promise<Project>;
   exportSource: (request: NativeSourceExportRequest) => Promise<NativeSourceExportReceipt>;
 }
-interface Props extends NativeSourceServices { project: Project; scene: Scene | null; busy: boolean; preferredCameraMotion?:ProductCameraPreset; }
+interface Props extends NativeSourceServices {
+  project: Project;
+  scene: Scene | null;
+  busy: boolean;
+  preferredCameraMotion?: ProductCameraPreset;
+  initialCapsuleId?: string;
+}
 const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 
 function download(content: string, filename: string) {
@@ -189,15 +195,22 @@ function SourceEditor({ project, scene, target, busy, saveSource, refreshProject
   return <section className="production-shot native-source-editor" aria-labelledby={heading}>
     <div className="production-section-title"><Save size={18} aria-hidden="true"/><div>
       <h3 id={heading}>{capsule ? "Save a new source version" : "Save an authored source"}</h3>
-      <p>Choose the file saved by your native editor. Its bytes and capsule metadata are saved in one project revision.</p>
+      <p>Save the file from your native editor and its capsule metadata in one revision.</p>
     </div></div>
-    <p className="production-help">Input based on r{editor.baseRevision} · saved project r{project.revision}. Source code is preserved without running it.</p>
-    {capsule && <div className="production-notice" aria-label="Current saved native source">
+    <p className="production-help">{editor.baseRevision===project.revision
+      ? "Project revision r"+project.revision : "Input from r"+editor.baseRevision+", saved project r"+project.revision}</p>
+    {capsule && <section className="production-notice native-source-record" aria-label="Current saved native source">
       <strong>{capsule.label}</strong>
-      <span>{sourceAsset?.name ?? "Source asset unavailable"} · {sourceAsset?.media_type ?? "Unknown media type"}</span>
-      <span className="mono" style={{ overflowWrap: "anywhere" }}>sha256:{capsule.source_sha256}</span>
-      <span>Replacing this source clears its previous realization and fidelity evidence.</span>
-    </div>}
+      {sourceAsset?.name !== capsule.label && <span>{sourceAsset?.name ?? "Source asset unavailable"}</span>}
+      <details className="detail-disclosure">
+        <summary><ChevronRight size={14} aria-hidden="true" /> Source details</summary>
+        <dl>
+          <dt>Media type</dt><dd>{sourceAsset?.media_type ?? "Unknown"}</dd>
+          <dt>SHA-256</dt><dd>{capsule.source_sha256}</dd>
+        </dl>
+        <p>Replacing this source clears its previous realization and fidelity evidence.</p>
+      </details>
+    </section>}
     {capsule && sourceAsset && (sourceAsset.media_type === BLENDER_RECIPE_MEDIA_TYPE
       || (sourceAsset.media_type === "application/x-blender" && capsule.editable_parameters.includes("product.annotation.body"))) &&
       <BlenderSourceInspector key={sourceKey} project={project} sceneId={scene.id}
@@ -205,7 +218,7 @@ function SourceEditor({ project, scene, target, busy, saveSource, refreshProject
         executionBlocked={editor.dirty || editor.conflict || !!editor.recoveryProblem || !!editor.backupError}/>}
     {capsule && <section className="production-notice" aria-label="Recover saved native source">
       <strong>Export the editable original</strong>
-      <p className="production-help">Recover the saved source bytes without exporting the entire project. Choose a new absolute file path with the original extension. The export does not run an editor or execute imported content.</p>
+      <p className="production-help">Choose a new absolute path with the original file extension.</p>
       <label className="production-field"><span>Original source export path</span>
         <input aria-label="Native source export destination" value={exportPath} maxLength={1700}
           disabled={pending || !desktop} autoComplete="off" spellCheck={false}
@@ -282,11 +295,13 @@ function SourceEditor({ project, scene, target, busy, saveSource, refreshProject
 function SceneSources(props: Props & { scene: Scene }) {
   const { project, scene } = props;
   const selectionKey = "motionwright.native-source-selection.v1:" + JSON.stringify([project.id, project.generation, project.active_branch, scene.id]);
+  const capsules = project.production_design?.capsules.filter(capsule => capsule.scene_id === scene.id) ?? [];
   const [selection, setSelection] = useState(() => {
+    const requested = capsules.find(capsule => capsule.id === props.initialCapsuleId);
+    if (requested) return { target: requested.id, error: null as string | null };
     try { return { target: window.sessionStorage.getItem(selectionKey) ?? "new", error: null as string | null }; }
     catch (reason) { return { target: "new", error: "The earlier source selection could not be read: " + message(reason) }; }
   });
-  const capsules = project.production_design?.capsules.filter(capsule => capsule.scene_id === scene.id) ?? [];
   const validTarget = selection.target === "new" || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(selection.target)
     && selection.target !== "00000000-0000-0000-0000-000000000000");
   const missingSelection = selection.target !== "new" && !capsules.some(capsule => capsule.id === selection.target);
@@ -294,7 +309,7 @@ function SceneSources(props: Props & { scene: Scene }) {
     {scene.renderer === "blender" && <BlenderExecutionPanel mode="lit" project={project} sceneId={scene.id}
       busy={props.busy} refreshProject={props.refreshProject}/>}
     <label className="production-field"><span>Source capsule to save</span>
-      <select value={selection.target} onChange={event => {
+      <select data-native-source-picker value={selection.target} onChange={event => {
         const target = event.target.value;
         try {
           window.sessionStorage.setItem(selectionKey, target);

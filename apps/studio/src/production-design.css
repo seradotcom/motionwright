@@ -502,3 +502,9 @@
 @container (max-width: 520px) {
   .capture-redaction-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.native-source-entry { flex-wrap: wrap; }
+.native-source-entry h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+
+.native-source-record dl { display: grid; gap: 4px; margin: 8px 0; }
+.native-source-record dd { margin: 0; overflow-wrap: anywhere; }
