@@ -151,8 +151,9 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
     await expect(button(workspaces, "Storyboard")).toHaveAttribute("aria-current", "page");
     const storyCard = page.locator(".story-card").filter({ has: page.getByText(sceneName, { exact: true }) });
     await expect(storyCard).toHaveCount(1); await storyCard.click();
-    await expect(storyCard).toHaveClass(/selected/);
-    await expect(page.locator(".inspector .read-field")).toHaveText(sceneName);
+    await expect(storyCard).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("complementary", { name: "Scene inspector", exact: true })
+      .getByRole("heading", { name: sceneName, exact: true })).toBeVisible();
     const storyboardObjective = "Storyboard-authored objective retained through a new service process";
     await objective(page).fill(storyboardObjective);
     await expect(button(workspaces, "Storyboard")).toHaveAttribute("aria-current", "page");
@@ -163,14 +164,15 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
     expect(applies(service).at(-1)!.request.change).toEqual({
       type: "update_scene_objective", scene_id: sceneId, objective: storyboardObjective,
     });
-    await expect(storyCard.locator(".story-copy p")).toHaveText(storyboardObjective);
+    await expect(storyCard.locator(".story-objective")).toHaveText(storyboardObjective);
 
     await timeline.click();
     await expect(timeline).toHaveAttribute("aria-current", "page");
     const clip = page.locator(".timeline-clip").filter({ has: page.getByText(sceneName, { exact: true }) });
     await expect(clip).toHaveCount(1); await clip.click();
     await expect(clip).toHaveClass(/selected/);
-    await expect(page.locator(".inspector .read-field")).toHaveText(sceneName);
+    await expect(page.getByRole("complementary", { name: "Scene inspector", exact: true })
+      .getByRole("heading", { name: sceneName, exact: true })).toBeVisible();
     await duration(page).fill("1501/30");
     await expect(timeline).toHaveAttribute("aria-current", "page");
     await button(page, "Ripple").click(); await revision(page, baseline.revision + 4);
@@ -215,8 +217,8 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
     await page.screenshot({ path: info.outputPath("inspector-reopened-canvas.png"), fullPage: true });
     await button(workspaces, "Storyboard").click(); await storyCard.click();
     await expect(button(workspaces, "Storyboard")).toHaveAttribute("aria-current", "page");
-    await expect(storyCard).toHaveClass(/selected/);
-    await expect(storyCard.locator(".story-copy p")).toHaveText(storyboardObjective);
+    await expect(storyCard).toHaveAttribute("aria-pressed", "true");
+    await expect(storyCard.locator(".story-objective")).toHaveText(storyboardObjective);
     await expect(objective(page)).toHaveValue(storyboardObjective);
     await expect(duration(page)).toHaveValue("1501/30");
     await page.screenshot({ path: info.outputPath("inspector-reopened-storyboard.png"), fullPage: true });

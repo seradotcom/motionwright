@@ -5,7 +5,7 @@ import { fixtureBootstrap } from "../src/fixture";
 import type { ExtensionProfile } from "../src/types";
 import { seedSyntheticProjectSelection } from "./support/selectedSyntheticProject";
 
-test("editor exposes real workspaces and browser-demo mutations", async ({ page }) => {
+test("editor exposes real workspaces and browser-demo mutations", async ({ page }, testInfo) => {
   await page.goto("/");
   await expect(page.getByText("Motionwright", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Timeline", exact: true })).toHaveAttribute("class", /active/);
@@ -20,9 +20,23 @@ test("editor exposes real workspaces and browser-demo mutations", async ({ page 
 
   await page.getByRole("button", { name: "Storyboard", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Storyboard" })).toBeVisible();
-  await expect(page.locator(".story-card").filter({ hasText: "Pixels are brittle" })).toBeVisible();
-
-  await page.screenshot({ path: "test-results/motionwright-editor.png", fullPage: true });
+  const storyboard = page.locator(".storyboard-view");
+  const scene = storyboard.getByRole("button", { name: /Pixels are brittle/ });
+  await expect(storyboard.getByRole("button", { name: /Reasoning is solved/ })
+    .locator(".scene-thumbnail-image text")).toHaveText("AI agents can reason.");
+  await expect(scene.locator(".scene-thumbnail-image")).toHaveCount(0);
+  await expect(scene.locator(".scene-thumbnail-placeholder")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 850 });
+  await scene.press("Enter");
+  await expect(scene).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => storyboard.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath("storyboard-390.png") });
+  await storyboard.getByRole("button", { name: "Open in Canvas", exact: true }).press("Enter");
+  await expect(page.getByRole("complementary", { name: "Canvas object tree" })).toBeVisible();
+  const canvasToolbar = page.locator(".canvas-toolbar");
+  await expect(canvasToolbar).toBeFocused();
+  await expect(canvasToolbar).toContainText("Pixels are brittle");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r13");
 });
 
 test("project heading and revision remain visible in compact editor windows", async ({ page }, testInfo) => {

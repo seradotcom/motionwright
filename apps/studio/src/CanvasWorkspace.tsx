@@ -1186,7 +1186,7 @@ export default function CanvasWorkspace({
       if (event.code === "Space" && !event.ctrlKey && !event.metaKey && !event.altKey
         && event.target instanceof HTMLElement && event.target.closest("button, summary")) event.stopPropagation();
     }}>
-      <header className="canvas-toolbar">
+      <header className="canvas-toolbar" tabIndex={-1}>
         <div>
           <strong>Canvas</strong>
           <span>{scene.name}</span>
