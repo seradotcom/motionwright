@@ -206,8 +206,9 @@
   display: grid;
   place-items: center;
   min-inline-size: 0;
-  aspect-ratio: 2.1;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
+  margin: 0;
   background: var(--surface-3);
   color: var(--muted);
 }
@@ -216,16 +217,49 @@
   align-self: stretch;
   border-inline-start: 1px solid var(--border-soft);
 }
-.project-library-cover .scene-thumbnail {
+figure.project-library-cover {
   aspect-ratio: auto;
+  grid-template-rows: minmax(min-content, 1fr) auto;
+  place-items: stretch;
+}
+.project-library-cover-stage {
+  display: grid;
+  place-items: center;
+  position: relative;
+  min-inline-size: 0;
+  aspect-ratio: 16 / 9;
+}
+.project-library-cover-sample {
+  position: absolute;
+  inset: 0;
+}
+.project-library-cover-sample[data-pending="true"] {
+  visibility: hidden;
+}
+.project-library-cover-sample .scene-thumbnail-image {
+  display: block;
   inline-size: 100%;
   block-size: 100%;
-  border-radius: 0;
 }
-.project-library-cover .scene-thumbnail-image {
-  inline-size: 100%;
-  block-size: auto;
-  min-block-size: 100%;
+.project-library-cover figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 28px;
+  padding: 3px 12px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.project-library-cover figcaption span:first-child {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-library-cover figcaption span:last-child {
+  flex: none;
 }
 .project-library-item-copy { min-inline-size: 0; padding: 14px 16px 8px; }
 .project-library-item-actions {
@@ -462,12 +496,12 @@
 @media (max-width: 640px) {
   .project-library-item.is-current {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr auto;
-    grid-template-areas: "cover" "details" "actions";
+    grid-template-rows: auto auto auto;
+    grid-template-areas: "details" "actions" "cover";
   }
   .project-library-item.is-current .project-library-cover {
     border-inline-start: 0;
-    border-block-end: 1px solid var(--border-soft);
+    border-block-start: 1px solid var(--border-soft);
   }
 
   .project-library-create {
