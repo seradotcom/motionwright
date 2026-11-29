@@ -5,7 +5,7 @@ import NativeInspectionWorkbench from "./NativeInspectionWorkbench";
 import NativeContrastWorkbench from "./NativeContrastWorkbench";
 import type { NativeFindingSource } from "./nativeFindingDraft";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { ArrowUpRight, Check, FileBox, Layers, Plus, RefreshCw, Save } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, FileBox, Layers, Plus, RefreshCw, Save } from "lucide-react";
 import type { CanvasNode, Change, Project, Scene, DeliverableProfile, MotionCanvasRenderEvidence, SceneBoundaryContextRequest, SceneBoundaryEndpoint, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
 import { lastFramingTime } from "./deliveryNavigation";
@@ -859,11 +859,35 @@ function NativePropertyReview({ project, commit, busy }: { project: Project; com
   };
   return <NativePropertyReviewEditor key={productionScope(project, target)} project={project} target={target} select={select} commit={commit} busy={busy}/>;
 }
-function SourcesWorkbench({project,scene,commitCamera,busy,sourceServices,displayProfile,catalogChoice}:{project:Project;scene:Scene|null;commitCamera:ProductionCommit;busy:boolean;sourceServices:NativeSourceServices;displayProfile:DeliverableProfile|null;catalogChoice?:CraftDefinition|null}) {
+type NativeSourceEntry = { capsuleId?: string; origin: "Media" | "Timeline"; onReturn: () => void };
+
+function SourcesWorkbench({project,scene,commitCamera,busy,sourceServices,displayProfile,catalogChoice,nativeSourceEntry}:{
+  project:Project;scene:Scene|null;commitCamera:ProductionCommit;busy:boolean;sourceServices:NativeSourceServices;
+  displayProfile:DeliverableProfile|null;catalogChoice?:CraftDefinition|null;nativeSourceEntry?:NativeSourceEntry;
+}) {
   const capsules = project.production_design?.capsules ?? [];
-  return <div className="production-sources"><div className="production-section-title"><FileBox size={18}/><div><h2>Native source capsules</h2><p>Attach first. Preserve source bytes before considering translation or baking.</p></div></div>
+  const sourcePanel = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [entry] = useState(nativeSourceEntry);
+  useLayoutEffect(() => {
+    const target = entry ? sourcePanel.current?.querySelector<HTMLSelectElement>("[data-native-source-picker]") ?? heading.current
+      : heading.current;
+    target?.focus({preventScroll:true});
+    (heading.current??target)?.scrollIntoView({block:"start"});
+  }, [entry]);
+  return <div className="production-sources" ref={sourcePanel}>
+    <div className="production-section-title native-source-entry">
+      <FileBox size={18} aria-hidden="true"/><div>
+        <h2 ref={heading} tabIndex={-1}>Native source capsules</h2>
+        <p>Inspect and save original files for the working scene.</p>
+      </div>
+      {nativeSourceEntry && <button type="button" className="secondary-button" disabled={busy} onClick={nativeSourceEntry.onReturn}>
+        <ArrowLeft size={14} aria-hidden="true"/> Back to {nativeSourceEntry.origin}
+      </button>}
+    </div>
     {craftProductCameraPreset(catalogChoice)&&<p className="production-help">Choose a dedicated empty Blender scene, exactly 40 seconds at 30fps, then explicitly choose the spatial camera preset in Author Blender product recipe. This entry does not change the renderer or replace an attached source.</p>}
-    <NativeSourceWorkbench project={project} scene={scene} busy={busy} {...sourceServices} preferredCameraMotion={craftProductCameraPreset(catalogChoice)}/>
+    <NativeSourceWorkbench project={project} scene={scene} busy={busy} {...sourceServices} preferredCameraMotion={craftProductCameraPreset(catalogChoice)}
+      initialCapsuleId={entry?.capsuleId}/>
     {scene?.renderer==="manim-community" && displayProfile && <ManimEditableSourceWorkbench
       key={JSON.stringify([project.id,project.generation,project.active_branch,scene.id,displayProfile.id])}
       project={project} scene={scene} profile={displayProfile} busy={busy} commit={commitCamera} refreshProject={sourceServices.refreshProject}/>}
@@ -1106,8 +1130,9 @@ type ProductionTool = (typeof productionToolGroups)[number]["tools"][number][0];
 
 export default function ProductionDesignWorkspace(props:{timelineRequest?:TimelineEditorRequest|null;onTimelineRequestHandled?:(nonce:number)=>void;sourceServices:NativeSourceServices;graphServices:Pick<SemanticGraphWorkbenchProps,"commit"|"readContext"|"outcomeTransport"|"refreshProject"|"openReview"|"openRender">;project:Project;scene:Scene|null;commit:Commit; commitCamera:(change:Change)=>Promise<Project>;commitScoped:(change:ScopedMutationChange,requestId:string)=>Promise<Project>;refreshScopedProject:(source:Project)=>Promise<Project>;busy:boolean;playhead:number;onSeek:(time:number)=>void;onSelectScene:(id:string)=>void;onOpenCanvas:()=>void;onOpenCraft?:(route:CraftRoute,definition:CraftDefinition,selection:CraftLibrarySelection,audioTarget?:CraftAudioTarget)=>void;craftContext?:CraftSourceContext;restoredCraft?:CraftLibrarySelection;onCraftRestored?:()=>void;onAbandonCraft?:()=>void;captureResumeDraft?:CaptureSourceDraft;restoredBoardOrigin?:SourceBoardOrigin;onCaptureResumed?:()=>void;
   onOpenCaptureMedia?:(draft:CaptureSourceDraft,boardOrigin?:SourceBoardOrigin)=>void;
-  onRestoreBoardOrigin?:(origin:SourceBoardOrigin)=>void;desktopMode?:boolean;onOpenRender:()=>void;onOpenInspectionRender?:()=>void;initialNativeInspection?:boolean;resumeEvaluationLauncher?:string;onEvaluationResumed?:()=>void;onOpenEvaluationCanvas?:(target:EvaluationCanvasTarget)=>void;resumeDistillationInstanceId?:string;onDistillationResumed?:()=>void;onOpenDistillationInstance?:(instanceId:string)=>void;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null}) {
-  const [tab, setTab] = useState<ProductionTool>(() => props.initialNativeInspection ? "inspection" : props.resumeEvaluationLauncher ? "evaluator" : props.resumeDistillationInstanceId ? "distillation" : props.restoredCraft ? "library" : props.captureResumeDraft ? "captures" : "component");
+  onRestoreBoardOrigin?:(origin:SourceBoardOrigin)=>void;desktopMode?:boolean;
+  nativeSourceEntry?:NativeSourceEntry;onLeaveNativeSource?:()=>void;onOpenRender:()=>void;onOpenInspectionRender?:()=>void;initialNativeInspection?:boolean;resumeEvaluationLauncher?:string;onEvaluationResumed?:()=>void;onOpenEvaluationCanvas?:(target:EvaluationCanvasTarget)=>void;resumeDistillationInstanceId?:string;onDistillationResumed?:()=>void;onOpenDistillationInstance?:(instanceId:string)=>void;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null}) {
+  const [tab, setTab] = useState<ProductionTool>(() => props.nativeSourceEntry ? "sources" : props.initialNativeInspection ? "inspection" : props.resumeEvaluationLauncher ? "evaluator" : props.resumeDistillationInstanceId ? "distillation" : props.restoredCraft ? "library" : props.captureResumeDraft ? "captures" : "component");
   const productionHeading = useRef<HTMLHeadingElement>(null);
   const planHeading = useRef<HTMLHeadingElement>(null);
   const patchHeading = useRef<HTMLHeadingElement>(null);
@@ -1132,7 +1157,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
     setBoardOrigin({ scope: boardScope, sceneId: scene?.id ?? null, sceneTime, profileId: props.displayProfile?.id ?? null });
     setTab("captures");
   };
-  const enteredFromSource = useRef(Boolean(props.restoredCraft || props.captureResumeDraft));
+  const enteredFromSource = useRef(Boolean(props.restoredCraft || props.captureResumeDraft || props.nativeSourceEntry));
   useLayoutEffect(() => {
     if (!enteredFromSource.current) productionHeading.current?.focus();
   }, []);
@@ -1224,6 +1249,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
     if (next !== tab) {
       setCatalogChoice(null);
       setBoardOrigin(undefined);
+      if (tab === "sources") props.onLeaveNativeSource?.();
       props.onAbandonCraft?.();
     }
     setTab(next);

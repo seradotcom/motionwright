@@ -1,10 +1,12 @@
-import { ArrowLeft, ArrowUp, AudioLines, Box, File, FileText, Film, Image, Plus, Search, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowUp, AudioLines, Box, File, FileText, Film, FolderOpen, Image, Plus, Search, X } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPreviewSupported } from "./assetPreview";
 import { normalizeEditorSearch } from "./editorCommandSearch";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import type { Asset, Project } from "./types";
 import "./media-workspace.css";
+
+export type MediaAssetSelection = { query: string; assetType: string; assetId: string; capsuleId: string };
 
 export interface AssetDescription {
   asset: Asset;
@@ -26,19 +28,24 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, onOpenNativeSource, restoredSource, onRestoredSource }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
   desktopMode: boolean;
   renderImport: (close: () => void) => ReactNode;
   onReturnToCapture?: () => void;
+  onOpenNativeSource?: (selection: MediaAssetSelection) => void;
+  restoredSource?: MediaAssetSelection;
+  onRestoredSource?: () => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [type, setType] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState(restoredSource?.query ?? "");
+  const [type, setType] = useState(restoredSource?.assetType ?? "");
+  const [selectedId, setSelectedId] = useState<string | null>(restoredSource?.assetId ?? null);
   const [importOpen, setImportOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const restoredLauncher = useRef<HTMLButtonElement>(null);
+  const entered = useRef(false);
   const layout = useRef<HTMLDivElement>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const selectedRow = useRef<HTMLButtonElement>(null);
@@ -47,7 +54,16 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     detailHeading.current?.focus({ preventScroll: true });
     detailHeading.current?.scrollIntoView({ block: "start", inline: "nearest" });
   };
-  useEffect(() => { heading.current?.focus(); }, []);
+  useLayoutEffect(() => {
+    if (entered.current) return;
+    entered.current = true;
+    const target = restoredSource ? restoredLauncher.current ?? selectedRow.current ?? heading.current : heading.current;
+    target?.focus({ preventScroll: true });
+    if (restoredSource) {
+      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      onRestoredSource?.();
+    }
+  }, [restoredSource, onRestoredSource]);
   useLayoutEffect(() => {
     if (!revealDetail.current) return;
     revealDetail.current = false;
@@ -65,6 +81,9 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   }, [assets, currentType, query]);
   const selected = visible.find(item => item.asset.id === selectedId) ?? visible[0];
   const previewable = selected ? assetPreviewSupported(selected.asset) : false;
+  const sourceCapsules = selected && onOpenNativeSource ? project.production_design?.capsules.filter(capsule =>
+    capsule.source_asset_id === selected.asset.id && capsule.source_sha256 === selected.asset.content_sha256 &&
+    project.scenes.some(scene => scene.id === capsule.scene_id)) ?? [] : [];
 
   return <section className="workspace-scroll media-workspace" aria-label="Media library">
     <header className="workspace-heading">
@@ -133,6 +152,14 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
               displayName={[selected.asset.name, selected.qualifier].filter(Boolean).join(" ")} showLabel />}
             {!previewable && <p className="media-note">{selected.asset.content_sha256
               ? "Preview unavailable for this file type." : "Original file unavailable."}</p>}
+            {sourceCapsules.length > 0 && <div className="media-source-links" aria-label="Editable sources">
+              {sourceCapsules.map(capsule => <button type="button" key={capsule.id} className="button"
+                ref={capsule.id === restoredSource?.capsuleId ? restoredLauncher : undefined}
+                aria-label={"Open native source " + capsule.label} disabled={busy}
+                onClick={() => onOpenNativeSource?.({ query, assetType: currentType, assetId: selected.asset.id, capsuleId: capsule.id })}>
+                <FolderOpen size={15} aria-hidden="true"/> {sourceCapsules.length === 1 ? "Open native source" : capsule.label}
+              </button>)}
+            </div>}
             <button type="button" className="button media-back" onClick={() => {
               selectedRow.current?.focus({ preventScroll: true });
               selectedRow.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
