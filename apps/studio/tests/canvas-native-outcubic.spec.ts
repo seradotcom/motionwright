@@ -90,7 +90,7 @@ test("Canvas writes one atomic cubic-out X/Y move through the saved native bridg
   expect(requests[0]).not.toHaveProperty("native_render");
 });
 
-test("browser cubic move authoring remains separate from verified native frames",async({page})=>{
+test("browser demo never pretends exact native Film motion is already proven",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Canvas",exact:true}).click();
   const panel=page.getByRole("region",{name:"Native linear position motion"});

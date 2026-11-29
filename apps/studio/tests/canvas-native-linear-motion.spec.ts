@@ -103,13 +103,18 @@ test("Canvas issues exactly one source-scoped native linear move and preserves b
   expect(requests[0]).not.toHaveProperty("render");
 });
 
-test("browser linear move authoring preserves the scene beat clock and keeps native verification explicit", async ({ page }) => {
+test("native move UI blocks beat-constrained scenes and never claims native render in browser demo", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   const panel = page.getByRole("region", { name: "Native linear position motion" });
   const create = panel.getByRole("button", { name: "Create native linear move" });
   const revision = page.locator(".revision-chip").first();
   const originalRevision = Number((await revision.innerText()).slice(1));
+  const endFrame = panel.getByLabel("Native move end frame");
+  await endFrame.fill("210");
+  await expect(create).toBeDisabled();
+  await expect(revision).toHaveText("r" + originalRevision);
+  await endFrame.fill("30");
   await expect(create).toBeEnabled();
   await create.click();
   await expect(revision).toHaveText("r" + (originalRevision + 1));
