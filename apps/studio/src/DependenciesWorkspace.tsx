@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, CircleCheck, CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, CircleCheck, CircleDashed, RefreshCw, Search, TriangleAlert } from "lucide-react";
 import { assetIntegrityPage } from "./api";
 import { assetReferences } from "./assetReferences";
+import { normalizeEditorSearch } from "./editorCommandSearch";
 import type {
   AssetIntegrityPage, AssetIntegrityRecord, AssetIntegrityStatus, Project,
 } from "./types";
@@ -30,6 +31,10 @@ export default function DependenciesWorkspace({
   onOpenScene: (sceneId: string) => void;
 }) {
   const references = useMemo(() => assetReferences(project), [project]);
+  const [query, setQuery] = useState("");
+  const [onlyIssues, setOnlyIssues] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const [rows, setRows] = useState<AssetIntegrityRecord[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [total, setTotal] = useState<number | null>(null);
@@ -49,6 +54,16 @@ export default function DependenciesWorkspace({
   const summaries = new Map(rows.map((row) => [row.asset_id, row]));
   const problems = rows.filter((row) => isProblem(row.status)).length;
   const verified = rows.filter((row) => row.status === "verified").length;
+  const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
+  const visibleAssets = project.assets.filter(asset => {
+    const info = summaries.get(asset.id);
+    if (onlyIssues && (!info || !isProblem(info.status))) return false;
+    if (terms.length === 0) return true;
+    const uses = references.get(asset.id) ?? [];
+    const text = normalizeEditorSearch([asset.name, asset.media_type, asset.source_revision === "local-import" ? "Local file" : asset.source_revision,
+      ...uses.flatMap(use => [use.role, use.label, use.scene?.name])].join(" "));
+    return terms.every(term => text.includes(term));
+  });
 
   async function inspect(cursor: number | null) {
     if (!desktopMode || requestRef.current) return;
@@ -97,7 +112,7 @@ export default function DependenciesWorkspace({
     <div className="workspace-scroll table-view dependencies-integrity">
       <header className="workspace-heading">
         <div>
-          <h2>Dependencies</h2>
+          <h2 ref={heading} tabIndex={-1}>Dependencies</h2>
         </div>
         <span className="status-pill status-unknown">Graph status unknown</span>
       </header>
@@ -153,19 +168,27 @@ export default function DependenciesWorkspace({
           </div>
         )}
       </section>
+      {project.assets.length > 0 && <div className="dependency-filters">
+        <label><Search size={15} aria-hidden="true" />
+          <input type="search" aria-label="Find dependencies" placeholder="Find dependencies" value={query}
+            onChange={event => setQuery(event.target.value)} />
+        </label>
+        {(rows.length > 0 || onlyIssues) && <button type="button" className="button compact" aria-pressed={onlyIssues}
+          onClick={() => setOnlyIssues(value => !value)}>Integrity issues</button>}
+      </div>}
       <div className="data-table" role="table" aria-label="Project asset dependencies and integrity">
         <div className="data-row dependency-row data-head" role="row">
           <span role="columnheader">Source asset</span><span role="columnheader">Saved references</span>
           <span role="columnheader">Source revision</span><span role="columnheader">Local integrity</span>
         </div>
-        {project.assets.map((asset) => {
+        {visibleAssets.map((asset) => {
           const uses = references.get(asset.id) ?? [];
           const info = summaries.get(asset.id);
           return (
             <div className="data-row dependency-row" role="row" key={asset.id}
               aria-label={"Asset " + asset.name}>
-              <span role="cell" title={asset.media_type}>{asset.name}</span>
-              <div role="cell">
+              <span role="cell" className="dependency-source" title={asset.media_type}>{asset.name}</span>
+              <div role="cell" className="dependency-uses">
                 {uses.length === 0 ? "No saved references" : <ul className="asset-reference-list">
                   {uses.map(({ key, role, label, scene }) => (
                     <li key={key}>
@@ -179,7 +202,7 @@ export default function DependenciesWorkspace({
                   ))}
                 </ul>}
               </div>
-              <span role="cell">{asset.source_revision ?? "Unspecified"}</span>
+              <span role="cell" className="dependency-revision">{asset.source_revision === "local-import" ? "Local file" : asset.source_revision ?? "Unspecified"}</span>
               <span role="cell" className={"asset-audit-result " +
                 (info && isProblem(info.status) ? "problem" : "")}>
                 {info ? descriptions[info.status] : "Not checked"}
@@ -191,6 +214,9 @@ export default function DependenciesWorkspace({
           );
         })}
       </div>
+      {project.assets.length > 0 && visibleAssets.length === 0 && !busy && !error && <p className="honesty-note" role="status">
+        {onlyIssues && terms.length === 0 ? "No integrity issues in the checked assets." : "No matching dependencies."}
+      </p>}
       {project.assets.length === 0 && (
         <p className="honesty-note">Import an asset to trace it here.</p>
       )}
