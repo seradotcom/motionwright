@@ -134,6 +134,33 @@ export function parseEditorSeekTime(raw: string, rate: RationalTime, mode: Timec
   return parseBeatTime((frames * BigInt(rate.den)) + "/" + rate.num);
 }
 
+/** The last available frame starts strictly inside the saved scene span. */
+export function nearestSceneFrame(at: RationalTime, duration: RationalTime, rate: RationalTime) {
+  if (!validEditorRate(rate)) return null;
+  const fpsNum = BigInt(rate.num);
+  const fpsDen = BigInt(rate.den);
+  const durationNum = BigInt(duration.num) * fpsNum;
+  const durationDen = BigInt(duration.den) * fpsDen;
+  if (durationNum <= 0n || durationDen <= 0n) return null;
+  const last = (durationNum - 1n) / durationDen;
+  const positionNum = BigInt(at.num) * fpsNum;
+  const positionDen = BigInt(at.den) * fpsDen;
+  if (positionDen <= 0n) return null;
+  const rounded = (2n * positionNum + positionDen) / (2n * positionDen);
+  const frame = rounded > last ? last : rounded < 0n ? 0n : rounded;
+  const index = Number(frame);
+  if (!Number.isSafeInteger(index)) return null;
+  try {
+    return {
+      index,
+      aligned: frame * positionDen === positionNum,
+      time: parseEditorSeekTime(index + "f", rate, "ndf"),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function rulerTime(seconds: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
   const pad = (v: number) => String(v).padStart(2, "0");

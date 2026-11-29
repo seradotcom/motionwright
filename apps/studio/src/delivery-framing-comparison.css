@@ -79,6 +79,15 @@
   gap: 3px;
 }
 
+.framing-context h3 {
+  margin: 0;
+  font-size: 14px;
+  scroll-margin-top: 62px;
+}
+.framing-context h3:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
 .framing-context span, .framing-profile header span {
   color: var(--muted);
   font-size: 11px;

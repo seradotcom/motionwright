@@ -4,6 +4,7 @@ import {
   editorFps,
   formatEditorTimecode,
   formatFrameTimecode,
+  nearestSceneFrame,
   parseEditorSeekTime,
   projectFrameIndex,
   rulerTime,
@@ -52,6 +53,10 @@ describe("editorial display timebase", () => {
     expect(parseEditorSeekTime("2.125s", DEFAULT_EDITOR_RATE, "ndf")).toEqual(r(17, 8));
     expect(parseEditorSeekTime("60f", r(30_000, 1_001), "ndf")).toEqual(r(1_001, 500));
     expect(parseEditorSeekTime("01:00:00:119", r(120, 1), "ndf")).toEqual(r(432_119, 120));
+    expect(nearestSceneFrame(r(8999, 1000), r(9, 1), r(30, 1)))
+      .toEqual({ index: 269, aligned: false, time: r(269, 30) });
+    expect(nearestSceneFrame(r(1001, 15000), r(1, 1), r(30000, 1001)))
+      .toEqual({ index: 2, aligned: true, time: r(1001, 15000) });
     expect(() => parseEditorSeekTime("00:00:24", DEFAULT_EDITOR_RATE, "ndf")).toThrow("frame clock");
   });
 

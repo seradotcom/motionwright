@@ -700,7 +700,22 @@ test("canvas scrubbing and keyframe jumps use scene-relative time without splitt
   await expect(timelineTimecode).toHaveText("00:07:00");
   await page.locator(".motion-keyframe-jump").first().click();
   await expect(timelineTimecode).toHaveText("00:15:29");
+  await expect(page.getByText("Keyframe time 8999/1000 s", { exact: true })).toBeVisible();
   await expect(page.locator(".revision-chip").first()).toHaveText(afterKeyframe);
+
+  const motion = page.getByRole("region", { name: "Typed motion keyframes", exact: true });
+  await expect(motion.getByText("Between frames", { exact: true })).toBeVisible();
+  await motion.getByRole("spinbutton", { name: "Motion keyframe value" }).fill("0.25");
+  await motion.getByRole("button", { name: "Use frame 00:08:29", exact: true }).press("Enter");
+  const motionValue = motion.getByRole("spinbutton", { name: "Motion keyframe value" });
+  await expect(motionValue).toBeFocused();
+  await expect(motionValue).toHaveValue("0.25");
+  await expect(page.locator(".revision-chip").first()).toHaveText(afterKeyframe);
+  await motion.getByRole("button", { name: "Add or replace keyframe at playhead" }).click();
+  await expect(motion.locator(".motion-keyframe-row")).toHaveCount(2);
+  await motion.locator(".motion-keyframe-jump").first().click();
+  await expect(motion.getByText("Keyframe time 269/30 s", { exact: true })).toBeVisible();
+  await expect(motion.locator(".motion-keyframe-row").last()).toContainText("8.999");
 });
 
 test("review point anchors capture the global timeline and seek without making an edit", async ({ page }) => {

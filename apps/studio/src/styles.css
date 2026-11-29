@@ -3602,6 +3602,7 @@ select:focus {
 }
 
 .canvas-object-tree {
+  container-type: inline-size;
   border-right: 1px solid var(--border);
 }
 
@@ -4092,6 +4093,17 @@ select:focus {
   color: var(--text);
 }
 
+.motion-frame-alignment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-block-start: 6px;
+  color: var(--warning);
+  font-size: 11px;
+}
+
 .motion-keyframe-context {
   color: var(--muted);
   font-size: 11px;
@@ -4537,6 +4549,18 @@ select:focus {
   cursor: pointer;
 }
 .canvas-create-button svg { flex: none; }
+.canvas-create-button span { min-inline-size: 0; overflow-wrap: anywhere; text-align: start; }
+.canvas-object-tree .canvas-selection-toggle { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+@container (max-width: 12rem) {
+  .canvas-object-tree .canvas-panel-heading {
+    padding-block: 6px;
+    flex-wrap: wrap;
+    justify-content: start;
+    row-gap: 4px;
+  }
+  .canvas-create-row { grid-template-columns: minmax(0, 1fr); }
+  .canvas-create-button { justify-content: start; }
+}
 .canvas-create-button:hover:not(:disabled) {
   color: var(--text);
   background: var(--tool-hover);

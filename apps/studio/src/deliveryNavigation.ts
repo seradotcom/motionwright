@@ -1,9 +1,31 @@
 import type { MouseEvent } from "react";
 
+export type DeliveryFramingSelection = {
+  sceneId: string;
+  sceneTime: number;
+  profileId: string;
+  comparisonProfileId: string;
+};
+
+export type DeliveryFramingResume = {
+  selection: DeliveryFramingSelection;
+  onResumed: () => void;
+};
+
+export type DeliveryCanvasTarget =
+  | ({ kind: "comparison" } & DeliveryFramingSelection)
+  | { kind: "repair"; sceneId: string; sceneTime: number; profileId: string; nodeId: string };
+
+export function lastFramingTime(duration: number): number {
+  return Math.max(0, Math.floor((duration - .001) * 1000) / 1000);
+}
+
 export function revealDeliverySection(target: HTMLElement): boolean {
   const viewport = target.closest<HTMLElement>(".workspace-scroll");
   if (!viewport) return false;
-  const inset = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+  const stickyNav = viewport.querySelector(".delivery-section-nav");
+  const inset = Math.max(Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0,
+    stickyNav ? stickyNav.getBoundingClientRect().height + 8 : 0);
   viewport.scrollTo({ top: viewport.scrollTop + target.getBoundingClientRect().top
     - viewport.getBoundingClientRect().top - inset, behavior: "auto" });
   target.focus({ preventScroll: true });

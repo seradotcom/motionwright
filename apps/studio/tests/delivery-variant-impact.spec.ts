@@ -44,21 +44,41 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
   await framing.getByLabel("Scene time", { exact: true }).fill("2.5");
   await expect(framing.getByText("2.50 s", { exact: true })).toBeVisible();
   await framing.screenshot({ path: info.outputPath("saved-framing-comparison.png") });
-  for (const width of [1440, 390]) {
+  await profile.selectOption({ label: "Square 1:1" });
+  for (const width of [1440, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    const expectedProfile = width === 390 ? "Vertical 9:16" : "Master 16:9";
+    if (width === 390) await profiles.getByRole("button", { name: /^Vertical 9:16/ }).click();
     await framing.getByRole("button", { name: "Open in Canvas", exact: true }).press("Enter");
     const canvas = page.locator(".canvas-workspace");
     await expect(canvas.locator(".canvas-toolbar")).toBeFocused();
     await expect(canvas.locator(".canvas-toolbar")).toBeInViewport();
-    await expect(page.getByLabel("Motion playhead", { exact: true })).toHaveValue("2.5");
+    const motionTime = page.getByLabel("Motion playhead", { exact: true });
+    await expect(motionTime).toHaveValue("2.5");
+    await expect(page.getByLabel("Editor preview timebase").locator("option:checked")).toContainText(expectedProfile);
     await expect(page.locator(".revision-chip").first()).toHaveText(before);
     await page.keyboard.press("Tab");
     await expect.poll(() => canvas.evaluate(element => element.contains(document.activeElement))).toBe(true);
-    if (width === 1440) {
-      await page.getByRole("button", { name: "Deliver", exact: true }).click();
-      await page.getByText("Compare framing", { exact: true }).click();
-      await expect(framing.getByLabel("Scene time", { exact: true })).toHaveValue("2.5");
-    }
+    const tree = canvas.getByRole("complementary", { name: "Canvas object tree" });
+    await expect.poll(() => tree.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect.poll(() => tree.getByRole("button", { name: /^rectangle$/i })
+      .evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await motionTime.fill("3");
+    await expect(motionTime).toHaveValue("3");
+    await canvas.getByRole("button", { name: "Back to comparison", exact: true }).press("Enter");
+    const heading = framing.getByRole("heading", { name: "Saved framing comparison", exact: true });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await expect.poll(() => heading.evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2));
+    })).toBe(true);
+    await expect(profile.locator("option:checked")).toHaveText("Square 1:1");
+    await expect(framing.getByLabel("Scene time", { exact: true })).toHaveValue("2.5");
+    await expect(framing.getByRole("img", { name: expectedProfile + " framing", exact: true }))
+      .toHaveAttribute("viewBox", width === 390 ? "0 0 1080 1920" : "0 0 1920 1080");
+    await expect(page.locator(".revision-chip").first()).toHaveText(before);
+    if (width === 390) await page.screenshot({ path: info.outputPath("framing-return-390.png") });
   }
 });
 

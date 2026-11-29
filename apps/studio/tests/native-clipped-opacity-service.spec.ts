@@ -85,7 +85,17 @@ test("Studio saves an editable FadeOut inside an actual Clip group and independe
         const originalKey = at === "0.000s" ? initial : end;
         await expect(editor.getByLabel("Motion keyframe value", { exact: true })).toHaveValue(String(originalKey.value));
         await expect(editor.getByLabel("Motion interpolation", { exact: true })).toHaveValue(originalKey.interpolation);
+        if (at === "0.033s") {
+          const profile = staged.deliverables.find(item => item.frame_rate.num === "30" && item.frame_rate.den === "1");
+          expect(profile).toBeDefined();
+          await page.getByLabel("Editor preview timebase").selectOption(profile!.id);
+          await page.getByRole("slider", { name: "Motion playhead" }).fill("0.032");
+        }
         await editor.getByLabel("Motion keyframe value", { exact: true }).fill(value);
+        if (at === "0.033s") {
+          await editor.getByRole("button", { name: "Use frame 00:00:01", exact: true }).press("Enter");
+          await expect(revision).toHaveText("r" + (expectedRevision - 1));
+        }
         await editor.getByRole("button", {
           name: "Add or replace keyframe at playhead", exact: true,
         }).click();

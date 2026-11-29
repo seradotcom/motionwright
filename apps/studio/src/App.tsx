@@ -114,6 +114,7 @@ import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { DeliveryRenderResume, OpenDeliveryCanvas } from "./DeliveryProfiles";
+import { lastFramingTime, type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
@@ -1013,6 +1014,7 @@ function DeliverView({
   playhead,
   onOpenCanvas,
   renderResume,
+  framingResume,
   onRevealBackup,
   rememberedProfileId,
   onSelectProfile,
@@ -1038,6 +1040,7 @@ function DeliverView({
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
+  framingResume?: DeliveryFramingResume;
   onRevealBackup?: () => void;
   rememberedProfileId?: string;
   onSelectProfile: (profileId: string) => void;
@@ -1223,7 +1226,7 @@ function DeliverView({
       </header>
 
       <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
-        renderResume={renderResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
+        renderResume={renderResume} framingResume={framingResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
@@ -1831,6 +1834,7 @@ export default function App() {
   const [dependencyReturn, setDependencyReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: DependencyReferenceOrigin;
   } | null>(null);
+  const [framingReturn, setFramingReturn] = useState<(DeliveryFramingSelection & { scope: string }) | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
   const pendingEditorFocus = useRef<{
     scope: string;
@@ -2162,6 +2166,16 @@ export default function App() {
     () => project?.scenes.find((scene) => scene.id === selectedSceneId) ?? null,
     [project, selectedSceneId],
   );
+
+  const activeFramingReturn = framingReturn && project && selectedScene?.renderer === "motion-canvas"
+    && framingReturn.sceneId === selectedScene.id && framingReturn.scope === deliveryScope
+    && (workspace === "Canvas" || workspace === "Deliver")
+    && project.deliverables.some(profile => profile.id === framingReturn.profileId)
+    && project.deliverables.some(profile => profile.id === framingReturn.comparisonProfileId)
+    ? framingReturn : null;
+  useEffect(() => {
+    if (framingReturn && !activeFramingReturn) setFramingReturn(null);
+  }, [framingReturn, activeFramingReturn]);
 
   const activeJobsPreviewReturn = project && jobsPreviewReturn
     && jobsPreviewReturn.scope === timelineSelectionScope(project) && jobsPreviewReturn.revision === project.revision
@@ -2754,9 +2768,15 @@ export default function App() {
       case "Canvas":
         return <CanvasWorkspace project={project} scene={selectedScene} commit={commit}
           commitRequired={commitCamera} commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch}
-          playhead={playhead} onSeek={seekTo} profile={selectedProfile} busy={busy}
+          playhead={playhead} onSeek={seekTo} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
           onReturnToReview={returnToReview}
+          onReturnToComparison={activeFramingReturn && selectedScene ? () => {
+            setPlaying(false);
+            setPlayhead(seconds(selectedScene.start)
+              + Math.min(activeFramingReturn.sceneTime, lastFramingTime(seconds(selectedScene.duration))));
+            setWorkspace("Deliver");
+          } : undefined}
           onReturnToRender={activeFilmRepairReturn ? () => {
             setPlaying(false);
             setWorkspace("Deliver");
@@ -2855,28 +2875,40 @@ export default function App() {
             project={project}
             scene={selectedScene}
             playhead={playhead}
-            onOpenCanvas={(sceneId, time, repair) => {
-              if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
-              const destination = repair ? project.scenes.find(scene => scene.id === sceneId
-                && scene.nodes.some(node => node.id === repair.nodeId)) : selectedScene;
-              if (destination?.id !== sceneId) return;
+            onOpenCanvas={target => {
+              if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+                || !project.deliverables.some(profile => profile.id === target.profileId)) return;
+              const destination = target.kind === "repair" ? project.scenes.find(scene => scene.id === target.sceneId
+                && scene.nodes.some(node => node.id === target.nodeId)) : selectedScene;
+              if (destination?.id !== target.sceneId) return;
               const scope = scopedDraftScope(project, destination);
-              if (repair) {
-                if (!project.deliverables.some(profile => profile.id === repair.profileId)) return;
-                setFilmRepairReturn({ scope: timelineSelectionScope(project), profileId: repair.profileId });
-                selectScene(sceneId, false);
-                selectAssistantObject(scope, repair.nodeId);
-                if (repair.profileId !== selectedProfile?.id) {
-                  setTimebaseProfileId(repair.profileId);
-                  setTimecodeMode("ndf");
-                }
+              const projectScope = timelineSelectionScope(project);
+              const nodeId = target.kind === "repair" ? target.nodeId : null;
+              if (target.kind === "repair") {
+                setFramingReturn(null);
+                setFilmRepairReturn({ scope: projectScope, profileId: target.profileId });
+                selectScene(target.sceneId, false);
+                selectAssistantObject(scope, target.nodeId);
+              } else {
+                if (destination.renderer !== "motion-canvas" || target.profileId === target.comparisonProfileId
+                  || !project.deliverables.some(profile => profile.id === target.comparisonProfileId)) return;
+                setFilmRepairReturn(null);
+                setFramingReturn({ ...target, scope: projectScope });
               }
-              pendingEditorFocus.current = { scope, workspace: "Canvas", nodeId: repair?.nodeId ?? null };
+              if (target.profileId !== selectedProfile?.id) {
+                setTimebaseProfileId(target.profileId);
+                setTimecodeMode("ndf");
+              }
+              pendingEditorFocus.current = { scope, workspace: "Canvas", nodeId };
               setPlaying(false);
               setTimelineEditorRequest(null);
-              setPlayhead(seconds(destination.start) + time);
+              setPlayhead(seconds(destination.start) + target.sceneTime);
               setWorkspace("Canvas");
             }}
+            framingResume={activeFramingReturn ? {
+              selection: activeFramingReturn,
+              onResumed: () => setFramingReturn(null),
+            } : undefined}
             renderResume={activeFilmRepairReturn ? {
               profileId: activeFilmRepairReturn.profileId,
               onResumed: () => setFilmRepairReturn(null),
@@ -3074,6 +3106,7 @@ export default function App() {
         <p role="status">Editing upgrades this project. Keep a backup for older versions.</p>
         <button type="button" className="button compact" onClick={() => {
           setFilmRepairReturn(null);
+          setFramingReturn(null);
           setBackupExportScope(deliveryScope);
           setPlaying(false);
           setWorkspace("Deliver");
