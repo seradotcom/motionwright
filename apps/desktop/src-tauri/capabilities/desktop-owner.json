@@ -12,6 +12,7 @@
     "allow-project-projection-head",
     "allow-project-scene-page",
     "allow-project-scene-nodes",
+    "allow-project-asset-page",
     "allow-semantic-graph-authoring-context",
     "allow-semantic-graph-operation-recovery",
     "allow-scene-boundary-authoring-context",

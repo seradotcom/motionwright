@@ -72,7 +72,7 @@ async function withProjection(page: Page, info: TestInfo, sceneCount: number, ru
             fullReadRequests: fullReads(entries) });
           if (succeeded) {
             expect(fullReads(entries), label + ": bounded phase issued a complete-project read").toEqual([]);
-            expect(entries.filter(entry => !["bootstrap", "project_projection_head", "project_scene_page", "project_scene_nodes", "list_projects"].includes(entry.command)),
+            expect(entries.filter(entry => !["bootstrap", "project_projection_head", "project_scene_page", "project_scene_nodes", "project_asset_page", "list_projects"].includes(entry.command)),
               label + ": bounded observation issued an effect or unrelated command").toEqual([]);
           }
         }
@@ -173,6 +173,13 @@ test("remembered one-scene project above the byte budget opens in saved pages", 
   await withProjection(page, info, 1, async value => {
     const { service, baseline, bounded } = value;
     let arranged = baseline;
+    for (let index = 1; index <= 65; index++) {
+      arranged = await service.apply(arranged, { type: "add_asset", asset: {
+        id: randomUUID(), name: "Saved media entry " + index, media_type: "video/mp4",
+        content_sha256: null, source_revision: null,
+      } });
+      value.expected = arranged;
+    }
     for (let index = 0; index < 12; index++) {
       arranged = await service.apply(arranged, { type: "add_canvas_node", scene_id: baseline.scenes[0].id, node: {
         ...structuredClone(fixtureBootstrap.project.scenes[0].nodes[0]),
@@ -202,6 +209,22 @@ test("remembered one-scene project above the byte budget opens in saved pages", 
       expect(firstPageCount).toBeLessThan(12);
       await button(page, "Next nodes").click();
       await expect(nodes.last()).toContainText("Dense saved node 12");
+      await expect(button(page, "Browse saved assets")).toBeVisible();
+      await button(page, "Browse saved assets").click();
+      const assets = page.getByRole("list", { name: "Loaded saved assets" }).getByRole("listitem");
+      await expect(heading(page, "Assets 1–64 of 65")).toBeVisible();
+      await expect(assets).toHaveCount(64);
+      await expect(assets.first()).toContainText("Saved media entry 1 · video/mp4");
+      await expect(assets.first()).toContainText("No stored content digest");
+      await button(page, "Next assets").click();
+      await expect(heading(page, "Assets 65–65 of 65")).toBeVisible();
+      await expect(assets).toHaveCount(1);
+      await expect(assets.first()).toContainText("Saved media entry 65");
+      await button(page, "Previous assets").click();
+      await expect(assets).toHaveCount(64);
+      const observed = requests(service, start);
+      expect(observed.filter(entry => entry.command === "project_asset_page")).toHaveLength(3);
+      expect(fullReads(observed)).toEqual([]);
     });
   });
 });

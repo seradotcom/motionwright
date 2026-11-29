@@ -85,7 +85,7 @@ export async function requireGraphStoreFileLimit(child: ChildProcessWithoutNullS
   throw new Error("Graph Store process did not confirm both 4194304-byte file limits within five seconds");
 }
 
-const projectionCommands = new Set(["project_projection_head", "project_scene_page", "project_scene_nodes"]);
+const projectionCommands = new Set(["project_projection_head", "project_scene_page", "project_scene_nodes", "project_asset_page"]);
 
 function projectionFailure(command: string, value: unknown): value is ServiceProjectionFailure {
   if (!projectionCommands.has(command) || typeof value !== "object" || value === null || Array.isArray(value)) return false;

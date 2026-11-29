@@ -49,9 +49,10 @@ pub use models::{
 pub use native_capsule_source::{MAX_NATIVE_CAPSULE_INSPECT_BYTES, VerifiedNativeCapsuleSource};
 pub use observer::ObserverReview;
 pub use project_projection::{
-    MAX_NODE_PAGE_ITEMS, MAX_PROJECTION_RESPONSE_BYTES, MAX_SCENE_PAGE_ITEMS, NodePage,
-    NodePageCursor, ProjectionError, ProjectionFailure, ProjectionHead, ProjectionIdentity,
-    ProjectionResult, ScenePage, ScenePageCursor, SceneRef, SceneSummary, portable_import_identity,
+    AssetPage, AssetPageCursor, MAX_ASSET_PAGE_ITEMS, MAX_NODE_PAGE_ITEMS,
+    MAX_PROJECTION_RESPONSE_BYTES, MAX_SCENE_PAGE_ITEMS, NodePage, NodePageCursor, ProjectionError,
+    ProjectionFailure, ProjectionHead, ProjectionIdentity, ProjectionResult, ScenePage,
+    ScenePageCursor, SceneRef, SceneSummary, portable_import_identity,
 };
 pub use read_only::StudioServiceReader;
 pub use scene_boundary::{

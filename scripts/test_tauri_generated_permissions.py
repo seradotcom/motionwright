@@ -37,6 +37,7 @@ REAL_COMMANDS = (
     "project_projection_head",
     "project_scene_page",
     "project_scene_nodes",
+    "project_asset_page",
     "semantic_graph_authoring_context",
     "semantic_graph_operation_recovery",
     "scene_boundary_authoring_context",

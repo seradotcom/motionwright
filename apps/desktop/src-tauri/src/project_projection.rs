@@ -1,8 +1,8 @@
 //! Read-only desktop adapters over the revision-bound StudioService projections.
 //! Request identities are read markers; no mutation or consent is inferred.
 use motionwright_service::{
-    NodePage, NodePageCursor, ProjectionFailure, ProjectionHead, ProjectionIdentity, ScenePage,
-    ScenePageCursor, SceneRef, StudioService,
+    AssetPage, AssetPageCursor, NodePage, NodePageCursor, ProjectionFailure, ProjectionHead,
+    ProjectionIdentity, ScenePage, ScenePageCursor, SceneRef, StudioService,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -19,6 +19,15 @@ pub struct Scenes {
     pub identity: ProjectionIdentity,
     #[serde(default)]
     pub cursor: Option<ScenePageCursor>,
+    pub limit: u16,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Assets {
+    pub identity: ProjectionIdentity,
+    #[serde(default)]
+    pub cursor: Option<AssetPageCursor>,
     pub limit: u16,
 }
 
@@ -41,6 +50,12 @@ pub fn head(service: &StudioService, request: Head) -> Result<ProjectionHead, Pr
 pub fn scenes(service: &StudioService, request: Scenes) -> Result<ScenePage, ProjectionFailure> {
     service
         .project_scene_page(&request.identity, request.cursor.as_ref(), request.limit)
+        .map_err(ProjectionFailure::from)
+}
+
+pub fn assets(service: &StudioService, request: Assets) -> Result<AssetPage, ProjectionFailure> {
+    service
+        .project_asset_page(&request.identity, request.cursor.as_ref(), request.limit)
         .map_err(ProjectionFailure::from)
 }
 

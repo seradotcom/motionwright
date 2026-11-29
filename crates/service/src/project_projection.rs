@@ -4,9 +4,10 @@ use motionwright_domain::Project;
 use uuid::Uuid;
 
 pub use motionwright_storage::{
-    MAX_NODE_PAGE_ITEMS, MAX_PROJECTION_RESPONSE_BYTES, MAX_SCENE_PAGE_ITEMS, NodePage,
-    NodePageCursor, ProjectionError, ProjectionHead, ProjectionIdentity, ProjectionResult,
-    ScenePage, ScenePageCursor, SceneRef, SceneSummary,
+    AssetPage, AssetPageCursor, MAX_ASSET_PAGE_ITEMS, MAX_NODE_PAGE_ITEMS,
+    MAX_PROJECTION_RESPONSE_BYTES, MAX_SCENE_PAGE_ITEMS, NodePage, NodePageCursor, ProjectionError,
+    ProjectionHead, ProjectionIdentity, ProjectionResult, ScenePage, ScenePageCursor, SceneRef,
+    SceneSummary,
 };
 
 use motionwright_storage::StorageError;
@@ -76,6 +77,17 @@ impl StudioService {
         self.store
             .lock()
             .project_scene_page(identity, cursor, limit)
+    }
+
+    pub fn project_asset_page(
+        &self,
+        identity: &ProjectionIdentity,
+        cursor: Option<&AssetPageCursor>,
+        limit: u16,
+    ) -> ProjectionResult<AssetPage> {
+        self.store
+            .lock()
+            .project_asset_page(identity, cursor, limit)
     }
 
     pub fn project_scene_nodes(
