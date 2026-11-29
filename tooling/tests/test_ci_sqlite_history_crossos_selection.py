@@ -43,14 +43,14 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
             "crates/storage/src/bundle_export_unix.rs": "61a31e6d255ea0331b12957b02d8281cfe15f54f2f929e03d9fd78cd13beabb7",
             "crates/storage/src/bundle_export_windows.rs": "b0f88151c36c209ca040ac3ca6b49d381f415d8d083ecbbd7d5d230a65a35f96",
             "crates/storage/src/file_import.rs": "9f611342d55082d921bffbb7ca20b95094868a77f26d3cf0b74d007514799d2a",
-            "Cargo.lock": "af9ab7a693d34db49ebbbb897c0b89de1990e5aae774dcf4ece60b3155780931",
-            "SOURCE_LOCK.json": "4a03e1e5f7b91b4608260fb8437ce51e7df346683d50667860dc5354cb1074b8",
+            "Cargo.lock": "d47a4192a358b92b55fc9eaa846fbf4af7f413d43544884ab696396660ae6370",
+            "SOURCE_LOCK.json": "f2917e7dbc4660d2517536012e5d579bd4d4bb1231f96ef1a96d2808e7f8e944",
         }
         maps = re.findall(r"^          pins=(\{[^\n]+\})$", source, flags=re.M)
         self.assertEqual(len(maps), 2, "G0 and real CrossOS must bind the same reviewed inputs")
         self.assertEqual(source.count('foundation_reviewed_source="d17a9dfbdaf26959e0018877c7c176e3dee6161c"'), 2)
-        self.assertEqual(source.count('source_lock_reviewed_source="576201b3fca3a7a6f7bc57cc4d6cbf5dd7d3d347"'), 2)
-        self.assertEqual(source.count('workspace_lock_source="4679ca7b0965409fb9c230e5063dbeec5490108c"'), 2)
+        self.assertEqual(source.count('source_lock_reviewed_source="390b0b7516dc2bf3a0f7068d9cb7fcfaea566f88"'), 2)
+        self.assertEqual(source.count('workspace_lock_source="390b0b7516dc2bf3a0f7068d9cb7fcfaea566f88"'), 2)
         self.assertEqual(source.count('sqlite_path_reviewed_source="b9651a293ec56b21b18f0cb714c05e0503a016f2"'), 2)
         self.assertEqual(source.count('sqlite_path_reviewed_source if rel=="crates/storage/src/lib.rs"'), 2)
         self.assertIn('source_lock_reviewed_source if rel=="SOURCE_LOCK.json"', source)
