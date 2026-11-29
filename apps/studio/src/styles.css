@@ -1434,6 +1434,13 @@ kbd {
   padding: 26px 28px 36px;
 }
 
+.workspace-loading {
+  margin: 0;
+  padding: 22px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .workspace-heading {
   display: flex;
   align-items: flex-start;
