@@ -1,5 +1,5 @@
 import { Film } from "lucide-react";
-import { memo } from "react";
+import { memo, useEffect, useState, type RefObject } from "react";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import { hasEditableProgramDesign } from "./ProgramDesignStudy";
 import type { CameraReframe } from "./cameraReframe";
@@ -9,6 +9,35 @@ const canvasThumbnailKinds = new Set(["text", "shape", "rectangle", "circle", "g
 
 export function canPreviewProjectScene(scene: Scene): boolean {
   return hasEditableProgramDesign(scene) && scene.nodes.every(node => canvasThumbnailKinds.has(node.kind));
+}
+
+export function useVisibleSceneThumbnails(
+  viewport: RefObject<HTMLElement | null>,
+  rows: RefObject<HTMLElement | null>,
+  sceneRows: readonly { scene: Scene; canPreview: boolean }[] | null,
+) {
+  const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!sceneRows || !viewport.current || !rows.current || typeof IntersectionObserver === "undefined") return;
+    const observed = new Set<string>();
+    let active = true;
+    const observer = new IntersectionObserver(entries => {
+      if (!active) return;
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.scenePreviewId;
+        if (!id) continue;
+        if (entry.isIntersecting) observed.add(id);
+        else observed.delete(id);
+      }
+      setVisible(new Set(observed));
+    }, { root: viewport.current });
+    rows.current.querySelectorAll("[data-scene-preview-id]").forEach(row => observer.observe(row));
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [viewport, rows, sceneRows]);
+  return visible;
 }
 
 export default memo(function ProjectSceneThumbnail({ scene, visible, background, ink, cameraReframes }: {

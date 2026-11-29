@@ -19,7 +19,7 @@ import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
 import { graphReviewAnchor, graphSame, type SemanticGraphChange } from "./semanticGraph";
 import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./semanticGraphService";
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
-import ProjectSceneThumbnail, { canPreviewProjectScene } from "./ProjectSceneThumbnail";
+import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import {
   Activity,
@@ -741,6 +741,7 @@ function StoryboardView({
   rate,
   mode,
   onEditTiming,
+  onOpenCanvas,
 }: {
   project: Project;
   selectedSceneId: string | null;
@@ -748,36 +749,52 @@ function StoryboardView({
   rate: RationalTime;
   mode: TimecodeMode;
   onEditTiming: () => void;
+  onOpenCanvas: () => void;
 }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const storyList = useRef<HTMLDivElement>(null);
+  const captureBoards = project.production_design?.capture_boards;
+  const rows = useMemo(() => {
+    const captureScenes = new Set(captureBoards?.map(board => board.scene_id));
+    return project.scenes.map(scene => ({
+      scene, canPreview: !captureScenes.has(scene.id) && canPreviewProjectScene(scene),
+    }));
+  }, [project.scenes, captureBoards]);
+  const visible = useVisibleSceneThumbnails(viewport, storyList, rows);
+  const background = canvasBackground(project.visual_language.palette);
+  const ink = inheritedTextInk(project.visual_language.palette);
+
   return (
-    <div className="workspace-scroll storyboard-view">
+    <div className="workspace-scroll storyboard-view" ref={viewport}>
       <header className="workspace-heading">
         <h2>Storyboard</h2>
-        <div className="storyboard-actions">
-          <span className="count-label">{project.scenes.length} {project.scenes.length === 1 ? "scene" : "scenes"}</span>
-          <button className="button" disabled={!selectedSceneId} onClick={onEditTiming}>Edit beat timeline</button>
-        </div>
+        {selectedSceneId && <div className="storyboard-actions">
+          <button type="button" className="button" onClick={onEditTiming}>Edit beat timeline</button>
+          <button type="button" className="button" onClick={onOpenCanvas}>Open in Canvas <MoveRight size={14} aria-hidden="true" /></button>
+        </div>}
       </header>
-      {project.scenes.length === 0 ? <p className="storyboard-empty">Add a scene to start your storyboard.</p> : (
-        <div className="storyboard-strip" role="group" aria-label="Scenes in storyboard order">
-          {project.scenes.map((scene, index) => (
+      {!rows.length ? <p className="storyboard-empty">Add a scene to start your storyboard.</p> : (
+        <div className="storyboard-strip" role="group" aria-label="Scenes in storyboard order" ref={storyList}>
+          {rows.map(({ scene, canPreview }) => (
             <button
               key={scene.id}
               type="button"
               className="story-card"
               aria-pressed={scene.id === selectedSceneId}
+              data-scene-preview-id={canPreview ? scene.id : undefined}
               onClick={() => onSelect(scene.id)}
             >
-              <span className="story-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-              <div className="story-copy">
+              <ProjectSceneThumbnail scene={scene} visible={canPreview && visible.has(scene.id)}
+                background={background} ink={ink} cameraReframes={project.production_design?.camera_reframes} />
+              <span className="story-copy">
                 <strong>{scene.name}</strong>
-                {scene.objective && <p>{scene.objective}</p>}
-              </div>
+                {scene.objective && <span className="story-objective">{scene.objective}</span>}
+              </span>
               <StatusPill state={scene.status} />
-              <div className="story-meta">
+              <span className="story-meta">
                 <span>{rendererLabels[scene.renderer]}</span>
                 <span className="mono">{formatTime(seconds(scene.duration), rate, mode)}</span>
-              </div>
+              </span>
             </button>
           ))}
         </div>
@@ -1509,28 +1526,8 @@ function ProjectRail({
   }, [projectSearch, project.scenes, describedAssets, project.branches, captureScenes]);
   const rail = useRef<HTMLElement>(null);
   const sceneList = useRef<HTMLDivElement>(null);
-  const [visibleThumbnails, setVisibleThumbnails] = useState<ReadonlySet<string>>(() => new Set());
   const listedScenes = searchResults.scenes;
-
-  useEffect(() => {
-    if (collapsed || !rail.current || !sceneList.current || typeof IntersectionObserver === "undefined") return;
-    const visible = new Set<string>();
-    let active = true;
-    const observer = new IntersectionObserver(entries => {
-      if (!active) return;
-      for (const entry of entries) {
-        const id = (entry.target as HTMLElement).dataset.scenePreviewId!;
-        if (entry.isIntersecting) visible.add(id);
-        else visible.delete(id);
-      }
-      setVisibleThumbnails(new Set(visible));
-    }, { root: rail.current });
-    sceneList.current.querySelectorAll("[data-scene-preview-id]").forEach(row => observer.observe(row));
-    return () => {
-      active = false;
-      observer.disconnect();
-    };
-  }, [collapsed, listedScenes]);
+  const visibleThumbnails = useVisibleSceneThumbnails(rail, sceneList, collapsed ? null : listedScenes);
 
   if (collapsed) {
     return (
@@ -2588,7 +2585,12 @@ export default function App() {
           onClose={()=>setBeatTimelineOpen(false)} playhead={playhead} rate={timebaseRate} onSeek={seekTo}
           request={timelineEditorRequest} onRequestHandled={consumeTimelineEditorRequest}/>
           : <StoryboardView project={project} selectedSceneId={selectedSceneId} onSelect={selectScene}
-            rate={timebaseRate} mode={displayMode} onEditTiming={()=>setBeatTimelineOpen(true)} />;
+            rate={timebaseRate} mode={displayMode} onEditTiming={() => setBeatTimelineOpen(true)}
+            onOpenCanvas={() => {
+              setPlaying(false);
+              setWorkspace("Canvas");
+              requestAnimationFrame(() => editorShellRef.current?.querySelector<HTMLElement>(".canvas-toolbar")?.focus());
+            }} />;
       case "Production":
         return <ProductionDesignWorkspace timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest} project={project} scene={selectedScene} commit={commit} commitCamera={commitCamera}
           commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch} sourceServices={{
