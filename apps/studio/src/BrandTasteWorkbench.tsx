@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import BrandCampaignWorkbench from "./BrandCampaignWorkbench";
 import type { Project, Change } from "./types";
 import type { TastePreference } from "./brandGovernance";
@@ -6,6 +7,8 @@ import { BrandDraftFeedback, useBrandAuthoringDraft } from "./useBrandAuthoringD
 
 type Props = { project: Project; commit: (change: Change) => Promise<Project>; busy: boolean };
 export default function BrandTasteWorkbench({ project, commit, busy }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const design = project.production_design, stored = design?.brand_profile;
   const editor = useBrandAuthoringDraft(project, "governance", commit, busy);
   const raw = editor.draft.raw as GovernanceRaw, disabled = editor.blocked;
@@ -20,11 +23,11 @@ export default function BrandTasteWorkbench({ project, commit, busy }: Props) {
   const missingScene = !!raw.sceneId && !project.scenes.some(scene => scene.id === raw.sceneId);
   const missingRule = !!raw.ruleId && !stored?.rules.some(rule => rule.id === raw.ruleId);
   return <div className="production-plan" aria-label="Brand and taste governance">
-    <div className="production-section-title"><div><h2>Brand rules and creative taste</h2>
+    <div className="production-section-title"><div><h2 className="brand-tool-heading" ref={heading} tabIndex={-1}>Brand rules and creative taste</h2>
       <p>Brand constraints are mandatory. Taste is advisory. Campaign exceptions have one scene, one rule and one policy digest.</p></div></div>
     <BrandDraftFeedback editor={editor} project={project}/>
     <section className="production-approval">
-      <h3>BrandProfile · enforced in authored scenes</h3>
+      <h3>Brand policy</h3>
       <div className="production-plan-grid">
         <label className="production-field"><span>Brand identity</span><input value={raw.brandName} onChange={event => patch({ brandName: event.target.value })}/></label>
         <label className="production-field"><span>Allowed accent colors (#RRGGBB, comma separated)</span><input value={raw.accents} onChange={event => patch({ accents: event.target.value })}/></label>
@@ -39,22 +42,22 @@ export default function BrandTasteWorkbench({ project, commit, busy }: Props) {
       </div>
     </section>
     <section className="production-approval">
-      <h3>Campaign exceptions · scope cannot escape one scene</h3>
+      <h3>Scene exceptions</h3>
       {design?.brand_exceptions?.map(exception => <div className="production-button-row" key={exception.id}>
-        <span className="mono">{exception.campaign} · {project.scenes.find(scene => scene.id === exception.scene_id)?.name} · rule {exception.rule_id.slice(0, 8)} · {exception.author}</span>
+        <span>{exception.campaign} for {project.scenes.find(scene => scene.id === exception.scene_id)?.name ?? "an unavailable scene"} (rule {exception.rule_id.slice(0, 8)}, by {exception.author})</span>
         <button className="secondary-button" disabled={disabled || !stored}
           onClick={() => void editor.submit({ revoke: exception.id })}>Revoke</button>
       </div>)}
       <div className="production-plan-grid">
         <label className="production-field"><span>Scene scope</span><select value={raw.sceneId} onChange={event => patch({ sceneId: event.target.value })}>
           <option value="">Choose a saved scene</option>
-          {missingScene && <option value={raw.sceneId}>Retained unavailable scene · {raw.sceneId}</option>}
+          {missingScene && <option value={raw.sceneId}>Unavailable saved scene ({raw.sceneId})</option>}
           {project.scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.name}</option>)}
         </select></label>
         <label className="production-field"><span>Brand rule</span><select value={raw.ruleId} onChange={event => patch({ ruleId: event.target.value })}>
           <option value="">Choose a saved rule</option>
-          {missingRule && <option value={raw.ruleId}>Retained unavailable rule · {raw.ruleId}</option>}
-          {stored?.rules.map(rule => <option key={rule.id} value={rule.id}>{rule.kind} · {rule.id.slice(0, 8)}</option>)}
+          {missingRule && <option value={raw.ruleId}>Unavailable saved rule ({raw.ruleId})</option>}
+          {stored?.rules.map(rule => <option key={rule.id} value={rule.id}>{rule.kind.replaceAll("_", " ")} ({rule.id.slice(0, 8)})</option>)}
         </select></label>
         <label className="production-field"><span>Campaign</span><input value={raw.campaign} onChange={event => patch({ campaign: event.target.value })}/></label>
         <label className="production-field"><span>Recorded author</span><input value={raw.author} onChange={event => patch({ author: event.target.value })}/></label>
@@ -65,7 +68,7 @@ export default function BrandTasteWorkbench({ project, commit, busy }: Props) {
         onClick={() => void editor.submit("exception")}>Record scene-scoped exception</button>
     </section>
     <section className="production-approval">
-      <h3>TasteProfile · preferences cannot override brand rules</h3>
+      <h3>Creative preferences</h3>
       <label className="production-field"><span>Taste label</span><input value={raw.tasteName} onChange={event => patch({ tasteName: event.target.value })}/></label>
       {raw.preferences.map((preference, index) => <div className="production-plan-grid" key={index}>
         <label className="production-field"><span>Axis</span><input value={preference.axis}
@@ -83,7 +86,7 @@ export default function BrandTasteWorkbench({ project, commit, busy }: Props) {
       </div>
     </section>
     <section className="production-approval">
-      <h3>CreativeDecision · project-scoped record</h3>
+      <h3>Project decisions</h3>
       <p className="production-help">A recorded decision documents who claimed a choice and why. It cannot waive a brand rule or approve external asset rights.</p>
       {(design?.project_decisions ?? []).slice(-8).map(value => <p key={value.id}><strong>{value.author}:</strong> {value.decision} <small>({project.scenes.find(scene => scene.id === value.scene_id)?.name})</small></p>)}
       <label className="production-field"><span>Decision</span><textarea rows={2} value={raw.decision} onChange={event => patch({ decision: event.target.value })}/></label>

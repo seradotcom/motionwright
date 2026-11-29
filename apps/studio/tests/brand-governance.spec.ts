@@ -3,8 +3,11 @@ import { expect, test } from "@playwright/test";
 test("Production persists brand policy, non-authoritative taste and a scoped campaign exception", async ({ page }, testInfo) => {
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Brand & taste",exact:true}).click();
-  await expect(page.getByRole("heading",{name:/Brand rules and creative taste/})).toBeVisible();
+  await page.getByRole("button",{name:"Brand & taste",exact:true}).press("Enter");
+  const heading = page.getByRole("heading", { name: "Brand rules and creative taste", exact: true });
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect.poll(() => heading.evaluate(node => node.closest(".production-plan")?.contains(document.activeElement))).toBe(true);
   const revision=page.locator(".command-bar .revision-chip");
   const before=Number((await revision.innerText()).match(/^r(\d+)$/)![1]);
 
@@ -29,11 +32,17 @@ test("Production persists brand policy, non-authoritative taste and a scoped cam
   expect(explicitRule).toBeTruthy();await savedRule.selectOption(explicitRule!);
   await page.getByRole("button",{name:"Record scene-scoped exception"}).click();
   await expect(revision).toHaveText(`r${before+3}`);
-  await expect(page.getByText(/Pilot cut ·/)).toBeVisible();
+  await expect(page.getByText(/^Pilot cut for /)).toBeVisible();
 
-  await page.getByRole("button",{name:"Production plan",exact:true}).click();
-  await page.getByRole("button",{name:"Brand & taste",exact:true}).click();
-  await expect(page.getByText(/Pilot cut ·/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 900 });
+  const tool = page.getByRole("combobox", { name: "Production tool", exact: true });
+  await tool.selectOption("plan");
+  await tool.selectOption("brand");
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect.poll(() => heading.evaluate(node => node.closest(".production-plan")?.contains(document.activeElement))).toBe(true);
+  await expect(page.getByText(/^Pilot cut for /)).toBeVisible();
   await page.screenshot({path:testInfo.outputPath("brand-policy-and-campaign-exception.png"),fullPage:true});
 });
 
