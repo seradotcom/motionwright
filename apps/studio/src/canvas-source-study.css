@@ -12,7 +12,11 @@
 /* Fit the source plane in both available dimensions. A max-height clamp on
  * a width-sized stage would distort pointer geometry relative to SVG's viewBox. */
 .canvas-body > .canvas-stage-shell {display:flex;flex-direction:column;gap:6px;}
-.canvas-stage-meta {flex:0 0 27px;}
-.canvas-stage-shell > .semantic-footnote,.canvas-stage-shell > .production-error {flex:0 0 auto;margin:0;}
+.canvas-stage-header { flex: 0 1 auto; max-height: 36%; overflow-y: auto; width: 100%; }
+.canvas-stage-meta {
+  min-height: 30px; justify-content: flex-start; gap: 5px 12px; flex-wrap: wrap;
+  font-size: 11px; letter-spacing: 0; text-transform: none;
+}
+.canvas-stage-header :is(.semantic-footnote, .production-error, .production-help) { margin: 0 0 4px; }
 .canvas-stage-viewport {flex:1;min-height:0;width:100%;display:grid;place-items:center;container-type:size;}
 .canvas-stage-viewport .canvas-stage {width:min(100cqw,calc(100cqh * 16 / 9),920px);height:auto;max-height:none;aspect-ratio:16/9;margin:0;border:0;outline:1px solid var(--border);}

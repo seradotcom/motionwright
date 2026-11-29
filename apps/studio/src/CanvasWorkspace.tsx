@@ -14,7 +14,7 @@ import { sampledSceneCamera } from "./cameraReframe";
 import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, staticNativeGroupAncestors, staticNativeGroupParent } from "./nativeGroupHierarchy";
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
-import { Camera, CircleDashed, LockKeyhole, Move, Plus, Unlock } from "lucide-react";
+import { Camera, Circle, CircleDashed, Folder, LockKeyhole, Move, Scan, Square, Type, Unlock } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
@@ -1039,6 +1039,7 @@ export default function CanvasWorkspace({
     });
   };
 
+  const objectGlyphs = { text: Type, circle: Circle, group: Folder, clip_group: Scan };
   if (showArrangement) return <section className="production-workspace canvas-arrange-workspace" aria-label={scopedToolMode==="motion"?"Canvas animation workspace":"Canvas arrangement workspace"}>
     <header><div><h2>{scopedToolMode==="motion"?"Edit canvas animation":"Arrange canvas objects"}</h2><span>{scene.name}</span></div>
       <button className="secondary-button" disabled={busy} onClick={() => setShowArrangement(false)}>Back to object editing</button></header>
@@ -1070,7 +1071,7 @@ export default function CanvasWorkspace({
             <span className="mono">{scenePlayhead.toFixed(2)}s / {sceneDurationSeconds.toFixed(2)}s</span>
             <input
               aria-label="Motion playhead"
-              title="Scene-relative seconds · linked to project timeline"
+              title="Scene time linked to the project timeline"
               type="range"
               min="0"
               max={Math.max(maxPlayhead, 0)}
@@ -1087,18 +1088,14 @@ export default function CanvasWorkspace({
               disabled={scenePositionLocked}
               onChange={(event) => setAutoKeyPosition(event.target.checked)}
             />
-            <span>Auto-key X/Y</span>
+            <span>{autoKeyPosition ? "KEYED POSITION" : "Auto-key X/Y"}</span>
           </label>
-          <span className="status-pill status-unknown">
-            {autoKeyPosition ? "KEYED POSITION" : "BASE POSITION"}
-          </span>
-          <span className="mono">{scene.nodes.length} objects</span>
         </div>
       </header>
 
       <div className="canvas-body">
         <aside className="canvas-object-tree" aria-label="Canvas object tree">
-          <div className="canvas-panel-heading">Objects</div>
+          <div className="canvas-panel-heading"><strong>Objects</strong><span>{scene.nodes.length}</span></div>
           <div className="canvas-create-row" aria-label="Create canvas object">
             {(["text", "shape", "rectangle", "circle", "group", "clip_group"] as const).map((kind) => (
               <button
@@ -1110,69 +1107,78 @@ export default function CanvasWorkspace({
                 disabled={sceneContentLocked || scenePositionLocked || addBusy}
                 onClick={() => void addNode(kind)}
               >
-                <Plus size={10} />
                 {kind.replace("_", " ")}
               </button>
             ))}
             <button type="button" className="canvas-create-button" disabled={!selectedNode || sceneContentLocked || scenePositionLocked || addBusy}
               title="Create an editable label linked to the selected object" onClick={() => void addNode("context_label")}>
-              <Plus size={10}/>context label
+              context label
             </button>
           </div>
           {addError && <p className="production-error" role="alert">{addError}</p>}
           {scene.nodes.length === 0 ? (
-            <div className="canvas-empty-note">This scene has no semantic canvas objects yet.</div>
+            <div className="canvas-empty-note">Add an object to start editing this scene.</div>
           ) : (
             <div className="canvas-tree-list">
-              {nativeGroupTreeRows(scene).map(({ node, depth }) => (
-                <button
-                  type="button"
-                  key={node.id}
-                  className={"canvas-tree-row" + (selectedNodeId === node.id ? " selected" : "")}
-                  style={{ paddingInlineStart: 10 + Math.min(depth, 12) * 14 }}
-                  data-parent-id={node.parent_id ?? undefined}
-                  data-tree-depth={depth}
-                  onClick={() => selectNode(node)}
-                >
-                  <span className="canvas-kind">{node.kind}</span>
-                  <span>{node.name}</span>
-                  {node.property_locks.length > 0 && <LockKeyhole size={12} aria-label="Object has property locks" />}
-                </button>
-              ))}
+              {nativeGroupTreeRows(scene).map(({ node, depth }) => {
+                const Glyph = Object.hasOwn(objectGlyphs, node.kind)
+                  ? objectGlyphs[node.kind as keyof typeof objectGlyphs]
+                  : Square;
+                return (
+                  <button
+                    type="button"
+                    key={node.id}
+                    className={"canvas-tree-row" + (selectedNodeId === node.id ? " selected" : "")}
+                    style={{ paddingInlineStart: 8 + Math.min(depth, 8) * 10 }}
+                    aria-pressed={selectedNodeId === node.id}
+                    title={node.name + " (" + node.kind.replace("_", " ") + ")"}
+                    data-parent-id={node.parent_id ?? undefined}
+                    data-tree-depth={depth}
+                    onClick={() => selectNode(node)}
+                  >
+                    <Glyph className="canvas-kind" size={15} aria-hidden="true" />
+                    <span>{node.name}</span>
+                    {node.property_locks.length > 0 && <LockKeyhole size={12} aria-label="Object has property locks" />}
+                  </button>
+                );
+              })}
             </div>
           )}
           <div className="canvas-camera-summary">
             <Camera size={14} />
             <div>
               <strong>Camera</strong>
-              <span>{scene.camera.zoom.toFixed(2)}× · safe {Math.round(scene.camera.safe_margin * 100)}%</span>
+              <span>{scene.camera.zoom.toFixed(2)}×, {Math.round(scene.camera.safe_margin * 100)}% safe margin</span>
             </div>
           </div>
         </aside>
 
         <section className="canvas-stage-shell" aria-label="Semantic canvas">
-          <div className="canvas-stage-meta">
-            <span>{PROJECT_WIDTH} × {PROJECT_HEIGHT}</span>
-            <span>Semantic camera · {viewTime.toFixed(3)} s{viewCamera.sourceId ? " · saved movement" : ""} · no renderer evidence</span>
-          </div>
-          {groupProjectionIssue && scene.nodes.some(node=>node.parent_id!==null || ["group","clip_group"].includes(node.kind)) &&
-            <p className="production-error" role="status">{groupProjectionIssue}</p>}
-          {alignment && alignment.participants.size > 0 && <p className={alignment.issue || deliveryAlignment?.issue ? "production-error" : "semantic-footnote"} role="status">
-            {alignment.issue ? "Source relation unresolved: " + alignment.issue
-              : deliveryAlignment?.issue ? "Selected delivery relation unresolved: " + deliveryAlignment.issue
-              : alignment.tracks.size
-                ? "Follow translation is inherited during playback. Saved terminal poses and relation identities remain unchanged."
-                : "Static box alignment is resolved in the source preview. The selected delivery resolves the same relations at its own aspect."}
-          </p>}
-          {viewCamera.issue && <p className="production-error" role="alert">Camera preview unavailable: {viewCamera.issue}</p>}
-          {captureSources.status === "loading" &&
-            <p className="production-help" role="status">Loading original capture images…</p>}
-          {captureSources.error && (
-            <div>
-              <p className="production-error" role="status">Original capture preview unavailable. {captureSources.error}</p>
-              <button type="button" className="button compact" onClick={captureSources.retry}>Retry original images</button>
+          <div className="canvas-stage-header">
+            <div className="canvas-stage-meta">
+              <span>Design preview</span>
+              <span>{PROJECT_WIDTH} × {PROJECT_HEIGHT}</span>
+              {viewCamera.sourceId && <span>Camera motion</span>}
             </div>
-          )}
+            {groupProjectionIssue && scene.nodes.some(node=>node.parent_id!==null || ["group","clip_group"].includes(node.kind)) &&
+              <p className="production-error" role="status">{groupProjectionIssue}</p>}
+            {alignment && alignment.participants.size > 0 && <p className={alignment.issue || deliveryAlignment?.issue ? "production-error" : "semantic-footnote"} role="status">
+              {alignment.issue ? "Source relation unresolved: " + alignment.issue
+                : deliveryAlignment?.issue ? "Selected delivery relation unresolved: " + deliveryAlignment.issue
+                : alignment.tracks.size
+                  ? "Follow translation is inherited during playback. Saved terminal poses and relation identities remain unchanged."
+                  : "Static box alignment is resolved in the source preview. The selected delivery resolves the same relations at its own aspect."}
+            </p>}
+            {viewCamera.issue && <p className="production-error" role="alert">Camera preview unavailable: {viewCamera.issue}</p>}
+            {captureSources.status === "loading" &&
+              <p className="production-help" role="status">Loading original capture images…</p>}
+            {captureSources.error && (
+              <div>
+                <p className="production-error" role="status">Original capture preview unavailable. {captureSources.error}</p>
+                <button type="button" className="button compact" onClick={captureSources.retry}>Retry original images</button>
+              </div>
+            )}
+          </div>
           <div className="canvas-stage-viewport">
           <div className="canvas-stage">
             {viewCamera.camera && !alignment?.issue && !groupProjectionIssue && <div className="canvas-source-study">
@@ -1237,8 +1243,7 @@ export default function CanvasWorkspace({
             {scene.nodes.length === 0 && (
               <div className="canvas-stage-empty">
                 <CircleDashed size={25} />
-                <strong>No semantic objects</strong>
-                <span>The renderer preview is intentionally not fabricated.</span>
+                <strong>No objects</strong>
               </div>
             )}
           </div>
@@ -1251,13 +1256,13 @@ export default function CanvasWorkspace({
           {gestureStatus && <p className="canvas-empty-note" role="status" aria-live="polite">{gestureStatus}</p>}
           <CanvasRemovalRecovery project={project} sceneId={scene.id}/>
           {!selectedNode ? (
-            <div className="canvas-empty-note">Select an object to inspect its semantic properties.</div>
+            <div className="canvas-empty-note">Select an object to view its properties.</div>
           ) : (
             <>
               <div className="canvas-selection-title">
                 <div>
                   <strong>{selectedNode.name}</strong>
-                  <span>{selectedNode.kind} · z{selectedNode.z_index}</span>
+                  <span>{selectedNode.kind.replace("_", " ")}, layer {selectedNode.z_index}</span>
                 </div>
                 {selectedNode.property_locks.length > 0 && <span className="status-pill status-review">LOCKED FIELDS</span>}
               </div>
