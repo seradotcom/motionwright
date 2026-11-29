@@ -267,6 +267,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview }: {
   const scenePositionLocked = project.locks.some(lock => lock.resource === "scene:" + scene.id && lock.kind === "position");
   const sceneContentLocked = project.locks.some(lock => lock.resource === "scene:" + scene.id && lock.kind === "content");
   const fieldId = (field: CanvasDraftField) => "canvas-draft-" + node.id + "-" + field;
+  const positionLockId = fieldId("x") + "-scene-lock";
 
   function refreshCopies() {
     try { if (mounted.current) setCopies(readCanvasRecoveries(window.localStorage, scope)); }
@@ -582,6 +583,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview }: {
         <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my draft {CANVAS_FIELD_LABELS[conflict.field]}</button>
       </section>)}
     </section>}
+    {scenePositionLocked && <p className="semantic-footnote" id={positionLockId}>Position is locked for this scene.</p>}
     <div className="canvas-field-grid">
       {CANVAS_TRANSFORM_FIELDS.map(field => {
         const input = draft.fields[field], issue = canvasFieldIssue(field, input.raw);
@@ -593,7 +595,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview }: {
             aria-valuemin={field === "opacity" || field === "width" || field === "height" ? 0 : undefined}
             aria-valuemax={field === "opacity" ? 1 : undefined}
             aria-invalid={Boolean(issue) || conflicts.some(conflict => conflict.field === field)}
-            aria-describedby={issue ? fieldId(field) + "-error" : undefined}
+            aria-describedby={[issue && fieldId(field) + "-error", scenePositionLocked && positionLockId].filter(Boolean).join(" ") || undefined}
             value={shown} onChange={event => edit(field, event.target.value)}
             disabled={scenePositionLocked || node.property_locks.includes(propertyLock(field))}
             onKeyDown={event => {

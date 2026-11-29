@@ -2577,7 +2577,7 @@ select:focus {
 
 .lock-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr));
   gap: 5px;
   margin-top: 7px;
 }
