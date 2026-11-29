@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import CompositionStudy from "./CompositionStudy";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import { sampledSceneCamera } from "./cameraReframe";
@@ -30,10 +31,11 @@ export interface VisualLanguageReferenceProps {
   captureSources: ReturnType<typeof useSceneCaptureSourceImages>;
 }
 
-export default function VisualLanguageComparison({ project, scene, sceneTime, selectedNodeId, captureSources, draft, dirty }: VisualLanguageReferenceProps & {
+export default function VisualLanguageComparison({ project, scene, sceneTime, selectedNodeId, captureSources, draft, dirty, headingRef }: VisualLanguageReferenceProps & {
   project: Project;
   draft: VisualReference;
   dirty: boolean;
+  headingRef: Ref<HTMLHeadingElement>;
 }) {
   const title = scene?.nodes.find(node => node.id === selectedNodeId && node.kind === "text" && node.text)
     ?? scene?.nodes.find(node => node.kind === "text" && node.text);
@@ -71,7 +73,7 @@ export default function VisualLanguageComparison({ project, scene, sceneTime, se
   return <section className="visual-comparison" aria-label="Visual system comparison">
     <div className="visual-comparison-meta">
       <div>
-        <h3>Compare styles</h3>
+        <h3 tabIndex={-1} ref={headingRef}>Compare styles</h3>
         <p>Browser preview. Palette contrast target 4.5:1.</p>
       </div>
       {scene && <div className="visual-comparison-time"><span>{scene.name}</span><time>{sceneTime.toFixed(2)} s</time></div>}
