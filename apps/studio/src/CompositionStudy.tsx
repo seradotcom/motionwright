@@ -9,25 +9,27 @@ import { resolveCanvasRelations, type FollowClock } from "./canvasFollow";
 function safePaint(value: string | null, fallback: string): string { return value && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : fallback; }
 
 /** A DOM/SVG editorial study. Raster/native evidence is shown by the existing native frame stage. */
-export default function CompositionStudy({ nodes, width=1920, height=1080, time, background, label, ink=null, textOverrides, imageSources, camera, relationClock }: {
+export default function CompositionStudy({ nodes, width=1920, height=1080, time, background, label, ink=null, textOverrides, imageSources, camera, relationClock, thumbnail = false }: {
   nodes: CanvasNode[]; width?:number; height?:number; time:number; background:string; label:string; ink?:string|null;
   textOverrides?: Readonly<Record<string,string>>; camera?: CameraState; relationClock?: FollowClock;
   imageSources?: Readonly<Record<string,{url:string;sha256:string}>>;
+  thumbnail?: boolean;
 }) {
   const prefix = "study-clip-" + useId().replace(/[^a-zA-Z0-9_-]/g, "_");
   const clipGroups = nodes.filter(node => node.kind === "clip_group" && isStaticNativeGroup(node));
   const clipIds = new Map(clipGroups.map((group, index) => [group.id, prefix + "-" + index]));
   const hierarchyIssue = nativeGroupOrderIssue({nodes});
   const alignment = resolveCanvasRelations(nodes, undefined, false, relationClock);
-  if (hierarchyIssue) return <p className="production-error" role="alert" aria-label={label + " hierarchy unavailable"}>
-    The saved hierarchy cannot be displayed: {hierarchyIssue} No flattened fallback was drawn.</p>;
+  if (hierarchyIssue) return !thumbnail ? <p className="production-error" role="alert" aria-label={label + " hierarchy unavailable"}>
+    The saved hierarchy cannot be displayed: {hierarchyIssue} No flattened fallback was drawn.</p> : null;
   const unknownBlend = nodes.find(node => canvasBlendStyle(node.style.blend_mode) === null);
-  if (unknownBlend) return <p className="production-error" role="alert" aria-label={label + " blend unavailable"}>
-    The saved blend mode for {unknownBlend.name} cannot be displayed. No normal-blend fallback was drawn.</p>;
-  if (alignment.issue) return <p className="production-error" role="alert" aria-label={label + " relation unavailable"}>The saved relation cannot be displayed: {alignment.issue}</p>;
+  if (unknownBlend) return !thumbnail ? <p className="production-error" role="alert" aria-label={label + " blend unavailable"}>
+    The saved blend mode for {unknownBlend.name} cannot be displayed. No normal-blend fallback was drawn.</p> : null;
+  if (alignment.issue) return !thumbnail ? <p className="production-error" role="alert" aria-label={label + " relation unavailable"}>The saved relation cannot be displayed: {alignment.issue}</p> : null;
   const cameraTransform = camera ? cameraSvgTransform(camera, width, height) : null;
-  if (camera && cameraTransform === null) return <p className="production-error" role="alert" aria-label={label + " camera unavailable"}>The saved camera cannot be displayed. No terminal-pose fallback was drawn.</p>;
-  return <svg className="production-study" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} style={{isolation:"isolate"}}
+  if (camera && cameraTransform === null) return !thumbnail ? <p className="production-error" role="alert" aria-label={label + " camera unavailable"}>The saved camera cannot be displayed. No terminal-pose fallback was drawn.</p> : null;
+  return <svg className={thumbnail ? "scene-thumbnail-image" : "production-study"} viewBox={`0 0 ${width} ${height}`}
+    role={thumbnail ? undefined : "img"} aria-label={thumbnail ? undefined : label} style={{isolation:"isolate"}}
     data-camera-center-x={camera?.center_x} data-camera-center-y={camera?.center_y}
     data-camera-zoom={camera?.zoom} data-camera-rotation={camera?.rotation_deg}>
     {nodes.some(node => node.parent_id !== null) && <desc>Static Group descendants retain saved world coordinates and every ancestor's rectangular Clip plane. Native Film defines authoritative transforms and relations.</desc>}

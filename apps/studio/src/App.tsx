@@ -19,6 +19,8 @@ import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
 import { graphReviewAnchor, graphSame, type SemanticGraphChange } from "./semanticGraph";
 import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./semanticGraphService";
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
+import ProjectSceneThumbnail, { canPreviewProjectScene } from "./ProjectSceneThumbnail";
+import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import {
   Activity,
   AlignLeft,
@@ -1432,6 +1434,8 @@ function ProjectRail({
   const [projectSearch, setProjectSearch] = useState("");
   const describedAssets = useMemo(() => describeProjectAssets(project.assets, project.production_design),
     [project.assets, project.production_design]);
+  const captureBoards = project.production_design?.capture_boards;
+  const captureScenes = useMemo(() => new Set(captureBoards?.map(board => board.scene_id)), [captureBoards]);
   const searchResults = useMemo(() => {
     const terms = normalizeEditorSearch(projectSearch).trim().split(/\s+/).filter(Boolean);
     const matches = (...values: string[]) => {
@@ -1441,14 +1445,38 @@ function ProjectRail({
 
     return {
       active: terms.length > 0,
-      scenes: project.scenes.map((scene, index) => ({ scene, index }))
-        .filter(({ scene }) => matches(scene.name)),
+      scenes: project.scenes.filter(scene => matches(scene.name))
+        .map(scene => ({ scene, canPreview: !captureScenes.has(scene.id) && canPreviewProjectScene(scene) })),
       assets: describedAssets.filter(({ asset, context, qualifier }) => matches(asset.name, asset.media_type, context, qualifier)),
       branches: project.branches.filter(branch => matches(branch.name)),
     };
-  }, [projectSearch, project.scenes, describedAssets, project.branches]);
+  }, [projectSearch, project.scenes, describedAssets, project.branches, captureScenes]);
   const [assetBusy, setAssetBusy] = useState(false);
   const [assetError, setAssetError] = useState<string | null>(null);
+  const rail = useRef<HTMLElement>(null);
+  const sceneList = useRef<HTMLDivElement>(null);
+  const [visibleThumbnails, setVisibleThumbnails] = useState<ReadonlySet<string>>(() => new Set());
+  const listedScenes = searchResults.scenes;
+
+  useEffect(() => {
+    if (collapsed || !rail.current || !sceneList.current || typeof IntersectionObserver === "undefined") return;
+    const visible = new Set<string>();
+    let active = true;
+    const observer = new IntersectionObserver(entries => {
+      if (!active) return;
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.scenePreviewId!;
+        if (entry.isIntersecting) visible.add(id);
+        else visible.delete(id);
+      }
+      setVisibleThumbnails(new Set(visible));
+    }, { root: rail.current });
+    sceneList.current.querySelectorAll("[data-scene-preview-id]").forEach(row => observer.observe(row));
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [collapsed, listedScenes]);
 
   if (collapsed) {
     return (
@@ -1462,8 +1490,10 @@ function ProjectRail({
   }
 
   const selectedIndex = project.scenes.findIndex((scene) => scene.id === selectedSceneId);
+  const thumbnailBackground = canvasBackground(project.visual_language.palette);
+  const thumbnailInk = inheritedTextInk(project.visual_language.palette);
   return (
-    <aside className="project-rail">
+    <aside className="project-rail" ref={rail}>
       <div className="rail-heading">
         <span>Project</span>
         <IconButton label="Collapse project rail" onClick={() => setCollapsed(true)}>
@@ -1520,17 +1550,21 @@ function ProjectRail({
             {sceneError && <span className="asset-import-error" role="alert">{sceneError}</span>}
           </form>
         )}
-        <div className="tree-list">
-          {searchResults.scenes.map(({ scene, index }) => (
+        <div className="tree-list" ref={sceneList}>
+          {listedScenes.map(({ scene, canPreview }) => (
             <button
               key={scene.id}
               type="button"
               className={"tree-row " + (selectedSceneId === scene.id ? "selected" : "")}
+              aria-pressed={selectedSceneId === scene.id}
+              data-scene-preview-id={canPreview ? scene.id : undefined}
               onClick={() => selectScene(scene.id)}
             >
-              <span className="tree-index">{String(index + 1).padStart(2, "0")}</span>
+              <ProjectSceneThumbnail scene={scene} visible={canPreview && visibleThumbnails.has(scene.id)}
+                background={thumbnailBackground} ink={thumbnailInk}
+                cameraReframes={project.production_design?.camera_reframes} />
               <span className="tree-row-copy">
-                <span className="tree-name">{scene.name}</span>
+                <span className="tree-name" title={scene.name}>{scene.name}</span>
                 <time className="tree-start mono" aria-hidden="true">{rulerTime(seconds(scene.start))}</time>
               </span>
               <span className={"scene-state-dot state-" + scene.status} />
