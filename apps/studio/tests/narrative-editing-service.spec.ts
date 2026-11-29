@@ -95,6 +95,45 @@ async function ownCopy(page: Page, project: Project) {
   }, JSON.stringify([project.id, project.generation, project.active_branch]));
 }
 
+test("compact Narrative keeps keyboard focus and timing allocation inside the workspace", async ({ page }, info) => {
+  const service = await setup(info);
+  let final: Project | undefined, primary: Failure | undefined;
+  try {
+    let initial = (await service.fixtureBootstrap()).project;
+    for (const lock of initial.locks) initial = await service.apply(initial, { type: "remove_lock", lock_id: lock.id });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await service.attachFixturePage(page, initial.id);
+    await page.goto("/");
+    await button(page, "Narrative").press("Enter");
+    await expect(page.getByRole("heading", { name: "Narrative", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("textbox", { name: "Narrative premise", exact: true })).toBeFocused();
+
+    const allocation = page.getByRole("region", { name: "Editorial timing allocation", exact: true });
+    await expect(allocation).toHaveCount(0);
+    await page.getByRole("textbox", { name: "New editorial beat label", exact: true }).fill("First editorial beat");
+    await page.getByRole("textbox", { name: "New editorial objective", exact: true }).fill("Understand the first step.");
+    const before = applies(service).length;
+    await button(page, "Add editorial beat").click();
+    await revision(page, initial.revision + 1);
+    await expect(allocation.getByRole("cell", { name: "First editorial beat", exact: true })).toBeVisible();
+    const clock = page.locator(".timeline-seek-trigger");
+    const time = await clock.innerText();
+    await allocation.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => allocation.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+    await expect(clock).toHaveText(time);
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(() => page.locator(".narrative-view").evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+    expect(applies(service)).toHaveLength(before + 1);
+    final = await service.project(initial.id);
+    expect(final.narrative.beats.map(beat => beat.label)).toEqual(["First editorial beat"]);
+  } catch (error) { primary = { reason: error }; }
+  await finish(page, info, service, final, {}, [], primary);
+});
+
 test("actual editorial reorder preserves UUIDs, unaffected relationships and scenes through closed SQLite reopen", async ({ page }, info) => {
   const service = await setup(info), observations: Record<string, unknown> = {}; let final: Project | undefined, primary: Failure | undefined;
   try {

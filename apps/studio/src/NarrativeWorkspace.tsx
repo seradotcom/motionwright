@@ -126,9 +126,11 @@ function replace(session: Session, draft: NarrativeDraft, persist = true) {
 }
 
 export default function NarrativeWorkspace({ project, scene, commit }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const selected = scene && project.scenes.find(candidate => candidate.id === scene.id);
   if (!selected) return <div className="workspace-scroll narrative-view">
-    <header className="workspace-heading"><h2>Narrative</h2></header>
+    <header className="workspace-heading"><h2 ref={heading} tabIndex={-1}>Narrative</h2></header>
     <NarrativeEditingPanel project={project} commit={commit} />
     <div className="empty-workspace"><Type size={24} /><strong>Select a scene for its objective</strong></div>
   </div>;
@@ -136,7 +138,7 @@ export default function NarrativeWorkspace({ project, scene, commit }: Props) {
   const objective: NarrativeTarget = { kind: "objective", sceneId: selected.id };
   return <div className="workspace-scroll narrative-view">
     <header className="workspace-heading">
-      <h2>Narrative</h2>
+      <h2 ref={heading} tabIndex={-1}>Narrative</h2>
       <span className={"status-pill status-" + selected.status}>{selected.status.replace("_", " ").toUpperCase()}</span>
     </header>
     <div className="narrative-columns">
