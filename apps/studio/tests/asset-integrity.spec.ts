@@ -31,6 +31,7 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
       __ASSET_INSPECTIONS__: Array<Record<string, unknown>>;
     };
     let project = structuredClone(initial.project);
+    let truncateTerminalPage = true;
     app.__ASSET_INSPECTIONS__ = [];
     app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
@@ -49,19 +50,22 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
         }
         const offset = request.offset ?? 0;
         const end = Math.min(project.assets.length, offset + request.limit);
+        const truncated = truncateTerminalPage && offset > 0 && end === project.assets.length;
+        if (truncated) truncateTerminalPage = false;
+        const itemEnd = truncated ? end - 1 : end;
         return {
           project_id: request.project_id,
           generation: request.generation,
           revision: request.revision,
           total_assets: project.assets.length,
-          items: project.assets.slice(offset, end).map((asset, i) => ({
+          items: project.assets.slice(offset, itemEnd).map((asset, i) => ({
             asset_id: asset.id,
             status: offset + i === 1 ? "corrupt"
               : offset + i === 2 ? "missing"
                 : "verified",
             size_bytes: 2048,
           })),
-          checked_bytes: (end - offset) * 2048,
+          checked_bytes: (itemEnd - offset) * 2048,
           next: end < project.assets.length ? end : null,
           complete: end === project.assets.length,
         };
@@ -97,6 +101,14 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(table.getByRole("row", { name: "Asset native-demo.glb" })).toContainText("Missing local blob");
   await expect(page.getByRole("button", { name: "Check next local asset page" })).toBeEnabled();
   await page.getByRole("button", { name: "Check next local asset page" }).click();
+  await expect(audit.getByRole("alert")).toContainText("Asset integrity report did not match this project revision and requested page.");
+  await expect(audit).toContainText("8 / 10 assets inspected");
+  await expect(audit).not.toContainText("all references examined");
+  await expect(table.getByRole("row", { name: "Asset imported-extra-5.png" })).toContainText("Not checked");
+
+  await page.getByRole("button", { name: "Restart integrity check" }).click();
+  await expect(audit).toContainText("8 / 10 assets inspected");
+  await page.getByRole("button", { name: "Check next local asset page" }).click();
   await expect(audit).toContainText("10 / 10 assets inspected");
   await expect(audit).toContainText("all references examined");
   await expect(table.getByRole("row", { name: "Asset imported-extra-6.png" })).toContainText("SHA-256 verified");
@@ -105,8 +117,7 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   const requests = await page.evaluate(() => (
     window as unknown as { __ASSET_INSPECTIONS__: Array<Record<string, unknown>> }
   ).__ASSET_INSPECTIONS__);
-  expect(requests).toHaveLength(2);
-  expect(requests.map((request) => request.offset)).toEqual([null, 8]);
+  expect(requests.map((request) => request.offset)).toEqual([null, 8, null, 8]);
   expect(requests.every((request) => request.project_id === boot.project.id
     && request.generation === boot.project.generation
     && request.revision === boot.project.revision
