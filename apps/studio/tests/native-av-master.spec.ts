@@ -211,6 +211,9 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button", { name: "Render native segments" }).click();
   await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
+  await expect(page.getByText("Render the cut to verify actual frames.", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("First native production readiness")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Render native segments again", exact: true })).toBeEnabled();
   await expect(assemble).toBeEnabled();
   const revision = await page.locator(".revision-chip").first().innerText();
 
