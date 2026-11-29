@@ -394,7 +394,7 @@ function AudioRetainedDrafts({ project }: { project: Project }) {
   return <section className="audio-editor-section" aria-label="Retained audio drafts">
     <header><div><strong>Retained audio drafts</strong><span>Inputs from removed items or another take remain available. They never recreate a removed source automatically.</span></div></header>
     {error && <p className="production-notice" role="alert">Local recovery could not be fully read: {error}</p>}
-    {copies.slice(0, limit).map(copy => <details key={copy.key}><summary>{audioGroupName(copy.value!.draft.group)} · retained input</summary>
+    {copies.slice(0, limit).map(copy => <details key={copy.key}><summary>{audioGroupName(copy.value!.draft.group)} (retained input)</summary>
       <dl>{Object.entries(copy.value!.draft.fields).map(([field, value]) => <div key={field}><dt>{audioFieldLabels[field]}</dt>
         <dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}>{value.raw || "(empty)"}</dd></div>)}</dl>
       <button className="button compact" type="button" onClick={() => {
@@ -666,13 +666,13 @@ function AudioWorkspaceEditor({
                       <span
                         key={waveform.start_peak + index}
                         style={{ height: Math.max(2, Math.min(100, peak * 100)) + "%" }}
-                        title={(((waveform.start_peak + index) * waveform.frames_per_peak / waveform.sample_rate_hz).toFixed(3)) + " s · " + (peak * 100).toFixed(1) + "% sample peak"}
+                        title={(((waveform.start_peak + index) * waveform.frames_per_peak / waveform.sample_rate_hz).toFixed(3)) + " s, " + (peak * 100).toFixed(1) + "% sample peak"}
                       />
                     ))}
                   </div>
                   <footer className="waveform-proxy-footer">
                     <span>
-                      {waveform.peaks.length.toLocaleString()} peaks loaded · {waveform.frames_per_peak.toLocaleString()} frames/peak
+                      {waveform.peaks.length.toLocaleString()} peaks loaded, {waveform.frames_per_peak.toLocaleString()} frames per peak
                     </span>
                     <div className="waveform-page-controls" aria-label="Waveform page controls">
                       <button
@@ -893,7 +893,7 @@ function ActiveVoiceSelection({ project, commit }: { project: Project; commit: C
         onClick={() => { if (!selected) void select(track.id); }}>
         <span className="take-state">{selected ? <Check size={14} /> : <span />}</span>
         <span className="voice-take-copy"><strong>{track.label}</strong>
-          <span>{track.sample_rate_hz.toLocaleString()} Hz · {track.channels} ch · {secondsLabel(track.measured_duration)}</span>
+          <span>{track.sample_rate_hz.toLocaleString()} Hz, {track.channels} ch, {secondsLabel(track.measured_duration)}</span>
           <span className="mono">sha256:{track.source_sha256.slice(0, 12)}</span></span>
       </button>;
     })}
@@ -903,7 +903,7 @@ function ActiveVoiceSelection({ project, commit }: { project: Project; commit: C
     {entry.warning && <p role="alert">{entry.warning}</p>}
     {selection && <section aria-label="Retained voice selection" className="audio-recovery">
       <strong>{selection.outcome === "UNKNOWN" ? "Unconfirmed voice selection" : "Acknowledged selection response"}</strong>
-      <p>Intent {selection.intentId} · from r{attempt!.revision} · requested {attempt!.change.type === "set_active_voice_track" ? attempt!.change.track_id : "UNKNOWN"}</p>
+      <p>Intent {selection.intentId} from r{attempt!.revision}. Requested voice {attempt!.change.type === "set_active_voice_track" ? attempt!.change.track_id : "UNKNOWN"}.</p>
       {selection.diagnostic && <p role="alert">{selection.diagnostic}</p>}
       <button type="button" className="button compact" disabled={pending} onClick={retainLocal}>Retain local selection record</button>
       {unknown && <button type="button" className="button compact" disabled={pending || reviewing} onClick={() => void inspect()}>
@@ -917,7 +917,7 @@ function ActiveVoiceSelection({ project, commit }: { project: Project; commit: C
     </section>}
     {copies.length > 0 && <details className="audio-recovery"><summary>Retained selection records ({copies.length})</summary>
       {copies.map(copy => <div key={copy.key}>
-        <span>{copy.value ? copy.value.draft.awaiting?.selection?.outcome + " · r" + copy.value.draft.awaiting?.revision : "Unreadable local record"}</span>
+        <span>{copy.value ? copy.value.draft.awaiting?.selection?.outcome + " at r" + copy.value.draft.awaiting?.revision : "Unreadable local record"}</span>
         {copy.value && <button type="button" className="button compact" disabled={pending || reviewing || unknown} onClick={() => inspectCopy(copy)}>Inspect retained selection {copy.writer.slice(0, 8)}</button>}
         {(!copy.value || copy.value.draft.awaiting?.selection?.outcome === "ACKNOWLEDGED") && <button type="button" className="button compact" disabled={pending || reviewing} onClick={() => discardCopy(copy)}>
           {copy.value ? "Discard acknowledged local record " : "Discard unreadable local record "}{copy.writer.slice(0, 8)}

@@ -90,11 +90,18 @@ test("Canvas writes one atomic cubic-out X/Y move through the saved native bridg
   expect(requests[0]).not.toHaveProperty("native_render");
 });
 
-test("browser demo never pretends exact native Film motion is already proven",async({page})=>{
+test("browser cubic move authoring remains separate from verified native frames",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Canvas",exact:true}).click();
   const panel=page.getByRole("region",{name:"Native linear position motion"});
   await page.getByLabel("Native move easing").selectOption("ease_out_cubic");
-  await expect(panel.getByRole("button",{name:"Create native ease-out cubic move"})).toBeDisabled();
+  const create = panel.getByRole("button", { name: "Create native ease-out cubic move" });
+  const revision = page.locator(".revision-chip").first();
+  const originalRevision = Number((await revision.innerText()).slice(1));
+  await expect(create).toBeEnabled();
+  await create.click();
+  await expect(revision).toHaveText("r" + (originalRevision + 1));
+  await expect(create).toBeDisabled();
   await expect(panel).toContainText("Film preflight still verifies native framing");
+  await expect(page.getByText("Frames verified", { exact: true })).toHaveCount(0);
 });

@@ -223,9 +223,9 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
           disabled={busy} onClick={() => inspectTrim(event)}>Review inverse at r{event.revision}</button>)}
       </div>}
       {preview && attempts.length === 0 && <div className="marker-recovery-list">
-        <p>{scene?.name} · {formatEditorTimecode(seconds(preview.at), rate, mode)}</p>
+        <p>{scene?.name} at {formatEditorTimecode(seconds(preview.at), rate, mode)}</p>
         {preview.operation === "split" ? <>
-          <p>{seconds(preview.left_duration).toFixed(3)} s before · {seconds(preview.right_duration).toFixed(3)} s after.</p>
+          <p>{seconds(preview.left_duration).toFixed(3)} s before and {seconds(preview.right_duration).toFixed(3)} s after.</p>
           <p>Both scenes keep their editable objects and the absolute positions of their beats. The cut keeps later scenes and audio on the same clock.</p>
           {preview.animated_objects > 0 && <p>The continuation starts with the pose at the cut. Active motion keeps its timing, and constant portions become static poses.</p>}
         </> : <>

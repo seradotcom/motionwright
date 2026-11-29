@@ -440,7 +440,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
           : "No matching change values occur in the inspected history."} This observation does not identify or acknowledge the earlier request.</p>
         <dl><dt>Submitted</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{draft.pending.value || "(empty)"}</dd>
           <dt>Saved now</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{narrativeValue(review.project, target) || "(empty)"}</dd></dl>
-        <details><summary>Inspected revision history</summary><ol>{review.events.map(event => <li key={event.revision}>r{event.revision} · {event.change.type} · {event.created_at}</li>)}</ol></details>
+        <details><summary>Inspected revision history</summary><ol>{review.events.map(event => <li key={event.revision}>r{event.revision} {event.change.type.replaceAll("_", " ")} ({event.created_at})</li>)}</ol></details>
         <button type="button" className="button compact" disabled={busy || reviewing || !narrativeOutcomeMatches(draft, project, review)}
           onClick={continueAfterReview}>Keep earlier {short} attempt and continue editing</button>
       </section>}
@@ -449,7 +449,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       <strong>Review overlapping {short} changes</strong><p>Your input was kept. Choose the saved value or keep your draft against this revision.</p>
       {draft.baseRevision > project.revision && <p>This recovery came from a later revision. Review the current project before choosing a new base.</p>}
       <dl><dt>Draft started from</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{draft.base || "(empty)"}</dd>
-        <dt>Saved now · r{project.revision}</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{saved || "(empty)"}</dd>
+        <dt>Saved at r{project.revision}</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{saved || "(empty)"}</dd>
         <dt>Your draft</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{draft.raw || "(empty)"}</dd></dl>
       <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)} onClick={() => choose("saved")}>Keep saved {label}</button>
       <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)} onClick={() => choose("draft")}>Keep my draft {label}</button>
@@ -458,8 +458,8 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       <summary>Local {short} recovery copies</summary><p>These copies belong to this project generation, branch, and field. Restoring a copy never commits it.</p>
       {session.limited && <p role="status">Only the first 64 copies were inspected. Nothing was removed automatically.</p>}
       {earlierCopies.map((copy, index) => <div role="group" aria-label={label + " recovery copy " + (index + 1)} key={copy.key}>
-        <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (narrativeUnconfirmed(copy.value.draft) ? " · Unconfirmed earlier save" : " · Local input")
-          : "Unreadable copy; original bytes were preserved."}</p>
+        <p>{copy.value ? (narrativeUnconfirmed(copy.value.draft) ? "Unconfirmed earlier save" : "Local input") + " (" + new Date(copy.value.updatedAt).toLocaleString() + ")"
+          : "Unreadable copy. Original bytes preserved."}</p>
         {copy.value && <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{copy.value.draft.raw.slice(0, 240)}</pre>}
         {copy.value && <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
           aria-label={"Restore " + label + " copy " + (index + 1)} onClick={() => restore(copy)}>Restore copy</button>}

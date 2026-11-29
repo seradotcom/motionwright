@@ -234,7 +234,7 @@ function CanvasRemovalRecovery({ project, sceneId }: { project: Project; sceneId
     {notices.map(copy => {
       const observation = canvasRemovalObservation(copy.draft, project);
       return <div key={copy.key}>
-        <p>{copy.draft.nodeId} · based on r{copy.draft.awaiting!.revision}</p>
+        <p>Object {copy.draft.nodeId} from revision r{copy.draft.awaiting!.revision}</p>
         <p role="status">{copy.pending ? "Removal pending; this request is still awaiting a response."
           : observation === "absent" ? "The object is absent in the saved project at r" + project.revision + ". This observation does not identify which request removed it."
           : observation === "present" ? "The object is present in the saved project. The removal request outcome is unconfirmed."
@@ -586,7 +586,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
         <button className="button compact" type="button" disabled={copy.raw === null} onClick={() => { if (copy.raw !== null) download(copy.raw, "canvas-unreadable-" + copy.writerId + ".txt"); }} aria-label={"Download unreadable Canvas draft " + copy.writerId}>Download original copy</button>
         <button className="button compact" type="button" disabled={copy.raw === null} onClick={() => { if (copy.raw !== null) discardCopy(copy.key, copy.raw); }} aria-label={"Discard unreadable Canvas draft " + copy.writerId}>Discard unreadable copy</button></div>)}
       {earlier.map(entry => <div key={entry.key}>
-        <p>{new Date(entry.value.updatedAt).toLocaleString()} · {entry.value.draft ? "local object input" : "clean checkpoint"}</p>
+        <p>{entry.value.draft ? "Local object input" : "Clean checkpoint"} ({new Date(entry.value.updatedAt).toLocaleString()})</p>
         {entry.value.draft && <button className="button compact" type="button" disabled={pending} onClick={() => restore(entry)} aria-label={"Restore Canvas draft " + entry.value.writerId}>Restore copy</button>}
         <button className="button compact" type="button" onClick={() => download(entry.raw, "canvas-recovery-" + entry.value.writerId + ".json")} aria-label={"Download Canvas draft " + entry.value.writerId}>Download copy</button>
         <button className="button compact" type="button" disabled={pending || entry.value.draft?.awaiting?.group === "hierarchy"}
@@ -612,8 +612,8 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
     {contextConflicts.length > 0 && <section className="production-notice" role="region" aria-label="Canvas object context">
       <strong>Review the changed object context</strong>
       <p>The object's kind, parent, coordinate space or captured reparent frames changed. The retained {contextConflicts.join(" and ")} input needs your review even if its numbers still match.</p>
-      <dl><dt>Original context</dt><dd style={{ overflowWrap: "anywhere" }}>{draft.baseContext.kind} · parent {draft.baseContext.parent_id ?? "scene root"} · {draft.baseContext.coordinate_space}</dd>
-        <dt>Saved context</dt><dd style={{ overflowWrap: "anywhere" }}>{node.kind} · parent {node.parent_id ?? "scene root"} · {node.coordinate_space}</dd></dl>
+      <dl><dt>Original context</dt><dd style={{ overflowWrap: "anywhere" }}>{draft.baseContext.kind} under {draft.baseContext.parent_id ?? "scene root"} in {draft.baseContext.coordinate_space} space</dd>
+        <dt>Saved context</dt><dd style={{ overflowWrap: "anywhere" }}>{node.kind} under {node.parent_id ?? "scene root"} in {node.coordinate_space} space</dd></dl>
       <button className="button compact" type="button" disabled={pending || draft.awaiting?.group === "hierarchy"} onClick={() => {
         replace(reviewCanvasContext(session.current.draft, projectRef.current));
         setNotice("Kept the raw inputs in the current object context. Resolve any value overlaps and commit explicitly.");
@@ -1528,15 +1528,10 @@ export default function CanvasWorkspace({
 
               <section className="native-motion-authoring" aria-label="Native linear position motion">
                 <div className="motion-editor-heading">
-                  <div>
-                    <span className="field-label">Native Film · Position</span>
-                    <strong>Frame-exact X/Y move</strong>
-                  </div>
-                  <span className="mono">{profile?.name ?? "No profile"}</span>
+                  <strong>Frame-exact X/Y move</strong>
                 </div>
                 <p className="inspector-note">
-                  One frame-aligned movement from a starting position to this object's
-                  unchanged base X/Y. Four paired keys in one revision; the selected native easing is preserved without sampling or rounding.
+                  Move from the start coordinates to the object's saved position. Studio saves four paired keys in one revision with the selected native easing.
                 </p>
                 <div className="canvas-field-grid motion-fields">
                   <label>
@@ -1566,14 +1561,14 @@ export default function CanvasWorkspace({
                     <select aria-label="Native move easing" value={nativeMotionCurve}
                       onChange={event=>setNativeMotionCurve(event.target.value as "linear" | "ease_out_cubic")}>
                       <option value="linear">Linear</option>
-                      <option value="ease_out_cubic">Cubic ease-out · exact</option>
+                      <option value="ease_out_cubic">Cubic ease-out (exact)</option>
                     </select>
                   </label>
                 </div>
                 <div className="inspector-note">
-                  {profile ? "Output " + profile.name + " · " + profile.frame_rate.num + "/"
-                    + profile.frame_rate.den + " fps · endpoint " +
-                    (Number.isFinite(nativeMoveTime) ? nativeMoveTime.toFixed(3) + "s" : "unsupported")
+                  {profile ? profile.name + " at " + profile.frame_rate.num + "/"
+                    + profile.frame_rate.den + " fps. " + (Number.isFinite(nativeMoveTime)
+                    ? "Ends at " + nativeMoveTime.toFixed(3) + " s." : "End frame unsupported.")
                     : "Select a saved delivery profile with a valid frame rate."}
                 </div>
                 <button className="button full" type="button"
