@@ -4,7 +4,9 @@ test("versioned data-only evaluator records source-bound technical evidence but 
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByRole("button",{name:"Evaluators",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"Creative evaluation"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Creative evaluation",exact:true})).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button",{name:"Author recipe",exact:true})).toBeFocused();
   await expect(page.getByRole("button",{name:"Register data-only evaluator"})).toBeDisabled();
   await expect(page.getByLabel("Evaluator human question"))
     .toHaveValue(/Does this scene communicate/);
@@ -16,7 +18,15 @@ test("versioned data-only evaluator records source-bound technical evidence but 
   await expect(page.getByLabel("Evaluator source version").locator("option")).toHaveCount(2);
   await expect(page.getByRole("button",{name:"Evaluate authored scene"})).toBeEnabled();
   await page.getByRole("button",{name:"Evaluate authored scene"}).click();
-  await expect(page.getByRole("heading",{name:"Source-bound observations"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Source-bound observations",exact:true})).toBeFocused();
+  const clock = page.getByTitle("Go to timecode");
+  const sourceTime = await clock.innerText();
+  const reportLink = page.getByRole("button",{name:"Inspect original Canvas objects",exact:true});
+  await reportLink.click();
+  await expect(page.getByRole("complementary",{name:"Canvas object tree"})).toBeVisible();
+  await page.getByRole("button",{name:"Back to Creative evaluation",exact:true}).click();
+  await expect(reportLink).toBeFocused();
+  await expect(clock).toHaveText(sourceTime);
   await expect(page.getByText(/human creative approval: not_assessed/i)).toBeVisible();
   await expect(page.getByText(/Requires a human creative reviewer/i)).toBeVisible();
   await expect(page.getByText(/Source revision/)).toBeVisible();

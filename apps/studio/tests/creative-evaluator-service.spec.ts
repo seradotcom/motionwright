@@ -292,8 +292,25 @@ test("Evaluator actual author, immutable import and source-bound evaluation surv
     expect(styleReport.creative_approval).toBe("not_assessed");
     const visible = page.getByLabel("Source-bound style advisories r" + styled.revision, { exact: true });
     await expect(visible).toContainText("Suggested action:");
-    await expect(visible).toContainText(sceneId);
     await expect(visible).toContainText("scene-local interval");
+    const sourceDetails = visible.locator("..").getByText("Source details", { exact: true });
+    await sourceDetails.click();
+    await expect(sourceDetails.locator("..")).toContainText(sceneId);
+    await expect(sourceDetails.locator("..")).toContainText(styleReport.evaluator_sha256);
+    const motion = styleReport.style_advisories!.find(advisory => advisory.kind === "motion_purpose")!;
+    const inspect = visible.getByRole("listitem").filter({ hasText: "motion purpose" })
+      .getByRole("button", { name: "Inspect source object" });
+    const clock = page.getByTitle("Go to timecode");
+    const originTime = await clock.innerText();
+    await inspect.click();
+    const object = page.locator(".canvas-tree-row").filter({ hasText: "Author motion purpose" });
+    await expect(object).toBeFocused();
+    await expect(object).toHaveAttribute("data-node-id", motion.source_node_ids[0]);
+    await expect(object).toHaveAttribute("aria-pressed", "true");
+    await button(page, "Back to Creative evaluation").click();
+    await expect(inspect).toBeFocused();
+    await expect(clock).toHaveText(originTime);
+    await expect(page.locator(".revision-chip")).toHaveText("r" + advisoryProject.revision);
     observations.styleAdvisories = structuredClone(styleReport.style_advisories);
     await restart(advisoryProject);
     await expect(page.getByLabel("Source-bound style advisories r" + styled.revision, { exact: true })).toContainText("Human creative review required");

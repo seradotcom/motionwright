@@ -27,27 +27,21 @@
   border-top:1px solid var(--border);}
 .evaluator-experiment-results header {display:flex;justify-content:space-between;
   align-items:baseline;gap:10px 20px;flex-wrap:wrap;}
-.evaluator-experiment-results header strong {font-size:12px;font-weight:640;}
-.evaluator-experiment-results header span {font-size:10px;color:var(--muted);
-  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
-.evaluator-experiment-results table {width:100%;border-collapse:collapse;
-  table-layout:fixed;font-variant-numeric:tabular-nums;font-size:11px;}
-.evaluator-experiment-results th,
-.evaluator-experiment-results td {
-  padding:11px 8px;text-align:left;border-bottom:1px solid var(--border-soft);
-  vertical-align:top;overflow-wrap:anywhere;
-}
-.evaluator-experiment-results th {font-weight:550;color:var(--muted);}
-.evaluator-experiment-results tbody th {color:var(--text);font-weight:600;}
-.evaluator-experiment-results td:last-child {color:var(--accent);}
-.evaluator-experiment-results .production-notice {display:flex;gap:10px;
-  align-items:flex-start;border-top:1px solid var(--border-soft);
-  border-bottom:1px solid var(--border-soft);padding:12px 0;}
-.evaluator-experiment-results .production-notice>svg {flex-shrink:0;margin-top:2px;color:var(--warning);}
-.evaluator-experiment-results .production-notice>div {display:grid;gap:5px;}
-.evaluator-experiment-results .production-notice strong {color:var(--text);font-size:11px;}
-.evaluator-experiment-results .production-notice span {color:var(--muted);
-  font-size:11px;line-height:1.55;}
+.evaluator-experiment-results h4 { margin:0; font-size:14px; }
+.evaluator-experiment-results header span {color:var(--muted);font-size:11px;}
+.evaluator-experiment-results h4:focus-visible {outline:2px solid var(--focus);outline-offset:4px;}
+.evaluator-comparison-scenes {display:grid;gap:16px;}
+.evaluator-comparison-scenes article {display:grid;gap:8px;min-width:0;}
+.evaluator-comparison-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.evaluator-comparison-pair > div {min-width:0;padding:10px;border-radius:var(--panel-radius);background:var(--surface-2);font-size:12px;}
+.evaluator-comparison-pair dl {display:grid;gap:4px;margin:7px 0 0;}
+.evaluator-comparison-pair dl div {display:flex;justify-content:space-between;gap:4px;}
+.evaluator-comparison-pair dd {margin:0;font-variant-numeric:tabular-nums;}
+.evaluator-comparison-regressions {display:grid;gap:4px;font-size:12px;}
+.evaluator-comparison-regressions ul {margin:0;padding-inline-start:18px;}
+.evaluator-comparison-regressions li span {display:block;}
+.evaluator-comparison-identities {display:grid;gap:7px;margin:7px 0 0;font-size:12px;overflow-wrap:anywhere;}
+.evaluator-comparison-identities dd {margin:2px 0 0;}
 .evaluator-experiment-approval {display:grid;gap:13px;padding-block:2px 11px;}
 .evaluator-experiment-approval .production-check {font-size:11px;line-height:1.55;
   color:var(--text);display:flex;align-items:flex-start;gap:9px;max-width:80ch;}
@@ -55,7 +49,4 @@
 .evaluator-experiment-approval button {justify-self:start;}
 @media(max-width:850px) {
   .evaluator-experiment-scenes {grid-template-columns:minmax(0,1fr);}
-  .evaluator-experiment-results table {display:block;overflow-x:auto;white-space:normal;}
-  .evaluator-experiment-results table th,
-  .evaluator-experiment-results table td {min-width:115px;}
 }

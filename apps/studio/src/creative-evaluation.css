@@ -1,0 +1,109 @@
+.creative-evaluation { container: evaluation / inline-size; }
+
+.creative-evaluation-header {
+  display: grid;
+  gap: 8px;
+}
+
+.creative-evaluation-header h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 670;
+}
+
+.creative-evaluation-header p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.creative-evaluation :is(h2,h3)[tabindex] {
+  width: fit-content;
+  scroll-margin-block-start: 12px;
+}
+
+.creative-evaluation :is(h2,h3)[tabindex]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.creative-evaluation-stage {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 1.65fr);
+}
+
+.creative-evaluation-section {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--border-soft);
+}
+
+.creative-evaluation-section .production-section-title h3 { margin: 0; }
+.creative-evaluation-section > button { justify-self: start; }
+
+.creative-evaluation-report {
+  display: grid;
+  gap: 10px;
+  padding-block: 2px 12px;
+  overflow-wrap: anywhere;
+}
+
+.creative-evaluation-report + .creative-evaluation-report {
+  border-block-start: 1px solid var(--border-soft);
+  padding-block-start: 12px;
+}
+
+.creative-evaluation-report strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.creative-evaluation-report p,
+.creative-evaluation-report dl {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.creative-evaluation-report ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.creative-evaluation-report ul strong { font-size: 12px; }
+
+.creative-evaluation-report ul span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.creative-evaluation-report section > strong {
+  display: block;
+  margin-block-end: 8px;
+}
+
+.creative-evaluation-advisory-title { text-transform: capitalize; }
+
+.creative-evaluation-report section li > * + * { margin-block-start: 4px; }
+.creative-evaluation-report dt { color: var(--text); }
+.creative-evaluation-report dd { margin: 0 0 4px; }
+.creative-evaluation-report [data-outcome="pass"] { color: var(--success); }
+.creative-evaluation-report [data-outcome="fail"] { color: var(--danger); }
+.creative-evaluation-report [data-outcome="not_assessed"] { color: var(--muted); }
+
+@container evaluation (max-width: 650px) {
+  .creative-evaluation-stage { grid-template-columns: minmax(0, 1fr); }
+}

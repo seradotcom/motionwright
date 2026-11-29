@@ -1,5 +1,6 @@
 import "./evaluator-experiment.css";
-import {GitCompareArrows,ShieldAlert,FileCheck2} from "lucide-react";
+import {GitCompareArrows,FileCheck2} from "lucide-react";
+import {useEffect,useRef,type Ref} from "react";
 import type {Change,Project,Scene} from "./types";
 import type {CreativeEvaluatorBundle} from "./creativeEvaluator";
 import {experimentScope,experimentSelectedScenes} from "./evaluatorExperimentDraft";
@@ -8,21 +9,28 @@ import {ExperimentDraftFeedback,useEvaluatorExperimentDraft} from "./useEvaluato
 interface ExperimentProps {
   project:Project;scene:Scene|null;selectedEvaluator:CreativeEvaluatorBundle|null;
   commit:(change:Change)=>Promise<Project>;pinBaseline:()=>void;busy:boolean;registrationBlocked:boolean;
+  headingRef?:Ref<HTMLHeadingElement>;
 }
 const desktop=()=>typeof window!=="undefined"&&"__TAURI_INTERNALS__" in window;
 export default function EvaluatorExperimentWorkbench(props:ExperimentProps){
   if(!props.selectedEvaluator)return <section className="evaluator-experiment" aria-label="Evaluator candidate experiment">
-    <h3>Experiment before admission</h3>
+    <h3 ref={props.headingRef} tabIndex={-1}>Experiment before admission</h3>
     <p>Register and select an original evaluator first; experiments require a real immutable baseline.</p>
   </section>;
   return <ExperimentEditor key={experimentScope(props.project,props.selectedEvaluator)}
     {...props} selectedEvaluator={props.selectedEvaluator}/>;
 }
-function ExperimentEditor({project,scene,selectedEvaluator,commit,pinBaseline,busy,registrationBlocked}:Omit<ExperimentProps,"selectedEvaluator">&{selectedEvaluator:CreativeEvaluatorBundle}){
+function ExperimentEditor({project,scene,selectedEvaluator,commit,pinBaseline,busy,registrationBlocked,headingRef}:Omit<ExperimentProps,"selectedEvaluator">&{selectedEvaluator:CreativeEvaluatorBundle}){
   const editor=useEvaluatorExperimentDraft(project,selectedEvaluator,scene?.id??null,commit,pinBaseline,busy,registrationBlocked);
   const raw=editor.raw("candidateText"),reviewerReason=editor.raw("reviewerReason");
   const ackRights=editor.raw("ackRights")==="true",ackLimit=editor.raw("ackLimit")==="true";
   const result=editor.comparison?.result??null,working=editor.working||editor.comparing;
+  const resultHeading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{
+    if(!result)return;
+    resultHeading.current?.focus({preventScroll:true});
+    resultHeading.current?.scrollIntoView({block:"start"});
+  },[result]);
   let selectedScenes:string[]=[],selectionError:string|null=null;
   try{selectedScenes=experimentSelectedScenes(editor.raw("selectedScenes"));}
   catch(reason){selectionError=reason instanceof Error?reason.message:String(reason);}
@@ -45,15 +53,10 @@ function ExperimentEditor({project,scene,selectedEvaluator,commit,pinBaseline,bu
     <header className="production-section-title">
       <GitCompareArrows size={18} aria-hidden="true"/>
       <div>
-        <h3>Experiment before admission</h3>
+        <h3 ref={headingRef} tabIndex={-1}>Experiment before admission</h3>
         <p>Compare a new data-only recipe against a registered version on up to three original scenes.</p>
       </div>
     </header>
-    <p className="production-help">
-      The current evaluator never executes downloaded instructions. This local experiment
-      evaluates the exact existing typed criteria only. Its technical observations are
-      not a creative-quality grade, identity proof, signed extension or verified package.
-    </p>
     <ExperimentDraftFeedback editor={editor}/>
     {registrationBlocked&&<p role="status" className="production-help">Resolve the earlier evaluator author-input recovery before registering an experiment. Experimental input and recovery remain available.</p>}
     <>
@@ -96,30 +99,38 @@ function ExperimentEditor({project,scene,selectedEvaluator,commit,pinBaseline,bu
       </div>
       {result&&<section className="evaluator-experiment-results" aria-label="Source-bound evaluator experiment">
         <header>
-          <strong>Technical comparison · {result.comparisons.length} source scene(s)</strong>
-          <span>r{result.revision} · {result.baselineSha256.slice(0,12)}… → {result.candidateSha256.slice(0,12)}…</span>
+          <h4 ref={resultHeading} tabIndex={-1}>Technical comparison</h4>
+          <span>Source r{result.revision}, baseline v{result.baselineVersion}, candidate v{result.candidateVersion}</span>
         </header>
-        <table aria-label="Technical outcome counts by scene">
-          <thead><tr><th scope="col">Scene</th><th scope="col">Baseline pass/fail/abstain</th>
-            <th scope="col">Candidate pass/fail/abstain</th><th scope="col">Existing criteria regressed</th></tr></thead>
-          <tbody>{result.comparisons.map(row=><tr key={row.sceneId}>
-            <th scope="row">{row.sceneName}</th>
-            <td>{row.baselinePass} / {row.baselineFail} / {row.baselineAbstain}</td>
-            <td>{row.candidatePass} / {row.candidateFail} / {row.candidateAbstain}</td>
-            <td>{row.matchingCriterionRegressions}</td>
-          </tr>)}</tbody>
-        </table>
-        <p className="production-help">
-          {result.addedCriterionIds.length} added criterion ID(s),
-          {result.removedCriterionIds.length} removed criterion ID(s). Dropping a failed
-          criterion is not an improvement. Human questions always remain not assessed.
-        </p>
-        <div className="production-notice">
-          <ShieldAlert size={14} aria-hidden="true"/>
-          <div><strong>Not a sandbox for executable code</strong>
-            <span>This experiment never installs or runs scripts. Its outcome is technical-only;
-              source rights, creative approval and external reviewer identity are NOT VERIFIED.</span></div>
+        <div className="evaluator-comparison-scenes" aria-label="Technical outcome counts by scene">
+          {result.comparisons.map(row=>{
+            const baselineById=new Map(row.baseline.map(observation=>[observation.criterion_id,observation]));
+            const regressions=row.candidate.filter(observation=>baselineById.get(observation.criterion_id)?.outcome==="pass" && observation.outcome!=="pass");
+            return <article key={row.sceneId}>
+              <h4>{row.sceneName}</h4>
+              <div className="evaluator-comparison-pair">
+                <OutcomeCounts label="Baseline" pass={row.baselinePass} fail={row.baselineFail} abstain={row.baselineAbstain}/>
+                <OutcomeCounts label="Candidate" pass={row.candidatePass} fail={row.candidateFail} abstain={row.candidateAbstain}/>
+              </div>
+              {regressions.length>0 && <div className="evaluator-comparison-regressions">
+                <strong>Regressions</strong>
+                <ul>{regressions.map(observation=><li key={observation.criterion_id}>
+                  <span>{baselineById.get(observation.criterion_id)?.explanation}</span>
+                  <span>{observation.outcome==="fail"?"Fail":"Not assessed"}: {observation.explanation}</span>
+                </li>)}</ul>
+              </div>}
+            </article>;
+          })}
         </div>
+        <p className="production-help">{result.addedCriterionIds.length} added criteria. {result.removedCriterionIds.length} removed criteria. Human questions always remain not assessed.</p>
+        <details><summary>Recipe digests and changed criterion IDs</summary>
+          <dl className="evaluator-comparison-identities">
+            <div><dt>Baseline SHA-256</dt><dd>{result.baselineSha256}</dd></div>
+            <div><dt>Candidate SHA-256</dt><dd>{result.candidateSha256}</dd></div>
+            {result.addedCriterionIds.length>0 && <div><dt>Added</dt><dd>{result.addedCriterionIds.join(", ")}</dd></div>}
+            {result.removedCriterionIds.length>0 && <div><dt>Removed</dt><dd>{result.removedCriterionIds.join(", ")}</dd></div>}
+          </dl>
+        </details>
       </section>}
       <div className="evaluator-experiment-approval">
           <label className="production-field"><span>Reason for choosing the candidate (local-only declaration)</span>
@@ -150,4 +161,16 @@ function ExperimentEditor({project,scene,selectedEvaluator,commit,pinBaseline,bu
       </div>
     </>
   </section>;
+}
+
+
+function OutcomeCounts({label,pass,fail,abstain}:{label:string;pass:number;fail:number;abstain:number}){
+  return <div>
+    <strong>{label}</strong>
+    <dl>
+      <div><dt>Pass</dt><dd>{pass}</dd></div>
+      <div><dt>Fail</dt><dd>{fail}</dd></div>
+      <div><dt>Not assessed</dt><dd>{abstain}</dd></div>
+    </dl>
+  </div>;
 }

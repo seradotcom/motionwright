@@ -153,6 +153,7 @@ export function useCreativeEvaluatorDraft(project: Project, commit: (change: Cha
       forkEvaluatorWriter(session);
       session.notice = "Saved evaluator input at r" + receipt.revision + " from its original Project response. Later input remains editable.";
       backup(session);
+      return receipt;
     } catch (reason) {
       session.draft = retainEvaluatorFailure(session.draft, prepared.id, diagnostic(reason));
       session.error = diagnostic(reason); backup(session);
