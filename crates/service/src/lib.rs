@@ -41,7 +41,7 @@ pub use jobs::{
 };
 pub use mlt_cleanup::{
     MltCleanupInventory, MltCloseDisposition, MltClosureProjection, MltConfirmedClosures,
-    OriginalMltTimeline, mlt_close_receipt_disposition, mlt_result_request, retained_mlt_close,
+    OriginalMltTimeline, mlt_close_attempt_disposition, mlt_result_request, retained_mlt_close,
 };
 pub use models::{
     ModelContextDisclosure, ModelProviderKind, ModelRequestDraft, ModelRequestPreflight,

@@ -30,6 +30,16 @@ pub struct MltClosureProjection {
     pub retryable_attempt_id: Option<Uuid>,
 }
 
+fn retained_binding_ref(payload: &Value) -> Option<&str> {
+    let generation = payload
+        .pointer("/native_source/provider_generation")?
+        .as_u64()?;
+    let binding = payload.get("provider_binding")?;
+    let reference = binding.get("binding_ref")?.as_str()?;
+    (binding.get("provider_generation")?.as_u64()? == generation && !reference.is_empty())
+        .then_some(reference)
+}
+
 fn confirmed_close(payload: &Value) -> bool {
     let result = &payload["result"];
     let bound = &result["provider_bound"];
@@ -41,15 +51,8 @@ fn confirmed_close(payload: &Value) -> bool {
         .and_then(Value::as_u64);
     let inner_id = bound["inner_request_id"].as_str();
     let outer_id = bound["outer_request_id"].as_str();
-    generation.is_some()
-        && payload
-            .pointer("/provider_binding/provider_generation")
-            .and_then(Value::as_u64)
-            == generation
-        && outer["data"]["binding_ref"]
-            .as_str()
-            .is_some_and(|id| !id.is_empty())
-        && outer["data"]["binding_ref"] == payload["provider_binding"]["binding_ref"]
+    retained_binding_ref(payload)
+        .is_some_and(|reference| outer["data"]["binding_ref"].as_str() == Some(reference))
         && outer_id.is_some_and(|id| lowercase_hex(id, 16))
         && inner_id.is_some_and(|id| lowercase_hex(id, 16))
         && outer_id != inner_id
@@ -78,8 +81,20 @@ fn confirmed_close(payload: &Value) -> bool {
         && nested["execution"]["provenance"]["provider_generation"].as_u64() == generation
 }
 
-pub fn mlt_close_receipt_disposition(receipt: &ProductionReceipt) -> MltCloseDisposition {
+/// Classify the terminal of an original attempt after checking its retained binding.
+pub fn mlt_close_attempt_disposition(
+    intent: &ProductionReceipt,
+    receipt: &ProductionReceipt,
+) -> MltCloseDisposition {
+    let original = &intent.payload;
     let payload = &receipt.payload;
+    let attempt_id = original.get("closure_attempt_id");
+    if original.get("provider_binding") != payload.get("provider_binding")
+        || attempt_id != payload.get("closure_attempt_id")
+        || (attempt_id.is_some() && retained_binding_ref(original).is_none())
+    {
+        return MltCloseDisposition::OutcomeUnknown;
+    }
     match receipt.stage.as_str() {
         "completed" if confirmed_close(payload) => MltCloseDisposition::Closed,
         "failed_known"
@@ -317,7 +332,6 @@ fn retained_disposition(
         if *intent_position <= result.0
             || intent.stage != "dispatching"
             || intent.id == terminal.id
-            || attempt_id != terminal.payload.get("closure_attempt_id")
             || [intent, terminal].iter().any(|receipt| {
                 receipt.project_id != result.1.project_id
                     || receipt.generation != result.1.generation
@@ -332,7 +346,7 @@ fn retained_disposition(
         {
             return unknown;
         }
-        let disposition = mlt_close_receipt_disposition(terminal);
+        let disposition = mlt_close_attempt_disposition(intent, terminal);
         let mut projection = MltClosureProjection {
             disposition: Some(disposition),
             retryable_attempt_id: None,
