@@ -246,14 +246,17 @@ test("scene beat locks are enforced while unlocked beats stay synchronized with 
   await expect(page.getByRole("button", { name: "Beat: New beat", exact: true })).toHaveCount(0);
 });
 
-test("offline state is explicit while local editing remains available", async ({ page }) => {
+test("offline state is explicit while local editing remains available", async ({ page, context }) => {
   await page.goto("/");
-  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
-  await expect(page.getByText("OFFLINE · LOCAL", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Brief", exact: true })).toBeEnabled();
+  const brief = page.getByRole("button", { name: "Brief", exact: true });
+  const offline = page.getByText("Offline", { exact: true });
+  await expect(brief).toBeEnabled();
+  await context.setOffline(true);
+  await expect(offline).toBeVisible();
+  await expect(brief).toBeEnabled();
 
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.getByText("OFFLINE · LOCAL", { exact: true })).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(offline).toHaveCount(0);
 });
 
 test("workflow intelligence never fabricates canonical evidence in browser demo", async ({ page }) => {
@@ -502,8 +505,14 @@ test("delivery variants keep lineage, replan alternate aspect ratios and require
   await page.getByLabel("Cut label").fill("social-vertical");
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
 
-  await expect(page.locator(".delivery-profile-row").filter({ hasText: "Portrait campaign" })).toBeVisible();
-  await expect(page.getByText(/original remains independently inspectable/)).toBeVisible();
+  const profiles = page.getByRole("list", { name: "Delivery profile index" });
+  const portrait = profiles.getByRole("button", { name: /^Portrait campaign/ });
+  await expect(portrait).toBeVisible();
+  await profiles.getByRole("button", { name: /^Master 16:9/ }).click();
+  await expect(page.getByLabel("Profile name")).toHaveValue("Master 16:9");
+  await portrait.click();
+  await expect(page.getByRole("group", { name: "Output profile settings" }))
+    .toContainText("Derived from Master 16:9");
 
   await page.getByLabel("Framing", { exact: true }).selectOption("crop");
   await expect(page.getByText("Approve crop")).toBeVisible();
@@ -636,7 +645,7 @@ test("OpenTimelineIO export stays filesystem-gated and never implies lossless in
   await expect(section.getByLabel("OpenTimelineIO export path")).toBeDisabled();
   await expect(section.getByRole("button", { name: "Export .otio", exact: true })).toBeDisabled();
   await expect(section.getByText(/browser demo does not fabricate an OTIO file/)).toBeVisible();
-  await expect(section.getByText(/Unsupported Motionwright semantics are returned as a loss report/)).toBeVisible();
+  await expect(section.getByText(/The loss report lists media and edits that OTIO leaves out/)).toBeVisible();
 });
 
 test("audio cue seeking and canvas share the same global editorial clock", async ({ page }) => {
