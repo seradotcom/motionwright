@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -713,6 +714,18 @@ class PhysicalReadBoundTests(unittest.TestCase):
                             "unbounded read_bytes must not be used")):
                         self.assertEqual(gate._read_tracked_bytes(
                             root, "sample.bin", max_bytes=len(content)), content)
+
+    def test_existing_raw_file_with_older_modification_time_is_captured(self):
+        with tempfile.TemporaryDirectory(prefix="readiness-bound-") as directory:
+            root = Path(directory)
+            target = root / "sample.bin"
+            original = b"tracked\r\nexact bytes"
+            target.write_bytes(original)
+            # Windows may report creation time for the pathname and change time
+            # for the open descriptor. The same file still has one identity.
+            os.utime(target, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+            self.assertEqual(gate._read_tracked_bytes(
+                root, "sample.bin", max_bytes=len(original)), original)
 
     def test_physical_oversize_is_rejected_before_open(self):
         with tempfile.TemporaryDirectory(prefix="readiness-bound-") as directory:

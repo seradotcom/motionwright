@@ -109,8 +109,13 @@ def _read_tracked_bytes(root: Path, name: str, *,
     path = public_file(root, name)
 
     def identity(info):
+        # Windows path stat and fstat may expose different clocks in ctime.
+        # Birth time is comparable across both observations. Check ctime
+        # separately within each observation method.
+        time_identity = (getattr(info, "st_birthtime_ns", info.st_ctime_ns)
+                         if os.name == "nt" else info.st_ctime_ns)
         return (info.st_dev, info.st_ino, info.st_mode, info.st_size,
-                info.st_mtime_ns, info.st_ctime_ns)
+                info.st_mtime_ns, time_identity)
 
     before = path.stat()
     _need(before.st_size <= max_bytes,
@@ -123,11 +128,14 @@ def _read_tracked_bytes(root: Path, name: str, *,
         _need(len(raw) <= max_bytes,
               "physical tracked evidence exceeds the reader byte limit")
         after = os.fstat(stream.fileno())
-        _need(identity(after) == identity(opened) and len(raw) == after.st_size,
+        _need(identity(after) == identity(opened)
+              and after.st_ctime_ns == opened.st_ctime_ns and len(raw) == after.st_size,
               "physical tracked evidence changed during capture")
     # Repeat the canonical path/reparse guard after using the handle, then
     # bind that path to the same ordinary-file observation.
-    _need(identity(public_file(root, name).stat()) == identity(after),
+    observed_path = public_file(root, name).stat()
+    _need(identity(observed_path) == identity(after)
+          and observed_path.st_ctime_ns == before.st_ctime_ns,
           "physical tracked evidence changed after capture")
     return raw
 
