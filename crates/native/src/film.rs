@@ -1608,9 +1608,10 @@ fn global_stroke(scenes: &[&Scene], object_scale: f64) -> NativeResult<f64> {
                     }
                     let camera_width = value * scene.camera.zoom;
                     if stroke.is_some_and(|existing| existing != camera_width) {
-                        return Err(unsupported(
-                            "Canonical Film requires one shared projected nonzero stroke width per segment",
-                        ));
+                        return Err(unsupported(concat!(
+                            "Shapes in this render segment have different stroke widths after camera zoom. ",
+                            "Match the widths or set a stroke width to zero."
+                        )));
                     }
                     stroke = Some(camera_width);
                 }
@@ -5184,7 +5185,11 @@ mod tests {
         let (project, profile_id, options) = stroke_projection_fixture("rectangle", 4.0, 8.0);
         let error = build_motion_canvas_segments(&project, profile_id, &options).unwrap_err();
         assert_eq!(error.code, ErrorCode::Unsupported);
-        assert!(error.message.contains("one shared nonzero stroke width"));
+        assert!(
+            error
+                .message
+                .contains("different stroke widths after camera zoom")
+        );
     }
 
     #[test]
