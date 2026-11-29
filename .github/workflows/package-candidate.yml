@@ -1661,6 +1661,7 @@ jobs:
           cache-on-failure: false
           save-if: ${{ github.event_name != 'workflow_dispatch' || inputs.verification_scope != 'linux_bundle' }}
       - name: Install Linux desktop bundling prerequisites
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           # Regional EC2 mirrors stalled the original prerequisite download.
@@ -1670,8 +1671,10 @@ jobs:
               sudo sed -i -E 's@https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/?@https://archive.ubuntu.com/ubuntu/@g' "$apt_source"
             fi
           done
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+          apt_network=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          # Stop before installing if APT could only use stale index files.
+          timeout --signal=TERM --kill-after=15s 180s sudo apt-get "${apt_network[@]}" --error-on=any update
+          timeout --signal=TERM --kill-after=15s 480s sudo apt-get "${apt_network[@]}" install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
       - name: Install locked Studio and Tauri CLI dependencies
         run: npm --prefix apps/studio ci --no-audit --no-fund
       - name: Build unsigned Linux candidate bundles
