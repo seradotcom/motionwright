@@ -4242,6 +4242,34 @@ fn file_import_error(error: file_import::FileImportError) -> String {
 }
 
 #[tauri::command]
+async fn choose_asset_import_source(
+    mut owner: desktop_owner::OwnerInvocation,
+    app: tauri::AppHandle,
+) -> Result<Option<String>, String> {
+    let selected = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        app.dialog()
+            .file()
+            .set_title("Choose an asset to import")
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|_| "The native asset file picker did not complete.".to_string())?;
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    owner.begin_phase()?;
+    let path = selected
+        .into_path()
+        .map_err(|_| "Choose a local asset file.".to_string())?;
+    let source = path
+        .to_str()
+        .filter(|source| source.trim() == *source && !source.chars().any(char::is_control))
+        .ok_or("The selected asset path cannot be represented safely.")?;
+    file_import::absolute_asset_path(source).map_err(file_import_error)?;
+    Ok(Some(source.to_owned()))
+}
+
+#[tauri::command]
 async fn prepare_file_import(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
@@ -5649,6 +5677,7 @@ fn main() {
             native_av_saved_master_inventory,
             recover_native_av_audio_qc,
             preview_native_frame,
+            choose_asset_import_source,
             prepare_file_import,
             recover_file_import,
             import_asset_file,

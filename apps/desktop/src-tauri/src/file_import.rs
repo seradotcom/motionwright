@@ -128,7 +128,7 @@ fn current_project(
     Ok(project)
 }
 
-fn absolute_asset_path(value: &str) -> Result<PathBuf, FileImportError> {
+pub(crate) fn absolute_asset_path(value: &str) -> Result<PathBuf, FileImportError> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return Err(FileImportError::Invalid(

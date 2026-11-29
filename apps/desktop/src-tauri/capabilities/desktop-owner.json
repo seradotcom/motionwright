@@ -74,6 +74,7 @@
     "allow-native-av-saved-master-inventory",
     "allow-recover-native-av-audio-qc",
     "allow-preview-native-frame",
+    "allow-choose-asset-import-source",
     "allow-prepare-file-import",
     "allow-recover-file-import",
     "allow-import-asset-file",

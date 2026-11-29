@@ -834,17 +834,27 @@ function requireBundleFingerprint(value: unknown): asserts value is string {
   }
 }
 
+function selectedLocalPath(path: unknown, error: string): string | null {
+  if (path === null) return null;
+  if (typeof path !== "string" || !path || path !== path.trim()
+      || /[\u0000-\u001f\u007f-\u009f]/.test(path)) {
+    throw new Error(error);
+  }
+  return path;
+}
+
+export async function chooseAssetImportSource(): Promise<string | null> {
+  if (!isTauri()) throw new Error("Choosing an asset requires Motionwright desktop.");
+  return selectedLocalPath(await invoke<unknown>("choose_asset_import_source"),
+    "The native picker returned an invalid asset path.");
+}
+
 export type PortableProjectSourceKind = "folder" | "archive";
 
 export async function choosePortableProjectSource(kind: PortableProjectSourceKind): Promise<string | null> {
   if (!isTauri()) throw new Error("Choosing a portable project requires Motionwright desktop.");
-  const path = await invoke<unknown>("choose_portable_project_source", { kind });
-  if (path === null) return null;
-  if (typeof path !== "string" || !path || path !== path.trim()
-      || /[\u0000-\u001f\u007f-\u009f]/.test(path)) {
-    throw new Error("The native picker returned an invalid portable project path.");
-  }
-  return path;
+  return selectedLocalPath(await invoke<unknown>("choose_portable_project_source", { kind }),
+    "The native picker returned an invalid portable project path.");
 }
 
 export async function inspectProjectBundle(path: string): Promise<PortableBundlePlan> {

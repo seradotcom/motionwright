@@ -259,9 +259,33 @@ test("lost asset acknowledgement recovers its original bytes and identity after 
   const { service, project, peers, observations } = imports;
   const source = info.outputPath("owned-directorial-reference.svg");
   const bytes = '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><title>Owned test reference</title><rect width="160" height="90" fill="#213847"/><circle cx="80" cy="45" r="24" fill="#efc070"/></svg>';
-  await writeFile(source, bytes); const observed = loseImportReply(imports, "import_asset_file");
+  await writeFile(source, bytes);
+  // Replace only the OS dialog result. Preparation, permissions, import, and
+  // recovery below still go through the real Desktop module and Store.
+  const invoke = service.invoke.bind(service);
+  let pickerCalls = 0;
+  service.invoke = async <T>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
+    if (name === "choose_asset_import_source") return (++pickerCalls === 1 ? null : source) as T;
+    return invoke<T>(name, args);
+  };
+  imports.cleanup.push(async () => { service.invoke = invoke; });
+  const observed = loseImportReply(imports, "import_asset_file");
   await page.goto("/"); await button(page, "Import local asset").click();
-  await field(page, "Local asset path").fill(source); await button(page, "Import").click();
+  const path = field(page, "Local asset path"), choose = button(page, "Choose file");
+  const beforePreparation = requests(service, "prepare_file_import").length;
+  const beforeGrants = importGrants(service).length;
+  await path.fill("preserve this draft");
+  await expect(choose).toBeVisible();
+  await choose.click();
+  await expect(path).toBeEnabled();
+  await expect(path).toHaveValue("preserve this draft");
+  await choose.click();
+  await expect(path).toHaveValue(source);
+  expect(pickerCalls).toBe(2);
+  expect(requests(service, "prepare_file_import")).toHaveLength(beforePreparation);
+  expect(importGrants(service)).toHaveLength(beforeGrants);
+  expect(await service.project(project.id)).toEqual(project);
+  await button(page, "Import").click();
   await expect(recovery(page)).toContainText("owned-directorial-reference.svg");
   await expect(page.locator(".asset-import-error")).toContainText("acknowledgement lost");
   const [original] = await copies(page, project.id);
