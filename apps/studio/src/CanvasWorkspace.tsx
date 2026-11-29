@@ -1208,11 +1208,9 @@ export default function CanvasWorkspace({
                     onClick={() => chooseObject(node)}
                   >
                     <Glyph className="canvas-kind" size={15} aria-hidden="true" />
-                    <span>{node.name}</span>
-                    <span className="canvas-tree-trailing">
-                      {node.property_locks.length > 0 && <LockKeyhole size={12} aria-label="Object has property locks" />}
-                      {selecting && isObjectSelected(node) && <Check size={14} aria-hidden="true" />}
-                    </span>
+                    <span className="canvas-tree-name">{node.name}</span>
+                    {node.property_locks.length > 0 && <LockKeyhole className="canvas-tree-lock" size={12} aria-label="Object has property locks" />}
+                    {selecting && isObjectSelected(node) && <Check className="canvas-tree-check" size={14} aria-hidden="true" />}
                   </button>
                 );
               })}

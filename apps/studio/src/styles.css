@@ -3367,17 +3367,11 @@ select:focus {
   padding-inline: 4px;
 }
 
-.canvas-tree-row:has(.canvas-tree-trailing svg) {
-  grid-template-columns: 15px minmax(0, 1fr) auto;
+.canvas-tree-row:has(.canvas-tree-lock + .canvas-tree-check) {
+  grid-template-columns: 15px minmax(0, 1fr) 12px 14px;
 }
 
-.canvas-tree-trailing {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.canvas-tree-trailing [aria-hidden="true"] {
+.canvas-tree-check {
   color: var(--accent);
 }
 
@@ -3416,7 +3410,7 @@ select:focus {
   color: var(--text);
 }
 
-.canvas-tree-row > span:nth-child(2) {
+.canvas-tree-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

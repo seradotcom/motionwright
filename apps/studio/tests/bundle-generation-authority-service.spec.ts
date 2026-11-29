@@ -90,7 +90,7 @@ test("an imported bundle rejects source generation and grants while a fresh Stud
     await expect(page.getByText("Editorial diff prepared", { exact: true })).toBeVisible();
     expect((await target.observeStoredProject(imported)).journal).toEqual(importedOracle.journal);
     await button(page, "Apply as one revision").click();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${imported.revision + 1}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${imported.revision + 1}`);
     const edited = targetFinal = await target.project(imported.id);
     expect(edited.revision).toBe(imported.revision + 1);
     expect(edited.generation).toBe(imported.generation);
@@ -134,7 +134,7 @@ test("an imported bundle rejects source generation and grants while a fresh Stud
     await button(page, "Production").click();
     await page.getByLabel("Production working scene").selectOption(scene.id);
     await button(page, "Scoped changes").click();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${edited.revision}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${edited.revision}`);
     await expect(button(page, "Apply as one revision")).toBeDisabled();
     await expect(page.getByRole("region", { name: "Proposed edits", exact: true })).toContainText("No edits queued");
     expect((await target.observeStoredProject(edited)).journal).toEqual(editedOracle.journal);

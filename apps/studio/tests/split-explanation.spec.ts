@@ -28,10 +28,10 @@ test("SplitExplanation is editable in all aspects, preserves objects and survive
   await expect(page.getByRole("img", { name: /SplitExplanation 1:1/ })).toContainText("A clear second part");
   await page.screenshot({ path: testInfo.outputPath("split-explanation-square.png"), fullPage: true });
 
-  const header = page.locator(".production-workspace-header p");
-  const revision = Number((await header.innerText()).match(/revision (\d+)/)![1]);
+  const header = page.locator(".command-bar .revision-chip");
+  const revision = Number((await header.innerText()).match(/^r(\d+)$/)![1]);
   await page.getByRole("button", { name: "Add to scene", exact: true }).click();
-  await expect(header).toContainText(`revision ${revision+1}`);
+  await expect(header).toHaveText(`r${revision+1}`);
   await expect(page.getByRole("button", { name: "Update component", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Production plan", exact: true }).click();

@@ -11,8 +11,8 @@ async function sourceReview(page: Page) {
   return panel;
 }
 test("one native source retains bytes across a complete property review and later row edit", async ({ page }, info) => {
-  const panel = await sourceReview(page), header = page.locator(".production-workspace-header p");
-  const prior = Number((await header.innerText()).match(/revision (\d+)/)?.[1]); expect(Number.isFinite(prior)).toBe(true);
+  const panel = await sourceReview(page), header = page.locator(".command-bar .revision-chip");
+  const prior = Number((await header.innerText()).match(/^r(\d+)$/)?.[1]); expect(Number.isFinite(prior)).toBe(true);
   const beforeDigest = await panel.locator(".native-fidelity-source code").innerText();
   await panel.getByLabel("Native property path", { exact: true }).fill("camera.focal_length");
   await panel.getByLabel("Native property fidelity", { exact: true }).selectOption("baked");
@@ -21,9 +21,9 @@ test("one native source retains bytes across a complete property review and late
   await panel.getByLabel("Native property path", { exact: true }).fill("geometry.mesh");
   await panel.getByLabel("Native property fidelity", { exact: true }).selectOption("native");
   await panel.getByRole("button", { name: "Add property to review", exact: true }).click();
-  await expect(header).toContainText("revision " + prior);
+  await expect(header).toHaveText("r" + prior);
   await panel.getByRole("button", { name: "Save property review", exact: true }).click();
-  await expect(header).toContainText("revision " + (prior + 1));
+  await expect(header).toHaveText("r" + (prior + 1));
   const capsule = page.locator(".production-capsule-list article").filter({ hasText: beforeDigest });
   const losses = capsule.getByRole("list", { name: "Declared property losses" });
   await expect(losses.getByRole("listitem")).toHaveCount(1);
@@ -43,14 +43,14 @@ test("one native source retains bytes across a complete property review and late
   await expect(records).toContainText("Removed in draft");
   await expect(losses).toContainText("The original GLB camera focal length remains in its source editor.");
   await panel.getByRole("button", { name: "Save property review", exact: true }).click();
-  await expect(header).toContainText("revision " + (prior + 2));
+  await expect(header).toHaveText("r" + (prior + 2));
   await expect(records).not.toContainText("geometry.mesh"); await expect(records).toContainText("updated loss note");
   await expect(losses).toContainText("An updated loss note in the retained review.");
   await expect(panel).toContainText("does not authorize execution");
   await page.screenshot({ path: info.outputPath("native-source-property-review.png"), fullPage: true });
 });
 test("malformed property input stays in the editor without changing the source revision", async ({ page }) => {
-  const panel = await sourceReview(page), header = page.locator(".production-workspace-header p"), snapshot = await header.innerText();
+  const panel = await sourceReview(page), header = page.locator(".command-bar .revision-chip"), snapshot = await header.innerText();
   await panel.getByLabel("Native property path", { exact: true }).fill("camera.__proto__");
   await panel.getByLabel("Native property fidelity", { exact: true }).selectOption("native");
   await panel.getByRole("button", { name: "Add property to review", exact: true }).click();

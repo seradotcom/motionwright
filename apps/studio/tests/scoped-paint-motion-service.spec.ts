@@ -31,7 +31,7 @@ test("scoped style and complete animation commit together, survive SQLite restar
     } });
     expect(domainPreview.after).toEqual([{ ...target, style: proposed.style, keyframes: proposed.keys }]);
     await proposalButton(page, "Apply as one revision").click();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${initial.revision + 1}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${initial.revision + 1}`);
     const saved = await service.project(initial.id);
     const savedNode = saved.scenes.find(item => item.id === scene.id)!.nodes.find(item => item.id === target.id)!;
     expect(savedNode).toEqual(domainPreview.after[0]);
@@ -60,14 +60,14 @@ test("scoped style and complete animation commit together, survive SQLite restar
     await page.getByLabel("Patch rationale").fill(clearReason);
     await inspectPaintMotionProposal(page);
     await proposalButton(page, "Apply as one revision").click();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${saved.revision + 1}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${saved.revision + 1}`);
     const still = await service.project(initial.id);
     expect(still.scenes.find(item => item.id === scene.id)!.nodes.find(item => item.id === target.id)).toEqual({ ...savedNode, keyframes: [] });
     const record = page.getByRole("region", { name: "Reversible scoped changes", exact: true }).locator("article").filter({ hasText: clearReason });
     await expect(record).toHaveCount(1);
     await record.getByRole("button", { name: "Preview undo", exact: true }).click();
     await proposalButton(page, "Apply undo as new revision").click();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${still.revision + 1}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${still.revision + 1}`);
     const final = await service.project(initial.id);
     expect(final.scenes).toEqual(saved.scenes);
     expect((await service.history(initial.id, initial.revision, 8)).map(event => event.change.type))
