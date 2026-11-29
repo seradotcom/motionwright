@@ -112,6 +112,7 @@ import type { CraftAudioTarget, CraftDefinition, CraftRoute } from "./craftLibra
 import type { CraftLibrarySelection } from "./CraftLibraryWorkbench";
 import type { CraftSourceContext } from "./CraftSourceBar";
 import type { CaptureSourceDraft } from "./CaptureSourceWorkbench";
+import type { ProceduralCanvasResume } from "./ProceduralFieldWorkbench";
 import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import CanvasWorkspace from "./CanvasWorkspace";
 import AssistantDock from "./AssistantDock";
@@ -1870,6 +1871,9 @@ export default function App() {
   const [productionOutputRequest, setProductionOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
   const [inspectionOrigin, setInspectionOrigin] = useState<{ scope: string; profileId: string; sceneId: string; sceneTime: number } | null>(null);
   const [inspectionReturnScope, setInspectionReturnScope] = useState<string | null>(null);
+  const [proceduralNavigation, setProceduralNavigation] = useState<{
+    position: SourceBoardOrigin; view: ProceduralCanvasResume; destination: "Canvas" | "Production";
+  } | null>(null);
   const [distillationOrigin, setDistillationOrigin] = useState<{
     scope: string; instanceId: string; sceneId: string | null; sceneTime: number; profileId: string | null;
   } | null>(null);
@@ -2203,11 +2207,18 @@ export default function App() {
   useEffect(() => {
     if (captureNavigation && !activeCapture && !inspectingCaptureMedia) setCaptureNavigation(null);
   }, [captureNavigation, activeCapture, inspectingCaptureMedia]);
+  const activeProcedural = proceduralNavigation?.position.scope === deliveryScope && proceduralNavigation.destination === workspace
+    && project?.scenes.some(scene => scene.id === proceduralNavigation.position.sceneId) ? proceduralNavigation : null;
+  useEffect(() => {
+    if (proceduralNavigation && !activeProcedural) setProceduralNavigation(null);
+  }, [proceduralNavigation, activeProcedural]);
+  const inspectingCraftField = craftNavigation?.scope === deliveryScope && craftNavigation.destination === "Production"
+    && activeProcedural?.destination === "Canvas" && Boolean(activeProcedural.view.pattern);
   const activeCraft = craftNavigation?.scope === deliveryScope && craftNavigation.destination === workspace &&
     (craftNavigation.sceneId === null || project?.scenes.some(scene => scene.id === craftNavigation.sceneId)) ? craftNavigation : null;
   useEffect(() => {
-    if (craftNavigation && !activeCraft) setCraftNavigation(null);
-  }, [craftNavigation, activeCraft]);
+    if (craftNavigation && !activeCraft && !inspectingCraftField) setCraftNavigation(null);
+  }, [craftNavigation, activeCraft, inspectingCraftField]);
   const rememberDeliveryProfile = useCallback((id: string) => {
     if (deliveryScope) setRememberedDeliveryProfile({ scope: deliveryScope, id });
   }, [deliveryScope]);
@@ -2975,6 +2986,18 @@ export default function App() {
             setTimelineEditorRequest(null);
             setWorkspace("Canvas");
           }}
+          resumeProcedural={activeProcedural?.view}
+          onProceduralResumed={() => setProceduralNavigation(null)}
+          onOpenProceduralCanvas={(view, pattern) => {
+            if (!selectedScene || !view.nodeId || !selectedScene.nodes.some(node => node.id === view.nodeId)) return;
+            const scope = scopedDraftScope(project, selectedScene);
+            setProceduralNavigation({ position: rememberProductionPosition(), view: { ...view, pattern }, destination: "Canvas" });
+            selectAssistantObject(scope, view.nodeId);
+            pendingEditorFocus.current = { scope, workspace: "Canvas", nodeId: view.nodeId };
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Canvas");
+          }}
           resumeDistillationInstanceId={activeDistillationResume?.instanceId}
           onDistillationResumed={() => setDistillationResume(null)}
           onOpenDistillationInstance={instanceId => {
@@ -3019,6 +3042,11 @@ export default function App() {
             setPlayhead(seconds(previous.start) + (time < duration ? time : lastFramingTime(duration)));
             setPlaying(false);
             setEvaluationNavigation({ ...activeEvaluationNavigation, destination: "Production" });
+            setWorkspace("Production");
+          } : undefined}
+          onReturnToProcedural={activeProcedural ? () => {
+            restoreProductionPosition(activeProcedural.position);
+            setProceduralNavigation({ ...activeProcedural, destination: "Production" });
             setWorkspace("Production");
           } : undefined}
           onReturnToDistillation={activeDistillationOrigin ? () => {

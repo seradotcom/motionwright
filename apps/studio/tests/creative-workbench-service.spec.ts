@@ -3,6 +3,11 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { Change, Project } from "../src/types";
 import { ScopedChangeService, type StoreFinalization } from "./support/scopedChangeService";
 
+async function openFieldDetail(page: Page, name: string) {
+  const summary = page.locator("details > summary").and(page.getByText(name, { exact: true }));
+  if (!await summary.evaluate(element => (element.parentElement as HTMLDetailsElement).open)) await summary.click();
+}
+
 // Actual App, source-built StudioService, effect grants and SQLite. Faults alter
 // only transport reply delivery or local browser recovery; no saved Project is fabricated.
 test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,
@@ -21,6 +26,7 @@ async function revision(page: Page, value: number) {
 }
 async function openWorkbench(page: Page, kind: Kind) {
   await button(page, "Production").click(); await button(page, labels[kind]).click();
+  if (kind === "procedural") await openFieldDetail(page, "Placement");
   await expect(page.getByLabel(fields[kind], { exact: true })).toBeVisible();
 }
 interface ApplyArgs extends Record<string, unknown> {
@@ -306,6 +312,7 @@ test("procedural influence edits and reopens one source-bound field with indepen
     const open = async () => { await openWorkbench(page, "procedural"); await page.getByLabel("Production working scene", { exact: true }).selectOption(sceneId); };
     await open();
     await page.getByLabel("Procedural distribution", { exact: true }).selectOption("grid");
+    await openFieldDetail(page, "Placement");
     for (const [label, value] of [["Number of objects", "3"], ["Columns", "3"], ["Stage X", "200"], ["Stage Y", "200"],
       ["Field width", "300"], ["Field height", "100"], ["Object size", "40"], ["Procedural fill", "#000000"]] as const)
       await page.getByLabel(label, { exact: true }).fill(value);
@@ -443,7 +450,7 @@ test("editable procedural path and count reflow preserve original source, late i
     initial = await service.apply(initial, { type: "add_scene", name: "Editable route and reflow", objective: "Bounded editable original geometry", duration_seconds: 6 });
     const sceneId = initial.scenes.find(scene => !existing.has(scene.id))!.id;
     await service.attachFixturePage(page, initial.id); await page.goto("/");
-    const open = async () => { await openWorkbench(page, "procedural"); await page.getByLabel("Production working scene", { exact: true }).selectOption(sceneId); };
+    const open = async () => { await openWorkbench(page, "procedural"); await page.getByLabel("Production working scene", { exact: true }).selectOption(sceneId); await openFieldDetail(page, "Placement"); };
     await open();
     await page.getByLabel("Procedural distribution", { exact: true }).selectOption("path");
     for (const [label, value] of [["Number of objects", "4"], ["Stage X", "100"], ["Stage Y", "100"],
@@ -491,6 +498,7 @@ test("editable procedural path and count reflow preserve original source, late i
     if (!portrait) throw new Error("The actual Service fixture must retain its authored vertical delivery profile.");
     const inspectOutput = async () => {
       await page.getByLabel("Editor preview timebase", { exact: true }).selectOption(portrait.id);
+      await openFieldDetail(page, "Output layout");
       const output = page.getByRole("img", { name: "Procedural output profile study", exact: true });
       await expect(output).toHaveAttribute("viewBox", "0 0 1080 1920");
       await expect(output.locator("[data-canvas-node-id] > rect")).toHaveCount(12);

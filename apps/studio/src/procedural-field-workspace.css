@@ -1,0 +1,50 @@
+.procedural-workspace { gap: 16px; }
+
+.procedural-heading h2,
+.procedural-toolbar h3,
+.procedural-property-section h3 { margin: 0; }
+
+.procedural-heading h2 {
+  width: fit-content;
+  font-size: 21px;
+  font-weight: 650;
+}
+
+.procedural-heading h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.procedural-heading p { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+.procedural-lock { margin: 0; color: var(--warning); }
+.procedural-pattern { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.procedural-pattern p { flex-basis: 100%; margin: 0; }
+
+.procedural-comparison,
+.procedural-settings,
+.procedural-property-section { display: grid; gap: 12px; min-width: 0; }
+.procedural-comparison { padding-block: 12px; border-block: 1px solid var(--border-soft); }
+.procedural-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.procedural-toolbar h3, .procedural-property-section h3 { font-size: 14px; font-weight: 650; }
+.procedural-previews { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.procedural-previews figure { min-width: 0; margin: 0; }
+.procedural-previews figcaption { margin-bottom: 5px; color: var(--muted); font-size: 12px; }
+.procedural-stage {
+  position: relative;
+  max-block-size: clamp(144px, 20vh, 198px);
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #0C1723;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+}
+.procedural-stage p { padding: 5px; margin: 0; color: #eef1f5; text-align: center; font-size: 11px; }
+.procedural-stage-empty { position: absolute; }
+.procedural-stage .production-study { width: 100%; height: 100%; display: block; }
+.procedural-clock { max-width: 340px; }
+.procedural-clock input { accent-color: var(--accent); }
+.procedural-comparison p:not(.procedural-stage p) { margin: 0; }
+.procedural-object-select { max-width: 100%; }
+.procedural-settings { border: 0; padding: 0; margin: 0; }
+.procedural-details { min-width: 0; }
+.procedural-property-section { padding-block-start: 8px; border-block-start: 1px solid var(--border-soft); }
+.procedural-property-section p { margin: 0; }
+.procedural-detach { padding-block-start: 12px; border-block-start: 1px solid var(--border-soft); }
