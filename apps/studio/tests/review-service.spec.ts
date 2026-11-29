@@ -163,8 +163,10 @@ test("review raw range survives actual App navigation and reload before one exac
     await restart(saved);
     await page.locator(".tree-row").first().click();
     const history = page.getByRole("region", { name: "Review history", exact: true });
-    await button(history, "Open scene " + sceneName).click();
-    await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeVisible();
+    await button(history, "Open scene " + sceneName).press("Enter");
+    const program = page.getByRole("region", { name: "Program preview", exact: true });
+    await expect(program).toBeFocused();
+    await expect(program).toBeInViewport();
     await expect(page.locator(".tree-row.selected")).toContainText(sceneName);
     await revision(page, saved.revision);
     expect(await observe("open the saved review source without an edit")).toEqual(saved);
