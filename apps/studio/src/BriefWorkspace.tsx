@@ -62,6 +62,7 @@ export default function BriefWorkspace(props: Props) {
 
 function BriefEditor({ project, commit, commitClaim }: Props) {
   const scope = briefDraftScope(project);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [initial] = useState(() => readRecovery(project));
   const [draft, setDraft] = useState(initial.draft);
   const draftRef = useRef(draft), projectRef = useRef(project), sessionId = useRef(initial.sessionId);
@@ -179,6 +180,7 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
   }
 
   useEffect(() => {
+    heading.current?.focus();
     mounted.current = true;
     remember(draftRef.current);
     const receiveOutcome = () => {
@@ -338,7 +340,7 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
       event.stopPropagation();
     }
   }}>
-    <header className="workspace-heading"><h2>Project brief</h2>
+    <header className="workspace-heading"><h2 ref={heading} tabIndex={-1}>Project brief</h2>
       <span className={"status-pill status-" + project.state}>{project.state.toUpperCase()}</span></header>
     {notice && <p className="production-notice" role="status">{notice}</p>}
     {error && <p className="production-error" role="alert">{error}</p>}

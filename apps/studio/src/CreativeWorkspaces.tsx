@@ -1,5 +1,5 @@
 import { LockKeyhole, Sparkles } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import ModelContextInspector from "./ModelContextInspector";
 import type { Change, Project, Scene } from "./types";
 
@@ -10,6 +10,8 @@ export { default as RichBriefView } from "./BriefWorkspace";
 export { default as RichNarrativeView } from "./NarrativeWorkspace";
 
 export function RichAlternativesView({ project, scene, commit }: { project: Project; scene: Scene | null; commit: Commit }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const proposalSet = useMemo(() => {
     if (!scene) return null;
     return [...project.proposal_sets].reverse().find((set) => set.scope.kind === "scene" && set.scope.scene_id === scene.id) ?? null;
@@ -17,10 +19,14 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
 
   if (!scene) {
     return (
-      <div className="empty-workspace">
-        <Sparkles size={24} />
-        <strong>No comparison target</strong>
-        <span>Select a scene before comparing structural alternatives.</span>
+      <div className="workspace-scroll alternatives-view">
+        <header className="workspace-heading">
+          <div><h2 ref={heading} tabIndex={-1}>Alternatives</h2></div>
+        </header>
+        <div className="alternatives-empty-inline">
+          <Sparkles size={20} aria-hidden="true" />
+          <strong>Select a scene to compare alternatives.</strong>
+        </div>
       </div>
     );
   }
@@ -30,7 +36,7 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
       <div className="workspace-scroll alternatives-view">
         <header className="workspace-heading">
           <div>
-            <h2>Alternatives</h2>
+            <h2 ref={heading} tabIndex={-1}>Alternatives</h2>
           </div>
         </header>
         <ModelContextInspector project={project} scene={scene} />
@@ -47,7 +53,7 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
     <div className="workspace-scroll alternatives-view">
       <header className="workspace-heading">
         <div>
-          <h2>Alternatives</h2>
+          <h2 ref={heading} tabIndex={-1}>Alternatives</h2>
         </div>
         <span className={stale ? "status-pill status-stale" : "revision-chip"}>
           {stale ? "STALE SET" : "base r" + proposalSet.base_revision}
