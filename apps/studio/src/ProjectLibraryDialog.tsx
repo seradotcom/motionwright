@@ -1,6 +1,6 @@
-import { Folder, FolderOpen, Plus, X } from "lucide-react";
+import { Folder, FolderOpen, MoveRight, Plus, X } from "lucide-react";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   appendProjectLibraryItems,
   DEFAULT_PROJECT_PAGE_SIZE,
@@ -12,12 +12,15 @@ import {
   type ProjectTemplate,
 } from "./projectLibrary";
 import type { Project, PortableBundlePlan } from "./types";
+import ProjectSceneThumbnail, { canPreviewProjectScene } from "./ProjectSceneThumbnail";
+import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import type { PortableProjectSourceKind } from "./api";
 import "./project-library.css";
 
 export interface ProjectLibraryDialogProps {
   open: boolean;
   currentProjectId: string | null;
+  currentProject?: Project | null;
   onClose: () => void;
   onList: (request: ListProjectsRequest) => Promise<ProjectLibraryPage>;
   /** Resolve only after the existing App coordinator has admitted this identity. */
@@ -64,7 +67,7 @@ function updatedLabel(value: string): string {
  * whose response arrives after the parent has unmounted this dialog.
  */
 export function ProjectLibraryDialog({
-  open, currentProjectId, onClose, onList, onOpen, onBrowse, onCreate, notice,
+  open, currentProjectId, currentProject, onClose, onList, onOpen, onBrowse, onCreate, notice,
   creationCopies = [], creationLimited = false, creationError = null,
   onRecoverCreation, onDiscardCreation, onRefreshCreations,
   onChooseBundleSource, onInspectBundle, onImportBundle, bundleCopies = [], bundleLimited = false, bundleError = null,
@@ -90,6 +93,15 @@ export function ProjectLibraryDialog({
   const operationRequest = useRef(0);
   const operationRef = useRef<Opening | null>(null);
   const [items, setItems] = useState<ProjectLibrarySummary[]>([]);
+  const currentItem = items.find(item => item.id === currentProjectId?.toLowerCase());
+  const orderedItems = currentItem ? [currentItem, ...items.filter(item => item !== currentItem)] : items;
+  const coverScene = useMemo(() => {
+    if (!currentProject || currentItem?.id !== currentProject.id.toLowerCase()
+      || currentItem.generation !== currentProject.generation.toLowerCase()
+      || currentItem.revision !== String(currentProject.revision)) return null;
+    const captureScenes = new Set(currentProject.production_design?.capture_boards?.map(board => board.scene_id));
+    return currentProject.scenes.find(scene => !captureScenes.has(scene.id) && canPreviewProjectScene(scene)) ?? null;
+  }, [currentItem, currentProject]);
   const [nextCursor, setNextCursor] = useState<ProjectLibraryCursor | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState<"refresh" | "more" | null>(null);
@@ -319,12 +331,16 @@ export function ProjectLibraryDialog({
       onKeyDown={event => {
         if (event.key !== "Tab") return;
         const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]",
+          "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex]",
         )].filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
         const index = stops.indexOf(document.activeElement as HTMLElement);
         if (stops.length === 0) {
           event.preventDefault();
           headingRef.current?.focus();
+        } else if (document.activeElement === headingRef.current) {
+          event.preventDefault();
+          const firstTask = stops.find(control => !control.closest(".project-library-header"));
+          (event.shiftKey ? stops[0] : firstTask ?? stops[0]).focus();
         } else if (event.shiftKey && index <= 0) {
           event.preventDefault();
           stops.at(-1)?.focus();
@@ -335,29 +351,32 @@ export function ProjectLibraryDialog({
       }}
     >
       <header className="project-library-header">
-        <div>
-          <h2 ref={headingRef} id={titleId} tabIndex={-1}>Project library</h2>
+        <div className="project-library-header-inner">
+          <div className="project-library-brand"><span className="brand-mark" aria-hidden="true">MW</span><strong>Motionwright</strong></div>
+          <button type="button" className="project-library-close" onClick={requestClose}
+            disabled={busy} aria-label="Close project library"><X size={18} aria-hidden="true" /></button>
         </div>
-        <button type="button" className="project-library-close" onClick={requestClose}
-          disabled={busy} aria-label="Close project library"><X size={18} aria-hidden="true" /></button>
       </header>
-      <p id={descriptionId} className="project-library-description">
-        Projects are saved on this device.
-      </p>
-      {(onCreate || (onInspectBundle && onImportBundle)) && (
-        <nav className="project-library-actions" aria-label="Project library actions">
-          {onCreate && <button type="button" className="project-library-button project-library-primary"
-            disabled={busy} onClick={() => projectTitleRef.current?.focus()}>
-            <Plus size={15} aria-hidden="true" />New project
-          </button>}
-          {onInspectBundle && onImportBundle && <button type="button" className="project-library-button"
-            disabled={busy} onClick={() => portableSourceRef.current?.focus()}>
-            <FolderOpen size={15} aria-hidden="true" />Import project
-          </button>}
-        </nav>
-      )}
-      {notice && <p className="project-library-notice" role="status">{notice}</p>}
       <div className="project-library-content">
+        <div className="project-library-page-intro">
+          <div>
+            <h2 ref={headingRef} id={titleId} tabIndex={-1}>Project library</h2>
+            <p id={descriptionId} className="project-library-description">Projects are saved on this device.</p>
+          </div>
+          {(onCreate || (onInspectBundle && onImportBundle)) && (
+            <nav className="project-library-actions" aria-label="Project library actions">
+              {onCreate && <button type="button" className="project-library-button project-library-primary"
+                disabled={busy} onClick={() => projectTitleRef.current?.focus()}>
+                <Plus size={15} aria-hidden="true" />New project
+              </button>}
+              {onInspectBundle && onImportBundle && <button type="button" className="project-library-button"
+                disabled={busy} onClick={() => portableSourceRef.current?.focus()}>
+                <FolderOpen size={15} aria-hidden="true" />Import project
+              </button>}
+            </nav>
+          )}
+        </div>
+        {notice && <p className="project-library-notice" role="status">{notice}</p>}
         <div className="project-library-list-heading">
           <h3>Saved projects</h3>
           <button type="button" className="project-library-button" onClick={() => void readPage(null, false)}
@@ -366,7 +385,7 @@ export function ProjectLibraryDialog({
         <p className="project-library-list-status" role="status" aria-live="polite">
           {loading === "refresh" ? "Refreshing saved projects…"
             : loading === "more" ? "Loading more projects…"
-              : loaded ? `${items.length} ${items.length === 1 ? "project" : "projects"} shown${nextCursor ? "; more available" : ""}.`
+              : loaded ? items.length ? `${items.length} ${items.length === 1 ? "project" : "projects"} shown${nextCursor ? ", more available" : ""}.` : null
                 : pageFailure ? "The project index could not be loaded." : "Loading saved projects…"}
         </p>
         {pageFailure && (
@@ -381,17 +400,24 @@ export function ProjectLibraryDialog({
         {loaded && items.length === 0 && !loading && !pageFailure && (
           <div className="project-library-empty">
             <strong>No saved projects</strong>
-            <p>{onCreate ? "Create a project below to begin." : "Saved projects will appear here. Refresh to check again."}</p>
+            <p>{onCreate ? "Create a project to begin." : "Refresh to check for saved projects."}</p>
           </div>
         )}
         {items.length > 0 && (
           <ul className="project-library-list" aria-label="Saved projects" aria-busy={loading !== null}>
-            {items.map(item => {
+            {orderedItems.map(item => {
               const selected = item.id === currentProjectId?.toLowerCase();
               const pending = opening?.kind === "open" && opening.projectId === item.id;
               return (
                 <li key={item.id} className={"project-library-item" + (selected ? " is-current" : "")}>
-                  <span className="project-library-item-icon"><Folder size={18} aria-hidden="true" /></span>
+                  <div className="project-library-cover" aria-hidden="true">
+                    {selected && coverScene && currentProject
+                      ? <ProjectSceneThumbnail scene={coverScene} visible={open}
+                        background={canvasBackground(currentProject.visual_language.palette)}
+                        ink={inheritedTextInk(currentProject.visual_language.palette)}
+                        cameraReframes={currentProject.production_design?.camera_reframes} />
+                      : <Folder size={28} />}
+                  </div>
                   <div className="project-library-item-copy">
                     <div className="project-library-item-title">
                       <strong>{item.title || "Untitled stored project"}</strong>
@@ -407,6 +433,10 @@ export function ProjectLibraryDialog({
                     </details>
                   </div>
                   <div className="project-library-item-actions">
+                    {selected && currentProject && <button type="button" className="project-library-button project-library-primary"
+                      disabled={busy} onClick={requestClose}>
+                      Continue editing <MoveRight size={14} aria-hidden="true" />
+                    </button>}
                     <button type="button" className="project-library-button project-library-open"
                       disabled={busy} aria-label={`${selected ? "Reopen" : "Open"} ${item.title}`}
                       onClick={() => void openSaved(item)}>
