@@ -14,7 +14,6 @@ import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch"
 import { timelineSelectionScope, type TimelineSelection, type TimelineEditorRequest } from "./timelineSelection";
 import Timeline from "./Timeline";
 import { projectTimelineDuration } from "./timelineNavigation";
-import ProductionDesignWorkspace from "./ProductionDesignWorkspace";
 import HyperframesSourceWorkbench from "./HyperframesSourceWorkbench";
 import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
 import { graphReviewAnchor, graphSame, type SemanticGraphChange } from "./semanticGraph";
@@ -66,7 +65,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
 import { canvasReviewResource, reviewAnchorDestination, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
@@ -104,7 +103,6 @@ import {
   renderMotionCanvasWindow,
   savedNativeWindowFilmOptions,
 } from "./api";
-import AudioWorkspace from "./AudioWorkspace";
 import type { CraftAudioTarget } from "./craftLibrary";
 import CanvasWorkspace from "./CanvasWorkspace";
 import AssistantDock from "./AssistantDock";
@@ -112,9 +110,8 @@ import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import DependenciesWorkspace from "./DependenciesWorkspace";
-import DeliveryProfiles, {
-  jumpToDeliverySection, revealDeliverySection, type DeliveryRenderResume, type OpenDeliveryCanvas,
-} from "./DeliveryProfiles";
+import type { DeliveryRenderResume, OpenDeliveryCanvas } from "./DeliveryProfiles";
+import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
 import FontPortableCopyEditor from "./FontPortableCopyEditor";
@@ -171,6 +168,10 @@ import {
   validEditorRate,
   type TimecodeMode,
 } from "./timecode";
+
+const AudioWorkspace = lazy(() => import("./AudioWorkspace"));
+const DeliveryProfiles = lazy(() => import("./DeliveryProfiles"));
+const ProductionDesignWorkspace = lazy(() => import("./ProductionDesignWorkspace"));
 
 type Workspace =
   | "Brief"
@@ -2998,7 +2999,9 @@ export default function App() {
                 assistantDraft={activeProposalReview.draft}
                 onAssistantDraftHandled={() => setProposalReview(current => current ? { ...current, draft: undefined } : current)} />
             </section>
-            : renderWorkspace()}</div>
+            : <Suspense fallback={<p className="workspace-loading" role="status">Opening workspace…</p>}>
+              {renderWorkspace()}
+            </Suspense>}</div>
         </div>
         <div className={"workspace-inspector" + (workspaceOwnsInspector ? "" : " has-panel-tabs")}
           hidden={!assistantOpen && (workspaceOwnsInspector || !inspectorOpen)}
