@@ -16,7 +16,7 @@ import VariantContinuityReview from "./VariantContinuityReview";
 import DeliveryVariantImpactReview from "./DeliveryVariantImpactReview";
 import DeliveryFamilyWorkbench from "./DeliveryFamilyWorkbench";
 import DeliveryFramingComparison from "./DeliveryFramingComparison";
-import { deliveryTextSourceConflict, protectedDeliveryText } from "./deliveryTextSources";
+import { deliveryTextSourceConflict, protectedDeliveryText, type ProtectedDeliveryText } from "./deliveryTextSources";
 import CaptionReadabilityReview from "./CaptionReadabilityReview";
 import { inspectCaptionReadability } from "./captionReadability";
 import { mltDissolveCut, useDeliveryRecipeDraft, savedDeliveryRecipe } from "./deliveryRecipe";
@@ -391,6 +391,54 @@ function RetainedProfileDrafts({ project }: { project: Project }) {
     {view.copies.slice(0, limit).map(copy => <RetainedProfileCopyReview key={copy.source + ":" + copy.key} copy={copy} />)}
     {view.copies.length > limit && <button type="button" className="button" onClick={() => setLimit(value => value + 12)}>Show more retained profile drafts</button>}
   </section>;
+}
+
+function DeliveryTextRow({ nodeName, sceneName, sourceText, value, retained, localized, setValue }: {
+  nodeName: string;
+  sceneName: string;
+  sourceText: string | null | undefined;
+  value: string;
+  retained: ProtectedDeliveryText | null;
+  localized: boolean;
+  setValue: (value: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const hasOverride = editing || value !== "";
+  const showEditor = localized || hasOverride;
+  const canToggleSource = !localized && (!retained || hasOverride);
+  const canRetainExactText = retained && value !== retained.value;
+  const scope = nodeName + " in " + sceneName;
+
+  return (
+    <div className={"delivery-text-entry" + (showEditor ? " has-editor" : "")}>
+      <div className="delivery-text-copy">
+        <strong>{nodeName} ({sceneName})</strong>
+        <small className="delivery-source-text">{sourceText || "No source text"}</small>
+        {retained && <small>{retained.reason}</small>}
+      </div>
+      {showEditor && (
+        <textarea rows={3} value={value} readOnly={!!retained} autoFocus={editing}
+          aria-label={"Delivery text for " + scope}
+          aria-required={localized || undefined}
+          placeholder={localized ? "Enter a translation" : undefined}
+          onChange={event => {
+            setEditing(true);
+            setValue(event.target.value);
+          }} />
+      )}
+      {(canToggleSource || canRetainExactText) && <div className="delivery-text-actions">
+        {canRetainExactText && <button type="button" className="button"
+          aria-label={"Retain exact source text for " + scope}
+          onClick={() => setValue(retained.value)}>Retain exact source text</button>}
+        {canToggleSource && <button type="button" className="button"
+          aria-label={(hasOverride ? "Use source text for " : "Customize source text for ") + scope}
+          onClick={() => {
+            setEditing(!hasOverride);
+            setValue(hasOverride ? "" : sourceText ?? "");
+          }}>{hasOverride ? "Use source text" : "Customize source text"}</button>}
+      </div>}
+    </div>
+  );
 }
 
 export default function DeliveryProfiles({
@@ -1501,46 +1549,18 @@ export default function DeliveryProfiles({
                 <header>
                   <div>
                     <strong>{localizedVariant ? "Localized canvas text" : "Text for this delivery"}</strong>
-                    <span>{localizedVariant
-                      ? "Every text object needs explicit wording for this locale. Line breaks are preserved."
-                      : "Create local wording for this delivery, or inherit the current source text. Line breaks are preserved."}</span>
+                    {localizedVariant && <span>Provide a translation for every text object in this delivery.</span>}
                   </div>
-                  <span className={localizedVariant ? "status-pill status-unknown" : "status-pill status-current"}>
-                    {localizedVariant ? "LOCALE VARIANT" : "DELIVERY TEXT"}
-                  </span>
                 </header>
-                <div className="localized-text-ledger">
+                <div className="localized-text-ledger" key={JSON.stringify([project.id, project.generation, project.active_branch, selected.id])}>
                   {textNodes.map(({ scene, node }) => {
-                    const value=profileDraft.values["text:" + node.id] ?? "";
-                    const retained=protectedDeliveryText(project,scene,node.id);
-                    return <div className="delivery-text-entry" key={node.id}>
-                      <label>
-                        <span>
-                          <strong>{node.name} ({scene.name})</strong>
-                          <small className="delivery-source-text">{node.text ?? "No source text"}</small>
-                          <small>{retained ? retained.reason : value !== "" ? "Local wording" : localizedVariant ? "Translation required" : "Inherits source text"}</small>
-                        </span>
-                        <textarea rows={3} value={value} readOnly={!!retained}
-                          aria-label={"Delivery text for " + node.name + " in " + scene.name}
-                          placeholder={localizedVariant ? "Required localized text" : "Optional override"}
-                          onChange={event => setProfileField("text:" + node.id, event.target.value)} />
-                      </label>
-                      {retained && <div className="delivery-text-actions">
-                        <button type="button" className="button"
-                          aria-label={"Retain exact source text for " + node.name + " in " + scene.name}
-                          disabled={value===retained.value}
-                          onClick={()=>setProfileField("text:"+node.id,retained.value)}>Retain exact source text</button>
-                      </div>}
-                      {!localizedVariant && <div className="delivery-text-actions">
-                        <button type="button" className="button"
-                          aria-label={"Use source text for " + node.name + " in " + scene.name}
-                          disabled={value === ""}
-                          onClick={() => setProfileField("text:" + node.id, "")}>Use source text</button>
-                        {!retained && value === "" && node.text && <button type="button" className="button"
-                          aria-label={"Customize source text for " + node.name + " in " + scene.name}
-                          onClick={() => setProfileField("text:" + node.id, node.text!)}>Customize source text</button>}
-                      </div>}
-                    </div>;
+                    const field = "text:" + node.id;
+                    return (
+                      <DeliveryTextRow key={node.id} nodeName={node.name} sceneName={scene.name}
+                        sourceText={node.text} value={profileDraft.values[field] ?? ""}
+                        retained={protectedDeliveryText(project, scene, node.id)}
+                        localized={localizedVariant} setValue={value => setProfileField(field, value)} />
+                    );
                   })}
                 </div>
                 {protectedCopyConflict && <div className="delivery-truth-note warning" role="alert">{protectedCopyConflict}</div>}

@@ -29,10 +29,16 @@ test("first same-language text override preserves lines, survives reopen and can
   const editor=page.getByRole("textbox",{name:"Delivery text for "+node.name+" in "+scene.name,exact:true});
   const useSource=button(page,"Use source text for "+node.name+" in "+scene.name);
   await expect(page.getByRole("region",{name:"Delivery text overrides",exact:true})).toBeVisible();
-  await expect(editor).toHaveValue("");
-  await expect(useSource).toBeDisabled();
-  await button(page,"Customize source text for "+node.name+" in "+scene.name).click();
+  const customize=button(page,"Customize source text for "+node.name+" in "+scene.name);
+  const row=page.locator(".delivery-text-entry").filter({has:customize});
+  await expect(row.locator(".delivery-source-text")).toHaveText(node.text!);
+  await expect(editor).toHaveCount(0);
+  await expect(useSource).toHaveCount(0);
+  await customize.click();
   await expect(editor).toHaveValue(node.text!);
+  await expect(editor).toBeFocused();
+  await editor.fill("");
+  await expect(editor).toBeVisible();
   const wording="  A distinct delivery headline\nSecond authored line\n";
   await editor.fill(wording);
   await page.evaluate(()=>window.__PROFILE_AUTHORITY__.unmount());
@@ -58,15 +64,17 @@ test("first same-language text override preserves lines, survives reopen and can
   await expect(editor).toHaveValue(wording);
   await expect(editor.locator("..").locator(".delivery-source-text")).toHaveText(newBase);
   await useSource.click();
-  await expect(editor).toHaveValue("");
+  await expect(editor).toHaveCount(0);
+  await expect(customize).toBeFocused();
   await confirm(page,await submit(page));
   saved=await page.evaluate(()=>window.__PROFILE_AUTHORITY__.project());
   expect(saved.deliverables.find(row=>row.id===profile.id)!.text_overrides[node.id]).toBeUndefined();
   expect(saved.scenes.find(row=>row.id===scene.id)!.nodes.find(row=>row.id===node.id)!.text).toBe(newBase);
   await page.reload();
-  await expect(editor).toHaveValue("");
+  await expect(editor).toHaveCount(0);
   await expect(page.getByRole("region",{name:"Delivery text overrides",exact:true})).toBeVisible();
-  await expect(useSource).toBeDisabled();
+  await expect(customize).toBeVisible();
+  await expect(useSource).toHaveCount(0);
 });
 
 test("locale text retains Unicode and line breaks without offering base-language inheritance",async({page})=>{
