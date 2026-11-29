@@ -736,8 +736,8 @@ def read_git(root, *args):
 
 
 def reviewed_pair(sdk):
-    from native_fixedtxt_observer_overlay import CURRENT_OBSERVED, CURRENT_SDK
-    return CURRENT_OBSERVED if sdk == CURRENT_SDK else PAIR
+    from native_fixedtxt_observer_overlay import observed_pair
+    return observed_pair(sdk)
 
 
 def check_sources(current, request, *, physical_arm):
@@ -753,12 +753,12 @@ def check_sources(current, request, *, physical_arm):
     changed = set(filter(None, read_git(sdk, "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
                                       "--name-only", "-z", "HEAD", "--").decode().split("\0")))
     need(changed <= ({NATIVE_PATH} if physical_arm == "RED" else set()), "fixedtxt-SDK-unreviewed-source-change")
-    from native_fixedtxt_observer_overlay import CURRENT_SDK, CURRENT_SDK_TREE
+    from native_fixedtxt_observer_overlay import OBSERVED_PROFILES
     revision = current["semwright_sha"]
     pair = reviewed_pair(revision)
     fixture_digest = FIXTURE_HELPER_SHA256
-    if revision == CURRENT_SDK:
-        need(request["semwright_tree"] == CURRENT_SDK_TREE, "fixedtxt-current-observer-SDK-tree")
+    if revision in OBSERVED_PROFILES:
+        need(request["semwright_tree"] == OBSERVED_PROFILES[revision][0], "fixedtxt-current-observer-SDK-tree")
         fixture_digest = CURRENT_FIXTURE_HELPER_SHA256
     need(sha(read_git(sdk, "show", revision + ":" + NATIVE_PATH)) == pair["GREEN"]
          and sha(regular(sdk / NATIVE_PATH, 2 * 1024 * 1024)[0]) == pair[physical_arm]

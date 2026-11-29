@@ -78,10 +78,9 @@ class SecurityAdvisoryPolicyTests(unittest.TestCase):
             selected[0]["checksum"],
             "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
         )
-        self.assertIn(
-            'rustix = { version = "=1.1.6", features = ["fs"] }',
-            (ROOT / "crates/storage/Cargo.toml").read_text(),
-        )
+        storage = tomllib.loads((ROOT / "crates/storage/Cargo.toml").read_text())
+        unix_dependencies = storage["target"]['cfg(any(target_os = "linux", target_os = "macos"))']["dependencies"]
+        self.assertEqual(unix_dependencies["rustix"], {"version": "=1.1.6", "features": ["fs", "process"]})
         self.assertIsNone(verify_rustix_0486_patched(lock))
         for mutation in ("old-version", "bad-checksum", "missing", "duplicate", "source"):
             with self.subTest(mutation=mutation):

@@ -25,10 +25,10 @@ import ci_storage_apply_recovery as custody
 
 ROOT = Path(__file__).resolve().parents[1]
 MARKER = "managed-project-source-kit"
-SDK = "00ef6d6bb7d842827e8a5dcf00a417199aa72188"
+SDK = "79b26b4164408356a53d1257765c2c2c0b344b25"
 SDK_SOURCE = "git+https://github.com/seradotcom/semwright?rev=" + SDK + "#" + SDK
 FACTORY = "tooling/fixedtxt/prepare_fixedtxt_managed_project.rs"
-FACTORY_SHA = "f01b25a530255092932962f315b49aa996dc60daa898d6dd9f2210b914f22aba"
+FACTORY_SHA = "84ccab4c46a2df4edd85889b61aae8415bf862f3aa56ebb6f9d9953c92c14cf1"
 TEMPLATE_SHA = "5b1f9e7befb11c3ef6354a9b3b292d105647f444cac4a13d6eb8d27bf7c10b97"
 WORKFLOW = ".github/workflows/native-mlt-sequence-e2e.yml"
 SOURCE_PATHS = (WORKFLOW, FACTORY, "tooling/fixedtxt_source_kit.py",

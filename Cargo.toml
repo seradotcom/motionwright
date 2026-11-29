@@ -35,20 +35,20 @@ parking_lot = "0.12"
 async-trait = "0.1"
 symphonia = { version = "0.6.1", features = ["all"] }
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "sync"] }
-semwright-audio-domain = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-audio-domain" }
-semwright-video-domain = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-video-domain" }
-semwright-native-sdk = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-native-sdk" }
-semwright-platform-api = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-platform-api" }
-semwright-platform-services = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-platform-services" }
-semwright-driver-sdk = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-driver-sdk" }
-semwright-types = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-types" }
-semwright-media-time = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-media-time" }
-semwright-project-graph = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-project-graph" }
-semwright-effect-conformance = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-effect-conformance" }
-semwright-motion-authoring = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-motion-authoring" }
-semwright-semantic-composition = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-semantic-composition" }
-semwright-driver-blender = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-driver-blender" }
-semwright-driver-motion-canvas = { git = "https://github.com/seradotcom/semwright", rev = "00ef6d6bb7d842827e8a5dcf00a417199aa72188", package = "semwright-driver-motion-canvas" }
+semwright-audio-domain = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-audio-domain" }
+semwright-video-domain = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-video-domain" }
+semwright-native-sdk = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-native-sdk" }
+semwright-platform-api = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-platform-api" }
+semwright-platform-services = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-platform-services" }
+semwright-driver-sdk = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-driver-sdk" }
+semwright-types = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-types" }
+semwright-media-time = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-media-time" }
+semwright-project-graph = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-project-graph" }
+semwright-effect-conformance = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-effect-conformance" }
+semwright-motion-authoring = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-motion-authoring" }
+semwright-semantic-composition = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-semantic-composition" }
+semwright-driver-blender = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-driver-blender" }
+semwright-driver-motion-canvas = { git = "https://github.com/seradotcom/semwright", rev = "79b26b4164408356a53d1257765c2c2c0b344b25", package = "semwright-driver-motion-canvas" }
 
 # v0.1 security: exact crates.io glib 0.18.5 with the independently
 # audited VariantStrIter FFI out-parameter backport. Do not replace this

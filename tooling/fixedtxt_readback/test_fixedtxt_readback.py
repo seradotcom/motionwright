@@ -201,7 +201,7 @@ class TypedSourceContracts(unittest.TestCase):
     def test_exact_current_sources_preserve_unknown_and_reject_foreign_source(self):
         for arm in ("RED", "GREEN"):
             with self.subTest(arm=arm):
-                for source in (typed.OBSERVED[arm], typed.CURRENT_OBSERVED[arm]):
+                for source in (typed.OBSERVED[arm], typed.CURRENT_OBSERVED[arm], typed.SHOT_CLOCK_OBSERVED[arm]):
                     value, missing = typed.actual_layout({}, arm=arm, source_sha=source)
                     self.assertIsNone(value)
                     self.assertEqual(missing, list(typed.FIELDS))
@@ -218,6 +218,7 @@ class TypedSourceContracts(unittest.TestCase):
         for revision, tree, pair, helper in (
             (old_revision, "c" * 40, typed.OBSERVED, legacy),
             (typed.CURRENT_SDK, typed.CURRENT_SDK_TREE, typed.CURRENT_OBSERVED, candidate),
+            (typed.SHOT_CLOCK_SDK, typed.SHOT_CLOCK_TREE, typed.SHOT_CLOCK_OBSERVED, candidate),
         ):
             with self.subTest(revision=revision):
                 self.assertEqual(self.compiler_binding(revision, tree, pair, helper), helper[1])
@@ -225,7 +226,7 @@ class TypedSourceContracts(unittest.TestCase):
                 with self.assertRaisesRegex(typed.ProbeRejected, "typed_geometry_original_fixture_helper_source"):
                     self.compiler_binding(revision, tree, pair, crossed_helper)
                 crossed_pair = dict(pair)
-                other = typed.OBSERVED if pair == typed.CURRENT_OBSERVED else typed.CURRENT_OBSERVED
+                other = typed.CURRENT_OBSERVED if pair == typed.SHOT_CLOCK_OBSERVED else typed.SHOT_CLOCK_OBSERVED
                 crossed_pair["GREEN"] = other["GREEN"]
                 with self.assertRaisesRegex(typed.ProbeRejected, "typed_geometry_current_fixture_observer_pair"):
                     self.compiler_binding(revision, tree, crossed_pair, helper)
@@ -444,6 +445,10 @@ class PreparationOutputOwnershipTests(unittest.TestCase):
         changed.write_bytes(raw + b"\nraise AssertionError('must never execute')\n")
         with self.assertRaisesRegex(reader.ReadRejected, "physical_reader_dependency_digest"):
             reader.load(changed, reader.OUTER_SHA, "changed_dependency_fixture")
+        typed_path = Path(typed.__file__)
+        self.assertEqual(reader.sha(typed_path.read_bytes()), reader.TYPED_PROBE_SHA)
+        typed_loaded = reader.load(typed_path, reader.TYPED_PROBE_SHA, "typed_dependency_fixture")
+        self.assertEqual(typed_loaded.pixel_observers("GREEN"), typed.pixel_observers("GREEN"))
 class DecoderNamespaceTests(unittest.TestCase):
     # Two original Windows observations differed only in directory st_size.
     # Trace SHA-256: 240c925e0752ec3ac0fa07a2f309d42c0dcf23638dd5f7e4d6999fdfa7ef21cd

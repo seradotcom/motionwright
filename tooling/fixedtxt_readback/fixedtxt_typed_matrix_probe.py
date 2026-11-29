@@ -56,9 +56,20 @@ CURRENT_OBSERVED = {
     "GREEN": "19b3e19e050e21f8976e37dc7fcfad1c6c5bea74fa428a00e331b3364a86825f",
 }
 
+SHOT_CLOCK_SDK = "79b26b4164408356a53d1257765c2c2c0b344b25"
+SHOT_CLOCK_TREE = "6d0926cf84065d86ad7a8e7b3de2af3ff3909e7e"
+SHOT_CLOCK_OBSERVED = {
+    "RED": "7ba1d0866ad71b9a515bb1aa68588038f75a3c2528e9297ba99caa4a5a3a6d0a",
+    "GREEN": "6b60ea15a56fe4413f0f4ab1120535a5014966190f38b5a46f6300df1c856df0",
+}
+OBSERVED_PROFILES = {
+    CURRENT_SDK: (CURRENT_SDK_TREE, CURRENT_OBSERVED),
+    SHOT_CLOCK_SDK: (SHOT_CLOCK_TREE, SHOT_CLOCK_OBSERVED),
+}
+
 
 def pixel_observers(arm):
-    return (OBSERVED[arm], CURRENT_OBSERVED[arm])
+    return (OBSERVED[arm], *(pair[arm] for _, pair in OBSERVED_PROFILES.values()))
 
 GEOMETRY_FIELDS = ('native_geometry', 'camera_scene')
 FIXTURE_HELPER_SHA = '372b1aab1412fa61b7003b897729f9ac2e6152f3cc5334890256ba025a1984f6'
@@ -593,15 +604,16 @@ def bind_fixture_sources(originals, plan, film_path, expectation_path, effective
     revision = sources[arm]['source_sha']
     context_sdk = plan.get('context', {}).get('semwright_sha')
     helper = (44617, FIXTURE_HELPER_SHA)
-    if (CURRENT_SDK in (revision, context_sdk)
-            or any(source.get('native_source_sha256') in CURRENT_OBSERVED.values()
-                   for source in sources.values())):
-        need(effective == CURRENT_OBSERVED[arm] and revision == context_sdk == CURRENT_SDK
-             and all(sources.get(side) == {'source_sha': CURRENT_SDK, 'tree_sha': CURRENT_SDK_TREE,
-                                           'native_source_sha256': digest}
-                     for side, digest in CURRENT_OBSERVED.items()),
-             'typed_geometry_current_fixture_observer_pair')
-        helper = CURRENT_FIXTURE_HELPER
+    for sdk, (tree, pair) in OBSERVED_PROFILES.items():
+        if (sdk in (revision, context_sdk)
+                or any(source.get('native_source_sha256') in pair.values()
+                       for source in sources.values())):
+            need(effective == pair[arm] and revision == context_sdk == sdk
+                 and all(sources.get(side) == {'source_sha': sdk, 'tree_sha': tree,
+                                               'native_source_sha256': digest}
+                         for side, digest in pair.items()),
+                 'typed_geometry_current_fixture_observer_pair')
+            helper = CURRENT_FIXTURE_HELPER
     need(len(helpers) == 1 and (helpers[0].get('bytes'), helpers[0].get('sha256')) == helper,
          'typed_geometry_original_fixture_helper_source')
     fixture_set = originals.json(one_role(plan, 'fixture-set'), MIB)
