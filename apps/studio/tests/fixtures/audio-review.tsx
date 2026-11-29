@@ -1,4 +1,5 @@
 import { StrictMode, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import AudioReviewTransport from "../../src/AudioReviewTransport";
 import NativeAvReview from "../../src/NativeAvReview";
@@ -30,6 +31,12 @@ initial.deliverables[0].included_scene_ids=[];
 const original=wav(4),short=wav(3),independent=URL.createObjectURL(original);
 function Fixture() {
   const [project,setProject]=useState(initial),[playhead,setPlayhead]=useState(0),[design,setDesign]=useState(false);
+  const [editorialSeekSequence,setEditorialSeekSequence]=useState(0);
+  const seekEditorial=(time:number)=>{
+    setEditorialSeekSequence(sequence=>sequence+1);
+    setPlayhead(time);
+    setDesign(false);
+  };
   const [session,setSession]=useState<{key:number;request:AudioReviewRequest}|null>({key:1,request:{
     scope:audioReviewScope(initial),kind:"mix",sourceId:initial.deliverables[0].id,label:"Synthetic full-cut review",wav:original}});
   const other=useLocalAudioElement();
@@ -39,20 +46,25 @@ function Fixture() {
     <button onClick={()=>setNative(value=>!value)}>{native?"Close":"Open"} synthetic MP4 component</button>
     {native&&<div style={{position:"relative",width:420,height:300}}>
       <NativeAvReview project={project} exportToken="synthetic-media-clock" embedded
-        seekTimeSeconds={playhead} onMediaTime={setPlayhead} onMediaPlay={()=>setDesign(false)} editorialPlaying={design}/>
+        seekTimeSeconds={playhead} editorialSeekSequence={editorialSeekSequence}
+        onMediaTime={setPlayhead} onMediaPlay={()=>setDesign(false)} editorialPlaying={design}/>
     </div>}
     <output aria-label="Observed project playhead">{playhead.toFixed(6)}</output>
     <output aria-label="Observed design playback">{String(design)}</output>
-    <button onClick={()=>setPlayhead(3)}>Seek project to three seconds</button>
-    <button onClick={()=>setPlayhead(9)}>Seek outside audio range</button>
+    <button onClick={()=>seekEditorial(3)}>Seek project to three seconds</button>
+    <button hidden id="fixture-publish-wav-clock" onClick={()=>flushSync(()=>setPlayhead(1.75))}>
+      Publish queued WAV clock
+    </button>
+    <button onClick={()=>seekEditorial(9)}>Seek outside audio range</button>
     <button onClick={()=>setDesign(true)}>Start design preview fixture</button>
     <button onClick={()=>setProject(p=>({...p,revision:p.revision+1}))}>Change saved revision</button>
     <button onClick={()=>setSession(s=>({key:(s?.key??0)+1,request:{
       scope:audioReviewScope(project),kind:"mix",sourceId:project.deliverables[0].id,label:"Synthetic wrong duration",wav:short}}))}>Use mismatched decoded duration</button>
     <audio aria-label="Independent source playback" src={independent} controls ref={other.bind} onPlay={other.claim}/>
     {session&&<AudioReviewTransport key={session.key} project={project} request={session.request}
-      playhead={playhead} editorialPlaying={design} onClose={()=>setSession(null)}
-      onSeek={next=>{setPlayhead(next);setDesign(false);}}/>}
+      playhead={playhead} editorialPlaying={design} editorialSeekSequence={editorialSeekSequence}
+      onClose={()=>setSession(null)}
+      onSeek={(next,origin)=>{if(origin==="native-audio"){setPlayhead(next);setDesign(false);}else seekEditorial(next);}}/>}
   </main>;
 }
 createRoot(document.getElementById("root")!).render(<StrictMode><Fixture/></StrictMode>);
