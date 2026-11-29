@@ -626,7 +626,49 @@ OBJC_PACKAGING_PROFILES = {'registry+https://github.com/rust-lang/crates.io-inde
                                                                        'inrepo_copies': [],
                                                                        'official_licenses': ['MIT'],
                                                                        'root_tree': '6725a1f1378a8c0a7394d3c24bbb059e5c3e5765',
-                                                                       'submodule_copy': None}}
+                                                                       'submodule_copy': None},
+ 'registry+https://github.com/rust-lang/crates.io-index#objc2-uniform-type-identifiers@0.3.2':
+     {'identity': {'commit': '7b1abfd750a2cacaea71d6a56ecfb83cb7de560b',
+                   'crate_sha256': '7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4',
+                   'id': 'registry+https://github.com/rust-lang/crates.io-index#objc2-uniform-type-identifiers@0.3.2',
+                   'license': 'Zlib OR Apache-2.0 OR MIT',
+                   'name': 'objc2-uniform-type-identifiers',
+                   'package_path': 'framework-crates/objc2-uniform-type-identifiers',
+                   'repository': 'https://github.com/madsmtm/objc2',
+                   'source': 'registry+https://github.com/rust-lang/crates.io-index',
+                   'version': '0.3.2'},
+      'inrepo_copies': [],
+      'official_licenses': ['Zlib', 'Apache-2.0', 'MIT'],
+      'root_tree': '710642442d33002a98d95957801b30551b4edf82',
+      'submodule_copy': {'generated_commit': '4c2d6fb86d17ed4b4b7e68e80994788b60521987',
+                         'generated_gitmodules_url': 'https://github.com/madsmtm/objc2-generated.git',
+                         'generated_member_prefix': 'UniformTypeIdentifiers/',
+                         'generated_repository': 'https://github.com/madsmtm/objc2-generated',
+                         'generated_root_tree': 'c2239b813eec2ba56884fbc068fd0367c9e1a5a0',
+                         'gitlink': {'mode': '160000',
+                                     'oid': '4c2d6fb86d17ed4b4b7e68e80994788b60521987',
+                                     'path': 'generated'},
+                         'gitmodules': {'bytes': 284,
+                                        'git_blob_oid': 'ef468d74c849ee551279837bec823f4ddaa0afce',
+                                        'path': '.gitmodules',
+                                        'sha256': 'df2893883aa0e63c9c86a53d15f218ebac55e9d37471aa14a04423bc4775aba9',
+                                        'text': '[submodule "generated"]\n'
+                                                '\tpath = generated\n'
+                                                '\turl = '
+                                                'https://github.com/madsmtm/objc2-generated.git\n'
+                                                '\t# We recommend a shallow clone here since '
+                                                'there are a lot of generated\n'
+                                                '\t# files in history, and I suspect most '
+                                                "contributors won't need to look at\n"
+                                                '\t# the history of these.\n'
+                                                '\tshallow = true\n'},
+                         'member_count': 7,
+                         'member_prefix': 'src/generated/',
+                         'symlink': {'bytes': 41,
+                                     'git_blob_oid': '94c6e999a973e8453966499ccf340df291f601f4',
+                                     'path': 'framework-crates/objc2-uniform-type-identifiers/src/generated',
+                                     'sha256': 'bdb1d020b37013559f36718f98acaa20048e950a5d3b5391630a27cfdec04c64',
+                                     'text': '../../../generated/UniformTypeIdentifiers'}}}}
 OBJC_UPSTREAM_NOTICE = {'bytes': 1339,
  'git_blob_oid': '540ae4c81adb5f64a9f61e222b688880da24300e',
  'path': 'LICENSE.md',
