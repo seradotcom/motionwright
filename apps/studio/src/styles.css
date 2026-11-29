@@ -3884,6 +3884,18 @@ select:focus {
   color: var(--text);
 }
 
+.motion-keyframe-jump[aria-pressed="true"] {
+  background: var(--accent-wash);
+  color: var(--text);
+}
+
+.motion-keyframe-context {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 6px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .motion-keyframe-jump strong {
   overflow: hidden;
   color: var(--muted);
