@@ -166,6 +166,9 @@
 @media (prefers-reduced-motion: reduce) { .production-workspace *, .production-workspace *::before, .production-workspace *::after { scroll-behavior: auto; transition: none; animation: none; } }
 
 .production-native-inspection { display: grid; gap: 23px; padding: 28px 30px 40px; max-width: 1280px; }
+.production-native-inspection[hidden] { display: none; }
+.production-native-inspection h2[tabindex] { width: fit-content; scroll-margin-block-start: 12px; }
+.production-native-inspection h2[tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 2px; }
 .production-empty { border: 1px solid var(--border-soft); padding: 28px; display: grid; gap: 15px; }
 .production-empty p { color: var(--muted); font-size: 12px; line-height: 1.7; max-width: 700px; margin: 0; }
 .production-empty button { justify-self: start; }

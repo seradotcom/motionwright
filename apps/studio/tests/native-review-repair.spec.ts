@@ -179,6 +179,18 @@ test("a sampled native frame becomes a user-authored scoped repair, never an aut
   await expect(rationale).toHaveValue(/PNG SHA-256 /);
   await expect(page.locator(".revision-chip")).toHaveText(revision);
 
+  const readsBeforeReturn = await page.evaluate(() =>
+    (window as unknown as { __REVIEW_TEST_COMMANDS__: string[] }).__REVIEW_TEST_COMMANDS__.length);
+  await page.getByRole("button", { name: "Back to Native inspection", exact: true }).click();
+  await expect(prepare).toBeFocused();
+  await expect(page.getByLabel("Compare with")).toHaveValue("2");
+  await expect(page.getByLabel("Proposed localized repair")).toHaveValue("Move the selected text only after human preview.");
+  expect(await page.evaluate(() =>
+    (window as unknown as { __REVIEW_TEST_COMMANDS__: string[] }).__REVIEW_TEST_COMMANDS__.length)).toBe(readsBeforeReturn);
+  await prepare.click();
+  await expect(page.getByRole("heading", { name: "Scoped changes", exact: true })).toBeFocused();
+  await expect(rationale).toHaveValue(/PNG SHA-256 /);
+
   const add = page.getByRole("button", { name: "Add to proposal" });
   await expect(add).toBeDisabled();
   await page.getByLabel("Patch replacement text").fill("Human-entered replacement text");

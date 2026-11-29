@@ -81,12 +81,40 @@ test("invalid component copy cannot be committed or leave an old preview display
 test("native inspection never substitutes editorial thumbnails for missing native evidence",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Native inspection",exact:true}).click();
+  const timebase = page.getByLabel("Editor preview timebase", {exact:true});
+  await timebase.selectOption({index:1});
+  const profileId = await timebase.inputValue();
+  const profile = (await timebase.locator("option:checked").innerText()).split(" (")[0];
+  const workingScene = page.getByLabel("Production working scene",{exact:true});
+  const sceneId = await workingScene.inputValue();
+  const clock = page.getByTitle("Go to timecode");
+  const timecode = await clock.innerText();
+  const revision = page.locator(".command-bar .revision-chip");
+  const currentRevision = await revision.innerText();
+
+  await page.getByRole("button",{name:"Native inspection",exact:true}).press("Enter");
+  const inspection = page.getByRole("heading",{name:"Native frame inspection",exact:true});
+  await expect(inspection).toBeFocused();
+  const openRender = page.getByRole("button",{name:"Open Deliver and render preview",exact:true});
+  await page.keyboard.press("Tab");
+  await expect(openRender).toBeFocused();
   await expect(page.getByRole("heading",{name:"No current native frame grant",exact:true})).toBeVisible();
   await expect(page.locator(".native-inspection-grid img")).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Inspect current native frames",exact:true})).toHaveCount(0);
-  await page.getByRole("button",{name:"Open Deliver and render preview",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"No current native frame grant",exact:true})).not.toBeVisible();
+
+  const finding = page.getByLabel("Proposed localized repair",{exact:true});
+  await finding.fill("Review the composition when its source frame is available.");
+  await openRender.click();
+  await expect(page.locator("#delivery-render")).toBeFocused();
+  await expect(page.getByRole("complementary",{name:"Output profiles"}).locator('button[aria-pressed="true"]')).toContainText(profile);
+  await page.getByRole("button",{name:"Back to Native inspection",exact:true}).click();
+  await expect(inspection).toBeFocused();
+  await expect(finding).toHaveValue("Review the composition when its source frame is available.");
+  await expect(workingScene).toHaveValue(sceneId);
+  await expect(timebase).toHaveValue(profileId);
+  await expect(clock).toHaveText(timecode);
+  await expect(revision).toHaveText(currentRevision);
+  await expect(page.getByRole("button",{name:"Draft scoped repair",exact:true})).toBeDisabled();
 });
 
 test("applied scoped changes can be inspected and undone without rewinding the project",async({page},testInfo)=>{

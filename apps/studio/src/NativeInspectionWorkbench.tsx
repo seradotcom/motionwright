@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Eye, Flag, RefreshCw } from "lucide-react";
 import { readNativePreviewFrame } from "./api";
 import NativeExactFrameComparison from "./NativeExactFrameComparison";
@@ -47,10 +47,13 @@ function NativeComparison({first,second,mode}:{first:Sample;second:Sample;mode:"
   },[first.url,second.url,mode]);
   return <div className="native-inspection-comparison">{error?<p role="alert">{error}</p>:<canvas ref={ref} aria-label={mode==="onion"?"Onion overlay of two native-frame thumbnails":"Absolute channel difference of two native-frame thumbnails"}/>}</div>;
 }
-export default function NativeInspectionWorkbench({project,scene,displayProfile,evidence,commit,busy,onSeek,onOpenRender,onDraftRepair}: {
+export default function NativeInspectionWorkbench({project,scene,displayProfile,evidence,commit,busy,onSeek,onOpenRender,onDraftRepair,headingRef,repairTriggerRef,hidden}: {
   project:Project;scene:Scene|null;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null;
   commit:(change:Change)=>Promise<Project>;busy:boolean;onSeek:(time:number)=>void;onOpenRender:()=>void;
   onDraftRepair:(draft:NativeReviewRepairDraft)=>void;
+  headingRef?:Ref<HTMLHeadingElement>;
+  repairTriggerRef?:Ref<HTMLButtonElement>;
+  hidden?:boolean;
 }) {
   const plan=useMemo(()=>planNativeInspection(project,scene,displayProfile,evidence),[project,scene,displayProfile,evidence]);
   const [samples,setSamples]=useState<Sample[]>([]);const [loading,setLoading]=useState(false);const [error,setError]=useState<string|null>(null);
@@ -98,10 +101,10 @@ export default function NativeInspectionWorkbench({project,scene,displayProfile,
       setError(reason instanceof Error?reason.message:String(reason));
     }
   };
-  return <div className="production-native-inspection">
-    <div className="production-section-title"><Eye size={18}/><div><h2>Native frame inspection</h2><p>Motion Canvas v1 · bounded contact sheets, onion frames and evidence-linked review.</p></div></div>
-    <div className="production-notice"><strong>Native source frames only</strong><span>No DOM study or placeholder is substituted when the renderer receipt is missing or stale. Thumbnail comparisons are inspection aids, not proof of pixel equivalence or creative quality.</span></div>
-    {!plan?<div className="production-empty"><h3>No current native frame grant</h3><p>Select a scene and matching output profile, then produce a native preview in Deliver. Changed revisions, expired grants, different profiles and oversized decode requests are refused.</p><button className="secondary-button" onClick={onOpenRender}>Open Deliver and render preview</button></div>:<>
+  return <div className="production-native-inspection" hidden={hidden}>
+    <div className="production-section-title"><Eye size={18} aria-hidden="true"/><div><h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>Native frame inspection</h2>
+      {scene && displayProfile && <p>{scene.name} / {displayProfile.name}</p>}</div></div>
+    {!plan?<div className="production-empty"><h3>No current native frame grant</h3><p>Open Render to produce a preview for the current scene and profile. You can draft a finding while the frame is unavailable.</p><button className="secondary-button" onClick={onOpenRender}>Open Deliver and render preview</button></div>:<>
       <div className="production-button-row"><button className="primary-button" disabled={busy || loading} onClick={inspect}><RefreshCw size={14}/>{loading?"Reading verified native frames…":"Inspect current native frames"}</button><span className="production-help">Up to eight sequential reads · {plan.width} × {plan.height} · source r{plan.revision}</span></div>
       {error && <p className="production-error" role="alert">{error}</p>}
       <div className="native-inspection-grid">{currentSamples.map((sample,index)=><button key={sample.frameIndex} className={firstIndex===index?"selected":""} onClick={()=>{setFirstIndex(index);onSeek(seconds(sample.timelineTime));}} aria-label={`Inspect native frame ${sample.frameIndex}`}>
@@ -131,7 +134,7 @@ export default function NativeInspectionWorkbench({project,scene,displayProfile,
       {([["violatedConstraint","Violated constraint"],["observation","What is visible in this frame"],["proposedRepair","Proposed localized repair"]] as const).map(([field,label])=><label className="production-field" key={field}><span>{label}</span><textarea aria-label={label} rows={3} maxLength={800} value={finding[field]} onChange={e=>editor.edit(field,e.target.value)}/></label>)}
       <div className="production-button-row">
         <button className="primary-button" disabled={editor.blocked||loading||!finding.observation.trim()||!finding.violatedConstraint.trim()||!finding.proposedRepair.trim()} onClick={record}><Flag size={14}/> Record source-anchored review</button>
-        <button className="secondary-button" disabled={editor.blocked||loading||!finding.nodeId||!finding.observation.trim()||!finding.violatedConstraint.trim()||!finding.proposedRepair.trim()} onClick={draftRepair}>Draft scoped repair</button>
+        <button ref={repairTriggerRef} className="secondary-button" disabled={editor.blocked||loading||!finding.nodeId||!finding.observation.trim()||!finding.violatedConstraint.trim()||!finding.proposedRepair.trim()} onClick={draftRepair}>Draft scoped repair</button>
       </div>
       {editor.session.notice&&<p role="status">{editor.session.notice}</p>}
       {editor.session.error&&<p role="alert">{editor.session.error}</p>}
