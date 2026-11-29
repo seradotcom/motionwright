@@ -110,6 +110,8 @@ import {
 import type { CraftAudioTarget, CraftDefinition, CraftRoute } from "./craftLibrary";
 import type { CraftLibrarySelection } from "./CraftLibraryWorkbench";
 import type { CraftSourceContext } from "./CraftSourceBar";
+import type { CaptureSourceDraft } from "./CaptureSourceWorkbench";
+import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import CanvasWorkspace from "./CanvasWorkspace";
 import AssistantDock from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
@@ -1771,6 +1773,10 @@ export default function App() {
   }, []);
   const [workspace, setWorkspace] = useState<Workspace>("Timeline");
   const [timelineEditorRequest, setTimelineEditorRequest] = useState<TimelineEditorRequest | null>(null);
+  const [captureNavigation, setCaptureNavigation] = useState<{
+    scope: string; destination: "Media" | "Production"; draft: CaptureSourceDraft; boardOrigin?: SourceBoardOrigin;
+    sceneId: string | null; sceneTime: number; profileId: string | null;
+  } | null>(null);
   const [craftNavigation, setCraftNavigation] = useState<{
     scope: string; destination: "Audio" | "Canvas" | "Production"; returning: boolean;
     selection: CraftLibrarySelection; pattern: string; sceneId: string | null;
@@ -2158,6 +2164,11 @@ export default function App() {
     assistantToggle.current?.focus();
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const activeCapture = captureNavigation?.scope === deliveryScope && captureNavigation.destination === workspace &&
+    (!captureNavigation.sceneId || project?.scenes.some(scene => scene.id === captureNavigation.sceneId)) ? captureNavigation : null;
+  useEffect(() => {
+    if (captureNavigation && !activeCapture) setCaptureNavigation(null);
+  }, [captureNavigation, activeCapture]);
   const activeCraft = craftNavigation?.scope === deliveryScope && craftNavigation.destination === workspace &&
     (craftNavigation.sceneId === null || project?.scenes.some(scene => scene.id === craftNavigation.sceneId)) ? craftNavigation : null;
   useEffect(() => {
@@ -2772,11 +2783,28 @@ export default function App() {
     },
   } : undefined;
 
+  const restoreProductionPosition = (origin: SourceBoardOrigin) => {
+    if (origin.scope !== deliveryScope) return;
+    const scene = project.scenes.find(scene => scene.id === origin.sceneId);
+    if (scene) {
+      selectScene(scene.id, false);
+      setPlayhead(seconds(scene.start) + Math.min(origin.sceneTime, lastFramingTime(seconds(scene.duration))));
+    }
+    if (project.deliverables.some(profile => profile.id === origin.profileId)) setTimebaseProfileId(origin.profileId);
+    setPlaying(false);
+    setTimelineEditorRequest(null);
+  };
+
   const renderWorkspace = () => {
     switch (workspace) {
       case "Media":
         return <MediaWorkspace key={timelineSelectionScope(project)} project={project} assets={describedAssets}
           desktopMode={boot.native_sdk.mode === "tauri"} busy={busy}
+          onReturnToCapture={activeCapture ? () => {
+            restoreProductionPosition(activeCapture);
+            setCaptureNavigation({ ...activeCapture, destination: "Production" });
+            setWorkspace("Production");
+          } : undefined}
           renderImport={close => <ProjectAssetImportForm ingestAsset={ingestAsset} onImported={close} />} />;
       case "Brief":
         return <RichBriefView project={project} commit={commitReportedRequired} commitClaim={commitCamera} />;
@@ -2858,6 +2886,18 @@ export default function App() {
           onOpenCraft={openCraftEditor} craftContext={craftContext}
           restoredCraft={activeCraft?.returning ? activeCraft.selection : undefined}
           onCraftRestored={() => setCraftNavigation(null)} onAbandonCraft={() => setCraftNavigation(null)}
+          captureResumeDraft={activeCapture?.draft} restoredBoardOrigin={activeCapture?.boardOrigin}
+          onCaptureResumed={() => setCaptureNavigation(null)} onRestoreBoardOrigin={restoreProductionPosition}
+          desktopMode={boot.native_sdk.mode === "tauri"}
+          onOpenCaptureMedia={(draft,boardOrigin) => {
+            if (!deliveryScope) return;
+            const sceneTime=selectedScene ? Math.min(Math.max(0, playhead-seconds(selectedScene.start)), lastFramingTime(seconds(selectedScene.duration))) : 0;
+            setCaptureNavigation({ scope: deliveryScope, destination: "Media", draft, boardOrigin,
+              sceneId: selectedScene?.id ?? null, sceneTime, profileId: selectedProfile?.id ?? null });
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Media");
+          }}
           initialNativeInspection={inspectionReturnScope !== null && inspectionReturnScope === deliveryScope}
           resumeEvaluationLauncher={activeEvaluationNavigation?.launcher}
           onEvaluationResumed={() => setEvaluationNavigation(null)}

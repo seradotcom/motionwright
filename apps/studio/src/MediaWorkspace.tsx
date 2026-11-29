@@ -1,4 +1,4 @@
-import { ArrowUp, AudioLines, Box, File, FileText, Film, Image, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, AudioLines, Box, File, FileText, Film, Image, Plus, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPreviewSupported } from "./assetPreview";
 import { normalizeEditorSearch } from "./editorCommandSearch";
@@ -26,12 +26,13 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
   desktopMode: boolean;
   renderImport: (close: () => void) => ReactNode;
+  onReturnToCapture?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [type, setType] = useState("");
@@ -68,10 +69,15 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   return <section className="workspace-scroll media-workspace" aria-label="Media library">
     <header className="workspace-heading">
       <h2 ref={heading} tabIndex={-1}>Media</h2>
-      {desktopMode && <button type="button" className="button button-primary" disabled={busy}
-        aria-expanded={importOpen} onClick={() => setImportOpen(open => !open)}>
-        {importOpen ? <X size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Import asset
-      </button>}
+      {(desktopMode || onReturnToCapture) && <div className="media-header-actions">
+        {desktopMode && <button type="button" className="button button-primary" disabled={busy}
+          aria-expanded={importOpen} onClick={() => setImportOpen(open => !open)}>
+          {importOpen ? <X size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Import asset
+        </button>}
+        {onReturnToCapture && <button type="button" className="button" disabled={busy} onClick={onReturnToCapture}>
+          <ArrowLeft size={15} aria-hidden="true" /> Back to Capture sources
+        </button>}
+      </div>}
     </header>
     {desktopMode && importOpen && <div className="media-import">
       {renderImport(() => setImportOpen(false))}
