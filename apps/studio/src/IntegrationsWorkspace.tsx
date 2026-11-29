@@ -89,8 +89,11 @@ function SignedObserverPanel({project}: {project: Project}) {
       </div>
       {error && <p className="integration-runtime-note" role="alert">{error}</p>}
       {review && <div className="integration-runtime-note" role="status">
-        <strong>{review.gate_eligible ? "Technical observation eligible" : "Verifier revoked"}</strong>
+        <strong>{review.verifier_revoked ? "Verifier revoked" :
+          review.gate_eligible ? "Technical observation eligible" : "Historical signed observation"}</strong>
         <p>{review.width} × {review.height} pixels at frame {review.frame_index} with owner policy generation {review.owner_generation}.</p>
+        {review.project_source ? <p>Source revision {review.project_source.revision}.</p> :
+          <p>The original signature predates project revision binding.</p>}
         <ul>{review.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul>
       </div>}
     </div>
@@ -411,7 +414,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
         <CreativeRuntimeDoctorPanel project={project} nativeSdk={nativeSdk}
           runtime={runtimeCompatibility} />
         <RuntimeProfilesPanel project={project} desktop={nativeSdk.mode === "tauri"} />
-        {nativeSdk.mode === "tauri" && <SignedObserverPanel project={project} />}
+        {nativeSdk.mode === "tauri" && <SignedObserverPanel key={JSON.stringify([project.id, project.generation, project.revision])} project={project} />}
       </section>
 
       <section className="integration-section" aria-label="Launchwright public handoff bindings">

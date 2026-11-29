@@ -84,12 +84,15 @@ runtime.__integrationRuntimeSchedule = {
     if (entry.command === "production_runtime_status") throw new Error("Expected a chooser/clear request.");
     entry.resolve(changed);
   },
-  observation(id: number, eligible: boolean) {
+  observation(id: number, eligible: boolean, scope: "current" | "legacy" | "foreign" = "current") {
     const entry = unresolved(id);
     if (entry.command !== "review_signed_observer_evidence") throw new Error("Expected an evidence inspection.");
+    const source = {project_id: scope === "foreign" ? projectB.id : entry.request.project_id,
+      generation: entry.request.generation, revision: entry.request.revision};
     entry.resolve({owner_generation: 8, verifier_id: "fixture_png", producer_sha256: "a".repeat(64),
       source_frame_sha256: "b".repeat(64), frame_index: 30, width: 320, height: 180,
-      limitations: ["Dimensions only."], gate_eligible: eligible});
+      limitations: ["Dimensions only."], gate_eligible: eligible, verifier_revoked: scope === "current" && !eligible,
+      project_source: scope === "legacy" ? null : source});
   },
   reject(id: number, label: string) {
     unresolved(id).reject(new Error("SYNTHETIC FAILURE: " + label));
@@ -108,6 +111,11 @@ function Fixture() {
     <nav aria-label="Synthetic source controls">
       <button onClick={() => setProject(projectA)}>Source A</button>
       <button onClick={() => setProject(projectB)}>Source B</button>
+      <button onClick={() => {
+        const next = {...project, revision: project.revision + 1};
+        projects.set(next.id, next);
+        setProject(next);
+      }}>Advance source revision</button>
     </nav>
     <IntegrationsWorkspace project={project} nativeSdk={sdk} commit={rejectCanonicalCommit} />
   </main>;

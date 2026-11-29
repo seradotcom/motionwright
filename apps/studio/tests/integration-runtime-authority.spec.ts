@@ -192,3 +192,41 @@ test("signed evidence review sends only saved project scope and displays revocat
   await button(page, "Source B").click();
   await expect(page.getByText("Verifier revoked", {exact: true})).toHaveCount(0);
 });
+
+test("legacy evidence stays historical and a signed response belongs to one saved revision", async ({ page }) => {
+  const observer = page.getByLabel("Signed frame evidence");
+  const observe = async (eligible: boolean, scope: "current" | "legacy" | "foreign") => {
+    const action = button(page, "Review signed evidence");
+    const before = (await snapshot(page)).calls.length;
+    await action.click();
+    await count(page, before + 1);
+    return async () => {
+      await page.evaluate(({ id, eligible, scope }) => {
+        const control = (window as unknown as { __integrationRuntimeSchedule: {
+          observation(id: number, eligible: boolean, scope: string): void;
+        }}).__integrationRuntimeSchedule;
+        control.observation(id, eligible, scope);
+      }, { id: before, eligible, scope });
+      await expect.poll(async () => (await snapshot(page)).calls[before].settled).toBe(true);
+    };
+  };
+  await settle(page, 0, "status", "LOCAL");
+  await (await observe(false, "legacy"))();
+  await expect(observer.getByRole("status")).toContainText("Historical signed observation");
+  await expect(observer.getByText("Technical observation eligible")).toHaveCount(0);
+
+  const delayed = await observe(true, "current");
+  await button(page, "Advance source revision").click();
+  await expect(button(page, "Review signed evidence")).toBeEnabled();
+  await delayed();
+  await expect(observer.getByRole("status")).toHaveCount(0);
+
+  await (await observe(true, "current"))();
+  await expect(observer.getByRole("status")).toContainText("Technical observation eligible");
+  const revision = (await snapshot(page)).calls.at(-1)!.request.revision;
+  await expect(observer.getByRole("status")).toContainText("Source revision " + revision);
+
+  await (await observe(true, "foreign"))();
+  await expect(observer.getByRole("alert")).toContainText("does not match this saved project revision");
+  await expect(observer.getByRole("status")).toHaveCount(0);
+});
