@@ -65,6 +65,7 @@ on:
   pull_request:
     paths:
       - "tooling/candidate_package_inventory.py"
+      - "tooling/ci_linux_candidate_apt.sh"
       - "tooling/linux_package_parity.py"
       - "tooling/tests/test_linux_package_parity.py"
       - "tooling/linux_deb_archive_audit.py"
@@ -208,6 +209,7 @@ on:
     branches: ["main", "feat/**"]
     paths:
       - "tooling/candidate_package_inventory.py"
+      - "tooling/ci_linux_candidate_apt.sh"
       - "tooling/linux_package_parity.py"
       - "tooling/tests/test_linux_package_parity.py"
       - "tooling/linux_deb_archive_audit.py"
@@ -1045,8 +1047,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-atspi-2.0 python3-cryptography
+          bash tooling/ci_linux_candidate_apt.sh --no-install-recommends python3-gi gir1.2-atspi-2.0 python3-cryptography
           /usr/bin/python3 -B -E -s tooling/ci_linux_atspi_binding_preflight.py \
             --source "$GITHUB_SHA" \
             --output "$RUNNER_TEMP/linux-first-use-atspi-binding/original.json"
@@ -1183,9 +1184,8 @@ jobs:
             --namespace "$RUNNER_TEMP/linux-first-use-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_SHA" \
             --source-evidence "$RUNNER_TEMP/linux-first-use-source-admitted"
       - name: Install Linux desktop bundling and system Python AT-SPI prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg python3-gi gir1.2-atspi-2.0 at-spi2-core python3-venv bubblewrap libpipewire-0.3-dev pkg-config clang gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+        timeout-minutes: 12
+        run: bash tooling/ci_linux_candidate_apt.sh libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg python3-gi gir1.2-atspi-2.0 at-spi2-core python3-venv bubblewrap libpipewire-0.3-dev pkg-config clang gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
       - name: Complete installed source controls on the pristine checkout
         id: installed_native_controls
         timeout-minutes: 6
@@ -1662,19 +1662,7 @@ jobs:
           save-if: ${{ github.event_name != 'workflow_dispatch' || inputs.verification_scope != 'linux_bundle' }}
       - name: Install Linux desktop bundling prerequisites
         timeout-minutes: 12
-        run: |
-          set -euo pipefail
-          # Regional EC2 mirrors stalled the original prerequisite download.
-          # Change only that URI; suites, components and signed keyrings stay intact.
-          for apt_source in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt; do
-            if test -f "$apt_source"; then
-              sudo sed -i -E 's@https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/?@https://archive.ubuntu.com/ubuntu/@g' "$apt_source"
-            fi
-          done
-          apt_network=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
-          # Stop before installing if APT could only use stale index files.
-          timeout --signal=TERM --kill-after=15s 180s sudo apt-get "${apt_network[@]}" --error-on=any update
-          timeout --signal=TERM --kill-after=15s 480s sudo apt-get "${apt_network[@]}" install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+        run: bash tooling/ci_linux_candidate_apt.sh libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
       - name: Install locked Studio and Tauri CLI dependencies
         run: npm --prefix apps/studio ci --no-audit --no-fund
       - name: Build unsigned Linux candidate bundles
