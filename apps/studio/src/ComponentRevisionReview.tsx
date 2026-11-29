@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import type { HeroConfig } from "./creativeProduction";
 import type { CanvasNode, Project } from "./types";
 import { componentRevisionCurrent, componentRevisionField, inspectComponentRevision } from "./componentRevisionPreview";
@@ -44,18 +44,21 @@ function Value({ value }: { value: unknown }) {
   return <span>{String(value)}</span>;
 }
 
-export default function ComponentRevisionReview({ review, renderScene }: {
+export default function ComponentRevisionReview({ review, renderScene, headingRef, savedNodes }: {
   review: ReturnType<typeof useComponentRevisionReview>;
   renderScene: (nodes: CanvasNode[], label: string) => ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
+  savedNodes?: CanvasNode[];
 }) {
   const preview = review.preview;
-  return <section className="production-evidence-note" aria-label="Component change review">
-    <h3>Review the component change</h3>
-    <p>{preview ? `Existing component v${preview.beforeInstance.component_version} · proposed component v${preview.afterInstance.component_version}. ` : "Component version comparison. "}This comparison keeps your saved objects and shows the result of the existing merge in the 1920 × 1080 authoring space.</p>
+  return <section className="component-revision" aria-label="Component change review">
+    <h3 ref={headingRef} tabIndex={-1}>Review the component change</h3>
+    {preview && <p>Version {preview.beforeInstance.component_version} to {preview.afterInstance.component_version}. Authoring view at 1920 × 1080.</p>}
     {review.error && <p role="alert" className="production-error">{review.error} The saved scene is unchanged. Resolve the conflict in the parameters or Canvas before updating.</p>}
     {!preview && !review.error && <p role="status">Preparing the current comparison…</p>}
+    {!preview && savedNodes && renderScene(savedNodes, "Saved scene with authored objects")}
     {preview && <>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+      <div className="component-revision-grid">
         <section aria-label="Saved component scene"><h4>Saved scene</h4>
           {renderScene(preview.before, "Saved scene with authored objects")}</section>
         <section aria-label="Proposed merged component scene"><h4>After this change</h4>
@@ -64,14 +67,13 @@ export default function ComponentRevisionReview({ review, renderScene }: {
       <p>{preview.rows.length} component objects retain their identities. {preview.unrelatedNodeIds.length} other scene object{preview.unrelatedNodeIds.length === 1 ? " remains" : "s remain"} unchanged.</p>
       {preview.rows.every(row => row.changedFields.length === 0) && <p>No saved object values change in this comparison.</p>}
       {preview.rows.filter(row => row.changedFields.length || row.retainedFields.length).map(row => <details key={row.id} open={row.retainedFields.length > 0}>
-        <summary>{row.role} · {row.changedFields.length} changed field{row.changedFields.length === 1 ? "" : "s"}{row.retainedFields.length ? ` · ${row.retainedFields.length} authored field${row.retainedFields.length === 1 ? "" : "s"} kept` : ""}</summary>
+        <summary>{row.role}. {row.changedFields.length} changed field{row.changedFields.length === 1 ? "" : "s"}{row.retainedFields.length ? `, ${row.retainedFields.length} authored field${row.retainedFields.length === 1 ? "" : "s"} kept` : ""}</summary>
         {row.changedFields.length > 0 && <table><thead><tr><th>Property</th><th>Saved</th><th>After this change</th></tr></thead>
           <tbody>{row.changedFields.map(path => <tr key={path}><th>{fieldLabels[path] ?? path}</th>
             <td><Value value={componentRevisionField(row.before, path)}/></td><td><Value value={componentRevisionField(row.after, path)}/></td></tr>)}</tbody></table>}
         {row.retainedFields.length > 0 && <><h4>Kept from your objects</h4><dl>{row.retainedFields.map(path => <div key={path}>
           <dt>{fieldLabels[path] ?? path}</dt><dd><Value value={componentRevisionField(row.after, path)}/></dd></div>)}</dl></>}
       </details>)}
-      <p>This is an editorial comparison of saved object data. Updating still uses the existing service transaction and its current locks. Native frames and creative acceptance remain separate checks.</p>
     </>}
   </section>;
 }

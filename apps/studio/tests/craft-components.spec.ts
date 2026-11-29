@@ -8,7 +8,7 @@ test("Two original craft layouts reflow as editable studies without evidence mis
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene").selectOption({label:"Original craft study"});
   await page.getByRole("button",{name:"Components",exact:true}).click();
-
+  await expect(page.getByRole("heading",{name:"Components",exact:true})).toBeFocused();
   await page.getByLabel("Component layout").selectOption("contrast_comparison");
   await expect(page.getByRole("heading",{name:"ContrastComparison",exact:true})).toBeVisible();
   await page.getByLabel("Before: original concept").fill("A deliberate original idea");
@@ -31,9 +31,18 @@ test("Two original craft layouts reflow as editable studies without evidence mis
   await expect(page.getByRole("img",{name:/EditorialQuote 1:1/})).toBeVisible();
   await page.getByRole("button",{name:"16:9",exact:true}).click();
   await page.getByRole("button",{name:"Update component"}).click();
-  await page.getByRole("button",{name:"Edit objects"}).click();
-  await expect(page.getByRole("button",{name:"Canvas object EditorialQuote / headline",exact:true}))
-    .toContainText("An original, illustrative thought");
+  await page.getByRole("button",{name:"Compare",exact:true}).click();
+  await page.getByRole("button",{name:"Review changes",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Review the component change",exact:true})).toBeFocused();
+  const launcher=page.getByRole("button",{name:"Edit objects",exact:true});
+  await launcher.click();
+  const headingObject=page.getByRole("button",{name:"Canvas object EditorialQuote / headline",exact:true});
+  const id=await headingObject.getAttribute("data-node-id");
+  await expect(page.getByLabel("Canvas object tree").locator('button[data-node-id="'+id+'"]')).toBeFocused();
+  await expect(headingObject).toContainText("An original, illustrative thought");
+  await page.getByRole("button",{name:"Back to Components",exact:true}).click();
+  await expect(launcher).toBeFocused();
+  await expect(page.getByRole("button",{name:"Compare",exact:true})).toHaveAttribute("aria-pressed","true");
 });
 test("Oversized editable craft copy refuses projection instead of clipping native text",async({page})=>{
   await page.goto("/");
@@ -139,8 +148,10 @@ test("delivery Hero text reflows into visible original lines without rewriting t
   const profile=original.deliverables[0];
   await button("Deliver").click();
   await page.locator('.delivery-profile-row[data-profile-id="'+profile.id+'"]').click();
+  await button("Customize source text for "+heading.name+" in "+scene.name).click();
   const editor=page.getByLabel("Delivery text for "+heading.name+" in "+scene.name,{exact:true});
-  await editor.fill("Ideas claras para todos");
+  await expect(editor).toBeFocused();
+  await editor.fill("Original ideas for everyone");
   await expect(button("Save profile")).toBeEnabled();
   await button("Save profile").click();
   await expect(button("Save profile")).toBeDisabled();
@@ -151,14 +162,15 @@ test("delivery Hero text reflows into visible original lines without rewriting t
   const study=page.getByRole("img",{name:/^ProductHeroReveal 9:16/});
   const copy=study.locator('[data-canvas-node-id="'+heading.id+'"] > text');
   await expect(copy).toHaveAttribute("data-text-origin","profile");
-  await expect(copy.locator("tspan")).toHaveText(["Ideas claras para","todos"]);
+  await expect(copy.locator("tspan")).toHaveText(["Original ideas for","everyone"]);
   await button("Enlarge study").click();
   const expanded=page.getByRole("img",{name:"Expanded editorial composition study",exact:true});
-  await expect(expanded.locator('[data-canvas-node-id="'+heading.id+'"] tspan')).toHaveText(["Ideas claras para","todos"]);
+  await expect(expanded.locator('[data-canvas-node-id="'+heading.id+'"] tspan')).toHaveText(["Original ideas for","everyone"]);
   await button("Close expanded study").click();
+  await expect(button("Enlarge study")).toBeFocused();
   const saved=await read();
   expect(saved.scenes.find(row=>row.id===scene.id)!.nodes).toEqual(scene.nodes);
-  expect(saved.deliverables.find(row=>row.id===profile.id)!.text_overrides[heading.id]).toBe("Ideas claras para todos");
+  expect(saved.deliverables.find(row=>row.id===profile.id)!.text_overrides[heading.id]).toBe("Original ideas for everyone");
 });
 
 test("an explicit library update preserves the authored Canvas override", async ({ page }) => {
@@ -175,7 +187,7 @@ test("an explicit library update preserves the authored Canvas override", async 
   await open();
   await expect(page.getByLabel("Component library version")).toHaveValue("1");
   await button("Add to scene").click();
-  await expect(page.getByText("Editable first-party composition · saved v1")).toBeVisible();
+  await expect(page.getByText("Saved component v1")).toBeVisible();
   await button("Edit objects").click();
   await button("Canvas object ProductHeroReveal / body").click();
   await page.getByLabel("Canvas text").fill("A human-owned body override.");
@@ -185,10 +197,10 @@ test("an explicit library update preserves the authored Canvas override", async 
 
   await page.getByLabel("Component library version").selectOption("2");
   const review = page.getByRole("region", { name: "Component change review" });
-  await expect(review).toContainText("Existing component v1 · proposed component v2");
+  await expect(review).toContainText("Version 1 to 2.");
   await expect(review).toContainText("A human-owned body override.");
   await button("Update component").click();
-  await expect(page.getByText("Editable first-party composition · saved v2")).toBeVisible();
+  await expect(page.getByText("Saved component v2")).toBeVisible();
   await button("Edit objects").click();
   await button("Canvas object ProductHeroReveal / body").click();
   await expect(page.getByLabel("Canvas text")).toHaveValue("A human-owned body override.");

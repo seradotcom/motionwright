@@ -4,7 +4,7 @@ import ExpandedStudy from "./ExpandedStudy";
 import NativeInspectionWorkbench from "./NativeInspectionWorkbench";
 import NativeContrastWorkbench from "./NativeContrastWorkbench";
 import type { NativeFindingSource } from "./nativeFindingDraft";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref, type RefObject } from "react";
 import { ArrowLeft, ArrowUpRight, Check, FileBox, Layers, Plus, RefreshCw, Save } from "lucide-react";
 import type { CanvasNode, Change, Project, Scene, DeliverableProfile, MotionCanvasRenderEvidence, SceneBoundaryContextRequest, SceneBoundaryEndpoint, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
@@ -12,7 +12,7 @@ import { lastFramingTime } from "./deliveryNavigation";
 import { reviewBoundaryAppearance } from "./boundaryAppearanceReview";
 import CompositionStudy from "./CompositionStudy";
 import SceneCompositionStudy from "./SceneCompositionStudy";
-import { buildComponentSceneStudy, type ComponentSceneStudy } from "./componentSceneStudy";
+import { buildComponentSceneStudy, buildSavedComponentSceneStudy, type ComponentSceneStudy } from "./componentSceneStudy";
 import { resolvedProfileTextOverrides, sampleProfileLayout } from "./profileComposition";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import { parseSceneBoundaryEndpoint, PRODUCT_HERO_DEFINITIONS, realizeVersionedProductHero, sameValue, sceneBoundaryNarrativeRoles, sceneBoundaryArchetypes, validateProductionPlanContent, plannedShotSourceIssue } from "./creativeProduction";
@@ -54,11 +54,15 @@ import CraftSourceBar, { type CraftSourceContext } from "./CraftSourceBar";
 import { craftProductCameraPreset,craftSourceBoardMode,craftGraphKind,craftAuthoringExample,craftAudioTarget, type CraftAudioTarget, type CraftDefinition, type CraftRoute} from "./craftLibrary";
 import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
 import "./production-design.css";
+import "./component-workspace.css";
 
 type Commit = (change: Change) => Promise<void>;
 type ProductionCommit = (change: Change) => Promise<Project>;
 const previewIdentity = "00000000-0000-4000-8000-000000000005";
 const aspects = [{ label:"16:9", width:1920,height:1080 },{ label:"9:16",width:1080,height:1920 },{label:"1:1",width:1080,height:1080}];
+type ComponentView = "saved" | "proposed" | "compare";
+export type ComponentCanvasView = { nodeId:string; aspect:string; mode:ComponentView };
+export type ComponentCanvasResume = ComponentCanvasView & { pattern:CraftDefinition|null };
 
 type ObservedProductionCopy = { key: string; writerId: string; raw: string | null };
 type ProductionSession = { draft: ProductionDraft; custody: ProductionCustody; inFlight: boolean; preparing: boolean;
@@ -441,8 +445,12 @@ function ProductionDraftFeedback({ editor, project }: { editor: ProductionEditor
     </details>}
   </section>;
 }
-function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, onSeek, onOpenCanvas, displayProfile, catalogChoice }: {
-  project:Project; scene:Scene|null; displayProfile?:DeliverableProfile|null; catalogChoice?:CraftDefinition|null; commit:Commit; commitCamera:ProductionCommit; busy:boolean; playhead:number; onSeek:(time:number)=>void; onOpenCanvas:()=>void;
+function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, onSeek, onOpenCanvas, displayProfile,
+  catalogChoice, headingRef, resume, onResumed, showsCraftContext }: {
+  project:Project; scene:Scene|null; displayProfile?:DeliverableProfile|null; catalogChoice?:CraftDefinition|null;
+  commit:Commit; commitCamera:ProductionCommit; busy:boolean; playhead:number; onSeek:(time:number)=>void;
+  onOpenCanvas:(view:ComponentCanvasView)=>void; headingRef:RefObject<HTMLHeadingElement|null>;
+  resume?:ComponentCanvasResume;onResumed?:()=>void;showsCraftContext?:boolean;
 }) {
   const instance = project.production_design?.heroes.find(hero => hero.scene_id === scene?.id);
   const editor = useProductionEditor(project, { kind: "hero", sceneId: scene?.id ?? null }, commitCamera, busy);
@@ -459,14 +467,46 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
     draft.layout === "editorial_quote" ? "EditorialQuote" :
     draft.layout === "typography_focus" ? "TypographyFocus" :
     draft.layout === "typography_contrast" ? "TypographyContrast" : "ProductHeroReveal";
-  const [aspect,setAspect] = useState(aspects[0]);
+  const [entry] = useState(resume);
+  const [aspect,setAspect] = useState(()=>aspects.find(value=>resume
+    ? value.label===resume.aspect
+    : displayProfile && value.width*displayProfile.height===value.height*displayProfile.width)??aspects[0]);
+  const [mode,setMode] = useState<ComponentView>(resume?.mode??"proposed");
+  const [targetId,setTargetId] = useState(resume?.nodeId??"");
+  const [savedVisual,setSavedVisual] = useState<{key:string;value:ComponentSceneStudy}|null>(null);
+  const reviewHeading=useRef<HTMLHeadingElement>(null);
+  const canvasLauncher=useRef<HTMLButtonElement>(null);
+  const entered=useRef(false);
+  const componentIds=new Set(instance?.baseline.map(node=>node.id));
+  const objects=scene?.nodes.filter(node=>componentIds.has(node.id))??[];
+  const baselineHeading=instance?.baseline.find(node=>node.name.endsWith(" / headline"))?.id;
+  const target=objects.find(node=>node.id===targetId)??objects.find(node=>node.id===baselineHeading)??objects[0];
+  const sourceStamp=JSON.stringify([project.id,project.generation,project.revision,scene?.id,aspect.label,displayProfile?.id]);
+  const savedStudy=savedVisual?.key===sourceStamp?savedVisual.value:null;
+  const focus=(element:HTMLElement|null,block:ScrollLogicalPosition="start")=>{
+    element?.focus({preventScroll:true});
+    element?.scrollIntoView({block,inline:"nearest"});
+  };
+  useLayoutEffect(()=>{
+    if(entered.current)return;
+    entered.current=true;
+    if(entry){
+      focus(canvasLauncher.current && !canvasLauncher.current.disabled?canvasLauncher.current:headingRef.current,"nearest");
+      onResumed?.();
+    }else{
+      const heading=headingRef.current;
+      heading?.focus({preventScroll:true});
+      const craft=showsCraftContext && heading?.closest(".production-tool-content")?.querySelector(".craft-source-bar");
+      (craft||heading)?.scrollIntoView({block:"start",inline:"nearest"});
+    }
+  },[entry,headingRef,onResumed,showsCraftContext]);
   const [visual, setVisual] = useState<{ project: Project; draft: HeroConfig; sequence: number; aspect: typeof aspects[number];
     profile: DeliverableProfile | null | undefined; instanceId: string | null; nodes: CanvasNode[]; context: ComponentSceneStudy | null } | null>(null);
   const [error,setError] = useState<string|null>(null);
   const [previewLoading,setPreviewLoading] = useState(true);
   const [expanded,setExpanded] = useState(false);
   useEffect(() => {
-    if (scene) onSeek(seconds(scene.start)+Math.min(2,Math.max(0,seconds(scene.duration)-1/30)));
+    if (scene && !entry) onSeek(seconds(scene.start)+Math.min(2,lastFramingTime(seconds(scene.duration))));
     // Selection changes the study time, never the durable author buffer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene?.id,project.id,project.generation,project.active_branch]);
@@ -486,7 +526,15 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
     }, reason => { if (current) { setVisual(null); setError(String(reason instanceof Error ? reason.message : reason)); setPreviewLoading(false); } });
     return () => { current=false; };
   }, [project, scene, draft, editor.draft.sequence, aspect, instance, displayProfile, version]);
-  const localTime = scene ? Math.max(0,Math.min(seconds(scene.duration),playhead-seconds(scene.start))) : 2;
+  useEffect(()=>{
+    let active=true;
+    if(!scene || !instance)return;
+    void buildSavedComponentSceneStudy(project,scene,aspect.width,aspect.height,displayProfile??null)
+      .then(value=>{if(active)setSavedVisual({key:sourceStamp,value});},()=>{if(active)setSavedVisual(null);});
+    return ()=>{active=false;};
+  },[project,scene,instance,aspect,displayProfile,sourceStamp]);
+  const maxTime=scene?lastFramingTime(seconds(scene.duration)):0;
+  const localTime = scene ? Math.max(0,Math.min(maxTime,playhead-seconds(scene.start))) : 2;
   const visualCurrent = visual !== null && visual.project === project && visual.draft === draft && visual.sequence === editor.draft.sequence
     && visual.aspect === aspect && visual.profile === displayProfile && visual.instanceId === (instance?.id ?? null);
   const sampled = useMemo(() => {
@@ -496,78 +544,151 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
     catch (reason) { return { nodes: [] as CanvasNode[], boundaryIssues: [] as string[], issue: reason instanceof Error ? reason.message : String(reason) }; }
   }, [visualCurrent, visual, localTime]);
   const nodes = sampled.nodes, viewIssue = error ?? sampled.issue, viewLoading = !error && (previewLoading || !visualCurrent);
+  const savedSample=useMemo(()=>{
+    if(!savedStudy)return null;
+    try{return sampleProfileLayout(savedStudy.project,savedStudy.scene,savedStudy.profile,localTime);}
+    catch{return null;}
+  },[savedStudy,localTime]);
+  const previewMode=instance && viewIssue?"saved":mode;
+  const hasProposed=(!instance || previewMode!=="saved") && !viewIssue && !viewLoading;
+  const hasSaved=Boolean(instance && (previewMode!=="proposed" || viewLoading));
+  const expandedNodes=hasProposed?nodes:savedSample?.nodes;
+  const expandedProfile=hasProposed?visual?.context?.profile:savedStudy?.profile;
+  const changes=revisionReview.preview?.rows.reduce((sum,row)=>sum+row.changedFields.length,0);
+  const retained=revisionReview.preview?.rows.reduce((sum,row)=>sum+row.retainedFields.length,0);
   const background = canvasBackground(project.visual_language.palette);
   const locked = project.locks.some(lock => ["project:"+project.id,"scene:"+scene?.id].includes(lock.resource) && ["content","position","style","timing","renderer"].includes(lock.kind));
   const canApply = !!scene && scene.renderer === "motion-canvas" && seconds(scene.duration)>=2 && !editor.blocked && !error && !viewLoading && !locked && (!instance || revisionReview.ready);
-  return <div className="production-split">
-    <section className="production-inspector" aria-label={`${familyName} controls`}>
-      <div className="production-section-title"><Layers size={16}/><div><h2>{familyName}</h2><p>Editable first-party composition{instance ? " · saved v" + instance.component_version : ""}</p></div></div>
-      <span className="production-status">CREATIVE REVIEW REQUIRED</span>
-      <label className="production-field"><span>Library definition</span>
-        <select aria-label="Component library version" value={version}
-          onChange={event => editor.edit({ ...input, requestedVersion: Number(event.target.value) as ProductHeroVersion })}>
-          {PRODUCT_HERO_DEFINITIONS.map(definition => <option key={definition.version} value={definition.version}>{definition.label}</option>)}
-        </select>
-      </label>
-      <p className="production-help">Six persistent semantic objects, synchronized cubic entrances and a responsive composition. These families are graphic studies, not fabricated screenshots, validated statistics, measured comparisons or claims about actual software.</p>
-      <label className="production-field"><span>Composition family</span><select aria-label="Component layout" value={draft.layout ?? "product_hero_reveal"} onChange={e => setDraft({...draft, layout:e.target.value as NonNullable<HeroConfig["layout"]>})}>
-        <option value="product_hero_reveal">ProductHeroReveal · product statement</option>
-        <option value="typography_focus">TypographyFocus · one grouped headline</option>
-        <option value="typography_contrast">TypographyContrast · primary and supporting ideas</option>
-        <option value="split_explanation">SplitExplanation · two-part explanation</option>
-        <option value="contrast_comparison">ContrastComparison - authored conceptual before/after</option>
-        <option value="editorial_quote">EditorialQuote - illustrative original quotation</option>
-        <option value="metric_evidence">MetricEvidence · authored fact and context</option>
-        <option value="step_sequence">StepSequence · one editable procedural step</option>
-      </select></label>
-      <ProductionDraftFeedback editor={editor} project={project}/>
-      {example?.kind==="hero"&&<div className="production-notice"><p>{catalogChoice?.title} library example. Loading changes only the authoring draft, never the saved component.</p>
-        <button type="button" className="secondary-button" disabled={editor.blocked||productionHasWork(editor.draft)||!!instance}
-          onClick={()=>setDraft(example.config)}>Load library example</button>
-        {!!instance&&<p className="production-help">Choose an empty component slot to use an example without replacing an attached instance.</p>}</div>}
-      {([ ["eyebrow","Eyebrow",48], ["headline",draft.layout==="split_explanation"?"Left panel idea":draft.layout==="metric_evidence"?"Authored fact / metric":draft.layout==="step_sequence"?"Step heading":draft.layout==="contrast_comparison"?"Before: original concept":draft.layout==="editorial_quote"?"Illustrative quotation":draft.layout==="typography_contrast"?"Primary idea":"Headline",64], ["body",draft.layout==="split_explanation"?"Right panel narrative":draft.layout==="metric_evidence"?"Evidence context":draft.layout==="step_sequence"?"What happens at this step":draft.layout==="contrast_comparison"?"After: original concept":draft.layout==="editorial_quote"?"Original quote context":draft.layout==="typography_contrast"?"Supporting idea":"Supporting copy",150], ["wordmark",draft.layout==="split_explanation"?"Right panel label":draft.layout==="metric_evidence"?"Evidence label":draft.layout==="step_sequence"?"Step index (e.g. 01 / 03)":"Wordmark",8] ] as const).map(([field,label,max]) =>
-        <label className="production-field" key={field}><span>{label}<small>{Array.from(draft[field]).length}/{max}</small></span>
-          {field === "headline" || field === "body" ? <textarea aria-label={label} rows={field==="headline"?3:4} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/>
-            : <input aria-label={label} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/>} </label>)}
-      <div className="production-color-fields">
-        <label className="production-field"><span>Foreground</span><input aria-label="Hero foreground" type="color" value={draft.foreground} onChange={e => setDraft({...draft,foreground:e.target.value})}/></label>
-        <label className="production-field"><span>Accent</span><input aria-label="Hero accent" type="color" value={draft.accent} onChange={e => setDraft({...draft,accent:e.target.value})}/></label>
-      </div>
-      <label className="production-check"><input type="checkbox" checked={draft.motion} onChange={e => setDraft({...draft,motion:e.target.checked})}/> Animate entrance</label>
-      <p className="production-help">Turning motion off creates a static equivalent. Every family preserves stable editable objects and human override conflict checks across landscape, square and portrait. StepSequence is an authored step, not observed behavior; MetricEvidence is not verified data; ContrastComparison is not measured improvement; EditorialQuote is not a verified testimonial. Their disclosures cannot be treated as source authentication.</p>
-      {(draft.layout === "typography_focus" || draft.layout === "typography_contrast") && <p className="production-help">
-        {draft.layout === "typography_focus" ? "motionwright.type.hero-focus · All six objects share one entrance interval." : "motionwright.type.contrast-pair · The supporting idea enters after the primary idea and uses a smaller type scale."}
-        {" "}Four authored text objects and two editable rules. All copy remains complete; a line or glyph-box budget conflict requires an explicit variant. Creative admission remains pending review.
-      </p>}
-      {draft.layout==="metric_evidence" && <p className="production-help">SOURCE NOT VERIFIED is protected while this component remains attached. Detaching preserves its objects but releases that semantic guard without verifying the claim.</p>}
-      {error && <p className="production-error" role="alert">{error}</p>}
-      {!scene && <button className="primary-button" disabled={busy} onClick={() => commit({type:"add_scene",name:"Product hero",objective:"An original, editable product reveal",duration_seconds:6})}><Plus size={14}/> Create a six-second scene</button>}
-      {scene && (scene.renderer!=="motion-canvas" || seconds(scene.duration)<2) && <p className="production-error">Select a Motion Canvas scene at least two seconds long. Existing scene settings will not be replaced automatically.</p>}
-      <button className="primary-button" disabled={!canApply} onClick={() => void editor.send("save")}>
-        <Save size={14}/>{instance?"Update component":"Add to scene"}</button>
-      {instance && <div className="production-button-row"><button className="secondary-button" onClick={onOpenCanvas}><ArrowUpRight size={14}/> Edit objects</button>
-        <button className="text-button" disabled={editor.blocked || locked} onClick={() => void editor.send("detach")}>Detach, keep objects</button></div>}
-    </section>
-    <section className="production-viewer" aria-label="Component study viewer">
-      <div className="production-viewer-toolbar"><div><strong>Composition study</strong><span>{instance ? "Proposed scene with authored objects" : "Uncommitted component parameters"} · editorial preview</span></div>
-        <div className="production-button-row"><div className="production-segmented" aria-label="Preview aspect">{aspects.map(value => <button key={value.label} aria-pressed={value.label===aspect.label} onClick={() => setAspect(value)}>{value.label}</button>)}</div><button className="secondary-button" disabled={viewLoading || !!viewIssue || !scene} onClick={()=>setExpanded(true)}>Enlarge study</button></div></div>
-      <div className={"production-preview-mat " + (aspect.height>aspect.width?"portrait":"")}>
-        {viewLoading ? <p role="status">Preparing the editable study…</p> : viewIssue ? <p role={error ? "status" : "alert"} className="production-error">The current scene study is unavailable: {viewIssue}</p> : <CompositionStudy nodes={nodes} width={aspect.width} height={aspect.height} time={localTime} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={visual?.context ? resolvedProfileTextOverrides(nodes,visual.context.profile) : displayProfile?.text_overrides} label={`${familyName} ${aspect.label}, editorial frame at ${localTime.toFixed(3)} seconds`}/>}
-      </div>
-      <div className="production-transport"><span className="mono">{localTime.toFixed(3)} s</span>
-        <input aria-label="Component playhead" type="range" min={0} max={scene?seconds(scene.duration):6} step={1/30} value={localTime} disabled={!scene} onChange={e => onSeek(seconds(scene!.start)+Number(e.target.value))}/>
-        <button className="secondary-button" disabled={!scene} onClick={() => onSeek(seconds(scene!.start)+.65)}>Entrance</button>
-        <button className="secondary-button" disabled={!scene} onClick={() => onSeek(seconds(scene!.start)+Math.min(2,seconds(scene!.duration)-1/30))}>Settled</button></div>
-      <div className="production-evidence-note"><strong>{aspect.width} × {aspect.height} · project revision {project.revision}</strong>
-        <p>{instance ? "This study includes the complete proposed scene, compatible object edits and the sampled scene camera. Aspect changes use the existing Replan layout and report conflicts." : "This parameter study previews the new component before it is attached to the scene."} Use the native frame stage and Deliver for renderer frames and export verification. Font fallback, glyph metrics, full motion admission and creative approval require separate review.</p>
-        {sampled.boundaryIssues.length > 0 && <p role="status">{sampled.boundaryIssues.length} sampled object bounds cross the output safe area. No geometry was clamped or shrunk.</p>}</div>
-      {instance && scene && <ComponentRevisionReview review={revisionReview} renderScene={(reviewNodes, label) =>
-        <div className="production-preview-mat"><SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate} nodes={reviewNodes} cameraReframes={project.production_design?.camera_reframes}
-          time={localTime} background={background} ink={inheritedTextInk(project.visual_language.palette)} label={label}/></div>}/>}
-    </section>
-    {expanded && scene && !viewLoading && !viewIssue && <ExpandedStudy nodes={nodes} width={aspect.width} height={aspect.height} time={localTime} duration={seconds(scene.duration)} background={background}
-      description={instance ? "Complete proposed scene · authored object edits and sampled camera · Native pixels remain separate" : undefined} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={visual?.context ? resolvedProfileTextOverrides(nodes,visual.context.profile) : displayProfile?.text_overrides} onSeek={time=>onSeek(seconds(scene.start)+time)} onClose={()=>setExpanded(false)}/>}
-  </div>;
+  return <section className="production-plan component-workspace" aria-label="Component authoring">
+    <header className="component-heading">
+      <h2 ref={headingRef} tabIndex={-1}>Components</h2>
+      <p>Build reusable, editable compositions for the working scene.</p>
+    </header>
+    <div className="component-layout">
+      <section className="component-viewer" aria-label="Component study viewer">
+        <h3>Composition study</h3>
+        <div className="component-view-controls">
+          <div className="production-segmented" aria-label="Preview aspect">
+            {aspects.map(value=><button type="button" key={value.label} aria-pressed={value===aspect}
+              onClick={()=>setAspect(value)}>{value.label}</button>)}
+          </div>
+          {instance && <div className="production-segmented" aria-label="Composition view">
+            {(["saved","proposed","compare"] as const).map(value=><button type="button" key={value}
+              aria-pressed={previewMode===value} disabled={value!=="saved" && Boolean(viewIssue)} onClick={()=>setMode(value)}>
+              {value==="saved"?"Saved":value==="proposed"?"Proposed":"Compare"}</button>)}
+          </div>}
+        </div>
+        <div className={"component-previews"+(hasSaved && hasProposed?" component-previews-compare":"")}>
+          {hasSaved && scene && <figure className="component-preview">
+            <figcaption>{savedSample?"Saved":"Saved authoring view"}</figcaption>
+            <div className="component-preview-mat" style={{aspectRatio:savedSample?aspect.width+"/"+aspect.height:"16 / 9"}}>
+              {savedSample && savedStudy
+                ? <CompositionStudy nodes={savedSample.nodes} width={aspect.width} height={aspect.height}
+                  time={localTime} background={background} ink={inheritedTextInk(project.visual_language.palette)}
+                  textOverrides={resolvedProfileTextOverrides(savedSample.nodes,savedStudy.profile)} label={"Saved component "+aspect.label}/>
+                : <SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate}
+                  cameraReframes={project.production_design?.camera_reframes} time={localTime}
+                  background={background} ink={inheritedTextInk(project.visual_language.palette)} label="Saved component authoring view"/>}
+            </div>
+          </figure>}
+          {hasProposed && <figure className="component-preview">
+            <figcaption>Proposed</figcaption>
+            <div className="component-preview-mat" style={{aspectRatio:aspect.width+"/"+aspect.height}}>
+              <CompositionStudy nodes={nodes} width={aspect.width} height={aspect.height} time={localTime}
+                background={background} ink={inheritedTextInk(project.visual_language.palette)}
+                textOverrides={visual?.context?resolvedProfileTextOverrides(nodes,visual.context.profile):displayProfile?.text_overrides}
+                label={familyName+" "+aspect.label+", editorial frame at "+localTime.toFixed(3)+" seconds"}/>
+            </div>
+          </figure>}
+        </div>
+        {viewLoading && <p role="status">Preparing the editable study…</p>}
+        {viewIssue && <p role={error?"status":"alert"} className="production-error">{viewIssue}</p>}
+        {sampled.boundaryIssues.length>0 && <p role="status">{sampled.boundaryIssues.length} objects cross the output safe area.</p>}
+        <div className="production-button-row">
+          <button type="button" className="secondary-button" disabled={!expandedNodes || !scene} onClick={()=>setExpanded(true)}>
+            Enlarge study
+          </button>
+          {instance && <button type="button" className="secondary-button" onClick={()=>focus(reviewHeading.current)}>Review changes</button>}
+        </div>
+        <label className="production-field component-clock"><span>Scene time ({localTime.toFixed(2)} s)</span>
+          <input aria-label="Component playhead" type="range" min={0} max={maxTime}
+            step={displayProfile?1/seconds(displayProfile.frame_rate):1/30} value={localTime} disabled={!scene}
+            onChange={event=>onSeek(seconds(scene!.start)+Number(event.target.value))}/>
+        </label>
+        <div className="production-button-row">
+          <button type="button" className="secondary-button" disabled={!scene} onClick={()=>onSeek(seconds(scene!.start)+Math.min(.65,maxTime))}>Entrance</button>
+          <button type="button" className="secondary-button" disabled={!scene} onClick={()=>onSeek(seconds(scene!.start)+Math.min(2,maxTime))}>Settled</button>
+        </div>
+      </section>
+      <section className="production-inspector component-inspector" aria-label={familyName+" controls"}>
+        <h3>{familyName}</h3>
+        {instance && <p className="production-help">Saved component v{instance.component_version}</p>}
+        <label className="production-field"><span>Library definition</span>
+          <select aria-label="Component library version" value={version}
+            onChange={event => editor.edit({ ...input, requestedVersion: Number(event.target.value) as ProductHeroVersion })}>
+            {PRODUCT_HERO_DEFINITIONS.map(definition => <option key={definition.version} value={definition.version}>Version {definition.version}</option>)}
+          </select>
+        </label>
+        <label className="production-field"><span>Composition family</span><select aria-label="Component layout" value={draft.layout ?? "product_hero_reveal"} onChange={e => setDraft({...draft, layout:e.target.value as NonNullable<HeroConfig["layout"]>})}>
+          <option value="product_hero_reveal">ProductHeroReveal</option>
+          <option value="typography_focus">TypographyFocus</option>
+          <option value="typography_contrast">TypographyContrast</option>
+          <option value="split_explanation">SplitExplanation</option>
+          <option value="contrast_comparison">ContrastComparison</option>
+          <option value="editorial_quote">EditorialQuote</option>
+          <option value="metric_evidence">MetricEvidence</option>
+          <option value="step_sequence">StepSequence</option>
+        </select></label>
+        {example?.kind==="hero"&&<div className="production-notice"><p>{catalogChoice?.title} library example. Loading changes only the authoring draft, never the saved component.</p>
+          <button type="button" className="secondary-button" disabled={editor.blocked||productionHasWork(editor.draft)||!!instance}
+            onClick={()=>setDraft(example.config)}>Load library example</button>
+          {!!instance&&<p className="production-help">Choose an empty component slot to use an example without replacing an attached instance.</p>}</div>}
+        {([ ["eyebrow","Eyebrow",48], ["headline",draft.layout==="split_explanation"?"Left panel idea":draft.layout==="metric_evidence"?"Authored fact / metric":draft.layout==="step_sequence"?"Step heading":draft.layout==="contrast_comparison"?"Before: original concept":draft.layout==="editorial_quote"?"Illustrative quotation":draft.layout==="typography_contrast"?"Primary idea":"Headline",64], ["body",draft.layout==="split_explanation"?"Right panel narrative":draft.layout==="metric_evidence"?"Evidence context":draft.layout==="step_sequence"?"What happens at this step":draft.layout==="contrast_comparison"?"After: original concept":draft.layout==="editorial_quote"?"Original quote context":draft.layout==="typography_contrast"?"Supporting idea":"Supporting copy",150], ["wordmark",draft.layout==="split_explanation"?"Right panel label":draft.layout==="metric_evidence"?"Evidence label":draft.layout==="step_sequence"?"Step index (e.g. 01 / 03)":"Wordmark",8] ] as const).map(([field,label,max]) =>
+          <label className="production-field" key={field}><span>{label}<small>{Array.from(draft[field]).length}/{max}</small></span>
+            {field === "headline" || field === "body" ? <textarea aria-label={label} rows={field==="headline"?3:4} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/>
+              : <input aria-label={label} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/>} </label>)}
+        <div className="production-color-fields">
+          <label className="production-field"><span>Foreground</span><input aria-label="Hero foreground" type="color" value={draft.foreground} onChange={e => setDraft({...draft,foreground:e.target.value})}/></label>
+          <label className="production-field"><span>Accent</span><input aria-label="Hero accent" type="color" value={draft.accent} onChange={e => setDraft({...draft,accent:e.target.value})}/></label>
+        </div>
+        <label className="production-check"><input type="checkbox" checked={draft.motion} onChange={e => setDraft({...draft,motion:e.target.checked})}/> Animate entrance</label>
+        {draft.layout==="metric_evidence" && <p className="production-help">SOURCE NOT VERIFIED is protected while this component remains attached. Detaching preserves its objects but releases that semantic guard without verifying the claim.</p>}
+        {error && <p className="production-error" role="alert">{error}</p>}
+        {!scene && <button className="primary-button" disabled={busy} onClick={() => commit({type:"add_scene",name:"Product hero",objective:"An original, editable product reveal",duration_seconds:6})}><Plus size={14}/> Create a six-second scene</button>}
+        {scene && (scene.renderer!=="motion-canvas" || seconds(scene.duration)<2) && <p className="production-error">Select a Motion Canvas scene at least two seconds long. Existing scene settings will not be replaced automatically.</p>}
+        {instance && changes!==undefined && retained!==undefined && <p className="production-help">
+          {changes} changed fields. {retained} manual values kept.
+        </p>}
+        <button className="primary-button" disabled={!canApply} onClick={() => void editor.send("save")}>
+          <Save size={14} aria-hidden="true"/>{instance?"Update component":"Add to scene"}</button>
+        <ProductionDraftFeedback editor={editor} project={project}/>
+        {instance && <>
+          {target && <label className="production-field"><span>Component object</span>
+            <select aria-label="Component Canvas object" value={target.id} onChange={event=>setTargetId(event.target.value)}>
+              {objects.map(node=><option key={node.id} value={node.id}>{node.name.split(" / ").at(-1)?.replaceAll("_"," ")}</option>)}
+            </select>
+          </label>}
+          <div className="production-button-row">
+            <button ref={canvasLauncher} type="button" className="secondary-button" disabled={!target}
+              onClick={()=>target&&onOpenCanvas({nodeId:target.id,aspect:aspect.label,mode})}>
+              <ArrowUpRight size={14} aria-hidden="true"/> Edit objects
+            </button>
+            <button className="text-button" disabled={editor.blocked || locked} onClick={() => void editor.send("detach")}>Detach, keep objects</button>
+          </div>
+        </>}
+      </section>
+    </div>
+    {instance && scene && <ComponentRevisionReview review={revisionReview} headingRef={reviewHeading} savedNodes={scene.nodes}
+      renderScene={(reviewNodes,label)=><div className="component-preview-mat" style={{aspectRatio:"16 / 9"}}>
+        <SceneCompositionStudy scene={scene} nodes={reviewNodes} frameRate={displayProfile?.frame_rate}
+          cameraReframes={project.production_design?.camera_reframes} time={localTime} background={background}
+          ink={inheritedTextInk(project.visual_language.palette)} label={label}/>
+      </div>}/>}
+    {expanded && scene && expandedNodes && <ExpandedStudy nodes={expandedNodes} width={aspect.width} height={aspect.height}
+      time={localTime} duration={maxTime} background={background} ink={inheritedTextInk(project.visual_language.palette)}
+      textOverrides={expandedProfile?resolvedProfileTextOverrides(expandedNodes,expandedProfile):displayProfile?.text_overrides}
+      onSeek={time=>onSeek(seconds(scene.start)+time)} onClose={()=>setExpanded(false)}/>}
+  </section>;
 }
 
 const evidenceLabels = {
@@ -1132,6 +1253,8 @@ type ProductionTool = (typeof productionToolGroups)[number]["tools"][number][0];
 export default function ProductionDesignWorkspace(props:{timelineRequest?:TimelineEditorRequest|null;onTimelineRequestHandled?:(nonce:number)=>void;sourceServices:NativeSourceServices;graphServices:Pick<SemanticGraphWorkbenchProps,"commit"|"readContext"|"outcomeTransport"|"refreshProject"|"openReview"|"openRender">;project:Project;scene:Scene|null;commit:Commit; commitCamera:(change:Change)=>Promise<Project>;commitScoped:(change:ScopedMutationChange,requestId:string)=>Promise<Project>;refreshScopedProject:(source:Project)=>Promise<Project>;busy:boolean;playhead:number;onSeek:(time:number)=>void;onSelectScene:(id:string)=>void;onOpenCanvas:()=>void;onOpenCraft?:(route:CraftRoute,definition:CraftDefinition,selection:CraftLibrarySelection,audioTarget?:CraftAudioTarget)=>void;craftContext?:CraftSourceContext;restoredCraft?:CraftLibrarySelection;onCraftRestored?:()=>void;onAbandonCraft?:()=>void;captureResumeDraft?:CaptureSourceDraft;restoredBoardOrigin?:SourceBoardOrigin;onCaptureResumed?:()=>void;
   onOpenCaptureMedia?:(draft:CaptureSourceDraft,boardOrigin?:SourceBoardOrigin)=>void;
   onRestoreBoardOrigin?:(origin:SourceBoardOrigin)=>void;desktopMode?:boolean;
+  resumeComponent?:ComponentCanvasResume;onComponentResumed?:()=>void;
+  onOpenComponentCanvas:(view:ComponentCanvasView,pattern:CraftDefinition|null)=>void;
   resumeStage?:StageCanvasResume;onStageResumed?:()=>void;
   onOpenStageCanvas:(view:StageCanvasView,pattern:CraftDefinition|null)=>void;
   resumeGeneration?:GenerationMediaView;onGenerationResumed?:()=>void;
@@ -1141,8 +1264,9 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   resumeProcedural?:ProceduralCanvasResume;onProceduralResumed?:()=>void;
   onOpenProceduralCanvas?:(view:ProceduralCanvasView,pattern:CraftDefinition|null)=>void;
   nativeSourceEntry?:NativeSourceEntry;onLeaveNativeSource?:()=>void;onOpenRender:()=>void;onOpenInspectionRender?:()=>void;initialNativeInspection?:boolean;resumeEvaluationLauncher?:string;onEvaluationResumed?:()=>void;onOpenEvaluationCanvas?:(target:EvaluationCanvasTarget)=>void;resumeDistillationInstanceId?:string;onDistillationResumed?:()=>void;onOpenDistillationInstance?:(instanceId:string)=>void;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null}) {
-  const [tab, setTab] = useState<ProductionTool>(() => props.nativeSourceEntry ? "sources" : props.initialNativeInspection ? "inspection" : props.resumeEvaluationLauncher ? "evaluator" : props.resumeDistillationInstanceId ? "distillation" : props.resumeProcedural ? "procedural" : props.resumeMeasured ? "data" : props.resumeGeneration ? "generation" : props.resumeStage ? "stage" : props.restoredCraft ? "library" : props.captureResumeDraft ? "captures" : "component");
+  const [tab, setTab] = useState<ProductionTool>(() => props.nativeSourceEntry ? "sources" : props.initialNativeInspection ? "inspection" : props.resumeEvaluationLauncher ? "evaluator" : props.resumeDistillationInstanceId ? "distillation" : props.resumeProcedural ? "procedural" : props.resumeMeasured ? "data" : props.resumeGeneration ? "generation" : props.resumeStage ? "stage" : props.resumeComponent ? "component" : props.restoredCraft ? "library" : props.captureResumeDraft ? "captures" : "component");
   const productionHeading = useRef<HTMLHeadingElement>(null);
+  const componentHeading = useRef<HTMLHeadingElement>(null);
   const planHeading = useRef<HTMLHeadingElement>(null);
   const patchHeading = useRef<HTMLHeadingElement>(null);
   const craftHeading = useRef<HTMLHeadingElement>(null);
@@ -1166,9 +1290,9 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
     setBoardOrigin({ scope: boardScope, sceneId: scene?.id ?? null, sceneTime, profileId: props.displayProfile?.id ?? null });
     setTab("captures");
   };
-  const enteredFromSource = useRef(Boolean(props.restoredCraft || props.captureResumeDraft || props.nativeSourceEntry || props.resumeProcedural || props.resumeMeasured || props.resumeGeneration || props.resumeStage));
+  const enteredFromSource = useRef(Boolean(props.restoredCraft || props.captureResumeDraft || props.nativeSourceEntry || props.resumeProcedural || props.resumeMeasured || props.resumeGeneration || props.resumeStage || props.resumeComponent));
   useLayoutEffect(() => {
-    if (!enteredFromSource.current) productionHeading.current?.focus();
+    if (!enteredFromSource.current && tab !== "component") productionHeading.current?.focus();
   }, []);
   const graphHeading = useRef<HTMLHeadingElement>(null);
   const inspectionHeading = useRef<HTMLHeadingElement>(null);
@@ -1221,10 +1345,10 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
     }
   }, [tab]);
   const [repairDraft,setRepairDraft]=useState<NativeReviewRepairDraft|null>(null);
-  const [catalogChoice,setCatalogChoice]=useState<CraftDefinition|null>(props.resumeProcedural?.pattern ?? props.resumeMeasured?.pattern ?? props.resumeStage?.pattern ?? null);
+  const [catalogChoice,setCatalogChoice]=useState<CraftDefinition|null>(props.resumeProcedural?.pattern ?? props.resumeMeasured?.pattern ?? props.resumeStage?.pattern ?? props.resumeComponent?.pattern ?? null);
   const showingCraftSource = Boolean(catalogChoice && props.craftContext);
   useLayoutEffect(() => {
-    if (!showingCraftSource || tab === "procedural" || tab === "data" || tab === "stage") return;
+    if (!showingCraftSource || tab === "procedural" || tab === "data" || tab === "stage" || tab === "component") return;
     craftHeading.current?.focus({ preventScroll: true });
     craftHeading.current?.scrollIntoView({ block: "start" });
   }, [showingCraftSource, tab]);
@@ -1251,6 +1375,10 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
     setTab("inspection");
   } : undefined;
   const selectTool = (next: ProductionTool) => {
+    if (tab === "component" && next === "component") {
+      componentHeading.current?.focus({preventScroll:true});
+      componentHeading.current?.scrollIntoView({block:"start",inline:"nearest"});
+    }
     if (tab === "patch" && next === "patch") patchHeading.current?.focus();
     if (tab === "patch" && next !== "patch") setRepairDraft(null);
     if (next === "library" && props.craftContext) { backToCraft(); return; }
@@ -1303,7 +1431,9 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
       <div className="production-tool-content">
         {tab !== "library" && catalogChoice && props.craftContext &&
           <CraftSourceBar context={{ ...props.craftContext, onReturn: backToCraft }} headingRef={craftHeading} />}
-    {tab==="library"?<CraftLibraryWorkbench onOpen={openCraft} restored={props.restoredCraft} onRestored={props.onCraftRestored}/>:tab==="component"?<HeroWorkbench key={productionScope(props.project,{kind:"hero",sceneId:props.scene?.id ?? null})} {...props} catalogChoice={catalogChoice}/>:tab==="stage"?<ProductStageWorkbench {...props} commit={props.commitCamera} catalogChoice={catalogChoice}
+    {tab==="library"?<CraftLibraryWorkbench onOpen={openCraft} restored={props.restoredCraft} onRestored={props.onCraftRestored}/>:tab==="component"?<HeroWorkbench key={productionScope(props.project,{kind:"hero",sceneId:props.scene?.id ?? null})} {...props} catalogChoice={catalogChoice}
+      headingRef={componentHeading} resume={props.resumeComponent} onResumed={props.onComponentResumed} showsCraftContext={showingCraftSource}
+      onOpenCanvas={view=>props.onOpenComponentCanvas(view,catalogChoice)}/>:tab==="stage"?<ProductStageWorkbench {...props} commit={props.commitCamera} catalogChoice={catalogChoice}
       resume={props.resumeStage} onResumed={props.onStageResumed} showsCraftContext={showingCraftSource}
       onOpenCanvas={view=>props.onOpenStageCanvas(view,catalogChoice)}/>:tab==="camera"?<CameraReframeWorkbench {...props}/>:tab==="boundary"?<SceneBoundaryWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch,props.scene?.id ?? null])} {...props}/>:tab==="graph"?<SemanticGraphWorkbench {...props} {...props.graphServices} headingRef={graphHeading} preferredKind={craftGraphKind(catalogChoice)}/>:tab==="plan"?<PlanWorkbench key={productionScope(props.project,{kind:"plan"})} {...props} headingRef={planHeading}/>:tab==="brand"?<BrandTasteWorkbench project={props.project} commit={props.commitCamera} busy={props.busy}/>:tab==="sources"?<SourcesWorkbench {...props} catalogChoice={catalogChoice}/>:tab==="captures"?<CaptureSourceWorkbench key={timelineSelectionScope(props.project)} project={props.project} commit={props.commitCamera} busy={props.busy}
       restoredDraft={props.captureResumeDraft} onRestored={props.onCaptureResumed} desktopMode={props.desktopMode}

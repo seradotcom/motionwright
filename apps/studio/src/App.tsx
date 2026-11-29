@@ -114,6 +114,7 @@ import type { CraftSourceContext } from "./CraftSourceBar";
 import type { CaptureSourceDraft } from "./CaptureSourceWorkbench";
 import type { ProceduralCanvasResume } from "./ProceduralFieldWorkbench";
 import type { StageCanvasResume } from "./ProductStageWorkbench";
+import type { ComponentCanvasResume } from "./ProductionDesignWorkspace";
 import type { MeasuredReturnView } from "./MeasuredDataWorkbench";
 import type { GenerationMediaView } from "./GenerationOutputReview";
 import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
@@ -1877,6 +1878,9 @@ export default function App() {
   const [proceduralNavigation, setProceduralNavigation] = useState<{
     position: SourceBoardOrigin; view: ProceduralCanvasResume; destination: "Canvas" | "Production";
   } | null>(null);
+  const [componentNavigation, setComponentNavigation] = useState<{
+    position: SourceBoardOrigin; view: ComponentCanvasResume; destination: "Canvas" | "Production";
+  } | null>(null);
   const [stageNavigation, setStageNavigation] = useState<{
     position: SourceBoardOrigin; view: StageCanvasResume; destination: "Canvas" | "Production";
   } | null>(null);
@@ -2224,6 +2228,11 @@ export default function App() {
   useEffect(() => {
     if (proceduralNavigation && !activeProcedural) setProceduralNavigation(null);
   }, [proceduralNavigation, activeProcedural]);
+  const activeComponent = componentNavigation?.position.scope === deliveryScope && componentNavigation.destination === workspace
+    && project?.scenes.some(scene => scene.id === componentNavigation.position.sceneId) ? componentNavigation : null;
+  useEffect(() => {
+    if (componentNavigation && !activeComponent) setComponentNavigation(null);
+  }, [componentNavigation, activeComponent]);
   const activeStage = stageNavigation?.position.scope === deliveryScope && stageNavigation.destination === workspace
     && project?.scenes.some(scene => scene.id === stageNavigation.position.sceneId) ? stageNavigation : null;
   useEffect(() => {
@@ -2248,6 +2257,7 @@ export default function App() {
   const inspectingCraftTool = craftNavigation?.scope === deliveryScope && craftNavigation.destination === "Production"
     && ((activeProcedural?.destination === "Canvas" && Boolean(activeProcedural.view.pattern)) ||
       (activeStage?.destination === "Canvas" && Boolean(activeStage.view.pattern)) ||
+      (activeComponent?.destination === "Canvas" && Boolean(activeComponent.view.pattern)) ||
       ((activeMeasured?.destination === "Canvas" || activeMeasured?.destination === "Media" || inspectingMeasuredMedia)
         && Boolean(measuredNavigation?.view.pattern)));
   const activeCraft = craftNavigation?.scope === deliveryScope && craftNavigation.destination === workspace &&
@@ -3037,6 +3047,18 @@ export default function App() {
             setTimelineEditorRequest(null);
             setWorkspace("Canvas");
           }}
+          resumeComponent={activeComponent?.view}
+          onComponentResumed={() => setComponentNavigation(null)}
+          onOpenComponentCanvas={(view, pattern) => {
+            if (!selectedScene?.nodes.some(node => node.id === view.nodeId)) return;
+            const scope = scopedDraftScope(project, selectedScene);
+            setComponentNavigation({ position: rememberProductionPosition(), view: {...view, pattern}, destination: "Canvas" });
+            selectAssistantObject(scope, view.nodeId);
+            pendingEditorFocus.current = { scope, workspace: "Canvas", nodeId: view.nodeId };
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Canvas");
+          }}
           resumeStage={activeStage?.view}
           onStageResumed={() => setStageNavigation(null)}
           onOpenStageCanvas={(view, pattern) => {
@@ -3134,6 +3156,11 @@ export default function App() {
             setPlayhead(seconds(previous.start) + (time < duration ? time : lastFramingTime(duration)));
             setPlaying(false);
             setEvaluationNavigation({ ...activeEvaluationNavigation, destination: "Production" });
+            setWorkspace("Production");
+          } : undefined}
+          onReturnToComponent={activeComponent ? () => {
+            restoreProductionPosition(activeComponent.position);
+            setComponentNavigation({ ...activeComponent, destination: "Production" });
             setWorkspace("Production");
           } : undefined}
           onReturnToStage={activeStage ? () => {
