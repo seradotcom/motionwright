@@ -2090,6 +2090,14 @@ export default function App() {
   const describedAssets = useMemo(() => savedAssets ? describeProjectAssets(savedAssets, productionDesign) : [],
     [savedAssets, productionDesign]);
   const workspaceOwnsInspector = workspace === "Production" || workspace === "Media";
+  const activateInspectorPanel = (target: "inspector" | "assistant") => {
+    if (target === "inspector") setInspectorOpen(true);
+    setAssistantOpen(target === "assistant");
+  };
+  const closeAssistantPanel = () => {
+    setAssistantOpen(false);
+    assistantToggle.current?.focus();
+  };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const rememberDeliveryProfile = useCallback((id: string) => {
     if (deliveryScope) setRememberedDeliveryProfile({ scope: deliveryScope, id });
@@ -2992,7 +3000,8 @@ export default function App() {
             </section>
             : renderWorkspace()}</div>
         </div>
-        <div className="workspace-inspector" hidden={!assistantOpen && (workspaceOwnsInspector || !inspectorOpen)}
+        <div className={"workspace-inspector" + (workspaceOwnsInspector ? "" : " has-panel-tabs")}
+          hidden={!assistantOpen && (workspaceOwnsInspector || !inspectorOpen)}
           onKeyDown={event => {
             if (event.key !== "Escape" || event.defaultPrevented) return;
             if (assistantOpen) {
@@ -3005,15 +3014,39 @@ export default function App() {
               inspectorToggle.current?.focus();
             }
           }}>
-          {!workspaceOwnsInspector && <div id="studio-inspector-panel" className="inspector-surface" hidden={assistantOpen}>
+          {!workspaceOwnsInspector && <div className="inspector-tabs">
+            <div role="tablist" aria-label="Inspector panels" onKeyDown={event => {
+              const target = event.key === "Home" ? "inspector" : event.key === "End" ? "assistant"
+                : event.key === "ArrowLeft" || event.key === "ArrowRight" ? assistantOpen ? "inspector" : "assistant" : null;
+              if (!target) return;
+              event.preventDefault();
+              activateInspectorPanel(target);
+              event.currentTarget.querySelector<HTMLButtonElement>("#studio-" + target + "-tab")?.focus();
+            }}>
+              <button type="button" role="tab" id="studio-inspector-tab" aria-controls="studio-inspector-panel"
+                aria-selected={!assistantOpen} tabIndex={assistantOpen ? -1 : 0}
+                onClick={() => activateInspectorPanel("inspector")}>Inspector</button>
+              <button type="button" role="tab" id="studio-assistant-tab" aria-controls="studio-assistant-panel"
+                aria-selected={assistantOpen} tabIndex={assistantOpen ? 0 : -1}
+                onClick={() => activateInspectorPanel("assistant")}>
+                <MessageSquareText size={15} aria-hidden="true" />Assistant
+              </button>
+            </div>
+            {assistantOpen && <IconButton label="Close assistant" onClick={closeAssistantPanel}><X size={15} /></IconButton>}
+          </div>}
+          {!workspaceOwnsInspector && <div id="studio-inspector-panel" className="inspector-surface"
+            role="tabpanel" aria-labelledby="studio-inspector-tab" hidden={assistantOpen}>
             <SceneInspector panelRef={inspectorPanel} project={project} scene={selectedScene} commit={commit} commitScene={commitCamera}
               commitBeat={commitCamera} rate={timebaseRate} mode={displayMode} rendererLabels={rendererLabels} />
           </div>}
-          <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}>
+          <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}
+            role={workspaceOwnsInspector ? undefined : "tabpanel"}
+            aria-labelledby={workspaceOwnsInspector ? undefined : "studio-assistant-tab"}>
             <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene}
+              showHeader={workspaceOwnsInspector}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
-              onClose={() => { setAssistantOpen(false); assistantToggle.current?.focus(); }}
+              onClose={closeAssistantPanel}
               onReview={draft => {
                 if (!proposalScope || busy) return;
                 setProposalReview({ scope: proposalScope, workspace, draft });

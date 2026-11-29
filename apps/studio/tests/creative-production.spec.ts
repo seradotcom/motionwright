@@ -115,8 +115,18 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const original = (await body.innerText()).trim();
   await body.click();
   const assistant = page.getByRole("button", { name: "Assistant", exact: true });
-  await assistant.click();
+  const panels = page.getByRole("tablist", { name: "Inspector panels", exact: true });
+  const inspectorTab = panels.getByRole("tab", { name: "Inspector", exact: true });
+  const assistantTab = panels.getByRole("tab", { name: "Assistant", exact: true });
+  await expect(inspectorTab).toHaveAttribute("aria-selected", "true");
+  await inspectorTab.press("ArrowRight");
+  await expect(assistantTab).toBeFocused();
+  await expect(assistantTab).toHaveAttribute("aria-selected", "true");
   const dock = page.getByRole("complementary", { name: "Assistant", exact: true });
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Close assistant", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect.poll(() => dock.evaluate(panel => panel.contains(document.activeElement))).toBe(true);
   await expect(dock.getByLabel("Editing scope")).toHaveValue("selection");
   await dock.getByLabel("Editing instruction").fill("Shorten the body copy.");
   const [download] = await Promise.all([
