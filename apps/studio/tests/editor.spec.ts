@@ -555,6 +555,7 @@ test("optional renderers stay closed until a reviewed project extension is expli
 
   await page.getByRole("button", { name: "Integrations", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Integrations" })).toBeVisible();
+  await page.getByText("Other runtime capabilities", { exact: true }).click();
   await expect(page.getByText("UPSTREAM GATE", { exact: true })).toBeVisible();
   await expect(page.getByText("CONTRACT ONLY", { exact: true })).toBeVisible();
   await expect(page.getByText("Remotion closed", { exact: true })).toBeVisible();
