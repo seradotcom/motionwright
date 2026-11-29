@@ -445,6 +445,11 @@ class PreparationOutputOwnershipTests(unittest.TestCase):
         changed.write_bytes(raw + b"\nraise AssertionError('must never execute')\n")
         with self.assertRaisesRegex(reader.ReadRejected, "physical_reader_dependency_digest"):
             reader.load(changed, reader.OUTER_SHA, "changed_dependency_fixture")
+        bounded_path = path.with_name("result_session_bounded.py")
+        self.assertEqual(reader.sha(bounded_path.read_bytes()), reader.BOUNDED_SHA)
+        bounded = reader.load(bounded_path, reader.BOUNDED_SHA, "bounded_dependency_fixture")
+        oracle_path = bounded_path.parent.parent / "native_fixedtxt_g2_admission.py"
+        self.assertEqual(reader.sha(oracle_path.read_bytes()), bounded.SOURCE_SHA256)
         typed_path = Path(typed.__file__)
         self.assertEqual(reader.sha(typed_path.read_bytes()), reader.TYPED_PROBE_SHA)
         typed_loaded = reader.load(typed_path, reader.TYPED_PROBE_SHA, "typed_dependency_fixture")
