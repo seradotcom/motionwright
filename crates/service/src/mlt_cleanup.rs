@@ -22,10 +22,12 @@ pub enum MltCloseDisposition {
     OutcomeUnknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MltClosureProjection {
     pub disposition: Option<MltCloseDisposition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retryable_attempt_id: Option<Uuid>,
 }
 
 fn confirmed_close(payload: &Value) -> bool {
@@ -297,19 +299,25 @@ fn retained_disposition(
     source: &RetainedMltClose,
     start: &ProductionReceipt,
     result: OrderedReceipt<'_>,
-) -> Option<MltCloseDisposition> {
+) -> MltClosureProjection {
+    let unknown = MltClosureProjection {
+        disposition: Some(MltCloseDisposition::OutcomeUnknown),
+        retryable_attempt_id: None,
+    };
     let mut request = source.request_id.clone();
-    let mut prior = None;
+    let mut prior = MltClosureProjection::default();
     for _ in 0..32 {
         let Some(rows) = close_rows.get(request.as_str()) else {
             return prior;
         };
         let [(intent_position, intent), (_, terminal)] = rows.as_slice() else {
-            return Some(MltCloseDisposition::OutcomeUnknown);
+            return unknown;
         };
+        let attempt_id = intent.payload.get("closure_attempt_id");
         if *intent_position <= result.0
             || intent.stage != "dispatching"
             || intent.id == terminal.id
+            || attempt_id != terminal.payload.get("closure_attempt_id")
             || [intent, terminal].iter().any(|receipt| {
                 receipt.project_id != result.1.project_id
                     || receipt.generation != result.1.generation
@@ -322,21 +330,29 @@ fn retained_disposition(
                     || receipt.payload["start_request"].as_str() != Some(start.request_id.as_str())
             })
         {
-            return Some(MltCloseDisposition::OutcomeUnknown);
+            return unknown;
         }
         let disposition = mlt_close_receipt_disposition(terminal);
+        let mut projection = MltClosureProjection {
+            disposition: Some(disposition),
+            retryable_attempt_id: None,
+        };
         if disposition != MltCloseDisposition::ConfirmationUnavailable {
-            return Some(disposition);
+            return projection;
         }
-        prior = Some(disposition);
+        projection.retryable_attempt_id = attempt_id
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .filter(|id| !id.is_nil());
+        prior = projection;
         request = format!("{}:after:{}", source.request_id, terminal.id);
     }
-    Some(MltCloseDisposition::OutcomeUnknown)
+    unknown
 }
 
 pub(crate) struct MltClosures<'a> {
     timelines: BTreeMap<TimelineKey<'a>, RetainedMltClose>,
-    dispositions: BTreeMap<Uuid, MltCloseDisposition>,
+    dispositions: BTreeMap<Uuid, MltClosureProjection>,
 }
 
 impl<'a> MltClosures<'a> {
@@ -394,13 +410,14 @@ impl<'a> MltClosures<'a> {
             ) else {
                 continue;
             };
-            if let Some(disposition) = retained_disposition(
+            let closure = retained_disposition(
                 &close_rows,
                 &source,
                 start_intent,
                 (*terminal_position, result_terminal),
-            ) {
-                dispositions.insert(source.result_id, disposition);
+            );
+            if closure.disposition.is_some() {
+                dispositions.insert(source.result_id, closure);
             }
             timelines.insert(key, source);
         }
@@ -424,9 +441,12 @@ impl<'a> MltClosures<'a> {
         {
             return None;
         }
-        Some(MltClosureProjection {
-            disposition: self.dispositions.get(&original.result_id).copied(),
-        })
+        Some(
+            self.dispositions
+                .get(&original.result_id)
+                .copied()
+                .unwrap_or_default(),
+        )
     }
 }
 
@@ -602,7 +622,12 @@ pub(crate) fn derive_mlt_cleanup_inventory(
             historical: 0,
         };
         for ((_, revision, _), source) in &retained.timelines {
-            if retained.dispositions.get(&source.result_id) == Some(&MltCloseDisposition::Closed) {
+            if retained
+                .dispositions
+                .get(&source.result_id)
+                .and_then(|closure| closure.disposition)
+                == Some(MltCloseDisposition::Closed)
+            {
                 if *revision == project.revision {
                     confirmed.current_revision += 1;
                 } else {

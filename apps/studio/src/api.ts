@@ -397,22 +397,67 @@ async function issueEffectGrant(
   });
 }
 
+function mltCloseKey(project: Pick<Project, "id" | "generation" | "revision">, rootRequestId: string) {
+  return "motionwright:mlt-close:v1:" + JSON.stringify([
+    project.id, project.generation, project.revision, rootRequestId,
+  ]);
+}
+
+export function mltClosureNeedsReceipt(
+  project: Pick<Project, "id" | "generation" | "revision">, rootRequestId: string,
+) {
+  return readPendingEffect(mltCloseKey(project, rootRequestId)) !== null;
+}
+
+export function reconcileMltClosureReceipt(project: Project, job: ProductionJobProjection) {
+  const closure = job.mlt_closure;
+  if (job.provider === "driver:mlt-video" && job.generation === project.generation && job.revision === project.revision
+    && closure?.disposition === "confirmation_unavailable" && typeof closure.retryable_attempt_id === "string") {
+    clearPendingEffect(mltCloseKey(project, job.root_request_id), closure.retryable_attempt_id);
+  }
+}
+
 export async function closeOriginalMltProject(
   project: Project, rootRequestId: string,
 ): Promise<import("./types").MltCloseDisposition> {
+  const key = mltCloseKey(project, rootRequestId);
+  if (readPendingEffect(key) !== null) return "outcome_unknown";
   const grant = await issueEffectGrant("close_mlt_project", project, rootRequestId);
-  const disposition = await invoke<unknown>("close_original_mlt_project", { request: {
-    project_id: project.id,
-    generation: project.generation,
-    revision: project.revision,
-    root_request_id: rootRequestId,
-    effect_grant: grant.token,
-  } });
-  if (disposition !== "closed" && disposition !== "confirmation_unavailable"
-      && disposition !== "refused" && disposition !== "outcome_unknown") {
-    throw new Error("The original MLT closure result could not be recognized.");
+  if (readPendingEffect(key) !== null) return "outcome_unknown";
+
+  // Keep the request fenced even if the WebView stops before receiving IPC.
+  const pending = crypto.randomUUID();
+  localStorage.setItem(key, pending);
+  if (readPendingEffect(key) !== pending) {
+    throw new Error("The MLT closure could not be retained before dispatch.");
   }
-  return disposition;
+
+  let disposition: unknown;
+  try {
+    disposition = await invoke<unknown>("close_original_mlt_project", { request: {
+      project_id: project.id,
+      generation: project.generation,
+      revision: project.revision,
+      root_request_id: rootRequestId,
+      effect_grant: grant.token,
+      attempt_id: pending,
+    } });
+  } catch (cause) {
+    const rejection = cause as Record<string, unknown> | null;
+    if (rejection?.kind === "mlt_close_not_dispatched" && rejection.root_request_id === rootRequestId
+        && rejection.project_id === project.id && rejection.generation === project.generation
+        && rejection.revision === project.revision && rejection.attempt_id === pending
+        && typeof rejection.message === "string") {
+      clearPendingEffect(key, pending);
+      throw new Error(rejection.message);
+    }
+    return "outcome_unknown";
+  }
+  if (disposition === "closed" || disposition === "confirmation_unavailable" || disposition === "refused") {
+    clearPendingEffect(key, pending);
+    return disposition;
+  }
+  return "outcome_unknown";
 }
 
 const desktopFileImport: FileImportTransport = {
@@ -3108,23 +3153,23 @@ function privateDeliveryKey(project: Project, deliverableId: string) {
   return ["motionwright", "private-delivery", "v1", project.id, project.generation, deliverableId].join(":");
 }
 
-function readPendingPrivateDelivery(key: string): string | null | undefined {
+function readPendingEffect(key: string): string | null | undefined {
   try { return localStorage.getItem(key); }
   catch { return undefined; }
 }
 
 export function privateDeliveryNeedsInspection(project: Project, deliverableId: string) {
-  return readPendingPrivateDelivery(privateDeliveryKey(project, deliverableId)) !== null;
+  return readPendingEffect(privateDeliveryKey(project, deliverableId)) !== null;
 }
 
 function requirePrivateDeliveryReady(key: string) {
-  if (readPendingPrivateDelivery(key) !== null) {
+  if (readPendingEffect(key) !== null) {
     throw new Error("Inspect the slot before another private delivery.");
   }
 }
 
-function clearPendingPrivateDelivery(key: string, pending: string) {
-  if (readPendingPrivateDelivery(key) !== pending) return;
+function clearPendingEffect(key: string, pending: string) {
+  if (readPendingEffect(key) !== pending) return;
   try { localStorage.removeItem(key); }
   catch { /* Keep effects fenced if local retention is unavailable. */ }
 }
@@ -3155,7 +3200,7 @@ function privateDeliveryFailure(cause: unknown, subject: string) {
 export async function inspectPrivateDelivery(project: Project, deliverableId: string) {
   if (!isTauri()) throw new Error("Private delivery requires the desktop runtime.");
   const key = privateDeliveryKey(project, deliverableId);
-  const pending = readPendingPrivateDelivery(key);
+  const pending = readPendingEffect(key);
   const inspection = await invoke<PrivateDeliveryInspection>("inspect_private_delivery", {
     request: { project_id: project.id, generation: project.generation, deliverable_id: deliverableId },
   });
@@ -3172,7 +3217,7 @@ export async function inspectPrivateDelivery(project: Project, deliverableId: st
     throw new Error("Private delivery returned a different slot.");
   }
   if (typeof pending === "string" && privateDeliveryResolved(inspection, pending)) {
-    clearPendingPrivateDelivery(key, pending);
+    clearPendingEffect(key, pending);
   }
   return manifest;
 }
@@ -3204,7 +3249,7 @@ export async function commitPrivateDelivery(project: Project, prepared: Prepared
   requirePrivateDeliveryReady(key);
   const pending = JSON.stringify(prepared.plan);
   localStorage.setItem(key, pending);
-  if (readPendingPrivateDelivery(key) !== pending) {
+  if (readPendingEffect(key) !== pending) {
     throw new Error("The private delivery could not be retained before dispatch.");
   }
   let manifest: PrivateDeliveryManifest;
@@ -3214,7 +3259,7 @@ export async function commitPrivateDelivery(project: Project, prepared: Prepared
     });
   } catch (cause) {
     const failure = privateDeliveryFailure(cause, prepared.subject);
-    if (failure?.certainty === "not_started") clearPendingPrivateDelivery(key, pending);
+    if (failure?.certainty === "not_started") clearPendingEffect(key, pending);
     throw failure ? new Error(failure.message) : cause;
   }
   const plan = manifest.plan, expected = prepared.plan;
@@ -3225,7 +3270,7 @@ export async function commitPrivateDelivery(project: Project, prepared: Prepared
     || plan.artifact.size_bytes !== expected.artifact.size_bytes) {
     throw new Error("Private delivery returned a different receipt. Inspect the slot.");
   }
-  clearPendingPrivateDelivery(key, pending);
+  clearPendingEffect(key, pending);
   return manifest;
 }
 
