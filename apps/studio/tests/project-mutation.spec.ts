@@ -245,6 +245,18 @@ test("a pending portable restore cannot race source edits or publish into anothe
         total_blob_bytes: "1024", rotates_generation: true, fingerprint: (++inspections === 1 ? "a" : "b").repeat(64),
       };
       if (command === "issue_effect_grant") return { token: "synthetic-no-native-authority" };
+      if (command === "export_project_bundle") {
+        const request = args?.request;
+        if (request?.path !== "E:/Original projects/Edición final.motionwright" ||
+            request.project_id !== current.id || request.generation !== current.generation || request.revision !== current.revision) {
+          throw new Error("Unexpected export request");
+        }
+        return {
+          destination: "E:/Unrelated project.motionwright",
+          blob_count: new Set(current.assets.map(asset => asset.content_sha256)).size,
+          total_blob_bytes: "1024",
+        };
+      }
       if (command === "import_project_bundle") {
         const fingerprint = (++attempts === 1 ? "a" : "b").repeat(64);
         if (args?.request?.path !== "/synthetic-fixture/portable.motionwright"
@@ -292,6 +304,14 @@ test("a pending portable restore cannot race source edits or publish into anothe
     __RESTORE_FIXTURE__: {calls: string[]};
   }).__RESTORE_FIXTURE__.calls.filter(call => /^(inspect_project_bundle|issue_effect_grant|import_project_bundle|export_project_bundle)$/.test(call))))
     .toEqual([]);
+  await page.getByRole("button", { name: "Export bundle", exact: true }).click();
+  await expect(page.locator(".portable-project .portable-message.error")).toContainText("Inspect the original destination");
+  await expect(page.locator(".portable-project .portable-message.success")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Verify existing export", exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => (window as unknown as {
+    __RESTORE_FIXTURE__: { calls: string[] };
+  }).__RESTORE_FIXTURE__.calls.filter(call => call === "issue_effect_grant" || call === "export_project_bundle")))
+    .toEqual(["issue_effect_grant", "export_project_bundle"]);
   await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
   await expect(page.getByLabel("Portable bundle preflight")).toContainText("Portable restored project");
   const importButton = page.getByRole("button", { name: "Import verified bundle", exact: true });
