@@ -28,20 +28,30 @@ test("owner explicitly observes only original native job; no render restart or f
   await page.addInitScript(({initial, job}) => {
     const app = window as unknown as {
       __TAURI_INTERNALS__: {invoke: (command:string,args?:Record<string,unknown>)=>Promise<unknown>};
-      __OWNER_STATUS__: {reads:number;forbidden:string[];requests:Array<Record<string,unknown>>};
+      __OWNER_STATUS__: {reads:number;forbidden:string[];requests:Array<Record<string,unknown>>;observations:number};
+      __FINISH_OWNER_STATUS__?: (error?: string) => void;
     };
-    app.__OWNER_STATUS__={reads:0,forbidden:[],requests:[]};
+    app.__OWNER_STATUS__={reads:0,forbidden:[],requests:[],observations:job.local_observations};
     app.__TAURI_INTERNALS__={invoke:async(command,args)=>{
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
         return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial));
       }
-      if(command==="production_jobs")return [structuredClone(job)];
+      if(command==="production_jobs")return [{...job, local_observations: app.__OWNER_STATUS__.observations}];
       if(command==="read_original_native_job_status"){
         app.__OWNER_STATUS__.reads++;
         const request=args?.request as Record<string,unknown>;
         app.__OWNER_STATUS__.requests.push(request);
         if(request.job_ref!==job.job_ref || request.project_id!==initial.project.id)
           throw Error("Unknown owner job");
+        if(app.__OWNER_STATUS__.reads > 1) {
+          await new Promise<void>((resolve, reject) => {
+            app.__FINISH_OWNER_STATUS__ = (error) => {
+              delete app.__FINISH_OWNER_STATUS__;
+              if(error) reject(Error(error));
+              else resolve();
+            };
+          });
+        }
         return {
           schema:"motionwright.v01-owner-native-status/1",
           job_ref:job.job_ref,
@@ -74,15 +84,39 @@ test("owner explicitly observes only original native job; no render restart or f
   await expect(originalStatus).toContainText("no result, verified pixels");
   await expect(row).toContainText("OUTCOME UNKNOWN");
   await expect(page.locator(".revision-chip").first()).toHaveText(before);
+  const refresh = page.getByRole("button", {name:"Refresh production receipts"});
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(originalStatus).toContainText("succeeded unverified");
+
+  await page.evaluate(() => { Reflect.get(window, "__OWNER_STATUS__").observations = 3; });
+  await refresh.click();
+  await expect(row).toContainText("3 observations");
+  await expect(originalStatus).toHaveCount(0);
+  await expect(row).toContainText("OUTCOME UNKNOWN");
+
+  for (const [observations, error] of [[4, undefined], [5, "status unavailable"]] as const) {
+    await button.click();
+    await page.waitForFunction(() => typeof Reflect.get(window, "__FINISH_OWNER_STATUS__") === "function");
+    await page.evaluate((count) => { Reflect.get(window, "__OWNER_STATUS__").observations = count; }, observations);
+    await refresh.click();
+    await expect(row).toContainText(observations + " observations");
+    await page.evaluate((failure) => Reflect.get(window, "__FINISH_OWNER_STATUS__")(failure), error);
+    await expect(button).toBeEnabled();
+    await expect(originalStatus).toHaveCount(0);
+    await expect(page.getByLabel("Original native status read not confirmed")).toHaveCount(0);
+  }
+
   const info=await page.evaluate(()=>(
     window as unknown as {__OWNER_STATUS__:{reads:number;forbidden:string[];requests:Array<Record<string,unknown>>}}
   ).__OWNER_STATUS__);
-  expect(info.reads).toBe(1);
+  expect(info.reads).toBe(3);
   expect(info.forbidden).toEqual([]);
-  expect(info.requests).toEqual([{
+  const expected = {
     project_id:boot.project.id,generation:boot.project.generation,
     revision:boot.project.revision,job_ref:job.job_ref,
-  }]);
+  };
+  expect(info.requests).toEqual([expected, expected, expected]);
 });
 
 test("foreign response with fake verified media is rejected, never becomes success",async({page})=>{

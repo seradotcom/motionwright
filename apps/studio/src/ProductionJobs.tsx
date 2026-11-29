@@ -43,6 +43,16 @@ function productionJobKey(projectId: string, job: ProductionJobProjection) {
   ]);
 }
 
+// The Broker read is transient. A newer committed observation for the same
+// job can supersede it without changing the saved Project revision.
+function originalJobObservationKey(projectId: string, job: ProductionJobProjection) {
+  return JSON.stringify([
+    productionJobKey(projectId, job), job.root_request_id, job.provider_generation,
+    job.state, job.applicability, job.last_command, job.last_observation,
+    job.last_observed_at, job.local_observations,
+  ]);
+}
+
 function providerLabel(provider: string) {
   if (provider === "driver:motion-canvas") return "Motion Canvas";
   if (provider === "driver:mlt-video") return "MLT";
@@ -212,9 +222,10 @@ export default function ProductionJobsWorkspace({
   const [closeError, setCloseError] = useState<string | null>(null);
   const [closures, setClosures] = useState<Record<string, MltCloseDisposition>>({});
   const [ownerReadBusy, setOwnerReadBusy] = useState<string | null>(null);
-  const [ownerReadError, setOwnerReadError] = useState<string | null>(null);
+  const [ownerReadFailure, setOwnerReadFailure] = useState<{ scope: string; observationKey: string } | null>(null);
   const [ownerStatusByJob, setOwnerStatusByJob] = useState<Record<string, {
     scope: string;
+    observationKey: string;
     observation: OwnerMotionStatusObservation;
   }>>({});
   const refreshRef = useRef<() => void>(() => {});
@@ -326,7 +337,7 @@ export default function ProductionJobsWorkspace({
     setMltInventoryBusy(false);
     setMltInventoryError(null);
     setOwnerReadBusy(null);
-    setOwnerReadError(null);
+    setOwnerReadFailure(null);
     setOwnerStatusByJob({});
     setLoading(desktopMode);
     setRefreshing(false);
@@ -419,8 +430,9 @@ export default function ProductionJobsWorkspace({
       || !["outcome_unknown", "cancel_requested"].includes(job.state)) return;
     const currentKey = historyKey;
     const selectedJobKey = productionJobKey(project.id, job);
+    const observationKey = originalJobObservationKey(project.id, job);
     setOwnerReadBusy(selectedJobKey);
-    setOwnerReadError(null);
+    setOwnerReadFailure(null);
     try {
       const observation = await readOriginalNativeJobStatus(project, job.job_ref);
       if (historyKeyRef.current !== currentKey) return;
@@ -435,11 +447,11 @@ export default function ProductionJobsWorkspace({
       }
       setOwnerStatusByJob((prior) => ({
         ...prior,
-        [selectedJobKey]: { scope: currentKey, observation },
+        [selectedJobKey]: { scope: currentKey, observationKey, observation },
       }));
     } catch {
       if (historyKeyRef.current === currentKey) {
-        setOwnerReadError("Original read-only status was not confirmed. The local job stays UNKNOWN or cancellation pending. Do not retry the render automatically.");
+        setOwnerReadFailure({ scope: currentKey, observationKey });
       }
     } finally {
       if (historyKeyRef.current === currentKey) setOwnerReadBusy(null);
@@ -503,10 +515,14 @@ export default function ProductionJobsWorkspace({
 
   function originalStatusFor(job: ProductionJobProjection) {
     const stored = ownerStatusByJob[productionJobKey(project.id, job)];
-    return stored?.scope === historyKey ? stored.observation : undefined;
+    return stored?.scope === historyKey
+      && stored.observationKey === originalJobObservationKey(project.id, job)
+      ? stored.observation : undefined;
   }
 
   const visibleJobs = historyOpen ? historicalJobs : jobs;
+  const showOwnerReadFailure = ownerReadFailure?.scope === historyKey
+    && visibleJobs.some((job) => originalJobObservationKey(project.id, job) === ownerReadFailure.observationKey);
   const recovery = nativeRecoveryWarning(project, visibleJobs);
   const waitingForFirstPage = historyOpen ? historicalLoading && historicalJobs.length === 0 : loading;
 
@@ -618,10 +634,10 @@ export default function ProductionJobsWorkspace({
         </div>
       )}
       {closeError && <div className="jobs-inline-error" role="alert">{closeError}</div>}
-      {ownerReadError && (
+      {showOwnerReadFailure && (
         <div className="jobs-inline-error" role="alert" aria-label="Original native status read not confirmed">
           <TriangleAlert size={15} aria-hidden="true" />
-          <span>{ownerReadError}</span>
+          <span>Original read-only status was not confirmed. The local job stays UNKNOWN or cancellation pending. Do not retry the render automatically.</span>
         </div>
       )}
       {historyOpen && (
