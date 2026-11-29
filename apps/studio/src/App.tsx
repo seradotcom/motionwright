@@ -974,55 +974,55 @@ function DeliverView({
   const [portableStatus, setPortableStatus] = useState<string | null>(null);
   const [portableError, setPortableError] = useState<string | null>(null);
 
-  const destinationPickerTurn = useRef(0);
+  const exportTurn = useRef(0);
   const destinationScope = JSON.stringify([desktopMode, project.id, project.generation, project.revision]);
   useLayoutEffect(() => {
     setPortableBusy(current => current === "choose_export" || current === "verify_export" ? null : current);
-    return () => { destinationPickerTurn.current++; };
+    return () => { exportTurn.current++; };
   }, [destinationScope]);
 
   const chooseExportDestination = async () => {
     if (!desktopMode || portableBusy !== null) return;
-    const turn = ++destinationPickerTurn.current;
+    const turn = ++exportTurn.current;
     setPortableBusy("choose_export");
     setPortableError(null);
     try {
       const path = await chooseBundleExportDestination(project, "portable_project");
-      if (destinationPickerTurn.current === turn && path !== null && path !== exportPath) {
+      if (exportTurn.current === turn && path !== null && path !== exportPath) {
         setExportPath(path);
         setPortableStatus(null);
       }
     } catch (reason) {
-      if (destinationPickerTurn.current === turn) {
+      if (exportTurn.current === turn) {
         setPortableError(reason instanceof Error ? reason.message : String(reason));
       }
     } finally {
-      if (destinationPickerTurn.current === turn) setPortableBusy(null);
+      if (exportTurn.current === turn) setPortableBusy(null);
     }
   };
 
   const verifyExistingExport = async () => {
     if (!desktopMode || portableBusy !== null) return;
-    const turn = ++destinationPickerTurn.current;
+    const turn = ++exportTurn.current;
     setPortableBusy("verify_export");
     setPortableError(null);
     try {
       const path = await choosePortableProjectSource("folder");
-      if (destinationPickerTurn.current !== turn || path === null) return;
+      if (exportTurn.current !== turn || path === null) return;
       setPortableStatus(null);
       const result = await verifyProjectBundleExport(project, path);
-      if (destinationPickerTurn.current !== turn) return;
+      if (exportTurn.current !== turn) return;
       setPortableStatus(
         "Verified existing bundle against saved r" + project.revision + ". The saved project, journal and " +
         result.blob_count + " original CAS blobs (" + formatByteCount(result.total_blob_bytes) + ") match at " +
         result.destination + ".",
       );
     } catch (reason) {
-      if (destinationPickerTurn.current === turn) {
+      if (exportTurn.current === turn) {
         setPortableError(reason instanceof Error ? reason.message : String(reason));
       }
     } finally {
-      if (destinationPickerTurn.current === turn) setPortableBusy(null);
+      if (exportTurn.current === turn) setPortableBusy(null);
     }
   };
 
@@ -1063,12 +1063,18 @@ function DeliverView({
   };
 
   const exportBundle = async () => {
-    if (!desktopMode || !exportPath.trim() || portableReport.blocking.length > 0) return;
+    const path = exportPath.trim();
+    if (!desktopMode || portableBusy !== null || !path || portableReport.blocking.length > 0) return;
+    const turn = ++exportTurn.current;
     setPortableBusy("export");
     setPortableStatus(null);
     setPortableError(null);
     try {
-      const result = await exportProjectBundle(project, exportPath.trim());
+      const result = await exportProjectBundle(project, path, () => {
+        if (exportTurn.current !== turn) {
+          throw new Error("The project or delivery view changed before export. Choose the destination again.");
+        }
+      });
       assertPortableExportReceipt(portableReport, result);
       setPortableStatus(
         "Portable bundle written to " + result.destination + ". Saved r" +

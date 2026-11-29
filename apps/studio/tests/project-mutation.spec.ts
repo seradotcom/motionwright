@@ -201,7 +201,7 @@ test("a pending portable restore cannot race source edits or publish into anothe
       __RESTORE_FIXTURE__: typeof state;
       __TAURI_INTERNALS__: { invoke: (command: string, args?: {request?: {
         path?: string; fingerprint?: string; project_id?: string; generation?: string;
-        revision?: number; change?: { type: string; title?: string };
+        revision?: number; effect?: string; change?: { type: string; title?: string };
       }}) => Promise<unknown> };
     };
     host.__RESTORE_FIXTURE__ = state;
@@ -244,7 +244,12 @@ test("a pending portable restore cannot race source edits or publish into anothe
         revision: "0", event_count: 9, blob_count: 1,
         total_blob_bytes: "1024", rotates_generation: true, fingerprint: (++inspections === 1 ? "a" : "b").repeat(64),
       };
-      if (command === "issue_effect_grant") return { token: "synthetic-no-native-authority" };
+      if (command === "issue_effect_grant") {
+        if (args?.request?.effect === "deliver_local" && Reflect.get(window, "__PAUSE_PORTABLE_EXPORT_GRANT__")) {
+          await new Promise<void>(release => Reflect.set(window, "__RELEASE_PORTABLE_EXPORT_GRANT__", release));
+        }
+        return { token: "synthetic-no-native-authority" };
+      }
       if (command === "export_project_bundle") {
         const request = args?.request;
         if (request?.path !== "E:/Original projects/Edición final.motionwright" ||
@@ -312,6 +317,21 @@ test("a pending portable restore cannot race source edits or publish into anothe
     __RESTORE_FIXTURE__: { calls: string[] };
   }).__RESTORE_FIXTURE__.calls.filter(call => call === "issue_effect_grant" || call === "export_project_bundle")))
     .toEqual(["issue_effect_grant", "export_project_bundle"]);
+
+  await page.evaluate(() => Reflect.set(window, "__PAUSE_PORTABLE_EXPORT_GRANT__", true));
+  await page.getByRole("button", { name: "Export bundle", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, "__RELEASE_PORTABLE_EXPORT_GRANT__")))
+    .toBe("function");
+  await page.getByRole("button", { name: "Brief", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Portable project", exact: true })).toHaveCount(0);
+  expect(await page.evaluate(async () => {
+    Reflect.get(window, "__RELEASE_PORTABLE_EXPORT_GRANT__")();
+    await new Promise(requestAnimationFrame);
+    return (Reflect.get(window, "__RESTORE_FIXTURE__").calls as string[])
+      .filter(command => command === "export_project_bundle").length;
+  })).toBe(1);
+  await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await page.getByRole("button", { name: "Choose project folder", exact: true }).click();
   await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
   await expect(page.getByLabel("Portable bundle preflight")).toContainText("Portable restored project");
   const importButton = page.getByRole("button", { name: "Import verified bundle", exact: true });
