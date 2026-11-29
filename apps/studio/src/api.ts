@@ -418,11 +418,12 @@ export function reconcileMltClosureReceipt(project: Project, job: ProductionJobP
 }
 
 export async function closeOriginalMltProject(
-  project: Project, rootRequestId: string,
+  project: Project, rootRequestId: string, beforeDispatch: () => void,
 ): Promise<import("./types").MltCloseDisposition> {
   const key = mltCloseKey(project, rootRequestId);
   if (readPendingEffect(key) !== null) return "outcome_unknown";
   const grant = await issueEffectGrant("close_mlt_project", project, rootRequestId);
+  beforeDispatch();
   if (readPendingEffect(key) !== null) return "outcome_unknown";
 
   // Keep the request fenced even if the WebView stops before receiving IPC.
