@@ -168,6 +168,18 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
         self.assertIn('controls(ui, "Create editable motion example", "AXButton", initial_library)', first)
         self.assertLess(first.index('"create-intent.json"'), first.index('first_ax.perform('))
 
+    def test_retained_ax_scope_is_read_only_and_does_not_build(self) -> None:
+        mac = job_source(self.workflow, "macos")
+        observe = job_source(self.workflow, "macos-retained-cold-ax")
+        self.assertIn("!inputs.observe_retained_macos_cold_ax", mac.split("needs:", 1)[0])
+        self.assertIn("inputs.verification_scope == 'macos_bundle'", observe)
+        self.assertIn("!inputs.verify_macos_first_use", observe)
+        self.assertIn("actions: read", observe)
+        self.assertIn("actions/artifacts/15287076721/zip", observe)
+        self.assertIn("macos_installed_first_use.py --retained-cold-ax", observe)
+        self.assertNotIn("cargo build", observe)
+        self.assertNotIn("create-intent", observe)
+
     def test_selected_contract_runs_on_every_macos_only_attempt(self) -> None:
         policy = job_source(self.workflow, "receipt-policy")
         self.assertEqual(

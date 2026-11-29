@@ -22,9 +22,19 @@ ROOT = Path(__file__).resolve().parents[1]
 REF = "refs/heads/integrate/phase1-final-composition-20261027"
 IDENTIFIER = "com.seradotcom.motionwright"
 PROJECT_TITLE = "Motion study"
+RETAINED_SOURCE = "49a5b57650d34cee7542d97db22aa38112bf87e2"
+RETAINED_ZIP_SHA = "5bc2606f64f3e5c992ed981948ed84374cad2c07c78e17c12ba4ea381374a70d"
+RETAINED_DMG = "target/macos-captured/aarch64-apple-darwin/release/bundle/dmg/Motionwright_0.1.0_aarch64.dmg"
+RETAINED_MEMBERS = {
+    RETAINED_DMG: (24574972, "b0e779dcf65d19e11babf904e5a315207b00c646e8fe5b5eae2eea6634946dc3"),
+    "ci-evidence/macos-candidate.json": (
+        1122, "cd801954153835c1b24946ed07570e9fcb4d65e649dd10067a10d94136459205"),
+    "ci-evidence/macos-dmg-smoke.json": (
+        4179, "5e15d27f0b1582d487b4f36006a76aa754cec394957f17946192174d81b4aefc"),
+}
 
 
-def admit_runner(env, system, machine):
+def admit_runner(env, system, machine, *, retained=False):
     expected = {
         "GITHUB_ACTIONS": "true",
         "GITHUB_EVENT_NAME": "workflow_dispatch",
@@ -37,6 +47,10 @@ def admit_runner(env, system, machine):
         "MW_MACOS_CANDIDATE_SCOPE": "macos_bundle",
         "MW_MACOS_VERIFY_FIRST_USE": "true",
     }
+    if retained:
+        expected["GITHUB_JOB"] = "macos-retained-cold-ax"
+        del expected["MW_MACOS_VERIFY_FIRST_USE"]
+        expected["MW_MACOS_RETAINED_COLD_AX"] = "true"
     require(system == "Darwin" and machine == "arm64" and
             all(env.get(name) == value for name, value in expected.items()),
             "macos_first_use_runner_not_admitted")
@@ -122,7 +136,27 @@ def launch(app, binary, executable_for_pid):
                 child.wait(timeout=4)
 
 
-def controls(ui, name, role, observation=None):
+def boundary_observation(ax, element, parent, window):
+    def role_label(ref):
+        name = ax.text(ref, "AXRole")
+        return name if name in {"AXWebArea", "AXScrollArea", "AXGroup", "AXUnknown",
+                                "AXWindow", "AXHeading", "AXButton"} else "other"
+
+    def window_binding(attribute):
+        ref = ax.value(element, attribute)
+        return bool(ax.owns(ref) and ax.equal(ref, window))
+
+    original_parent = ax.value(element, "AXParent")
+    loaded = ax.value(element, "AXLoaded")
+    return {"pid": ax.element_pid(element), "role": role_label(element),
+            "parent_role": role_label(parent),
+            "parent_matches": bool(original_parent and ax.equal(original_parent, parent)),
+            "window_matches": window_binding("AXWindow"),
+            "top_level_matches": window_binding("AXTopLevelUIElement"),
+            "loaded": (bool(ax.boolean_value(loaded)) if loaded and ax.type_id(loaded) == ax.boolean_type else None)}
+
+
+def controls(ui, name, role, observation=None, *, inspect_boundary=False):
     ax = ui.ax
     main = ui.top_window()
     windows = []
@@ -154,6 +188,8 @@ def controls(ui, name, role, observation=None):
                     queue.append((child, depth + 1))
                 elif ax.element_pid(child) not in (None, 0):
                     details["foreign_child"] = True
+                    if inspect_boundary and "foreign_boundary" not in details:
+                        details["foreign_boundary"] = boundary_observation(ax, child, element, windows[0])
         if element_role != role:
             continue
         if not any(ax.text(element, key) == name for key in ("AXTitle", "AXDescription", "AXValue")):
@@ -195,6 +231,94 @@ def cold_entry(ui, observation):
 
 def observe_project(ui):
     ui.await_target(lambda: controls(ui, PROJECT_TITLE, "AXHeading"), "saved project heading")
+
+
+def retained_archive(path):
+    from ci_macos_package_metadata import read_zip
+
+    regular_file(path, 32 * 1024 * 1024)
+    members = read_zip(path.read_bytes(), RETAINED_ZIP_SHA, RETAINED_MEMBERS)
+    smoke = json.loads(members["ci-evidence/macos-dmg-smoke.json"])
+    require(smoke["candidate"]["source_revision"] == RETAINED_SOURCE
+            and smoke["automated_inspection"]["status"] == "PASS"
+            and smoke["automated_inspection"]["cargo_build_binding"]["status"] == "CAPTURED_ROOT_BINARY_BYTE_EXACT",
+            "macos_first_use_retained_smoke_mismatch")
+    return members[RETAINED_DMG], smoke["automated_inspection"]["binary"]
+
+
+def observe_retained_cold_ax():
+    source, run = admit_runner(os.environ, platform.system(), platform.machine(), retained=True)
+    require(not any(name in os.environ for name in ("MOTIONWRIGHT_SEMWRIGHT_CONNECTION", "GH_TOKEN")),
+            "macos_first_use_not_offline")
+    temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    output = temp / f"motionwright-macos-retained-ax-{run}"
+    output.mkdir(mode=0o700)
+    report = {"schema": "motionwright.macos-retained-ax/1", "observer_source": source,
+              "product_source": RETAINED_SOURCE, "original_run": 46202865021,
+              "original_artifact": 15287076721, "archive_sha256": RETAINED_ZIP_SHA,
+              "status": "NOT_OBSERVED", "project_creation": "NOT_RUN",
+              "installed_first_use_acceptance": "NOT_RUN", "launches": []}
+    try:
+        dmg_bytes, binary_check = retained_archive(temp / "motionwright-retained-macos.zip")
+        dmg = output / "candidate.dmg"
+        dmg.write_bytes(dmg_bytes)
+        mount = output / "mount"
+        mount.mkdir()
+        app = output / "Motionwright.app"
+        subprocess.run(["/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint",
+                        str(mount), str(dmg)], check=True, timeout=45, stdout=subprocess.DEVNULL)
+        try:
+            original, = tuple(mount.glob("*.app"))
+            require(original.is_dir() and not original.is_symlink(), "macos_first_use_invalid_retained_bundle")
+            subprocess.run(["/usr/bin/ditto", str(original), str(app)], check=True, timeout=30)
+        finally:
+            subprocess.run(["/usr/bin/hdiutil", "detach", str(mount)], check=True, timeout=30,
+                           stdout=subprocess.DEVNULL)
+        binary = app / "Contents/MacOS/motionwright-desktop"
+        require(regular_file(binary, 512 * 1024 * 1024) == {
+            "bytes": binary_check["binary_bytes"], "sha256": binary_check["binary_sha256"]},
+            "macos_first_use_retained_binary_mismatch")
+
+        sys.path.insert(0, str(ROOT / "tooling/otio-media"))
+        from kdenlive_macos_editor import Accessibility, EditorUI, editor_pid_executable
+
+        data = Path.home().resolve(strict=True) / "Library/Application Support" / IDENTIFIER
+        require(not os.path.lexists(data), "macos_first_use_app_data_already_exists")
+        for _ in range(2):
+            ax = Accessibility()
+            try:
+                with launch(app, binary, editor_pid_executable) as (pid, guard):
+                    ax.attach(pid)
+                    require(all(item["pid"] != pid for item in report["launches"]),
+                            "macos_first_use_pid_was_reused")
+                    observed = {"pid": pid, "samples": []}
+                    report["launches"].append(observed)
+                    ui = EditorUI(ax, guard)
+                    deadline = time.monotonic() + 14
+                    while time.monotonic() < deadline:
+                        guard()
+                        ax.next_snapshot()
+                        snapshot = {}
+                        controls(ui, "Create editable motion example", "AXButton", snapshot,
+                                 inspect_boundary=True)
+                        samples = observed["samples"]
+                        if len(samples) < 12 and (not samples or samples[-1] != snapshot):
+                            samples.append(snapshot)
+                        observed["last_sample"] = snapshot
+                        time.sleep(0.35)
+                    require(any(item.get("matching_windows") == 1 for item in observed["samples"]),
+                            "macos_first_use_window_not_observed")
+            finally:
+                ax.close()
+        report["status"] = "OBSERVED"
+        return 0
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
+        report["error_kind"] = type(error).__name__
+        if re.fullmatch(r"macos_first_use_[a-z_]+", str(error)):
+            report["error_code"] = str(error)
+        return 1
+    finally:
+        publish(output, "result.json", report)
 
 
 def main():
@@ -299,4 +423,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--retained-cold-ax"]:
+        raise SystemExit(observe_retained_cold_ax())
+    require(len(sys.argv) == 1, "macos_first_use_unknown_invocation")
     raise SystemExit(main())
