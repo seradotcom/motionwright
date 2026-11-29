@@ -36,6 +36,16 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await expect(resize).toHaveAttribute("aria-valuenow", String(initialHeight));
 
   await expect(timebase.locator("option:checked")).toContainText("30 fps NDF");
+  await page.setViewportSize({ width: 390, height: 850 });
+  await expect(timebase).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => timebase.evaluate((select: HTMLSelectElement) => {
+    const context = document.createElement("canvas").getContext("2d")!;
+    const style = getComputedStyle(select);
+    context.font = style.fontSize + " " + style.fontFamily;
+    const label = select.selectedOptions[0].textContent?.trim() ?? "";
+    return select.clientWidth - context.measureText(label).width;
+  })).toBeGreaterThan(28);
+  await page.setViewportSize({ width: 1440, height: 940 });
   await page.getByRole("button", { name: "Step forward one frame" }).click();
   await expect(timecode).toHaveText("00:00:01");
   await page.getByRole("button", { name: "Canvas", exact: true }).click();

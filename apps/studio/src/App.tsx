@@ -5,6 +5,7 @@ import {
 import CommandPalette, { type EditorCommand } from "./CommandPalette";
 import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
+import MediaWorkspace, { type AssetDescription } from "./MediaWorkspace";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
 import SceneInspector from "./SceneInspector";
@@ -176,6 +177,7 @@ type Workspace =
   | "Narrative"
   | "Audio"
   | "Storyboard"
+  | "Media"
   | "Canvas"
   | "Production"
   | "Timeline"
@@ -208,6 +210,7 @@ const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
   { name: "Narrative", icon: Type },
   { name: "Audio", icon: AudioLines },
   { name: "Storyboard", icon: Columns3 },
+  { name: "Media", icon: Image },
   { name: "Canvas", icon: Box },
   { name: "Production", icon: Layers3 },
   { name: "Timeline", icon: Film },
@@ -1389,7 +1392,7 @@ function EmptyWorkspace({
   );
 }
 
-function describeProjectAssets(assets: Project["assets"], design: Project["production_design"]) {
+function describeProjectAssets(assets: Project["assets"], design: Project["production_design"]): AssetDescription[] {
   const captures = new Map(design?.captures?.map(capture => [capture.id, capture]));
   const captureLabels = new Map<string, Set<string>>();
   for (const board of design?.capture_boards ?? []) {
@@ -1477,6 +1480,7 @@ function ProjectAssetImportForm({ ingestAsset, onImported }: {
 
 function ProjectRail({
   project,
+  describedAssets,
   selectedSceneId,
   selectScene,
   commit,
@@ -1487,6 +1491,7 @@ function ProjectRail({
   setCollapsed,
 }: {
   project: Project;
+  describedAssets: readonly AssetDescription[];
   selectedSceneId: string | null;
   selectScene: (id: string) => void;
   commit: (change: Change) => Promise<void>;
@@ -1505,8 +1510,6 @@ function ProjectRail({
   const [assetImport, setAssetImport] = useState<{ scope: string } | null>(null);
   const addingAsset = assetImport?.scope === assetScope;
   const [projectSearch, setProjectSearch] = useState("");
-  const describedAssets = useMemo(() => describeProjectAssets(project.assets, project.production_design),
-    [project.assets, project.production_design]);
   const captureBoards = project.production_design?.capture_boards;
   const captureScenes = useMemo(() => new Set(captureBoards?.map(board => board.scene_id)), [captureBoards]);
   const searchResults = useMemo(() => {
@@ -2082,6 +2085,11 @@ export default function App() {
   }, []);
 
   const project = boot?.project ?? null;
+  const savedAssets = project?.assets;
+  const productionDesign = project?.production_design;
+  const describedAssets = useMemo(() => savedAssets ? describeProjectAssets(savedAssets, productionDesign) : [],
+    [savedAssets, productionDesign]);
+  const workspaceOwnsInspector = workspace === "Production" || workspace === "Media";
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const rememberDeliveryProfile = useCallback((id: string) => {
     if (deliveryScope) setRememberedDeliveryProfile({ scope: deliveryScope, id });
@@ -2566,6 +2574,10 @@ export default function App() {
   };
   const renderWorkspace = () => {
     switch (workspace) {
+      case "Media":
+        return <MediaWorkspace key={timelineSelectionScope(project)} project={project} assets={describedAssets}
+          desktopMode={boot.native_sdk.mode === "tauri"} busy={busy}
+          renderImport={close => <ProjectAssetImportForm ingestAsset={ingestAsset} onImported={close} />} />;
       case "Brief":
         return <RichBriefView project={project} commit={commitReportedRequired} commitClaim={commitCamera} />;
       case "Narrative":
@@ -2879,7 +2891,7 @@ export default function App() {
               onClick={() => setDeliveryTimelineOpen(open => !open)}>
               <PanelBottom size={16} aria-hidden="true" />
             </button>}
-            {workspace !== "Production" && <button type="button" className="icon-button"
+            {!workspaceOwnsInspector && <button type="button" className="icon-button"
               ref={inspectorToggle} aria-controls="studio-inspector-panel" aria-expanded={inspectorOpen && !assistantOpen}
               aria-label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
               title={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
@@ -2943,7 +2955,7 @@ export default function App() {
       </div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
-        + (assistantOpen ? " assistant-layout" : workspace === "Production" ? " production-layout" : inspectorOpen ? "" : " inspector-collapsed")}>
+        + (assistantOpen ? " assistant-layout" : workspaceOwnsInspector ? " production-layout" : inspectorOpen ? "" : " inspector-collapsed")}>
         <nav className="workspace-bar" aria-label="Workspace tools">
           {toolWorkspaces.map(({ name, icon: Icon }) => (
             <button type="button" key={name} title={name} className={workspace === name ? "active" : ""}
@@ -2954,6 +2966,7 @@ export default function App() {
         </nav>
         <ProjectRail
           project={project}
+          describedAssets={describedAssets}
           selectedSceneId={selectedSceneId}
           selectScene={selectScene}
           commit={commit}
@@ -2979,7 +2992,7 @@ export default function App() {
             </section>
             : renderWorkspace()}</div>
         </div>
-        <div className="workspace-inspector" hidden={!assistantOpen && (workspace === "Production" || !inspectorOpen)}
+        <div className="workspace-inspector" hidden={!assistantOpen && (workspaceOwnsInspector || !inspectorOpen)}
           onKeyDown={event => {
             if (event.key !== "Escape" || event.defaultPrevented) return;
             if (assistantOpen) {
@@ -2992,7 +3005,7 @@ export default function App() {
               inspectorToggle.current?.focus();
             }
           }}>
-          {workspace !== "Production" && <div id="studio-inspector-panel" className="inspector-surface" hidden={assistantOpen}>
+          {!workspaceOwnsInspector && <div id="studio-inspector-panel" className="inspector-surface" hidden={assistantOpen}>
             <SceneInspector panelRef={inspectorPanel} project={project} scene={selectedScene} commit={commit} commitScene={commitCamera}
               commitBeat={commitCamera} rate={timebaseRate} mode={displayMode} rendererLabels={rendererLabels} />
           </div>}
