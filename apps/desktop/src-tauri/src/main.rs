@@ -7,6 +7,7 @@ mod blender_product;
 mod blender_product_run;
 mod caption_export;
 mod capture_source_preview;
+mod code_experiments;
 mod desktop_owner;
 mod effect_authority;
 mod effect_grants;
@@ -129,6 +130,7 @@ struct AppState {
     native_renders: hyperframes_render::RenderRegistry,
     blender_cycle_plans: blender_product_run::CyclePlans,
     blender_lit_plans: blender_lit::LitPlans,
+    code_experiments: code_experiments::CodeExperiments,
     graph_exchange_custody: GraphExchangeJournal,
     development_audition_custody: motionwright_native::original_mix::DevelopmentAuditionCustody,
     semantic_sfx_audition:
@@ -1954,6 +1956,96 @@ async fn native_blender_lit_source(
     owner.begin_phase()?;
     blender_lit::project(&state.service, &request)?;
     Ok(view)
+}
+
+#[tauri::command]
+async fn prepare_code_experiment(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: motionwright_service::CodeExperimentRequest,
+) -> Result<motionwright_service::CodeExperimentDescriptor, String> {
+    let service = state.service.clone();
+    let plans = state.code_experiments.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let prepared = service
+            .prepare_code_experiment(request)
+            .map_err(code_experiment_error)?;
+        plans.retain(prepared)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn run_code_experiment(
+    mut owner: desktop_owner::OwnerInvocation,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    request: code_experiments::RunRequest,
+) -> Result<Option<motionwright_service::CodeExperimentReport>, String> {
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogResult};
+
+    let (prepared, lease) = state.code_experiments.take(request)?;
+    let descriptor = prepared.descriptor();
+    let question = format!(
+        "Run code with source SHA-256 {} on {} saved scene fixture(s)?\n\n\
+         It can measure only the selected scene counts. Each fixture has a {} byte memory limit \
+         and {} execution fuel. The experiment grants no installation or verifier authority.",
+        descriptor.source_sha256,
+        descriptor.fixtures.len(),
+        descriptor.memory_bytes,
+        descriptor.fuel_per_fixture,
+    );
+    let confirmed = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let decision = window
+            .dialog()
+            .message(question)
+            .title("Confirm code experiment")
+            .parent(&window)
+            .buttons(MessageDialogButtons::YesNo)
+            .blocking_show_with_result();
+        matches!(decision, MessageDialogResult::Yes).then_some((prepared, lease))
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let Some((prepared, lease)) = confirmed else {
+        return Ok(None);
+    };
+    let service = state.service.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let _lease = lease;
+        service
+            .run_code_experiment(prepared)
+            .map(Some)
+            .map_err(code_experiment_error)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn discard_code_experiment(
+    _owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    plan_id: Uuid,
+) -> Result<(), String> {
+    state.code_experiments.discard(plan_id)
+}
+
+fn code_experiment_error(error: motionwright_service::CodeExperimentFailure) -> String {
+    use motionwright_service::CodeExperimentFailure::*;
+    match error {
+        InvalidSource => "The source or its measurement metadata is invalid.",
+        UnsupportedImports => "A code experiment cannot import host capabilities.",
+        IncompatibleAbi => "The module does not expose a supported measurement.",
+        FixtureScope => "Choose a saved scene in the current project.",
+        Busy => "Another code experiment is already prepared or running.",
+        Expired => "The experiment expired. Inspect the current source again.",
+        StaleProject | ProjectUnavailable => {
+            "The saved project changed. Inspect the current source again."
+        }
+    }
+    .into()
 }
 
 #[tauri::command]
@@ -5590,6 +5682,7 @@ fn main() {
                 native_renders: hyperframes_render::RenderRegistry::default(),
                 blender_cycle_plans: blender_product_run::CyclePlans::default(),
                 blender_lit_plans: blender_lit::LitPlans::default(),
+                code_experiments: code_experiments::CodeExperiments::default(),
                 graph_exchange_custody: GraphExchangeJournal::new(&data_dir, workspace_session),
                 development_audition_custody,
                 semantic_sfx_audition: Default::default(),
@@ -5645,6 +5738,9 @@ fn main() {
             start_blender_product_cycle,
             native_blender_lit_source,
             prepare_blender_lit_still,
+            prepare_code_experiment,
+            run_code_experiment,
+            discard_code_experiment,
             start_blender_lit_still,
             read_original_blender_lit_still,
             preview_blender_lit_still,
