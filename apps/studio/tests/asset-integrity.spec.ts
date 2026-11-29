@@ -1,7 +1,7 @@
 import { expect, test } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 
-test("Dependencies audits real CAS identities in pages without inventing scene consumers", async ({ page }) => {
+test("Dependencies shows bounded integrity results and keeps saved references distinct", async ({ page }, info) => {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
   // More than one bounded 8-asset page.
@@ -58,6 +58,7 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
       __ASSET_INSPECTIONS__: Array<Record<string, unknown>>;
     };
     let project = structuredClone(initial.project);
+    let titleEditSubject: string | null = null;
     app.__ASSET_INSPECTIONS__ = [];
     app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
@@ -93,10 +94,23 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
           complete: end === project.assets.length,
         };
       }
+      if (command === "issue_effect_grant") {
+        const request = args?.request as { effect: string; project_id: string; generation: string; revision: number; subject: string };
+        if (request.effect !== "project_edit" || request.project_id !== project.id
+            || request.generation !== project.generation || request.revision !== project.revision || !request.subject) {
+          throw new Error("Unexpected fixture grant request");
+        }
+        titleEditSubject = request.subject;
+        return { token: "fixture-title-edit" };
+      }
       if (command === "apply_change") {
         const request = args?.request as {
-          change: { type: string; title: string };
+          request_id: string; effect_grant: string; revision: number; change: { type: string; title: string };
         };
+        if (request.request_id !== titleEditSubject || request.effect_grant !== "fixture-title-edit" || request.revision !== project.revision) {
+          throw new Error("Unexpected fixture title edit");
+        }
+        titleEditSubject = null;
         if (request.change.type !== "rename_project") {
           throw new Error("Unsupported synthetic creative change: " + request.change.type);
         }
@@ -122,6 +136,11 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(illustrationRow.getByRole("button", { name: "Open scene " + scene.name })).toBeVisible();
   await expect(table.getByRole("row", { name: "Asset native-demo.glb" })).not.toContainText(scene.name);
   const initialRevision = await page.locator(".revision-chip").first().innerText();
+  const search = page.getByRole("searchbox", { name: "Find dependencies", exact: true });
+  await search.fill("recorded narrator");
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(voiceRow).toBeVisible();
+  await search.clear();
 
   await page.getByRole("button", { name: "Check local assets" }).click();
   await expect(audit).toContainText("8 / 10 assets inspected");
@@ -132,6 +151,15 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(audit).toContainText("10 / 10 assets inspected");
   await expect(audit).toContainText("Check complete.");
   await expect(table.getByRole("row", { name: "Asset imported-extra-6.png" })).toContainText("SHA-256 verified");
+  const issues = page.getByRole("button", { name: "Integrity issues", exact: true });
+  await issues.press("Enter");
+  await expect(issues).toHaveAttribute("aria-pressed", "true");
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(illustrationRow).toBeVisible();
+  await expect(voiceRow).toHaveCount(0);
+  await search.fill("missing-file");
+  await expect(page.getByText("No matching dependencies.", { exact: true })).toBeVisible();
+  await search.clear();
   await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
 
   const requests = await page.evaluate(() => (
@@ -149,12 +177,18 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await page.getByRole("button", { name: "Brief", exact: true }).click();
   await page.locator("#project-title-rich").fill("Changed after integrity readback");
   await page.getByRole("button", { name: "Save title" }).click();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (boot.project.revision + 1));
   await page.getByRole("button", { name: "Dependencies", exact: true }).click();
   await expect(audit).toContainText("Not checked");
   await expect(table.getByRole("row", { name: "Asset voiceover.wav" })).toContainText("Not checked");
-  await illustrationRow.getByRole("button", { name: "Open scene " + scene.name }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const workspace = page.locator(".dependencies-integrity");
+  await expect.poll(() => workspace.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath("dependencies-390.png") });
+  await illustrationRow.getByRole("button", { name: "Open scene " + scene.name }).press("Enter");
+  await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
   await expect(page.getByRole("button", { name: "Timeline", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(page.locator(".tree-row.selected")).toContainText(scene.name);
+  await expect(page.getByRole("region", { name: "Program preview", exact: true }).getByRole("heading", { name: scene.name, exact: true })).toBeVisible();
 });
 
 test("browser demo cannot claim local CAS integrity or fabricate Graph associations", async ({ page }) => {

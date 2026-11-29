@@ -2726,6 +2726,9 @@ export default function App() {
         return <DependenciesWorkspace
           key={[project.id, project.generation, project.revision].join(":")}
           project={project} desktopMode={boot.native_sdk.mode === "tauri"} onOpenScene={id => {
+            const sourceScene = project.scenes.find(scene => scene.id === id);
+            if (!sourceScene) return;
+            pendingEditorFocus.current = { scope: scopedDraftScope(project, sourceScene), workspace: "Timeline", nodeId: null };
             setPlaying(false);
             selectScene(id);
             setWorkspace("Timeline");
