@@ -319,7 +319,7 @@ function loseNativeReply(state: SourceCase) {
 }
 
 /** A genuine response is observed before its delivery to the page is delayed. */
-function holdRealReply<T>(state: SourceCase, command: typeof IMPORT | "issue_effect_grant") {
+function holdRealReply<T>(state: SourceCase, command: typeof IMPORT | "issue_effect_grant", effect = "import_local") {
   const original = state.service.invoke.bind(state.service);
   let release!: () => void, observe!: (value: T) => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
@@ -328,7 +328,7 @@ function holdRealReply<T>(state: SourceCase, command: typeof IMPORT | "issue_eff
   state.service.invoke = async <R>(name: string, args: Record<string, unknown> = {}): Promise<R> => {
     const value = await original<R>(name, args);
     if (name === command && armed && (command !== "issue_effect_grant"
-        || (args.request as { effect?: string } | undefined)?.effect === "import_local")) {
+        || (args.request as { effect?: string } | undefined)?.effect === effect)) {
       armed = false; observe(structuredClone(value) as T); await waiting;
     }
     return value;
@@ -371,6 +371,47 @@ test("authored native source saves its asset and full capsule in one canonical r
   await page.screenshot({ path: info.outputPath("native-source-one-revision-preserved.png"), fullPage: true });
   observations.sourceInput = sourceEvidence(source); observations.spec = spec; observations.savedProject = saved;
   observations.submittedCheckpoint = submittedCheckpoint; observations.reloadedDraft = reloaded;
+  observations.behaviorAssertionsCompleted = true;
+});
+
+test("the editable source is not exported after leaving its view during the owner grant", async ({ page, sources }, info) => {
+  const { service, project, observations } = sources, scene = project.scenes[0];
+  const original = await ownSource(info, "owned-source-pending-export.json", 1);
+  await page.goto("/");
+  await sourcesUi(page, scene.id);
+  await fillSource(page, authoredFields(original));
+  await button(page, "Save source and capsule").click();
+  await revision(page, project.revision + 1);
+  const saved = await service.project(project.id);
+  const destination = info.outputPath("abandoned-source-copy.json");
+
+  const pending = holdRealReply<EffectGrantReceipt>(sources, "issue_effect_grant", "deliver_local");
+  await page.evaluate(() => {
+    const transport = Reflect.get(window, "__TAURI_INTERNALS__");
+    const invoke = transport.invoke.bind(transport);
+    transport.invoke = async (command: string, args: { request?: { effect?: string } }) => {
+      if (command === "export_native_capsule_source") Reflect.set(window, "__sourceExportDispatched", true);
+      const result = await invoke(command, args);
+      if (command === "issue_effect_grant" && args.request?.effect === "deliver_local") {
+        requestAnimationFrame(() => { Reflect.set(window, "__sourceExportGrantDelivered", true); });
+      }
+      return result;
+    };
+  });
+
+  await field(page, "Native source export destination").fill(destination);
+  await button(page, "Export saved original source").click();
+  const grant = await pending.observed;
+  expect(grant.effect).toBe("deliver_local");
+  expect(grant.revision).toBe(saved.revision);
+  await button(page, "Brief").click();
+  await expect(editor(page)).toHaveCount(0);
+  pending.release();
+  await page.waitForFunction(() => Reflect.get(window, "__sourceExportGrantDelivered") === true);
+  expect(await page.evaluate(() => !!Reflect.get(window, "__sourceExportDispatched"))).toBe(false);
+  expect(requests(service, "export_native_capsule_source")).toEqual([]);
+  await expect(readFile(destination)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await service.project(project.id)).toEqual(saved);
   observations.behaviorAssertionsCompleted = true;
 });
 

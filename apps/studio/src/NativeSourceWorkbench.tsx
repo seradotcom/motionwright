@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Download, RefreshCw, Save } from "lucide-react";
 import BlenderSourceInspector from "./BlenderSourceInspector";
 import BlenderExecutionPanel from "./BlenderExecutionPanel";
@@ -30,7 +30,7 @@ export interface NativeSourceExportReceipt {
 export interface NativeSourceServices {
   saveSource: (request: NativeSourceSaveRequest) => Promise<Project>;
   refreshProject: () => Promise<Project>;
-  exportSource: (request: NativeSourceExportRequest) => Promise<NativeSourceExportReceipt>;
+  exportSource: (request: NativeSourceExportRequest, beforeDispatch: () => void) => Promise<NativeSourceExportReceipt>;
 }
 interface Props extends NativeSourceServices { project: Project; scene: Scene | null; busy: boolean; preferredCameraMotion?:ProductCameraPreset; }
 const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
@@ -65,6 +65,11 @@ function SourceEditor({ project, scene, target, busy, saveSource, refreshProject
     project.id, project.generation, project.active_branch, project.revision,
     scene.id, capsule?.id, capsule?.source_asset_id, capsule?.source_sha256,
   ]);
+  const exportView = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    exportView.current = Symbol();
+    return () => { exportView.current = null; };
+  }, [sourceKey]);
   const reusableExport = lastExport?.sourceKey === sourceKey ? lastExport : null;
   const pendingImport = imports.error !== null || imports.limited || imports.copies.length !== 0;
   const pending = busy || sending || reading || exporting;
@@ -121,7 +126,7 @@ function SourceEditor({ project, scene, target, busy, saveSource, refreshProject
       setError("The saved capsule and original asset do not match. Read the saved project before exporting.");
       return;
     }
-    const submittedPath = exportPath.trim();
+    const submittedPath = exportPath.trim(), authorizedView = exportView.current;
     exportInFlight.current = true; setExporting(true);
     try {
       const result = await exportSource({
@@ -130,6 +135,10 @@ function SourceEditor({ project, scene, target, busy, saveSource, refreshProject
         expected_source_sha256: capsule.source_sha256,
         source: { project_id: project.id, generation: project.generation,
           revision: project.revision, branch_id: project.active_branch },
+      }, () => {
+        if (authorizedView === null || exportView.current !== authorizedView) {
+          throw new Error("The saved source selection changed while waiting for export permission.");
+        }
       });
       if (result.capsule_id !== capsule.id || result.source_asset_id !== sourceAsset.id
           || result.source_sha256 !== capsule.source_sha256 || result.editor_launched !== false

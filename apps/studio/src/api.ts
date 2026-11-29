@@ -560,7 +560,7 @@ export interface NativeSourceExportReceipt {
  * This obtains a one-time local deliver grant, not an editor-launch grant. */
 export async function exportNativeCapsuleSource(
   project: Project, sceneId: string, capsuleId: string,
-  expectedAssetId: string, expectedSha256: string, destination: string,
+  expectedAssetId: string, expectedSha256: string, destination: string, beforeDispatch?: () => void,
 ): Promise<NativeSourceExportReceipt> {
   if (!isTauri()) throw new Error("Native source export requires Motionwright desktop.");
   const path = destination.trim();
@@ -581,6 +581,7 @@ export async function exportNativeCapsuleSource(
     throw new Error("The native source export destination is too long for one exact delivery grant.");
   }
   const grant = await issueEffectGrant("deliver_local", project, subject);
+  beforeDispatch?.();
   return invoke<NativeSourceExportReceipt>("export_native_capsule_source", {
     request: {
       project_id: project.id, generation: project.generation, revision: project.revision,
