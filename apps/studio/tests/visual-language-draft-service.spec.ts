@@ -116,7 +116,8 @@ async function storageFault(page: Page, mode: "off" | "all_visual_writes" | "cle
   }, { prefix: visualPrefix, mode });
 }
 async function uiSources() {
-  const names = ["VisualLanguageEditor.tsx", "visualLanguageDraft.ts", "CanvasWorkspace.tsx", "App.tsx",
+  const names = ["VisualLanguageEditor.tsx", "VisualLanguageComparison.tsx", "visual-language-workspace.css",
+    "visualLanguageDraft.ts", "CanvasWorkspace.tsx", "App.tsx",
     "CompositionStudy.tsx", "ExpandedStudy.tsx", "canvasInheritedInk.ts", "CameraReframeWorkbench.tsx",
     "CreativePatchWorkbench.tsx", "ProceduralFieldWorkbench.tsx", "ProductStageWorkbench.tsx",
     "ProductionDesignWorkspace.tsx"];
@@ -132,6 +133,7 @@ async function revision(page: Page, expected: number) {
 }
 async function openCanvas(page: Page) {
   await button(page, "Canvas").click();
+  if (!await panel(page).isVisible()) await button(page, "Visual system").click();
   await expect(panel(page)).toBeVisible();
   await paint(page);
 }
@@ -154,6 +156,7 @@ async function reopenSaved(page: Page, project: Project) {
   await library(page).getByRole("button", { name: "Reopen " + project.title, exact: true }).click();
   await expect(library(page)).not.toBeVisible();
   await revision(page, project.revision);
+  await openCanvas(page);
 }
 
 // The small ZIP32 writer follows the existing delivery-recipe evidence format.
@@ -785,6 +788,7 @@ test("a saved ink token changes the actual SVG text paint across revisions and r
     proof.intentions.push({ concept: "real_project_palette_inherited_ink", sourceNodeId: authoredText.id,
       explicitOriginalFill: authoredText.style.fill, authorInk1: "#F7EAD7", authorInk2: "#D8C2A0",
       authorInkAfterObjectOverride: "#B6D4E2", objectOverride: "#A1B2C3" });
+    await button(page, "Back to Canvas").click();
     const textFill = page.getByLabel("Canvas fill", { exact: true });
     await textFill.fill("");
     await button(page, "Commit style").click();
@@ -792,6 +796,7 @@ test("a saved ink token changes the actual SVG text paint across revisions and r
     expect(noFill.scenes.find(scene => scene.id === authoredScene.id)?.nodes.find(node => node.id === authoredText.id)?.style.fill)
       .toBeNull();
 
+    await openCanvas(page);
     await field(page, "Palette tokens value 1").fill("#F7EAD7");
     await visualCommit(page).click();
     const firstInk = await currentAfterUi(proof, noFill.revision + 1, "authored warm ink committed");
@@ -817,7 +822,7 @@ test("a saved ink token changes the actual SVG text paint across revisions and r
     expect(secondInk.visual_language.palette[0].value).toBe("#D8C2A0");
     expect(await beforeTextSvgFill()).toBe("#D8C2A0");
 
-    await openCanvas(page);
+    await button(page, "Canvas").click();
     await page.getByLabel("Canvas fill", { exact: true }).fill("#A1B2C3");
     await button(page, "Commit style").click();
     const overridden = await currentAfterUi(proof, secondInk.revision + 1, "explicit object ink overrides project palette");

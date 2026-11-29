@@ -1,5 +1,7 @@
-import { LockKeyhole, Plus, Trash2, Unlock } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, LockKeyhole, Plus, Trash2, Unlock } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import VisualLanguageComparison, { TITLE_FAMILY_TOKEN, titleFamilyIndex, titleTypefaces, type VisualLanguageReferenceProps } from "./VisualLanguageComparison";
+import "./visual-language-workspace.css";
 import type {
   Change,
   FontRight,
@@ -85,10 +87,13 @@ function recoverVisualDraft(project: Project) {
   return { session, copies, backupError,
     notice: visualDraftHasWork(draft) ? "Recovered your local visual input. Review and commit to apply it." : null };
 }
-export default function VisualLanguageEditor(props: { project: Project; commit: Commit }) {
+type EditorProps = VisualLanguageReferenceProps & { project: Project; commit: Commit; onBack: () => void };
+
+export default function VisualLanguageEditor(props: EditorProps) {
   return <VisualLanguageDraftEditor key={visualDraftScope(props.project)} {...props} />;
 }
-function VisualLanguageDraftEditor({ project, commit }: { project: Project; commit: Commit }) {
+
+function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: EditorProps) {
   const language = project.visual_language;
   const [initial] = useState(() => recoverVisualDraft(project));
   const session = useRef(initial.session);
@@ -105,6 +110,9 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
   const resetButton = useRef<HTMLButtonElement>(null), resetCancel = useRef<HTMLButtonElement>(null);
   const removeCancel = useRef<HTMLButtonElement>(null), systemName = useRef<HTMLInputElement>(null);
   const lockButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const fontRightsHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { heading.current?.focus(); }, []);
   const inFlight = useRef(false), mounted = useRef(true);
   const scope = buffer.scope;
   const styleLock = useMemo(() => project.locks.find(lock => lock.resource === "project:" + project.id && lock.kind === "style") ?? null,
@@ -113,6 +121,8 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
   const issue = visualDraftIssue(buffer, project);
   const conflicts = visualDraftConflicts(buffer, project);
   const earlier = copies.entries.filter(entry => entry.value.writerId !== session.current.writerId);
+  const familyIndex = titleFamilyIndex(draft.type_tokens);
+  const family = draft.type_tokens[familyIndex]?.value ?? "";
 
   function refreshCopies() {
     try { if (mounted.current) setCopies(readVisualRecoveries(window.localStorage, scope)); }
@@ -192,6 +202,18 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
     setDraft(current => ({ ...current, motion_grammar: current.motion_grammar.map((verb, i) => i === index ? { ...verb, ...patch } : verb) }));
   const patchFont = (index: number, patch: Partial<FontRight>) =>
     setDraft(current => ({ ...current, fonts: current.fonts.map((font, i) => i === index ? { ...font, ...patch } : font) }));
+
+  function updateTitleFamily(nextFamily: string) {
+    if (nextFamily && !titleTypefaces.has(nextFamily)) return;
+    setDraft(current => {
+      const index = titleFamilyIndex(current.type_tokens);
+      const token = { name: TITLE_FAMILY_TOKEN, value: nextFamily };
+      const type_tokens = index === -1 ? [...current.type_tokens, token]
+        : nextFamily ? current.type_tokens.map((item, i) => i === index ? { ...item, value: nextFamily } : item)
+        : current.type_tokens.filter((_, i) => i !== index);
+      return { ...current, type_tokens };
+    });
+  }
 
   async function commitLanguage() {
     if (inFlight.current) return;
@@ -273,37 +295,80 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
 
   return (
     <section className="visual-language-editor" aria-label="Visual language">
-      <div className="visual-language-head">
+      <button type="button" className="button compact visual-back" onClick={onBack}>
+        <ArrowLeft size={15} aria-hidden="true" /> Back to Canvas
+      </button>
+      <header className="visual-language-head">
         <div>
-          <span className="canvas-panel-heading inline-heading">Visual system</span>
+          <h2 ref={heading} tabIndex={-1}>Visual system</h2>
           <strong>{language.name}</strong>
         </div>
         <span className="revision-chip">v{language.version}</span>
+      </header>
+
+      <div className="visual-system-settings">
+        <label className="visual-field visual-system-name">
+          <span className="field-label">System name</span>
+          <input
+            aria-label="Visual system name"
+            ref={systemName}
+            value={draft.name}
+            disabled={Boolean(styleLock)}
+            maxLength={256}
+            onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
+          />
+        </label>
+
+        <div className="visual-language-lock">
+          <span>
+            {styleLock
+              ? "Style protection is on."
+              : "Style protection is off."}
+          </span>
+          <button
+            type="button"
+            className={"button compact" + (styleLock ? " warning" : "")}
+            ref={lockButton}
+            disabled={pending}
+            onClick={() => void toggleStyleLock()}
+          >
+            {styleLock ? <Unlock size={12} /> : <LockKeyhole size={12} />}
+            {styleLock ? "Unlock style" : "Protect style"}
+          </button>
+        </div>
       </div>
 
-      <div className="visual-language-lock">
-        <span>
-          {styleLock
-            ? "Project style is explicitly locked."
-            : "Edits create a new visual-language version."}
-        </span>
-        <button
-          type="button"
-          className={"button compact" + (styleLock ? " warning" : "")}
-          ref={lockButton}
-          disabled={pending}
-          onClick={() => void toggleStyleLock()}
-        >
-          {styleLock ? <Unlock size={12} /> : <LockKeyhole size={12} />}
-          {styleLock ? "Unlock style" : "Protect style"}
-        </button>
+      <div className="visual-workspace-comparison">
+        <VisualLanguageComparison {...reference} project={project} draft={draft} dirty={dirty} />
+        <div className="visual-comparison-controls">
+          <TokenSection
+            title="Palette tokens"
+            collection={draft.palette}
+            disabled={Boolean(styleLock)}
+            onPatch={(index, patch) => patchToken("palette", index, patch)}
+            onRemove={(index) => removeToken("palette", index)}
+            onAdd={() => setDraft(current => ({ ...current, palette: [...current.palette, emptyToken()] }))}
+            showSwatches
+          />
+          <label className="visual-field">
+            <span className="field-label">Title typeface</span>
+            <select value={family} disabled={Boolean(styleLock)} onChange={event => updateTitleFamily(event.target.value)}>
+              <option value="">Scene typeface</option>
+              {family && !titleTypefaces.has(family) && <option value={family}>{family} (custom token)</option>}
+              {Array.from(titleTypefaces.keys(), name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          <button type="button" className="button compact visual-fonts-link" onClick={() => fontRightsHeading.current?.focus()}>
+            Review font rights
+          </button>
+        </div>
       </div>
 
       <style>{VISUAL_RECOVERY_STYLES}</style>
       <div className="visual-draft-status">
         {dirty && <p role="status">{pending && buffer.awaiting
           ? "Saving this visual snapshot. You can keep editing."
-          : "Local visual draft · not yet committed."}</p>}
+          : "Visual draft is unsaved."}</p>}
         {notice && <p className="production-notice" role="status">{notice}</p>}
         {error && <p className="production-error" role="alert">{error}</p>}
         {backupError && <section className="production-notice" role="alert" aria-label="Visual draft backup warning">
@@ -406,32 +471,6 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
           </div>
         </section>}
       </div>
-
-      <label className="visual-field">
-        <span className="field-label">System name</span>
-        <input
-          aria-label="Visual system name"
-          ref={systemName}
-          value={draft.name}
-          disabled={Boolean(styleLock)}
-          maxLength={256}
-          onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
-        />
-      </label>
-
-      <TokenSection
-        title="Palette tokens"
-        collection={draft.palette}
-        disabled={Boolean(styleLock)}
-        onPatch={(index, patch) => patchToken("palette", index, patch)}
-        onRemove={(index) => removeToken("palette", index)}
-        onAdd={() =>
-          setDraft((current) => ({
-            ...current,
-            palette: [...current.palette, emptyToken()],
-          }))
-        }
-      />
 
       <TokenSection
         title="Type tokens"
@@ -588,7 +627,7 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
 
       <div className="visual-editor-section">
         <div className="visual-section-title">
-          <span>Font rights</span>
+          <h3 ref={fontRightsHeading} tabIndex={-1}>Font rights</h3>
           <button
             type="button"
             className="plain-icon"
@@ -688,9 +727,11 @@ function TokenSection({
   onPatch,
   onRemove,
   onAdd,
+  showSwatches = false,
 }: {
   title: string;
   collection: VisualToken[];
+  showSwatches?: boolean;
   disabled: boolean;
   onPatch: (index: number, patch: Partial<VisualToken>) => void;
   onRemove: (index: number) => void;
@@ -713,6 +754,8 @@ function TokenSection({
       <div className="visual-list">
         {collection.map((token, index) => (
           <div className="token-row" key={index}>
+            {showSwatches && <span aria-hidden="true" className="visual-color-swatch"
+              style={{ backgroundColor: /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(token.value) ? token.value : undefined }} />}
             <input
               aria-label={title + " name " + (index + 1)}
               placeholder="token"

@@ -12,7 +12,7 @@ export interface PixelContrastMeasurement {
   interpretation:"manual_sampled_pixel_contrast_only";
 }
 const fail=(message:string):never=>{throw new Error(message);};
-const luminance=(rgb:readonly number[])=>{
+const luminance=(rgb:readonly [number,number,number])=>{
   const linear=rgb.map(channel=>{
     if(!Number.isInteger(channel)||channel<0||channel>255)fail("Pixel colors are outside sRGB byte bounds.");
     const c=channel/255;
@@ -20,6 +20,10 @@ const luminance=(rgb:readonly number[])=>{
   });
   return 0.2126*linear[0]+0.7152*linear[1]+0.0722*linear[2];
 };
+export function srgbContrastRatio(foreground: readonly [number, number, number], background: readonly [number, number, number]): number {
+  const a = luminance(foreground), b = luminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
 function medianChannel(patch:Uint8ClampedArray,channel:number):number{
   const values:Array<number>=[];
   for(let i=0;i<9;i++)values.push(patch[i*4+channel]);
@@ -38,8 +42,7 @@ function inspectPatch(patch:Uint8ClampedArray,label:string):[number,number,numbe
 export function measureNativePixelContrast(foreground:Uint8ClampedArray,background:Uint8ClampedArray):PixelContrastMeasurement{
   const fg=inspectPatch(foreground,"Foreground");
   const bg=inspectPatch(background,"Background");
-  const a=luminance(fg),b=luminance(bg);
-  const ratio=(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+  const ratio=srgbContrastRatio(fg,bg);
   if(!Number.isFinite(ratio)||ratio<1||ratio>21.000001)
     fail("Decoded pixel contrast could not be computed.");
   return {
