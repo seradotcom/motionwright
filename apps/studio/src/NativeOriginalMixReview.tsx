@@ -1,5 +1,5 @@
 import { validateVoiceCutIntervals } from "./voiceCut";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AudioWaveform, ShieldCheck } from "lucide-react";
 import { nativeOriginalMixAudition, readOriginalVoiceCutAudition } from "./api";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions } from "./audioReviewClock";
@@ -34,19 +34,31 @@ function measuredVoiceProblem(voice: VoiceTrack): string | null {
   return null;
 }
 
-export default function NativeOriginalMixReview({ project, desktopMode, commit, audioReview, initiallyExpanded = false }: {
+export default function NativeOriginalMixReview({ project, desktopMode, commit, audioReview, initiallyExpanded = false, focusProfileId, onProfileFocused }: {
   project: Project;
   desktopMode: boolean;
   commit: (change: Change) => Promise<Project>;
   audioReview?: AudioReviewActions;
   initiallyExpanded?: boolean;
+  focusProfileId?: string;
+  onProfileFocused?: () => void;
 }) {
   const player = useLocalAudioElement();
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const panelId = useId();
   const [profileId, setProfileId] = useState(() => project.deliverables.find(profile =>
     savedDeliveryRecipe(project, profile.id)?.original_mix || savedDeliveryRecipe(project, profile.id)?.voice_only_cut_sha256)?.id ?? project.deliverables[0]?.id ?? "");
-  const selectedProfile = project.deliverables.find(profile => profile.id === profileId) ?? project.deliverables[0] ?? null;
+  const requestedProfile = project.deliverables.find(profile => profile.id === focusProfileId);
+  const selectedProfile = requestedProfile ?? project.deliverables.find(profile => profile.id === profileId)
+    ?? project.deliverables[0] ?? null;
+  const musicField = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!requestedProfile) return;
+    setProfileId(requestedProfile.id);
+    setExpanded(true);
+    musicField.current?.focus();
+    onProfileFocused?.();
+  }, [requestedProfile, onProfileFocused]);
   const mixDraft = useDeliveryRecipeDraft(project, selectedProfile?.id ?? "", "mix", commit);
   const recipe = selectedProfile ? savedDeliveryRecipe(project, selectedProfile.id) : null;
   const savedMix = recipe?.original_mix ?? null;
@@ -226,11 +238,11 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
 
   const draftSourceStatus = `Draft source bindings: music ${mixDraft.values.music_asset_id || "none"}; SFX ${mixDraft.values.sfx_asset_id || "none"}.`;
   return <section className="audio-editor-section" aria-label="Original three-bus native PCM audition" onKeyDown={containRecipeKeyboard}>
-    <button type="button" className="button button-secondary" aria-expanded={expanded}
+    <button type="button" className="button button-secondary" aria-expanded={expanded || Boolean(requestedProfile)}
       aria-controls={panelId} onClick={() => { player.pause(); setPlaybackEnabled(false); setExpanded(value => !value); }}>
       <AudioWaveform size={15} aria-hidden="true" /> Voice / music / SFX · original source mix
     </button>
-    <div id={panelId} hidden={!expanded}>
+    <div id={panelId} hidden={!expanded && !requestedProfile}>
     <p className="production-help">Save an original mix recipe for each delivery profile, then request a local PCM audition of its exact saved sources and automation. The mixer decodes the imported voice and music, an optional imported SFX base, and the authored SFX cues in this delivery cut. Voice uses the original stereo 48-kHz take. A reviewed montage binding conforms it by selected scene ranges. Imported SFX base must already match the output cut; semantic cues follow the saved scene schedule. Choose an explicit music start sample to consume a matching contiguous window of a longer original WAV. The native service validates cue timing and source bytes.</p>
     <label className="production-field"><span>Delivery language / profile</span>
       <select aria-label="Delivery language / profile" value={selectedProfile?.id ?? ""} disabled={project.deliverables.length === 0}
@@ -268,7 +280,7 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
       ["music_asset_id", "Original music asset", "Select imported WAV music"],
       ["sfx_asset_id", "Original SFX asset", "No imported base; use authored cues in this cut"],
     ] as const).map(([key, label, placeholder]) => <label key={key} className="production-field">
-      <span tabIndex={key==="music_asset_id"?-1:undefined}
+      <span ref={key === "music_asset_id" ? musicField : undefined} tabIndex={key==="music_asset_id"?-1:undefined}
         data-craft-audio-target={key==="music_asset_id"?"music-source":undefined}>{label}</span>
       <select id={fields[key].controlId} aria-label={label} value={mixDraft.values[key] ?? ""} disabled={inputsDisabled}
         onChange={event => setField(key, event.target.value)}>

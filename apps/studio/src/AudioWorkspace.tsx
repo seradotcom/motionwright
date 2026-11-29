@@ -11,12 +11,13 @@ import {
   Save,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import SemanticSfxWorkbench from "./SemanticSfxWorkbench";
 import NarrationTakeReview from "./NarrationTakeReview";
 import VoiceTakeAudition from "./VoiceTakeAudition";
 import type { AudioReviewActions } from "./audioReviewClock";
 import type { CraftAudioTarget } from "./craftLibrary";
+import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
 import NativeOriginalMixReview from "./NativeOriginalMixReview";
 import type {
   AudioCue,
@@ -255,7 +256,8 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek }: {
     "aria-invalid": editor.conflicts.some(conflict => conflict.field === field),
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => editor.edit(field, event.target.value) });
   const current = playhead >= valueOf(segment.start) && playhead < valueOf(segment.end);
-  return <div className={"audio-transcript-row" + (current ? " playback-current" : "")} aria-current={current ? "true" : undefined}>
+  return <div className={"audio-transcript-row" + (current ? " playback-current" : "")}
+    tabIndex={-1} data-timeline-audio-row aria-current={current ? "true" : undefined}>
     <div className="audio-time-pair"><input aria-label={"Start " + segment.id} inputMode="decimal" {...control("start")}/><span>→</span>
       <input aria-label={"End " + segment.id} inputMode="decimal" {...control("end")}/></div>
     <input aria-label={"Speaker " + segment.id} maxLength={256} placeholder="Speaker" {...control("speaker")}/>
@@ -278,7 +280,8 @@ function CueRow({ cue, project, commit, playhead, onSeek }: {
   const group: AudioDraftGroup = { kind: "cue", id: cue.id }, editor = useAudioEditor(project, group, commit);
   const fieldId = (field: string) => "audio-cue-" + cue.id + "-" + field;
   const current = Math.abs(playhead - valueOf(cue.at)) < 1 / 24;
-  return <div className={"audio-cue-row" + (current ? " playback-current" : "")} aria-current={current ? "true" : undefined}>
+  return <div className={"audio-cue-row" + (current ? " playback-current" : "")}
+    tabIndex={-1} data-timeline-audio-row aria-current={current ? "true" : undefined}>
     <input id={fieldId("at")} aria-label={"Cue time " + cue.id} disabled={editor.sourceProtected} value={editor.fields.at.raw} inputMode="decimal" onChange={event => editor.edit("at", event.target.value)}/>
     <input id={fieldId("label")} aria-label={"Cue label " + cue.id} disabled={editor.sourceProtected} value={editor.fields.label.raw} maxLength={512} onChange={event => editor.edit("label", event.target.value)}/>
     <span className={"evidence-chip evidence-" + cue.evidence}>{cue.evidence.toUpperCase()}</span>
@@ -328,7 +331,10 @@ function MixEditor({ project, commit }: { project: Project; commit: Commit }) {
   </section>;
 }
 
-type AudioWorkspaceProps = { audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void; project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
+type AudioWorkspaceProps = {
+  timelineRequest?: TimelineEditorRequest | null;
+  onTimelineRequestHandled?: (nonce: number) => void;
+  audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void; project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
 
 function AudioRetainedDrafts({ project }: { project: Project }) {
   const [copies, setCopies] = useState<AudioRecoveryCopy[]>([]), [error, setError] = useState<string | null>(null);
@@ -409,6 +415,8 @@ function AudioWorkspaceEditor({
   audioReview,
   craftTarget,
   onCraftTargetHandled,
+  timelineRequest,
+  onTimelineRequestHandled,
 }: AudioWorkspaceProps) {
   const workspace = useRef<HTMLElement>(null);
   const soundPreset = craftTarget === "focus-hit" || craftTarget === "transition-tail" ? craftTarget : undefined;
@@ -431,6 +439,36 @@ function AudioWorkspaceEditor({
       .sort((left, right) => valueOf(left.start) - valueOf(right.start)),
     [project.audio.transcript, activeId],
   );
+
+  const audioRequest = timelineRequest?.scope === timelineSelectionScope(project)
+    && ["transcript", "cue", "music", "sfx"].includes(timelineRequest.selection.kind) ? timelineRequest : null;
+  const audioTarget = resolveTimelineSelection(project, audioRequest?.selection ?? null);
+  const requestedTranscript = audioTarget?.kind === "transcript"
+    ? project.audio.transcript.find(segment => segment.id === audioTarget.id) : undefined;
+  const [viewedTakeId, setViewedTakeId] = useState<string | null>(null);
+  const viewedTake = project.audio.voice_tracks.find(track =>
+    track.id === (requestedTranscript?.voice_track_id ?? viewedTakeId) && track.id !== activeId);
+  const transcriptSegments = viewedTake
+    ? project.audio.transcript.filter(segment => segment.voice_track_id === viewedTake.id)
+      .sort((left, right) => valueOf(left.start) - valueOf(right.start))
+    : activeSegments;
+  const finishAudioRequest = () => {
+    if (audioRequest) onTimelineRequestHandled?.(audioRequest.nonce);
+  };
+
+  useLayoutEffect(() => {
+    if (!audioRequest || audioTarget?.kind === "music" || audioTarget?.kind === "sfx") return;
+    const fieldId = audioTarget?.kind === "transcript" ? "audio-transcript-" + audioTarget.id + "-text"
+      : audioTarget?.kind === "cue" ? "audio-cue-" + audioTarget.id + "-label" : null;
+    const field = fieldId ? document.getElementById(fieldId) : null;
+    if (requestedTranscript) setViewedTakeId(requestedTranscript.voice_track_id === activeId ? null : requestedTranscript.voice_track_id);
+    if (field && workspace.current?.contains(field)) {
+      (field.matches(":disabled") ? field.closest<HTMLElement>("[data-timeline-audio-row]") : field)?.focus();
+    } else {
+      workspace.current?.focus();
+    }
+    onTimelineRequestHandled?.(audioRequest.nonce);
+  }, [audioRequest, audioTarget?.kind, audioTarget?.id, requestedTranscript, activeId, onTimelineRequestHandled]);
 
   const [path, setPath] = useState("");
   const [takeLabel, setTakeLabel] = useState("");
@@ -647,10 +685,13 @@ function AudioWorkspaceEditor({
           <section className="audio-editor-section audio-transcript-section">
             <header>
               <div><strong tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong></div>
-              {active && <span>{active.label}</span>}
+              {viewedTake
+                ? <button type="button" className="button compact" onClick={() => setViewedTakeId(null)}>Back to active take</button>
+                : active && <span>{active.label}</span>}
             </header>
-            {activeSegments.map(segment => <TranscriptRow key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })} segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
-            <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>
+            {viewedTake && <p className="production-help">Viewing {viewedTake.label}</p>}
+            {transcriptSegments.map(segment => <TranscriptRow key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })} segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
+            {!viewedTake && <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>}
           </section>
 
           <section className="audio-editor-section">
@@ -661,8 +702,10 @@ function AudioWorkspaceEditor({
 
           <NarrationTakeReview project={project} desktopMode={desktopMode} commit={commit}/>
           <NativeOriginalMixReview project={project} desktopMode={desktopMode} commit={commitRecipe} audioReview={audioReview}
-            initiallyExpanded={craftTarget==="music-source"||craftTarget==="silence-release"}/>
-          <SemanticSfxWorkbench project={project} commit={commitRecipe} onSeek={onSeek} craftPreset={soundPreset}/>
+            initiallyExpanded={craftTarget==="music-source"||craftTarget==="silence-release"}
+            focusProfileId={audioTarget?.kind === "music" ? audioTarget.id : undefined} onProfileFocused={finishAudioRequest}/>
+          <SemanticSfxWorkbench project={project} commit={commitRecipe} onSeek={onSeek} craftPreset={soundPreset}
+            focusCueId={audioTarget?.kind === "sfx" ? audioTarget.id : undefined} onCueFocused={finishAudioRequest}/>
           <MixEditor project={project} commit={commit}/>
           <AudioRetainedDrafts project={project}/>
         </div>
