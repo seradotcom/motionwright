@@ -39,7 +39,7 @@ test("measured comparison stages and saves the exact source-bound bar ratios as 
   const base=await readStudioProject(page);
   await button(page,"Craft library").click();await page.getByLabel("Craft family").selectOption("data");
   await page.getByRole("button",{name:/^Measured state comparison/}).click();await button(page,"Open authoring editor").click();
-  await page.getByText("Measured state comparison",{exact:true}).click();
+  await page.locator("summary").filter({hasText:/^Measured state comparison$/}).click();
   await page.getByLabel("Before state",{exact:true}).selectOption(uuid(830));
   await page.getByLabel("After state",{exact:true}).selectOption(uuid(832));
   await expect(button(page,"Stage measured comparison")).toBeEnabled();

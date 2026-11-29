@@ -107,7 +107,9 @@ import {
   renderMotionCanvasWindow,
   savedNativeWindowFilmOptions,
 } from "./api";
-import type { CraftAudioTarget } from "./craftLibrary";
+import type { CraftAudioTarget, CraftDefinition, CraftRoute } from "./craftLibrary";
+import type { CraftLibrarySelection } from "./CraftLibraryWorkbench";
+import type { CraftSourceContext } from "./CraftSourceBar";
 import CanvasWorkspace from "./CanvasWorkspace";
 import AssistantDock from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
@@ -1769,6 +1771,11 @@ export default function App() {
   }, []);
   const [workspace, setWorkspace] = useState<Workspace>("Timeline");
   const [timelineEditorRequest, setTimelineEditorRequest] = useState<TimelineEditorRequest | null>(null);
+  const [craftNavigation, setCraftNavigation] = useState<{
+    scope: string; destination: "Audio" | "Canvas" | "Production"; returning: boolean;
+    selection: CraftLibrarySelection; pattern: string; sceneId: string | null;
+    sceneTime: number; profileId: string | null;
+  } | null>(null);
   const [craftAudioRequest, setCraftAudioRequest] = useState<{scope:string;target:CraftAudioTarget}|null>(null);
   const consumeCraftAudioRequest = useCallback(() => setCraftAudioRequest(null), []);
   const [beatTimelineOpen,setBeatTimelineOpen]=useState(false);
@@ -2151,6 +2158,11 @@ export default function App() {
     assistantToggle.current?.focus();
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const activeCraft = craftNavigation?.scope === deliveryScope && craftNavigation.destination === workspace &&
+    (craftNavigation.sceneId === null || project?.scenes.some(scene => scene.id === craftNavigation.sceneId)) ? craftNavigation : null;
+  useEffect(() => {
+    if (craftNavigation && !activeCraft) setCraftNavigation(null);
+  }, [craftNavigation, activeCraft]);
   const rememberDeliveryProfile = useCallback((id: string) => {
     if (deliveryScope) setRememberedDeliveryProfile({ scope: deliveryScope, id });
   }, [deliveryScope]);
@@ -2722,6 +2734,44 @@ export default function App() {
     invalidate: source => setAudioReviewSession(current => current?.request.kind===source.kind &&
       current.request.sourceId===source.sourceId?null:current),
   };
+  const openCraftEditor = (
+    route: CraftRoute, definition: CraftDefinition, selection: CraftLibrarySelection, audioTarget?: CraftAudioTarget,
+  ) => {
+    if (!deliveryScope) return;
+    const destination = route === "audio" ? "Audio" : route === "canvas" ? "Canvas" : "Production";
+    if (destination === "Audio" && !audioTarget) return;
+    const sceneTime = selectedScene
+      ? Math.min(Math.max(0, playhead - seconds(selectedScene.start)), lastFramingTime(seconds(selectedScene.duration)))
+      : 0;
+    setCraftNavigation({ scope: deliveryScope, destination, returning: false, selection,
+      pattern: definition.title, sceneId: selectedScene?.id ?? null, sceneTime, profileId: selectedProfile?.id ?? null });
+    setPlaying(false);
+    setTimelineEditorRequest(null);
+    if (audioTarget) setCraftAudioRequest({ scope: deliveryScope, target: audioTarget });
+    if (destination === "Canvas" && selectedScene) {
+      pendingEditorFocus.current = { scope: scopedDraftScope(project, selectedScene), workspace: "Canvas", nodeId: selectedAssistantNodeId };
+    }
+    if (destination !== "Production") setWorkspace(destination);
+  };
+  const craftContext: CraftSourceContext | undefined = activeCraft && !activeCraft.returning ? {
+    pattern: activeCraft.pattern,
+    scene: selectedScene?.name ?? null,
+    profile: selectedProfile?.name ?? null,
+    onReturn: () => {
+      const previous = project.scenes.find(scene => scene.id === activeCraft.sceneId);
+      if (previous) {
+        selectScene(previous.id, false);
+        const offset = Math.min(activeCraft.sceneTime, lastFramingTime(seconds(previous.duration)));
+        setPlayhead(seconds(previous.start) + offset);
+      }
+      if (project.deliverables.some(profile => profile.id === activeCraft.profileId)) setTimebaseProfileId(activeCraft.profileId);
+      setPlaying(false);
+      setTimelineEditorRequest(null);
+      setCraftNavigation({ ...activeCraft, destination: "Production", returning: true });
+      setWorkspace("Production");
+    },
+  } : undefined;
+
   const renderWorkspace = () => {
     switch (workspace) {
       case "Media":
@@ -2742,6 +2792,7 @@ export default function App() {
             desktopMode={boot.native_sdk.mode === "tauri"}
             importVoice={ingestVoice}
             audioReview={audioReviewActions}
+            craftContext={craftContext}
             craftTarget={craftAudioRequest?.scope===timelineSelectionScope(project)?craftAudioRequest.target:undefined}
             onCraftTargetHandled={consumeCraftAudioRequest}
             timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest}
@@ -2802,10 +2853,11 @@ export default function App() {
             },
           }, refreshProject: refreshGraphProject, openReview: openGraphReview,
           openRender: openProductionRender,
-        }} busy={busy} playhead={playhead} onSeek={seekTo} onSelectScene={selectScene} onOpenCanvas={() => setWorkspace("Canvas")} onOpenAudio={target=>{
-            setCraftAudioRequest({scope:timelineSelectionScope(project),target});
-            setWorkspace("Audio");
-          }} displayProfile={selectedProfile} evidence={nativeRenderReceipt}
+        }} busy={busy} playhead={playhead} onSeek={seekTo} onSelectScene={selectScene} onOpenCanvas={() => setWorkspace("Canvas")}
+          displayProfile={selectedProfile} evidence={nativeRenderReceipt}
+          onOpenCraft={openCraftEditor} craftContext={craftContext}
+          restoredCraft={activeCraft?.returning ? activeCraft.selection : undefined}
+          onCraftRestored={() => setCraftNavigation(null)} onAbandonCraft={() => setCraftNavigation(null)}
           initialNativeInspection={inspectionReturnScope !== null && inspectionReturnScope === deliveryScope}
           resumeEvaluationLauncher={activeEvaluationNavigation?.launcher}
           onEvaluationResumed={() => setEvaluationNavigation(null)}
@@ -2860,7 +2912,7 @@ export default function App() {
           commitRequired={commitCamera} commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch}
           playhead={playhead} onSeek={seekTo} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
-          onReturnToReview={returnToReview}
+          onReturnToReview={returnToReview} craftContext={craftContext}
           onReturnToEvaluation={activeEvaluationNavigation ? () => {
             const previous = project.scenes.find(scene => scene.id === activeEvaluationNavigation.sceneId);
             if (!previous) return;

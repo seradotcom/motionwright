@@ -1,3 +1,4 @@
+import CraftSourceBar, { type CraftSourceContext } from "./CraftSourceBar";
 import type { ScopedMutationChange } from "./types";
 import { previewTransform } from "./canvasMotion";
 import { rectangularAncestorClip } from "./canvasClip";
@@ -695,6 +696,7 @@ export default function CanvasWorkspace({
   onReturnToReview,
   onReturnToDistillation,
   onReturnToEvaluation,
+  craftContext,
 }: {
   project: Project;
   scene: Scene | null;
@@ -717,6 +719,7 @@ export default function CanvasWorkspace({
   onReturnToReview?: () => void;
   onReturnToDistillation?: () => void;
   onReturnToEvaluation?: () => void;
+  craftContext?: CraftSourceContext;
 }) {
   const captureSources = useSceneCaptureSourceImages(project, scene?.id ?? null);
   const firstSelectedNode = () => scene?.nodes.find(node => node.id === initialSelectedNodeId) ?? scene?.nodes[0];
@@ -905,6 +908,7 @@ export default function CanvasWorkspace({
       <div className="empty-workspace">
         <Move size={24} />
         <strong>Select a scene</strong>
+        {craftContext && <CraftSourceBar context={craftContext} />}
         {visualSystemAction}
       </div>
     );
@@ -1307,7 +1311,7 @@ export default function CanvasWorkspace({
           </label>}
         </div>
       </header>
-
+      {craftContext && <CraftSourceBar context={craftContext} />}
       <div className="canvas-body">
         <aside className="canvas-object-tree" aria-label="Canvas object tree">
           <div className="canvas-panel-heading">

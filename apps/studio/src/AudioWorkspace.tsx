@@ -1,3 +1,4 @@
+import CraftSourceBar, { type CraftSourceContext } from "./CraftSourceBar";
 import "./audioDraft.css";
 import TranscriptEmphasisEditor from "./TranscriptEmphasisEditor";
 import {
@@ -340,6 +341,7 @@ function MixEditor({ project, commit }: { project: Project; commit: Commit }) {
 }
 
 type AudioWorkspaceProps = {
+  craftContext?: CraftSourceContext;
   timelineRequest?: TimelineEditorRequest | null;
   onTimelineRequestHandled?: (nonce: number) => void;
   audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void; project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
@@ -422,6 +424,7 @@ function AudioWorkspaceEditor({
   onSeek,
   audioReview,
   craftTarget,
+  craftContext,
   onCraftTargetHandled,
   timelineRequest,
   onTimelineRequestHandled,
@@ -561,6 +564,7 @@ function AudioWorkspaceEditor({
           <strong className="mono">{playhead.toFixed(2)} s</strong>
         </div>
       </header>
+      {craftContext && <CraftSourceBar context={craftContext} />}
       <nav className="audio-section-nav" aria-label="Audio sections">
         {audioSections.map(({ id, label, heading, icon: Icon }) =>
           <button type="button" key={id} aria-controls={"audio-" + id + "-section"} onClick={() => {
