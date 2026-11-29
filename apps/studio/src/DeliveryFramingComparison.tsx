@@ -1,5 +1,6 @@
 import { ArrowRight, ChevronRight, PanelsLeftRight } from "lucide-react";
-import { useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { lastFramingTime, revealDeliverySection, type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import ProfileCompositionStudy from "./ProfileCompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
 import { seconds, type DeliverableProfile, type Project, type Scene } from "./types";
@@ -10,7 +11,8 @@ type Props = {
   scene: Scene | null;
   active: DeliverableProfile;
   playhead: number;
-  onOpenCanvas: (sceneId: string, sceneTime: number) => void;
+  onOpenCanvas: (selection: DeliveryFramingSelection) => void;
+  resume?: DeliveryFramingResume;
 };
 
 function scenePreviewTime(scene: Scene, playhead: number) {
@@ -30,7 +32,7 @@ export default function DeliveryFramingComparison({ outputStatus, audioFormat, .
   audioFormat: string;
 }) {
   const { project, scene, active, playhead } = props;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(props.resume));
   const canCompare = project.deliverables.length > 1;
   const canvasScene = scene?.renderer === "motion-canvas" ? scene : null;
   const previewScene = canvasScene && (!active.included_scene_ids.length || active.included_scene_ids.includes(canvasScene.id))
@@ -70,14 +72,18 @@ export default function DeliveryFramingComparison({ outputStatus, audioFormat, .
   </div>;
 }
 
-function FramingStudy({ project, scene, active, playhead, onOpenCanvas, images }: Props & {
+function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, images }: Props & {
   scene: Scene;
   images: ReturnType<typeof useSceneCaptureSourceImages>;
 }) {
-  const duration = seconds(scene.duration);
-  const limit = Math.max(0, Math.floor((duration - .001) * 1000) / 1000);
-  const [sceneTime, setSceneTime] = useState(() => scenePreviewTime(scene, playhead));
-  const [comparisonId, setComparisonId] = useState("");
+  const limit = lastFramingTime(seconds(scene.duration));
+  const [sceneTime, setSceneTime] = useState(() => resume?.selection.sceneTime ?? scenePreviewTime(scene, playhead));
+  const [comparisonId, setComparisonId] = useState(() => resume?.selection.comparisonProfileId ?? "");
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (resume && heading.current && revealDeliverySection(heading.current)) resume.onResumed();
+  }, [resume]);
   const time = Math.min(sceneTime, limit);
   const alternatives = project.deliverables.filter(profile => profile.id !== active.id);
   const comparison = alternatives.find(profile => profile.id === comparisonId)
@@ -86,10 +92,15 @@ function FramingStudy({ project, scene, active, playhead, onOpenCanvas, images }
     ?? alternatives[0];
   if (!comparison) return null;
 
-  return <section className="delivery-framing-study" aria-label="Saved framing comparison">
+  return <section className="delivery-framing-study" aria-labelledby={headingId}>
     <div className="framing-toolbar">
-      <div className="framing-context"><strong>{scene.name}</strong><span>Saved profiles, editorial layout</span></div>
-      <button type="button" className="button compact" onClick={() => onOpenCanvas(scene.id, time)}>
+      <div className="framing-context">
+        <h3 id={headingId} ref={heading} tabIndex={-1}>Saved framing comparison</h3>
+        <span>Editorial layout for {scene.name}</span>
+      </div>
+      <button type="button" className="button compact" onClick={() => onOpenCanvas({
+        sceneId: scene.id, sceneTime: time, profileId: active.id, comparisonProfileId: comparison.id,
+      })}>
         Open in Canvas <ArrowRight size={14} aria-hidden="true"/>
       </button>
     </div>

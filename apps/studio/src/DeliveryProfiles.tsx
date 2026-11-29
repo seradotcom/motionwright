@@ -1,6 +1,6 @@
 import { ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
+import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryFramingResume } from "./deliveryNavigation";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
 import HybridNativeDelivery,{hybridMasterSectionId,type HybridDeliveryAttempt} from "./HybridNativeDelivery";
@@ -62,8 +62,7 @@ import type {
 
 type Commit = (change: Change) => Promise<void>;
 
-export type OpenDeliveryCanvas = (sceneId: string, sceneTime: number,
-  repair?: { nodeId: string; profileId: string }) => void;
+export type OpenDeliveryCanvas = (target: DeliveryCanvasTarget) => void;
 
 export type DeliveryRenderResume = { profileId: string; onResumed: () => void };
 
@@ -269,6 +268,7 @@ export default function DeliveryProfiles({
   playhead,
   onOpenCanvas,
   renderResume,
+  framingResume,
   rememberedProfileId,
   onSelectProfile,
   commit,
@@ -290,6 +290,7 @@ export default function DeliveryProfiles({
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
+  framingResume?: DeliveryFramingResume;
   rememberedProfileId?: string;
   onSelectProfile?: (profileId: string) => void;
   commit: Commit;
@@ -313,7 +314,7 @@ export default function DeliveryProfiles({
     setNativeInputSerial(next);
   }, []);
   const [selectedId, setSelectedIdValue] = useState(() =>
-    project.deliverables.find(profile => profile.id === renderResume?.profileId)?.id
+    project.deliverables.find(profile => profile.id === (renderResume?.profileId ?? framingResume?.selection.profileId))?.id
       ?? project.deliverables.find(profile => profile.id === rememberedProfileId)?.id
       ?? project.deliverables.find(profile => profile.id === renderEvidence?.deliverable_id)?.id
       ?? project.deliverables[0]?.id ?? "");
@@ -1137,7 +1138,8 @@ export default function DeliveryProfiles({
 
 
             <DeliveryFramingComparison project={project} active={selected} scene={scene}
-              playhead={playhead} onOpenCanvas={onOpenCanvas} outputStatus={outputStatus}
+              playhead={playhead} resume={framingResume} outputStatus={outputStatus}
+              onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
               audioFormat={audioCodecLabel[selected.audio_codec] + ", " + selected.audio_sample_rate_hz / 1000 + " kHz"} />
 
             <fieldset className="delivery-profile-settings" disabled={filmDraft.pending} aria-label="Output profile settings">
@@ -1575,7 +1577,7 @@ export default function DeliveryProfiles({
                         </details>
                       )}
                       {repairTarget && repairScene && <button type="button" className="button compact delivery-projection-repair"
-                        onClick={() => onOpenCanvas(repairScene.id, 0, { nodeId: repairTarget.node_id, profileId: selected.id })}>
+                        onClick={() => onOpenCanvas({ kind: "repair", sceneId: repairScene.id, sceneTime: 0, nodeId: repairTarget.node_id, profileId: selected.id })}>
                         Open layer in Canvas <ArrowUpRight size={14} aria-hidden="true" />
                       </button>}
                     </div>
