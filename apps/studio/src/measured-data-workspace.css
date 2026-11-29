@@ -1,0 +1,74 @@
+.measured-workspace { gap: 16px; min-width: 0; }
+
+.measured-heading,
+.measured-section { display: grid; gap: 10px; min-width: 0; }
+
+.measured-heading h2,
+.measured-section h3,
+.measured-section h4 { width: fit-content; margin: 0; }
+
+.measured-heading h2 { font-size: 21px; font-weight: 650; }
+.measured-section h3 { font-size: 15px; font-weight: 650; }
+.measured-section h4 { font-size: 13px; font-weight: 650; }
+
+.measured-heading h2:focus-visible,
+.measured-section h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+
+.measured-heading p,
+.measured-section p { margin: 0; }
+
+.measured-heading p,
+.measured-comparison > p { color: var(--muted); }
+.measured-heading p[role="status"] { color: var(--text); }
+.measured-section { padding-block-start: 14px; border-block-start: 1px solid var(--border-soft); }
+.measured-section .production-plan-grid { gap: 8px 12px; }
+.measured-file { position: relative; display: inline-flex; justify-self: start; max-width: 100%; }
+.measured-file input[type="file"] { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.measured-file > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: var(--control-radius);
+  background: var(--field-fill);
+  color: var(--text);
+}
+.measured-file:has(input:focus-visible) > span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.measured-file:has(input:disabled) > span { color: var(--disabled-ink); }
+.measured-file input:disabled { cursor: default; }
+.measured-section input[type="range"] { accent-color: var(--accent); }
+.measured-verified { color: var(--success); font-weight: 600; }
+.measured-value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.measured-rows {
+  min-width: 0;
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+  padding: 4px 10px;
+}
+.measured-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 4px 0 8px;
+  font-size: 12px;
+}
+.measured-provenance div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.measured-provenance dt { color: var(--muted); }
+.measured-provenance dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.measured-rows table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.measured-rows :is(th, td) { padding: 6px; border-block-start: 1px solid var(--border-soft); overflow-wrap: anywhere; }
+.measured-rows thead th { color: var(--muted); font-weight: 600; }
+.measured-rows td:nth-child(2) { font-variant-numeric: tabular-nums; }
+.measured-rows tbody th { font-weight: 500; }
+.measured-details { min-width: 0; color: var(--muted); }
+.measured-details summary { width: fit-content; cursor: pointer; }
+.measured-details[open] > :not(summary) { margin-block-start: 8px; }
+.measured-fingerprint { overflow-wrap: anywhere; }
+
+.measured-previews { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.measured-previews figure { min-width: 0; margin: 0; }
+.measured-previews figcaption { margin-block-end: 4px; color: var(--muted); font-size: 12px; }
+.measured-previews .measured-value { margin-block-start: 6px; font-weight: 600; }
+.measured-previews .production-study { display: block; width: 100%; max-height: 250px; }

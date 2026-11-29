@@ -205,7 +205,7 @@ test("Measured actual source bytes, versioned table and Canvas binding persist t
     const keep = button(page, "Keep my Measured data input"); if (await keep.isVisible()) await keep.click();
     await page.getByLabel("Measured source asset").selectOption(second.asset.id);
     await page.getByLabel("Measured source file verification").setInputFiles({ name: "source-next.json", mimeType: "application/json", buffer: Buffer.from(second.bytes) });
-    await button(page, "Commit next measured source revision").click(); await revision(page, second.project.revision + 1);
+    await button(page, "Save source revision").click(); await revision(page, second.project.revision + 1);
     const updated = await service.project(initial.id); expect(updated.production_design!.measured_tables![0].version).toBe(2);
     expect(updated.scenes.find(value => value.id === scene.id)!.nodes.find(value => value.id === node.id)?.text).toBe("18.00 ms");
     const objects = updated.scenes.find(value => value.id === scene.id)!.nodes;
@@ -423,7 +423,7 @@ test("Measured complete output editing preserves independent drafts, source revi
     const keep = button(page, "Keep my Measured data input"); if (await keep.isVisible()) await keep.click();
     await page.getByLabel("Measured source asset", { exact: true }).selectOption(nextSource.asset.id);
     await page.getByLabel("Measured source file verification", { exact: true }).setInputFiles({ name: "next.json", mimeType: "application/json", buffer: Buffer.from(nextSource.bytes) });
-    await button(page, "Commit next measured source revision").click(); await revision(page, nextSource.project.revision + 1);
+    await button(page, "Save source revision").click(); await revision(page, nextSource.project.revision + 1);
     final = await service.project(initial.id);
     expect(final.production_design!.measured_bindings!.map(binding => binding.id)).toEqual([counter.id, barBinding.id]);
     const finalScene = final.scenes.find(item => item.id === scene.id)!;

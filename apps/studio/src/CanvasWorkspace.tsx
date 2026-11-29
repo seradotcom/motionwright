@@ -695,6 +695,7 @@ export default function CanvasWorkspace({
   timecodeMode = "ndf",
   onReturnToReview,
   onReturnToProcedural,
+  onReturnToMeasured,
   onReturnToDistillation,
   onReturnToEvaluation,
   craftContext,
@@ -719,6 +720,7 @@ export default function CanvasWorkspace({
   timecodeMode?: TimecodeMode;
   onReturnToReview?: () => void;
   onReturnToProcedural?: () => void;
+  onReturnToMeasured?: () => void;
   onReturnToDistillation?: () => void;
   onReturnToEvaluation?: () => void;
   craftContext?: CraftSourceContext;
@@ -1272,6 +1274,8 @@ export default function CanvasWorkspace({
           {visualSystemAction}
           {onReturnToEvaluation && <button type="button" className="button compact" disabled={arrangingDisabled}
             onClick={onReturnToEvaluation}><ArrowLeft size={14} aria-hidden="true" /> Back to Creative evaluation</button>}
+          {onReturnToMeasured && <button type="button" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToMeasured}><ArrowLeft size={14} aria-hidden="true" /> Back to Measured data</button>}
           {onReturnToProcedural && <button type="button" className="button compact" disabled={arrangingDisabled}
             onClick={onReturnToProcedural}><ArrowLeft size={14} aria-hidden="true" /> Back to procedural field</button>}
           {onReturnToDistillation && <button type="button" className="button compact" disabled={arrangingDisabled}

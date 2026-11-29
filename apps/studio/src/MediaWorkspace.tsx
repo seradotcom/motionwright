@@ -28,13 +28,14 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, onOpenNativeSource, restoredSource, onRestoredSource }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, onReturnToMeasured, onOpenNativeSource, restoredSource, onRestoredSource }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
   desktopMode: boolean;
   renderImport: (close: () => void) => ReactNode;
   onReturnToCapture?: () => void;
+  onReturnToMeasured?: () => void;
   onOpenNativeSource?: (selection: MediaAssetSelection) => void;
   restoredSource?: MediaAssetSelection;
   onRestoredSource?: () => void;
@@ -88,10 +89,13 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   return <section className="workspace-scroll media-workspace" aria-label="Media library">
     <header className="workspace-heading">
       <h2 ref={heading} tabIndex={-1}>Media</h2>
-      {(desktopMode || onReturnToCapture) && <div className="media-header-actions">
+      {(desktopMode || onReturnToCapture || onReturnToMeasured) && <div className="media-header-actions">
         {desktopMode && <button type="button" className="button button-primary" disabled={busy}
           aria-expanded={importOpen} onClick={() => setImportOpen(open => !open)}>
           {importOpen ? <X size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Import asset
+        </button>}
+        {onReturnToMeasured && <button type="button" className="button" disabled={busy} onClick={onReturnToMeasured}>
+          <ArrowLeft size={15} aria-hidden="true" /> Back to Measured data
         </button>}
         {onReturnToCapture && <button type="button" className="button" disabled={busy} onClick={onReturnToCapture}>
           <ArrowLeft size={15} aria-hidden="true" /> Back to Capture sources

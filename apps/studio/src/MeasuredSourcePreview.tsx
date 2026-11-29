@@ -7,11 +7,12 @@ type Props = StudyOptions & {
   before: Scene;
   after: Scene;
   boundTextNodes: ReadonlySet<string>;
-  openCanvas: () => void;
+  savedValue?: string;
+  proposedValue?: string;
 };
 type WidthFinding = {id: string; glyphWidth: number; boxWidth: number; overflows: boolean};
 
-export default function MeasuredSourcePreview({before, after, boundTextNodes, openCanvas, ...options}: Props) {
+export default function MeasuredSourcePreview({before, after, boundTextNodes, savedValue, proposedValue, ...options}: Props) {
   const proposed = useRef<HTMLDivElement>(null);
   const [findings, setFindings] = useState<WidthFinding[] | null>(null);
   const {time, frameRate, cameraReframes} = options;
@@ -42,9 +43,15 @@ export default function MeasuredSourcePreview({before, after, boundTextNodes, op
 
   const overflows = findings?.filter(finding => finding.overflows) ?? [];
   return <>
-    <div className="production-plan-grid">
-      <div><SceneCompositionStudy {...options} scene={before} background="#0C1723" label="Saved measured source Canvas"/></div>
-      <div ref={proposed}><SceneCompositionStudy {...options} scene={after} background="#0C1723" label="Proposed measured source Canvas"/></div>
+    <div className="measured-previews">
+      <figure><figcaption>Saved</figcaption>
+        <SceneCompositionStudy {...options} scene={before} background="#0C1723" label="Saved measured source Canvas"/>
+        {savedValue !== undefined && <p className="measured-value">{savedValue}</p>}
+      </figure>
+      <figure><figcaption>Proposed</figcaption>
+        <div ref={proposed}><SceneCompositionStudy {...options} scene={after} background="#0C1723" label="Proposed measured source Canvas"/></div>
+        {proposedValue !== undefined && <p className="measured-value">{proposedValue}</p>}
+      </figure>
     </div>
     {overflows.length > 0 && <div role="status" className="production-help">
       <ul>{overflows.map(({id, boxWidth, glyphWidth}) =>
@@ -57,7 +64,5 @@ export default function MeasuredSourcePreview({before, after, boundTextNodes, op
     {findings && findings.length !== boundTextNodes.size && <p className="production-help" role="status">
       Some bound text could not be measured in this editorial preview.
     </p>}
-    {boundTextNodes.size > 0 && <p className="production-help">Text widths are measured in the browser's editorial preview.</p>}
-    <button type="button" className="secondary-button" onClick={openCanvas}>Edit affected Canvas objects</button>
   </>;
 }
