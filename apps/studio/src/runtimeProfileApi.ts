@@ -25,6 +25,7 @@ export interface RuntimeInventory {
 }
 export interface RuntimeRetention {
   install_id:string; scope:RuntimeScope; manifest_sha256:string; profile:Profile;
+  attempt_id?:string;
   kind:"install"|"rollback"; state:"prepared"|"dispatched"|"not_sent"|"acknowledged";
 }
 export const RUNTIME_RETENTION_EVENT="motionwright:runtime-profile-retention";
@@ -96,9 +97,11 @@ export function readRuntimeRetention(project:Project):RuntimeRetention[]{
   const envelope=record(JSON.parse(raw),["schema","operations"]);
   if(envelope.schema!=="motionwright.runtime-profile-retention/1"||!Array.isArray(envelope.operations)||envelope.operations.length>128)throw new Error("Retained runtime operations cannot be read safely.");
   const rows=envelope.operations.map(item=>{
-    const row=record(item,["install_id","scope","manifest_sha256","profile","kind","state"]);
+    const fields=["install_id","scope","manifest_sha256","profile","kind","state"];
+    if(item&&typeof item==="object"&&Object.hasOwn(item,"attempt_id"))fields.push("attempt_id");
+    const row=record(item,fields);
     const scope=parseScope(row.scope);
-    if(!uuid(row.install_id)||!sha(row.manifest_sha256)||scope.project_id!==project.id||scope.generation!==project.generation
+    if((Object.hasOwn(row,"attempt_id")&&!uuid(row.attempt_id))||!uuid(row.install_id)||!sha(row.manifest_sha256)||scope.project_id!==project.id||scope.generation!==project.generation
       || !["motion_canvas","hyperframes"].includes(String(row.profile))||!["install","rollback"].includes(String(row.kind))
       || !["prepared","dispatched","not_sent","acknowledged"].includes(String(row.state)))throw new Error("A retained runtime identity is invalid.");
     return row as unknown as RuntimeRetention;
@@ -121,10 +124,13 @@ function prepare(project:Project,operation:RuntimeRetention){
   else {if(rows.length>=128)throw new Error("The retained runtime operation budget is full.");rows.push(operation);}
   save(project,rows);
 }
+function sameAttempt(row:RuntimeRetention,operation:RuntimeRetention){
+  return sameValue({...row,state:operation.state},operation);
+}
 function transition(project:Project,operation:RuntimeRetention,state:RuntimeRetention["state"]){
   const rows=readRuntimeRetention(project);
   const index=rows.findIndex(row=>row.kind===operation.kind&&row.install_id===operation.install_id);
-  if(index<0||!sameValue({...rows[index],state:operation.state},operation))throw new Error("The retained runtime operation changed; preserve its original state.");
+  if(index<0||!sameAttempt(rows[index],operation))throw new Error("The retained runtime operation changed; preserve its original state.");
   if((state==="dispatched"||state==="not_sent")&&rows[index].state!=="prepared")throw new Error("The runtime operation already advanced.");
   if(rows[index].state==="acknowledged"&&state!=="acknowledged")throw new Error("A confirmed runtime operation cannot be replayed.");
   rows[index]={...operation,state};save(project,rows);
@@ -165,13 +171,18 @@ function operationFailure(value:unknown,operation:RuntimeRetention):{known:boole
 function refuseOriginal(project:Project,operation:RuntimeRetention){
   const rows=readRuntimeRetention(project);
   const index=rows.findIndex(row=>row.kind===operation.kind&&row.install_id===operation.install_id);
-  if(index<0||!sameValue({...rows[index],state:operation.state},operation)||rows[index].state!=="dispatched")
+  if(index<0||!sameAttempt(rows[index],operation)||rows[index].state!=="dispatched")
     throw new Error("The retained runtime refusal cannot replace another operation.");
   rows[index]={...operation,state:"not_sent"};save(project,rows);
 }
+function retireUnsentAttempt(project:Project,operation:RuntimeRetention){
+  // A second gesture can prepare the same original while the discarded grant is still pending.
+  if(readRuntimeRetention(project).some(row=>row.state==="prepared"&&sameAttempt(row,operation)))
+    transition(project,operation,"not_sent");
+}
 export async function installRuntimeProfile(project:Project,plan:RuntimePlan,beforeDispatch:()=>void):Promise<RuntimeInstallation>{
   desktop();const original=structuredClone(project),selected=parseRuntimePlan(structuredClone(plan),original);
-  const operation:RuntimeRetention={install_id:selected.plan_id,scope:scopeOf(original),manifest_sha256:selected.manifest_sha256,profile:selected.profile,kind:"install",state:"prepared"};
+  const operation:RuntimeRetention={install_id:selected.plan_id,scope:scopeOf(original),manifest_sha256:selected.manifest_sha256,profile:selected.profile,kind:"install",state:"prepared",attempt_id:crypto.randomUUID()};
   let sent=false,prepared=false;
   try{
     const token=await effect(original,operation,selected.effect_subject,beforeDispatch,()=>{prepared=true;});
@@ -182,7 +193,7 @@ export async function installRuntimeProfile(project:Project,plan:RuntimePlan,bef
   }catch(error){
     const failure=sent?operationFailure(error,operation):null;
     if(failure?.known)refuseOriginal(original,operation);
-    if(prepared&&!sent){const retained=readRuntimeRetention(original).find(row=>row.kind===operation.kind&&row.install_id===operation.install_id);if(retained?.state==="prepared")transition(original,operation,"not_sent");}
+    if(prepared&&!sent)retireUnsentAttempt(original,operation);
     throw failure?new Error(failure.message):error;
   }
 }
@@ -208,7 +219,7 @@ export async function readOriginalRuntimeProfile(
 export async function rollbackRuntimeProfile(project:Project,installation:RuntimeInstallation,beforeDispatch:()=>void):Promise<RuntimeInstallation>{
   desktop();const original=structuredClone(project),selected=parseRuntimeInstallation(structuredClone(installation),original);
   if(!selected.rollback_available)throw new Error("This original runtime operation cannot be rolled back again.");
-  const operation:RuntimeRetention={install_id:selected.install_id,scope:scopeOf(original),manifest_sha256:selected.manifest_sha256,profile:selected.profile,kind:"rollback",state:"prepared"};
+  const operation:RuntimeRetention={install_id:selected.install_id,scope:scopeOf(original),manifest_sha256:selected.manifest_sha256,profile:selected.profile,kind:"rollback",state:"prepared",attempt_id:crypto.randomUUID()};
   let sent=false,prepared=false;
   try{
     const token=await effect(original,operation,selected.rollback_subject,beforeDispatch,()=>{prepared=true;});
@@ -219,7 +230,7 @@ export async function rollbackRuntimeProfile(project:Project,installation:Runtim
   }catch(error){
     const failure=sent?operationFailure(error,operation):null;
     if(failure?.known)refuseOriginal(original,operation);
-    if(prepared&&!sent){const retained=readRuntimeRetention(original).find(row=>row.kind===operation.kind&&row.install_id===operation.install_id);if(retained?.state==="prepared")transition(original,operation,"not_sent");}
+    if(prepared&&!sent)retireUnsentAttempt(original,operation);
     throw failure?new Error(failure.message):error;
   }
 }

@@ -86,3 +86,34 @@ test("a cancelled new selection clears the old review without requesting a permi
   await panel.getByRole("button",{name:"Choose offline runtime package"}).click();
   await expect(panel.getByRole("button",{name:"Install reviewed local copy"})).toBeEnabled();
 });
+
+test("a discarded rollback permission cannot advance or retire a new rollback",async({page})=>{
+  await page.goto("/tests/fixtures/runtime-profiles.html");
+  const panel=page.getByRole("region",{name:"Offline runtime profiles"});
+  await panel.getByRole("button",{name:"Choose offline runtime package"}).click();
+  await panel.getByRole("button",{name:"Install reviewed local copy"}).click();
+  await expect(panel.getByText("Installed · original files verified",{exact:true})).toBeVisible();
+
+  const rollback=panel.getByRole("button",{name:"Roll back and keep files"});
+  const discard=panel.getByRole("button",{name:"Discard unsent preparation"});
+  const calls=()=>page.evaluate(()=>window.__runtimeProfileFixture.calls().map(row=>row.command));
+  await page.evaluate(()=>window.__runtimeProfileFixture.holdGrant());
+  await rollback.click();
+  await expect.poll(async()=>(await calls()).filter(command=>command==="issue_effect_grant").length).toBe(2);
+
+  await page.evaluate(()=>{
+    window.__runtimeProfileFixture.revision(5);
+    window.__runtimeProfileFixture.revision(4);
+  });
+  await discard.click();
+  await rollback.click();
+  await expect.poll(async()=>(await calls()).filter(command=>command==="issue_effect_grant").length).toBe(3);
+
+  await page.evaluate(()=>window.__runtimeProfileFixture.releaseGrant());
+  await expect(discard).toBeVisible();
+  expect(await calls()).not.toContain("rollback_runtime_profile");
+
+  await page.evaluate(()=>window.__runtimeProfileFixture.releaseGrant());
+  await expect(panel.getByText("Rolled back · files preserved",{exact:true})).toBeVisible();
+  expect((await calls()).filter(command=>command==="rollback_runtime_profile")).toHaveLength(1);
+});
