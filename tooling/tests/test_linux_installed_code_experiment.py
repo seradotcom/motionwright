@@ -131,6 +131,41 @@ class EvaluatorAdmissionTests(unittest.TestCase):
                 admit_run({**allowed, key: value})
 
 
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux process custody")
+    def test_observer_supervises_extraction_and_gui(self):
+        import linux_installed_code_experiment_ci as ci
+
+        stages = []
+
+        def extract(args):
+            self.assertEqual(ci.installed.subreaper(), 1)
+            stages.append("extract")
+            args.app_run = args.artifact
+            args.installed_binary = args.artifact
+
+        def decline(**kwargs):
+            self.assertEqual(ci.installed.subreaper(), 1)
+            stages.append("observe")
+            return {"state": "PASS_NEGATIVE_ONLY"}
+
+        with tempfile.TemporaryDirectory(
+            dir=os.environ.get("MOTIONWRIGHT_EVALUATOR_TEST_TEMP")
+        ) as scratch:
+            root = Path(scratch)
+            image = root / "synthetic.AppImage"
+            image.write_bytes(b"fixture")
+            previous = ci.installed.subreaper()
+            with (patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GH_TOKEN": "", "GITHUB_TOKEN": ""}),
+                  patch.object(ci, "extract_archive_inputs", return_value=(image, root / "receipt.json")),
+                  patch.object(ci.storage, "admit_checkout", return_value={}),
+                  patch.object(ci.installed, "read_json",
+                               return_value={"dependencies": {"semwright": {"revision": ci.SDK}}}),
+                  patch.object(ci.installed, "extract_installed_bundle", side_effect=extract),
+                  patch.object(experiment, "observe_candidate_decline", side_effect=decline)):
+                ci.observe(root, "a" * 40, root)
+            self.assertEqual(stages, ["extract", "observe"])
+            self.assertEqual(ci.installed.subreaper(), previous)
+
     def test_original_archive_preserves_member_names_and_checks_raw_identity(self):
         import linux_installed_code_experiment_ci as ci
 
