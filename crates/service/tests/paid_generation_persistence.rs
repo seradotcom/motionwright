@@ -3,7 +3,7 @@
 use motionwright_domain::{
     Change, PaidGenerationEdit, PaidGenerationEvent, PaidGenerationEventKind as Event,
     PaidGenerationKind, PaidGenerationScope, PaidGenerationSpec, PaidGenerationState, PaidIdentity,
-    Project,
+    PaidProviderOutcome, Project,
 };
 use motionwright_service::StudioService;
 use uuid::Uuid;
@@ -313,4 +313,114 @@ fn portable_reimport_keeps_unknown_history_but_gets_a_new_cas_generation() {
             .is_err()
     );
     assert_eq!(receiver.project(imported.id).unwrap(), imported);
+}
+
+#[test]
+fn output_review_requires_retained_original_bytes_at_both_ledger_transitions() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("generation-result.sqlite3");
+    let service = StudioService::open(&db).unwrap();
+    let mut project = saved_draft(&service);
+    let original = temp.path().join("original.mp4");
+    std::fs::write(&original, b"\0\0\0\x14ftypisom\0\0\0\0isom").unwrap();
+    project = service
+        .import_asset_file(
+            project.id,
+            &project.stamp(),
+            "paid:original",
+            &original,
+            "Original result".into(),
+            "video/mp4".into(),
+        )
+        .unwrap()
+        .project;
+    let asset = project.assets.last().unwrap().clone();
+    let digest = asset.content_sha256.unwrap();
+    let edit = |project: &Project, receipt: u128, kind: Event| {
+        let job = &project.paid_generation.jobs[0];
+        Change::EditPaidGeneration {
+            edit: PaidGenerationEdit::Append {
+                job_id: job.spec.id,
+                expected_history_sha256: job.history_sha256().unwrap(),
+                event: PaidGenerationEvent {
+                    id: id(receipt),
+                    kind,
+                },
+            },
+        }
+    };
+    for (receipt, request, kind) in [
+        (
+            901,
+            "paid:cap",
+            Event::Reserve {
+                maximum_charge_microusd: 2_000_000,
+            },
+        ),
+        (
+            902,
+            "paid:task",
+            Event::DispatchUnknown {
+                provider_task_id: Some("result.task".into()),
+                declared_receipt_sha256: None,
+                reason: "Task registered before response delivery".into(),
+            },
+        ),
+        (
+            903,
+            "paid:result",
+            Event::ProviderPoll {
+                provider_task_id: Some("result.task".into()),
+                observed_receipt_sha256: sha('d'),
+                outcome: PaidProviderOutcome::Succeeded {
+                    output_sha256: digest.clone(),
+                    reported_cost_microusd: 500_000,
+                },
+            },
+        ),
+    ] {
+        let change = edit(&project, receipt, kind);
+        project = commit(&service, &project, request, change);
+    }
+
+    let store = motionwright_storage::Store::open(&db).unwrap();
+    let cas = store.verified_blob_path(&digest).unwrap();
+    let held = temp.path().join("retained-original");
+    let saved_scenes = project.scenes.clone();
+    for (receipt, request, kind, state) in [
+        (
+            904,
+            "paid:admit",
+            Event::AdmitOutput {
+                asset_id: asset.id,
+                output_sha256: digest.clone(),
+                rights_note: "Original result reviewed for this project".into(),
+                reviewer: "Project reviewer".into(),
+            },
+            PaidGenerationState::OutputAdmitted,
+        ),
+        (
+            905,
+            "paid:approve",
+            Event::ApprovePilot {
+                output_sha256: digest.clone(),
+                reviewer: "Project reviewer".into(),
+                rationale: "Reviewed the original before the next budget".into(),
+            },
+            PaidGenerationState::PilotApproved,
+        ),
+    ] {
+        let change = edit(&project, receipt, kind);
+        std::fs::rename(&cas, &held).unwrap();
+        let missing = service.apply(project.id, &project.stamp(), request, &change);
+        std::fs::rename(&held, &cas).unwrap();
+        assert!(
+            missing.is_err(),
+            "Missing original passed the review boundary"
+        );
+        assert_eq!(service.project(project.id).unwrap(), project);
+        project = commit(&service, &project, request, change);
+        assert_eq!(project.paid_generation.jobs[0].state, state);
+        assert_eq!(project.scenes, saved_scenes);
+    }
 }

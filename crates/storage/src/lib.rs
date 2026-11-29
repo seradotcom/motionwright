@@ -1,4 +1,7 @@
-use motionwright_domain::{Change, DomainError, Project, RevisionStamp, UtcTimestamp};
+use motionwright_domain::{
+    Change, DomainError, PaidGenerationEdit, PaidGenerationEventKind, Project, RevisionStamp,
+    UtcTimestamp,
+};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1718,6 +1721,19 @@ impl Store {
             DomainError::Invalid("project revision exceeds SQLite integer range".into())
         })?;
         project.apply_change(change)?;
+        if let Change::EditPaidGeneration {
+            edit: PaidGenerationEdit::Append { event, .. },
+        } = change
+        {
+            match &event.kind {
+                PaidGenerationEventKind::AdmitOutput { output_sha256, .. }
+                | PaidGenerationEventKind::ApprovePilot { output_sha256, .. } => {
+                    let path = checked_existing_blob_path_from_root(&blob_root, output_sha256)?;
+                    verify_blob_digest(&path, output_sha256)?;
+                }
+                _ => {}
+            }
+        }
         if let Change::RelinkNativeCapsuleSource { relink } = change {
             // The domain has now checked the exact old binding, ownership of
             // the target asset and content locks. Verify retained bytes only
