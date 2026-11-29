@@ -434,10 +434,16 @@ test("legacy backup opens Portable project and delivery forms reflow without los
   await page.getByRole("link", { name: "Portable project", exact: true }).press("Enter");
   await expect(backup).toBeFocused();
   await expect(heading).toBeInViewport();
+  const notice = page.locator(".project-format-notice");
+  const openBackup = notice.getByRole("button", { name: "Open backup export", exact: true });
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await canvas.click();
-    await page.getByRole("button", { name: "Open backup export", exact: true }).press("Enter");
+    await expect(notice.getByRole("status")).toContainText("Editing upgrades this project.");
+    await expect(openBackup).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => notice.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    if (width === 390) await notice.screenshot({ path: testInfo.outputPath("backup-notice-390.png") });
+    await openBackup.press("Enter");
     await expect(backup).toBeFocused();
     await expect(heading).toBeInViewport({ ratio: 1 });
     await expect(backup.getByText(/Open this project in the desktop app to export or import a bundle/)).toBeInViewport();

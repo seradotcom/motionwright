@@ -34,6 +34,7 @@ import {
   Clock3,
   Columns3,
   File,
+  FileArchive,
   FileOutput,
   FileText,
   Film,
@@ -2954,14 +2955,15 @@ export default function App() {
         </div>
       )}
 
-      {project.schema_version === 1 && <div className="project-format-notice" role="status">
-        <span>Save a backup for older versions before you make edits that upgrade this project.</span>
+      {project.schema_version === 1 && <div className="project-format-notice">
+        <FileArchive size={16} aria-hidden="true" />
+        <p role="status">Editing upgrades this project. Keep a backup for older versions.</p>
         <button type="button" className="button compact" onClick={() => {
           setFilmRepairReturn(null);
           setBackupExportScope(deliveryScope);
           setPlaying(false);
           setWorkspace("Deliver");
-        }}>Open backup export</button>
+        }}>Open backup export <MoveRight size={13} aria-hidden="true" /></button>
       </div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
