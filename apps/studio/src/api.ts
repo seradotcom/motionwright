@@ -959,11 +959,13 @@ export async function exportCaptionSidecar(
   project: Project,
   profileId: string,
   path: string,
+  beforeDispatch: NativeDeliveryDispatchCheck,
 ): Promise<CaptionExportResult> {
   if (!isTauri()) {
     throw new Error("Caption sidecar export requires the Motionwright desktop runtime.");
   }
   const grant = await issueEffectGrant("deliver_local", project, path);
+  beforeDispatch();
   return invoke<CaptionExportResult>("export_caption_sidecar", {
     request: {
       project_id: project.id,
@@ -976,11 +978,14 @@ export async function exportCaptionSidecar(
   });
 }
 
-export async function exportOtio(project: Project, path: string): Promise<OtioExportResult> {
+export async function exportOtio(
+  project: Project, path: string, beforeDispatch: NativeDeliveryDispatchCheck,
+): Promise<OtioExportResult> {
   if (!isTauri()) {
     throw new Error("OpenTimelineIO export requires the Motionwright desktop runtime.");
   }
   const grant = await issueEffectGrant("deliver_local", project, path);
+  beforeDispatch();
   return invoke<OtioExportResult>("export_otio", {
     request: {
       project_id: project.id,

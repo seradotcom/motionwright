@@ -18,7 +18,7 @@ export interface DeliveryDispatchView {
 
 export interface DeliveryDispatchIntent {
   project: ProjectRevision;
-  profileId: string;
+  profileId: string | null;
   inputSerial: number;
   actionKey: string;
 }
@@ -57,7 +57,8 @@ export function captureDeliveryDispatch(
   const matches = (): boolean => {
     try {
       const view = readCurrent();
-      return Boolean(source.id && source.generation && source.active_branch && profileId && actionKey)
+      return Boolean(source.id && source.generation && source.active_branch && actionKey)
+        && (profileId === null || Boolean(profileId))
         && serial(source.revision) && serial(inputSerial) && serial(actorSerial)
         && view.mounted === true && view.ready === true && view.draftBlocked === false
         && view.currentProject.busy === false && view.currentProject.serial === actorSerial

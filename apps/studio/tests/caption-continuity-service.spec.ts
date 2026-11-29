@@ -321,3 +321,75 @@ test("caption emphasis keeps source words and exact cue identity through WebVTT 
     observations.sidecars = { original: originalReceipt, restored: restoredReceipt };
   } finally { await finish(info, services, pages, observations); }
 });
+
+for (const target of [
+  { panel: "Caption sidecar export", field: "Destination · absolute path", button: "Export sidecar", command: "export_caption_sidecar", extension: "vtt" },
+  { panel: "OpenTimelineIO export", field: "OpenTimelineIO export path", button: "Export .otio", command: "export_otio", extension: "otio" },
+]) {
+  test(target.command + " keeps the permission tied to the reviewed delivery view", async ({ page }, info) => {
+    const service = await ScopedChangeService.create({ databasePath: info.outputPath("studio", "studio.sqlite3"), desktopInvokeFixture: true });
+    const invoke = service.invoke.bind(service);
+    const originalPath = info.outputPath("previous." + target.extension);
+    const currentPath = info.outputPath("current." + target.extension);
+    let release!: () => void, markGranted!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const granted = new Promise<void>(resolve => { markGranted = resolve; });
+    const exports: string[] = [];
+    try {
+      let project = (await service.fixtureBootstrap()).project;
+      if (target.extension === "vtt") {
+        const pcmPath = info.outputPath("timing.wav");
+        await writeFile(pcmPath, timingPcm());
+        project = await service.importVoice(project, pcmPath, "Authored timing PCM");
+        const track = project.audio.voice_tracks.at(-1)!;
+        project = await service.apply(project, { type: "upsert_transcript_segment", segment: {
+          id: randomUUID(), voice_track_id: track.id, start: { num: "1", den: "5" }, end: { num: "9", den: "10" },
+          text: "Exact caption output", speaker: null, alignment: { kind: "manual" },
+        } });
+        project = await service.apply(project, { type: "upsert_deliverable", profile: {
+          ...project.deliverables[0], captions: true, caption_format: "web_vtt", voice_track_id: track.id,
+        } });
+      }
+      service.invoke = async <T>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
+        const request = args.request as { subject?: string; path?: string } | undefined;
+        if (command === target.command) exports.push(request?.path ?? "");
+        const result = await invoke<T>(command, args);
+        if (command === "issue_effect_grant" && request?.subject === originalPath) {
+          markGranted();
+          await pending;
+        }
+        return result;
+      };
+      await service.attachPage(page, project.id);
+      await page.goto("/");
+      await revision(page, project.revision);
+      await button(page, "Deliver").click();
+      const panel = page.getByRole("region", { name: target.panel, exact: true });
+      const path = panel.getByLabel(target.field, { exact: true });
+      const exportButton = panel.getByRole("button", { name: target.button, exact: true });
+      await path.fill(originalPath);
+      await exportButton.click();
+      await granted;
+
+      await path.fill(currentPath);
+      await path.fill(originalPath);
+      release();
+      await expect(exportButton).toBeEnabled();
+      expect(exports).toEqual([]);
+      await expect(access(originalPath)).rejects.toMatchObject({ code: "ENOENT" });
+
+      await path.fill(currentPath);
+      await exportButton.click();
+      await expect(page.getByText(target.extension === "vtt" ? /Caption sidecar written/ : /OTIO cut written/)).toBeVisible();
+      expect(exports).toEqual([currentPath]);
+      const written = await readFile(currentPath, "utf8");
+      if (target.extension === "vtt") expect(written).toContain("Exact caption output");
+      else expect(JSON.parse(written)).toMatchObject({ OTIO_SCHEMA: "Timeline.1" });
+      expect(await service.project(project.id)).toEqual(project);
+    } finally {
+      release();
+      service.invoke = invoke;
+      await service.close();
+    }
+  });
+}
