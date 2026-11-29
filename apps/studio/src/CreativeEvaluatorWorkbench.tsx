@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FileCheck2, Save } from "lucide-react";
 import EvaluatorExperimentWorkbench from "./EvaluatorExperimentWorkbench";
+import CodeExperimentWorkbench from "./CodeExperimentWorkbench";
 import { EvaluatorDraftFeedback, useCreativeEvaluatorDraft } from "./useCreativeEvaluatorDraft";
 import type { Change, Project, Scene } from "./types";
 import { EVALUATOR_SCHEMA, validateEvaluator } from "./creativeEvaluator";
@@ -185,5 +186,8 @@ export default function CreativeEvaluatorWorkbench({project,scene,commit,busy,on
       registrationBlocked={!!editor.session.draft.pending||!!editor.session.backupError||!!editor.session.failedSource}
       pinBaseline={()=>{if(selected&&editor.session.draft.fields.selected?.raw!==selected)editor.edit("selected",selected);}}
       commit={commit}/>
+    {scene && typeof window !== "undefined" && "__TAURI_INTERNALS__" in window &&
+      <CodeExperimentWorkbench key={[project.id, project.generation, project.revision, scene.id].join("/")}
+        project={project} scene={scene} busy={busy || editor.working}/>}
   </div>;
 }
