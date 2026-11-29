@@ -37,7 +37,8 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
     def test_reviewed_composed_storage_source_pins_are_exact_in_both_jobs(self):
         source = WORKFLOW.read_text(encoding="utf-8")
         expected = {
-            "crates/storage/src/lib.rs": "57280b3d407b56865124acc1a61e911fd00dc0952243cd8e4d2aa00a3dff8779",
+            "crates/storage/src/lib.rs": "3d491c34c2a87fcd0c6306d2c32b848a042086f659f58381739155576dde9aea",
+            "crates/storage/src/code_installations.rs": "bb680cf4df1c69efd96ade5aa67579e11dd347d483d26a732c292e1c82935758",
             "crates/storage/src/portability.rs": "10ff965eaccde975328cd61b393e42717ed00a920f8ac04d559a6809f4d8cff4",
             "crates/storage/Cargo.toml": "a52848585698d9261cceccf4297daff85c80051ff126ccc229da547bbc5cb88c",
             "crates/storage/src/bundle_export_unix.rs": "61a31e6d255ea0331b12957b02d8281cfe15f54f2f929e03d9fd78cd13beabb7",
@@ -51,7 +52,9 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
         self.assertEqual(source.count('foundation_reviewed_source="d17a9dfbdaf26959e0018877c7c176e3dee6161c"'), 2)
         self.assertEqual(source.count('source_lock_reviewed_source="390b0b7516dc2bf3a0f7068d9cb7fcfaea566f88"'), 2)
         self.assertEqual(source.count('workspace_lock_source="0a59213bab716d5e126ce35824d06b56b3569666"'), 2)
-        self.assertEqual(source.count('sqlite_path_reviewed_source="b9651a293ec56b21b18f0cb714c05e0503a016f2"'), 2)
+        self.assertEqual(source.count('sqlite_path_reviewed_source="d85c27f5902897ff7ff981cece8e3c72e6d99015"'), 2)
+        self.assertEqual(source.count('code_installations_source="213c7178b8a6f748756ee777fc86f6fda3405dbd"'), 2)
+        self.assertEqual(source.count('code_installations_source if rel=="crates/storage/src/code_installations.rs"'), 2)
         self.assertEqual(source.count('sqlite_path_reviewed_source if rel=="crates/storage/src/lib.rs"'), 2)
         self.assertIn('source_lock_reviewed_source if rel=="SOURCE_LOCK.json"', source)
         self.assertIn('workspace_lock_source if rel=="Cargo.lock"', source)
