@@ -1,16 +1,20 @@
-import { expect, test } from "./support/selectedSyntheticProject";
+import { expect, test, type Page } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 
-test("the code experiment runs the exact inspected plan and reports it as uninstalled", async ({ page }) => {
+async function experimentInstall(page: Page, loseReply: boolean) {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
-  await page.addInitScript((initial) => {
+  await page.addInitScript(({ initial, loseReply }) => {
     const runtime = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
     };
     const first = initial.project.scenes[0];
     const sha = "a".repeat(64);
+    const resultSha = "b".repeat(64);
+    let stored: unknown = null;
+
     const plan = "00000000-0000-4000-8000-0000000000e3";
+    const rerunPlan = "00000000-0000-4000-8000-0000000000e4";
     const expected = { resource: "project:" + initial.project.id, generation: initial.project.generation, revision: initial.project.revision };
     const descriptor = {
       plan_id: plan, project_id: initial.project.id, expected, source_sha256: sha,
@@ -26,6 +30,22 @@ test("the code experiment runs the exact inspected plan and reports it as uninst
         return window.__SYNTHETIC_PROJECT_READ__(command, args, initial);
       }
       const request = args?.request as Record<string, unknown> | undefined;
+      if (command === "prepare_installed_code_experiment") {
+        if (!stored || request?.installation_id !== plan || request?.project_id !== initial.project.id ||
+            JSON.stringify(request?.expected) !== JSON.stringify(expected) ||
+            JSON.stringify(request?.scene_ids) !== JSON.stringify([first.id]) || "source" in request) {
+          throw new Error("Installed prepare requires the original receipt without replacement source.");
+        }
+        return { ...descriptor, plan_id: rerunPlan, source_installation_id: plan };
+      }
+      if (command === "run_code_experiment" && request?.plan_id === rerunPlan) {
+        if (request?.source_sha256 !== sha || "source" in request) throw new Error("Installed source differs.");
+        return {
+          descriptor: { ...descriptor, plan_id: rerunPlan, source_installation_id: plan },
+          installed: false, gate_eligible: false, installation_candidate: null,
+          observations: [{ scene_id: first.id, value: "2", stopped: false, fuel_used: 2 }],
+        };
+      }
       if (command === "prepare_code_experiment") {
         if (request?.project_id !== initial.project.id ||
             JSON.stringify(request?.expected) !== JSON.stringify(expected) ||
@@ -39,14 +59,36 @@ test("the code experiment runs the exact inspected plan and reports it as uninst
           throw new Error("Run requires only the retained plan and source digest.");
         }
         return {
-          descriptor, installed: false, gate_eligible: false,
+          descriptor, installed: false, gate_eligible: false, installation_candidate: { result_sha256: resultSha },
           observations: [{ scene_id: first.id, value: "2", stopped: false, fuel_used: 2 }],
         };
+      }
+      if (command === "install_code_experiment") {
+        if (request?.plan_id !== plan || request?.source_sha256 !== sha || request?.result_sha256 !== resultSha ||
+            "source" in request) {
+          throw new Error("Installation requires the retained result and original source.");
+        }
+        if (stored) throw new Error("Unexpected duplicate installation");
+        stored = {
+          installation_id: plan, project_id: initial.project.id, generation: expected.generation,
+          revision: expected.revision, plan_id: plan, source_sha256: sha, result_sha256: resultSha,
+          method: descriptor.method, version: descriptor.method_version, units: descriptor.units,
+          coverage: descriptor.coverage, limitations: descriptor.limitations,
+        };
+        if (loseReply) throw new Error("Installation response lost after commit");
+        return stored;
+      }
+      if (command === "read_code_installation") {
+        if (request?.installation_id !== plan || request?.project_id !== initial.project.id ||
+            JSON.stringify(request?.expected) !== JSON.stringify(expected)) {
+          throw new Error("Read requires the exact installation receipt and current revision.");
+        }
+        return stored;
       }
       if (command === "discard_code_experiment") return null;
       throw new Error("Unexpected synthetic command " + command);
     }};
-  }, boot);
+  }, { initial: boot, loseReply });
   await page.goto("/");
   await page.getByRole("button", { name: "Production", exact: true }).click();
   await page.getByRole("button", { name: "Evaluators", exact: true }).click();
@@ -62,5 +104,32 @@ test("the code experiment runs the exact inspected plan and reports it as uninst
   const report = page.getByRole("region", { name: "Code experiment result" });
   await expect(report).toContainText("2 nodes");
   await expect(report).toContainText("Experiment only. Installation and gate admission are pending.");
+  await expect(report.getByText("b".repeat(64), { exact: true })).toBeVisible();
+  const install = report.getByRole("button", { name: "Request versioned installation" });
+  await install.click();
+  if (loseReply) {
+    await expect(page.getByText("Installation outcome unconfirmed.", { exact: false })).toBeVisible();
+    await expect(install).toBeDisabled();
+    await page.getByRole("button", { name: "Read installation receipt" }).click();
+  }
+  await expect(report).toContainText("Installed Visible node count v1");
+  await expect(install).toBeDisabled();
   await expect(run).toBeDisabled();
+  if (!loseReply) {
+    await page.getByRole("button", { name: "Inspect installed version" }).click();
+    await expect(page.getByLabel("Inspected code experiment").getByText("a".repeat(64), { exact: true })).toBeVisible();
+    await expect(run).toBeEnabled();
+    await run.click();
+    await expect(report).toContainText("Installed source Visible node count v1");
+    await expect(report).toContainText("2 nodes");
+    await expect(install).toHaveCount(0);
+  }
+}
+
+test("only the second approval request installs the exact inspected version", async ({ page }) => {
+  await experimentInstall(page, false);
+});
+
+test("a lost installation response recovers the original version without enabling replay", async ({ page }) => {
+  await experimentInstall(page, true);
 });

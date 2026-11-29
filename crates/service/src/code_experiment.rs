@@ -5,6 +5,7 @@
 //! owner decision bound to descriptor.plan_id before consuming the prepared plan.
 use crate::StudioService;
 use motionwright_domain::RevisionStamp;
+use motionwright_storage::{CodeInstallationOriginal, CodeInstallationReceipt, StorageError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -19,6 +20,7 @@ use wasmi::{
     Config, EnforcedLimits, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
 };
 
+const CODE_RUNTIME: &str = "wasmi-2.0.3/motionwright-scalar/1";
 pub const CODE_SOURCE_BYTES: usize = 16 * 1024;
 pub const CODE_FIXTURES: usize = 3;
 pub const CODE_FUEL: u64 = 100_000;
@@ -46,6 +48,15 @@ pub struct CodeExperimentRequest {
     pub source: CodeExperimentSource,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstalledCodeExperimentRequest {
+    pub project_id: Uuid,
+    pub expected: RevisionStamp,
+    pub scene_ids: Vec<Uuid>,
+    pub installation_id: Uuid,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CodeExperimentFailure {
@@ -57,6 +68,8 @@ pub enum CodeExperimentFailure {
     Expired,
     StaleProject,
     ProjectUnavailable,
+    InstallationUnavailable,
+    InstallationVersionExists,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -73,6 +86,8 @@ pub struct CodeExperimentDescriptor {
     pub project_id: Uuid,
     pub expected: RevisionStamp,
     pub source_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_installation_id: Option<Uuid>,
     pub method: String,
     pub method_version: u32,
     pub units: String,
@@ -96,7 +111,7 @@ pub struct CodeExperimentObservation {
     pub fuel_used: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct CodeExperimentReport {
     pub descriptor: CodeExperimentDescriptor,
     pub observations: Vec<CodeExperimentObservation>,
@@ -126,6 +141,7 @@ impl Drop for PreparationPermit {
 pub struct PreparedCodeExperiment {
     origin: StudioService,
     descriptor: CodeExperimentDescriptor,
+    source_json: Vec<u8>,
     engine: Engine,
     module: Module,
     deadline: Instant,
@@ -134,6 +150,58 @@ pub struct PreparedCodeExperiment {
 impl PreparedCodeExperiment {
     pub fn descriptor(&self) -> &CodeExperimentDescriptor {
         &self.descriptor
+    }
+}
+
+/// The owner transport keeps this value private until a second explicit decision.
+/// A report alone carries neither the original source bytes nor a way to install.
+pub struct CompletedCodeExperiment {
+    report: CodeExperimentReport,
+    source_json: Vec<u8>,
+    result_json: Vec<u8>,
+    deadline: Instant,
+    origin: StudioService,
+}
+
+impl CompletedCodeExperiment {
+    pub fn report(&self) -> &CodeExperimentReport {
+        &self.report
+    }
+
+    pub fn installation_result_sha256(&self) -> Option<String> {
+        if self.report.descriptor.source_installation_id.is_some() {
+            return None;
+        }
+        self.report
+            .observations
+            .iter()
+            .all(|observation| !observation.stopped && observation.value.is_some())
+            .then(|| result_digest(&self.result_json))
+    }
+}
+
+fn source_digest(bytes: &[u8]) -> String {
+    digest(b"motionwright.code-experiment/1\0", bytes)
+}
+
+fn result_digest(bytes: &[u8]) -> String {
+    digest(b"motionwright.code-experiment-result/1\0", bytes)
+}
+
+fn digest(namespace: &[u8], bytes: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(namespace);
+    digest.update(bytes);
+    hex::encode(digest.finalize())
+}
+
+fn installation_error(error: StorageError) -> CodeExperimentFailure {
+    match error {
+        StorageError::GenerationConflict
+        | StorageError::Conflict { .. }
+        | StorageError::NotFound => CodeExperimentFailure::StaleProject,
+        StorageError::RequestReuse => CodeExperimentFailure::InstallationVersionExists,
+        _ => CodeExperimentFailure::InstallationUnavailable,
     }
 }
 
@@ -320,22 +388,20 @@ impl StudioService {
             });
         }
         let (engine, module) = compile(&request.source)?;
-        let source_bytes = serde_json::to_vec(&request.source)
+        let source_json = serde_json::to_vec(&request.source)
             .map_err(|_| CodeExperimentFailure::InvalidSource)?;
-        let mut digest = Sha256::new();
-        digest.update(b"motionwright.code-experiment/1\0");
-        digest.update(&source_bytes);
         let descriptor = CodeExperimentDescriptor {
             plan_id: Uuid::now_v7(),
             project_id: project.id,
             expected: project.stamp(),
-            source_sha256: hex::encode(digest.finalize()),
+            source_sha256: source_digest(&source_json),
+            source_installation_id: None,
             method: request.source.method,
             method_version: request.source.version,
             units: request.source.units,
             coverage: request.source.coverage,
             limitations: request.source.limitations,
-            runtime: "wasmi-2.0.3/motionwright-scalar/1",
+            runtime: CODE_RUNTIME,
             permissions: ["read_selected_scene_counts"],
             source_bytes: request.source.wat.len(),
             memory_bytes: CODE_MEMORY_BYTES,
@@ -345,6 +411,7 @@ impl StudioService {
         };
         Ok(PreparedCodeExperiment {
             descriptor,
+            source_json,
             engine,
             module,
             deadline: Instant::now() + PLAN_TTL,
@@ -359,6 +426,13 @@ impl StudioService {
         &self,
         prepared: PreparedCodeExperiment,
     ) -> Result<CodeExperimentReport, CodeExperimentFailure> {
+        Ok(self.complete_code_experiment(prepared)?.report)
+    }
+
+    pub fn complete_code_experiment(
+        &self,
+        prepared: PreparedCodeExperiment,
+    ) -> Result<CompletedCodeExperiment, CodeExperimentFailure> {
         if Instant::now() >= prepared.deadline {
             return Err(CodeExperimentFailure::Expired);
         }
@@ -405,12 +479,137 @@ impl StudioService {
             });
         }
         check()?;
-        Ok(CodeExperimentReport {
+        let report = CodeExperimentReport {
             descriptor: prepared.descriptor,
             observations,
             installed: false,
             gate_eligible: false,
+        };
+        let result_json =
+            serde_json::to_vec(&report).map_err(|_| CodeExperimentFailure::InvalidSource)?;
+        Ok(CompletedCodeExperiment {
+            report,
+            source_json: prepared.source_json,
+            result_json,
+            deadline: prepared.deadline,
+            origin: prepared.origin,
         })
+    }
+
+    /// Publish a local version only with the opaque original handed back by the
+    /// separately confirmed desktop installation phase.
+    pub fn install_code_experiment(
+        &self,
+        completed: CompletedCodeExperiment,
+    ) -> Result<CodeInstallationReceipt, CodeExperimentFailure> {
+        if Instant::now() >= completed.deadline {
+            return Err(CodeExperimentFailure::Expired);
+        }
+        if !Arc::ptr_eq(&self.store, &completed.origin.store) {
+            return Err(CodeExperimentFailure::StaleProject);
+        }
+        let result_sha256 = completed
+            .installation_result_sha256()
+            .ok_or(CodeExperimentFailure::InstallationUnavailable)?;
+        let descriptor = completed.report.descriptor;
+        let receipt = CodeInstallationReceipt {
+            installation_id: descriptor.plan_id,
+            project_id: descriptor.project_id,
+            generation: descriptor.expected.generation,
+            revision: descriptor.expected.revision,
+            plan_id: descriptor.plan_id,
+            source_sha256: descriptor.source_sha256,
+            result_sha256,
+            method: descriptor.method,
+            version: descriptor.method_version,
+            units: descriptor.units,
+            coverage: descriptor.coverage,
+            limitations: descriptor.limitations,
+        };
+        let original = CodeInstallationOriginal {
+            receipt,
+            source_json: completed.source_json,
+            result_json: completed.result_json,
+        };
+        self.store
+            .lock()
+            .insert_local_code_installation(&descriptor.expected, &original)
+            .map_err(installation_error)?;
+        Ok(original.receipt)
+    }
+
+    pub fn prepare_installed_code_experiment(
+        &self,
+        request: InstalledCodeExperimentRequest,
+    ) -> Result<PreparedCodeExperiment, CodeExperimentFailure> {
+        let original = self
+            .verified_code_installation(
+                request.project_id,
+                &request.expected,
+                request.installation_id,
+            )?
+            .ok_or(CodeExperimentFailure::InstallationUnavailable)?;
+        let reviewed: serde_json::Value = serde_json::from_slice(&original.result_json)
+            .map_err(|_| CodeExperimentFailure::InstallationUnavailable)?;
+        if reviewed
+            .pointer("/descriptor/runtime")
+            .and_then(serde_json::Value::as_str)
+            != Some(CODE_RUNTIME)
+        {
+            return Err(CodeExperimentFailure::InstallationUnavailable);
+        }
+        let source: CodeExperimentSource = serde_json::from_slice(&original.source_json)
+            .map_err(|_| CodeExperimentFailure::InstallationUnavailable)?;
+        if source.method != original.receipt.method
+            || source.version != original.receipt.version
+            || source.units != original.receipt.units
+            || source.coverage != original.receipt.coverage
+            || source.limitations != original.receipt.limitations
+        {
+            return Err(CodeExperimentFailure::InstallationUnavailable);
+        }
+        let mut prepared = self.prepare_code_experiment(CodeExperimentRequest {
+            project_id: request.project_id,
+            expected: request.expected,
+            scene_ids: request.scene_ids,
+            source,
+        })?;
+        if prepared.descriptor.source_sha256 != original.receipt.source_sha256 {
+            return Err(CodeExperimentFailure::InstallationUnavailable);
+        }
+        prepared.descriptor.source_installation_id = Some(original.receipt.installation_id);
+        Ok(prepared)
+    }
+
+    pub fn read_code_installation(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        id: Uuid,
+    ) -> Result<Option<CodeInstallationReceipt>, CodeExperimentFailure> {
+        self.verified_code_installation(project_id, expected, id)
+            .map(|original| original.map(|value| value.receipt))
+    }
+
+    fn verified_code_installation(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        id: Uuid,
+    ) -> Result<Option<CodeInstallationOriginal>, CodeExperimentFailure> {
+        self.store
+            .lock()
+            .read_local_code_installation(project_id, expected, id)
+            .map_err(installation_error)?
+            .map(|original| {
+                if source_digest(&original.source_json) != original.receipt.source_sha256
+                    || result_digest(&original.result_json) != original.receipt.result_sha256
+                {
+                    return Err(CodeExperimentFailure::InstallationUnavailable);
+                }
+                Ok(original)
+            })
+            .transpose()
     }
 }
 

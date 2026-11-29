@@ -32,7 +32,8 @@ pub use change_preview::ChangePreview;
 pub use code_experiment::{
     CODE_FIXTURES, CODE_FUEL, CODE_MEMORY_BYTES, CODE_SOURCE_BYTES, CodeExperimentDescriptor,
     CodeExperimentFailure, CodeExperimentFixture, CodeExperimentObservation, CodeExperimentReport,
-    CodeExperimentRequest, CodeExperimentSource, PreparedCodeExperiment,
+    CodeExperimentRequest, CodeExperimentSource, CompletedCodeExperiment,
+    InstalledCodeExperimentRequest, PreparedCodeExperiment,
 };
 pub use import_limits::ImportLimits;
 pub use jobs::{
@@ -83,8 +84,9 @@ pub use motionwright_storage::StorageError;
 #[cfg(windows)]
 pub use motionwright_storage::open_portable_source;
 pub use motionwright_storage::{
-    ASSET_MEDIA_RANGE_BYTES, FileImportCaptureTarget, PrivateDeliveryManifest, PrivateDeliveryPlan,
-    StagedFileImport, VerifiedAssetMedia, publish_bundle_directory,
+    ASSET_MEDIA_RANGE_BYTES, CodeInstallationReceipt, FileImportCaptureTarget,
+    PrivateDeliveryManifest, PrivateDeliveryPlan, StagedFileImport, VerifiedAssetMedia,
+    publish_bundle_directory,
 };
 use motionwright_storage::{ApplyOutcome, Result as StorageResult, Store};
 pub use motionwright_storage::{

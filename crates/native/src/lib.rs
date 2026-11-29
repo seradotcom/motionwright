@@ -137,7 +137,8 @@ fn storage_error(error: StorageError) -> Error {
         ),
         StorageError::InvalidApplyReceipt(_)
         | StorageError::InvalidFileImportReceipt(_)
-        | StorageError::InvalidProjectCreationReceipt(_) => Error::new(
+        | StorageError::InvalidProjectCreationReceipt(_)
+        | StorageError::InvalidCodeInstallation => Error::new(
             ErrorCode::BackendFailed,
             "Motionwright operation receipt validation failed",
         ),
