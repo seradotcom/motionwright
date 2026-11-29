@@ -122,6 +122,13 @@ test("Graph creates, edits, reopens SQLite, persists an actual review and rechec
     latest = await service.project(initial.id); const first = (latest as GraphProject).production_design!.semantic_graphs!.find(graph => graph.scene_id === setup.sceneId)!;
     expect(first).toBeTruthy(); expect(first.content.kind).toBe("causal_diagram"); expect(first.content.vertices[0].label).toBe("Declared intervention"); expect(first.content.vertices[0].box.x).toBe(120);
     expect(first.style.font_family).toBe("Instrument Sans Variable"); expect(first.time_range.duration).toEqual({ num: "5", den: "1" }); expect(first.authorship.source_snapshot.revision).toBe(initial.revision);
+    const savedProfile = latest.deliverables.find(profile => profile.id === first.variant_profile_ref)!;
+    await button(page, "Open Render for " + savedProfile.name).click();
+    await expect(page.locator("#delivery-render")).toBeFocused();
+    await expect(page.getByRole("complementary", { name: "Output profiles" })
+      .locator('button[aria-pressed="true"]')).toContainText(savedProfile.name);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + latest.revision);
+    await open(page, setup.sceneId);
     await button(page, "Open review of saved Graph").click(); await field(page, "Review comment").fill("Technical source review: check the declared causal basis and retained geometry.");
     await button(page, "Add anchored review").click(); latest = await service.project(initial.id);
     await expect.poll(async () => (await service.project(initial.id)).reviews.some(review => review.anchor.resource === "graph:" + first.id)).toBe(true);
