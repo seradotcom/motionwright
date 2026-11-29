@@ -1,5 +1,4 @@
 import ClaimSourceEditor from "./ClaimSourceEditor";
-import { CircleDashed } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Change, Project } from "./types";
 import { bootstrap, projectHistory } from "./api";
@@ -326,21 +325,20 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
     || !briefGroupHasChanges(draft, project, group)
     || (group === "title" && !draft.fields.title.raw.trim());
   const textField = (field: Exclude<BriefField, "title">, rows: number) => <label>
-    <span className="field-label">{BRIEF_FIELD_LABELS[field]}{field === "constraints" || field === "exclusions" ? " · one per line" : ""}</span>
+    <span className="field-label">{BRIEF_FIELD_LABELS[field]}{field === "constraints" || field === "exclusions" ? " (one per line)" : ""}</span>
     <textarea id={fieldId(field)} aria-label={BRIEF_FIELD_LABELS[field]} rows={rows} value={draft.fields[field].raw}
       aria-invalid={conflicts.some(conflict => conflict.field === field)} onChange={event => edit(field, event.target.value)}/>
   </label>;
   const earlierCopies = entries.filter(entry => entry.value.sessionId !== sessionId.current);
 
-  return <div className="workspace-scroll document-view" onKeyDown={event => {
+  return <div className="workspace-scroll document-view brief-workspace" onKeyDown={event => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (event.code === "Space" && !event.ctrlKey && !event.metaKey && !event.altKey && target?.closest("button, summary")) {
       // Preserve native button/summary activation without leaking Space to App transport.
       event.stopPropagation();
     }
   }}>
-    <header className="workspace-heading"><div><h2>Project brief</h2>
-      <p>Audience, objective and constraints are versioned project state. They are not hidden prompt context.</p></div>
+    <header className="workspace-heading"><h2>Project brief</h2>
       <span className={"status-pill status-" + project.state}>{project.state.toUpperCase()}</span></header>
     {notice && <p className="production-notice" role="status">{notice}</p>}
     {error && <p className="production-error" role="alert">{error}</p>}
@@ -420,20 +418,17 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
         <div className="sheet-actions"><span>{project.brief.claims.length} evidence-linked claims</span>
           <button className="button button-primary" type="button" disabled={groupBlocked("brief")} onClick={() => void save("brief")}>Commit brief</button></div>
       </div>
-    </section><aside className="document-side"><h3>Project authority</h3>
+    </section><aside className="document-side"><h3>Project details</h3>
       <div className="brief-facts vertical"><div><span>Revision</span><strong>r{project.revision}</strong></div>
         <div><span>Claims</span><strong>{project.brief.claims.length}</strong></div>
         <div><span>Model receipts</span><strong>{project.model_invocations.length}</strong></div></div>
       <p>{BRIEF_FIELDS.filter(field => briefFieldHasInput(draft.fields[field])).length} fields with local input.</p>
-      <p>Local recovery is separate from the saved project. Saving this brief does not rewrite an existing production plan or approve its realization.</p>
-      <p>Recovery allows 1 MiB per copy and 64 copies / 4 MiB across projects. Copies with uncommitted input are preserved; redundant clean checkpoints can be removed automatically.</p>
+      <details className="brief-recovery-limits"><summary>Local recovery limits</summary><p>Up to 1 MiB per copy and 4 MiB across 64 copies. Studio preserves unsaved input and may remove redundant clean copies.</p></details>
       {contentLocked && <p role="status">Project content is locked. You can keep drafting; saving requires the existing project lock to be released.</p>}
       <button className="button compact" type="button" disabled={pending || briefHasUnconfirmedSubmission(draft) || !briefDraftHasWork(draft)} onClick={() => {
         submitted.current = null; setError(null); replace(createBriefDraft(projectRef.current));
         setNotice("Discarded this local brief draft. The saved project is unchanged.");
       }}>Discard this brief draft</button>
-      <div className="evidence-callout compact-callout"><CircleDashed size={17}/><div><strong>No invisible approval</strong>
-        <span>Missing evidence stays explicit until a source is attached.</span></div></div>
     </aside></div>
     {commitClaim && <ClaimSourceEditor project={project} commit={commitClaim} />}
   </div>;

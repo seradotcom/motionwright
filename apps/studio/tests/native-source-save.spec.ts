@@ -54,7 +54,7 @@ async function openSources(page: Page) {
 }
 
 async function browserOnly(page: Page) {
-  await expect(page.locator(".sdk-chip")).toContainText("browser demo");
+  await expect(page.locator(".sdk-chip")).toHaveText("Browser preview");
   expect(await page.evaluate(() => "__TAURI_INTERNALS__" in window)).toBe(false);
   await expect(page.getByText("Local source saving is available in Motionwright desktop. Your input can still be kept and downloaded here.", { exact: true })).toBeVisible();
   await expect(button(page, "Save source and capsule")).toBeDisabled();

@@ -100,11 +100,10 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
   };
 
   return (
-    <div className="workspace-scroll table-view">
+    <div className="workspace-scroll table-view changes-view">
       <header className="workspace-heading">
         <div>
           <h2>Changes</h2>
-          <p>Creative branches isolate project state. Merges compare an explicit base and fail closed on overlapping semantic edits.</p>
         </div>
         <span className="revision-chip">r{project.revision}</span>
       </header>
@@ -124,7 +123,7 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
         >
           <input
             aria-label="New branch name"
-            placeholder="new creative branch"
+            placeholder="Branch name"
             value={branch.session.draft.name}
             onChange={(event) => branch.edit(event.target.value)}
           />
@@ -187,7 +186,7 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
           <div>
             <strong>{activeBranch?.protected ? "Protected active branch" : "Explicit merge boundary"}</strong>
             <span>
-              No last-writer-wins path is used. A semantic overlap returns a conflict and leaves the active branch unchanged.
+              If edits overlap, Studio shows a conflict before merging.
             </span>
           </div>
         </div>
@@ -227,7 +226,7 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
         <div className="section-title-row">
           <span className="section-label">Committed event journal</span>
           <span className="count-label" aria-live="polite">
-            {loadingHistory ? "Reading latest…" : events.length + " recent" + (hasEarlier ? " · older available" : "")}
+            {loadingHistory ? "Reading latest…" : events.length + " recent" + (hasEarlier ? ", more available" : "")}
           </span>
         </div>
         {historyError && (

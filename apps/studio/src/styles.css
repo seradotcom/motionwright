@@ -1574,6 +1574,15 @@ select:focus {
   margin-top: 0;
 }
 
+.brief-workspace { container-type: inline-size; }
+.brief-recovery-limits { margin-block: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.brief-recovery-limits summary { cursor: pointer; }
+.brief-recovery-limits p { margin: 6px 0 0; }
+@container (max-width: 640px) {
+  .brief-workspace .document-grid { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .brief-workspace .document-side { border-inline-start: 0; border-block-start: 1px solid var(--border-soft); padding: 16px 0 0; }
+}
+
 .constraint-list {
   margin: 0;
   padding: 0;
@@ -1827,7 +1836,7 @@ select:focus {
   padding: 12px 14px;
 }
 .asset-audit-head strong {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text);
 }
 .asset-audit-head p {
@@ -3805,6 +3814,8 @@ select:focus {
   }
 }
 
+.changes-view { container-type: inline-size; }
+
 .changes-section {
   display: grid;
   gap: 8px;
@@ -3821,6 +3832,17 @@ select:focus {
 
 .event-row {
   grid-template-columns: 78px minmax(180px, 1.25fr) minmax(140px, 0.8fr) minmax(170px, 0.9fr);
+}
+
+.changes-view .data-row > span { min-width: 0; overflow-wrap: anywhere; }
+.changes-view .data-row > span:first-child svg { flex: 0 0 auto; }
+@container (max-width: 640px) {
+  .changes-view .data-row { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); gap: 8px; padding-block: 7px; }
+  .changes-view .event-row { grid-template-columns: minmax(45px, .55fr) minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)); }
+  .changes-view .data-row .portable-actions { flex-wrap: wrap; }
+}
+@container (max-width: 360px) {
+  .changes-view :is(.data-row, .event-row) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .event-row > span:nth-child(2) {
@@ -5555,11 +5577,12 @@ select:focus {
 .model-data-classes label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
-.model-data-classes input {
+.model-data-classes input[type="checkbox"] {
+  flex: 0 0 14px; width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0;
   accent-color: var(--accent);
 }
 .model-preflight-action {
@@ -5917,9 +5940,6 @@ select:focus {
   color: var(--muted);
   line-height: 1.4;
 }
-.workflow-workspace > .jobs-footnote {
-  margin: 18px -28px -36px;
-}
 @media (max-width: 1100px) {
   .workflow-summary-grid {
     grid-template-columns: repeat(3, minmax(92px, 1fr));
@@ -6004,6 +6024,12 @@ select:focus {
 }
 .workflow-control-panel > header > div { min-width: 0; }
 .workflow-control-panel > header .section-label { margin-bottom: 2px; }
+.workflow-control-panel > p { margin: 0; padding: 10px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.workflow-control-panel > details > summary { cursor: pointer; padding: 8px 12px; font-size: 12px; }
+.workflow-control-panel input[type="file"]::file-selector-button {
+  margin-inline-end: 8px; padding: 4px 7px; border: 0; border-radius: 5px;
+  background: var(--button-fill); color: var(--text); font: inherit;
+}
 .workflow-control-panel > header strong {
   display: block;
   overflow: hidden;
@@ -6269,6 +6295,13 @@ select:focus {
   display: grid;
 }
 
+.integration-runtime-details {
+  border-block-start: 1px solid var(--border-soft);
+  color: var(--muted); font-size: 12px;
+}
+.integration-runtime-details > summary { padding: 10px 14px; cursor: pointer; }
+.integration-runtime-details[open] > summary { border-block-end: 1px solid var(--border-soft); }
+
 .integration-runtime-setup {
   border-top: 1px solid var(--border-soft);
   padding: 14px;
@@ -6276,6 +6309,10 @@ select:focus {
   gap: 11px;
   background: var(--surface-1);
 }
+
+.integration-runtime-setup details { min-width: 0; color: var(--muted); font-size: 12px; }
+.integration-runtime-setup details summary { cursor: pointer; }
+.integration-runtime-setup details p { margin-top: 5px; overflow-wrap: anywhere; }
 
 .integration-runtime-setup > div:first-child {
   display: grid;

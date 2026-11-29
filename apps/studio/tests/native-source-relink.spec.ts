@@ -5,7 +5,7 @@ import {readStudioProject} from "./support/scopedPaintMotionJourney";
 // Its UI can reject a missing alternative, but cannot prove CAS retention.
 test("Source relink never substitutes an incompatible browser-demo asset",async({page})=>{
   await page.goto("/");
-  await expect(page.locator(".sdk-chip")).toContainText("browser demo");
+  await expect(page.locator(".sdk-chip")).toHaveText("Browser preview");
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByRole("button",{name:"Native sources",exact:true}).click();
   await page.getByRole("combobox",{name:"Imported source asset",exact:true}).selectOption({label:"native-demo.glb"});

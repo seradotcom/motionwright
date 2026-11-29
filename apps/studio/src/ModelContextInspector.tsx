@@ -54,19 +54,19 @@ export default function ModelContextInspector({
   ]);
 
   const resourceOptions = [
-    { value: "scene:" + scene.id, label: "Scene · " + scene.name },
-    { value: "project:" + project.id, label: "Project · brief + narrative" },
+    { value: "scene:" + scene.id, label: scene.name + " (scene)" },
+    { value: "project:" + project.id, label: "Project brief and narrative" },
     ...project.assets.map((asset) => ({
       value: "asset:" + asset.id,
-      label: "Asset · " + asset.name + " · " + asset.media_type,
+      label: asset.name + " (" + asset.media_type + ")",
     })),
     ...project.audio.voice_tracks.map((track) => ({
       value: "voice-track:" + track.id,
-      label: "Voice · " + track.label,
+      label: track.label + " (voice)",
     })),
     ...project.audio.transcript.map((segment, index) => ({
       value: "transcript:" + segment.id,
-      label: "Transcript · " + (segment.speaker ?? "segment " + (index + 1)),
+      label: (segment.speaker ?? "Segment " + (index + 1)) + " (transcript)",
     })),
   ];
 
@@ -124,10 +124,7 @@ export default function ModelContextInspector({
       <header>
         <div>
           <h3>Model context boundary</h3>
-          <p>
-            Inspect the exact local scope before any provider transport. This action never
-            dispatches network data.
-          </p>
+          <p>Preview the data and resource included in this request.</p>
         </div>
         <span className="model-network-state">NETWORK OFF</span>
       </header>
@@ -205,11 +202,7 @@ export default function ModelContextInspector({
 
       <div className="model-preflight-action">
         <div>
-          <strong>One provider only.</strong>
-          <span>
-            No silent fallback. Source data requires its own explicit consent before a future
-            remote dispatch.
-          </span>
+          <span>Sending source data requires separate consent.</span>
         </div>
         <button
           type="button"
@@ -264,8 +257,8 @@ export default function ModelContextInspector({
                 <div>
                   <strong>{row.label}</strong>
                   <span>
-                    {classLabels[row.data_class]} · {row.estimated_bytes.toLocaleString()} bytes
-                    {row.media_type ? " · " + row.media_type : ""}
+                    {classLabels[row.data_class]}, {row.estimated_bytes.toLocaleString()} bytes
+                    {row.media_type ? ", " + row.media_type : ""}
                   </span>
                   {row.preview && (
                     <code>

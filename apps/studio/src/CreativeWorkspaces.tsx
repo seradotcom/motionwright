@@ -31,14 +31,12 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
         <header className="workspace-heading">
           <div>
             <h2>Alternatives</h2>
-            <p>Model context is inspectable even when the creative path remains fully manual.</p>
           </div>
         </header>
         <ModelContextInspector project={project} scene={scene} />
         <div className="alternatives-empty-inline">
           <Sparkles size={20} />
           <strong>No proposals for this scene</strong>
-          <span>Motionwright will not fabricate alternatives. Manual editing and external-agent authoring remain available without a model subscription.</span>
         </div>
       </div>
     );
@@ -50,7 +48,6 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
       <header className="workspace-heading">
         <div>
           <h2>Alternatives</h2>
-          <p>These are stored structural proposals with an explicit search budget and base revision.</p>
         </div>
         <span className={stale ? "status-pill status-stale" : "revision-chip"}>
           {stale ? "STALE SET" : "base r" + proposalSet.base_revision}
@@ -63,14 +60,11 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
         <span>Token ceiling <strong>{proposalSet.search_budget.max_tokens}</strong></span>
       </div>
       <div className="alternatives-grid">
-        {proposalSet.proposals.map((proposal, index) => {
+        {proposalSet.proposals.map((proposal) => {
           const selected = proposalSet.selected === proposal.id;
           return (
             <article className={"alternative stored-alternative" + (selected ? " selected" : "")} key={proposal.id}>
-              <div className="alternative-head">
-                <span className="alternative-id">{String.fromCharCode(65 + index)}</span>
-                {selected && <span className="selected-label">Selected</span>}
-              </div>
+              {selected && <span className="selected-label">Selected</span>}
               <h3>{proposal.title}</h3>
               <p className="alternative-structure">{proposal.structure.join(" → ")}</p>
               <p>{proposal.rationale}</p>

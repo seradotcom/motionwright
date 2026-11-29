@@ -387,11 +387,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
       <header className="workspace-heading workflow-heading">
         <div>
           <h2>Workflow intelligence</h2>
-          <p>
-            Distill repeated Semwright operations without creating a parallel workflow store.
-            Recording, compilation, replay and promotion always re-enter canonical Broker and
-            Policy gates.
-          </p>
+
         </div>
         <div className="workflow-heading-actions">
           <span className={"status-pill " + (available ? "status-current" : "status-unknown")}>
@@ -419,7 +415,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
           </strong>
           <span>
             {available
-              ? "The owner-provisioned connection is resource-bound. Reads and explicit actions re-enter current Broker, Policy, consent and descriptor checks."
+              ? "Actions use the connected Semwright session and its current permissions."
               : overview?.reason ?? "Workflow evidence is unavailable until the desktop boundary is configured."}
           </span>
           {overview?.connection_identity ? (
@@ -453,7 +449,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
       <WorkflowActionRecovery session={session} storage={workflowStorage} pointers={workflowPointers} inFlight={session.inFlight}
         backupError={session.backupError} onReadStoredCompletion={() => void readStoredCompletion()} onOperation={recoveryOperation} />
 
-      <section className="workflow-summary-grid" aria-label="Workflow evidence summary">
+      {available && <section className="workflow-summary-grid" aria-label="Workflow evidence summary">
         {[
           ["Traces", data.traces.length],
           ["Patterns", data.patterns.length],
@@ -467,7 +463,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
             <strong>{loading ? "—" : count}</strong>
           </div>
         ))}
-      </section>
+      </section>}
 
       {available ? (
         <>
@@ -892,11 +888,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
         </div>
       </section>
 
-      <footer className="jobs-footnote">
-        Motionwright never records desktop activity in the background and never auto-accepts,
-        replays or promotes learned behavior. Every operational step is explicit and remains subject
-        to the canonical Semwright session, current policy, consent and descriptor state.
-      </footer>
+
     </div>
   );
 }

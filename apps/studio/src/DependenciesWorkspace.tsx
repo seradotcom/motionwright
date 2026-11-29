@@ -98,7 +98,6 @@ export default function DependenciesWorkspace({
       <header className="workspace-heading">
         <div>
           <h2>Dependencies</h2>
-          <p>Trace source assets to saved project references and check the local files.</p>
         </div>
         <span className="status-pill status-unknown">Graph status unknown</span>
       </header>
@@ -106,7 +105,7 @@ export default function DependenciesWorkspace({
         <div className="asset-audit-head">
           <div>
             <strong>Local asset integrity</strong>
-            <p>Compares local files with their saved SHA-256 digests at revision {project.revision}.</p>
+            <p>Verify local files against revision r{project.revision}.</p>
           </div>
           <button className="button compact" type="button" onClick={() => void inspect(null)}
             disabled={!desktopMode || busy}>
