@@ -107,12 +107,13 @@ def observe(directory, verifier, product):
     })
     args = SimpleNamespace(artifact=image, candidate_receipt=receipt, namespace=evidence,
                            source_sha=PRODUCT, semwright_sha=SDK)
-    installed.extract_installed_bundle(args)
-    result = experiment.observe_candidate_decline(
-        evidence=evidence / "evaluator", appimage=image, expected_appimage_sha=IMAGE["sha256"],
-        app_run=args.app_run, installed_binary=args.installed_binary, expected_binary_sha=BINARY_SHA,
-        source_sha=PRODUCT, semwright_sha=SDK, storage_cohort=cohort, allow_fixture_experiment=True,
-    )
+    with installed.supervise_own_processes():
+        installed.extract_installed_bundle(args)
+        result = experiment.observe_candidate_decline(
+            evidence=evidence / "evaluator", appimage=image, expected_appimage_sha=IMAGE["sha256"],
+            app_run=args.app_run, installed_binary=args.installed_binary, expected_binary_sha=BINARY_SHA,
+            source_sha=PRODUCT, semwright_sha=SDK, storage_cohort=cohort, allow_fixture_experiment=True,
+        )
     experiment.need(result["state"] == "PASS_NEGATIVE_ONLY", "CODE_EXPERIMENT_NEGATIVE_NOT_OBSERVED")
 
 
