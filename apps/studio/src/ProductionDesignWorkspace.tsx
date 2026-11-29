@@ -13,7 +13,7 @@ import SceneCompositionStudy from "./SceneCompositionStudy";
 import { buildComponentSceneStudy, type ComponentSceneStudy } from "./componentSceneStudy";
 import { resolvedProfileTextOverrides, sampleProfileLayout } from "./profileComposition";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
-import { emptyProductionDesign, parseSceneBoundaryEndpoint, PRODUCT_HERO_DEFINITIONS, realizeVersionedProductHero, sameValue, sceneBoundaryNarrativeRoles, sceneBoundaryArchetypes } from "./creativeProduction";
+import { parseSceneBoundaryEndpoint, PRODUCT_HERO_DEFINITIONS, realizeVersionedProductHero, sameValue, sceneBoundaryNarrativeRoles, sceneBoundaryArchetypes } from "./creativeProduction";
 import ComponentRevisionReview, { useComponentRevisionReview } from "./ComponentRevisionReview";
 import { bootstrap, projectHistory, savedNativeWindowFilmOptions, sceneBoundaryAuthoringContext } from "./api";
 import {
@@ -938,8 +938,21 @@ function SceneBoundaryWorkbench(props: { project: Project; scene: Scene | null; 
     <SceneBoundaryEditor key={productionScope(props.project, { kind: "boundary", sceneId: props.scene?.id ?? null, boundaryId: selected || null })} {...props} boundaryId={selected || null}/></>;
 }
 
+const productionToolGroups = [
+  { label: "Compose", tools: [["component", "Components"], ["library", "Craft library"], ["stage", "ProductStage"],
+    ["camera", "Camera"], ["boundary", "Scene boundaries"], ["graph", "Graph"], ["patch", "Scoped changes"]] },
+  { label: "Plan", tools: [["plan", "Production plan"], ["brand", "Brand & taste"]] },
+  { label: "Sources", tools: [["sources", "Native sources"], ["captures", "Capture sources"], ["source_board", "Source boards"],
+    ["data", "Measured data"], ["procedural", "Procedural"]] },
+  { label: "Review", tools: [["impact", "Render impact"], ["evaluator", "Evaluators"], ["inspection", "Native inspection"],
+    ["contrast", "Pixel contrast"], ["distillation", "Distillation"]] },
+  { label: "Generation", tools: [["identity", "Identity & consent"], ["generation", "Generation journal"]] },
+] as const;
+
+type ProductionTool = (typeof productionToolGroups)[number]["tools"][number][0];
+
 export default function ProductionDesignWorkspace(props:{timelineRequest?:TimelineEditorRequest|null;onTimelineRequestHandled?:(nonce:number)=>void;sourceServices:NativeSourceServices;graphServices:Pick<SemanticGraphWorkbenchProps,"commit"|"readContext"|"outcomeTransport"|"refreshProject"|"openReview">;project:Project;scene:Scene|null;commit:Commit; commitCamera:(change:Change)=>Promise<Project>;commitScoped:(change:ScopedMutationChange,requestId:string)=>Promise<Project>;refreshScopedProject:(source:Project)=>Promise<Project>;busy:boolean;playhead:number;onSeek:(time:number)=>void;onSelectScene:(id:string)=>void;onOpenCanvas:()=>void;onOpenAudio?:(target:CraftAudioTarget)=>void;onOpenRender:()=>void;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null}) {
-  const [tab,setTab]=useState<"library"|"component"|"stage"|"plan"|"brand"|"sources"|"captures"|"source_board"|"data"|"procedural"|"camera"|"boundary"|"graph"|"impact"|"evaluator"|"identity"|"distillation"|"generation"|"patch"|"inspection"|"contrast">("component");
+  const [tab, setTab] = useState<ProductionTool>("component");
   const [repairDraft,setRepairDraft]=useState<NativeReviewRepairDraft|null>(null);
   const [catalogChoice,setCatalogChoice]=useState<CraftDefinition|null>(null);
   const openCraft=(route:CraftRoute,definition:CraftDefinition)=>{
@@ -955,12 +968,51 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
       && props.timelineRequest.sceneId===props.scene?.id) { setTab("camera"); props.onTimelineRequestHandled?.(props.timelineRequest.nonce); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[props.timelineRequest?.nonce,props.project.id,props.project.generation,props.project.active_branch,props.scene?.id]);
-  const design=props.project.production_design ?? emptyProductionDesign();
+  const selectTool = (next: ProductionTool) => {
+    if (tab === "patch" && next !== "patch") setRepairDraft(null);
+    setCatalogChoice(null);
+    setTab(next);
+  };
   const sceneOptions=useMemo(()=>props.project.scenes.map(scene=><option key={scene.id} value={scene.id}>{scene.name}</option>),[props.project.scenes]);
-  return <section className="production-workspace" aria-label="Creative production workstation">
-    <header className="production-workspace-header"><div><span className="eyebrow">CREATIVE PRODUCTION</span><h1>Direct the work. Preserve the decisions.</h1><p>{design.heroes.length} component{design.heroes.length===1?"":"s"} · {design.capsules.length} native source{design.capsules.length===1?"":"s"} · revision {props.project.revision}</p></div>
-      <label className="production-scene-select"><span>Working scene</span><select aria-label="Production working scene" value={props.scene?.id ?? ""} onChange={e=>{setRepairDraft(null);props.onSelectScene(e.target.value);}}><option value="" disabled>Select a scene</option>{sceneOptions}</select></label></header>
-    <nav className="production-tabs" aria-label="Production tools">{([ ["component","Components"],["library","Craft library"],["stage","ProductStage"],["camera","Camera"],["boundary","Scene boundaries"],["graph","Graph"],["plan","Production plan"],["brand","Brand & taste"],["sources","Native sources"],["captures","Capture sources"],["source_board","Source boards"],["identity","Identity & consent"],["generation","Generation journal"],["data","Measured data"],["procedural","Procedural"],["impact","Render impact"],["evaluator","Evaluators"],["distillation","Distillation"],["patch","Scoped changes"],["inspection","Native inspection"],["contrast","Pixel contrast"] ] as const).map(([key,label])=><button key={key} aria-current={tab===key?"page":undefined} onClick={()=>{if(tab==="patch" && key!=="patch") setRepairDraft(null);setCatalogChoice(null);setTab(key);}}>{label}</button>)}</nav>
+  return <section className="production-workspace production-tool-workspace" aria-label="Creative production workstation">
+    <header className="production-workspace-header">
+      <h1>Production</h1>
+      <label className="production-scene-select">
+        <span>Working scene</span>
+        <select aria-label="Production working scene" value={props.scene?.id ?? ""} onChange={event => {
+          setRepairDraft(null);
+          props.onSelectScene(event.target.value);
+        }}>
+          <option value="" disabled>Select a scene</option>
+          {sceneOptions}
+        </select>
+      </label>
+    </header>
+    <div className="production-tools-layout">
+      <nav className="production-tabs" aria-label="Production tools">
+        {productionToolGroups.map(group => (
+          <div className="production-tool-group" role="group" aria-label={group.label} key={group.label}>
+            <span aria-hidden="true">{group.label}</span>
+            {group.tools.map(([key, label]) => (
+              <button type="button" key={key} aria-current={tab === key ? "page" : undefined}
+                onClick={() => selectTool(key)}>{label}</button>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <label className="production-tool-select">
+        <span>Tool</span>
+        <select aria-label="Production tool" value={tab} onChange={event => selectTool(event.target.value as ProductionTool)}>
+          {productionToolGroups.map(group => (
+            <optgroup key={group.label} label={group.label}>
+              {group.tools.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      <div className="production-tool-content">
     {tab==="library"?<CraftLibraryWorkbench onOpen={openCraft}/>:tab==="component"?<HeroWorkbench key={productionScope(props.project,{kind:"hero",sceneId:props.scene?.id ?? null})} {...props} catalogChoice={catalogChoice}/>:tab==="stage"?<ProductStageWorkbench {...props} commit={props.commitCamera} catalogChoice={catalogChoice}/>:tab==="camera"?<CameraReframeWorkbench {...props}/>:tab==="boundary"?<SceneBoundaryWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch,props.scene?.id ?? null])} {...props}/>:tab==="graph"?<SemanticGraphWorkbench {...props} {...props.graphServices} preferredKind={craftGraphKind(catalogChoice)}/>:tab==="plan"?<PlanWorkbench key={productionScope(props.project,{kind:"plan"})} {...props}/>:tab==="brand"?<BrandTasteWorkbench project={props.project} commit={props.commitCamera} busy={props.busy}/>:tab==="sources"?<SourcesWorkbench {...props} catalogChoice={catalogChoice}/>:tab==="captures"?<CaptureSourceWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="source_board"?<CaptureBoardWorkbench {...props} commit={props.commitCamera} preferredMode={craftSourceBoardMode(catalogChoice)}/>:tab==="generation"?<PaidGenerationWorkspace key={props.project.generation} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}/>:tab==="identity"?<IdentityOriginWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="data"?<MeasuredDataWorkbench project={props.project} scene={props.scene} busy={props.busy} commit={props.commitCamera} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="procedural"?<ProceduralFieldWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas} displayProfile={props.displayProfile} catalogChoice={catalogChoice}/>:tab==="impact"?<RenderTailWorkbench project={props.project}/>:tab==="evaluator"?<CreativeEvaluatorWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas}/>:tab==="distillation"?<ComponentDistillationWorkbench project={props.project} commit={props.commitCamera} busy={props.busy} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="contrast"?<NativeContrastWorkbench project={props.project} scene={props.scene} displayProfile={props.displayProfile} evidence={props.evidence} busy={props.busy} onOpenRender={props.onOpenRender}/>:tab==="inspection"?<NativeInspectionWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch])} {...props} commit={props.commitCamera} onDraftRepair={draft=>{setRepairDraft(draft);setTab("patch");}}/>:<CreativePatchWorkbench {...props} commit={props.commitScoped} refreshProject={props.refreshScopedProject} repairDraft={repairDraft} onDismissRepair={()=>setRepairDraft(null)}/>}
+      </div>
+    </div>
   </section>;
 }

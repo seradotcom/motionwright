@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleDashed,
-  FileAudio,
   LocateFixed,
   Plus,
   Save,
@@ -510,28 +509,21 @@ function AudioWorkspaceEditor({
         && event.target instanceof HTMLElement && event.target.closest("button, summary")) event.stopPropagation();
     }}>
       <header className="audio-workspace-head">
-        <div>
-          <span className="section-kicker">SOURCE AUDIO / TAKE LEDGER</span>
-          <h2>Voice, transcript and cue evidence</h2>
-          <p>Real files are measured before admission. Transcript timing is never inferred from speaking speed.</p>
-        </div>
+        <h2>Audio</h2>
         <div className="audio-playhead-chip">
-          <span className="section-kicker">SHARED EDITORIAL TIME</span>
+          <span>Timeline position</span>
           <strong className="mono">{playhead.toFixed(2)} s</strong>
-          <small>{project.audio.voice_tracks.length} measured take{project.audio.voice_tracks.length === 1 ? "" : "s"} · not source playback</small>
         </div>
       </header>
 
       {sourceLocked && <div className="audio-truth-line" role="status">
         <strong>Original narration is protected.</strong>
-        Use the explicit recorded-source release before importing another voice or editing words and timed cues.
-        Timeline seeking and existing mix intent remain available.
+        Release the recorded source to import another voice or edit transcript timing and cues.
       </div>}
 
       <div className="audio-import-strip">
-        <FileAudio size={17} />
         <label className="audio-path-field">
-          <span className="field-label">Voice file · absolute path</span>
+          <span className="field-label">Voice file path</span>
           <input
             aria-label="Voice file absolute path"
             value={path}
@@ -546,7 +538,7 @@ function AudioWorkspaceEditor({
             aria-label="Voice take label"
             value={takeLabel}
             disabled={!desktopMode || importBusy || sourceLocked}
-            placeholder="Narrator take 03"
+            placeholder="Narrator take"
             maxLength={256}
             onChange={(event) => setTakeLabel(event.target.value)}
           />
@@ -556,26 +548,26 @@ function AudioWorkspaceEditor({
         </button>
       </div>
       {!desktopMode && <div className="audio-truth-line"><CircleDashed size={14} /> Desktop runtime required for measured file import.</div>}
-      {importError && <div className="portable-message error" role="alert"><strong>Voice import blocked.</strong><span>{importError}</span></div>}
+      {importError && <div className="portable-message error" role="alert"><strong>Couldn’t import the voice file.</strong><span>{importError}</span></div>}
 
       <div className="audio-main-grid">
         <ActiveVoiceSelection project={project} commit={commitRequired} />
 
         <div className="audio-evidence-editor">
-          <section className="audio-meter-ledger" aria-label="Audio measurements">
-            <div><span>Active take</span><strong>{active?.label ?? "NONE"}</strong></div>
-            <div><span>Loudness</span><strong>{active?.loudness_lufs == null ? "UNKNOWN" : active.loudness_lufs.toFixed(1) + " LUFS"}</strong></div>
-            <div><span>True peak</span><strong>{active?.true_peak_dbfs == null ? "UNKNOWN" : active.true_peak_dbfs.toFixed(2) + " dBFS"}</strong></div>
-            <div><span>Alignment</span><strong>{activeSegments.length ? activeSegments.length + " SEGMENTS" : "NONE"}</strong></div>
-          </section>
+          {active && <dl className="audio-meter-ledger" aria-label="Audio measurements">
+            <div><dt>Active take</dt><dd>{active.label}</dd></div>
+            <div><dt>Loudness</dt><dd>{active.loudness_lufs == null ? "Not measured" : active.loudness_lufs.toFixed(1) + " LUFS"}</dd></div>
+            <div><dt>True peak</dt><dd>{active.true_peak_dbfs == null ? "Not measured" : active.true_peak_dbfs.toFixed(2) + " dBFS"}</dd></div>
+            <div><dt>Transcript</dt><dd>{activeSegments.length ? activeSegments.length + " segments" : "Not aligned"}</dd></div>
+          </dl>}
 
           <VoiceTakeAudition key={JSON.stringify([project.id,project.generation,project.active_branch])}
             project={project} desktopMode={desktopMode} audioReview={audioReview} />
           <section className="waveform-proxy-section" aria-label="Measured sample peak waveform">
             <header>
               <div>
-                <strong>Measured waveform proxy</strong>
-                <span>Sample-peak max-abs from immutable source bytes · not LUFS or true-peak evidence.</span>
+                <strong>Waveform</strong>
+                <span>Peak sample levels from the original recording.</span>
               </div>
               {waveform && (
                 <span className="mono">
@@ -586,19 +578,19 @@ function AudioWorkspaceEditor({
             {!active && (
               <div className="waveform-proxy-state">
                 <AudioLines size={18} aria-hidden="true" />
-                <span>No active measured take. No waveform is synthesized.</span>
+                <span>Select a measured voice take to view its waveform.</span>
               </div>
             )}
             {active && !desktopMode && (
               <div className="waveform-proxy-state">
                 <CircleDashed size={18} aria-hidden="true" />
-                <span>Desktop runtime required for measured waveform proxy.</span>
+                <span>Open the desktop app to inspect the original waveform.</span>
               </div>
             )}
             {active && desktopMode && waveformBusy && !waveform && (
               <div className="waveform-proxy-state" role="status" aria-live="polite">
                 <CircleDashed size={18} aria-hidden="true" />
-                <span>Decoding immutable source into a paged proxy…</span>
+                <span>Reading the original recording…</span>
               </div>
             )}
             {active && desktopMode && waveformError && (
@@ -654,15 +646,15 @@ function AudioWorkspaceEditor({
 
           <section className="audio-editor-section audio-transcript-section">
             <header>
-              <div><strong tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong><span>Saving edited timing records manual evidence.</span></div>
-              <span className="mono">{active ? "take:" + active.id.slice(0, 8) : "no-active-take"}</span>
+              <div><strong tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong></div>
+              {active && <span>{active.label}</span>}
             </header>
             {activeSegments.map(segment => <TranscriptRow key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })} segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
             <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>
           </section>
 
           <section className="audio-editor-section">
-            <header><div><strong>Stable cues</strong><span>Cue IDs survive text and label edits.</span></div><span>{project.audio.cues.length}</span></header>
+            <header><strong>Cues</strong><span>{project.audio.cues.length}</span></header>
             {project.audio.cues.map(cue => <CueRow key={audioDraftScope(project, { kind: "cue", id: cue.id })} cue={cue} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
             <NewCue project={project} commit={commit}/>
           </section>
@@ -824,8 +816,8 @@ function ActiveVoiceSelection({ project, commit }: { project: Project; commit: C
     } catch (reason) { entry.warning = messageOf(reason); notify(); }
   }
   return <aside className="voice-take-ledger" aria-label="Voice takes" aria-busy={pending}>
-    <header><strong>Voice takes</strong><span>Byte-bound measurements</span></header>
-    {project.audio.voice_tracks.length === 0 && <div className="audio-empty"><AudioLines size={20} /><strong>No measured take</strong><span>No waveform or timing evidence is synthesized.</span></div>}
+    <header><strong>Voice takes</strong></header>
+    {project.audio.voice_tracks.length === 0 && <div className="audio-empty"><AudioLines size={20} /><strong>No measured takes</strong></div>}
     {project.audio.voice_tracks.map(track => {
       const selected = track.id === project.audio.active_voice_track_id;
       return <button type="button" key={track.id} aria-label={"Activate voice " + track.label} aria-pressed={selected}

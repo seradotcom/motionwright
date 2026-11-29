@@ -313,15 +313,8 @@ export default function CameraReframeWorkbench({project,scene,busy,commitCamera,
   return <div className="production-split">
     <section className="production-inspector" aria-label="Planar camera controls">
       <div className="production-section-title"><div><h2>Camera Reframe</h2>
-        <p>Bounded original 2D camera motion · exact native Film</p></div></div>
-      <p className="production-help">
-        Author one genuine 2D camera-center translation through canonical
-        editable subjects. This does not change focal length, create optical
-        dolly or provide a 3D camera rig. Both endpoints must preserve every
-        Canvas object inside the native safe area. Motion Canvas keeps object
-        motion and static Clip groups editable while the camera moves their shared frame.
-        Manim camera sources keep their existing static shape limits.
-      </p>
+        <p>Move the 2D frame within the safe area while preserving focal length.</p>
+      </div></div>
       {!commitCamera&&<p role="status" className="production-error">
         Camera saving is currently unavailable. Your local input is preserved.
       </p>}
@@ -368,7 +361,7 @@ export default function CameraReframeWorkbench({project,scene,busy,commitCamera,
           ["end_center_x","End center X"],
           ["end_center_y","End center Y"],
         ] as const).filter(([key])=>!detailMode||!key.startsWith("end_")).map(([key,label])=><label className="production-field" key={key}>
-          <span>{label} · source pixels</span>
+          <span>{label}<small>px</small></span>
           <input aria-label={label} type="text" inputMode="decimal" role="spinbutton"
             aria-valuemin={key.endsWith("_x")?720:320} aria-valuemax={key.endsWith("_x")?1200:760}
             value={fields[key]} disabled={!active||pending}
@@ -383,7 +376,7 @@ export default function CameraReframeWorkbench({project,scene,busy,commitCamera,
               value={fields[key]??""} disabled={!active||pending} onChange={event=>patch(key,event.target.value)}/>
           </label>)}
       </div>}
-      <label className="production-field"><span>Duration · 30fps frames</span>
+      <label className="production-field"><span>Duration<small>Frames at 30 fps</small></span>
         <input aria-label="Camera duration frames" type="text" inputMode="numeric" role="spinbutton"
           aria-valuemin={12} aria-valuemax={180} value={fields.duration_frames}
           disabled={!active||pending} onChange={e=>patch("duration_frames",e.target.value)}/>
@@ -417,7 +410,7 @@ export default function CameraReframeWorkbench({project,scene,busy,commitCamera,
     </section>
     <section className="production-viewer" aria-label="Camera reframe editorial viewer">
       <div className="production-viewer-toolbar"><div><strong>Safe-area composition study</strong>
-        <span>1920 × 1080 original Canvas · editorial preview only</span></div></div>
+        <span>Editorial preview (1920 × 1080)</span></div></div>
       <div className="production-preview-mat">
         {preview.length?<CompositionStudy nodes={preview} width={1920} height={1080}
           time={localTime} camera={detailCamera} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides}
@@ -430,12 +423,6 @@ export default function CameraReframeWorkbench({project,scene,busy,commitCamera,
           min={0} max={scene?seconds(scene.duration):6} step={1/30}
           value={localTime} disabled={!scene}
           onChange={e=>onSeek(seconds(scene!.start)+Number(e.target.value))}/>
-      </div>
-      <div className="production-evidence-note">
-        <strong>Editorial view · not a native renderer frame</strong>
-        <p>Semwright Film tests verify native temporal spans, original subjects,
-          and safe areas. Optical dolly, 3D arc, focus tracking and stage
-          lighting remain separate requirements.</p>
       </div>
     </section>
   </div>;
