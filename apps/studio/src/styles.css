@@ -5320,7 +5320,10 @@ select:focus {
   display: grid;
   container-type: inline-size;
   align-content: start;
-  min-height: 100%;
+  block-size: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block-start: 56px;
   background: var(--surface-1);
 }
 .audio-workspace-head {
