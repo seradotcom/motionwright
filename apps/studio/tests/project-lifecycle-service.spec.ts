@@ -71,11 +71,19 @@ async function createStored(service: ScopedChangeService, title: string) {
   return result.project;
 }
 
-test("first-use native keyboard sequence submits one exact creation from the title form", async ({ page, lifecycle }) => {
+test("first-use native keyboard sequence submits one exact creation from the title form", async ({ page, lifecycle }, testInfo) => {
   const { service } = lifecycle;
   await page.goto("/"); await openLibrary(page);
   await expect(dialog(page).getByText("No saved projects", { exact: true })).toBeVisible();
   await expect(dialog(page).getByRole("heading", { name: "Project library", exact: true })).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 760 });
+  const create = dialog(page).getByRole("button", { name: "New project", exact: true });
+  const openImport = dialog(page).getByRole("button", { name: "Import project", exact: true });
+  const titleField = dialog(page).getByLabel("Project title", { exact: true });
+  const source = dialog(page).getByLabel("Project folder or archive path", { exact: true });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await expect(openImport).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("library-first-use-390.png") });
   // The initial heading is intentionally not a tab stop. Tab enters the
   // first control, and reverse navigation wraps to the footer Close control.
   await page.keyboard.press("Tab");
@@ -86,6 +94,14 @@ test("first-use native keyboard sequence submits one exact creation from the tit
   await expect(button(page, "Create editable motion example")).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(dialog(page).getByLabel("Project title", { exact: true })).toBeFocused();
+  await openImport.press("Enter");
+  await expect(source).toBeFocused();
+  await expect(source).toBeInViewport({ ratio: 1 });
+  await create.press("Enter");
+  await expect(titleField).toBeFocused();
+  await expect(titleField).toBeInViewport({ ratio: 1 });
+  expect(calls(service, "create_project")).toHaveLength(0);
+
   const title = "motionwright ci first use";
   await page.keyboard.type(title);
   await page.keyboard.press("Enter");
@@ -341,10 +357,13 @@ test("real pagination preserves all identities and library keyboard focus surviv
     await page.setViewportSize({ width, height: 768 });
     await expect(trigger).toBeInViewport({ ratio: 1 });
     await expect.poll(() => trigger.evaluate(element => {
+      const label = element.querySelector("span");
+      if (!label) return -1;
       const text = document.createRange();
-      text.selectNodeContents(element);
+      text.selectNodeContents(label);
       return text.getClientRects().length;
-    })).toBe(1);
+    })).toBe(width > 860 ? 1 : 0);
+    await expect(trigger.locator("svg")).toBeVisible();
     const actions = (await header.locator(".command-actions").boundingBox())!;
     expect(actions.x).toBeGreaterThanOrEqual(0);
     expect(actions.x + actions.width).toBeLessThanOrEqual(width);

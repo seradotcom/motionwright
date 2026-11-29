@@ -1,4 +1,4 @@
-import { Folder, X } from "lucide-react";
+import { Folder, FolderOpen, Plus, X } from "lucide-react";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
@@ -76,6 +76,8 @@ export function ProjectLibraryDialog({
   const createHintId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const projectTitleRef = useRef<HTMLInputElement>(null);
+  const portableSourceRef = useRef<HTMLInputElement>(null);
   const retainedImportsRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const visibleRef = useRef(open);
@@ -340,8 +342,20 @@ export function ProjectLibraryDialog({
           disabled={busy} aria-label="Close project library"><X size={18} aria-hidden="true" /></button>
       </header>
       <p id={descriptionId} className="project-library-description">
-        Open, import or create a local project.
+        Projects are saved on this device.
       </p>
+      {(onCreate || (onInspectBundle && onImportBundle)) && (
+        <nav className="project-library-actions" aria-label="Project library actions">
+          {onCreate && <button type="button" className="project-library-button project-library-primary"
+            disabled={busy} onClick={() => projectTitleRef.current?.focus()}>
+            <Plus size={15} aria-hidden="true" />New project
+          </button>}
+          {onInspectBundle && onImportBundle && <button type="button" className="project-library-button"
+            disabled={busy} onClick={() => portableSourceRef.current?.focus()}>
+            <FolderOpen size={15} aria-hidden="true" />Import project
+          </button>}
+        </nav>
+      )}
       {notice && <p className="project-library-notice" role="status">{notice}</p>}
       <div className="project-library-content">
         <div className="project-library-list-heading">
@@ -417,7 +431,7 @@ export function ProjectLibraryDialog({
           <h3>Import a portable project</h3>
           <p>Choose a Motionwright project folder or a Sequencewright archive (.json).</p>
           <label htmlFor={createId + "-bundle"}>Project folder or archive path</label>
-          <input id={createId + "-bundle"} value={bundlePath} autoComplete="off"
+          <input ref={portableSourceRef} id={createId + "-bundle"} value={bundlePath} autoComplete="off"
             disabled={busy} onChange={event => { setBundlePath(event.target.value); setInspectedBundle(null); }} />
           {onChooseBundleSource && <div className="portable-actions">
             <button type="button" className="project-library-button" disabled={busy}
@@ -475,7 +489,7 @@ export function ProjectLibraryDialog({
           <form className="project-library-create" onSubmit={event => void createProject(event)}>
             <h3>Create a project</h3>
             <label htmlFor={createId}>Project title</label>
-            <input id={createId} value={newTitle} autoComplete="off"
+            <input ref={projectTitleRef} id={createId} value={newTitle} autoComplete="off"
               aria-describedby={createHintId} onChange={event => { titleInputVersion.current++; setNewTitle(event.target.value); }} />
             <p id={createHintId}>Choose a short name you can recognize later.</p>
             <button type="submit" className="project-library-button project-library-primary"
@@ -483,9 +497,7 @@ export function ProjectLibraryDialog({
             <button type="button" className="project-library-button"
               disabled={busy || unresolvedCreation} onClick={() => void createProject(undefined, true)}>
               Create editable motion example</button>
-            <p>Start with a six-second motion study: two scenes, editable shapes, colors and movement.
-              Edit and preview on the Canvas, then export your saved project. No account or paid AI is needed.
-              Native rendering uses the separately installed runtime shown in Integrations.</p>
+            <p>Explore six seconds of editable shapes, color and motion across two scenes.</p>
             {unresolvedCreation && <p role="status">Review the retained creation request below before creating another project. You can still open and edit saved projects.</p>}
           </form>
         )}
@@ -527,7 +539,6 @@ export function ProjectLibraryDialog({
         )}
       </div>
       <footer className="project-library-footer">
-        <span>Choose a project to continue editing.</span>
         <button type="button" className="project-library-button" disabled={busy} onClick={requestClose}>Close</button>
       </footer>
     </dialog>
