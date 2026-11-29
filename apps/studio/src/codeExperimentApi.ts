@@ -27,6 +27,7 @@ export type CodeInstallationReceipt = {
   installation_id: string; project_id: string; generation: string; revision: number;
   plan_id: string; source_sha256: string; result_sha256: string;
   method: string; version: number; units: string; coverage: string; limitations: string[];
+  revoked?: boolean;
 };
 
 const sameItems = (a: readonly string[], b: readonly string[]) =>
@@ -136,8 +137,22 @@ export async function readCodeInstallation(
   const receipt = await invoke<CodeInstallationReceipt | null>("read_code_installation", {
     request: { project_id: projectId, expected, installation_id: id },
   });
-  if (receipt && !matchesInstallationScope(receipt, id, expected)) {
+  if (receipt && (typeof receipt.revoked !== "boolean" || !matchesInstallationScope(receipt, id, expected))) {
     throw new Error("The saved installation receipt does not match this project.");
+  }
+  return receipt;
+}
+
+export async function revokeCodeInstallation(
+  projectId: string, expected: ExperimentStamp, installed: CodeInstallationReceipt,
+): Promise<CodeInstallationReceipt | null> {
+  const receipt = await invoke<CodeInstallationReceipt | null>("revoke_code_installation", {
+    request: { project_id: projectId, expected, installation_id: installed.installation_id },
+  });
+  if (receipt && (receipt.revoked !== true || !matchesInstallationScope(receipt, installed.installation_id, expected) ||
+      receipt.source_sha256 !== installed.source_sha256 || receipt.result_sha256 !== installed.result_sha256 ||
+      receipt.method !== installed.method || receipt.version !== installed.version)) {
+    throw new Error("The revoked receipt does not match the selected installation.");
   }
   return receipt;
 }

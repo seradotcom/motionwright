@@ -58,6 +58,7 @@
     "allow-discard-code-experiment",
     "allow-install-code-experiment",
     "allow-read-code-installation",
+    "allow-revoke-code-installation",
     "allow-start-blender-lit-still",
     "allow-read-original-blender-lit-still",
     "allow-preview-blender-lit-still",

@@ -32,7 +32,7 @@ pub use change_preview::ChangePreview;
 pub use code_experiment::{
     CODE_FIXTURES, CODE_FUEL, CODE_MEMORY_BYTES, CODE_SOURCE_BYTES, CodeExperimentDescriptor,
     CodeExperimentFailure, CodeExperimentFixture, CodeExperimentObservation, CodeExperimentReport,
-    CodeExperimentRequest, CodeExperimentSource, CompletedCodeExperiment,
+    CodeExperimentRequest, CodeExperimentSource, CodeInstallationStatus, CompletedCodeExperiment,
     InstalledCodeExperimentRequest, PreparedCodeExperiment,
 };
 pub use import_limits::ImportLimits;
