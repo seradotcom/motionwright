@@ -110,14 +110,11 @@ import AssistantDock from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
-import DependenciesWorkspace from "./DependenciesWorkspace";
 import type { DeliveryRenderResume, OpenDeliveryCanvas } from "./DeliveryProfiles";
 import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
 import FontPortableCopyEditor from "./FontPortableCopyEditor";
-import IntegrationsWorkspace from "./IntegrationsWorkspace";
-import ProductionJobsWorkspace from "./ProductionJobs";
 import NativeAvReview from "./NativeAvReview";
 import NativeFrameStage from "./NativeFrameStage";
 import RetainedPreviewFrame from "./RetainedPreviewFrame";
@@ -133,7 +130,6 @@ import {
 } from "./nativeWindowPreview";
 import { editorialTimeForMasterMedia, programMasterAtPlayhead, type ProgramAvEvidence } from "./programMaster";
 import { resolveSceneRenderReceipt } from "./renderReceipt";
-import WorkflowWorkspace from "./WorkflowWorkspace";
 import { RichAlternativesView, RichBriefView, RichNarrativeView } from "./CreativeWorkspaces";
 import { ChangesWorkspace, ReviewWorkspace } from "./HistoryWorkspaces";
 import type {
@@ -172,7 +168,11 @@ import {
 
 const AudioWorkspace = lazy(() => import("./AudioWorkspace"));
 const DeliveryProfiles = lazy(() => import("./DeliveryProfiles"));
+const DependenciesWorkspace = lazy(() => import("./DependenciesWorkspace"));
+const IntegrationsWorkspace = lazy(() => import("./IntegrationsWorkspace"));
 const ProductionDesignWorkspace = lazy(() => import("./ProductionDesignWorkspace"));
+const ProductionJobsWorkspace = lazy(() => import("./ProductionJobs"));
+const WorkflowWorkspace = lazy(() => import("./WorkflowWorkspace"));
 
 type Workspace =
   | "Brief"
