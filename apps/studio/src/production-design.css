@@ -120,6 +120,25 @@
 .production-patch-queue > div:not(.production-patch-receipt) { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--border-soft); font-size: 11px; }
 .production-patch-receipt { border: 1px solid var(--border-soft); padding: 15px; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .production-patch-comparison { display: grid; gap: 12px; min-width: 0; }
+.production-patch .production-section-title h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+.scoped-proposal-scope { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 0; font-size: 12px; }
+.scoped-proposal-scope div { min-width: 0; }
+.scoped-proposal-scope dt { color: var(--muted); }
+.scoped-proposal-scope dd { margin: 3px 0 0; font-weight: 630; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.production-patch-comparison .production-compare-grid.scoped-comparison-frames { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(6px, 1.3vw, 16px); }
+.production-patch-comparison .scoped-comparison-frames figure { min-width: 0; margin: 0; border: 0; padding: clamp(5px, 1vw, 10px); border-radius: var(--panel-radius); background: var(--surface-1); }
+.production-patch-comparison .scoped-comparison-frames figcaption { margin-block-end: 6px; padding: 0; background: transparent; color: var(--text); letter-spacing: normal; font-size: 12px; font-weight: 650; }
+.scoped-comparison-frames figure > div { aspect-ratio: 16 / 9; overflow: auto; border-radius: 4px; background: var(--surface-2); }
+.scoped-enlarged-comparison[open] > :not(summary) { margin-block-start: 10px; }
+.scoped-enlarged-comparison .production-field { max-width: 180px; }
+.scoped-enlarged-comparison .production-study { max-width: 900px; border-radius: 5px; }
+.scoped-changed-values { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.scoped-changed-values:empty { display: none; }
+.scoped-changed-values li { padding-block: 8px; border-block-start: 1px solid var(--border-soft); font-size: 12px; }
+.scoped-changed-values dl { margin: 4px 0 0; }
+.scoped-changed-values dl div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; }
+.scoped-changed-values dt { grid-column: 1 / -1; color: var(--muted); }
+.scoped-changed-values dd { margin: 0; padding: 6px; border-radius: 4px; background: var(--surface-1); overflow-wrap: anywhere; }
 .production-compare-grid figure { min-width: 0; padding: 0; margin: 0; border: 1px solid var(--border-soft); }
 .production-compare-grid figcaption { padding: 12px; background: var(--surface-2); font-size: 10px; color: var(--muted); letter-spacing: .04em; }
 .production-diff-details summary { font-size: 11px; cursor: pointer; color: var(--muted); }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Check, Eye, Plus, Trash2 } from "lucide-react";
 import { observeScopedChangeReceipt, previewCreativePatch, previewScopedUndo } from "./api";
 import { sameValue } from "./creativeProduction";
@@ -47,7 +47,9 @@ interface Props {
   assistantDraft?: ScopedChangeDraft;
   onAssistantDraftHandled?: () => void;
   onOpenReview?: (nodeId: string | null) => void;
+  headingRef?: Ref<HTMLHeadingElement>;
 }
+const displayedNumber = (value: number) => String(Number(value.toFixed(3)));
 const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 
 export default function CreativePatchWorkbench(props: Props) {
@@ -56,7 +58,7 @@ export default function CreativePatchWorkbench(props: Props) {
   return <ScopedEditor key={scopedDraftScope(props.project, props.scene)} {...props}/>;
 }
 
-function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, initialArrangementNodeIds, selectionRequest, assistantDraft, onAssistantDraftHandled, onOpenReview }: Props) {
+function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, initialArrangementNodeIds, selectionRequest, assistantDraft, onAssistantDraftHandled, onOpenReview, headingRef }: Props) {
   const scope = scopedDraftScope(project, scene);
   const storageKey = DRAFT_STORAGE_PREFIX + scope;
   const desktop = "__TAURI_INTERNALS__" in window;
@@ -107,6 +109,8 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   const [backupError, setBackupError] = useState(recovery.error);
   const [review, setReview] = useState<Review | null>(null);
   const [undoTarget, setUndoTarget] = useState<string | null>(null);
+  const [enlargedSide, setEnlargedSide] = useState<"before" | "after">("after");
+  const [comparisonExpanded, setComparisonExpanded] = useState(false);
   const [pending, setPending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +152,8 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   const invalidate = () => {
     epoch.current += 1;
     setReview(null);
+    setComparisonExpanded(false);
+    setEnlargedSide("after");
     setPending(false);
     setError(null);
   };
@@ -406,22 +412,25 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   };
   const editSummary = (edit: { node_id: string; kind: string }) => `${scene?.nodes.find(item => item.id === edit.node_id)?.name ?? edit.node_id} / ${edit.kind}`;
 
+  function comparisonFrame(side: "before" | "after", label: string) {
+    if (!scene) return null;
+    return <SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate}
+      nodes={side === "after" ? resultNodes : undefined}
+      cameraReframes={project.production_design?.camera_reframes} time={time} background={background}
+      ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides}
+      label={label} />;
+  }
+
   const comparison = scene && (
     <section ref={comparisonRef} tabIndex={-1} className="production-patch-comparison" aria-label="Scoped comparison">
-      <div className="production-compare-grid">
+      <div className="production-compare-grid scoped-comparison-frames">
         <figure>
-          <figcaption>BEFORE · current project</figcaption>
-          <SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate}
-            cameraReframes={project.production_design?.camera_reframes} time={time} background={background}
-            ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides}
-            label="Before scoped changes"/>
+          <figcaption>Saved</figcaption>
+          <div>{comparisonFrame("before", "Before scoped changes")}</div>
         </figure>
         <figure>
-          <figcaption>AFTER · {undoTarget ? "uncommitted undo" : "uncommitted proposal"}</figcaption>
-          <SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate} nodes={resultNodes}
-            cameraReframes={project.production_design?.camera_reframes} time={time} background={background}
-            ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides}
-            label="After scoped changes"/>
+          <figcaption>{undoTarget ? "Proposed undo" : "Proposed"}</figcaption>
+          <div>{comparisonFrame("after", "After scoped changes")}</div>
         </figure>
       </div>
       <div className="production-transport">
@@ -433,7 +442,41 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
       {displayProfile && Object.keys(displayProfile.text_overrides).length > 0 &&
         <p className="production-help" role="status">Editorial text is shown for selected output profile {displayProfile.name}.
           Profile text overrides take precedence over the original Canvas node text. Revise the variant in Deliver to change this displayed copy.</p>}
-      <p className="production-help">Both sides share the application playhead, scene camera and saved object relationships. Imported media and advanced paint effects require review in native frames.</p>
+      {preview && <details className="production-diff-details scoped-enlarged-comparison" open={comparisonExpanded}
+        onToggle={event => setComparisonExpanded(event.currentTarget.open)}>
+        <summary>Enlarge comparison</summary>
+        {comparisonExpanded && <>
+          <label className="production-field"><span>Frame</span>
+            <select aria-label="Comparison frame" value={enlargedSide} onChange={event => setEnlargedSide(event.target.value === "before" ? "before" : "after")}>
+              <option value="before">Saved</option>
+              <option value="after">{undoTarget ? "Proposed undo" : "Proposed"}</option>
+            </select>
+          </label>
+          {comparisonFrame(enlargedSide, enlargedSide === "after" ? "Expanded proposed composition" : "Expanded saved composition")}
+        </>}
+      </details>}
+      <p className="production-help">Browser preview at the shared playhead. Review imported media and paint effects in native frames.</p>
+      {preview && <ul className="scoped-changed-values" aria-label="Before and after values">
+        {preview.after.map((after, index) => {
+          const before = preview.before[index];
+          if (!before) return null;
+          const values = [
+            ["Text", before.text || "No text", after.text || "No text"],
+            ["Position", displayedNumber(before.x) + ", " + displayedNumber(before.y), displayedNumber(after.x) + ", " + displayedNumber(after.y)],
+            ["Size", displayedNumber(before.width) + " × " + displayedNumber(before.height), displayedNumber(after.width) + " × " + displayedNumber(after.height)],
+            ["Rotation", displayedNumber(before.rotation_deg) + "°", displayedNumber(after.rotation_deg) + "°"],
+            ["Opacity", displayedNumber(before.opacity), displayedNumber(after.opacity)],
+            ["Fill", before.style.fill ?? "Inherited", after.style.fill ?? "Inherited"],
+            ["Stroke", before.style.stroke ?? "No stroke", after.style.stroke ?? "No stroke"],
+          ].filter(([, was, next]) => was !== next);
+          return values.length === 0 ? null : <li key={after.id}>
+            <strong>{after.name}</strong>
+            <dl>{values.map(([field, was, next]) => <div key={field}>
+              <dt>{field}</dt><dd aria-label="Saved value">{was}</dd><dd aria-label="Proposed value">{next}</dd>
+            </div>)}</dl>
+          </li>;
+        })}
+      </ul>}
       {preview && <details className="production-diff-details">
         <summary>Exact changed object values</summary>
         <pre>{JSON.stringify(preview.after.map((after, index) => ({
@@ -455,7 +498,17 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   );
 
   return <div className="production-patch">
-    <div className="production-section-title"><Eye size={18}/><div><h2>Scoped changes</h2><p>Stage a bounded proposal, inspect the difference and commit once.</p></div></div>
+    <div className="production-section-title">
+      <Eye size={18} aria-hidden="true"/>
+      <div><h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>Scoped changes</h2></div>
+    </div>
+    {scene && <dl className="scoped-proposal-scope" aria-label="Proposal scope">
+      <div><dt>Scene</dt><dd>{scene.name}</dd></div>
+      <div><dt>Object</dt><dd>{node?.name ?? "Select an object"}</dd></div>
+      <div><dt>Scene time</dt><dd>{time.toFixed(3)} s</dd></div>
+      <div><dt>Saved revision</dt><dd>r{project.revision}</dd></div>
+      {nativeSource && <div><dt>Source</dt><dd>Native inspection</dd></div>}
+    </dl>}
     {needsRecovery && <section className="production-notice" aria-label="Original proposal save">
       <strong>Check the original save</strong>
       <span>Studio kept the submitted request. Check its saved receipt before another proposal or undo.</span>
@@ -490,9 +543,8 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
     </div>}
     {nativeSource && <div className="production-notice" role="status"><strong>Native frame {nativeSource.frameIndex} · source r{nativeSource.revision} · uncommitted repair</strong>
       <span>PNG SHA-256 {nativeSource.frameSha256.slice(0, 16)}… (full digest retained in the rationale). This handoff is a manual observation, not source authenticity or a quality PASS. The target object is fixed for this draft; discard it to select another. Enter a replacement, preview the scoped diff, then explicitly commit.</span></div>}
-    <div className="production-notice"><strong>Revision {draft.baseRevision} · one scene · {draft.edits.length} proposed edit{draft.edits.length === 1 ? "" : "s"}</strong>
-      <span>Scene and property locks are checked in preview and again by the revisioned service at commit. This view is an editorial comparison, not renderer verification.</span></div>
-    <p className="production-help" role="status">Uncommitted inputs are kept in this tab for this project, branch and scene. Restoring a draft always requires a new preview.</p>
+    {!activeReview && scopedDraftHasWork(draft) && !needsRecovery && !draftStale && !backupError &&
+      <p className="production-help" role="status">Draft kept in this tab. Preview it before applying.</p>}
     {backupError && <div className="production-error" role="alert">{backupError}{backupBlocked && <button className="secondary-button" disabled={lockedUi} onClick={reset}>Discard saved copy and current draft</button>}</div>}
     {notice && <p className="production-help" role="status">{notice}</p>}
     {draftStale && <div className="production-error" role="alert">{sourceStale
@@ -556,7 +608,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
         {draft.edits.length === 0 ? <p className="production-help">No edits queued. Selecting or typing does not change the project.</p>
           : draft.edits.map((edit, index) => <div key={edit.node_id + edit.kind}><span>{editSummary(edit)}</span><button className="icon-button" disabled={lockedUi} aria-label={"Remove proposed edit " + (index + 1)}
             onClick={() => update(removeDraftEdit(draft, edit.node_id, edit.kind))}><Trash2 size={14}/></button></div>)}
-        <button className="primary-button" disabled={!scene || !draft.edits.length || !draft.rationale.trim() || draftStale || pending || lockedUi} onClick={inspect}><Eye size={14}/>{pending ? "Inspecting proposal…" : "Preview scoped changes"}</button>
+        <button className={activeReview ? "secondary-button" : "primary-button"} disabled={!scene || !draft.edits.length || !draft.rationale.trim() || draftStale || pending || lockedUi} onClick={inspect}><Eye size={14}/>{pending ? "Inspecting proposal…" : "Preview scoped changes"}</button>
         {error && <p className="production-error" role="alert">{error}</p>}
         {preview && <div className="production-patch-receipt"><strong>Editorial diff prepared</strong><p>{preview.before.length} object{preview.before.length === 1 ? "" : "s"} · full selected scene invalidated: {seconds(preview.dirty_start).toFixed(3)}–{seconds(preview.dirty_end).toFixed(3)} s.</p>
           <p>Prepared for revision {activeReview!.revision}. Changing the proposal requires a new preview.</p></div>}

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import type { CreativePatch } from "../src/creativeProduction";
 import type { Project } from "../src/types";
 import { nodeTransform } from "../src/scopedChangeDraft";
@@ -242,14 +242,16 @@ test("Studio previews, commits, reopens, undoes and redoes against the real pers
   }
 });
 
-test("two Studio clients reject a stale commit and let the author resolve only the overlapping property", async ({ page, context }, testInfo) => {
+test("two Studio clients reject a stale commit and let the author resolve only the overlapping property", async ({ page, browser }, testInfo) => {
   const service = await ScopedChangeService.create({ databasePath: testInfo.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true });
   let peer: ScopedChangeService | undefined;
-  let secondPage: Page | undefined;
+  let secondContext: BrowserContext | undefined;
   let final: Project | undefined;
   try {
     peer = await service.peer();
-    secondPage = await context.newPage();
+    // Independent clients share the saved project, but each keeps its own pending operation receipts.
+    secondContext = await browser.newContext({ viewport: page.viewportSize() ?? undefined });
+    const secondPage = await secondContext.newPage();
     const initial = (await service.fixtureBootstrap()).project;
     const scene = initial.scenes[0];
     const target = scene.nodes.find(item => item.name === "ProductHeroReveal / body")!;
@@ -265,6 +267,7 @@ test("two Studio clients reject a stale commit and let the author resolve only t
     await button(page, "Add to proposal").click();
     await page.getByLabel("Patch edit kind").selectOption("text");
     await button(page, "Preview scoped changes").click();
+    await expect(button(page, "Apply as one revision")).toBeEnabled();
     await queueText(secondPage, target.id, "Client B's persisted decision.", "Second client finishes its current revision first.");
     await button(secondPage, "Preview scoped changes").click();
     await button(secondPage, "Apply as one revision").click();
@@ -304,7 +307,7 @@ test("two Studio clients reject a stale commit and let the author resolve only t
     expect(await peer.reopen(initial.id)).toEqual(final);
   } finally {
     await evidence(testInfo, peer ? [service, peer] : [service], final,
-      [() => page.close(), ...(secondPage ? [() => secondPage!.close()] : [])]);
+      [() => page.close(), ...(secondContext ? [() => secondContext!.close()] : [])]);
   }
 });
 
