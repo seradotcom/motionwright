@@ -221,5 +221,9 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await openObject.press("Enter");
   await expect(page.locator(".canvas-tree-row.selected .canvas-tree-name")).toHaveText("ProductHeroReveal / body");
   await expect(page.getByLabel("Motion playhead", { exact: true })).toHaveValue("1.5");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Back to review", exact: true }).press("Enter");
+  await expect(openObject).toBeFocused();
+  await expect(openObject).toBeInViewport();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(currentRevision);
 });

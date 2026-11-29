@@ -688,6 +688,7 @@ export default function CanvasWorkspace({
   initialSelectedNodeId,
   onObjectSelectionChange,
   onReturnToRender,
+  onReturnToReview,
 }: {
   project: Project;
   scene: Scene | null;
@@ -704,6 +705,7 @@ export default function CanvasWorkspace({
   initialSelectedNodeId?: string | null;
   onObjectSelectionChange?: (scope: string, nodeId: string | null) => void;
   onReturnToRender?: () => void;
+  onReturnToReview?: () => void;
 }) {
   const captureSources = useSceneCaptureSourceImages(project, scene?.id ?? null);
   const firstSelectedNode = () => scene?.nodes.find(node => node.id === initialSelectedNodeId) ?? scene?.nodes[0];
@@ -1192,6 +1194,10 @@ export default function CanvasWorkspace({
           <span>{scene.name}</span>
         </div>
         <div className="canvas-toolbar-state">
+          {onReturnToReview && <button type="button" className="button compact"
+            disabled={arrangingDisabled} onClick={onReturnToReview}>
+            <ArrowLeft size={14} aria-hidden="true" /> Back to review
+          </button>}
           {onReturnToRender && <button type="button" className="button compact"
             disabled={arrangingDisabled} onClick={onReturnToRender}>
             <ArrowLeft size={14} aria-hidden="true" />Back to Render
