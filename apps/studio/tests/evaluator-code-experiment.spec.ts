@@ -11,7 +11,8 @@ async function experimentInstall(page: Page, loseReply: boolean) {
     const first = initial.project.scenes[0];
     const sha = "a".repeat(64);
     const resultSha = "b".repeat(64);
-    let stored: Record<string, unknown> | null = null;
+    const receiptKey = "fixture.code-installation";
+    let stored: Record<string, unknown> | null = JSON.parse(sessionStorage.getItem(receiptKey) ?? "null");
 
     const plan = "00000000-0000-4000-8000-0000000000e3";
     const rerunPlan = "00000000-0000-4000-8000-0000000000e4";
@@ -75,6 +76,7 @@ async function experimentInstall(page: Page, loseReply: boolean) {
           method: descriptor.method, version: descriptor.method_version, units: descriptor.units,
           coverage: descriptor.coverage, limitations: descriptor.limitations, revoked: false,
         };
+        sessionStorage.setItem(receiptKey, JSON.stringify(stored));
         if (loseReply) throw new Error("Installation response lost after commit");
         return stored;
       }
@@ -88,6 +90,9 @@ async function experimentInstall(page: Page, loseReply: boolean) {
         if (request?.installation_id !== plan || request?.project_id !== initial.project.id ||
             JSON.stringify(request?.expected) !== JSON.stringify(expected)) {
           throw new Error("Read requires the exact installation receipt and current revision.");
+        }
+        if (stored && sessionStorage.getItem("fixture.corrupt-result")) {
+          return { ...stored, result_sha256: "c".repeat(64) };
         }
         return stored;
       }
@@ -116,7 +121,23 @@ async function experimentInstall(page: Page, loseReply: boolean) {
   if (loseReply) {
     await expect(page.getByText("Installation outcome unconfirmed.", { exact: false })).toBeVisible();
     await expect(install).toBeDisabled();
-    await page.getByRole("button", { name: "Read installation receipt" }).click();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Production", exact: true }).click();
+    await page.getByRole("button", { name: "Evaluators", exact: true }).click();
+    await expect(page.getByLabel("Installation receipt ID")).toHaveValue("00000000-0000-4000-8000-0000000000e3");
+    const read = page.getByRole("button", { name: "Read installation receipt" });
+    await page.evaluate(() => sessionStorage.setItem("fixture.corrupt-result", "true"));
+    await read.click();
+    await expect(page.getByText("The saved receipt does not match the reviewed experiment.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Inspect installed version" })).toHaveCount(0);
+    await page.evaluate(() => sessionStorage.removeItem("fixture.corrupt-result"));
+    await read.click();
+    const recovered = page.getByRole("region", { name: "Read a local code installation" });
+    await expect(recovered).toContainText("Visible node count v1");
+    await expect(recovered.getByText("b".repeat(64), { exact: true })).toBeVisible();
+    await expect(install).toHaveCount(0);
+    await expect(run).toBeDisabled();
+    return;
   }
   await expect(report).toContainText("Installed Visible node count v1");
   await expect(install).toBeDisabled();
@@ -143,5 +164,6 @@ test("only the second approval request installs the exact inspected version", as
 });
 
 test("a lost installation response recovers the original version without enabling replay", async ({ page }) => {
+  test.setTimeout(60_000);
   await experimentInstall(page, true);
 });

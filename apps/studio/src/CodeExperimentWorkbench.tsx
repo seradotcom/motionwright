@@ -6,6 +6,26 @@ import {
 import type { Project, Scene } from "./types";
 
 type Props = { project: Project; scene: Scene; busy: boolean };
+type InstallationLocator = Pick<CodeInstallationReceipt, "installation_id" | "source_sha256" | "result_sha256">;
+
+function readInstallationLocator(key: string): InstallationLocator | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw || raw.length > 256) return null;
+    const locator = JSON.parse(raw) as Partial<InstallationLocator> | null;
+    const digest = /^[a-f0-9]{64}$/;
+    if (!locator || typeof locator.installation_id !== "string" || !isCodeInstallationId(locator.installation_id) ||
+        typeof locator.source_sha256 !== "string" || !digest.test(locator.source_sha256) ||
+        typeof locator.result_sha256 !== "string" || !digest.test(locator.result_sha256)) return null;
+    return {
+      installation_id: locator.installation_id,
+      source_sha256: locator.source_sha256,
+      result_sha256: locator.result_sha256,
+    };
+  } catch {
+    return null;
+  }
+}
 
 const coverage = "Selected saved scene counts";
 const discard = (plan: CodeExperimentPlan) => void discardCodeExperiment(plan).catch(() => {});
@@ -19,7 +39,9 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
   const [plan, setPlan] = useState<CodeExperimentPlan | null>(null);
   const [report, setReport] = useState<CodeExperimentReport | null>(null);
   const [installation, setInstallation] = useState<CodeInstallationReceipt | null>(null);
-  const [installationId, setInstallationId] = useState("");
+  const locatorKey = "motionwright.code-installation.locator.v1:" + project.id + ":" + project.generation;
+  const [locator, setLocator] = useState(() => readInstallationLocator(locatorKey));
+  const [installationId, setInstallationId] = useState(locator?.installation_id ?? "");
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const retained = useRef<CodeExperimentPlan | null>(null);
@@ -33,6 +55,20 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
       retained.current = null;
     };
   }, []);
+
+  function rememberInstallation(next: InstallationLocator) {
+    setLocator(next);
+    setInstallationId(next.installation_id);
+    try {
+      window.localStorage.setItem(locatorKey, JSON.stringify({
+        installation_id: next.installation_id,
+        source_sha256: next.source_sha256,
+        result_sha256: next.result_sha256,
+      }));
+    } catch {
+      // The visible receipt ID remains available for manual recovery.
+    }
+  }
 
   function retirePlan() {
     if (retained.current) discard(retained.current);
@@ -105,7 +141,7 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
         setReport(observed);
         if (!prepared.source_installation_id) {
           setInstallation(null);
-          setInstallationId("");
+          setInstallationId(locator?.installation_id ?? "");
         }
       } else if (observed?.installation_candidate) {
         discard(prepared);
@@ -125,7 +161,11 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
     retained.current = null;
     setWorking(true);
     setMessage("");
-    setInstallationId(report.descriptor.plan_id);
+    rememberInstallation({
+      installation_id: report.descriptor.plan_id,
+      source_sha256: report.descriptor.source_sha256,
+      result_sha256: report.installation_candidate.result_sha256,
+    });
     try {
       const receipt = await installCodeExperiment(report);
       if (!mounted.current) return;
@@ -144,9 +184,13 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
     setInstallation(null);
     try {
       const receipt = await readCodeInstallation(project.id, stamp, installationId.trim());
-      if (receipt && receipt.plan_id === report?.descriptor.plan_id &&
+      if (receipt && (
+        (receipt.installation_id === locator?.installation_id &&
+          (receipt.source_sha256 !== locator.source_sha256 || receipt.result_sha256 !== locator.result_sha256)) ||
+        (receipt.plan_id === report?.descriptor.plan_id &&
           (receipt.source_sha256 !== report.descriptor.source_sha256 ||
-           receipt.result_sha256 !== report.installation_candidate?.result_sha256)) {
+           receipt.result_sha256 !== report.installation_candidate?.result_sha256))
+      )) {
         throw new Error("The saved receipt does not match the reviewed experiment.");
       }
       if (!mounted.current) return;
@@ -163,7 +207,7 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
     if (!installation || installation.revoked) return;
     retirePlan();
     setWorking(true);
-    setInstallationId(installation.installation_id);
+    rememberInstallation(installation);
     try {
       const revoked = await revokeCodeInstallation(project.id, stamp, installation);
       if (!mounted.current) return;
