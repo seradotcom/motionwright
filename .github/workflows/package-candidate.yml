@@ -27,10 +27,6 @@ on:
         type: boolean
         default: false
 
-      observe_retained_macos_cold_ax:
-        description: Use the exact retained macOS candidate for empty-launch diagnostics or installed first use
-        type: boolean
-        default: false
       check_aac31_cli:
         description: Rebuild the pinned Semwright CLI within linux_first_use_source and report its digest
         required: false
@@ -352,9 +348,6 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      - name: Reject incompatible retained accessibility selections
-        if: github.event_name == 'workflow_dispatch' && inputs.observe_retained_macos_cold_ax && inputs.verification_scope != 'macos_bundle'
-        run: exit 2
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -4743,7 +4736,7 @@ jobs:
           retention-days: 30
 
   macos:
-    if: github.event_name != 'workflow_dispatch' || inputs.verification_scope == 'all' || inputs.verification_scope == 'macos_bundle' && !inputs.observe_retained_macos_cold_ax
+    if: github.event_name != 'workflow_dispatch' || inputs.verification_scope == 'all' || inputs.verification_scope == 'macos_bundle'
     needs: receipt-policy
     runs-on: macos-latest
     env:
@@ -4938,62 +4931,6 @@ jobs:
           retention-days: 30
 
 
-
-  macos-retained-cold-ax:
-    if: github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'macos_bundle' && inputs.observe_retained_macos_cold_ax
-    needs: receipt-policy
-    runs-on: macos-latest
-    timeout-minutes: 8
-    permissions:
-      contents: read
-      actions: read
-    env:
-      MW_MACOS_CANDIDATE_SCOPE: macos_bundle
-      MW_MACOS_RETAINED_COLD_AX: 'true'
-      PYTHONDONTWRITEBYTECODE: '1'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.13'
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: inputs.verify_macos_first_use
-        with:
-          path: retained-product-source
-          ref: 49a5b57650d34cee7542d97db22aa38112bf87e2
-          persist-credentials: false
-      - name: Retrieve the exact retained package
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api repos/seradotcom/motionwright/actions/artifacts/15287076721/zip > "$RUNNER_TEMP/motionwright-retained-macos.zip"
-      - name: Observe two empty launches without accessibility actions
-        if: '!inputs.verify_macos_first_use'
-        run: python3 -B tooling/macos_installed_first_use.py --retained-cold-ax
-      - name: Verify the retained installation across one creation and cold reopen
-        if: inputs.verify_macos_first_use
-        env:
-          MW_MACOS_VERIFY_RETAINED_FIRST_USE: 'true'
-        run: python3 -B tooling/macos_installed_first_use.py --retained-first-use
-      - name: Preserve the original retained first-use result
-        if: always() && inputs.verify_macos_first_use
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: motionwright-macos-retained-first-use-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/motionwright-macos-first-use-${{ github.run_id }}-1/create-intent.json
-            ${{ runner.temp }}/motionwright-macos-first-use-${{ github.run_id }}-1/result.json
-          if-no-files-found: error
-          retention-days: 30
-      - name: Preserve the accessibility observation
-        if: always() && !inputs.verify_macos_first_use
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: motionwright-macos-retained-ax-${{ github.run_id }}
-          path: ${{ runner.temp }}/motionwright-macos-retained-ax-${{ github.run_id }}/result.json
-          if-no-files-found: error
-          retention-days: 30
 
   # Keep OIDC/Sigstore/attestation write permissions in this dedicated job.
   # The three package-build jobs continue to have contents:read only.
