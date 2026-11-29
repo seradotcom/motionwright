@@ -323,9 +323,14 @@ export function validateProceduralAuthoringBounds(nodes:readonly CanvasNode[]):v
 type ProceduralChange =
   | {type:"upsert_procedural_field";instance_id:string;scene_id:string;config:ProceduralConfig}
   | {type:"detach_procedural_field";instance_id:string};
-function assertUnlocked(p:Project, sceneId:string, kinds:string[]) {
-  if(p.locks.some(lock => (lock.resource===`project:${p.id}` || lock.resource===`scene:${sceneId}`)
-      && kinds.includes(lock.kind))) throw new Error("Procedural scope is locked.");
+export function proceduralScopeLocks(project: Project, sceneId: string, operation: "save" | "detach") {
+  return project.locks.filter(lock =>
+    (lock.resource === "project:" + project.id || lock.resource === "scene:" + sceneId) &&
+    (operation === "save" || lock.kind === "content"));
+}
+
+function assertUnlocked(project: Project, sceneId: string, operation: "save" | "detach") {
+  if (proceduralScopeLocks(project, sceneId, operation).length) throw new Error("Procedural scope is locked.");
 }
 /** Stages all mutations on the cloned editorial Project; the existing service is authoritative. */
 export async function applyProceduralChange(p:Project,change:ProceduralChange):Promise<void> {
@@ -334,11 +339,11 @@ export async function applyProceduralChange(p:Project,change:ProceduralChange):P
   const existing=fields.find(field=>field.id===change.instance_id);
   if(change.type==="detach_procedural_field"){
     if(!existing) throw new Error("Procedural field not found.");
-    assertUnlocked(p,existing.scene_id,["content"]);
+    assertUnlocked(p,existing.scene_id,"detach");
     design.procedural_fields=fields.filter(field=>field.id!==change.instance_id);
     p.production_design=design;return; // nodes are still normal editable Canvas nodes
   }
-  assertUnlocked(p,change.scene_id,["content","position","style","timing","renderer"]);
+  assertUnlocked(p,change.scene_id,"save");
   const scene=p.scenes.find(s=>s.id===change.scene_id);
   if(!scene || scene.renderer!=="motion-canvas") throw new Error("Procedural fields require a Motion Canvas scene.");
   const config=normalizedProceduralConfig(change.config);

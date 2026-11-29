@@ -694,6 +694,7 @@ export default function CanvasWorkspace({
   onReturnToComparison,
   timecodeMode = "ndf",
   onReturnToReview,
+  onReturnToProcedural,
   onReturnToDistillation,
   onReturnToEvaluation,
   craftContext,
@@ -717,6 +718,7 @@ export default function CanvasWorkspace({
   onReturnToComparison?: () => void;
   timecodeMode?: TimecodeMode;
   onReturnToReview?: () => void;
+  onReturnToProcedural?: () => void;
   onReturnToDistillation?: () => void;
   onReturnToEvaluation?: () => void;
   craftContext?: CraftSourceContext;
@@ -1270,6 +1272,8 @@ export default function CanvasWorkspace({
           {visualSystemAction}
           {onReturnToEvaluation && <button type="button" className="button compact" disabled={arrangingDisabled}
             onClick={onReturnToEvaluation}><ArrowLeft size={14} aria-hidden="true" /> Back to Creative evaluation</button>}
+          {onReturnToProcedural && <button type="button" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToProcedural}><ArrowLeft size={14} aria-hidden="true" /> Back to procedural field</button>}
           {onReturnToDistillation && <button type="button" className="button compact" disabled={arrangingDisabled}
             onClick={onReturnToDistillation}><ArrowLeft size={14} aria-hidden="true" /> Back to Distillation</button>}
           {onReturnToReview && <button type="button" className="button compact"

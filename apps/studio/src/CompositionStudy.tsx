@@ -9,11 +9,12 @@ import { resolveCanvasRelations, type FollowClock } from "./canvasFollow";
 function safePaint(value: string | null, fallback: string): string { return value && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : fallback; }
 
 /** A DOM/SVG editorial study. Raster/native evidence is shown by the existing native frame stage. */
-export default function CompositionStudy({ nodes, width=1920, height=1080, time, background, label, ink=null, textOverrides, imageSources, camera, relationClock, titleSpecimen, thumbnail = false }: {
+export default function CompositionStudy({ nodes, width=1920, height=1080, time, background, label, ink=null, textOverrides, imageSources, camera, relationClock, titleSpecimen, viewBox, thumbnail = false }: {
   nodes: CanvasNode[]; width?:number; height?:number; time:number; background:string; label:string; ink?:string|null;
   textOverrides?: Readonly<Record<string,string>>; camera?: CameraState; relationClock?: FollowClock;
   imageSources?: Readonly<Record<string,{url:string;sha256:string}>>;
   titleSpecimen?: { nodeId: string; fontFamily: string };
+  viewBox?: readonly [number, number, number, number];
   thumbnail?: boolean;
 }) {
   const prefix = "study-clip-" + useId().replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -29,7 +30,7 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
   if (alignment.issue) return !thumbnail ? <p className="production-error" role="alert" aria-label={label + " relation unavailable"}>The saved relation cannot be displayed: {alignment.issue}</p> : null;
   const cameraTransform = camera ? cameraSvgTransform(camera, width, height) : null;
   if (camera && cameraTransform === null) return !thumbnail ? <p className="production-error" role="alert" aria-label={label + " camera unavailable"}>The saved camera cannot be displayed. No terminal-pose fallback was drawn.</p> : null;
-  return <svg className={thumbnail ? "scene-thumbnail-image" : "production-study"} viewBox={`0 0 ${width} ${height}`}
+  return <svg className={thumbnail ? "scene-thumbnail-image" : "production-study"} viewBox={(viewBox ?? [0, 0, width, height]).join(" ")}
     role={thumbnail ? undefined : "img"} aria-label={thumbnail ? undefined : label} style={{isolation:"isolate"}}
     data-camera-center-x={camera?.center_x} data-camera-center-y={camera?.center_y}
     data-camera-zoom={camera?.zoom} data-camera-rotation={camera?.rotation_deg}>

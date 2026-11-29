@@ -31,7 +31,7 @@ import type { HeroConfig, ProductHeroVersion, ProductionPlan, ProductionClock, P
 import "./production-plan-workspace.css";
 import PaidGenerationWorkspace from "./PaidGenerationWorkspace";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
-import ProceduralFieldWorkbench from "./ProceduralFieldWorkbench";
+import ProceduralFieldWorkbench, { type ProceduralCanvasResume, type ProceduralCanvasView } from "./ProceduralFieldWorkbench";
 import BrandTasteWorkbench from "./BrandTasteWorkbench";
 import CreativeEvaluatorWorkbench, { type EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
 import MusicClockWorkbench from "./MusicClockWorkbench";
@@ -1131,8 +1131,10 @@ type ProductionTool = (typeof productionToolGroups)[number]["tools"][number][0];
 export default function ProductionDesignWorkspace(props:{timelineRequest?:TimelineEditorRequest|null;onTimelineRequestHandled?:(nonce:number)=>void;sourceServices:NativeSourceServices;graphServices:Pick<SemanticGraphWorkbenchProps,"commit"|"readContext"|"outcomeTransport"|"refreshProject"|"openReview"|"openRender">;project:Project;scene:Scene|null;commit:Commit; commitCamera:(change:Change)=>Promise<Project>;commitScoped:(change:ScopedMutationChange,requestId:string)=>Promise<Project>;refreshScopedProject:(source:Project)=>Promise<Project>;busy:boolean;playhead:number;onSeek:(time:number)=>void;onSelectScene:(id:string)=>void;onOpenCanvas:()=>void;onOpenCraft?:(route:CraftRoute,definition:CraftDefinition,selection:CraftLibrarySelection,audioTarget?:CraftAudioTarget)=>void;craftContext?:CraftSourceContext;restoredCraft?:CraftLibrarySelection;onCraftRestored?:()=>void;onAbandonCraft?:()=>void;captureResumeDraft?:CaptureSourceDraft;restoredBoardOrigin?:SourceBoardOrigin;onCaptureResumed?:()=>void;
   onOpenCaptureMedia?:(draft:CaptureSourceDraft,boardOrigin?:SourceBoardOrigin)=>void;
   onRestoreBoardOrigin?:(origin:SourceBoardOrigin)=>void;desktopMode?:boolean;
+  resumeProcedural?:ProceduralCanvasResume;onProceduralResumed?:()=>void;
+  onOpenProceduralCanvas?:(view:ProceduralCanvasView,pattern:CraftDefinition|null)=>void;
   nativeSourceEntry?:NativeSourceEntry;onLeaveNativeSource?:()=>void;onOpenRender:()=>void;onOpenInspectionRender?:()=>void;initialNativeInspection?:boolean;resumeEvaluationLauncher?:string;onEvaluationResumed?:()=>void;onOpenEvaluationCanvas?:(target:EvaluationCanvasTarget)=>void;resumeDistillationInstanceId?:string;onDistillationResumed?:()=>void;onOpenDistillationInstance?:(instanceId:string)=>void;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null}) {
-  const [tab, setTab] = useState<ProductionTool>(() => props.nativeSourceEntry ? "sources" : props.initialNativeInspection ? "inspection" : props.resumeEvaluationLauncher ? "evaluator" : props.resumeDistillationInstanceId ? "distillation" : props.restoredCraft ? "library" : props.captureResumeDraft ? "captures" : "component");
+  const [tab, setTab] = useState<ProductionTool>(() => props.nativeSourceEntry ? "sources" : props.initialNativeInspection ? "inspection" : props.resumeEvaluationLauncher ? "evaluator" : props.resumeDistillationInstanceId ? "distillation" : props.resumeProcedural ? "procedural" : props.restoredCraft ? "library" : props.captureResumeDraft ? "captures" : "component");
   const productionHeading = useRef<HTMLHeadingElement>(null);
   const planHeading = useRef<HTMLHeadingElement>(null);
   const patchHeading = useRef<HTMLHeadingElement>(null);
@@ -1157,7 +1159,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
     setBoardOrigin({ scope: boardScope, sceneId: scene?.id ?? null, sceneTime, profileId: props.displayProfile?.id ?? null });
     setTab("captures");
   };
-  const enteredFromSource = useRef(Boolean(props.restoredCraft || props.captureResumeDraft || props.nativeSourceEntry));
+  const enteredFromSource = useRef(Boolean(props.restoredCraft || props.captureResumeDraft || props.nativeSourceEntry || props.resumeProcedural));
   useLayoutEffect(() => {
     if (!enteredFromSource.current) productionHeading.current?.focus();
   }, []);
@@ -1212,13 +1214,13 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
     }
   }, [tab]);
   const [repairDraft,setRepairDraft]=useState<NativeReviewRepairDraft|null>(null);
-  const [catalogChoice,setCatalogChoice]=useState<CraftDefinition|null>(null);
+  const [catalogChoice,setCatalogChoice]=useState<CraftDefinition|null>(props.resumeProcedural?.pattern ?? null);
   const showingCraftSource = Boolean(catalogChoice && props.craftContext);
   useLayoutEffect(() => {
-    if (!showingCraftSource) return;
+    if (!showingCraftSource || tab === "procedural") return;
     craftHeading.current?.focus({ preventScroll: true });
     craftHeading.current?.scrollIntoView({ block: "start" });
-  }, [showingCraftSource]);
+  }, [showingCraftSource, tab]);
   const backToCraft = () => {
     props.craftContext?.onReturn();
     setCatalogChoice(null);
@@ -1299,7 +1301,10 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
       onOpenMedia={props.onOpenCaptureMedia ? draft => props.onOpenCaptureMedia?.(draft,boardOrigin) : undefined}
       onReturnToBoard={boardOrigin ? returnToBoard : undefined}/>:tab==="source_board"?<CaptureBoardWorkbench {...props} commit={props.commitCamera} preferredMode={craftSourceBoardMode(catalogChoice)}
       onOpenCaptures={openCapturesFromBoard} restoreLauncher={restoreBoardLauncher.current}
-      onRestored={()=>{restoreBoardLauncher.current=false;}}/>:tab==="generation"?<PaidGenerationWorkspace key={props.project.generation} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}/>:tab==="identity"?<IdentityOriginWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="data"?<MeasuredDataWorkbench project={props.project} scene={props.scene} busy={props.busy} commit={props.commitCamera} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="procedural"?<ProceduralFieldWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy} onOpenCanvas={props.onOpenCanvas} displayProfile={props.displayProfile} catalogChoice={catalogChoice}/>:tab==="impact"?<RenderTailWorkbench project={props.project}/>:tab==="evaluator"?<CreativeEvaluatorWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy}
+      onRestored={()=>{restoreBoardLauncher.current=false;}}/>:tab==="generation"?<PaidGenerationWorkspace key={props.project.generation} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}/>:tab==="identity"?<IdentityOriginWorkbench project={props.project} commit={props.commit} busy={props.busy}/>:tab==="data"?<MeasuredDataWorkbench project={props.project} scene={props.scene} busy={props.busy} commit={props.commitCamera} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas}/>:tab==="procedural"?<ProceduralFieldWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy}
+      playhead={props.playhead} onSeek={props.onSeek} displayProfile={props.displayProfile} catalogChoice={catalogChoice}
+      resume={props.resumeProcedural} onResumed={props.onProceduralResumed} showsCraftContext={showingCraftSource}
+      onOpenCanvas={view => props.onOpenProceduralCanvas ? props.onOpenProceduralCanvas(view, catalogChoice) : props.onOpenCanvas()}/>:tab==="impact"?<RenderTailWorkbench project={props.project}/>:tab==="evaluator"?<CreativeEvaluatorWorkbench project={props.project} scene={props.scene} commit={props.commitCamera} busy={props.busy}
       headingRef={evaluatorHeading} onOpenCanvas={props.onOpenEvaluationCanvas ?? props.onOpenCanvas}
       resumeLauncher={props.resumeEvaluationLauncher} onResumed={props.onEvaluationResumed}/>:tab==="distillation"?<ComponentDistillationWorkbench project={props.project} headingRef={distillationHeading} commit={props.commitCamera}
       busy={props.busy} onSelectScene={props.onSelectScene} onOpenCanvas={props.onOpenCanvas} onOpenInstance={props.onOpenDistillationInstance}

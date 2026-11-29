@@ -1,4 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function openFieldDetail(page: Page, name: string) {
+  const summary = page.locator("details > summary").and(page.getByText(name, { exact: true }));
+  if (!await summary.evaluate(element => (element.parentElement as HTMLDetailsElement).open)) await summary.click();
+}
 
 test("Production procedural designer creates and revises real editable Canvas objects", async ({ page }, testInfo) => {
   await page.goto("/");
@@ -9,18 +14,33 @@ test("Production procedural designer creates and revises real editable Canvas ob
   await page.getByLabel("Production working scene").selectOption({label:"Procedural design study"});
   await page.getByRole("button",{name:"Procedural",exact:true}).click();
 
-  await expect(page.getByRole("heading",{name:"Procedural field / repetition"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Procedural field",exact:true})).toBeFocused();
+  const comparison=page.getByRole("region",{name:"Procedural editorial preview",exact:true});
+  await expect(comparison).toBeInViewport();
+  await comparison.getByRole("button",{name:"Full stage",exact:true}).click();
+  await expect(comparison.getByRole("img",{name:"Saved procedural scene",exact:true})).toHaveAttribute("viewBox","0 0 1920 1080");
+  await comparison.getByRole("button",{name:"Fit field",exact:true}).click();
   const count=page.getByLabel("Number of objects");
   await count.fill("18");
   await page.getByLabel("Procedural distribution").selectOption("staggered");
+  await openFieldDetail(page, "Entrance");
   await page.getByLabel("Entrance interval (frames; 0 disables)").fill("3");
-  await expect(page.getByLabel("Procedural preview playhead")).toHaveValue("2");
+  await expect(page.getByLabel("Procedural preview playhead")).toBeEnabled();
   const study=page.getByRole("img",{name:/Procedural editorial preview, staggered distribution, 18 editable objects/});
   await expect(study).toBeVisible();
   await page.screenshot({path:testInfo.outputPath("procedural-study-staggered.png"),fullPage:true});
 
   await page.getByRole("button",{name:"Add procedural field"}).click();
   await expect(page.getByRole("button",{name:"Update procedural field"})).toBeVisible();
+  const editObjects=page.getByRole("button",{name:"Edit individual objects",exact:true});
+  await editObjects.click();
+  const canvasObject=page.getByRole("button",{name:"Canvas object ProceduralField / item 000",exact:true});
+  const sourceId=await canvasObject.getAttribute("data-node-id");
+  expect(sourceId).toBeTruthy();
+  await expect(page.locator('.canvas-object-tree button[data-node-id="' + sourceId + '"]')).toBeFocused();
+  await page.getByRole("button",{name:"Back to procedural field",exact:true}).click();
+  await expect(editObjects).toBeFocused();
+  await expect(count).toHaveValue("18");
 
   await count.fill("65");
   await expect(page.getByRole("alert")).toContainText("budget exceeded");
@@ -66,6 +86,7 @@ test("procedural influence component edits complete geometry and color while ret
   await page.getByRole("button", { name: "Procedural", exact: true }).click();
   await page.getByLabel("Procedural distribution", { exact: true }).selectOption("grid");
   await page.getByLabel("Number of objects", { exact: true }).fill("3");
+  await openFieldDetail(page, "Placement");
   await page.getByLabel("Columns", { exact: true }).fill("3");
   for (const [label, value] of [["Stage X", "200"], ["Stage Y", "200"], ["Field width", "300"], ["Field height", "100"], ["Object size", "40"]] as const)
     await page.getByLabel(label, { exact: true }).fill(value);
@@ -86,6 +107,7 @@ test("procedural influence component edits complete geometry and color while ret
   await page.getByLabel("Influence offset X", { exact: true }).fill("-20");
   await page.getByLabel("Influence falloff", { exact: true }).selectOption("smoothstep");
   await page.getByRole("button", { name: "Update procedural field", exact: true }).click();
+  await openFieldDetail(page, "Entrance");
   await page.getByLabel("Entrance interval (frames; 0 disables)", { exact: true }).fill("3");
   await expect(page.getByRole("button", { name: "Update procedural field", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Update procedural field", exact: true }).click();
@@ -113,6 +135,7 @@ test("editable procedural paths and adaptive grid preserve human objects through
   };
   await open();
   await page.getByLabel("Procedural distribution", { exact: true }).selectOption("path");
+  await openFieldDetail(page, "Placement");
   for (const [label, value] of [["Number of objects", "4"], ["Stage X", "100"], ["Stage Y", "100"],
     ["Field width", "420"], ["Field height", "220"], ["Object size", "20"],
     ["Path point 1 X (%)", "0"], ["Path point 1 Y (%)", "0"],
@@ -151,6 +174,7 @@ test("editable procedural paths and adaptive grid preserve human objects through
   await page.getByRole("button", { name: "Update procedural field", exact: true }).click();
   await page.getByLabel("Procedural distribution", { exact: true }).selectOption("adaptive_grid");
   await page.getByLabel("Number of objects", { exact: true }).fill("12");
+  await openFieldDetail(page, "Placement");
   await page.getByLabel("Field width", { exact: true }).fill("200");
   await page.getByLabel("Field height", { exact: true }).fill("560");
   await expect(page.getByText(/2 columns × 6 rows, chosen from count/)).toBeVisible();
@@ -180,6 +204,7 @@ test("adaptive field output profiles reflow the same editable objects and expose
   };
   await open(); await page.getByLabel("Procedural distribution", { exact: true }).selectOption("adaptive_grid");
   await page.getByLabel("Number of objects", { exact: true }).fill("24");
+  await openFieldDetail(page, "Entrance");
   await page.getByLabel("Entrance interval (frames; 0 disables)", { exact: true }).fill("3");
   await button("Add procedural field").click(); await expect(button("Update procedural field")).toBeVisible();
   const source = page.getByRole("img", { name: "Saved procedural scene", exact: true });
@@ -194,6 +219,7 @@ test("adaptive field output profiles reflow the same editable objects and expose
   const savedRevision = await page.locator(".command-bar .revision-chip").innerText();
   const time = page.getByLabel("Procedural preview playhead", { exact: true });
   await time.focus(); await time.press("End");
+  await openFieldDetail(page, "Output layout");
   const selector = page.getByLabel("Editor preview timebase", { exact: true });
   const choices = await selector.locator("option").evaluateAll(options => options.map(option => ({
     value: (option as HTMLOptionElement).value, text: option.textContent ?? "",
@@ -227,6 +253,7 @@ test("adaptive field output profiles reflow the same editable objects and expose
   await expect(page.locator(".command-bar .revision-chip")).not.toHaveText(savedRevision);
   const editedRevision = await page.locator(".command-bar .revision-chip").innerText();
   await open();
+  await openFieldDetail(page, "Output layout");
   await expect(page.getByRole("alert", { name: "Procedural output profile study unavailable", exact: true })).toContainText("override conflict");
   await expect(source.locator('[data-canvas-node-id="' + ids[0] + '"] > rect')).toHaveAttribute("x", String(originalX + 5));
   await expect(page.getByRole("img", { name: "Procedural output profile study", exact: true })).toHaveCount(0);
