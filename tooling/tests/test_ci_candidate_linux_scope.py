@@ -97,17 +97,33 @@ class IsolatedLinuxBundleScopeTests(unittest.TestCase):
         self.assertIn("inputs.verification_scope == 'linux_bundle'", originals)
 
     def test_linux_bundle_prerequisites_require_fresh_indices_within_deadlines(self):
-        linux = job_source(self.workflow, "linux")
-        step = linux.split("      - name: Install Linux desktop bundling prerequisites", 1)[1]
-        step = step.split("      - name:", 1)[0]
-        self.assertRegex(step, r"(?m)^        timeout-minutes: [1-9][0-9]*$")
-        self.assertIn("          set -euo pipefail", step)
-        update = next(line for line in step.splitlines() if line.rstrip().endswith(" update"))
-        install = next(line for line in step.splitlines() if " install -y " in line)
+        installer = "tooling/ci_linux_candidate_apt.sh"
+        for job, name, packages in (
+            ("linux", "Install Linux desktop bundling prerequisites", "libwebkit2gtk-4.1-dev"),
+            ("linux-first-use-installed",
+             "Install Linux desktop bundling and system Python AT-SPI prerequisites",
+             "libwebkit2gtk-4.1-dev"),
+            ("linux-first-use-source",
+             "Verify Ubuntu AT-SPI MatchRule binding headlessly before any build or UI effect",
+             "--no-install-recommends python3-gi gir1.2-atspi-2.0 python3-cryptography"),
+        ):
+            with self.subTest(job=job):
+                step = job_source(self.workflow, job).split("      - name: " + name, 1)[1]
+                step = step.split("      - name:", 1)[0]
+                self.assertRegex(step, r"(?m)^        timeout-minutes: [1-9][0-9]*$")
+                self.assertIn("bash " + installer + " " + packages, step)
+                self.assertNotIn("sudo apt-get", step)
+
+        script = (ROOT / installer).read_text(encoding="utf-8")
+        self.assertIn("set -euo pipefail", script)
+        self.assertIn("https://archive.ubuntu.com/ubuntu/", script)
+        update = next(line for line in script.splitlines() if line.rstrip().endswith(" update"))
+        install = next(line for line in script.splitlines() if " install -y " in line)
         self.assertIn("--error-on=any update", update)
         self.assertRegex(update, r"timeout .* [1-9][0-9]*s sudo apt-get ")
         self.assertRegex(install, r"timeout .* [1-9][0-9]*s sudo apt-get ")
-        self.assertLess(step.index(update), step.index(install))
+        self.assertIn('install -y "$@"', install)
+        self.assertLess(script.index(update), script.index(install))
 
     def test_capture_uses_the_same_real_toolchain_cargo_for_metadata_and_build(self):
         linux = job_source(self.workflow, "linux")
