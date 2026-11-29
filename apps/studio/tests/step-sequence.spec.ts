@@ -30,11 +30,11 @@ test("StepSequence is an editable persisted native procedure card across 16:9, 9
     });
   }
 
-  const header=page.locator(".production-workspace-header p");
-  const before=Number((await header.innerText()).match(/revision (\d+)/)?.[1]);
+  const header=page.locator(".command-bar .revision-chip");
+  const before=Number((await header.innerText()).match(/^r(\d+)$/)?.[1]);
   expect(Number.isInteger(before)).toBe(true);
   await page.getByRole("button",{name:"Add to scene",exact:true}).click();
-  await expect(header).toContainText("revision "+(before+1));
+  await expect(header).toHaveText("r"+(before+1));
   await page.getByRole("button",{name:"Production plan",exact:true}).click();
   await page.getByRole("button",{name:"Components",exact:true}).click();
   await expect(layout).toHaveValue("step_sequence");
@@ -50,12 +50,12 @@ test("StepSequence invalid copy fails closed without creating nodes or increment
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Component layout").selectOption("step_sequence");
   await expect(page.getByRole("heading",{name:"StepSequence"})).toBeVisible();
-  const before=await page.locator(".production-workspace-header p").innerText();
+  const before=await page.locator(".command-bar .revision-chip").innerText();
   await page.getByLabel("Step heading").fill("X".repeat(24));
   await expect(page.locator(".production-inspector [role=alert]")).toContainText("wider");
   await expect(page.getByRole("button",{name:"Add to scene",exact:true})).toBeDisabled();
   await expect(page.locator(".production-study text")).toHaveCount(0);
-  await expect(page.locator(".production-workspace-header p")).toHaveText(before);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(before);
   await page.getByLabel("Component layout").selectOption("product_hero_reveal");
   await expect(page.getByRole("heading",{name:"ProductHeroReveal"})).toBeVisible();
 });

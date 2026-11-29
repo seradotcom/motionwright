@@ -115,7 +115,7 @@ test("Studio previews, commits, reopens, undoes and redoes against the real pers
     expect(Number(await playhead.inputValue())).toBeGreaterThan(0);
     await page.locator(".production-compare-grid").screenshot({ path: testInfo.outputPath("real-service-editorial-before-after.png") });
     await button(page, "Apply as one revision").dblclick();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${initial.revision + 1}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${initial.revision + 1}`);
     const committed = await service.project(initial.id);
     expect(committed.revision).toBe(initial.revision + 1);
     expect(committed.production_design.patches.at(-1)?.before).toEqual(editorialPreview.before);
@@ -177,7 +177,7 @@ test("Studio previews, commits, reopens, undoes and redoes against the real pers
     await button(page, "Preview undo").click();
     await page.screenshot({ path: testInfo.outputPath("real-service-undo-preserves-author-input.png"), fullPage: true });
     await button(page, "Apply undo as new revision").click();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${styled.revision + 1}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${styled.revision + 1}`);
     const undone = await service.project(initial.id);
     const undoneNode = undone.scenes.find(item => item.id === scene.id)!.nodes.find(item => item.id === target.id)!;
     expect(undoneNode.text).toBe(target.text);
@@ -187,7 +187,7 @@ test("Studio previews, commits, reopens, undoes and redoes against the real pers
     await expectPendingInputs();
     await button(page, "Preview redo").click();
     await button(page, "Apply undo as new revision").click();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${undone.revision + 1}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${undone.revision + 1}`);
     const redone = await service.project(initial.id);
     const redoneNode = redone.scenes.find(item => item.id === scene.id)!.nodes.find(item => item.id === target.id)!;
     expect(redoneNode.text).toBe(text);
@@ -201,7 +201,7 @@ test("Studio previews, commits, reopens, undoes and redoes against the real pers
     await page.getByLabel("Patch rationale").fill("Complete the remaining independently authored input.");
     await button(page, "Preview scoped changes").click();
     await button(page, "Apply as one revision").click();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${redone.revision + 1}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${redone.revision + 1}`);
     final = await service.project(initial.id);
     expect(final.scenes.find(item => item.id === scene.id)!.nodes.find(item => item.id === other.id)?.text).toBe(pendingText);
     await expect(page.getByRole("region", { name: "Proposed edits", exact: true })).toContainText("No edits queued");
@@ -268,7 +268,7 @@ test("two Studio clients reject a stale commit and let the author resolve only t
     await queueText(secondPage, target.id, "Client B's persisted decision.", "Second client finishes its current revision first.");
     await button(secondPage, "Preview scoped changes").click();
     await button(secondPage, "Apply as one revision").click();
-    await expect(secondPage.locator(".production-workspace-header p")).toContainText(`revision ${initial.revision + 1}`);
+    await expect(secondPage.locator(".command-bar .revision-chip")).toHaveText(`r${initial.revision + 1}`);
     await button(page, "Apply as one revision").click();
     await expect(page.getByRole("region", { name: "Original proposal save" })).toBeVisible();
     await expect(page.getByLabel("Patch replacement text")).toHaveValue("Client A's preserved draft.");
@@ -294,7 +294,7 @@ test("two Studio clients reject a stale commit and let the author resolve only t
     await expect(button(page, "Apply as one revision")).toBeDisabled();
     await button(page, "Preview scoped changes").click();
     await button(page, "Apply as one revision").click();
-    await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${initial.revision + 2}`);
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${initial.revision + 2}`);
     final = await service.project(initial.id);
     const edited = final.scenes.find(item => item.id === scene.id)!.nodes.find(item => item.id === target.id)!;
     expect(edited.text).toBe("Client B's persisted decision.");

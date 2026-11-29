@@ -9,7 +9,7 @@ export async function createContextLabelJourney(page: Page) {
   let inspector=page.locator(".canvas-draft-inspector");
   await expect(inspector).toHaveCount(1);
   const sourceId=(await inspector.getByLabel("Canvas X",{exact:true}).getAttribute("id"))!.slice("canvas-draft-".length,-2);
-  const sourceName=await page.locator(".canvas-tree-row.selected span:not(.canvas-kind)").innerText();
+  const sourceName=await page.locator(".canvas-tree-row.selected .canvas-tree-name").innerText();
   for(const [field,value] of [["Canvas X","720"],["Canvas Y","400"],["Canvas W","240"],["Canvas H","160"]])
     await inspector.getByLabel(field,{exact:true}).fill(value);
   await inspector.getByRole("button",{name:"Commit transform",exact:true}).click();await saved();
@@ -28,7 +28,7 @@ export async function createContextLabelJourney(page: Page) {
   inspector=page.locator(".canvas-draft-inspector");
   await expect(inspector).toHaveCount(1);
   const labelId=(await inspector.getByLabel("Canvas X",{exact:true}).getAttribute("id"))!.slice("canvas-draft-".length,-2);
-  const labelName=await page.locator(".canvas-tree-row.selected span:not(.canvas-kind)").innerText();
+  const labelName=await page.locator(".canvas-tree-row.selected .canvas-tree-name").innerText();
   await expect(inspector.getByLabel("Canvas text",{exact:true})).toHaveValue(sourceName);
   await inspector.getByLabel("Canvas text",{exact:true}).fill("Measured result");
   await inspector.getByRole("button",{name:"Commit text",exact:true}).click();await saved();

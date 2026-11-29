@@ -57,7 +57,7 @@ test("scoped style and complete motion survive draft recovery, one-revision appl
     await page.locator(".production-compare-grid").screenshot({ path: info.outputPath(`scoped-motion-comparison-${width}.png`) });
   }
   await proposalButton(page, "Apply as one revision").click();
-  await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${base.revision + 1}`);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${base.revision + 1}`);
   const saved = await readStudioProject(page);
   const savedNode = saved.scenes.find(item => item.id === scene.id)!.nodes.find(item => item.id === target.id)!;
   expect(savedNode).toEqual({ ...target, style: proposed.style, keyframes: proposed.keys });
@@ -68,13 +68,13 @@ test("scoped style and complete motion survive draft recovery, one-revision appl
   const history = page.getByRole("region", { name: "Reversible scoped changes", exact: true });
   await history.getByRole("button", { name: "Preview undo", exact: true }).click();
   await proposalButton(page, "Apply undo as new revision").click();
-  await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${saved.revision + 1}`);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${saved.revision + 1}`);
   const undone = await readStudioProject(page);
   expect(undone.scenes).toEqual(base.scenes.map(item => item.id === scene.id ? { ...item, status: "draft" } : item));
   // Undo restores authoring values, never the prior human approval.
   await history.getByRole("button", { name: "Preview redo", exact: true }).click();
   await proposalButton(page, "Apply undo as new revision").click();
-  await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${undone.revision + 1}`);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${undone.revision + 1}`);
   expect((await readStudioProject(page)).scenes).toEqual(saved.scenes);
   await proposalButton(page, "Discard proposal").click();
   await page.getByLabel("Patch target object").selectOption(target.id);
@@ -85,7 +85,7 @@ test("scoped style and complete motion survive draft recovery, one-revision appl
   await page.getByLabel("Patch rationale").fill("Hold this object still for the evidence interval.");
   await inspectPaintMotionProposal(page);
   await proposalButton(page, "Apply as one revision").click();
-  await expect(page.locator(".production-workspace-header p")).toContainText(`revision ${saved.revision + 3}`);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${saved.revision + 3}`);
   const still = await readStudioProject(page);
   const stillNode = still.scenes.find(item => item.id === scene.id)!.nodes.find(item => item.id === target.id)!;
   expect(stillNode).toEqual({ ...savedNode, keyframes: [] });

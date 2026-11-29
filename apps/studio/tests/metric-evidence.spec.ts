@@ -21,11 +21,11 @@ test("MetricEvidence is authored, reflowed, persisted and never labeled as verif
     await expect(preview).toContainText("SOURCE NOT VERIFIED");
     await page.screenshot({path:testInfo.outputPath("metric-evidence-" + aspect.replace(":","-") + ".png"),fullPage:true});
   }
-  const header=page.locator(".production-workspace-header p");
-  const before=Number((await header.innerText()).match(/revision (\d+)/)?.[1]);
+  const header=page.locator(".command-bar .revision-chip");
+  const before=Number((await header.innerText()).match(/^r(\d+)$/)?.[1]);
   expect(Number.isFinite(before)).toBe(true);
   await page.getByRole("button", { name:"Add to scene", exact:true }).click();
-  await expect(header).toContainText("revision " + (before+1));
+  await expect(header).toHaveText("r" + (before+1));
   await page.getByRole("button", { name:"Production plan", exact:true }).click();
   await page.getByRole("button", { name:"Components", exact:true }).click();
   await expect(layout).toHaveValue("metric_evidence");
@@ -40,12 +40,12 @@ test("invalid metric copy fails closed without preview reuse or document mutatio
   const layout=page.getByLabel("Component layout");
   await layout.selectOption("metric_evidence");
   await expect(page.getByRole("heading", { name:"MetricEvidence" })).toBeVisible();
-  const revision=await page.locator(".production-workspace-header p").innerText();
+  const revision=await page.locator(".command-bar .revision-chip").innerText();
   await page.getByLabel("Authored fact / metric").fill("T".repeat(70));
   await expect(page.locator(".production-inspector [role=alert]")).toContainText("layout budget");
   await expect(page.locator(".production-study text")).toHaveCount(0);
   await expect(page.getByRole("button", { name:"Add to scene", exact:true })).toBeDisabled();
-  await expect(page.locator(".production-workspace-header p")).toHaveText(revision);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
   await layout.selectOption("product_hero_reveal");
   await expect(page.getByRole("heading", { name:"ProductHeroReveal" })).toBeVisible();
 });
