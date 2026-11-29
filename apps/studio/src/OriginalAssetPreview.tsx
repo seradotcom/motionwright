@@ -4,16 +4,16 @@ import type {Asset,Project} from "./types";
 import {assetPreviewSupported,closeAssetPreview,openAssetPreview,type AssetPreviewDescriptor} from "./assetPreview";
 import "./original-asset-preview.css";
 
-export default function OriginalAssetPreviewButton({project,asset,disabled}:{project:Project;asset:Asset;disabled:boolean}){
+export default function OriginalAssetPreviewButton({project,asset,displayName=asset.name,disabled}:{project:Project;asset:Asset;displayName?:string;disabled:boolean}){
   const [open,setOpen]=useState(false);
   if(!assetPreviewSupported(asset))return null;
   return <>
-    <button type="button" className="plain-icon" aria-label={"Preview original "+asset.name}
-      title="Preview the imported original" disabled={disabled} onClick={()=>setOpen(true)}>{asset.media_type.startsWith("image/")?<ImageIcon size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}</button>
-    {open&&<OriginalAssetPreview project={project} asset={asset} onClose={()=>setOpen(false)}/>}
+    <button type="button" className="plain-icon" aria-label={"Preview original "+displayName}
+      title={"Preview original "+displayName} disabled={disabled} onClick={()=>setOpen(true)}>{asset.media_type.startsWith("image/")?<ImageIcon size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}</button>
+    {open&&<OriginalAssetPreview project={project} asset={asset} displayName={displayName} onClose={()=>setOpen(false)}/>}
   </>;
 }
-function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Asset;onClose:()=>void}){
+function OriginalAssetPreview({project,asset,displayName,onClose}:{project:Project;asset:Asset;displayName:string;onClose:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
   const media=useRef<HTMLMediaElement|null>(null);
   const attachMedia=useCallback((node:HTMLMediaElement|null)=>{media.current=node;},[]);
@@ -60,7 +60,7 @@ function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Ass
     <header>
       <div>
         <h2 id="original-asset-preview-title" ref={heading} tabIndex={-1}>Original imported media</h2>
-        <p title={asset.name}>{asset.name}</p>
+        <p title={displayName}>{displayName}</p>
       </div>
       <button type="button" className="icon-button" aria-label="Close preview" title="Close preview" onClick={onClose}>
         <X size={18} aria-hidden="true"/>
@@ -69,13 +69,13 @@ function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Ass
     <div className="original-asset-body">
       {descriptor&&<div className="original-asset-media" hidden={Boolean(error)}>
         {descriptor.media_type==="image/png"||descriptor.media_type==="image/jpeg"?
-          <img key={descriptor.stream_token} src={descriptor.url} alt={"Original image "+asset.name}
+          <img key={descriptor.stream_token} src={descriptor.url} alt={"Original image "+displayName}
             onLoad={event=>{const image=event.currentTarget;setDimensions({width:image.naturalWidth,height:image.naturalHeight});setReady(true);}}
             onError={failed}/>:
           descriptor.media_type==="video/mp4"?
-          <video ref={attachMedia} aria-label={"Original video "+asset.name} controls playsInline preload="metadata"
+          <video ref={attachMedia} aria-label={"Original video "+displayName} controls playsInline preload="metadata"
             onLoadedMetadata={loaded} onCanPlay={()=>setReady(true)} onError={failed}/>:
-          <audio ref={attachMedia} aria-label={"Original audio "+asset.name} controls preload="metadata"
+          <audio ref={attachMedia} aria-label={"Original audio "+displayName} controls preload="metadata"
             onLoadedMetadata={loaded} onCanPlay={()=>setReady(true)} onError={failed}/>}
       </div>}
       {!error&&!ready&&<p className="original-asset-status" role="status">

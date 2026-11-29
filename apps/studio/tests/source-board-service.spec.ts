@@ -168,6 +168,36 @@ test("Two original CAS capture fixtures survive source board authoring, ordered 
     expect(flowScene.nodes[5].keyframes.map(key=>key.value)).toEqual([0,0,1]);
 
     await service.close();await service.start();await page.reload();
+    const projectSearch=page.getByRole("searchbox",{name:"Find in project",exact:true});
+    const assets=page.locator(".project-asset-row");
+    await expect(button(page,"Preview original capture.png (Initial state)")).toBeVisible();
+    await expect(button(page,"Preview original capture.png (Later state)")).toBeVisible();
+    await projectSearch.fill("later state");
+    await expect(assets).toHaveCount(3);
+    for(const file of ["capture.png","fixture.json","manifest.json"]){
+      await expect(assets.filter({hasText:file})).toContainText("Later state");
+    }
+    await expect(button(page,"Preview original capture.png (Initial state)")).toHaveCount(0);
+    const previewRoute="http://motionwright-asset.localhost/**";
+    let previewDigest:string|undefined;
+    await page.route(previewRoute,async route=>{
+      const request=route.request();
+      const stream_token=new URL(request.url()).pathname.slice(1);
+      const reply=await service.invoke<{status:number;media_type:string;body:number[]}>(
+        "asset_preview_test_range",{request:{stream_token,method:request.method(),range:null}});
+      const body=Buffer.from(reply.body);
+      if(reply.status===200 && request.method()==="GET") previewDigest=sha(body);
+      await route.fulfill({status:reply.status,contentType:reply.media_type,body});
+    });
+    await button(page,"Preview original capture.png (Later state)").click();
+    const preview=page.getByRole("dialog",{name:"Original imported media",exact:true});
+    await expect(preview.getByText("capture.png (Later state)",{exact:true})).toBeVisible();
+    await expect(preview.getByText("1440 × 940 pixels",{exact:true})).toBeVisible();
+    expect(previewDigest).toBe(b.record.screenshot_sha256);
+    await button(page,"Close preview").click();
+    await expect(preview).toHaveCount(0);
+    await page.unroute(previewRoute);
+    await projectSearch.press("Escape");
     await button(page,"Canvas").click();
     const sceneRow = (name:string) => page.locator(".tree-row").filter({has:page.getByText(name,{exact:true})});
     await sceneRow(flowScene.name).click();
@@ -196,6 +226,9 @@ test("Two original CAS capture fixtures survive source board authoring, ordered 
     expect(final.scenes.find(item=>item.id===sceneId)?.nodes).toEqual([]);
     expect(final.production_design?.captures).toEqual(base.production_design?.captures);
     expect(final.assets).toEqual(base.assets);expect(final.brief.claims).toEqual(base.brief.claims);
+    await expect(button(page,"Preview original capture.png (Asset 1)")).toBeVisible();
+    await expect(button(page,"Preview original capture.png (Asset 2)")).toBeVisible();
+    await expect(button(page,"Preview original capture.png (Later state)")).toHaveCount(0);
     expect(final.scenes.filter(item=>item.id!==sceneId)).toEqual(base.scenes.filter(item=>item.id!==sceneId));
     expect((await service.history(base.id,base.revision,8)).map(event=>event.change.type)).toEqual(["upsert_capture_board","upsert_capture_board","remove_capture_board"]);
     const closure=await service.finalizeClosedStore(info.outputPath("closed-store"),final,[],[async()=>{await page.close();}]);

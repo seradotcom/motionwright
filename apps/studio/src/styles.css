@@ -921,6 +921,9 @@ kbd {
   font-size: 10px;
   line-height: 1.15;
 }
+.project-asset-row .asset-row-copy > small[data-context] {
+  color: var(--muted);
+}
 @media (hover: hover) {
   .project-asset-row:not(:hover, :focus-within) .asset-remove {
     inline-size: 0;
