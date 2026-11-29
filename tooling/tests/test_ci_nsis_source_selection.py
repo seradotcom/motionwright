@@ -648,7 +648,7 @@ class DistributionWorkflowRoutingTests(unittest.TestCase):
                                      "linux-first-use-source", "linux-first-use-installed", "linux-installed-aac31",
                                      "windows-uninstall-tamper", "macos-retained-cold-ax"})
         def enabled(body, event, scope, ref="refs/heads/main", *, installed=False,
-                    retained_run="", linux_result="success", attempt=1, mac_ax=False, mac_first=False):
+                    retained_run="", linux_result="success", attempt=1, mac_ax=False):
             found = re.search(r"(?m)^    if: (.+)$", body)
             if found is None:
                 return True
@@ -678,7 +678,6 @@ class DistributionWorkflowRoutingTests(unittest.TestCase):
                         expr = expr.replace(expected, "'success'")
             expr = expr.replace("!inputs.observe_retained_macos_cold_ax", repr(not mac_ax))
             expr = expr.replace("inputs.observe_retained_macos_cold_ax", repr(mac_ax))
-            expr = expr.replace("!inputs.verify_macos_first_use", repr(not mac_first))
             expr = expr.replace("inputs.installed_aac31_bundle_run", repr(retained_run))
             expr = expr.replace("!inputs.installed_aac31", repr(not installed))
             expr = expr.replace("inputs.installed_aac31", repr(installed))
@@ -708,7 +707,6 @@ class DistributionWorkflowRoutingTests(unittest.TestCase):
         self.assertFalse(enabled(jobs["macos-retained-cold-ax"], *mac))
         self.assertFalse(enabled(jobs["macos"], *mac, mac_ax=True))
         self.assertTrue(enabled(jobs["macos-retained-cold-ax"], *mac, mac_ax=True))
-        self.assertFalse(enabled(jobs["macos-retained-cold-ax"], *mac, mac_ax=True, mac_first=True))
         manual_first_use = {"linux-first-use-source", "linux-first-use-installed",
                             "linux-installed-aac31", "macos-retained-cold-ax"}
         ref = "refs/heads/integrate/phase1-final-composition-20261027"
