@@ -94,7 +94,7 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
   };
   return <section className="audio-review-transport" aria-label="Timeline audio review">
     <div className="audio-review-heading">
-      <div><strong>Timeline audio review</strong><span>{request.label} · saved r{project.revision}</span></div>
+      <div><strong>Timeline audio review</strong><span>{request.label} (saved at r{project.revision})</span></div>
       <button type="button" className="button compact" onClick={onClose}>Close timeline audio review</button>
     </div>
     <div className="audio-review-controls">

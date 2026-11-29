@@ -198,7 +198,7 @@ export default function TimelineMarkerEditor({ marker, project, rate, mode, comm
       {pane?.kind === "recovery" && <div className="marker-recovery-list">
         {attempts.map(attempt => <section key={attempt.requestId}>
           <strong>{attempt.change.expected.label || "Unnamed marker"}</strong>
-          <p>Original position {formatBeatTime(attempt.change.expected.at)} s · revision {attempt.revision}</p>
+          <p>Original position {formatBeatTime(attempt.change.expected.at)} s at revision r{attempt.revision}</p>
           {attempt.change.type === "remove_marker" ? <p>Requested removal.</p>
             : <p>Requested {attempt.change.label || "unnamed marker"} at {formatBeatTime(attempt.change.at)} s.</p>}
           <button className="button compact" type="button" disabled={busy}

@@ -103,11 +103,21 @@ test("Canvas issues exactly one source-scoped native linear move and preserves b
   expect(requests[0]).not.toHaveProperty("render");
 });
 
-test("native move UI blocks beat-constrained scenes and never claims native render in browser demo", async ({ page }) => {
+test("browser linear move authoring preserves the scene beat clock and keeps native verification explicit", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   const panel = page.getByRole("region", { name: "Native linear position motion" });
-  await expect(panel.getByRole("button", { name: "Create native linear move" })).toBeDisabled();
+  const create = panel.getByRole("button", { name: "Create native linear move" });
+  const revision = page.locator(".revision-chip").first();
+  const originalRevision = Number((await revision.innerText()).slice(1));
+  await expect(create).toBeEnabled();
+  await create.click();
+  await expect(revision).toHaveText("r" + (originalRevision + 1));
+  await expect(create).toBeDisabled();
+  await page.getByRole("button", { name: "Beat: Reasoning gap", exact: true }).click();
+  await expect(page.locator(".timeline-header .timecode")).toHaveText("00:01:00");
+  await expect(revision).toHaveText("r" + (originalRevision + 1));
   await expect(panel).toContainText("Film preflight still verifies native framing");
+  await expect(page.getByText("Frames verified", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Auto-key position")).not.toBeChecked();
 });

@@ -65,7 +65,7 @@ export default function AssistantDock({ project, panelRef, showHeader = true, sc
       {scene.nodes.length > 0 ? <>
         <label className="production-field"><span>Editing scope</span>
           <select value={!scope ? (selectedNodeId ? "selection" : "scene") : scope.nodeId === null ? "scene" : "object:" + scope.nodeId} onChange={event => changeScope(event.target.value)}>
-            {selectedNodeId && <option value="selection">Canvas selection · {scene.nodes.find(node => node.id === selectedNodeId)?.name}</option>}
+            {selectedNodeId && <option value="selection">{scene.nodes.find(node => node.id === selectedNodeId)?.name ?? "Selected object"} (Canvas selection)</option>}
             <option value="scene">All scene objects</option>
             {scope?.nodeId && !scopeAvailable && <option value={"object:" + scope.nodeId}>Object unavailable</option>}
             {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
