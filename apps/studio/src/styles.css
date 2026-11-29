@@ -718,7 +718,7 @@ textarea:focus-visible {
   outline-offset: 1px;
 }
 .rail-search input:focus-visible {
-  outline: none;
+  box-shadow: none;
 }
 .rail-search input {
   min-width: 0;
