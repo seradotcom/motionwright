@@ -90,6 +90,7 @@ import {
   exportNativeCapsuleSource,
   exportProjectBundle,
   importAssetFile,
+  chooseAssetImportSource,
   importNativeCapsuleSourceFile,
   importProjectBundle,
   importVoiceFile,
@@ -1403,6 +1404,57 @@ function describeProjectAssets(assets: Project["assets"], design: Project["produ
   });
 }
 
+function ProjectAssetImportForm({ ingestAsset, onImported }: {
+  ingestAsset: (path: string) => Promise<void>;
+  onImported: () => void;
+}) {
+  const [path, setPath] = useState("");
+  const [operation, setOperation] = useState<"choose" | "import" | null>(null);
+  const running = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(kind: "choose" | "import", action: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
+    setOperation(kind);
+    setError(null);
+    try {
+      await action();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      running.current = false;
+      setOperation(null);
+    }
+  }
+
+  return (
+    <form className="asset-import-form" onSubmit={event => {
+      event.preventDefault();
+      const source = path.trim();
+      if (!source) return;
+      void run("import", async () => {
+        await ingestAsset(source);
+        onImported();
+      });
+    }}>
+      <input aria-label="Local asset path" value={path} disabled={operation !== null}
+        placeholder="File path" onChange={event => setPath(event.target.value)} />
+      <button type="button" className="button" disabled={operation !== null}
+        onClick={() => void run("choose", async () => {
+          const selected = await chooseAssetImportSource();
+          if (selected !== null) setPath(selected);
+        })}>
+        <FolderOpen size={14} aria-hidden="true" /> {operation === "choose" ? "Choosing…" : "Choose file"}
+      </button>
+      <button type="submit" className="button button-primary" disabled={!path.trim() || operation !== null}>
+        {operation === "import" ? "Importing…" : "Import"}
+      </button>
+      {error && <span className="asset-import-error" role="alert">{error}</span>}
+    </form>
+  );
+}
+
 function ProjectRail({
   project,
   selectedSceneId,
@@ -1429,8 +1481,9 @@ function ProjectRail({
   const [sceneBusy, setSceneBusy] = useState(false);
   const sceneSubmitting = useRef(false);
   const [sceneError, setSceneError] = useState<string | null>(null);
-  const [addingAsset, setAddingAsset] = useState(false);
-  const [assetPath, setAssetPath] = useState("");
+  const assetScope = JSON.stringify([project.id, project.generation, project.active_branch]);
+  const [assetImport, setAssetImport] = useState<{ scope: string } | null>(null);
+  const addingAsset = assetImport?.scope === assetScope;
   const [projectSearch, setProjectSearch] = useState("");
   const describedAssets = useMemo(() => describeProjectAssets(project.assets, project.production_design),
     [project.assets, project.production_design]);
@@ -1451,8 +1504,6 @@ function ProjectRail({
       branches: project.branches.filter(branch => matches(branch.name)),
     };
   }, [projectSearch, project.scenes, describedAssets, project.branches, captureScenes]);
-  const [assetBusy, setAssetBusy] = useState(false);
-  const [assetError, setAssetError] = useState<string | null>(null);
   const rail = useRef<HTMLElement>(null);
   const sceneList = useRef<HTMLDivElement>(null);
   const [visibleThumbnails, setVisibleThumbnails] = useState<ReadonlySet<string>>(() => new Set());
@@ -1601,53 +1652,18 @@ function ProjectRail({
               type="button"
               className="plain-icon"
               aria-label="Import local asset"
+              aria-expanded={addingAsset}
               disabled={!desktopMode}
               title={desktopMode ? "Import a local file into the content-addressed project store" : "Asset import requires the desktop runtime"}
-              onClick={() => {
-                setAddingAsset((value) => !value);
-                setAssetError(null);
-              }}
+              onClick={() => setAssetImport(addingAsset ? null : { scope: assetScope })}
             >
               {addingAsset ? <X size={14} /> : <Plus size={14} />}
             </button>
           </div>
         </div>
         {addingAsset && (
-          <form
-            className="asset-import-form"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              const path = assetPath.trim();
-              if (!path || assetBusy) return;
-              setAssetBusy(true);
-              setAssetError(null);
-              try {
-                await ingestAsset(path);
-                setAssetPath("");
-                setAddingAsset(false);
-              } catch (reason) {
-                setAssetError(reason instanceof Error ? reason.message : String(reason));
-              } finally {
-                setAssetBusy(false);
-              }
-            }}
-          >
-            <input
-              aria-label="Local asset path"
-              value={assetPath}
-              disabled={assetBusy}
-              placeholder="/absolute/path/to/asset"
-              onChange={(event) => setAssetPath(event.target.value)}
-            />
-            <button
-              className="button button-primary compact"
-              type="submit"
-              disabled={!assetPath.trim() || assetBusy}
-            >
-              {assetBusy ? "Importing…" : "Import"}
-            </button>
-            {assetError && <span className="asset-import-error" role="alert">{assetError}</span>}
-          </form>
+          <ProjectAssetImportForm key={assetScope} ingestAsset={ingestAsset}
+            onImported={() => setAssetImport(current => current === assetImport ? null : current)} />
         )}
         <div className="asset-list">
           {searchResults.assets.map(({ asset, qualifier }) => {

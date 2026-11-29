@@ -69,6 +69,7 @@ fn main() {
             "native_av_saved_master_inventory",
             "recover_native_av_audio_qc",
             "preview_native_frame",
+            "choose_asset_import_source",
             "prepare_file_import",
             "recover_file_import",
             "import_asset_file",

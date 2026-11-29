@@ -960,14 +960,14 @@ kbd {
 .asset-import-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 5px;
+  gap: 6px;
   padding: 0 8px 8px;
 }
 
 .asset-import-form input {
+  grid-column: 1 / -1;
   min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .asset-import-error {
