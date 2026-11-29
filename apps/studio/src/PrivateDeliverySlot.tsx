@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   commitPrivateDelivery, inspectPrivateDelivery, preparePrivateDelivery, privateDeliveryNeedsInspection,
-  type PreparedPrivateDelivery, type PrivateDeliveryManifest,
+  PrivateDeliveryNotStartedError, type PreparedPrivateDelivery, type PrivateDeliveryManifest,
 } from "./api";
 import { captureDeliveryDispatch, type DeliveryProjectState } from "./deliveryProfileDraft";
 import type { SavedMasterHint } from "./savedNativeMedia";
@@ -40,13 +40,17 @@ export default function PrivateDeliverySlot({ project, deliverableId, hint, bloc
     try { await work(); }
     catch (cause) {
       if (mounted.current) {
-        if (committing) {
+        const unconfirmed = committing && (!(cause instanceof PrivateDeliveryNotStartedError)
+          || privateDeliveryNeedsInspection(project, deliverableId));
+        if (unconfirmed) {
           setManifest(undefined);
           setNeedsInspection(true);
+        } else if (committing) {
+          setPrepared(null);
         }
         const message = typeof cause === "string" ? cause
           : cause instanceof Error ? cause.message : "Private delivery did not return a confirmed result.";
-        setError(committing ? message + " Inspect the slot before approving another delivery." : message);
+        setError(unconfirmed ? message + " Inspect the slot before approving another delivery." : message);
       }
     } finally {
       pending.current = false;
