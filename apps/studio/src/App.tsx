@@ -2327,7 +2327,7 @@ export default function App() {
           sourceServices={{
             saveSource: ingestNativeSource,
             refreshProject: refreshGraphProject,
-            exportSource: request => {
+            exportSource: (request, beforeDispatch) => {
               const stamp = request.source;
               if (stamp.project_id !== project.id || stamp.generation !== project.generation
                   || stamp.revision !== project.revision || stamp.branch_id !== project.active_branch) {
@@ -2341,7 +2341,7 @@ export default function App() {
               }
               return exportNativeCapsuleSource(
                 project, request.scene_id, request.capsule_id,
-                request.expected_source_asset_id, request.expected_source_sha256, request.path,
+                request.expected_source_asset_id, request.expected_source_sha256, request.path, beforeDispatch,
               );
             },
           }} graphServices={{
