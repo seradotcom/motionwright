@@ -18,7 +18,11 @@
   border-radius: 2px;
 }
 
-.visual-back { justify-self: start; }
+.visual-system-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--visual-control-gap);
+}
 
 .visual-language-head,
 .visual-language-lock,
@@ -90,7 +94,7 @@
   min-width: 0;
 }
 
-.visual-comparison-meta h3 { font-size: 16px; }
+.visual-comparison-meta h3 { font-size: 16px; scroll-margin-block-start: 12px; }
 .visual-comparison-meta p { margin-block-start: 2px; }
 
 .visual-comparison-time {

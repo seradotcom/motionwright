@@ -112,6 +112,7 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
   const lockButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const fontRightsHeading = useRef<HTMLHeadingElement>(null);
+  const comparisonHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { heading.current?.focus(); }, []);
   const inFlight = useRef(false), mounted = useRef(true);
   const scope = buffer.scope;
@@ -295,9 +296,15 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
 
   return (
     <section className="visual-language-editor" aria-label="Visual language">
-      <button type="button" className="button compact visual-back" onClick={onBack}>
-        <ArrowLeft size={15} aria-hidden="true" /> Back to Canvas
-      </button>
+      <div className="visual-system-nav">
+        <button type="button" className="button compact" onClick={onBack}>
+          <ArrowLeft size={15} aria-hidden="true" /> Back to Canvas
+        </button>
+        <button type="button" className="button compact" onClick={() => {
+          comparisonHeading.current?.focus({ preventScroll: true });
+          comparisonHeading.current?.scrollIntoView({ block: "start" });
+        }}>Show comparison</button>
+      </div>
       <header className="visual-language-head">
         <div>
           <h2 ref={heading} tabIndex={-1}>Visual system</h2>
@@ -339,7 +346,7 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
       </div>
 
       <div className="visual-workspace-comparison">
-        <VisualLanguageComparison {...reference} project={project} draft={draft} dirty={dirty} />
+        <VisualLanguageComparison {...reference} project={project} draft={draft} dirty={dirty} headingRef={comparisonHeading} />
         <div className="visual-comparison-controls">
           <TokenSection
             title="Palette tokens"

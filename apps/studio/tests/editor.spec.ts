@@ -351,10 +351,15 @@ test("visual system commits a new version and project style lock is enforceable"
   const systemName = page.getByLabel("Visual system name");
   await expect(systemName).toHaveValue("Cut Room Ledger");
   await expect(systemName).toBeFocused();
+  await page.setViewportSize({ width: 1024, height: 940 });
+  await page.getByRole("button", { name: "Show comparison", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Compare styles", exact: true })).toBeFocused();
   const saved = page.getByRole("img", { name: "Saved composition" });
   const draft = page.getByRole("img", { name: "Working composition" });
   await expect(saved).toHaveAttribute("viewBox", "0 0 1920 1080");
   await expect(draft).toHaveAttribute("viewBox", "0 0 1920 1080");
+  await expect(saved).toBeInViewport({ ratio: 1 });
+  await expect(draft).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("1.25 s", { exact: true })).toBeVisible();
   const ink = page.getByLabel("Palette tokens value 1");
   const savedInk = await ink.inputValue();
