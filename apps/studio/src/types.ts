@@ -456,11 +456,12 @@ export interface MltCleanupInventory {
   confirmed_native_creations_historical: number;
   unconfirmed_or_invalid_creation_requests: number;
   observed_close_request_identities: number;
+  confirmed_foreground_closures?: { current_revision: number; historical: number };
   disposition: string;
   complete_source_receipt_snapshot: true;
   native_provider_liveness_verified: false;
-  foreground_cleanup_consent_obtained: false;
-  verified_native_project_cleanup: false;
+  foreground_cleanup_consent_obtained: boolean;
+  verified_native_project_cleanup: boolean;
   automatic_destructive_cleanup_allowed: false;
 }
 

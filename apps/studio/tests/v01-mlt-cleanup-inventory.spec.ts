@@ -37,7 +37,17 @@ test("installed Jobs can inspect MLT creation receipts without driver dispatch o
         local.__MLT_INSPECTION__.reads++;
         const request = args?.request as Record<string,unknown>;
         local.__MLT_INSPECTION__.scopes.push(request);
-        return structuredClone(inventory);
+        if (local.__MLT_INSPECTION__.reads === 1) return structuredClone(inventory);
+        return {
+          ...structuredClone(inventory),
+          source_receipts_scanned: 15,
+          confirmed_native_creations_historical: 1,
+          observed_close_request_identities: local.__MLT_INSPECTION__.reads === 2 ? 3 : 1,
+          disposition: "foreground_cleanup_confirmed_for_retained_mlt_jobs",
+          foreground_cleanup_consent_obtained: true,
+          verified_native_project_cleanup: true,
+          confirmed_foreground_closures: { current_revision: 1, historical: 1 },
+        };
       }
       local.__MLT_INSPECTION__.forbidden.push(command);
       throw Error("An unexpected native command was attempted");
@@ -52,18 +62,22 @@ test("installed Jobs can inspect MLT creation receipts without driver dispatch o
   await button.click();
   await expect(region).toContainText("1 current creations");
   await expect(region).toContainText("Native cleanup remains unverified");
+  await button.click();
+  await expect(region).toContainText("1 confirmed closure at this revision", { timeout: 4000 });
+  await expect(region).toContainText("1 confirmed closure at earlier revisions");
+  await expect(region).toContainText("3 recorded close requests");
+  await button.click();
+  await expect(page.getByRole("alert", { name: "MLT inventory unavailable" })).toBeVisible();
+  await expect(region).toHaveCount(0);
   const calls=await page.evaluate(()=>(
     window as unknown as {__MLT_INSPECTION__:{
       reads:number;forbidden:string[];scopes:Array<Record<string,unknown>>
     }}
   ).__MLT_INSPECTION__);
-  expect(calls.reads).toBe(1);
+  expect(calls.reads).toBe(3);
   expect(calls.forbidden).toEqual([]);
-  expect(calls.scopes).toEqual([{
-    project_id:boot.project.id,
-    generation:boot.project.generation,
-    revision:boot.project.revision,
-  }]);
+  const scope = { project_id:boot.project.id, generation:boot.project.generation, revision:boot.project.revision };
+  expect(calls.scopes).toEqual([scope, scope, scope]);
 });
 
 test("foreign source receipt inventory cannot be displayed as current project",async({page})=>{

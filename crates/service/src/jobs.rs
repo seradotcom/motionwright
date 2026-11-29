@@ -670,12 +670,43 @@ mod tests {
             derive_production_jobs_all(&[start.clone(), result.clone()], generation, revision);
         assert!(incomplete[0].mlt_closure.is_none());
         let prefix = [start_intent, start, result_intent, result];
+        let mut project = motionwright_domain::Project::new("MLT lifetime fixture").unwrap();
+        project.id = Uuid::nil();
+        project.generation = generation;
+        project.revision = revision;
+        let inventory = |log: &[ProductionReceipt], project: &motionwright_domain::Project| {
+            let watermark = motionwright_storage::ProductionReceiptWatermark {
+                count: log.len() as u64,
+                latest_id: log.last().map(|receipt| receipt.id),
+            };
+            serde_json::to_value(
+                crate::mlt_cleanup::derive_mlt_cleanup_inventory(project, &watermark, log).unwrap(),
+            )
+            .unwrap()
+        };
         let status = |tail: &[ProductionReceipt]| {
             let log = prefix.iter().chain(tail).cloned().collect::<Vec<_>>();
-            derive_production_jobs_all(&log, generation, revision)[0]
+            let disposition = derive_production_jobs_all(&log, generation, revision)[0]
                 .mlt_closure
                 .unwrap()
-                .disposition
+                .disposition;
+            let report = inventory(&log, &project);
+            let closed = disposition == Some(MltCloseDisposition::Closed);
+            assert_eq!(report["foreground_cleanup_consent_obtained"], closed);
+            assert_eq!(report["verified_native_project_cleanup"], closed);
+            assert_eq!(report["native_provider_liveness_verified"], false);
+            assert_eq!(report["automatic_destructive_cleanup_allowed"], false);
+            if closed {
+                assert_eq!(
+                    report["confirmed_foreground_closures"],
+                    json!({
+                        "current_revision":1, "historical":0
+                    })
+                );
+            } else {
+                assert!(report.get("confirmed_foreground_closures").is_none());
+            }
+            disposition
         };
         assert_eq!(status(&[]), None);
         assert_eq!(
@@ -690,6 +721,71 @@ mod tests {
             status(&[intent.clone(), done.clone()]),
             Some(MltCloseDisposition::Closed)
         );
+        let historical_log = prefix
+            .iter()
+            .chain([&intent, &done])
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut later = project.clone();
+        later.revision += 1;
+        let historical = inventory(&historical_log, &later);
+        assert_eq!(
+            historical["confirmed_foreground_closures"],
+            json!({"current_revision":0, "historical":1})
+        );
+        // Reopening SQLite must recover the same proof in durable commit order.
+        let directory = tempfile::tempdir().unwrap();
+        let db = directory.path().join("mlt-confirmed-close.sqlite3");
+        let service = crate::StudioService::open(&db).unwrap();
+        let saved = service.create_project("Retained close").unwrap();
+        let append = |row: &ProductionReceipt| {
+            service
+                .append_production_receipt(motionwright_storage::ProductionReceiptInput {
+                    project_id: saved.id,
+                    generation: saved.generation,
+                    revision: saved.revision,
+                    request_id: row.request_id.clone(),
+                    request_sha256: row.request_sha256.clone(),
+                    command: row.command.clone(),
+                    stage: row.stage.clone(),
+                    payload: row.payload.clone(),
+                })
+                .unwrap()
+        };
+        let [
+            saved_start_intent,
+            saved_start,
+            saved_result_intent,
+            saved_result,
+        ] = prefix.each_ref().map(append);
+        let retained = crate::retained_mlt_close(
+            saved.id,
+            &saved.stamp(),
+            start_request,
+            &[&saved_start_intent, &saved_start],
+            &[&saved_result_intent, &saved_result],
+        )
+        .unwrap();
+        for row in [&intent, &done] {
+            let mut rebound = row.clone();
+            rebound.request_id.clone_from(&retained.request_id);
+            rebound.request_sha256.clone_from(&retained.request_sha256);
+            rebound.payload["result_receipt"] = json!(saved_result.id);
+            append(&rebound);
+        }
+        drop(service);
+        let reopened = crate::StudioService::open(&db).unwrap();
+        let report = reopened
+            .mlt_cleanup_inventory_snapshot(saved.id, saved.generation, saved.revision)
+            .unwrap();
+        assert_eq!(
+            report.confirmed_foreground_closures,
+            Some(crate::MltConfirmedClosures {
+                current_revision: 1,
+                historical: 0
+            })
+        );
+
         let mut contradictory = done.clone();
         contradictory.payload["result"]["provider_bound"]["original"]["data"]["result"]["ok"] =
             json!(false);

@@ -497,12 +497,19 @@ export default function ProductionJobsWorkspace({
     try {
       const report = await inspectMltCleanupInventory(project);
       if (historyKeyRef.current !== scoped) return;
+      const confirmed = report.confirmed_foreground_closures;
+      const hasConfirmed = confirmed !== undefined;
       if (report.project_id !== project.id || report.generation !== project.generation
           || report.revision !== project.revision || !report.complete_source_receipt_snapshot
           || report.native_provider_liveness_verified !== false
-          || report.foreground_cleanup_consent_obtained !== false
-          || report.verified_native_project_cleanup !== false
-          || report.automatic_destructive_cleanup_allowed !== false) {
+          || report.foreground_cleanup_consent_obtained !== hasConfirmed
+          || report.verified_native_project_cleanup !== hasConfirmed
+          || report.automatic_destructive_cleanup_allowed !== false
+          || !Number.isSafeInteger(report.observed_close_request_identities) || report.observed_close_request_identities < 0
+          || (hasConfirmed && (!confirmed || !Number.isSafeInteger(confirmed.current_revision)
+            || !Number.isSafeInteger(confirmed.historical) || confirmed.current_revision < 0 || confirmed.historical < 0
+            || confirmed.current_revision + confirmed.historical < 1
+            || confirmed.current_revision + confirmed.historical > report.observed_close_request_identities))) {
         throw new Error("Unverified source receipt scope.");
       }
       setMltInventory(report);
@@ -524,6 +531,7 @@ export default function ProductionJobsWorkspace({
   const showOwnerReadFailure = ownerReadFailure?.scope === historyKey
     && visibleJobs.some((job) => originalJobObservationKey(project.id, job) === ownerReadFailure.observationKey);
   const recovery = nativeRecoveryWarning(project, visibleJobs);
+  const confirmedMltClosures = mltInventory?.confirmed_foreground_closures;
   const waitingForFirstPage = historyOpen ? historicalLoading && historicalJobs.length === 0 : loading;
 
   return (
@@ -606,7 +614,20 @@ export default function ProductionJobsWorkspace({
             <strong>MLT receipt inventory</strong>
             <span>{mltInventory.confirmed_native_creations_current_revision} current creations</span>
             <span>{mltInventory.confirmed_native_creations_historical} historical creations</span>
-            <span>Native cleanup remains unverified.</span>
+            <span>{mltInventory.observed_close_request_identities} recorded close requests</span>
+            {confirmedMltClosures ? (
+              <>
+                <span>
+                  {confirmedMltClosures.current_revision} confirmed{" "}
+                  {confirmedMltClosures.current_revision === 1 ? "closure" : "closures"} at this revision
+                </span>
+                <span>
+                  {confirmedMltClosures.historical} confirmed{" "}
+                  {confirmedMltClosures.historical === 1 ? "closure" : "closures"} at earlier revisions
+                </span>
+                <span>Counts reflect retained receipts. Provider liveness remains unverified.</span>
+              </>
+            ) : <span>Native cleanup remains unverified in this snapshot.</span>}
           </div>
         </div>
       )}

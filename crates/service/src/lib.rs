@@ -40,8 +40,8 @@ pub use jobs::{
     ProductionObservationState,
 };
 pub use mlt_cleanup::{
-    MltCleanupInventory, MltCloseDisposition, MltClosureProjection, OriginalMltTimeline,
-    mlt_close_receipt_disposition, mlt_result_request, retained_mlt_close,
+    MltCleanupInventory, MltCloseDisposition, MltClosureProjection, MltConfirmedClosures,
+    OriginalMltTimeline, mlt_close_receipt_disposition, mlt_result_request, retained_mlt_close,
 };
 pub use models::{
     ModelContextDisclosure, ModelProviderKind, ModelRequestDraft, ModelRequestPreflight,
@@ -1507,11 +1507,12 @@ impl StudioService {
             }
             (project, store.production_receipt_watermark(project_id)?)
         };
-        let receipts = self.capture_production_receipts(
+        let mut receipts = self.capture_production_receipts(
             project_id,
             &watermark,
             "MLT cleanup inventory exceeds the bounded receipt evidence budget",
         )?;
+        receipts.reverse();
         let report = mlt_cleanup::derive_mlt_cleanup_inventory(&initial, &watermark, &receipts)
             .ok_or(StorageError::ReceiptStreamChanged)?;
         let store = self.store.lock();
