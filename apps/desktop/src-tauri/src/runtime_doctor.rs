@@ -288,6 +288,43 @@ fn require_identity(
     Ok(())
 }
 
+fn selected_verified_connection(
+    connections: &RuntimeConnectionRegistry,
+    project: &Project,
+    identity: &RuntimeIdentity,
+) -> Result<ProductionConnection, String> {
+    let path = connections
+        .resolve(project.id, project.generation)?
+        .ok_or_else(|| {
+            "The selected runtime connection was removed; choose a connection and recheck."
+                .to_owned()
+        })?;
+    let connection = ProductionConnection::load(path)
+        .map_err(|_| "The selected runtime connection failed local validation.".to_owned())?;
+    if connection.resource != project.resource_key() {
+        return Err("The selected runtime belongs to another project resource.".into());
+    }
+    let current_identity = connection
+        .identity()
+        .map_err(|_| "The selected runtime identity could not be verified.".to_owned())?;
+    require_identity(identity, &current_identity, &connection.executable_sha256)?;
+    Ok(connection)
+}
+
+pub(crate) fn require_cli_connection(
+    connections: &RuntimeConnectionRegistry,
+    project: &Project,
+    original: &ProductionConnection,
+) -> Result<(), String> {
+    let identity = RuntimeIdentity {
+        connection: original
+            .identity()
+            .map_err(|_| "The original runtime identity could not be verified.".to_owned())?,
+        executable: original.executable_sha256.clone(),
+    };
+    selected_verified_connection(connections, project, &identity).map(|_| ())
+}
+
 fn current_connection(
     owner: &crate::desktop_owner::DesktopOwner,
     service: &StudioService,
@@ -300,21 +337,7 @@ fn current_connection(
         .project(request.project_id)
         .map_err(|_| "The current project could not be read for runtime diagnosis.".to_owned())?;
     require_scope(&project, request.expected)?;
-    let path = connections
-        .resolve(project.id, project.generation)?
-        .ok_or_else(|| {
-            "The selected runtime connection was removed; choose a connection and recheck."
-                .to_owned()
-        })?;
-    let connection = ProductionConnection::load(path)
-        .map_err(|_| "The selected runtime connection failed local validation.".to_owned())?;
-    if connection.resource != request.expected.resource {
-        return Err("The selected runtime belongs to another project resource.".into());
-    }
-    let current_identity = connection
-        .identity()
-        .map_err(|_| "The selected runtime identity could not be verified.".to_owned())?;
-    require_identity(identity, &current_identity, &connection.executable_sha256)?;
+    let connection = selected_verified_connection(connections, &project, identity)?;
     Ok((project, connection))
 }
 
@@ -656,6 +679,57 @@ mod tests {
             require_identity(&identity, "original_connection", "replacement_executable").is_err()
         );
         assert!(require_identity(&identity, "", "original_executable").is_err());
+    }
+
+    #[test]
+    fn cli_observation_tracks_the_current_connection_at_the_same_revision() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let project = Project::new("Owned runtime diagnosis").unwrap();
+        let registry = RuntimeConnectionRegistry::new(&root).unwrap();
+        let executable = root.join("semwright");
+        let socket = root.join("broker");
+        let other_socket = root.join("other-broker");
+        let session = root.join("session");
+        for path in [&executable, &socket, &other_socket, &session] {
+            std::fs::write(path, []).unwrap();
+        }
+        let original = ProductionConnection {
+            schema: "motionwright-semwright-connection/1".into(),
+            executable,
+            executable_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                .into(),
+            socket,
+            session_file: session,
+            output_root: root.clone(),
+            resource: project.resource_key(),
+        };
+        let original_file = root.join("runtime.json");
+        let other_file = root.join("other-runtime.json");
+        std::fs::write(&original_file, serde_json::to_vec(&original).unwrap()).unwrap();
+        registry
+            .remember_verified(project.id, project.generation, &original_file)
+            .unwrap();
+        require_cli_connection(&registry, &project, &original).unwrap();
+
+        let replacement = ProductionConnection {
+            socket: other_socket,
+            ..original.clone()
+        };
+        std::fs::write(&other_file, serde_json::to_vec(&replacement).unwrap()).unwrap();
+        registry
+            .remember_verified(project.id, project.generation, &other_file)
+            .unwrap();
+        assert!(
+            require_cli_connection(&registry, &project, &original)
+                .unwrap_err()
+                .contains("connection changed")
+        );
+        require_cli_connection(&registry, &project, &replacement).unwrap();
+
+        std::fs::write(&other_file, serde_json::to_vec(&original).unwrap()).unwrap();
+        assert!(require_cli_connection(&registry, &project, &replacement).is_err());
+        require_cli_connection(&registry, &project, &original).unwrap();
     }
 
     #[test]
