@@ -1827,6 +1827,7 @@ export default function App() {
   const [jobsPreviewReturn, setJobsPreviewReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: JobsPreviewOrigin;
   } | null>(null);
+  const [workflowRuntimeReturn, setWorkflowRuntimeReturn] = useState<{ scope: string; revision: number } | null>(null);
   const [dependencyReturn, setDependencyReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: DependencyReferenceOrigin;
   } | null>(null);
@@ -2169,6 +2170,14 @@ export default function App() {
   useEffect(() => {
     if (jobsPreviewReturn && !activeJobsPreviewReturn) setJobsPreviewReturn(null);
   }, [activeJobsPreviewReturn, jobsPreviewReturn]);
+
+  const activeWorkflowRuntimeReturn = project && workflowRuntimeReturn
+    && workflowRuntimeReturn.scope === deliveryScope && workflowRuntimeReturn.revision === project.revision
+    && (workspace === "Workflows" || workspace === "Integrations")
+    ? workflowRuntimeReturn : null;
+  useEffect(() => {
+    if (workflowRuntimeReturn && !activeWorkflowRuntimeReturn) setWorkflowRuntimeReturn(null);
+  }, [activeWorkflowRuntimeReturn, workflowRuntimeReturn]);
 
   const activeDependencyReturn = project && dependencyReturn
     && dependencyReturn.scope === deliveryScope && dependencyReturn.revision === project.revision
@@ -2806,9 +2815,14 @@ export default function App() {
           />
         );
       case "Workflows":
-        return <WorkflowWorkspace project={project} />;
+        return <WorkflowWorkspace project={project} onOpenRuntime={() => {
+          if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+          setWorkflowRuntimeReturn({ scope: timelineSelectionScope(project), revision: project.revision });
+          setWorkspace("Integrations");
+        }} onRuntimeFocusRestored={activeWorkflowRuntimeReturn ? () => setWorkflowRuntimeReturn(null) : undefined} />;
       case "Integrations":
-        return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera} />;
+        return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}
+          onBackToWorkflows={activeWorkflowRuntimeReturn ? () => setWorkspace("Workflows") : undefined} />;
       case "Alternatives":
         return <RichAlternativesView project={project} scene={selectedScene} commit={commit} />;
       case "Changes":

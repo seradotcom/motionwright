@@ -261,12 +261,15 @@ test("offline state is explicit while local editing remains available", async ({
 
 test("workflow intelligence never fabricates canonical evidence in browser demo", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page.getByRole("button", { name: "Workflows", exact: true }).press("Enter");
 
-  await expect(page.getByRole("heading", { name: "Workflow intelligence" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Workflow intelligence", exact: true })).toBeFocused();
   await expect(page.getByText("BROWSER DEMO", { exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeFocused();
   await expect(page.getByText("No live workflow evidence is being presented.", { exact: true })).toBeVisible();
-  await expect(page.getByText("No proposal is currently ready from the connected evidence.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Workflow author recovery" })).toBeVisible();
+  await expect(page.getByText("No proposal is currently ready from the connected evidence.", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /promote/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /replay/i })).toHaveCount(0);
 });

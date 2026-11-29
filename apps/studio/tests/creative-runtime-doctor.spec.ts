@@ -36,5 +36,6 @@ test("runtime doctor remains read-only and does not promote a browser demo",asyn
   await panel.getByRole("button",{name:"Run diagnosis again"}).click();
   await expect(panel).toContainText("BROWSER ONLY");
   expect(await page.locator(".revision-chip").first().innerText()).toBe(revision);
-  await expect(panel).toContainText("Installation sizing");
+  await expect(panel.getByRole("heading", { name: "Authoring memory footprint" })).toBeVisible();
+  await expect(panel).toContainText("No final render or installation footprint has been validated.");
 });
