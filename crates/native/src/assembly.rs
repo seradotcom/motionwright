@@ -35,6 +35,22 @@ pub fn fits_mlt_observation_budget(
         })
 }
 
+/// Largest complete cut admitted by the same provider check used at dispatch.
+pub fn mlt_observation_frame_limit(width: u32, height: u32) -> Option<u64> {
+    // For fixed dimensions, the retained PNG and report bounds grow with frame count.
+    let mut admitted = 0;
+    let mut rejected = MAX_TOTAL_FRAMES + 1;
+    while rejected - admitted > 1 {
+        let frames = admitted + (rejected - admitted) / 2;
+        if fits_mlt_observation_budget(width, height, frames, []) {
+            admitted = frames;
+        } else {
+            rejected = frames;
+        }
+    }
+    (admitted > 0).then_some(admitted)
+}
+
 fn invalid(msg: impl Into<String>) -> Error {
     Error::new(ErrorCode::InvalidArgument, msg)
 }
@@ -599,6 +615,10 @@ mod tests {
 
     #[test]
     fn mlt_observation_budget_requires_both_source_encodes_and_complete_cut() {
+        assert_eq!(mlt_observation_frame_limit(1920, 1080), Some(204));
+        assert_eq!(mlt_observation_frame_limit(1080, 1920), Some(203));
+        assert_eq!(mlt_observation_frame_limit(320, 180), Some(480));
+        assert_eq!(mlt_observation_frame_limit(4097, 1080), None);
         assert!(fits_mlt_observation_budget(1920, 1080, 204, [102, 102]));
         assert!(!fits_mlt_observation_budget(1920, 1080, 205, [102, 103]));
         assert!(!fits_mlt_observation_budget(1920, 1080, 1080, [240, 840]));
