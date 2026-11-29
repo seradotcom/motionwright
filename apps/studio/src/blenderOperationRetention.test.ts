@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readBlenderOperations, retainBlenderOperation, type BlenderOperation } from "./blenderOperationRetention";
+import { discardBlenderPreparation, readBlenderOperations, retainBlenderOperation, type BlenderOperation } from "./blenderOperationRetention";
 
 const project = "11111111-1111-4111-8111-111111111111";
 const generation = "22222222-2222-4222-8222-222222222222";
@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.stubGlobal("window", { localStorage: {
     get length() { return entries.size; }, key: (i: number) => [...entries.keys()][i] ?? null,
     getItem: (k: string) => entries.get(k) ?? null, setItem: (k: string, v: string) => entries.set(k,v),
+    removeItem: (k: string) => entries.delete(k),
   } });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -36,6 +37,20 @@ it.each(["cycle", "lit"] as const)("keeps original %s identity across loss and r
   expect(() => retainBlenderOperation({ ...value, state: "unconfirmed" })).toThrow();
   expect(readBlenderOperations(project)).toEqual([{ ...value, state: "completed" }]);
 });
+it("discards only the exact preparation while its dispatch has never been retained", () => {
+  const value = { ...original("lit"), state: "prepared" as const };
+  retainBlenderOperation(value);
+  discardBlenderPreparation({ ...value, intent: { ...value.intent, source_sha256: "d".repeat(64) } });
+  expect(readBlenderOperations(project)).toEqual([value]);
+  discardBlenderPreparation(value);
+  expect(readBlenderOperations(project)).toEqual([]);
+
+  retainBlenderOperation(value);
+  retainBlenderOperation({ ...value, state: "sent" });
+  discardBlenderPreparation(value);
+  expect(readBlenderOperations(project)).toEqual([{ ...value, state: "sent" }]);
+});
+
 it("requires a durable preparation before dispatch and refuses corrupt enum shapes", () => {
   const value = original();
   expect(() => retainBlenderOperation({ ...value, state: "sent" })).toThrow();
