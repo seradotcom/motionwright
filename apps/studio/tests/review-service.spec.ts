@@ -190,7 +190,12 @@ test("review raw range survives actual App navigation and reload before one exac
     await button(page, "Open review").press("Enter");
     await expect(rangedNote).toBeFocused();
     await expect(clock).toHaveText(rangeFrame);
-    expect(await observe("open the exact saved timeline review without an edit")).toEqual(saved);
+    await button(page, "Step forward one frame").click();
+    await button(page, "Back to selected item").press("Enter");
+    const reviewItem = button(page, "review: open \u00b7 " + rangedReview.body);
+    await expect(reviewItem).toBeFocused();
+    await expect(clock).toHaveText(rangeFrame);
+    expect(await observe("round trip the exact saved timeline review without an edit")).toEqual(saved);
     expect(applies(service)).toHaveLength(applyCount + 1);
   });
 });

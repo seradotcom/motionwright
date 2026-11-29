@@ -18,6 +18,7 @@ export function RichAlternativesView({ project, scene, commit, savedAlternatives
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const savedHeading = useRef<HTMLHeadingElement>(null);
+  const combinationHeading = useRef<HTMLHeadingElement>(null);
   const returning = useRef(Boolean(savedAlternatives.combinationNavigation?.resume));
   useEffect(() => {
     if (!returning.current) heading.current?.focus();
@@ -38,8 +39,12 @@ export function RichAlternativesView({ project, scene, commit, savedAlternatives
           {proposalSet && <span className={stale ? "status-pill status-stale" : "revision-chip"}>
             {stale ? "STALE SET" : "base r" + proposalSet.base_revision}
           </span>}
-          {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <button type="button"
-            className="button compact" onClick={() => savedHeading.current?.focus()}>Saved alternatives <ArrowRight size={14} aria-hidden="true"/></button>}
+          {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <>
+            <button type="button" className="button compact" onClick={() => savedHeading.current?.focus()}>Saved alternatives</button>
+            <button type="button" className="button compact" onClick={() => combinationHeading.current?.focus()}>
+              Combine alternatives <ArrowRight size={14} aria-hidden="true"/>
+            </button>
+          </>}
         </div>
       </header>
       {scene && <ModelContextInspector project={project} scene={scene} />}
@@ -78,7 +83,7 @@ export function RichAlternativesView({ project, scene, commit, savedAlternatives
         <Sparkles size={20} aria-hidden="true" />
         <strong>{scene ? "No proposals for this scene" : "Select a scene to review proposals"}</strong>
       </div>}
-      <CreativeAlternativesPanel {...savedAlternatives} heading={savedHeading}/>
+      <CreativeAlternativesPanel {...savedAlternatives} heading={savedHeading} combinationHeading={combinationHeading}/>
     </div>
   );
 }

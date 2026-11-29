@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ArrowLeft, ArrowUpRight, GitCompareArrows } from "lucide-react";
 import { lastFramingTime } from "./deliveryNavigation";
 import SceneCompositionStudy from "./SceneCompositionStudy";
@@ -41,7 +41,7 @@ function FieldValue({node,field}:{node:CanvasNode|undefined;field:BranchCombinat
 }
 
 export default function BranchCombinationEditor({
-  project, commit, capability = unavailableBranchCombination, playhead = 0, onSeek, navigation,
+  project, commit, capability = unavailableBranchCombination, playhead = 0, onSeek, navigation, entryHeading,
 }: {
   project: Project;
   commit: (change: Change) => Promise<Project>;
@@ -49,13 +49,17 @@ export default function BranchCombinationEditor({
   playhead?: number;
   onSeek?: (absoluteSeconds: number) => void;
   navigation?: CombinationNavigation;
+  entryHeading?: RefObject<HTMLHeadingElement | null>;
 }) {
   const resume = navigation?.resume;
   const [opening,setOpening]=useState(false),[openError,setOpenError]=useState<string|null>(null),[page,setPage]=useState(resume?.page ?? 0);
   const [localTime,setLocalTime]=useState(resume?.sceneTime ?? 0),[profileId,setProfileId]=useState(resume?.profileId ?? "");
   const [collapsed, setCollapsed] = useState(false);
   const [comparing, setComparing] = useState(resume?.comparing ?? false);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const localHeading = useRef<HTMLHeadingElement>(null);
+  const heading = entryHeading ?? localHeading;
+  const savedStudy = useRef<HTMLDivElement>(null);
+  const revealSavedStudy = useRef(false);
   const launcher = useRef<HTMLButtonElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const picker = useRef<HTMLFieldSetElement>(null);
@@ -100,6 +104,12 @@ export default function BranchCombinationEditor({
   useLayoutEffect(() => {
     if (preview) previewHeading.current?.focus();
   }, [preview]);
+
+  useLayoutEffect(() => {
+    if (!revealSavedStudy.current) return;
+    revealSavedStudy.current = false;
+    if (scene && other) savedStudy.current?.querySelector("figure")?.scrollIntoView({ block: "nearest" });
+  }, [scene, other]);
   function toggle(nodeId:string,field:BranchCombinationField) {
     if(!raw)return;
     const selected=raw.picks.some(pick=>pick.node_id===nodeId&&pick.field===field);
@@ -138,7 +148,10 @@ export default function BranchCombinationEditor({
         <div className="branch-combination-base"><span className="field-label">Base strategy</span><strong>{base?.name ?? "Unavailable active branch"}</strong>
           <small>Saved at r{base?.head_revision ?? project.revision}</small></div>
         <label><span className="field-label">Donor strategy</span>
-          <select aria-label="Combination donor branch" value={raw.donorBranchId} onChange={event=>editor.editCombination({donorBranchId:event.target.value})}>
+          <select aria-label="Combination donor branch" value={raw.donorBranchId} onChange={event => {
+            revealSavedStudy.current = Boolean(raw.sceneId);
+            editor.editCombination({ donorBranchId: event.target.value });
+          }}>
             <option value="">Choose a saved alternative</option>
             {raw.donorBranchId&&!donor&&<option value={raw.donorBranchId}>Retained donor unavailable ({raw.donorBranchId})</option>}
             {donors.map(branch=><option key={branch.id} value={branch.id}>{branch.name} (r{branch.head_revision})</option>)}
@@ -147,6 +160,7 @@ export default function BranchCombinationEditor({
           <select aria-label="Combination scene" value={raw.sceneId} onChange={event => {
             const sceneId = event.target.value;
             const next = project.scenes.find(item => item.id === sceneId);
+            revealSavedStudy.current = Boolean(raw.donorBranchId);
             editor.editCombination({sceneId});
             setPage(0);
             setLocalTime(0);
@@ -183,7 +197,7 @@ export default function BranchCombinationEditor({
               }}/>
           </label>
         </div>
-        <div className="branch-combination-studies">
+        <div className="branch-combination-studies" ref={savedStudy}>
           <figure><figcaption>Current base</figcaption><SceneCompositionStudy scene={scene} frameRate={profile.frame_rate}
             cameraReframes={project.production_design?.camera_reframes} time={time} background={surface(project.visual_language.palette)}
             ink={inheritedTextInk(project.visual_language.palette)} textOverrides={profile.text_overrides} label="Combination base source study"/></figure>

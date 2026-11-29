@@ -40,6 +40,7 @@ export default function ReviewWorkspace({
   const heading = useRef<HTMLHeadingElement>(null);
   const commentField = useRef<HTMLTextAreaElement>(null);
   const alternativesHeading = useRef<HTMLHeadingElement>(null);
+  const combinationHeading = useRef<HTMLHeadingElement>(null);
   const returningFromCombination = useRef(Boolean(combinationNavigation?.resume));
   const history = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -104,8 +105,13 @@ export default function ReviewWorkspace({
         </div>
         <div className="review-heading-actions">
           {project.reviews.length > 0 && <span className="review-count">{project.reviews.length} {project.reviews.length === 1 ? "review" : "reviews"}</span>}
-          {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <button type="button"
-            className="button compact" onClick={() => alternativesHeading.current?.focus()}>Creative alternatives <ArrowRight size={14} aria-hidden="true"/></button>}
+          {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <>
+            <button type="button" className="button compact"
+              onClick={() => alternativesHeading.current?.focus()}>Creative alternatives</button>
+            <button type="button" className="button compact" onClick={() => combinationHeading.current?.focus()}>
+              Combine alternatives <ArrowRight size={14} aria-hidden="true"/>
+            </button>
+          </>}
         </div>
       </header>
 
@@ -327,7 +333,7 @@ export default function ReviewWorkspace({
         </section>
       </div>
       <CreativeAlternativesPanel project={project} commit={commit} playhead={playhead} onSeek={onSeek}
-        heading={alternativesHeading} combinationNavigation={combinationNavigation}
+        heading={alternativesHeading} combinationHeading={combinationHeading} combinationNavigation={combinationNavigation}
         combinationCapability={combinationCapability} />
 
     </div>

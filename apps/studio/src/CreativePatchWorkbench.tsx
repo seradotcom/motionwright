@@ -27,6 +27,7 @@ import {
 import type { DraftEdit, ReviewedScopedChange, ScopedChangeDraft } from "./scopedChangeDraft";
 import type { CanvasNode, DeliverableProfile, Project, Scene, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
+import "./production-design.css";
 
 type Preview = Awaited<ReturnType<typeof previewCreativePatch>>;
 type Review = ReviewedScopedChange & { preview: Preview };

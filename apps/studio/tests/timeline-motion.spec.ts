@@ -63,11 +63,37 @@ test("Timeline zoom, keyboard pan, recovery and exact frame markers share one so
   expect(saved.markers.at(-1)!.at).toEqual(graphFrameTime(frame,profile.frame_rate));
   expect(saved.scenes).toEqual(reloaded.scenes);
   await expect(area).toHaveAttribute("data-view-start",String(span));
-  for(const width of [1440,1024]){
+  for(const width of [1440,1024,768,390]){
     await page.setViewportSize({width,height:940});
     const nav=page.getByLabel("Timeline view controls",{exact:true});
     const box=await nav.boundingBox();expect(box).not.toBeNull();
     expect(box!.x+box!.width).toBeLessThanOrEqual(width+1);
+    if(width <= 800){
+      const timeline=page.getByRole("region",{name:"Timeline",exact:true});
+      const body=timeline.locator(".timeline-body");
+      const zoom=page.getByLabel("Timeline zoom",{exact:true});
+      const options=button(page,"View options");
+      await expect(options).toBeVisible();
+      await expect(zoom).toBeHidden();
+      await expect(button(page,"Fit project")).toBeVisible();
+      await expect(button(page,"Expand timeline")).toBeVisible();
+      await body.evaluate(element=>{element.scrollTop=0;});
+      const bodyBox=(await body.boundingBox())!;
+      const objects=(await timeline.locator(".track-labels").getByText("Objects",{exact:true}).boundingBox())!;
+      expect(objects.y+objects.height).toBeLessThanOrEqual(bodyBox.y+bodyBox.height+1);
+      const ruler=timeline.locator(".ruler");
+      const rulerTop=(await ruler.boundingBox())!.y;
+      await body.evaluate(element=>{element.scrollTop=80;});
+      await expect.poll(async()=>Math.abs((await ruler.boundingBox())!.y-rulerTop)).toBeLessThanOrEqual(1);
+      await expect(timeline.locator(".timeline-playhead-flag")).toBeInViewport();
+      await body.evaluate(element=>{element.scrollTop=0;});
+      await options.press("Enter");
+      await expect(options).toHaveAttribute("aria-expanded","true");
+      await expect(zoom).toHaveValue("4");
+      await zoom.press("Escape");
+      await expect(options).toBeFocused();
+      await expect(zoom).toBeHidden();
+    }
     await page.getByRole("region",{name:"Timeline",exact:true}).screenshot({path:info.outputPath("timeline-navigation-"+width+".png")});
   }
 });

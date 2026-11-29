@@ -1,4 +1,4 @@
-import { useMemo, useState, type Ref } from "react";
+import { useMemo, useState, type Ref, type RefObject } from "react";
 import BranchCombinationEditor, { type CombinationNavigation } from "./BranchCombinationEditor";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
 import { ArrowLeftRight, GitCompareArrows, ShieldAlert } from "lucide-react";
@@ -17,11 +17,12 @@ function sourceLabel(source:SourceReference|null):string {
   return "Manual note: "+source.label;
 }
 export default function CreativeAlternativesPanel({
-  project, commit, combinationCapability, playhead, onSeek, combinationNavigation, heading,
+  project, commit, combinationCapability, playhead, onSeek, combinationNavigation, heading, combinationHeading,
 }: {
   project: Project; commit: Commit; combinationCapability?: BranchCombinationCapability;
   playhead?: number; onSeek?: (absoluteSeconds: number) => void;
   combinationNavigation?: CombinationNavigation; heading?: Ref<HTMLHeadingElement>;
+  combinationHeading?: RefObject<HTMLHeadingElement | null>;
 }) {
   const candidates=project.branches.filter(branch=>branch.id!==project.active_branch &&
     project.branch_workspaces.some(snapshot=>snapshot.branch_id===branch.id));
@@ -109,7 +110,7 @@ export default function CreativeAlternativesPanel({
     </>}
     <BranchCombinationEditor key={JSON.stringify([project.id,project.generation,project.active_branch])}
       project={project} commit={commit} capability={combinationCapability} playhead={playhead} onSeek={onSeek}
-      navigation={combinationNavigation}/>
+      navigation={combinationNavigation} entryHeading={combinationHeading}/>
     {candidates.length > 0 && <>
       {evaluated.error?<p className="creative-alternatives-error" role="alert">
         Alternative not assessed: {evaluated.error}

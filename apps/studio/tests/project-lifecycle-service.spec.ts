@@ -442,6 +442,25 @@ test("editable bundled example is created from the empty library, edited and reo
   await expect(page.getByLabel("Production objective", { exact:true })).toHaveValue(current.brief.objective);
   expect(await service.project(current.id)).toEqual(current);
 
+  await page.setViewportSize({ width: 768, height: 900 });
+  await openLibrary(page);
+  const cover = featured.locator(".project-library-cover");
+  await expect(frame).toBeVisible();
+  const beforeRefresh = (await cover.boundingBox())!;
+  const openRevision = current.revision;
+  current = await service.apply(current, {
+    type: "set_camera", scene_id: current.scenes[0].id,
+    camera: { ...current.scenes[0].camera, center_x: current.scenes[0].camera.center_x + 10 },
+  });
+  await dialog(page).getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(featured.getByText("Revision " + current.revision, { exact: true })).toBeVisible();
+  await expect(frame).toHaveCount(0);
+  const afterRefresh = (await cover.boundingBox())!;
+  expect(Math.abs(afterRefresh.width - beforeRefresh.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(afterRefresh.height - beforeRefresh.height)).toBeLessThanOrEqual(1);
+  await featured.getByRole("button", { name: "Continue editing", exact: true }).press("Enter");
+  await revision(page, openRevision);
+
   const [first, second] = current.scenes;
   for (const node of first.nodes) {
     current = await service.apply(current, { type: "transform_canvas_node", scene_id: first.id, node_id: node.id,
