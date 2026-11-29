@@ -402,6 +402,49 @@ test("portable project delivery is truthful in browser demo mode", async ({ page
 });
 
 
+test("legacy backup opens Portable project and delivery forms reflow without losing the selected profile", async ({ page }, testInfo) => {
+  const profile = fixtureBootstrap.project.deliverables[1];
+  await page.goto("/");
+  const canvas = page.getByRole("button", { name: "Canvas", exact: true });
+  const deliver = page.getByRole("button", { name: "Deliver", exact: true });
+  const selectedProfile = page.getByRole("list", { name: "Delivery profile index" })
+    .getByRole("button", { name: new RegExp(profile.name) });
+  const backup = page.getByRole("region", { name: "Portable project", exact: true });
+  const heading = backup.getByRole("heading", { name: "Portable project", exact: true });
+  const revision = page.locator(".command-bar .revision-chip");
+  const pane = page.locator(".workspace-scroll.deliver-view");
+  const original = await revision.innerText();
+
+  await deliver.click();
+  await selectedProfile.click();
+  await page.getByRole("link", { name: "Portable project", exact: true }).press("Enter");
+  await expect(backup).toBeFocused();
+  await expect(heading).toBeInViewport();
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await canvas.click();
+    await page.getByRole("button", { name: "Open backup export", exact: true }).press("Enter");
+    await expect(backup).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(backup.getByText(/Open this project in the desktop app to export or import a bundle/)).toBeInViewport();
+    await expect(selectedProfile).toHaveAttribute("aria-pressed", "true");
+    await expect(revision).toHaveText(original);
+    await expect.poll(() => pane.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  }
+
+  const hyperframes = page.getByRole("region", { name: "HyperFrames editable source" });
+  const destination = hyperframes.getByLabel("Full destination path ending in index.html", { exact: true });
+  const inspect = hyperframes.getByRole("button", { name: "Inspect saved HyperFrames source", exact: true });
+  for (const control of [destination, inspect, backup.getByLabel("Portable export path"), backup.getByLabel("Portable import path")]) {
+    await control.scrollIntoViewIfNeeded();
+    await expect(control).toBeInViewport({ ratio: 1 });
+  }
+  await canvas.click();
+  await page.getByRole("button", { name: "Open backup export", exact: true }).press("Enter");
+  await expect(backup).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath("portable-project-390.png") });
+});
+
 test("delivery profiles are versioned and filesystem claims remain truthful", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();

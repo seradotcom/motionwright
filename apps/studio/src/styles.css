@@ -4472,6 +4472,87 @@ select:focus {
 .deliver-view > .workspace-heading {
   margin-block: 0;
   padding: 28px 0 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.deliver-view > .workspace-heading a { text-decoration: none; }
+.deliver-view .portable-project {
+  max-inline-size: 1180px;
+  margin-inline: auto;
+}
+.deliver-view #delivery-portable-project {
+  scroll-margin-block-start: 12px;
+}
+.deliver-view .portable-plan strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.deliver-view .portable-heading h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+.deliver-view .portable-operation {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(0, 1fr);
+}
+.deliver-view .portable-project :is(.portable-operation, fieldset, .portable-actions, label, input, select, textarea) {
+  min-inline-size: 0;
+}
+.deliver-view .portable-project :is(fieldset, label, input, select, textarea, button) {
+  max-inline-size: 100%;
+}
+.deliver-view .portable-project :is(label, legend, button) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.deliver-view .portable-project fieldset {
+  margin-inline: 0;
+  padding-inline: 0;
+  border: 0;
+  border-block-end: 1px solid var(--border-soft);
+}
+.deliver-view .portable-project legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.deliver-view .portable-project fieldset:not(.portable-operation) > * + * {
+  margin-block-start: 8px;
+}
+.deliver-view .portable-project :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+  inline-size: 100%;
+  min-block-size: 34px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  background-color: var(--field-fill);
+  color: var(--text);
+  font: inherit;
+}
+.deliver-view .portable-project :is(input, select, textarea):disabled {
+  background-color: var(--disabled-fill);
+  color: var(--disabled-ink);
+  opacity: 1;
+}
+.deliver-view .portable-project .button { text-decoration: none; }
+.deliver-view .portable-project .portable-operation > .button { justify-self: start; }
+.deliver-view .portable-project .portable-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+@container (max-width: 670px) {
+  .deliver-view .portable-operation {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .deliver-view .portable-operation > :is(.portable-actions, .button) {
+    grid-column: auto;
+  }
+  .deliver-view .portable-plan {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .deliver-view .workspace-heading h2 {
   margin: 0;

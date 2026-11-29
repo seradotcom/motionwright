@@ -155,7 +155,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
       This action does not install software or grant provider permissions.</p>
     <fieldset disabled={!desktopMode || phase !== null || !!storageError}>
       <legend>Installed runtime</legend>
-      <button type="button" className="secondary-button" onClick={() => void perform("profiles")}>
+      <button type="button" className="button" onClick={() => void perform("profiles")}>
         Read installed HyperFrames profiles</button>
       {profiles.length > 0 && <>
         <label className="production-field" htmlFor={id + "-profile"}><span>Local HyperFrames installation</span>
@@ -165,7 +165,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
             {item.label + " " + item.version + " · " + item.state.replaceAll("_", " ") + " · " + item.install_id.slice(-8)}
           </option>)}</select></label>
         {currentProfile && <p className="production-help">Installed folder: {currentProfile.destination}</p>}
-        <button type="button" className="secondary-button" disabled={!currentProfile}
+        <button type="button" className="button" disabled={!currentProfile}
           onClick={() => void perform("runtime")}>Use selected HyperFrames profile</button>
       </>}
       {verifiedProfile && <p role="status">Installed HyperFrames files verified for this selection.
@@ -176,16 +176,16 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
             onChange={event => { setRuntime(event.target.value); setVerifiedProfile(null); }}/></label>
         <p className="production-help">Use the digest of the owner's installed runtime-lock.json. A different runtime is rejected before rendering.</p>
       </details>
-      <button type="button" className="secondary-button"
+      <button type="button" className="button"
         disabled={!source || !hyperframesRuntimeDigest(runtime) || pending}
         onClick={() => void perform("render")}>Render saved HyperFrames source</button>
     </fieldset>
     {pending && <p role="status">An original request is retained and has not been confirmed.
       Read that operation before starting another render.</p>}
     <div className="portable-actions">
-      <button type="button" className="secondary-button" disabled={!desktopMode || phase !== null}
+      <button type="button" className="button" disabled={!desktopMode || phase !== null}
         onClick={() => void perform("history")}>Find saved HyperFrames renders</button>
-      {history?.next && <button type="button" className="secondary-button" disabled={phase !== null}
+      {history?.next && <button type="button" className="button" disabled={phase !== null}
         onClick={() => void perform("older")}>Show older operations</button>}
     </div>
     {history && history.items.length === 0 && <p role="status">This page has no saved HyperFrames renders.</p>}
@@ -198,10 +198,10 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
           {"r" + item.source.revision + " · " + (savedAttempts.includes(item) ? "saved operation" : item.retention.replaceAll("_", " "))
             + " · " + item.request_id.slice(-8)}
         </option>)}</select></label>
-      <button type="button" className="secondary-button" disabled={!currentAttempt}
+      <button type="button" className="button" disabled={!currentAttempt}
         onClick={() => void perform("read")}>Read original HyperFrames result</button>
       <p className="production-help">Reads the saved operation and original PNG files. This never restarts a render.</p>
-      <button type="button" className="secondary-button"
+      <button type="button" className="button"
         disabled={!canObserve}
         onClick={() => void perform("observe")}>Check original native job</button>
       <p className="production-help">For a pending operation, use its original owner connection to read the native job's status
@@ -239,7 +239,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
           selection={{ token: response.preview.token, segmentId: response.preview.segment_id,
             frameIndex: frame, frameCount: response.preview.frame_count }}/>
       </div>
-      {download && <a className="secondary-button" href={download}
+      {download && <a className="button" href={download}
         download={"hyperframes-frame_" + String(frame + 1).padStart(6, "0") + ".png"}>Save displayed PNG</a>}
       <p className="production-help">Original PNG sequence at 30 fps. Each displayed file is checked against the saved render's digest.
         A final audiovisual master and visual acceptance are separate.</p>

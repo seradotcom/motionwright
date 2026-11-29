@@ -1,5 +1,5 @@
 import { ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
 import HybridNativeDelivery,{hybridMasterSectionId,type HybridDeliveryAttempt} from "./HybridNativeDelivery";
@@ -63,18 +63,24 @@ type Commit = (change: Change) => Promise<void>;
 export type OpenDeliveryCanvas = (sceneId: string, sceneTime: number,
   repair?: { nodeId: string; profileId: string }) => void;
 
-function jumpToDeliverySection(event: MouseEvent<HTMLAnchorElement>) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const hash = event.currentTarget.hash;
-  const target = document.getElementById(hash.slice(1));
-  const viewport = target?.closest<HTMLElement>(".workspace-scroll");
-  if (!target || !viewport) return;
+export type DeliveryRenderResume = { profileId: string; onResumed: () => void };
 
-  event.preventDefault();
+export function revealDeliverySection(target: HTMLElement): boolean {
+  const viewport = target.closest<HTMLElement>(".workspace-scroll");
+  if (!viewport) return false;
   const inset = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
   viewport.scrollTo({ top: viewport.scrollTop + target.getBoundingClientRect().top
     - viewport.getBoundingClientRect().top - inset, behavior: "auto" });
   target.focus({ preventScroll: true });
+  return true;
+}
+
+export function jumpToDeliverySection(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const hash = event.currentTarget.hash;
+  const target = document.getElementById(hash.slice(1));
+  if (!target || !revealDeliverySection(target)) return;
+  event.preventDefault();
   window.history.replaceState(window.history.state, "", hash);
 }
 
@@ -449,6 +455,9 @@ export default function DeliveryProfiles({
   scene,
   playhead,
   onOpenCanvas,
+  renderResume,
+  rememberedProfileId,
+  onSelectProfile,
   commit,
   commitRecipe,
   desktopMode,
@@ -467,6 +476,9 @@ export default function DeliveryProfiles({
   scene: Project["scenes"][number] | null;
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
+  renderResume?: DeliveryRenderResume;
+  rememberedProfileId?: string;
+  onSelectProfile?: (profileId: string) => void;
   commit: Commit;
   commitRecipe: (change: Change) => Promise<Project>;
   desktopMode: boolean;
@@ -488,12 +500,15 @@ export default function DeliveryProfiles({
     setNativeInputSerial(next);
   }, []);
   const [selectedId, setSelectedIdValue] = useState(() =>
-    project.deliverables.find((profile) => profile.id === renderEvidence?.deliverable_id)?.id
+    project.deliverables.find(profile => profile.id === renderResume?.profileId)?.id
+      ?? project.deliverables.find(profile => profile.id === rememberedProfileId)?.id
+      ?? project.deliverables.find(profile => profile.id === renderEvidence?.deliverable_id)?.id
       ?? project.deliverables[0]?.id ?? "");
   const setSelectedId = useCallback((id: string) => {
     noteNativeInput();
     setSelectedIdValue(id);
-  }, [noteNativeInput]);
+    onSelectProfile?.(id);
+  }, [noteNativeInput, onSelectProfile]);
   const selected = project.deliverables.find((profile) => profile.id === selectedId) ?? project.deliverables[0] ?? null;
   const profileDraft = useProfileMetadataDraft(project, selected?.id ?? "", commitRecipe, currentProjectState);
   const draft = profileDraft.profile;
@@ -1193,7 +1208,13 @@ export default function DeliveryProfiles({
   };
 
   const sectionNav = useRef<HTMLElement>(null);
-  const [activeSection, setActiveSection] = useState("delivery-profile-settings");
+  const [activeSection, setActiveSection] = useState(renderResume ? "delivery-render" : "delivery-profile-settings");
+  const renderSection = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (renderResume && renderSection.current && revealDeliverySection(renderSection.current)) {
+      renderResume.onResumed();
+    }
+  }, [renderResume]);
   const masterSection = mixedRendererCut ? hybridMasterSectionId : "delivery-master";
 
   useEffect(() => {
@@ -1648,7 +1669,7 @@ export default function DeliveryProfiles({
               </details>
             </section>
 
-            <section className="caption-export-panel" id="delivery-render" tabIndex={-1} aria-label="Native Motion Canvas production">
+            <section ref={renderSection} className="caption-export-panel" id="delivery-render" tabIndex={-1} aria-label="Native Motion Canvas production">
               <header>
                 <div>
                   <h2>Render the cut</h2>
