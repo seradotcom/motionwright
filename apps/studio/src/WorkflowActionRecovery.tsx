@@ -35,8 +35,8 @@ export default function WorkflowActionRecovery({ session, storage, pointers, inF
     finally { if (ticket === reader.current) setReading(false); }
   }
   return <section className="workflow-control-panel" aria-label="Workflow author recovery">
-    <header><div><span className="section-label">Author input</span><strong>Recoverable workflow draft</strong></div></header>
-    <p>Recording details, trace choices and each candidate's input stay with this project, generation and branch. Restoring input never starts a workflow.</p>
+    <header><strong>Workflow drafts and recovery</strong></header>
+    <p>Restore recording details and candidate edits for the current branch.</p>
     {backupError && <div className="jobs-inline-error" role="alert"><div><strong>Workflow backup needs attention.</strong><span>{backupError}</span></div></div>}
     {session.failedSource && <p role="alert">The original selected copy is unreadable or unavailable. It may contain an unconfirmed action. Keep its bytes and repair that copy before sending anything.</p>}
     {pending && request && <section className="workflow-receipt" aria-label="Retained original workflow action">

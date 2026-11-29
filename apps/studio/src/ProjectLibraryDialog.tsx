@@ -414,7 +414,7 @@ export function ProjectLibraryDialog({
         )}
         {onInspectBundle && onImportBundle && <section className="project-library-create" aria-label="Import portable project">
           <h3>Import a portable project</h3>
-          <p>Choose a Motionwright project folder or a Sequencewright JSON archive.</p>
+          <p>Choose a Motionwright project folder or a Sequencewright archive (.json).</p>
           <label htmlFor={createId + "-bundle"}>Project folder or archive path</label>
           <input id={createId + "-bundle"} value={bundlePath} autoComplete="off"
             disabled={busy} onChange={event => { setBundlePath(event.target.value); setInspectedBundle(null); }} />

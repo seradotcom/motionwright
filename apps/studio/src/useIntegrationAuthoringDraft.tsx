@@ -256,18 +256,17 @@ export function IntegrationRecoveryFeedback({editor}:{editor:IntegrationEditor})
   const current=integrationSnapshot(project);
   return <section className="integration-section compact-integration-note" aria-label="Integration input recovery">
     <div>
-      <strong>Recoverable integration input</strong>
-      <p role="status" aria-live="polite">{session.notice??(
-        editor.busy?"Saving the selected integration change. Other author input remains editable.":
-        editor.hasInput?"Your descriptor and binding inputs are retained locally. They remain separate from the saved project.":
-        "Descriptor and binding inputs stay editable after saving. Start another record explicitly when needed.")}</p>
+      <strong>Integration drafts</strong>
+      {(session.notice || editor.busy || editor.hasInput) && <p role="status" aria-live="polite">
+        {session.notice ?? (editor.busy ? "Saving integration…" : "Draft has changes.")}
+      </p>}
       {session.error&&<p role="alert">{session.error}</p>}
       {session.backupError&&<div role="alert">
         <p>{session.backupError}</p>
         <button type="button" className="button secondary" disabled={editor.busy} onClick={editor.retry}>Retry integration recovery</button>
         <button type="button" className="button secondary" disabled={editor.busy} onClick={editor.freshCopy}>Keep separate integration copy</button>
       </div>}
-      <button type="button" className="button secondary compact" onClick={()=>editor.download()}>Download integration input</button>
+      {editor.hasInput && <button type="button" className="button secondary compact" onClick={()=>editor.download()}>Download integration input</button>}
       {integrationUnknown(draft)&&<section aria-label="Unconfirmed integration submission">
         <h3>Unconfirmed integration submission</h3>
         <p>The earlier result is unknown. No descriptor, binding, toggle or removal is repeated automatically.

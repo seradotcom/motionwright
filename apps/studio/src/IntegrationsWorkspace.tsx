@@ -323,7 +323,6 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
       <header className="workspace-heading">
         <div>
           <h2>Integrations</h2>
-          <p>Explicit boundaries only. A descriptor is not authority, installation is not permission, and optional runtimes never activate themselves.</p>
         </div>
         <span className="count-label">{project.extensions.length} descriptors</span>
       </header>
@@ -333,7 +332,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
         <div className="integration-section-heading">
           <div>
             <strong>Runtime boundaries</strong>
-            <span>What this project can prove at the current source revision.</span>
+            <span>Connections and available capabilities.</span>
           </div>
           <ShieldCheck size={17} aria-hidden="true" />
         </div>
@@ -342,7 +341,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
             name="Semwright Native SDK"
             status={nativeSdk.mode === "tauri" ? "CONNECTED" : "BROWSER DEMO"}
             tone={nativeSdk.mode === "tauri" ? "current" : "unknown"}
-            body={"Semwright " + nativeSdk.version + " · exact source pin " + nativeSdk.pinned_revision.slice(0, 12) + "…; application state and transactions remain Motionwright-owned."}
+            body={"Semwright " + nativeSdk.version + " (source " + nativeSdk.pinned_revision.slice(0, 12) + "…)"}
           />
           <BoundaryRow
             name="Semwright production runtime"
@@ -350,29 +349,12 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
             tone={runtimePresentation.tone}
             body={runtimePresentation.body}
           />
-          <BoundaryRow
-            name="Remote Semwright Platform"
-            status="UPSTREAM GATE"
-            body="The pinned public source exposes Native SDK and local platform/OS contracts, but no public remote account/worker client SDK is available here. No mock account is promoted to live."
-          />
-          <BoundaryRow
-            name="Offline project work"
-            status="AVAILABLE"
-            tone="current"
-            body="Local project editing, portable bundles and browser-demo contract checks do not require a cloud account."
-          />
-          <BoundaryRow
-            name="Launchwright handoff"
-            status="CONTRACT ONLY"
-            body="Inter-product handoff must use explicit public resource/artifact references. Motionwright does not read or write Launchwright private storage."
-          />
         </div>
         <div className="integration-runtime-setup" aria-label="Configure Semwright runtime">
           <div>
             <strong>Connect an existing Semwright runtime</strong>
-            <p>Choose an owner-provisioned JSON connection with the operating system's file picker. Motionwright validates its project binding, executable digest and supported version before saving a local reference. This does not install Semwright, grant execution permission or expose the connection file to the editor.</p>
-            <p>Required resource: <code className="mono">project:{project.id}</code>. The owner-created connection must name this exact project.</p>
-            <p>For brand fonts, choose the media folder configured for the selected Motion Canvas runtime.</p>
+            <p>Choose a connection file created for this project. For brand fonts, select the media folder used by the Motion Canvas runtime.</p>
+            <details><summary>Connection requirements</summary><p>The owner-provided JSON must name <code className="mono">project:{project.id}</code>. Studio checks the executable digest and supported version.</p></details>
           </div>
           <div className="integration-runtime-actions">
             <button
@@ -408,6 +390,25 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit}:IntegrationProps)
             )}
           </p>
         </div>
+        <details className="integration-runtime-details">
+          <summary>Other runtime capabilities</summary>
+            <BoundaryRow
+              name="Remote Semwright Platform"
+              status="UPSTREAM GATE"
+              body="Remote accounts and workers require a supported Semwright client connection."
+            />
+            <BoundaryRow
+              name="Offline project work"
+              status="AVAILABLE"
+              tone="current"
+              body="Projects and portable bundles can be edited offline."
+            />
+            <BoundaryRow
+              name="Launchwright handoff"
+              status="CONTRACT ONLY"
+              body="Handoffs use public resource and artifact references."
+            />
+        </details>
         <CreativeRuntimeDoctorPanel project={project} nativeSdk={nativeSdk}
           runtime={runtimeCompatibility} />
         <RuntimeProfilesPanel project={project} desktop={nativeSdk.mode === "tauri"} />
