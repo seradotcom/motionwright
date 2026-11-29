@@ -101,7 +101,7 @@ function currentCopy(copy: BundleImportCopy, storage: StorageView): RetainedBund
  * copy; it is not a native request identity, grant or proof of a commit. */
 export async function importBundleWithRetainedPlan(
   path: string, plan: PortableBundlePlan,
-  dispatch: (path: string, fingerprint: string) => Promise<ProjectionRevision>,
+  dispatch: (path: string, fingerprint: string, beforeDispatch: () => void) => Promise<ProjectionRevision>,
   storage: StorageView = storageView(),
 ): Promise<{ identity: ProjectionRevision; copy: BundleImportCopy }> {
   const existing = readBundleImports(storage);
@@ -114,11 +114,12 @@ export async function importBundleWithRetainedPlan(
   if (storage.getItem(key) !== null) throw new Error("This local import identity is occupied. Nothing was dispatched.");
   storage.setItem(key, raw);
   const copy: BundleImportCopy = { key, raw, value, error: null };
-  currentCopy(copy, storage);
-  // Dispatch includes the existing one-time owner grant. Both follow retention.
+  const assertRetained = () => { currentCopy(copy, storage); };
+  assertRetained();
+  // Recheck the retained inspection once the owner grant returns.
   let identity: ProjectionRevision;
   try {
-    identity = await dispatch(value.path, value.plan.fingerprint);
+    identity = await dispatch(value.path, value.plan.fingerprint, assertRetained);
   } catch (reason) {
     if (isPortableImportSourceRefusal(reason, value.plan.fingerprint)) {
       discardBundleImportCopy(copy, storage);

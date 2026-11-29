@@ -574,6 +574,34 @@ test("portable library imports original media into an empty Store, edits and reo
   expect(index.items.map(item => item.id)).toEqual([original.project.id]);
 });
 
+test("portable library stops an import whose local copy is removed during the owner grant", async ({ page, lifecycle }, testInfo) => {
+  const { service } = lifecycle;
+  const fixture = await originalPortableFixture(testInfo);
+  const original = service.invoke.bind(service);
+  const granted = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  service.invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+    const result = await original<T>(command, args);
+    if (command === "issue_effect_grant") { granted.resolve(); await release.promise; }
+    return result;
+  };
+  try {
+    await inspectPortableFromLibrary(page, fixture.path);
+    await dialog(page).getByRole("button", { name: "Import inspected project", exact: true }).click();
+    await granted.promise;
+    const copies = await bundleCopies(page);
+    expect(copies).toHaveLength(1);
+    await page.evaluate(key => localStorage.removeItem(key), copies[0].key);
+    release.resolve();
+
+    await expect(dialog(page).getByRole("alert").filter({ hasText: "changed in another window" })).toBeVisible();
+    expect(calls(service, "issue_effect_grant")).toHaveLength(1);
+    expect(calls(service, "import_project_bundle")).toHaveLength(0);
+    const index = await service.invoke<{ items: unknown[] }>("list_projects", { request: { cursor: null, limit: 20 } });
+    expect(index.items).toEqual([]);
+    expect(await bundleCopies(page)).toEqual([]);
+  } finally { release.resolve(); service.invoke = original; }
+});
+
 test("portable library opens a large restored project in saved pages without recovery or a complete read", async ({ page, lifecycle }, testInfo) => {
   const { service } = lifecycle;
   const original = await originalPortableFixture(testInfo, 65);
