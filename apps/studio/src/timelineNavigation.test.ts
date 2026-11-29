@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { defaultTimelineView,packTimelineRanges,readTimelineView,snapTimelineTime,
+import { defaultTimelineView,packTimelineRanges,projectTimelineEnd,readTimelineView,snapTimelineTime,
   timelineExtraTracks,timelineTicks,timelineWindow,zoomTimeline } from "./timelineNavigation";
 import { fixtureProject } from "./fixture";
 import { resolveTimelineSelection } from "./timelineSelection";
@@ -21,6 +21,15 @@ describe("shared Timeline viewport and saved-source lanes",()=>{
     expect(snapTimelineTime(project,100.10001,"frames",rate,0)).toEqual({num:"1001",den:"10"});
     expect(snapTimelineTime(project,3.334,"cues",rate,.01)).toEqual(project.audio.cues[0].at);
     expect(snapTimelineTime(project,3.334,"off",rate,.01)).not.toEqual(project.audio.cues[0].at);
+  });
+  it.each([
+    { num: "3700000000000000001", den: "100000000000000000" },
+    { num: "3700000000000002702", den: "100000000000000073" },
+  ])("orders authored Timeline bounds before converting them to display time (%o)", cue => {
+    const project = structuredClone(fixtureProject);
+    project.markers[0].at = { num: "37", den: "1" };
+    project.audio.cues[0].at = cue; // 37 plus one denominator unit.
+    expect(projectTimelineEnd(project).at).toEqual(cue);
   });
   it("bounds ruler density while every displayed tick remains on the chosen frame grid",()=>{
     const ticks=timelineTicks(100.05,1.25,1200,rate);
