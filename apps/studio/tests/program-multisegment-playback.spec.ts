@@ -53,6 +53,30 @@ test("one original MP4 continues across Program segment handoff and releases on 
   expect(Object.keys(reads[0] as object).sort()).toEqual(["project_id","generation","revision","export_token","stream"].sort());
 });
 
+test("a paused MP4 cannot move the Program playhead after editorial playback takes over",async({page})=>{
+  const program=await openProgramOriginal(page);
+  const video=program.locator("video");
+  await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).duration)).toBe(4);
+  await video.evaluate(async node=>{
+    const player=node as HTMLVideoElement;
+    player.muted=true;
+    player.currentTime=.5;
+    await player.play();
+    player.addEventListener("pause",()=>{player.dataset.pauseObserved="true";},{once:true});
+  });
+  await page.getByRole("button",{name:"Start editorial playback"}).click();
+  await expect(video).toHaveAttribute("data-pause-observed","true");
+  const start=await page.getByLabel("Editorial playback start").innerText();
+  const playhead=page.getByLabel("Observed Program playhead");
+  await expect(playhead).toHaveText(start);
+  await video.evaluate(async node=>{
+    const player=node as HTMLVideoElement;
+    player.currentTime=1.5;
+    await player.play();
+  });
+  await expect.poll(async()=>Number(await playhead.innerText())).toBeGreaterThan(1.5);
+});
+
 test("binary playback refuses an MP4 with a different digest from the selected original",async({page})=>{
   const program=await openProgramOriginal(page,"1".repeat(64));
   await expect(program.getByRole("alert")).toContainText("The original master could not be read in this session.",{timeout:2500});

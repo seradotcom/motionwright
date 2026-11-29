@@ -1,5 +1,5 @@
 import { CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocalMediaElement } from "./audioReviewPlayback";
 import type {NativeAvPlayback,SavedHybridTiming} from "./nativeAvMedia";
 import {streamClockIssue,type HybridMasterStreamClock} from "./hybridNative";
@@ -84,7 +84,7 @@ export default function NativeAvReview({
   const metadata = storedMetadata?.key === readKey ? storedMetadata.value : null;
   const setMetadata = (value: string | null) => storeMetadata({ key: readKey, value });
   const localPlayer = useLocalMediaElement<HTMLVideoElement>();
-  const videoRef = localPlayer.element;
+  const { element: videoRef, pause: releasePlayback } = localPlayer;
   const lastReportedMediaTimeRef = useRef<number | null>(null);
   const editorSeekRef = useRef<number | null>(null);
   const handledEditorialSeek = useRef(editorialSeekSequence);
@@ -174,9 +174,11 @@ export default function NativeAvReview({
     }
   }, [playback.kind, seekTimeSeconds, editorialSeekSequence]);
 
-  useEffect(() => {
-    if (editorialPlaying) videoRef.current?.pause();
-  }, [editorialPlaying]);
+  useLayoutEffect(() => {
+    // A decoder can still emit timeupdate after pause. Release its clock
+    // in the same commit that hands playback back to the editor.
+    if (editorialPlaying) releasePlayback();
+  }, [editorialPlaying, releasePlayback]);
 
   return <>
     <div className={"native-av-review" + (embedded ? " in-program" : "")}

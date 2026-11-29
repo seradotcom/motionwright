@@ -32,6 +32,8 @@ function Fixture(){
   const [project,setProject]=useState(initial),[at,setAt]=useState(0),[open,setOpen]=useState(true);
   const [requestedSeek,setRequestedSeek]=useState<number|null>(null);
   const [editorialSeekSequence,setEditorialSeekSequence]=useState(0);
+  const [editorialPlaying,setEditorialPlaying]=useState(false);
+  const [editorialStart,setEditorialStart]=useState<number|null>(null);
   const seekEditorial=(time:number)=>{
     setEditorialSeekSequence(sequence=>sequence+1);
     setAt(time);
@@ -44,20 +46,30 @@ function Fixture(){
     setRequestedSeek(target);
     seekEditorial(target);
   };
+  const startEditorialPlayback=()=>{
+    const player=document.querySelector<HTMLVideoElement>('video[aria-label="Verified native MP4 review player"]');
+    if(!player)return;
+    const start=player.currentTime+.005;
+    setEditorialStart(start);
+    setAt(start);
+    setEditorialPlaying(true);
+  };
   return <main>
     <p role="note">Synthetic existing-master inputs and a generated H.264/AAC clip. No Native execution or acceptance is claimed.</p>
     <output aria-label="Observed Program playhead">{at.toFixed(6)}</output>
     <output aria-label="Observed source scene">{scene.name}</output>
     <output aria-label="Requested nearby editorial seek">{requestedSeek?.toFixed(6)}</output>
     <button onClick={seekNearby}>Seek five milliseconds ahead</button>
+    <output aria-label="Editorial playback start">{editorialStart?.toFixed(6)}</output>
+    <button onClick={startEditorialPlayback}>Start editorial playback</button>
     <button onClick={()=>seekEditorial(3)}>Seek second original to three seconds</button>
     <button onClick={()=>setProject(p=>({...p,revision:p.revision+1}))}>Change saved revision</button>
     <button onClick={()=>setOpen(false)}>Close Program fixture</button>
     {open&&<div style={{height:600,position:"relative"}}>
       <PreviewSurface scene={scene} project={project} playhead={at} rate={{num:"30",den:"1"}}
         mode="ndf" profile={project.deliverables[0]} renderEvidence={visual} avEvidence={original}
-        onInspectRender={()=>{}} onSeek={setAt} onPauseEditorial={()=>{}}
-        editorialPlaying={false} editorialSeekSequence={editorialSeekSequence} desktopMode/>
+        onInspectRender={()=>{}} onSeek={setAt} onPauseEditorial={()=>setEditorialPlaying(false)}
+        editorialPlaying={editorialPlaying} editorialSeekSequence={editorialSeekSequence} desktopMode/>
     </div>}
   </main>;
 }
