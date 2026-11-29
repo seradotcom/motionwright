@@ -289,8 +289,6 @@ impl ProductionCoordinator {
         };
         let exact = intent.stage == "dispatching"
             && terminal.id == prior.id
-            && intent.payload.get("closure_attempt_id")
-                == terminal.payload.get("closure_attempt_id")
             && [intent, terminal].iter().all(|receipt| {
                 receipt.project_id == prepared.project
                     && receipt.generation == prepared.stamp.generation
@@ -314,7 +312,7 @@ impl ProductionCoordinator {
                     )
                     .map_err(storage_error)?
             {
-                motionwright_service::mlt_close_receipt_disposition(terminal)
+                motionwright_service::mlt_close_attempt_disposition(intent, terminal)
             } else {
                 MltCloseDisposition::OutcomeUnknown
             },

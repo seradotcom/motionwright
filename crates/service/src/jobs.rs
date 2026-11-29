@@ -815,6 +815,15 @@ mod tests {
             Some(MltCloseDisposition::ConfirmationUnavailable)
         );
         assert_eq!(retryable.retryable_attempt_id, Some(attempt_id));
+        let mut other_binding = unavailable.clone();
+        other_binding.payload["provider_binding"]["binding_ref"] = json!("other-binding");
+        let foreign_binding = observe(&other_binding);
+        assert_eq!(
+            foreign_binding.disposition,
+            Some(MltCloseDisposition::OutcomeUnknown)
+        );
+        assert_eq!(foreign_binding.retryable_attempt_id, None);
+
         unavailable.payload["closure_attempt_id"] = json!(Uuid::now_v7());
         let foreign_terminal = observe(&unavailable);
         assert_eq!(
@@ -822,6 +831,13 @@ mod tests {
             Some(MltCloseDisposition::OutcomeUnknown)
         );
         assert_eq!(foreign_terminal.retryable_attempt_id, None);
+
+        let mut different_binding = intent.clone();
+        different_binding.payload["provider_binding"]["binding_ref"] = json!("other-binding");
+        assert_eq!(
+            status(&[different_binding, done.clone()]),
+            Some(MltCloseDisposition::OutcomeUnknown)
+        );
 
         let mut contradictory = done.clone();
         contradictory.payload["result"]["provider_bound"]["original"]["data"]["result"]["ok"] =
