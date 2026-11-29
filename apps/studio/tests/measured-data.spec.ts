@@ -4,7 +4,15 @@ test("Measured-data editor never generates unverifiable demo metrics or inferred
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByRole("button",{name:"Measured data",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"Measured data / source-bound graphics"})).toBeVisible();
+  const heading = page.getByRole("heading", {name:"Measured data", exact:true});
+  const openMedia = page.getByRole("button", {name:"Open Media", exact:true});
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(openMedia).toBeFocused();
+  await openMedia.click();
+  await expect(page.getByRole("heading", {name:"Media", exact:true})).toBeFocused();
+  await page.getByRole("button", {name:"Back to Measured data", exact:true}).click();
+  await expect(openMedia).toBeFocused();
   await expect(page.getByLabel("Measured source asset")).toBeVisible();
   await expect(page.getByLabel("Measured numeric rows JSON")).toHaveValue("[]");
   await expect(page.getByLabel("Measured numeric rows JSON")).toHaveAttribute("readonly","");

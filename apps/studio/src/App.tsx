@@ -113,6 +113,7 @@ import type { CraftLibrarySelection } from "./CraftLibraryWorkbench";
 import type { CraftSourceContext } from "./CraftSourceBar";
 import type { CaptureSourceDraft } from "./CaptureSourceWorkbench";
 import type { ProceduralCanvasResume } from "./ProceduralFieldWorkbench";
+import type { MeasuredReturnView } from "./MeasuredDataWorkbench";
 import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import CanvasWorkspace from "./CanvasWorkspace";
 import AssistantDock from "./AssistantDock";
@@ -1874,6 +1875,9 @@ export default function App() {
   const [proceduralNavigation, setProceduralNavigation] = useState<{
     position: SourceBoardOrigin; view: ProceduralCanvasResume; destination: "Canvas" | "Production";
   } | null>(null);
+  const [measuredNavigation, setMeasuredNavigation] = useState<{
+    position: SourceBoardOrigin; view: MeasuredReturnView; destination: "Canvas" | "Media" | "Production";
+  } | null>(null);
   const [distillationOrigin, setDistillationOrigin] = useState<{
     scope: string; instanceId: string; sceneId: string | null; sceneTime: number; profileId: string | null;
   } | null>(null);
@@ -2212,13 +2216,23 @@ export default function App() {
   useEffect(() => {
     if (proceduralNavigation && !activeProcedural) setProceduralNavigation(null);
   }, [proceduralNavigation, activeProcedural]);
-  const inspectingCraftField = craftNavigation?.scope === deliveryScope && craftNavigation.destination === "Production"
-    && activeProcedural?.destination === "Canvas" && Boolean(activeProcedural.view.pattern);
+  const measuredOriginExists = measuredNavigation?.position.scope === deliveryScope &&
+    (!measuredNavigation?.position.sceneId || project?.scenes.some(scene => scene.id === measuredNavigation.position.sceneId));
+  const activeMeasured = measuredOriginExists && measuredNavigation?.destination === workspace ? measuredNavigation : null;
+  const inspectingMeasuredMedia = measuredOriginExists && measuredNavigation?.destination === "Media"
+    && activeNativeSource?.origin.workspace === "Media";
+  useEffect(() => {
+    if (measuredNavigation && !activeMeasured && !inspectingMeasuredMedia) setMeasuredNavigation(null);
+  }, [measuredNavigation, activeMeasured, inspectingMeasuredMedia]);
+  const inspectingCraftTool = craftNavigation?.scope === deliveryScope && craftNavigation.destination === "Production"
+    && ((activeProcedural?.destination === "Canvas" && Boolean(activeProcedural.view.pattern)) ||
+      ((activeMeasured?.destination === "Canvas" || activeMeasured?.destination === "Media" || inspectingMeasuredMedia)
+        && Boolean(measuredNavigation?.view.pattern)));
   const activeCraft = craftNavigation?.scope === deliveryScope && craftNavigation.destination === workspace &&
     (craftNavigation.sceneId === null || project?.scenes.some(scene => scene.id === craftNavigation.sceneId)) ? craftNavigation : null;
   useEffect(() => {
-    if (craftNavigation && !activeCraft && !inspectingCraftField) setCraftNavigation(null);
-  }, [craftNavigation, activeCraft, inspectingCraftField]);
+    if (craftNavigation && !activeCraft && !inspectingCraftTool) setCraftNavigation(null);
+  }, [craftNavigation, activeCraft, inspectingCraftTool]);
   const rememberDeliveryProfile = useCallback((id: string) => {
     if (deliveryScope) setRememberedDeliveryProfile({ scope: deliveryScope, id });
   }, [deliveryScope]);
@@ -2808,6 +2822,12 @@ export default function App() {
     return { scope: timelineSelectionScope(project), sceneId: selectedScene?.id ?? null,
       sceneTime, profileId: selectedProfile?.id ?? null };
   };
+  const returnToMeasured = activeMeasured && activeMeasured.destination !== "Production" ? () => {
+    restoreProductionPosition(activeMeasured.position);
+    setMeasuredNavigation({ ...activeMeasured, destination: "Production" });
+    setWorkspace("Production");
+  } : undefined;
+
   const openCraftEditor = (
     route: CraftRoute, definition: CraftDefinition, selection: CraftLibrarySelection, audioTarget?: CraftAudioTarget,
   ) => {
@@ -2867,6 +2887,7 @@ export default function App() {
             setCaptureNavigation({ ...activeCapture, destination: "Production" });
             setWorkspace("Production");
           } : undefined}
+          onReturnToMeasured={returnToMeasured}
           onOpenNativeSource={openNativeSource}
           restoredSource={activeNativeSource?.returning && activeNativeSource.origin.workspace === "Media"
             ? activeNativeSource.origin.selection : undefined}
@@ -2986,6 +3007,27 @@ export default function App() {
             setTimelineEditorRequest(null);
             setWorkspace("Canvas");
           }}
+          resumeMeasured={activeMeasured?.view}
+          onMeasuredResumed={() => setMeasuredNavigation(null)}
+          onOpenMeasuredMedia={view => {
+            setMeasuredNavigation({ position: rememberProductionPosition(), view, destination: "Media" });
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Media");
+          }}
+          onOpenMeasuredCanvas={(target, view) => {
+            const destination = project.scenes.find(scene => scene.id === target.sceneId);
+            if (!destination?.nodes.some(node => node.id === target.nodeId)) return;
+            const scope = scopedDraftScope(project, destination);
+            setMeasuredNavigation({ position: rememberProductionPosition(), view, destination: "Canvas" });
+            selectScene(destination.id, false);
+            selectAssistantObject(scope, target.nodeId);
+            pendingEditorFocus.current = { scope, workspace: "Canvas", nodeId: target.nodeId };
+            setPlayhead(seconds(destination.start) + target.sceneTime);
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Canvas");
+          }}
           resumeProcedural={activeProcedural?.view}
           onProceduralResumed={() => setProceduralNavigation(null)}
           onOpenProceduralCanvas={(view, pattern) => {
@@ -3044,6 +3086,7 @@ export default function App() {
             setEvaluationNavigation({ ...activeEvaluationNavigation, destination: "Production" });
             setWorkspace("Production");
           } : undefined}
+          onReturnToMeasured={returnToMeasured}
           onReturnToProcedural={activeProcedural ? () => {
             restoreProductionPosition(activeProcedural.position);
             setProceduralNavigation({ ...activeProcedural, destination: "Production" });

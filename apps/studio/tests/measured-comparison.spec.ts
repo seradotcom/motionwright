@@ -84,7 +84,7 @@ test("a retained measured comparison refuses a changed source unit after browser
   await page.getByLabel("Measured source asset",{exact:true}).selectOption(nextAssetId);
   await page.getByLabel("Measured source file verification",{exact:true}).setInputFiles({
     name:"source-v2.json",mimeType:"application/json",buffer:Buffer.from(bytes)});
-  const commit=button(page,"Commit next measured source revision");
+  const commit=button(page,"Save source revision");
   await expect(commit).toBeEnabled();
   await commit.click();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+(base.revision+1));
