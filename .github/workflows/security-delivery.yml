@@ -1698,7 +1698,7 @@ jobs:
             crates/service/tests/fixtures/legacy-authored.archive.json \
             > "$work/source-digests.original.txt"
           python3 -B tooling/source_policy.py
-      - name: Execute bounded original Wasm experiments against real SQLite fixtures
+      - name: Verify bounded Wasm experiments and local installation custody in SQLite
         if: inputs.verification_scope == 'storage-service-current' && inputs.first_use_case == 'code-experiment'
         shell: bash
         run: |
@@ -1706,9 +1706,15 @@ jobs:
           log="$MW_STORAGE_SERVICE_EVIDENCE/code-experiment.original.log"
           cargo test --locked --jobs 2 -p motionwright-service --lib code_experiment::tests:: -- --test-threads=1 2>&1 | tee "$log"
           grep -F 'test result: ok. 10 passed; 0 failed; 0 ignored;' "$log"
-          cargo clippy --locked --jobs 2 -p motionwright-service --lib -- -D warnings
+          storage_log="$MW_STORAGE_SERVICE_EVIDENCE/code-installation-custody.original.log"
+          case='code_installations::tests::only_the_registered_project_writer_can_remove_a_local_installation'
+          cargo test --locked --jobs 2 -p motionwright-storage --lib "$case" -- --exact --test-threads=1 2>&1 | tee "$storage_log"
+          grep -Fx "test $case ... ok" "$storage_log"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$storage_log"
+          cargo clippy --locked --jobs 2 -p motionwright-storage -p motionwright-service --lib -- -D warnings
+          sha256sum crates/service/src/code_experiment.rs crates/storage/src/code_installations.rs > "$MW_STORAGE_SERVICE_EVIDENCE/code-source-digests.original.txt"
           git diff --exit-code
-          echo 'CODE_EXPERIMENT_KERNEL=PASS; actual_Wasm=YES; SQLite=REAL; NativeHost=NOT_RUN; installation=NOT_IMPLEMENTED; gate_admission=NOT_GRANTED'
+          echo 'CODE_EXPERIMENT_KERNEL=PASS; actual_Wasm=YES; SQLite=REAL; local_installation_custody=PASS; installed_desktop=NOT_RUN; gate_admission=NOT_GRANTED'
       - name: Reject lossy project reads and preserve known legacy and portable documents
         if: inputs.verification_scope == 'storage-service-current' && inputs.first_use_case == 'project-compatibility'
         shell: bash
