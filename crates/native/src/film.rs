@@ -5488,7 +5488,10 @@ mod tests {
 
         retain_later_motion_assets(&mut bounded).unwrap();
         for segment in &bounded {
-            assert_eq!(segment.film.assets, [later_asset.clone()]);
+            assert_eq!(
+                segment.film.assets.as_slice(),
+                std::slice::from_ref(&later_asset)
+            );
             assert_eq!(segment.frame_count, 600);
             realize(&segment.film).unwrap();
         }

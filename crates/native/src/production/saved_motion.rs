@@ -961,8 +961,10 @@ mod tests {
         );
         let mut current = saved_plan_budget(SCHEMA);
         assert_eq!(current["max_elapsed_ms"], expected);
-        assert!(MOTION_PLAN_MAX_ELAPSED_MS > MOTION_RENDER_POLL_DEADLINE_SECS * 1_000);
-        assert!(MOTION_PLAN_MAX_ELAPSED_MS > MOTION_RENDER_TIMEOUT_MS);
+        const {
+            assert!(MOTION_PLAN_MAX_ELAPSED_MS > MOTION_RENDER_POLL_DEADLINE_SECS * 1_000);
+            assert!(MOTION_PLAN_MAX_ELAPSED_MS > MOTION_RENDER_TIMEOUT_MS);
+        }
         current["max_elapsed_ms"] = json!(120_000);
         assert_eq!(current, historic_budget);
     }
