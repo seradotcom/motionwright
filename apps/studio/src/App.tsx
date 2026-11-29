@@ -107,6 +107,7 @@ import {
   type PortableProjectSourceKind,
   renderMotionCanvasWindow,
   savedNativeWindowFilmOptions,
+  previewBranchCombination,
 } from "./api";
 import type { CraftAudioTarget, CraftDefinition, CraftRoute } from "./craftLibrary";
 import type { CraftLibrarySelection } from "./CraftLibraryWorkbench";
@@ -118,6 +119,8 @@ import type { ComponentCanvasResume } from "./ProductionDesignWorkspace";
 import type { MeasuredReturnView } from "./MeasuredDataWorkbench";
 import type { GenerationMediaView } from "./GenerationOutputReview";
 import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
+import type { CombinationCanvasTarget, CombinationNavigation } from "./BranchCombinationEditor";
+import { unavailableBranchCombination, type BranchCombinationCapability } from "./branchCombinationDraft";
 import CanvasWorkspace from "./CanvasWorkspace";
 import AssistantDock from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
@@ -1881,6 +1884,10 @@ export default function App() {
   const [componentNavigation, setComponentNavigation] = useState<{
     position: SourceBoardOrigin; view: ComponentCanvasResume; destination: "Canvas" | "Production";
   } | null>(null);
+  const [combinationNavigation, setCombinationNavigation] = useState<{
+    position: SourceBoardOrigin; target: CombinationCanvasTarget;
+    origin: "Review" | "Alternatives"; returning: boolean;
+  } | null>(null);
   const [stageNavigation, setStageNavigation] = useState<{
     position: SourceBoardOrigin; view: StageCanvasResume; destination: "Canvas" | "Production";
   } | null>(null);
@@ -2233,6 +2240,12 @@ export default function App() {
   useEffect(() => {
     if (componentNavigation && !activeComponent) setComponentNavigation(null);
   }, [componentNavigation, activeComponent]);
+  const activeCombination = combinationNavigation?.position.scope === deliveryScope
+    && (combinationNavigation.returning ? combinationNavigation.origin : "Canvas") === workspace
+    && project?.scenes.some(scene => scene.id === combinationNavigation.target.sceneId) ? combinationNavigation : null;
+  useEffect(() => {
+    if (combinationNavigation && !activeCombination) setCombinationNavigation(null);
+  }, [combinationNavigation, activeCombination]);
   const activeStage = stageNavigation?.position.scope === deliveryScope && stageNavigation.destination === workspace
     && project?.scenes.some(scene => scene.id === stageNavigation.position.sceneId) ? stageNavigation : null;
   useEffect(() => {
@@ -2534,7 +2547,8 @@ export default function App() {
   // Camera keeps an uncertain attempt until this original mutation returns.
   // A Project observation or a swallowed error cannot acknowledge the attempt.
   const commitCamera = useCallback((change: Change): Promise<Project> =>
-    transactProject(source => applyChange(source, change)), [transactProject]);
+    transactProject(source => applyChange(source, change),
+      change.type === "checkout_branch" ? change.branch_id : undefined), [transactProject]);
 
   // The Graph draft, grant and native request retain one application key.
   const commitGraph = useCallback((change: SemanticGraphChange, requestId: string): Promise<Project> =>
@@ -2915,6 +2929,33 @@ export default function App() {
     setWorkspace(activeNativeSource.origin.workspace);
   } : undefined;
 
+  const combinationCapability: BranchCombinationCapability = boot.native_sdk.mode === "tauri"
+    ? { status: "available", preview: previewBranchCombination } : unavailableBranchCombination;
+  const combinationRoute = (origin: "Review" | "Alternatives"): CombinationNavigation => ({
+    resume: activeCombination?.target,
+    onResumed: () => setCombinationNavigation(null),
+    open: target => {
+      if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+        || !project.deliverables.some(profile => profile.id === target.profileId)) return;
+      const scene = project.scenes.find(item => item.id === target.sceneId);
+      if (!scene?.nodes.some(node => node.id === target.nodeId)) return;
+      const scope = scopedDraftScope(project, scene);
+      const sceneTime = Math.min(target.sceneTime, lastFramingTime(seconds(scene.duration)));
+      setCombinationNavigation({
+        position: { ...rememberProductionPosition(), sceneId: scene.id, sceneTime },
+        target, origin, returning: false,
+      });
+      selectScene(scene.id, false);
+      selectAssistantObject(scope, target.nodeId);
+      pendingEditorFocus.current = { scope, workspace: "Canvas", nodeId: target.nodeId };
+      setPlayhead(seconds(scene.start) + sceneTime);
+      setTimebaseProfileId(target.profileId);
+      setPlaying(false);
+      setTimelineEditorRequest(null);
+      setWorkspace("Canvas");
+    },
+  });
+
   const renderWorkspace = () => {
     switch (workspace) {
       case "Media":
@@ -3147,6 +3188,11 @@ export default function App() {
           playhead={playhead} onSeek={seekTo} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
           onReturnToReview={returnToReview} craftContext={craftContext}
+          onReturnToCombination={activeCombination ? () => {
+            restoreProductionPosition(activeCombination.position);
+            setCombinationNavigation({ ...activeCombination, returning: true });
+            setWorkspace(activeCombination.origin);
+          } : undefined}
           onReturnToEvaluation={activeEvaluationNavigation ? () => {
             const previous = project.scenes.find(scene => scene.id === activeEvaluationNavigation.sceneId);
             if (!previous) return;
@@ -3264,7 +3310,10 @@ export default function App() {
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}
           onBackToWorkflows={activeWorkflowRuntimeReturn ? () => setWorkspace("Workflows") : undefined} />;
       case "Alternatives":
-        return <RichAlternativesView project={project} scene={selectedScene} commit={commit} />;
+        return <RichAlternativesView project={project} scene={selectedScene} commit={commit} savedAlternatives={{
+          project, commit: commitCamera, playhead, onSeek: seekTo, combinationCapability,
+          combinationNavigation: combinationRoute("Alternatives"),
+        }}/>;
       case "Changes":
         return <ChangesWorkspace key={[project.id, project.generation, project.active_branch].join(":")}
           project={project} commit={commit} commitBranch={commitCamera} busy={busy} />;
@@ -3285,10 +3334,11 @@ export default function App() {
           }} />;
       case "Review":
         return <ReviewWorkspace project={project} scene={selectedScene} commit={commitCamera} playhead={playhead} onSeek={seekTo}
-          desktopMode={boot.native_sdk.mode === "tauri"}
+          combinationCapability={combinationCapability}
           key={externalReviewResource ?? "selected-resource"} externalResource={externalReviewResource}
           focusReview={activeReviewNavigation?.destination === "Review" ? activeReviewNavigation : undefined}
-          onOpenAnchor={openReviewAnchor} />;
+          onOpenAnchor={openReviewAnchor}
+          combinationNavigation={combinationRoute("Review")} />;
       case "Deliver":
         return (
           <DeliverView

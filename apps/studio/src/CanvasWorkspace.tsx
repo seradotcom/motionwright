@@ -694,6 +694,7 @@ export default function CanvasWorkspace({
   onReturnToComparison,
   timecodeMode = "ndf",
   onReturnToReview,
+  onReturnToCombination,
   onReturnToProcedural,
   onReturnToMeasured,
   onReturnToStage,
@@ -721,6 +722,7 @@ export default function CanvasWorkspace({
   onReturnToComparison?: () => void;
   timecodeMode?: TimecodeMode;
   onReturnToReview?: () => void;
+  onReturnToCombination?: () => void;
   onReturnToProcedural?: () => void;
   onReturnToMeasured?: () => void;
   onReturnToStage?: () => void;
@@ -1288,6 +1290,10 @@ export default function CanvasWorkspace({
             onClick={onReturnToProcedural}><ArrowLeft size={14} aria-hidden="true" /> Back to procedural field</button>}
           {onReturnToDistillation && <button type="button" className="button compact" disabled={arrangingDisabled}
             onClick={onReturnToDistillation}><ArrowLeft size={14} aria-hidden="true" /> Back to Distillation</button>}
+          {onReturnToCombination && <button type="button" className="button compact"
+            disabled={arrangingDisabled} onClick={onReturnToCombination}>
+            <ArrowLeft size={14} aria-hidden="true" /> Back to combination
+          </button>}
           {onReturnToReview && <button type="button" className="button compact"
             disabled={arrangingDisabled} onClick={onReturnToReview}>
             <ArrowLeft size={14} aria-hidden="true" /> Back to review
