@@ -1,7 +1,10 @@
 import { FileCheck2, RefreshCw, Save } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
+import CompositionStudy from "./CompositionStudy";
+import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
+import "./distillation-workspace.css";
 import type { Change, Project } from "./types";
-import type { ComponentDistillationProposal, DistillationVerdict } from "./componentDistillation";
+import type { ComponentDistillationProposal, DistillationRejection, DistillationVerdict } from "./componentDistillation";
 import { sameProjectRevision } from "./projectMutation";
 import { sameValue } from "./creativeProduction";
 import { bootstrap, projectHistory } from "./api";
@@ -17,7 +20,8 @@ import type { DistillationAuthorRaw, DistillationCustody, DistillationDraft, Dis
   DistillationRecoveryEntry, DistillationRecoveryPointer, DistillationReviewRaw, DistillationTarget } from "./componentDistillationDraft";
 
 type Props = { project: Project; busy: boolean; commit: (change: Change) => Promise<Project>;
-  onSelectScene?: (id: string) => void; onOpenCanvas?: () => void };
+  onSelectScene?: (id: string) => void; onOpenCanvas?: () => void; headingRef?: Ref<HTMLHeadingElement>; onOpenInstance?: (instanceId: string) => void;
+  resumeInstanceId?: string; onResumed?: () => void };
 type Session = { draft: DistillationDraft; custody: DistillationCustody; recoveryObservation: DistillationRecoveryPointer; inFlight: boolean;
   error: string | null; backupError: string | null; recoveryProblem: string | null; notice: string | null;
   copies: DistillationRecoveryEntry[]; limited: boolean; notify?: () => void };
@@ -276,7 +280,16 @@ function DraftFeedback({ editor }: { editor: ReturnType<typeof useDraft> }) {
 export default function ComponentDistillationWorkbench(props: Props) {
   return <DistillationOwner key={JSON.stringify([props.project.id, props.project.generation, props.project.active_branch])} {...props}/>;
 }
-function DistillationOwner({ project, busy, commit, onSelectScene, onOpenCanvas }: Props) {
+const rejectionLabels: Readonly<Record<DistillationRejection, string>> = {
+  non_motion_canvas: "Uses another renderer",
+  locked_object: "Source objects are locked",
+  unsupported_kind: "Uses unsupported object types",
+};
+
+function DistillationOwner({ project, busy, commit, onSelectScene, onOpenCanvas, headingRef, onOpenInstance, resumeInstanceId, onResumed }: Props) {
+  const view = useRef<HTMLDivElement>(null);
+  const onResumedRef = useRef(onResumed);
+  onResumedRef.current = onResumed;
   const editor = useDraft(project, { kind: "author" }, commit, busy), raw = editor.draft.raw as DistillationAuthorRaw;
   const proposals = project.production_design?.distillations ?? [];
   const sourceScenes = project.scenes.filter(scene => scene.renderer === "motion-canvas" && distillationCompatibleNodes(scene).length >= 2);
@@ -292,16 +305,86 @@ function DistillationOwner({ project, busy, commit, onSelectScene, onOpenCanvas 
     && editor.draft.intent && !!raw.label.trim() && !!raw.author.trim() && !!raw.rights.trim() && requirements.length > 0 && requirements.length <= 12;
   const set = <K extends keyof DistillationAuthorRaw>(key: K, value: DistillationAuthorRaw[K]) => editor.edit({ ...raw, [key]: value });
   const sourceOptions = (value: string, onChange: (value: string) => void, label: string) => <select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>
-    <option value="">Choose an authored Motion Canvas scene</option>
+    <option value="">Select a Canvas scene</option>
     {value && !sourceScenes.some(scene => scene.id === value) && <option value={value}>Earlier source is unavailable</option>}
     {sourceScenes.map(scene => <option value={scene.id} key={scene.id}>{scene.name}</option>)}
   </select>;
   const reviewId = editor.draft.selection;
-  const reviewed = proposals.find(candidate => candidate.input.id === reviewId && candidate.review?.verdict === "compatible_proposal");
-  return <div className="production-split">
-    <section className="production-inspector" aria-label="Component distillation proposal controls">
-      <div className="production-section-title"><div><h2>Component distillation</h2><p>Evidence-bound proposals Â· no code installation</p></div></div>
-      <p className="production-help">Extract source-owned semantic Canvas roles from two genuinely varied original scenes. Provide an actually rejected counterexample and an author rights declaration. Source code, unverified screenshots and arbitrary permissions are never admitted.</p>
+  const candidate = proposals.find(item => item.input.id === reviewId);
+  const reviewed = candidate?.review?.verdict === "compatible_proposal" ? candidate : null;
+  const resumedInstance = project.production_design?.distillation_instances?.find(item => item.id === resumeInstanceId);
+  useEffect(() => {
+    if (!resumeInstanceId) return;
+    if (resumedInstance && resumedInstance.proposal_id !== reviewId && proposals.some(item => item.input.id === resumedInstance.proposal_id)) {
+      editor.select(resumedInstance.proposal_id);
+      return;
+    }
+    const target = view.current?.querySelector<HTMLElement>(`[data-distillation-instance="${CSS.escape(resumeInstanceId)}"]`);
+    (target ?? view.current?.querySelector<HTMLElement>("h2"))?.focus();
+    onResumedRef.current?.();
+    // The review selection is restored once for this navigation and does not resubmit a decision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeInstanceId, reviewId, resumedInstance, proposals]);
+  const livePair = a && b && a.id !== b.id && selected.length >= 2 && matches.length === selected.length
+    && matches.every(Boolean) && new Set(matches.map(node => node?.id)).size === matches.length
+    ? [{ scene_id: a.id, nodes: selected }, { scene_id: b.id, nodes: matches.filter(node => node !== undefined) }]
+    : [];
+  const pair = candidate?.samples ?? livePair;
+  const negatives = candidate?.input.negatives ?? (bad ? [bad.negative] : []);
+  const inspectionScene = bad?.scene.renderer === "motion-canvas" ? bad.scene
+    : project.scenes.find(scene => scene.renderer === "motion-canvas");
+  const sourceLabel = (id: string) => project.scenes.find(scene => scene.id === id)?.name ?? "Unavailable scene";
+
+  return <div className="distillation-workspace" ref={view}>
+    <header className="distillation-heading">
+      <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>Component distillation</h2>
+      {sourceScenes.length < 2 && <section className="production-empty" aria-label="Source availability">
+        <h3>Two compatible Canvas scenes required</h3>
+        <p>Use two scenes with matching editable objects and choose a rejected source for comparison.</p>
+        {inspectionScene && onSelectScene && onOpenCanvas && <button type="button" className="secondary-button" onClick={() => {
+          onSelectScene(inspectionScene.id);
+          onOpenCanvas();
+        }}>Inspect {inspectionScene.name} in Canvas</button>}
+      </section>}
+    </header>
+    <div className="production-split distillation-layout">
+    <section className="production-viewer distillation-evidence" aria-label="Distillation source evidence">
+      <div className="production-viewer-toolbar"><div>
+        <strong>Frozen proposal registry</strong>
+        {!!proposals.length && <span>{proposals.length} saved {proposals.length === 1 ? "proposal" : "proposals"}</span>}
+      </div></div>
+      {!proposals.length && <p className="production-help">No proposals exist.</p>}
+      {!!proposals.length && <div className="distillation-registry">
+        {proposals.map(item => <button type="button" key={item.input.id} className="distillation-record"
+          aria-pressed={item.input.id === reviewId} onClick={() => editor.select(item.input.id)}>
+          <strong>{item.input.label}</strong>
+          <span>{item.review?.verdict === "compatible_proposal" ? "Compatible" : item.review ? "Rejected" : "Awaiting review"}</span>
+        </button>)}
+      </div>}
+      {pair.length >= 2 && <section className="distillation-comparison" aria-label="Editable source roles">
+        <div>
+          <h3>{candidate ? "Frozen source variations" : "Selected source variations"}</h3>
+          <p className="production-help">Browser previews of editable roles{candidate ? ", source revision r" + candidate.input.source_revision : ""}.</p>
+        </div>
+        <div className="distillation-pair">
+          {pair.map(item => <figure key={item.scene_id}>
+            <figcaption>{sourceLabel(item.scene_id)}</figcaption>
+            <CompositionStudy nodes={item.nodes} time={0} background={canvasBackground(project.visual_language.palette)}
+              ink={inheritedTextInk(project.visual_language.palette)} label={"Editable roles from " + sourceLabel(item.scene_id)}/>
+          </figure>)}
+        </div>
+        {candidate && <ul aria-label="Reviewed roles">{candidate.input.roles.map(role => <li key={role.key}>{role.key} ({role.kind})</li>)}</ul>}
+      </section>}
+      {negatives.map(negative => <div className="production-notice" key={negative.scene_id}>
+        <strong>{sourceLabel(negative.scene_id)}</strong><span>{rejectionLabels[negative.rejection]}</span>
+      </div>)}
+      {candidate && <section className="distillation-requirements" aria-label="Frozen author requirements">
+        <h3>Requirements</h3>
+        <ul>{candidate.input.requirements.map((requirement, index) => <li key={index}>{requirement}</li>)}</ul>
+        {candidate.review && <p>{candidate.review.reviewer}: {candidate.review.rationale}</p>}
+      </section>}
+    </section>
+    <section className="production-inspector distillation-controls" aria-label="Component distillation proposal controls">
       <h3>Source variation evidence</h3>
       <label className="production-field"><span>Positive scene A</span>{sourceOptions(raw.aId, value => set("aId", value), "Distillation source A")}</label>
       <label className="production-field"><span>Positive scene B</span>{sourceOptions(raw.bId, value => set("bId", value), "Distillation source B")}</label>
@@ -314,7 +397,7 @@ function DistillationOwner({ project, busy, commit, onSelectScene, onOpenCanvas 
       <label className="production-field"><span>Rejected scene</span><select aria-label="Distillation negative scene" value={raw.negativeId} onChange={event => set("negativeId", event.target.value)}>
         <option value="">Choose actually incompatible or locked source</option>
         {raw.negativeId && !negativeScenes.some(item => item.scene.id === raw.negativeId && item.scene.id !== raw.aId && item.scene.id !== raw.bId) && <option value={raw.negativeId}>Earlier counterevidence needs review</option>}
-        {negativeScenes.filter(item => item.scene.id !== raw.aId && item.scene.id !== raw.bId).map(item => <option value={item.scene.id} key={item.scene.id}>{item.scene.name} Â· {item.negative.rejection}</option>)}
+        {negativeScenes.filter(item => item.scene.id !== raw.aId && item.scene.id !== raw.bId).map(item => <option value={item.scene.id} key={item.scene.id}>{item.scene.name} ({rejectionLabels[item.negative.rejection]})</option>)}
       </select></label>
       {!negativeScenes.length && <p role="status" className="production-help">No negative case exists. Keep a rejected or locked source scene as real counterevidence.</p>}
       <h3>Original author constraints</h3>
@@ -328,39 +411,13 @@ function DistillationOwner({ project, busy, commit, onSelectScene, onOpenCanvas 
       <label className="production-field"><span>Source proposal</span><select aria-label="Distillation review candidate" value={reviewId} onChange={event => editor.select(event.target.value)}>
         <option value="">Choose an immutable source proposal</option>
         {reviewId && !proposals.some(candidate => candidate.input.id === reviewId) && <option value={reviewId}>Earlier source proposal is unavailable</option>}
-        {proposals.map(candidate => <option key={candidate.input.id} value={candidate.input.id}>{candidate.input.label} Â· revision {candidate.input.source_revision}{candidate.review ? " · immutable review recorded" : ""}</option>)}
+        {proposals.map(candidate => <option key={candidate.input.id} value={candidate.input.id}>{candidate.input.label} (source r{candidate.input.source_revision})</option>)}
       </select></label>
       <ReviewControls key={distillationScope(project, { kind: "review", proposalId: reviewId || null })} project={project} busy={busy} commit={commit} proposalId={reviewId || null}/>
       {reviewed && <InstanceControls key={reviewed.input.id} project={project} busy={busy} commit={commit}
-        candidate={reviewed} onSelectScene={onSelectScene} onOpenCanvas={onOpenCanvas}/>}
+        candidate={reviewed} onSelectScene={onSelectScene} onOpenCanvas={onOpenCanvas} onOpenInstance={onOpenInstance}/>}
     </section>
-    <section className="production-viewer" aria-label="Distillation source evidence">
-      <div className="production-viewer-toolbar"><div>
-        <strong>Frozen proposal registry</strong>
-        <span>{proposals.length} source proposals Â· no automatic installation</span>
-      </div></div>
-      <div className="production-capsule-list">
-        {proposals.map(candidate=><article key={candidate.input.id}>
-          <header><strong>{candidate.input.label}</strong><span>
-            {candidate.review?candidate.review.verdict==="compatible_proposal"?
-              "Reviewed proposal / not admitted":"Rejected":"Pending independent review"}
-          </span></header>
-          <p>{candidate.samples.length} frozen positive source variations Â·
-            {candidate.input.negatives.length} observed negative sample(s) Â·
-            {candidate.input.roles.length} original roles</p>
-          <p className="mono">Source revision {candidate.input.source_revision} Â·
-            generation {candidate.input.source_generation}</p>
-          <p>{candidate.input.requirements.join(" Â· ")}</p>
-          {candidate.review && <p>{candidate.review.reviewer}: {candidate.review.rationale}</p>}
-        </article>)}
-        {!proposals.length && <p className="production-help">
-          No proposals exist. Compatible variations, observed rejection and a rights
-          declaration are necessary to create a record.</p>}
-      </div>
-      <div className="production-evidence-note"><strong>Proposal â‰  admission</strong>
-        <p>Reviews never install code, expand SDK permissions, certify IP rights
-          or promote this candidate to the executable component registry.</p></div>
-    </section>
+    </div>
   </div>;
 }
 
@@ -374,7 +431,7 @@ function ReviewControls({ project, busy, commit, proposalId }: Props & { proposa
   return <section aria-label="Selected proposal review controls">
     <label className="production-field"><span>Independent reviewer</span><input aria-label="Distillation reviewer" maxLength={120} value={raw.reviewer} onChange={event => set("reviewer", event.target.value)}/></label>
     <label className="production-field"><span>Verdict</span><select aria-label="Distillation verdict" value={raw.verdict} onChange={event => set("verdict", event.target.value as DistillationVerdict)}>
-      <option value="compatible_proposal">Compatible proposal Â· not admitted</option><option value="rejected">Reject source candidate</option>
+      <option value="compatible_proposal">Compatible proposal</option><option value="rejected">Reject source candidate</option>
     </select></label>
     <label className="production-field"><span>Review rationale</span><textarea aria-label="Distillation review rationale" rows={2} maxLength={1600} value={raw.note} onChange={event => set("note", event.target.value)}/></label>
     {candidate?.review && <p className="production-help" role="status">This source proposal already has an immutable review. Later notes stay editable here and can be downloaded; they do not replace the recorded review.</p>}
@@ -383,7 +440,7 @@ function ReviewControls({ project, busy, commit, proposalId }: Props & { proposa
   </section>;
 }
 
-function InstanceControls({ project, busy, commit, candidate, onSelectScene, onOpenCanvas }: Props & { candidate: ComponentDistillationProposal }) {
+function InstanceControls({ project, busy, commit, candidate, onSelectScene, onOpenCanvas, onOpenInstance }: Props & { candidate: ComponentDistillationProposal }) {
   const editor = useDraft(project, { kind: "instantiate", proposalId: candidate.input.id }, commit, busy);
   const raw = editor.draft.raw as DistillationInstanceRaw;
   const projectLocked = project.locks.some(lock => lock.resource === "project:" + project.id && lock.kind === "content");
@@ -427,10 +484,13 @@ function InstanceControls({ project, busy, commit, candidate, onSelectScene, onO
         const scene = project.scenes.find(value => value.id === instance.scene_id);
         const index = candidate.samples.findIndex(value => value.scene_id === instance.sample_scene_id);
         const objects = scene?.nodes.filter(node => instance.node_ids.includes(node.id)).length ?? 0;
-        return <li key={instance.id}>Variant {index + 1} · {scene?.name ?? "Removed scene"} · {objects} of {instance.node_ids.length} Canvas objects
-          {scene && onSelectScene && onOpenCanvas && <button type="button" className="secondary-button" onClick={() => {
-            onSelectScene(scene.id); onOpenCanvas();
-          }}>Open {scene.name} in Canvas</button>}
+        return <li key={instance.id}>
+          <span>Variant {index + 1} in {scene?.name ?? "removed scene"} ({objects} of {instance.node_ids.length} Canvas objects)</span>
+          {scene && objects > 0 && (onOpenInstance || onSelectScene && onOpenCanvas) &&
+            <button type="button" className="secondary-button" data-distillation-instance={instance.id} onClick={() => {
+              if (onOpenInstance) onOpenInstance(instance.id);
+              else { onSelectScene?.(scene.id); onOpenCanvas?.(); }
+            }}>Open {scene.name} in Canvas</button>}
         </li>;
       })}
     </ul>}

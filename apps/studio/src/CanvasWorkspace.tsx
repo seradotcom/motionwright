@@ -693,6 +693,7 @@ export default function CanvasWorkspace({
   onReturnToComparison,
   timecodeMode = "ndf",
   onReturnToReview,
+  onReturnToDistillation,
 }: {
   project: Project;
   scene: Scene | null;
@@ -713,6 +714,7 @@ export default function CanvasWorkspace({
   onReturnToComparison?: () => void;
   timecodeMode?: TimecodeMode;
   onReturnToReview?: () => void;
+  onReturnToDistillation?: () => void;
 }) {
   const captureSources = useSceneCaptureSourceImages(project, scene?.id ?? null);
   const firstSelectedNode = () => scene?.nodes.find(node => node.id === initialSelectedNodeId) ?? scene?.nodes[0];
@@ -1218,6 +1220,10 @@ export default function CanvasWorkspace({
   };
   const arrangingDisabled = busy || addBusy || gesturePending.current;
   const objectGlyphs = { text: Type, shape: Diamond, rectangle: Square, circle: Circle, group: Folder, clip_group: Scan };
+  const distilledInstance = selectedNode && project.production_design?.distillation_instances?.find(instance =>
+    instance.scene_id === scene.id && instance.node_ids.includes(selectedNode.id));
+  const distilledSource = distilledInstance && project.production_design?.distillations?.find(proposal =>
+    proposal.input.id === distilledInstance.proposal_id);
   if (showArrangement) return <section className="production-workspace canvas-arrange-workspace" aria-label={scopedToolMode==="motion"?"Canvas animation workspace":"Canvas arrangement workspace"}>
     <header><div><h2 ref={arrangementHeading} tabIndex={scopedToolMode === "arrange" ? -1 : undefined}>{scopedToolMode==="motion"?"Edit canvas animation":"Arrange canvas objects"}</h2><span>{scene.name}</span></div>
       <button className="secondary-button" disabled={busy} onClick={() => {
@@ -1256,6 +1262,8 @@ export default function CanvasWorkspace({
         </div>
         <div className="canvas-toolbar-state">
           {visualSystemAction}
+          {onReturnToDistillation && <button type="button" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToDistillation}><ArrowLeft size={14} aria-hidden="true" /> Back to Distillation</button>}
           {onReturnToReview && <button type="button" className="button compact"
             disabled={arrangingDisabled} onClick={onReturnToReview}>
             <ArrowLeft size={14} aria-hidden="true" /> Back to review
@@ -1475,6 +1483,10 @@ export default function CanvasWorkspace({
         <aside className="canvas-properties" aria-label="Canvas properties"
           onChangeCapture={() => { localInteractionVersion.current += 1; }}>
           <div className="canvas-panel-heading">{selecting ? "Selection" : "Object"}</div>
+          {!selecting && distilledSource && distilledInstance && <section className="canvas-distillation-source" aria-label="Distilled component source">
+            <strong>{distilledSource.input.label}</strong>
+            <span>{project.scenes.find(item => item.id === distilledInstance.sample_scene_id)?.name ?? "Frozen variation"} (source r{distilledSource.input.source_revision})</span>
+          </section>}
           {selecting && <div className="canvas-selection-summary">
             <strong role="status">{arrangementCount} {arrangementCount === 1 ? "object" : "objects"} selected</strong>
             {arrangementCount < 2 && <p>Choose at least two objects in the list or on the canvas.</p>}

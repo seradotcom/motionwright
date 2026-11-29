@@ -1830,6 +1830,10 @@ export default function App() {
   const [productionOutputRequest, setProductionOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
   const [inspectionOrigin, setInspectionOrigin] = useState<{ scope: string; profileId: string; sceneId: string; sceneTime: number } | null>(null);
   const [inspectionReturnScope, setInspectionReturnScope] = useState<string | null>(null);
+  const [distillationOrigin, setDistillationOrigin] = useState<{
+    scope: string; instanceId: string; sceneId: string | null; sceneTime: number; profileId: string | null;
+  } | null>(null);
+  const [distillationResume, setDistillationResume] = useState<{ scope: string; instanceId: string } | null>(null);
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
   const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigation | null>(null);
   const [jobsPreviewReturn, setJobsPreviewReturn] = useState<{
@@ -2149,6 +2153,14 @@ export default function App() {
   const productionOutputResume = workspace === "Deliver" && productionOutputRequest?.scope === deliveryScope &&
     project?.deliverables.some(profile => profile.id === productionOutputRequest.profileId) ? productionOutputRequest : null;
   const activeInspectionOrigin = workspace === "Deliver" && inspectionOrigin?.scope === deliveryScope ? inspectionOrigin : null;
+  const activeDistillationOrigin = workspace === "Canvas" && distillationOrigin?.scope === deliveryScope &&
+    project?.production_design?.distillation_instances?.some(instance => instance.id === distillationOrigin.instanceId)
+      ? distillationOrigin : null;
+  const activeDistillationResume = workspace === "Production" && distillationResume?.scope === deliveryScope ? distillationResume : null;
+  useEffect(() => {
+    if (distillationOrigin && !activeDistillationOrigin) setDistillationOrigin(null);
+    if (distillationResume && !activeDistillationResume) setDistillationResume(null);
+  }, [distillationOrigin, activeDistillationOrigin, distillationResume, activeDistillationResume]);
   useEffect(() => {
     if (productionOutputRequest && !productionOutputResume) setProductionOutputRequest(null);
     if (inspectionOrigin && !activeInspectionOrigin) setInspectionOrigin(null);
@@ -2786,6 +2798,24 @@ export default function App() {
             setWorkspace("Audio");
           }} displayProfile={selectedProfile} evidence={nativeRenderReceipt}
           initialNativeInspection={inspectionReturnScope !== null && inspectionReturnScope === deliveryScope}
+          resumeDistillationInstanceId={activeDistillationResume?.instanceId}
+          onDistillationResumed={() => setDistillationResume(null)}
+          onOpenDistillationInstance={instanceId => {
+            const instance = project.production_design?.distillation_instances?.find(item => item.id === instanceId);
+            const destination = project.scenes.find(item => item.id === instance?.scene_id);
+            const nodeId = instance?.node_ids.find(id => destination?.nodes.some(node => node.id === id));
+            if (!instance || !destination || !nodeId || !deliveryScope) return;
+            const elapsed = selectedScene ? Math.max(0, playhead - seconds(selectedScene.start)) : 0;
+            setDistillationOrigin({ scope: deliveryScope, instanceId, sceneId: selectedScene?.id ?? null,
+              sceneTime: elapsed, profileId: selectedProfile?.id ?? null });
+            const destinationScope = scopedDraftScope(project, destination);
+            selectScene(destination.id, destination.id !== selectedScene?.id);
+            selectAssistantObject(destinationScope, nodeId);
+            pendingEditorFocus.current = { scope: destinationScope, workspace: "Canvas", nodeId };
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Canvas");
+          }}
           onOpenRender={() => selectedProfile ? openProductionRender(selectedProfile.id) : setWorkspace("Deliver")}
           onOpenInspectionRender={() => {
             if (!selectedProfile) { setWorkspace("Deliver"); return; }
@@ -2803,6 +2833,19 @@ export default function App() {
           playhead={playhead} onSeek={seekTo} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
           onReturnToReview={returnToReview}
+          onReturnToDistillation={activeDistillationOrigin ? () => {
+            const origin = activeDistillationOrigin;
+            const originScene = project.scenes.find(item => item.id === origin.sceneId);
+            if (originScene) {
+              selectScene(originScene.id, false);
+              const duration = seconds(originScene.duration);
+              setPlayhead(seconds(originScene.start) + (origin.sceneTime < duration ? origin.sceneTime : lastFramingTime(duration)));
+            }
+            if (project.deliverables.some(profile => profile.id === origin.profileId)) setTimebaseProfileId(origin.profileId);
+            setPlaying(false);
+            setDistillationResume({ scope: origin.scope, instanceId: origin.instanceId });
+            setWorkspace("Production");
+          } : undefined}
           onReturnToComparison={activeFramingReturn && selectedScene ? () => {
             setPlaying(false);
             setPlayhead(seconds(selectedScene.start)
