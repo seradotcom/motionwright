@@ -172,6 +172,18 @@ describe("portable OTIO original source selection", () => {
     expect(invokeMock.mock.calls.map(row => row[0])).toEqual(["issue_effect_grant"]);
   });
 
+  it("checks whether the export is still current after receiving permission", async () => {
+    const {project,binding,input}=fixture();
+    const source={...binding,source_kind:"project_cas" as const};
+    const selectionChanged=new Error("Selection changed while waiting for permission");
+    invokeMock.mockResolvedValueOnce({token});
+    await expect(exportPortableOtioMediaBundle(project,input([source]),()=>{
+      expect(invokeMock.mock.calls.map(row=>row[0])).toEqual(["issue_effect_grant"]);
+      throw selectionChanged;
+    })).rejects.toBe(selectionChanged);
+    expect(invokeMock.mock.calls.map(row=>row[0])).toEqual(["issue_effect_grant"]);
+  });
+
   it("uses the exact saved asset identity with no caller path or implicit fallback", async () => {
     const {project,binding,input,result}=fixture();
     const source={...binding,source_kind:"project_cas" as const};

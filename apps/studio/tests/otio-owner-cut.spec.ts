@@ -121,6 +121,7 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
       __OTIO_RUNTIME_CHECKS__: number;
       __OTIO_PREVIEW_GRANTS__: number;
       __OTIO_RELEASE_INSPECTION__?: () => void;
+      __OTIO_RELEASE_GRANT__?: () => void;
     };
     const stored = sessionStorage.getItem("synthetic-otio-project");
     const snapshot = stored ? JSON.parse(stored) as typeof boot.project : structuredClone(boot.project);
@@ -176,7 +177,11 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
         if (request.effect === "project_edit") return { token: "synthetic-profile-edit-grant" };
         if (request.effect !== "import_local") throw new Error("Unexpected synthetic OTIO permission");
         runtime.__OTIO_PREVIEW_GRANTS__++;
-        if (runtime.__OTIO_PREVIEW_GRANTS__ === 1) throw "Local permission was declined.";
+        if (sessionStorage.getItem("synthetic-hold-otio-grant")) {
+          await new Promise<void>(release => { runtime.__OTIO_RELEASE_GRANT__ = release; });
+        } else if (runtime.__OTIO_PREVIEW_GRANTS__ === 1) {
+          throw "Local permission was declined.";
+        }
         return {token: "synthetic-grant-" + runtime.__OTIO_PREVIEW_GRANTS__};
       }
       if (name === "read_otio_bridge_status") {
@@ -280,5 +285,22 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
   await expect(error).toContainText("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
   await expect(inspect).toBeDisabled();
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(0);
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(0);
+
+  await page.evaluate(() => {
+    sessionStorage.removeItem("synthetic-pending-otio");
+    sessionStorage.setItem("synthetic-hold-otio-grant", "once");
+  });
+  await openStation(page);
+  await folder.fill("/owner/original-bundle");
+  await inspect.click();
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, "__OTIO_RELEASE_GRANT__"))).toBe("function");
+  await page.getByRole("button", {name: "Brief", exact: true}).click();
+  await expect(page.getByRole("region", {name: "OTIO owner cut review"})).toHaveCount(0);
+  await page.evaluate(async () => {
+    Reflect.get(window, "__OTIO_RELEASE_GRANT__")();
+    await new Promise(requestAnimationFrame);
+  });
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(1);
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(0);
 });

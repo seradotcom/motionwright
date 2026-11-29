@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightLeft, FileCheck2, ShieldAlert } from "lucide-react";
 import type { Change, Project } from "./types";
 import {
@@ -55,6 +55,12 @@ export default function OtioCutReviewWorkbench({
     ?[emptyOtioMediaBinding(project.scenes[0].id)]
     :[]);
   const fileAttempt=useRef(0);
+  useLayoutEffect(()=>()=>{fileAttempt.current++;},[]);
+  const requireCurrentBridgeSelection=(selectedScope:string,attempt:number)=>{
+    if(latest.current!==selectedScope||fileAttempt.current!==attempt){
+      throw new OtioBridgePreflightError("The original OTIO selection changed before the bridge started.");
+    }
+  };
   const inspectedSelections=useRef(new Set<string>());
   const inspectionKey=JSON.stringify([scope,bundlePath.trim(),cutOrigin,
     cutOrigin==="kdenlive"?receivedCut.trim():null,editedCut.trim()]);
@@ -133,7 +139,7 @@ export default function OtioCutReviewWorkbench({
         media_owner:mediaOwner,media_license:mediaLicense,
         authorized:true,redistributable:true,allow_synthetic:allowSynthetic,
         bindings:exportBindings,
-      });
+      },()=>requireCurrentBridgeSelection(selectedScope,attempt));
       if(latest.current!==selectedScope||fileAttempt.current!==attempt)return;
       setBundlePath(receipt.path);
       setEditedCut("edited.otio");
@@ -211,7 +217,7 @@ export default function OtioCutReviewWorkbench({
     setError(null);setStatus(null);setBridgeInspecting(true);
     try{
       const returned=await previewInstalledOtioMediaCut(project,bundlePath,editedCut,
-        cutOrigin==="kdenlive"?receivedCut:undefined);
+        cutOrigin==="kdenlive"?receivedCut:undefined,()=>requireCurrentBridgeSelection(selectedScope,attempt));
       if(latest.current!==selectedScope||fileAttempt.current!==attempt)return;
       const preview=inspectOtioCutPreview(project,JSON.stringify(returned.preview));
       setRaw(JSON.stringify(preview));
