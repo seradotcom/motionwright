@@ -1,4 +1,4 @@
-import { Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
+import { ArrowRight, Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import { previewBranchCombination } from "./api";
@@ -7,7 +7,7 @@ import { reviewHasWork, reviewProfileAnchor, reviewTimes, useReviewDraft } from 
 import type { Change, CreativeReview, Project, RationalTime, ReviewKind, ReviewStatus, Scene } from "./types";
 import { seconds } from "./types";
 import { graphReviewAnchor, isGraphReviewResource } from "./semanticGraph";
-import { canvasReviewResource, isCanvasReviewResource, reviewResourceScene } from "./reviewResource";
+import { canvasReviewResource, isCanvasReviewResource, reviewAnchorDestination, reviewResourceScene } from "./reviewResource";
 
 const reviewLabel: Record<ReviewStatus, string> = {
   open: "OPEN", resolved: "RESOLVED", dismissed: "DISMISSED", needs_recheck: "NEEDS RECHECK",
@@ -19,6 +19,7 @@ export default function ReviewWorkspace({
   commit,
   playhead,
   onSeek,
+  onOpenAnchor,
   externalResource = null,
   desktopMode = false,
 }: {
@@ -29,6 +30,7 @@ export default function ReviewWorkspace({
   commit: (change: Change) => Promise<Project>;
   playhead: number;
   onSeek: (absoluteSeconds: number) => void;
+  onOpenAnchor: (review: CreativeReview) => void;
 }) {
   const externalGraph = externalResource && isGraphReviewResource(externalResource) ? externalResource : null;
   const externalObject = externalResource && isCanvasReviewResource(externalResource) ? externalResource : null;
@@ -228,6 +230,7 @@ export default function ReviewWorkspace({
             const branch = project.branches.find((candidate) => candidate.id === review.anchor.branch_id);
             const sameBranch = review.anchor.branch_id === project.active_branch;
             const isHistorical = review.status === "needs_recheck" || !sameBranch;
+            const destination = reviewAnchorDestination(project, review);
             return (
               <article className="critique-copy" key={review.id} data-review-id={review.id}>
                 <div className="section-title-row">
@@ -250,24 +253,34 @@ export default function ReviewWorkspace({
                     {" Recorded at r"}{review.anchor.revision}.
                   </p>
                 </details>
-                {review.anchor.start && (
+                {(destination || review.anchor.start) && (
                   <div className="review-time-actions">
-                    <span className="mono">
-                      {seconds(review.anchor.start).toFixed(3)}s
-                      {review.anchor.end ? " – " + seconds(review.anchor.end).toFixed(3) + "s" : ""}
-                    </span>
-                    <button
-                      className="button compact"
-                      type="button"
-                      aria-label={"Seek to review time: " + review.body.slice(0, 60)}
-                      disabled={!sameBranch}
-                      title={sameBranch
-                        ? "Seek to stored project timestamp. This does not revalidate the historical content."
-                        : "Select the review's original branch before seeking."}
-                      onClick={() => onSeek(seconds(review.anchor.start!))}
-                    >
-                      <Clock3 size={13} aria-hidden="true" /> Jump to time
-                    </button>
+                    {destination && (
+                      <button type="button" className="button compact"
+                        aria-label={destination.node ? "Open object " + destination.node.name : "Open scene " + destination.scene.name}
+                        title={destination.node?.name ?? destination.scene.name}
+                        onClick={() => onOpenAnchor(review)}>
+                        <ArrowRight size={13} aria-hidden="true" /> {destination.node ? "Open object" : "Open scene"}
+                      </button>
+                    )}
+                    {review.anchor.start && <>
+                      <span className="mono">
+                        {seconds(review.anchor.start).toFixed(3)}s
+                        {review.anchor.end ? " – " + seconds(review.anchor.end).toFixed(3) + "s" : ""}
+                      </span>
+                      <button
+                        className="button compact"
+                        type="button"
+                        aria-label={"Seek to review time: " + review.body.slice(0, 60)}
+                        disabled={!sameBranch}
+                        title={sameBranch
+                          ? "Seek to stored project timestamp. This does not revalidate the historical content."
+                          : "Select the review's original branch before seeking."}
+                        onClick={() => onSeek(seconds(review.anchor.start!))}
+                      >
+                        <Clock3 size={13} aria-hidden="true" /> Jump to time
+                      </button>
+                    </>}
                   </div>
                 )}
                 {isHistorical && review.anchor.start && (

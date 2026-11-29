@@ -100,7 +100,7 @@ test("applied scoped changes can be inspected and undone without rewinding the p
   await expect(page.getByRole("img",{name:"Before scoped changes",exact:true})).toContainText(original.split("\n")[0]);
 });
 
-test("assistant reviews only current scoped edits and keeps draft replacement explicit", async ({ page }) => {
+test("assistant reviews only current scoped edits and keeps draft replacement explicit", async ({ page }, info) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Add scene", exact: true }).click();
   await page.getByLabel("New scene name").fill("Assistant study");
@@ -188,6 +188,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await review.getByRole("button", { name: "Return to editor", exact: true }).click();
   await expect(body).toContainText(original);
 
+  await page.getByLabel("Motion playhead", { exact: true }).fill("1.5");
   const savedRevision = await page.locator(".command-bar .revision-chip").innerText();
   await assistant.click();
   await dock.getByLabel("Editing scope").selectOption("object:" + target.id);
@@ -197,8 +198,18 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const comment = page.getByLabel("Review comment", { exact: true });
   await expect(comment).toBeFocused();
   await comment.fill("Check this body copy at its saved object anchor.");
+  await page.getByLabel("Review time anchor", { exact: true }).selectOption("playhead");
   await page.getByRole("button", { name: "Add anchored review", exact: true }).click();
   const note = page.locator("[data-review-id]").filter({ hasText: "Check this body copy at its saved object anchor." });
   await expect(note).toContainText("canvas-node:" + target.id);
   await expect(note).toContainText(savedRevision);
+  const currentRevision = await page.locator(".command-bar .revision-chip").innerText();
+  const openObject = note.getByRole("button", { name: "Open object ProductHeroReveal / body", exact: true });
+  await expect(openObject).toBeVisible();
+  await page.locator(".review-view").screenshot({ path: info.outputPath("anchored-object-review.png") });
+  await page.locator(".tree-row").first().click();
+  await openObject.press("Enter");
+  await expect(page.locator(".canvas-tree-row.selected .canvas-tree-name")).toHaveText("ProductHeroReveal / body");
+  await expect(page.getByLabel("Motion playhead", { exact: true })).toHaveValue("1.5");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(currentRevision);
 });

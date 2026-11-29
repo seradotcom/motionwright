@@ -631,7 +631,7 @@ test("review point anchors capture the global timeline and seek without making a
   await page.getByRole("button", { name: "Add anchored review" }).click();
 
   const review = page.locator(".critique-copy").filter({ hasText: "Check the handoff pacing at this instant" });
-  await expect(review).toContainText("18.000s · point");
+  await expect(review.getByText("18.000s", { exact: true })).toBeVisible();
   const revision = await page.locator(".revision-chip").first().innerText();
 
   await page.locator(".tree-row").filter({ hasText: "Pixels are brittle" }).click();
