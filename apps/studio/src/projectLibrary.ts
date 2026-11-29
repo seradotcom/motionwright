@@ -287,23 +287,25 @@ export async function createProjectWithRetainedIntent(
   storage.setItem(key, raw);
   if (storage.getItem(key) !== raw) throw new Error("The original creation request could not be retained. No operation was dispatched.");
   const copy: ProjectCreationCopy = { key, raw, value, error: null };
-  let grant: unknown;
+  let grantToken: string;
   try {
-    grant = await call("issue_project_creation_grant", { request: structuredClone(intent) });
+    const grant = await call("issue_project_creation_grant", { request: structuredClone(intent) });
+    if (!record(grant) || typeof grant.token !== "string" || !UUID.test(grant.token) || grant.token === NIL_UUID
+        || grant.effect !== "project_create" || grant.project_id !== null || grant.generation !== null
+        || grant.revision !== null || typeof grant.workspace_session !== "string" || !UUID.test(grant.workspace_session)
+        || grant.workspace_session === NIL_UUID || grant.one_time !== true
+        || typeof grant.expires_in_seconds !== "number" || grant.expires_in_seconds <= 0) {
+      throw new Error("The desktop returned an invalid creation grant.");
+    }
+    grantToken = grant.token;
   } catch (reason) {
     // This IPC only issues a grant. No creation has been sent.
     try { discardProjectCreationCopy(copy, storage); }
     catch { /* Preserve any replacement copy and report the original grant failure. */ }
     throw reason;
   }
-  if (!record(grant) || projectId(grant.token) === NIL_UUID || grant.effect !== "project_create"
-      || grant.project_id !== null || grant.generation !== null || grant.revision !== null
-      || projectId(grant.workspace_session) === NIL_UUID || grant.one_time !== true
-      || typeof grant.expires_in_seconds !== "number" || grant.expires_in_seconds <= 0) {
-    throw new Error("The desktop returned an invalid creation grant. The original request was kept for review.");
-  }
   requireCreationCopy(copy, storage);
-  const result = creationOutcome(await call("create_project", { request: { intent: structuredClone(intent), effect_grant: grant.token as string } }), intent);
+  const result = creationOutcome(await call("create_project", { request: { intent: structuredClone(intent), effect_grant: grantToken } }), intent);
   return { outcome: result, ...observeCreation(copy, result, storage) };
 }
 
