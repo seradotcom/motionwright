@@ -51,7 +51,7 @@ export default function CanvasArrangementControls({ draft, project, scene, disab
             <input id={"arrangement-" + node.id} type="checkbox" checked={selected}
               disabled={disabled || Boolean(nodeIssue && !selected)} data-node-id={node.id}
               onChange={() => toggle(node.id)}/>
-            <span><strong>{node.name}</strong><small>{node.kind} · {parent}</small>{nodeIssue && <small>{nodeIssue}</small>}</span>
+            <span><strong>{node.name}</strong><small>{node.kind.replace("_", " ")} ({parent})</small>{nodeIssue && <small>{nodeIssue}</small>}</span>
           </label>;
         })}
         {missing.map(id => <label key={id}><input type="checkbox" checked disabled={disabled} onChange={() => toggle(id)}/>

@@ -7,6 +7,7 @@ import type { ScopedSaveAttempt } from "./scopedChangeRecovery";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import ScopedPaintMotionEditor from "./ScopedPaintMotionEditor";
 import CanvasArrangementControls from "./CanvasArrangementControls";
+import { emptyArrangementSelection } from "./canvasArrangement";
 import FocusTransferControls from "./FocusTransferControls";
 import MaskWindowControls from "./MaskWindowControls";
 import MeasuredComparisonControls from "./MeasuredComparisonControls";
@@ -20,7 +21,7 @@ import {
   draftMotionInput, draftStyleInput, hydrateScopedDraft,
   draftPatch, draftTransformInput, draftTransformInvalidFields, encodeScopedDraft, keepCurrentDraftValue, queueDraftEdit, rebaseScopedDraft,
   removeDraftEdit, retainUnqueuedInputs, reviewedChangeWasCommitted, scopedDraftConflicts, scopedDraftHasWork, scopedDraftScope,
-  scopedReviewKey, selectDraftNode, unqueuedInputCount, updateDraftTransformInput,
+  scopedReviewKey, selectDraftNode, unqueuedInputCount, updateDraftArrangement, updateDraftTransformInput,
 } from "./scopedChangeDraft";
 import type { DraftEdit, ReviewedScopedChange, ScopedChangeDraft } from "./scopedChangeDraft";
 import type { CanvasNode, DeliverableProfile, Project, Scene, ScopedMutationChange } from "./types";
@@ -41,6 +42,7 @@ interface Props {
   onDismissRepair: () => void;
   initialNodeId?: string | null;
   arrangementOpen?: boolean;
+  initialArrangementNodeIds?: string[];
   selectionRequest?: { nonce: number; nodeId: string };
   assistantDraft?: ScopedChangeDraft;
   onAssistantDraftHandled?: () => void;
@@ -54,7 +56,7 @@ export default function CreativePatchWorkbench(props: Props) {
   return <ScopedEditor key={scopedDraftScope(props.project, props.scene)} {...props}/>;
 }
 
-function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, selectionRequest, assistantDraft, onAssistantDraftHandled, onOpenReview }: Props) {
+function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, initialArrangementNodeIds, selectionRequest, assistantDraft, onAssistantDraftHandled, onOpenReview }: Props) {
   const scope = scopedDraftScope(project, scene);
   const storageKey = DRAFT_STORAGE_PREFIX + scope;
   const desktop = "__TAURI_INTERNALS__" in window;
@@ -84,10 +86,19 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   const [recovery] = useState(() => {
     try {
       const raw = window.sessionStorage.getItem(storageKey);
-      return { draft: raw ? hydrateScopedDraft(decodeScopedDraft(raw, scope), project, scene)
-        : pendingSaves.attempts[0]?.draft ?? freshDraft(), blocked: false, error: null as string | null };
+      const saved = raw ? hydrateScopedDraft(decodeScopedDraft(raw, scope), project, scene)
+        : pendingSaves.attempts[0]?.draft ?? freshDraft();
+      let draft = saved;
+      const selectionHeld = Boolean(initialArrangementNodeIds && (busy || needsRecovery || saved.nativeSource));
+      if (initialArrangementNodeIds && !selectionHeld) {
+        draft = updateDraftArrangement(saved, {
+          action: (saved.arrangement ?? emptyArrangementSelection()).action,
+          nodeIds: initialArrangementNodeIds,
+        });
+      }
+      return { draft, blocked: false, error: null as string | null, selectionHeld };
     } catch {
-      return { draft: freshDraft(), blocked: true,
+      return { draft: freshDraft(), blocked: true, selectionHeld: Boolean(initialArrangementNodeIds),
         error: "The saved draft could not be restored. Its recovery copy has been left untouched; your project is unchanged." };
     }
   });
@@ -99,7 +110,9 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   const [pending, setPending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(recovery.selectionHeld
+    ? "Resolve the current proposal or recovery before bringing in a new object selection."
+    : null);
   const epoch = useRef(0);
   const inFlight = useRef(false);
   const nativeSource = draft.nativeSource;

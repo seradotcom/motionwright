@@ -3326,6 +3326,64 @@ select:focus {
 }
 .canvas-panel-heading span { color: var(--muted); font-size: 11px; font-weight: 500; }
 
+.canvas-selection-toggle {
+  min-height: 25px;
+  border: 0;
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.canvas-selection-toggle:hover:not(:disabled),
+.canvas-selection-toggle[aria-pressed="true"] {
+  background: var(--accent-wash);
+  color: var(--text);
+}
+
+.canvas-selection-summary {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+  font-size: 12px;
+}
+
+.canvas-selection-summary p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.canvas-selection-summary .button {
+  margin-top: 4px;
+}
+
+.canvas-workspace[data-selecting] .canvas-tree-list {
+  gap: 2px;
+  padding-inline: 4px;
+}
+
+.canvas-tree-row:has(.canvas-tree-trailing svg) {
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+}
+
+.canvas-tree-trailing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.canvas-tree-trailing [aria-hidden="true"] {
+  color: var(--accent);
+}
+
+.canvas-object-inspector:not([hidden]) { display: contents; }
+.canvas-workspace[data-selecting] .canvas-object { cursor: pointer; }
+
 .canvas-tree-list {
   display: grid;
   padding: 4px 0;
@@ -3721,7 +3779,7 @@ select:focus {
   margin: 8px 0 0;
 }
 
-.canvas-properties > .button.full {
+.canvas-object-inspector > .button.full {
   width: calc(100% - 20px);
   margin: 0 10px 10px;
 }
