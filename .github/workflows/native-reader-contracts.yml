@@ -318,7 +318,7 @@ jobs:
                    'workflow_source_sha': admission['workflow_source_sha'],
                    'workflow_sha256': admission['workflow_sha256'],
                    'github': admission['github'], 'source_sha256': files,
-                   'expected_module_counts': {'test_bridge.py': 144, 'test_native_mlt_public_artifact.py': 21}}
+                   'expected_module_counts': {'test_bridge.py': 145, 'test_native_mlt_public_artifact.py': 21}}
           (root / 'source-before.json').write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
           PY
 

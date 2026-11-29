@@ -32,13 +32,14 @@ RUNNER = "tooling/ci_test_runner.py"
 CALLER = "tooling/tests/test_ci_otio_alab_readonly.py"
 BRIDGE = "tooling/otio-media/test_bridge.py"
 CUSTODY_TEST_COUNT = 18
+BRIDGE_TEST_COUNT = 145
 CALLER_CASES = ((CALLER, 45), (CONTROL, CUSTODY_TEST_COUNT))
 PROFILES = {
     "g0": {"job": "verified-native-rust-otio-and-open-timeline-io",
            "reports": (("alab-caller-g0", CALLER_CASES),)},
     "alab": {"job": "admitted-native-kdenlive-gui", "reports": (
         ("alab-caller-source-controls", CALLER_CASES),
-        ("alab-owner-source-controls", ((BRIDGE, 144),)))},
+        ("alab-owner-source-controls", ((BRIDGE, BRIDGE_TEST_COUNT),)))},
 }
 REPORT_LIMIT, STREAM_LIMIT, TOTAL_LIMIT = 512 * 1024, 1024 * 1024, 8 * 1024 * 1024
 OUTPUT_NAMES = ("source-control-originals.tar", "source-control-custody.json")
