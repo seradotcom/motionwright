@@ -79,7 +79,7 @@ export default function CreativeRuntimeDoctorPanel({
     <header className="creative-doctor-heading">
       <div><ScanSearch size={18} aria-hidden="true"/><div>
         <h3>Creative runtime doctor</h3>
-        <p>Read-only, project-scoped diagnosis · exact Native SDK source pin</p>
+        <p>Read-only checks for this project</p>
       </div></div>
       <span className="creative-doctor-source">SDK {nativeSdk.pinned_revision.slice(0,12)}…</span>
     </header>
@@ -150,8 +150,8 @@ export default function CreativeRuntimeDoctorPanel({
       </div>
       <div className="creative-doctor-closure">
         <ShieldAlert size={16} aria-hidden="true"/>
-        <p>Project {report.project_id.slice(0,8)}… · generation {report.generation.slice(0,8)}…
-          . Ready for native production: <strong>No</strong>.
+        <p>Project {report.project_id.slice(0,8)}… (generation {report.generation.slice(0,8)}…).
+          {" "}Ready for native production: <strong>No</strong>.
           {" "}{report.broker_dispatch_performed
             ? "Authenticated read-only Broker observations are included. They do not establish native rendering, source readback, a signed package or human creative approval."
             : "A source declaration, compatible CLI and this local preflight do not establish a live Broker handshake, installed provider, media acceptance, signed package or human creative approval."}

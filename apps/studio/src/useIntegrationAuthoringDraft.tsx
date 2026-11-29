@@ -298,8 +298,8 @@ export function IntegrationRecoveryFeedback({editor}:{editor:IntegrationEditor})
         <summary>Local integration copies ({session.copies.length}{session.limited?"+":""})</summary>
         <p>These are author-input copies, not package trust, remote acceptance or permission to replay a request.</p>
         {session.copies.map(copy=><article key={copy.key}>
-          <strong>{copy.value?"Retained input":"Unreadable original bytes"} · {copy.writerId.slice(0,8)}</strong>
-          {copy.value&&<span> · source r{copy.value.draft.baseRevision}{integrationUnknown(copy.value.draft)?" · unknown attempt":""}</span>}
+          <strong>{copy.value?"Retained input":"Unreadable original bytes"} (copy {copy.writerId.slice(0,8)})</strong>
+          {copy.value&&<span>Source revision r{copy.value.draft.baseRevision}{integrationUnknown(copy.value.draft)?", outcome unknown":""}</span>}
           <button type="button" className="button secondary compact" onClick={()=>editor.download(copy)}>Download copy {copy.writerId.slice(0,8)}</button>
           <button type="button" className="button secondary compact" disabled={editor.busy||integrationUnknown(draft)||!copy.value}
             onClick={()=>editor.restore(copy)}>Restore copy {copy.writerId.slice(0,8)}</button>

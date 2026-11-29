@@ -84,7 +84,7 @@ function detailFor(row: Row) {
   if (successfulReplays) parts.push(successfulReplays + " successful replays");
   if (tier) parts.push(tier + " evidence");
   if (status) parts.push(status.replaceAll("_", " "));
-  return parts.join(" · ") || "Canonical Semwright evidence";
+  return parts.join(", ") || "Canonical Semwright evidence";
 }
 
 function slugify(value: string) {
@@ -424,13 +424,14 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
         <div>
           <strong>
             {available
-              ? "Semwright core is the workflow authority."
-              : "No live workflow evidence is being presented."}
+              ? "Semwright connected"
+              : "Live workflows unavailable"}
           </strong>
           <span>
             {available
-              ? "Actions use the connected Semwright session and its current permissions."
-              : overview?.reason ?? "Workflow evidence is unavailable until the desktop boundary is configured."}
+              ? "Actions use the current session's permissions."
+              : overview?.status === "browser_demo" ? "Connect Semwright in Desktop to inspect live workflows."
+                : overview?.reason ?? "Check the Semwright connection in Runtime settings."}
           </span>
           {overview?.connection_identity ? (
             <code title={overview.connection_identity}>
