@@ -8,7 +8,7 @@ test("ProductStage requires authorship, reflows original generic UI and preserve
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene").selectOption({label:"Owned generic screen"});
   await page.getByRole("button",{name:"ProductStage",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"ProductStage"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"ProductStage",exact:true})).toBeFocused();
   await expect(page.getByRole("button",{name:"Add ProductStage to scene"})).toBeDisabled();
   await expect(page.getByText(/Original-content rights must be explicitly declared/)).toBeVisible();
   await page.getByLabel("ProductStage rights attestation").fill("I made this original generic UI graphic and authorize this preview.");
@@ -26,9 +26,15 @@ test("ProductStage requires authorship, reflows original generic UI and preserve
   await page.getByRole("button",{name:"Update ProductStage"}).click();
   await expect(page.getByRole("img",{name:/ProductStage generic_handset 16:9/}))
     .toContainText("Better original flow");
-  await page.getByRole("button",{name:"Edit stage objects"}).click();
-  await expect(page.getByRole("button",{name:"Canvas object ProductStage / screen_heading",exact:true}))
-    .toContainText("Better original flow");
+  const editCanvas=page.getByRole("button",{name:"Edit stage objects",exact:true});
+  await editCanvas.click();
+  const headingObject=page.getByRole("button",{name:"Canvas object ProductStage / screen_heading",exact:true});
+  const id=await headingObject.getAttribute("data-node-id");
+  await expect(page.getByLabel("Canvas object tree").locator('button[data-node-id="'+id+'"]')).toBeFocused();
+  await expect(headingObject).toContainText("Better original flow");
+  await page.getByRole("button",{name:"Back to ProductStage",exact:true}).click();
+  await expect(editCanvas).toBeFocused();
+  await expect(page.getByLabel("ProductStage heading")).toHaveValue("Better original flow");
 });
 test("ProductStage rejects unreviewed third-party captures and oversized screen copy",async({page})=>{
   await page.goto("/");

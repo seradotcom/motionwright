@@ -696,6 +696,7 @@ export default function CanvasWorkspace({
   onReturnToReview,
   onReturnToProcedural,
   onReturnToMeasured,
+  onReturnToStage,
   onReturnToDistillation,
   onReturnToEvaluation,
   craftContext,
@@ -721,6 +722,7 @@ export default function CanvasWorkspace({
   onReturnToReview?: () => void;
   onReturnToProcedural?: () => void;
   onReturnToMeasured?: () => void;
+  onReturnToStage?: () => void;
   onReturnToDistillation?: () => void;
   onReturnToEvaluation?: () => void;
   craftContext?: CraftSourceContext;
@@ -1274,6 +1276,8 @@ export default function CanvasWorkspace({
           {visualSystemAction}
           {onReturnToEvaluation && <button type="button" className="button compact" disabled={arrangingDisabled}
             onClick={onReturnToEvaluation}><ArrowLeft size={14} aria-hidden="true" /> Back to Creative evaluation</button>}
+          {onReturnToStage && <button type="button" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToStage}><ArrowLeft size={14} aria-hidden="true" /> Back to ProductStage</button>}
           {onReturnToMeasured && <button type="button" className="button compact" disabled={arrangingDisabled}
             onClick={onReturnToMeasured}><ArrowLeft size={14} aria-hidden="true" /> Back to Measured data</button>}
           {onReturnToProcedural && <button type="button" className="button compact" disabled={arrangingDisabled}
