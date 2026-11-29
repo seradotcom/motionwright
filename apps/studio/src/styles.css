@@ -2206,6 +2206,73 @@ select:focus {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.narrative-editorial {
+  display: grid;
+  gap: 14px;
+  max-inline-size: 1120px;
+  margin-block-start: 24px;
+  padding-block-start: 18px;
+  border-block-start: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+}
+.narrative-editorial > :is(h3, p) { margin: 0; }
+.narrative-editorial p { color: var(--muted); }
+.narrative-editorial fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+}
+.narrative-editorial legend {
+  max-inline-size: 100%;
+  padding-inline: 5px;
+  font-weight: 650;
+}
+.narrative-editorial label {
+  display: grid;
+  gap: 4px;
+  margin-block: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.narrative-editorial :is(input, textarea, select) { min-inline-size: 0; }
+.narrative-editorial .button {
+  max-inline-size: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+}
+.narrative-editorial pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.narrative-allocation h4 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.narrative-allocation-scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+.narrative-allocation-scroll:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.narrative-allocation table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  text-align: start;
+  font-size: 12px;
+}
+.narrative-allocation :is(th, td) {
+  padding: 6px 8px;
+  border-block-end: 1px solid var(--border-soft);
+  text-align: start;
+  overflow-wrap: normal;
+}
+.narrative-allocation th { color: var(--muted); }
 .review-count,
 .review-anchor-meta {
   color: var(--muted);
