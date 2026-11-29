@@ -342,8 +342,30 @@ test("visual system commits a new version and project style lock is enforceable"
   await page.goto("/");
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
 
+  const launcher = page.getByRole("button", { name: "Visual system", exact: true });
+  const playhead = page.getByRole("slider", { name: "Motion playhead" });
+  await playhead.fill("1.25");
+  await launcher.press("Enter");
+  await expect(page.getByRole("heading", { name: "Visual system", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
   const systemName = page.getByLabel("Visual system name");
   await expect(systemName).toHaveValue("Cut Room Ledger");
+  await expect(systemName).toBeFocused();
+  const saved = page.getByRole("img", { name: "Saved composition" });
+  const draft = page.getByRole("img", { name: "Working composition" });
+  await expect(saved).toHaveAttribute("viewBox", "0 0 1920 1080");
+  await expect(draft).toHaveAttribute("viewBox", "0 0 1920 1080");
+  await expect(page.getByText("1.25 s", { exact: true })).toBeVisible();
+  const ink = page.getByLabel("Palette tokens value 1");
+  const savedInk = await ink.inputValue();
+  await ink.fill("#101316");
+  await expect(page.getByText("Low contrast", { exact: true })).toBeVisible();
+  await ink.fill(savedInk);
+  await expect(page.getByText("Low contrast", { exact: true })).toHaveCount(0);
+  const layer = page.getByLabel("Title typeface");
+  await layer.selectOption("Georgia");
+  await expect(draft.locator("text[font-family^=Georgia]")).toHaveCount(1);
+  await expect(saved.locator("text[font-family^=Georgia]")).toHaveCount(0);
   await systemName.fill("Cut Room Ledger Review");
   await page.getByRole("button", { name: "Commit visual system", exact: true }).click();
 
@@ -357,6 +379,13 @@ test("visual system commits a new version and project style lock is enforceable"
   await page.getByRole("button", { name: "Unlock style", exact: true }).click();
   await expect(page.getByRole("button", { name: "Protect style", exact: true })).toBeVisible();
   await expect(systemName).toBeEnabled();
+  await expect(saved.locator("text[font-family^=Georgia]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Review font rights" }).click();
+  await expect(page.getByRole("heading", { name: "Font rights" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Back to Canvas", exact: true }).click();
+  await expect(launcher).toBeFocused();
+  await expect(playhead).toHaveValue("1.25");
 });
 
 test("canvas hierarchy style relations and safe removal are versioned", async ({ page }) => {

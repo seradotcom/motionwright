@@ -2768,7 +2768,7 @@ export default function App() {
       case "Canvas":
         return <CanvasWorkspace project={project} scene={selectedScene} commit={commit}
           commitRequired={commitCamera} commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch}
-          playhead={playhead} onSeek={seekTo} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
+          playhead={playhead} onSeek={seekTo} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
           onReturnToReview={returnToReview}
           onReturnToComparison={activeFramingReturn && selectedScene ? () => {

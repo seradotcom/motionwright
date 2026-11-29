@@ -1,0 +1,279 @@
+.workspace-scroll.visual-system-view {
+  padding: clamp(12px, 2.5vw, 30px);
+}
+
+.visual-language-editor {
+  --visual-control-gap: 8px;
+  display: grid;
+  gap: 14px;
+  max-inline-size: 1280px;
+  margin-inline: auto;
+  container: visual-system / inline-size;
+}
+
+.visual-language-editor :is(h2, h3, p, figure) { margin: 0; }
+.visual-language-editor :is(h2, h3)[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.visual-back { justify-self: start; }
+
+.visual-language-head,
+.visual-language-lock,
+.visual-comparison-meta,
+.visual-section-title,
+.visual-comparison-frame figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--visual-control-gap);
+}
+
+.visual-language-head h2 {
+  font-size: clamp(24px, 3vw, 36px);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 680;
+}
+
+.visual-language-head strong,
+.visual-language-lock > span,
+.visual-comparison-meta p,
+.visual-comparison-time,
+.visual-empty {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.visual-language-head strong {
+  display: block;
+  margin-block-start: 6px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.visual-system-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 380px) auto;
+  justify-content: space-between;
+  align-items: end;
+  gap: var(--visual-control-gap);
+}
+
+.visual-language-lock {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.visual-draft-status:empty { display: none; }
+
+.visual-workspace-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding-block: 14px;
+  border-block: 1px solid var(--border-soft);
+}
+
+.visual-comparison {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.visual-comparison-meta {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.visual-comparison-meta h3 { font-size: 16px; }
+.visual-comparison-meta p { margin-block-start: 2px; }
+
+.visual-comparison-time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+  overflow-wrap: anywhere;
+}
+
+.visual-comparison-time time,
+.visual-comparison-contrast strong { font-variant-numeric: tabular-nums; }
+
+.visual-comparison-frames {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(6px, 1.2vw, 14px);
+}
+
+.visual-comparison-frame {
+  min-width: 0;
+  padding: clamp(6px, 1vw, 12px);
+  border-radius: var(--panel-radius);
+  background-color: var(--surface-1);
+}
+
+.visual-comparison-frame figcaption {
+  min-height: 23px;
+  margin-block-end: 5px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.visual-draft-indicator {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: var(--accent-wash);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.visual-comparison-viewport {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: auto;
+  border-radius: 4px;
+  background-color: var(--surface-2);
+}
+
+.visual-comparison-viewport .production-study {
+  width: 100%;
+  height: 100%;
+}
+
+.visual-comparison-viewport p {
+  padding: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.visual-comparison-contrast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+  padding-block-start: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.visual-comparison-contrast strong { color: var(--text); }
+.visual-comparison-contrast[data-low] :last-child { color: var(--warning); }
+
+.visual-comparison-controls,
+.visual-field,
+.visual-editor-section,
+.visual-list {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: var(--visual-control-gap);
+}
+
+.visual-system-name { max-inline-size: 380px; }
+.visual-comparison-controls .visual-field { max-inline-size: 380px; }
+.visual-fonts-link { justify-self: start; }
+
+.visual-editor-section {
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border-soft);
+}
+
+.visual-comparison-controls .visual-editor-section {
+  padding: 0;
+  border: 0;
+}
+
+.visual-section-title {
+  color: var(--text);
+  font-weight: 650;
+  font-size: 13px;
+}
+
+.visual-section-title h3 { font: inherit; }
+
+.visual-language-editor :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding-inline: 8px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+
+.visual-language-editor select { padding-inline-end: 22px; }
+
+.visual-language-editor :is(input, select):disabled {
+  background: var(--surface-1);
+  color: var(--dim);
+}
+
+.visual-language-editor :is(.token-row, .rule-row, .font-row, .motion-row) {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+}
+
+.visual-language-editor .token-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) 26px; }
+.visual-language-editor .token-row:has(.visual-color-swatch) { grid-template-columns: 14px minmax(0, 1fr) minmax(0, 1.3fr) 26px; }
+.visual-language-editor .rule-row { grid-template-columns: minmax(0, 1fr) 26px; }
+.visual-language-editor .font-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 150px) 26px; }
+.visual-language-editor .motion-row { grid-template-columns: minmax(0, 1fr) minmax(0, 100px) minmax(0, 170px) 26px; }
+.visual-language-editor .motion-meaning { grid-column: 1 / -1; }
+
+.visual-color-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.visual-language-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border-soft);
+}
+
+.visual-validation {
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+@container visual-system (max-width: 460px) {
+  .visual-system-settings { grid-template-columns: minmax(0, 1fr); }
+
+  .visual-language-editor .font-row,
+  .visual-language-editor .motion-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.75fr) 26px;
+  }
+
+  .visual-language-editor :is(.font-row, .motion-row) select {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+@container visual-system (min-width: 735px) {
+  .visual-workspace-comparison {
+    grid-template-columns: minmax(0, 2.2fr) minmax(235px, 1fr);
+  }
+
+  .visual-comparison-controls {
+    border-inline-start: 1px solid var(--border-soft);
+    padding-inline-start: 18px;
+  }
+}

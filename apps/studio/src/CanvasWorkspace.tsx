@@ -15,7 +15,7 @@ import { sampledSceneCamera } from "./cameraReframe";
 import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, staticNativeGroupAncestors, staticNativeGroupParent } from "./nativeGroupHierarchy";
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
-import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Move, Scan, Square, Tags, Type, Unlock } from "lucide-react";
+import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Move, Palette, Scan, Square, Tags, Type, Unlock } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
@@ -682,6 +682,7 @@ export default function CanvasWorkspace({
   refreshScopedProject,
   playhead,
   onSeek,
+  onPause,
   profile,
   busy = false,
   timelineRequest,
@@ -701,6 +702,7 @@ export default function CanvasWorkspace({
   refreshScopedProject: (source: Project) => Promise<Project>;
   playhead: number;
   onSeek: (absoluteSeconds: number) => void;
+  onPause: () => void;
   profile: Project["deliverables"][number] | null;
   busy?: boolean;
   timelineRequest?: TimelineEditorRequest | null;
@@ -725,6 +727,8 @@ export default function CanvasWorkspace({
   const [scopedSelectionRequest,setScopedSelectionRequest] = useState<{nonce:number;nodeId:string}|undefined>(undefined);
   const addPending = useRef(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const [visualOrigin, setVisualOrigin] = useState<{ scope: string; playhead: number; sceneTime: number } | null>(null);
+  const visualLauncher = useRef<HTMLButtonElement>(null);
   const creationScope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id ?? null]);
   const showArrangement = scopedToolScope === creationScope;
   const arrangementSelection = selection?.scope === creationScope ? selection.nodeIds : null;
@@ -785,6 +789,7 @@ export default function CanvasWorkspace({
   useEffect(() => {
     setAddError(null);
     setGestureStatus(null);
+    setVisualOrigin(null);
     setScopedToolScope(null);
     setSelection(null);
     setScopedSelectionRequest(undefined);
@@ -807,6 +812,7 @@ export default function CanvasWorkspace({
     if (!timelineRequest || timelineRequest.scope!==timelineSelectionScope(project) || timelineRequest.sceneId!==scene?.id
       || timelineRequest.selection.kind!=="object" || !scene.nodes.some(node=>node.id===timelineRequest.selection.id)) return;
     setSelection(null);
+    setVisualOrigin(null);
     setSelectedNodeId(timelineRequest.selection.id); setScopedToolMode("motion"); setScopedToolScope(creationScope);
     setScopedSelectionRequest({nonce:timelineRequest.nonce,nodeId:timelineRequest.selection.id});
     onTimelineRequestHandled?.(timelineRequest.nonce);
@@ -866,12 +872,36 @@ export default function CanvasWorkspace({
     setNativeEndFrame(30);
   }, [selectedNode?.id, project.generation]);
 
+  const openVisualSystem = () => {
+    cancelDrag("Canvas gesture canceled before opening the visual system.");
+    onPause();
+    const elapsed = scene ? playhead - seconds(scene.start) : 0;
+    const lastTime = scene ? Math.max(0, seconds(scene.duration) - 0.001) : 0;
+    const sceneTime = exactMotionTime ? seconds(exactMotionTime) : Math.max(0, Math.min(elapsed, lastTime));
+    setVisualOrigin({ scope: creationScope, playhead, sceneTime });
+  };
+  const visualSystemAction = <button type="button" className="button compact" ref={visualLauncher}
+    disabled={busy || addBusy || gesturePending.current} onClick={openVisualSystem}>
+    <Palette size={15} aria-hidden="true" /> Visual system
+  </button>;
+
+  if (visualOrigin?.scope === creationScope) {
+    return <div className="workspace-scroll visual-system-view">
+      <VisualLanguageEditor project={project} scene={scene} sceneTime={visualOrigin.sceneTime}
+        selectedNodeId={selectedNodeId} captureSources={captureSources} commit={async change => { await commitRequired(change); }} onBack={() => {
+          if (playhead !== visualOrigin.playhead) onSeek(visualOrigin.playhead);
+          setVisualOrigin(null);
+          requestAnimationFrame(() => visualLauncher.current?.focus());
+        }} />
+    </div>;
+  }
+
   if (!scene) {
     return (
       <div className="empty-workspace">
         <Move size={24} />
         <strong>Select a scene</strong>
-        <span>Canvas edits are scoped to stable scene and object identities.</span>
+        {visualSystemAction}
       </div>
     );
   }
@@ -1225,6 +1255,7 @@ export default function CanvasWorkspace({
           <span>{scene.name}</span>
         </div>
         <div className="canvas-toolbar-state">
+          {visualSystemAction}
           {onReturnToReview && <button type="button" className="button compact"
             disabled={arrangingDisabled} onClick={onReturnToReview}>
             <ArrowLeft size={14} aria-hidden="true" /> Back to review
@@ -1716,7 +1747,6 @@ export default function CanvasWorkspace({
             project={project} scene={scene} profile={profile}
             sceneTime={scenePlayhead} onSelectNode={selectNode}
           />
-          <VisualLanguageEditor project={project} commit={async change => { await commitRequired(change); }} />
           </div>
         </aside>
       </div>
