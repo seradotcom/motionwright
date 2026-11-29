@@ -715,7 +715,7 @@ export async function readOtioBridgeStatus(project: Project): Promise<OtioBridge
  * permissioned export. User-selected original MP4s must already be saved
  * as SHA-bound Project assets; owner rights are expressly declared. */
 export async function exportPortableOtioMediaBundle(
-  project: Project, input: OtioPortableMediaExportInput,
+  project: Project, input: OtioPortableMediaExportInput, beforeDispatch?: () => void,
 ): Promise<OtioPortableMediaExportReceipt> {
   if (!isTauri()) throw new Error("Original media-bound OTIO export requires Motionwright desktop.");
   const destination = input.destination.trim();
@@ -744,6 +744,7 @@ export async function exportPortableOtioMediaBundle(
     throw new OtioBridgePreflightError("Select the saved original video assets, their source modes and explicit redistribution rights before exporting.");
   }
   const effectGrant = await issueOtioBridgeGrant("deliver_local", project, destination);
+  beforeDispatch?.();
   const receipt = await invoke<OtioPortableMediaExportReceipt>("export_portable_otio_media_bundle", {
     request: {
       project_id: project.id, generation: project.generation, revision: project.revision,
@@ -805,7 +806,7 @@ export async function chooseOtioMediaBundleFolder(project: Project): Promise<str
  * This previews a cut. It never applies or relinks foreign media. */
 export async function previewInstalledOtioMediaCut(
   project: Project, originalBundle: string, editedFilename: string,
-  receivedFilename?: string,
+  receivedFilename?: string, beforeDispatch?: () => void,
 ): Promise<InstalledOtioCutPreview> {
   if (!isTauri()) throw new Error("Verified OTIO media review requires Motionwright desktop.");
   const bundle = originalBundle.trim();
@@ -825,6 +826,7 @@ export async function previewInstalledOtioMediaCut(
     throw new OtioBridgePreflightError("The original OTIO bundle selection exceeds the local permission scope.");
   }
   const effectGrant = await issueOtioBridgeGrant("import_local", project, subject);
+  beforeDispatch?.();
   const response = await invoke<InstalledOtioCutPreview>("preview_otio_media_cut", {
     request: {
       project_id: project.id, generation: project.generation, revision: project.revision,
