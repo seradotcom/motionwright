@@ -6,7 +6,7 @@ import { useLocalAudioElement } from "./audioReviewPlayback";
 import "./audio-review.css";
 
 type Props = { project: Project; request: AudioReviewRequest; playhead: number; editorialPlaying: boolean;
-  onSeek: (seconds: number) => void; onClose: () => void };
+  editorialSeekSequence: number; onSeek: (seconds: number, origin?: "native-audio") => void; onClose: () => void };
 export default function AudioReviewTransport(props: Props) {
   const inspection = useMemo(() => {
     try {
@@ -24,9 +24,13 @@ export default function AudioReviewTransport(props: Props) {
       </section>;
 }
 
-function MappedAudioReview({ project, request, clock, playhead, editorialPlaying, onSeek, onClose }: Props & { clock: AudioReviewClock }) {
+function MappedAudioReview({
+  project, request, clock, playhead, editorialPlaying, editorialSeekSequence, onSeek, onClose,
+}: Props & { clock: AudioReviewClock }) {
   const [url, setUrl] = useState<string | undefined>();
   const player = useLocalAudioElement();
+  const { ownsPlayback, pause: releasePlayback } = player;
+  const handledEditorialSeek = useRef(editorialSeekSequence);
   const [ready, setReady] = useState(false), readyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -45,13 +49,18 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
     }
     if (lastEmitted.current === null || Math.abs(mapped - lastEmitted.current) >= .5 / clock.sampleRate) {
       lastEmitted.current = mapped;
-      live.current.onSeek(mapped);
+      live.current.onSeek(mapped, "native-audio");
     }
   };
   const tick = () => {
-    publish();
     const element = player.element.current;
-    if (element && !element.paused && !element.ended) frame.current = requestAnimationFrame(tick);
+    // A frame queued before ownership changes can run before the pause event.
+    if (!element || element.paused || element.ended || !ownsPlayback()) {
+      frame.current = null;
+      return;
+    }
+    publish();
+    if (!element.paused && !element.ended) frame.current = requestAnimationFrame(tick);
     else frame.current = null;
   };
   useEffect(() => {
@@ -61,13 +70,17 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
   useEffect(() => {
     const element = player.element.current;
     if (!element) return;
+    const editorialSeek = handledEditorialSeek.current !== editorialSeekSequence;
+    handledEditorialSeek.current = editorialSeekSequence;
     if (editorialPlaying) {
-      suppressPauseSample.current = true; element.pause(); stopFrame();
+      suppressPauseSample.current = true; releasePlayback(); stopFrame();
       setNotice("Audio paused while the design preview is playing.");
       return;
     }
-    if (lastEmitted.current !== null && Math.abs(playhead - lastEmitted.current) < .5 / clock.sampleRate) return;
-    suppressPauseSample.current = true; element.pause(); stopFrame();
+    // A queued playhead sample is passive while this decoder owns playback.
+    if (!editorialSeek && (ownsPlayback() || (element.seeking
+      && (editorSeek.current === null || Math.abs(element.currentTime - editorSeek.current) >= .5 / clock.sampleRate)))) return;
+    suppressPauseSample.current = true; releasePlayback(); stopFrame();
     if (!readyRef.current) return;
     const next = projectToAudioMedia(clock, playhead);
     if (next === null) {
@@ -78,7 +91,7 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
       editorSeek.current = next; element.currentTime = next;
     }
     lastEmitted.current = playhead; setNotice(null);
-  }, [playhead, editorialPlaying, clock]);
+  }, [playhead, editorialPlaying, editorialSeekSequence, clock, ownsPlayback, releasePlayback]);
   const metadata = () => {
     const element = player.element.current;
     if (!element) return;

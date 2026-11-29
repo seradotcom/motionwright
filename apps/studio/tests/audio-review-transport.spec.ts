@@ -84,7 +84,13 @@ test("actual MP4 and original WAV share playback ownership, seeks and unmount cl
   await expect.poll(()=>video.evaluate(node=>(node as HTMLVideoElement).paused)).toBe(true);
   await expect.poll(()=>audio.evaluate(node=>(node as HTMLAudioElement).paused)).toBe(false);
   // Seeking in paused native controls deliberately takes the timeline back.
-  await video.evaluate(node=>{(node as HTMLVideoElement).currentTime=2.25;});
+  await video.evaluate(node=>{
+    const player=node as HTMLVideoElement;
+    player.currentTime=2.25;
+    if(!player.seeking)throw Error("Expected a pending decoder seek");
+    // Flush an already queued WAV playhead sample before the video seeking event.
+    document.getElementById("fixture-publish-wav-clock")!.click();
+  });
   await expect.poll(()=>audio.evaluate(node=>(node as HTMLAudioElement).paused)).toBe(true);
   await expect(page.getByLabel("Observed project playhead")).toHaveText("2.250000");
   await video.evaluate(async node=>{await (node as HTMLVideoElement).play();});

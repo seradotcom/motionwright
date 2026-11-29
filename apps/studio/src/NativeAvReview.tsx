@@ -84,8 +84,7 @@ export default function NativeAvReview({
   const metadata = storedMetadata?.key === readKey ? storedMetadata.value : null;
   const setMetadata = (value: string | null) => storeMetadata({ key: readKey, value });
   const localPlayer = useLocalMediaElement<HTMLVideoElement>();
-  const { element: videoRef, pause: releasePlayback } = localPlayer;
-  const lastReportedMediaTimeRef = useRef<number | null>(null);
+  const { element: videoRef, pause: releasePlayback, ownsPlayback } = localPlayer;
   const editorSeekRef = useRef<number | null>(null);
   const handledEditorialSeek = useRef(editorialSeekSequence);
   // React Strict Mode replays effect setup/cleanup during mount. Reuse the
@@ -97,7 +96,6 @@ export default function NativeAvReview({
     let objectUrl: string | null = null;
     setPlayback({ kind: "loading" });
     setMetadata(null);
-    lastReportedMediaTimeRef.current = null;
     editorSeekRef.current = null;
     const existing = pendingRef.current;
     const promise = existing?.key === readKey ? existing.promise
@@ -153,18 +151,14 @@ export default function NativeAvReview({
     const requested = Math.max(0, seekTimeSeconds);
     const editorialSeek = handledEditorialSeek.current !== editorialSeekSequence;
     handledEditorialSeek.current = editorialSeekSequence;
-    // A media clock update should not seek the decoder back to itself;
-    // explicit editor stepping or timeline scrubbing *does* change the source.
-    if (!editorialSeek && lastReportedMediaTimeRef.current !== null &&
-      Math.abs(lastReportedMediaTimeRef.current - requested) < 0.015) {
-      lastReportedMediaTimeRef.current = null;
-      return;
-    }
+    // The decoder queues its seeking event. Preserve a seek from the media
+    // controls while an older playhead sample from another player arrives.
+    if (!editorialSeek && (ownsPlayback() || (player.seeking
+      && (editorSeekRef.current === null || Math.abs(player.currentTime - editorSeekRef.current) >= 0.015)))) return;
     if (editorialSeek || Math.abs(player.currentTime - requested) >= 0.015) {
-      lastReportedMediaTimeRef.current = null;
       // An explicit editor seek hands the clock back to the editor. Continuing
       // playback here would immediately overwrite the exact selected frame.
-      player.pause();
+      releasePlayback();
       try {
         editorSeekRef.current = requested;
         player.currentTime = requested;
@@ -172,7 +166,7 @@ export default function NativeAvReview({
         // Some WebViews require loadedmetadata; that event re-applies the seek.
       }
     }
-  }, [playback.kind, seekTimeSeconds, editorialSeekSequence]);
+  }, [playback.kind, seekTimeSeconds, editorialSeekSequence, ownsPlayback, releasePlayback]);
 
   useLayoutEffect(() => {
     // A decoder can still emit timeupdate after pause. Release its clock
@@ -233,10 +227,9 @@ export default function NativeAvReview({
               editorSeekRef.current = null;
           }}
           onTimeUpdate={(event) => {
-            if (visibleKey.current !== readKey || !localPlayer.ownsPlayback()) return;
+            if (visibleKey.current !== readKey || !ownsPlayback()) return;
             const current = event.currentTarget.currentTime;
             if (!Number.isFinite(current)) return;
-            lastReportedMediaTimeRef.current = current;
             onMediaTime?.(current);
           }}
           onError={() => {

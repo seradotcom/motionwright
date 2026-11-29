@@ -1911,7 +1911,7 @@ export default function App() {
 
   // All visual workspaces seek the same project-global editorial clock.
   // A seek is a view operation, not a creative project mutation.
-  const seekTo = useCallback((requestedSeconds: number, origin: "editorial" | "native-av" = "editorial") => {
+  const seekTo = useCallback((requestedSeconds: number, origin: "editorial" | "native-av" | "native-audio" = "editorial") => {
     if (!project || !Number.isFinite(requestedSeconds)) return;
     if (origin === "editorial") setEditorialSeekSequence(sequence => sequence + 1);
     const next = Math.max(0, Math.min(projectTimelineDuration(project), requestedSeconds));
@@ -2581,7 +2581,7 @@ export default function App() {
 
       {audioReviewSession&&<AudioReviewTransport key={audioReviewSession.key}
         project={project} request={audioReviewSession.request} playhead={playhead} editorialPlaying={playing}
-        onSeek={seekTo} onClose={()=>setAudioReviewSession(null)}/>}
+        editorialSeekSequence={editorialSeekSequence} onSeek={seekTo} onClose={()=>setAudioReviewSession(null)}/>}
       <Timeline
         key={timelineSelectionScope(project)}
         project={project}
