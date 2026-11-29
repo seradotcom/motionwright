@@ -165,8 +165,9 @@ jobs:
         run: |
           $binary = (Resolve-Path -LiteralPath 'target/debug/motionwright-desktop.exe').Path
           $trace = Join-Path $env:RUNNER_TEMP 'studio-windows-startup.log'
+          $stdout = Join-Path $env:RUNNER_TEMP 'studio-windows-stdout.log'
           $env:MOTIONWRIGHT_WINDOWS_STARTUP_DIAGNOSTICS = '1'
-          $process = Start-Process -FilePath $binary -WorkingDirectory (Split-Path $binary) -RedirectStandardError $trace -WindowStyle Hidden -PassThru
+          $process = Start-Process -FilePath $binary -WorkingDirectory (Split-Path $binary) -RedirectStandardError $trace -RedirectStandardOutput $stdout -WindowStyle Hidden -PassThru
           try {
             $timer = [Diagnostics.Stopwatch]::StartNew()
             $ready = 'motionwright-windows-startup bootstrap-store-read-complete'
@@ -223,7 +224,7 @@ jobs:
       - name: Retain the verification executable
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: studio-desktop-verification-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: studio-desktop-verification-windows-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/studio-desktop-windows-x64.zip
           retention-days: 7
           if-no-files-found: error
