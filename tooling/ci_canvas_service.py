@@ -6327,10 +6327,15 @@ WORKFLOW_ROUTE_CASES = ('effect_grants::tests::creation_cannot_cross_workspace_r
  'routed::ambiguous_route_reopens_and_refuses_same_key_without_second_effect',
  'routed::cancelled_route_retains_dispatch_intent_and_refuses_after_reopen',
  'routed::completed_route_replays_local_identity_and_retains_separate_broker_id',
+ 'routed::denied_phase_precedes_project_read_and_preserves_the_unused_grant',
  'routed::foreign_connection_and_invalid_identity_never_dispatch',
  'routed::invalid_grant_and_stale_scope_are_rejected_before_dispatch',
  'routed::known_native_rejection_preserves_code_without_provider_message',
+ 'routed::phase_closed_by_transport_keeps_original_outcomes_without_a_fresh_receipt_read',
  'routed::readonly_plan_uses_current_scope_without_a_mutation_grant',
+ 'routed::stored_completion_keeps_absent_unknown_and_known_failure_unresolved',
+ 'routed::stored_completion_rejects_changed_args_scope_connection_and_untrusted_provenance',
+ 'routed::stored_completion_reopens_closed_sqlite_without_calls_grants_or_receipt_writes',
  'routed::terminal_append_refusal_keeps_original_after_helper_return_without_public_disclosure',
  'workflow_wire_requires_original_request_identity_and_rejects_unknown_fields')
 
@@ -6339,19 +6344,19 @@ def validate_workflow_route_output(exit_code, output):
     """Admit the complete Linux route target, including its eleven grant tests."""
     require(type(exit_code) is int and exit_code == 0 and isinstance(output, str),
             "workflow route process must exit successfully")
-    require(len(WORKFLOW_ROUTE_CASES) == 20 and len(set(WORKFLOW_ROUTE_CASES)) == 20,
-            "workflow route inventory differs")
+    count = len(WORKFLOW_ROUTE_CASES)
+    require(count == len(set(WORKFLOW_ROUTE_CASES)) == 25, "workflow route inventory differs")
     rows = re.findall(r"^test (\S+) \.\.\. (\S+)[^\n]*$", output, re.MULTILINE)
     summaries = re.findall(r"^test result: (\w+)\. (\d+) passed; (\d+) failed; (\d+) ignored; "
                            r"(\d+) measured; (\d+) filtered out;(?:[^\n]*)$", output, re.MULTILINE)
-    require(len(rows) == 20 and len({name for name, _ in rows}) == 20
+    require(len(rows) == count and len({name for name, _ in rows}) == count
             and {name for name, _ in rows} == set(WORKFLOW_ROUTE_CASES)
             and all(status == "ok" for _, status in rows)
-            and summaries == [("ok", "20", "0", "0", "0", "0")],
+            and summaries == [("ok", str(count), "0", "0", "0", "0")],
             "workflow route original closed result differs")
     return {"status": "PASS", "cases": sorted(name for name, _ in rows),
-            "passed": 20, "ignored": 0,
-            "scope": "NINE_REAL_ROUTE_CONTRACTS_AND_ELEVEN_GRANTS; BOUNDED_TEST_TRANSPORT_ONLY",
+            "passed": count, "ignored": 0,
+            "scope": "FOURTEEN_REAL_ROUTE_CONTRACTS_AND_ELEVEN_GRANTS; BOUNDED_TEST_TRANSPORT_ONLY",
             "native_application_execution": "NOT_RUN", "formal_acceptance": False}
 
 
