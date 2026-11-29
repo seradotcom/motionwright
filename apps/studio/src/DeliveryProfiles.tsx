@@ -1,5 +1,5 @@
 import { CircleCheck, CircleDashed, FileOutput, Play, Plus, Save, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
 import HybridNativeDelivery,{type HybridDeliveryAttempt} from "./HybridNativeDelivery";
@@ -720,22 +720,27 @@ export default function DeliveryProfiles({
   const liveFilm = useRef({ key: preflightKey, ready: renderReady, mounted: true });
   liveFilm.current.key = preflightKey;
   liveFilm.current.ready = renderReady;
-  useEffect(() => {
+  useLayoutEffect(() => {
     liveFilm.current.mounted = true;
     return () => { liveFilm.current.mounted = false; };
   }, []);
-  type NativeAction = "render" | "hybrid" | "master" | "multi-master" | "export";
+  const captionExportReady = desktopMode && captionReady && !profileDraftBlocked && Boolean(sidecarPath.trim());
+  const otioExportReady = desktopMode && Boolean(otioPath.trim());
+  type NativeAction = "render" | "hybrid" | "master" | "multi-master" | "export" | "caption" | "otio";
   const nativeActionKeys: Record<NativeAction, string> = {
     render: preflightKey,
     hybrid: JSON.stringify([preflightKey,currentHybridSource?.project_sha256,currentHybridSource?.source_audio_sha256]),
     master: JSON.stringify([selectedVoice?.id, masterPreviewToken]),
     "multi-master": JSON.stringify([selectedVoice?.id, multiSourceToken, multiSourceKey, currentMultiSource?.total_frames]),
     export: JSON.stringify([activeExportToken, masterDeliveryPath, includeMediaIntegrity]),
+    caption: sidecarPath.trim(),
+    otio: otioPath.trim(),
   };
   const nativeReadiness: Record<NativeAction, boolean> = {
     render: renderReady,
     hybrid: renderReady && mixedRendererCut && Boolean(currentHybridSource) && !hybridRuntimeIssue,
     master: masterReady, "multi-master": multiMasterReady, export: exportReady,
+    caption: captionExportReady, otio: otioExportReady,
   };
   const liveNative = useRef({
     project, profileId: selected?.id ?? null, inputSerial: nativeInputSerial,
@@ -748,17 +753,18 @@ export default function DeliveryProfiles({
     draftBlocked: profileDraftBlocked || recipeDraftBlocked, currentProjectState,
   };
   const prepareNativeDispatch = (action: NativeAction) => {
-    if (!selected) throw new Error("Choose a current delivery profile before starting a native action.");
+    if (!selected && action !== "otio") throw new Error("Choose a current delivery profile before starting a native action.");
     return captureDeliveryDispatch({
-      project, profileId: selected.id, inputSerial: nativeInputSerial,
+      project, profileId: action === "otio" ? null : selected?.id ?? null, inputSerial: nativeInputSerial,
       actionKey: nativeActionKeys[action],
     }, () => {
       const view = liveNative.current;
       return {
         currentProject: view.currentProjectState(), renderedProject: view.project,
-        profileId: view.profileId, inputSerial: nativeInputSerialRef.current,
+        profileId: action === "otio" ? null : view.profileId, inputSerial: nativeInputSerialRef.current,
         renderedInputSerial: view.inputSerial, actionKey: view.keys[action],
-        ready: view.readiness[action], draftBlocked: view.draftBlocked,
+        ready: view.readiness[action],
+        draftBlocked: action !== "caption" && action !== "otio" && view.draftBlocked,
         mounted: liveFilm.current.mounted,
       };
     });
@@ -874,18 +880,14 @@ export default function DeliveryProfiles({
   };
 
   const exportCaptions = () => {
-    if (!draft || !captionReady || profileDraftBlocked || !sidecarPath.trim()) return;
+    if (!draft || !captionExportReady) return;
     const source = { project, profileId: draft.id, profileName: draft.name };
+    const path = sidecarPath.trim();
     void run("caption", async () => {
-      const result = await exportCaptionSidecar(source.project, source.profileId, sidecarPath.trim());
+      const gesture = prepareNativeDispatch("caption");
+      const result = await exportCaptionSidecar(source.project, source.profileId, path, gesture.beforeDispatch);
       if (!liveFilm.current.mounted) return;
-      const current = liveNative.current;
-      const previousSelection = current.project.id !== source.project.id
-        || current.project.generation !== source.project.generation
-        || current.project.active_branch !== source.project.active_branch
-        || current.project.revision !== source.project.revision
-        || current.profileId !== source.profileId;
-      setMessage("Caption sidecar written" + (previousSelection ? " for a previous selection" : "")
+      setMessage("Caption sidecar written" + (gesture.stillCurrent() ? "" : " for a previous selection")
         + " · " + source.project.title + " / " + source.profileName + " (" + source.profileId + ")"
         + " · r" + (result.revision ?? source.project.revision) + " · " + result.cue_count + " cues · " + result.path
         + (result.source_current === false ? ". The source changed or could not be rechecked; the written file keeps its original revision." : ""));
@@ -893,11 +895,16 @@ export default function DeliveryProfiles({
   };
 
   const exportTimeline = () => {
-    if (!otioPath.trim()) return;
+    if (!otioExportReady) return;
+    const path = otioPath.trim();
     void run("otio", async () => {
-      const result = await exportOtio(project, otioPath.trim());
-      setOtioLosses(result.loss_report);
-      setMessage("OTIO cut written · " + result.scene_count + " scenes · " + result.path);
+      const gesture = prepareNativeDispatch("otio");
+      const result = await exportOtio(project, path, gesture.beforeDispatch);
+      if (!liveFilm.current.mounted) return;
+      const current = gesture.stillCurrent();
+      if (current) setOtioLosses(result.loss_report);
+      setMessage("OTIO cut written" + (current ? "" : " for a previous selection")
+        + " · r" + project.revision + " · " + result.scene_count + " scenes · " + result.path);
     });
   };
 
@@ -2166,13 +2173,13 @@ export default function DeliveryProfiles({
                     value={sidecarPath}
                     disabled={!desktopMode || !draft.captions}
                     placeholder={draft.caption_format === "srt" ? "/absolute/path/captions.srt" : "/absolute/path/captions.vtt"}
-                    onChange={(event) => setSidecarPath(event.target.value)}
+                    onChange={(event) => { noteNativeInput(); setSidecarPath(event.target.value); }}
                   />
                 </label>
                 <button
                   type="button"
                   className="button"
-                  disabled={!desktopMode || !captionReady || profileDraftBlocked || !sidecarPath.trim() || busy !== null}
+                  disabled={!captionExportReady || busy !== null}
                   onClick={exportCaptions}
                 >
                   <FileOutput size={14} /> {busy === "caption" ? "Writing…" : "Export sidecar"}
@@ -2222,13 +2229,13 @@ export default function DeliveryProfiles({
                     value={otioPath}
                     disabled={!desktopMode}
                     placeholder="/absolute/path/project.otio"
-                    onChange={(event) => setOtioPath(event.target.value)}
+                    onChange={(event) => { noteNativeInput(); setOtioPath(event.target.value); }}
                   />
                 </label>
                 <button
                   type="button"
                   className="button"
-                  disabled={!desktopMode || !otioPath.trim() || busy !== null}
+                  disabled={!otioExportReady || busy !== null}
                   onClick={exportTimeline}
                 >
                   <FileOutput size={14} /> {busy === "otio" ? "Writing…" : "Export .otio"}
