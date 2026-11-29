@@ -1,8 +1,8 @@
 import { ArrowRight, Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
-import { previewBranchCombination } from "./api";
-import { unavailableBranchCombination } from "./branchCombinationDraft";
+import type { CombinationNavigation } from "./BranchCombinationEditor";
+import type { BranchCombinationCapability } from "./branchCombinationDraft";
 import { reviewHasWork, reviewProfileAnchor, reviewTimes, useReviewDraft } from "./reviewDraft";
 import type { Change, CreativeReview, Project, RationalTime, ReviewKind, ReviewStatus, Scene } from "./types";
 import { seconds } from "./types";
@@ -21,11 +21,12 @@ export default function ReviewWorkspace({
   onSeek,
   onOpenAnchor,
   focusReview,
+  combinationNavigation,
   externalResource = null,
-  desktopMode = false,
+  combinationCapability,
 }: {
   project: Project;
-  desktopMode?: boolean;
+  combinationCapability?: BranchCombinationCapability;
   externalResource?: string | null;
   scene: Scene | null;
   commit: (change: Change) => Promise<Project>;
@@ -33,12 +34,17 @@ export default function ReviewWorkspace({
   onSeek: (absoluteSeconds: number) => void;
   onOpenAnchor: (review: CreativeReview) => void;
   focusReview?: { reviewId: string };
+  combinationNavigation?: CombinationNavigation;
 }) {
   const externalGraph = externalResource && isGraphReviewResource(externalResource) ? externalResource : null;
   const heading = useRef<HTMLHeadingElement>(null);
   const commentField = useRef<HTMLTextAreaElement>(null);
+  const alternativesHeading = useRef<HTMLHeadingElement>(null);
+  const returningFromCombination = useRef(Boolean(combinationNavigation?.resume));
   const history = useRef<HTMLElement>(null);
   useEffect(() => {
+    if (returningFromCombination.current &&
+        alternativesHeading.current?.closest("section")?.contains(document.activeElement)) return;
     const note = focusReview ? history.current?.querySelector<HTMLElement>(
       '[data-review-id="' + CSS.escape(focusReview.reviewId) + '"]',
     ) : null;
@@ -96,7 +102,11 @@ export default function ReviewWorkspace({
         <div>
           <h2 ref={heading} tabIndex={-1}>Review</h2>
         </div>
-        {project.reviews.length > 0 && <span className="review-count">{project.reviews.length} {project.reviews.length === 1 ? "review" : "reviews"}</span>}
+        <div className="review-heading-actions">
+          {project.reviews.length > 0 && <span className="review-count">{project.reviews.length} {project.reviews.length === 1 ? "review" : "reviews"}</span>}
+          {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <button type="button"
+            className="button compact" onClick={() => alternativesHeading.current?.focus()}>Creative alternatives <ArrowRight size={14} aria-hidden="true"/></button>}
+        </div>
       </header>
 
       <div className="review-columns">
@@ -317,7 +327,8 @@ export default function ReviewWorkspace({
         </section>
       </div>
       <CreativeAlternativesPanel project={project} commit={commit} playhead={playhead} onSeek={onSeek}
-        combinationCapability={desktopMode ? {status:"available",preview:previewBranchCombination} : unavailableBranchCombination} />
+        heading={alternativesHeading} combinationNavigation={combinationNavigation}
+        combinationCapability={combinationCapability} />
 
     </div>
   );

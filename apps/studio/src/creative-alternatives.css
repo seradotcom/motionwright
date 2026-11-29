@@ -70,3 +70,276 @@
  .creative-alternatives-counts > div:nth-child(2) { border-right:0; }
  .creative-alternatives-counts > div:nth-child(-n+2) { border-bottom:1px solid var(--border-soft); }
 }
+
+.review-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+.branch-combination {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: var(--panel-radius);
+  background: var(--surface-1);
+  container: branch-combination / inline-size;
+}
+.branch-combination-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.branch-combination-header h3,
+.branch-combination-header h4,
+.branch-combination-preview h4 {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.branch-combination p {
+  margin: 0;
+}
+.branch-combination-header p,
+.branch-combination-controls small,
+.branch-combination-clock output,
+.branch-combination-picker > p,
+.branch-combination-object-heading small,
+.branch-combination-preview header p,
+.branch-combination-actions p,
+.branch-combination-no-frame {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.branch-combination-controls,
+.branch-combination-candidate-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.branch-combination-clock,
+.branch-combination-candidate-inputs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.branch-combination-controls label,
+.branch-combination-base,
+.branch-combination-candidate-inputs label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.branch-combination-base strong,
+.branch-combination-object-heading strong {
+  overflow-wrap: anywhere;
+}
+.branch-combination-controls select,
+.branch-combination-candidate-inputs :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  background: var(--field-fill);
+  border-color: transparent;
+}
+.branch-combination-controls select:hover:not(:disabled),
+.branch-combination-candidate-inputs :is(input, textarea):hover:not(:disabled) {
+  border-color: var(--field-edge);
+}
+.branch-combination .field-label {
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.branch-combination-clock label:last-child .field-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.branch-combination-clock output {
+  font-variant-numeric: tabular-nums;
+}
+.branch-combination-clock input {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 0;
+  accent-color: var(--accent-strong);
+}
+.branch-combination-stage,
+.branch-combination-preview {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--panel-radius);
+  background: var(--surface-2);
+  min-width: 0;
+}
+.branch-combination-studies,
+.branch-combination-preview-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.branch-combination figure {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+}
+.branch-combination figcaption {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text);
+}
+.branch-combination .production-study {
+  display: block;
+  width: 100%;
+  max-height: none;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+}
+.branch-combination-no-frame {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  aspect-ratio: 16 / 9;
+  padding: 12px;
+  background: var(--surface-3);
+  border-radius: 6px;
+}
+.branch-combination-picker {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.branch-combination-picker legend {
+  padding: 0;
+  margin: 0 0 5px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.branch-combination-picker > p:last-of-type {
+  margin-top: 8px;
+}
+.branch-combination-object {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.branch-combination-object-heading,
+.branch-combination-field-options,
+.branch-combination-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.branch-combination-field-options label {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 0;
+  gap: 5px;
+  font-size: 12px;
+}
+.branch-combination-field-options input {
+  margin: 0;
+}
+.branch-combination-field-options label:has(input:disabled) {
+  color: var(--muted);
+}
+.branch-combination-inspect {
+  color: var(--muted);
+}
+.branch-combination-fields {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+}
+.branch-combination-fields details {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+}
+.branch-combination-fields summary {
+  cursor: pointer;
+}
+.branch-combination-fields h4,
+.branch-combination-fields h5 {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.branch-combination-fields dl,
+.branch-combination-fields ol {
+  margin: 0 0 8px;
+}
+.branch-combination-fields dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.branch-combination-fields dd {
+  margin: 0;
+}
+.branch-combination-keyframes {
+  padding-inline-start: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.branch-combination-keyframes li + li {
+  margin-top: 8px;
+}
+.branch-combination-keyframes li strong,
+.branch-combination-keyframes li span {
+  display: block;
+}
+.branch-combination-exact-values {
+  display: grid;
+  gap: 8px;
+}
+@container branch-combination (min-width: 560px) {
+  .branch-combination-studies:has(figure + figure),
+  .branch-combination-preview-body:has(figure),
+  .branch-combination-exact-values {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 540px) {
+  .workspace-scroll:is(.review-view, .alternatives-view):has(> .creative-alternatives) {
+    padding-inline: 10px;
+  }
+  .creative-alternatives:has(.branch-combination) {
+    margin-inline: 4px;
+    padding-inline: 0;
+    border-inline: 0;
+  }
+  .creative-alternatives:has(.branch-combination) > :not(.branch-combination) {
+    margin-inline: 8px;
+  }
+  .branch-combination {
+    padding-inline: 6px;
+  }
+  .branch-combination-stage,
+  .branch-combination-preview {
+    padding-inline: 4px;
+  }
+}
+@container branch-combination (max-width: 480px) {
+  .branch-combination-controls,
+  .branch-combination-candidate-inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

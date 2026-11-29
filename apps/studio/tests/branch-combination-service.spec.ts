@@ -103,14 +103,75 @@ async function recoveryBytes(page:Page,source:Project){return page.evaluate(scop
 
 test("two real strategies produce a persisted inactive candidate, then editable undo preserves peer style and historical reviews",async({page},info)=>{
   await withCombination(page,info,async value=>{
-    const {service,source,sceneId,nodeId}=value;await author(page,value,"Combined editable strategy");
+    const {service,source,sceneId,nodeId}=value;
+    await region(page).getByRole("button",{name:"Start a combination draft",exact:true}).click();
+    await expect(region(page).getByRole("heading",{name:"Combine alternatives",exact:true})).toBeFocused();
+    await page.getByLabel("Combination donor branch",{exact:true}).selectOption(value.donorId);
+    await page.getByLabel("Combination scene",{exact:true}).selectOption(value.sceneId);
+    const studies=region(page).getByRole("region",{name:"Saved source studies"});
+    const picker=region(page).getByRole("group",{name:"Choose donor fields for existing objects"});
+    expect((await studies.boundingBox())!.y).toBeLessThan((await picker.boundingBox())!.y);
+    await expect(studies.getByText("Saved donor",{exact:true})).toHaveCount(0);
+    const viewport=page.viewportSize()!;
+    for(const width of [390,768,1024,1440]){
+      await page.setViewportSize({width,height:viewport.height});
+      const fit=await studies.evaluate(element=>({
+        content:element.scrollWidth,width:element.clientWidth,
+        composition:element.querySelectorAll("figure").length,
+      }));
+      expect(fit.content).toBeLessThanOrEqual(fit.width+1);
+      expect(fit.composition).toBe(1);
+      if(width===390){
+        const frame=studies.getByRole("img",{name:"Combination base source study"});
+        expect((await frame.boundingBox())!.width).toBeGreaterThanOrEqual(250);
+        await studies.screenshot({path:info.outputPath("combination-source-390.png")});
+      }
+    }
+    await page.setViewportSize(viewport);
+    await studies.getByRole("button",{name:"Compare",exact:true}).click();
+    await expect(studies.getByText("Saved donor",{exact:true})).toBeVisible();
+    await page.getByLabel("Combination candidate name").fill("Combined editable strategy");
+    await page.getByLabel("Combination reason").fill("Keep the base composition and transfer the authored motion without replacing either strategy.");
+    await page.getByLabel("Use donor motion for "+value.nodeName,{exact:true}).check();
+    const time=page.getByLabel("Combination comparison time");
+    await time.focus();
+    await time.press("Home");
+    await time.press("ArrowRight");
+    const frame=await time.inputValue();
+    const inspect=region(page).getByRole("button",{name:"Open base "+value.nodeName+" in Canvas",exact:true});
+    await inspect.click();
+    await expect(page.locator('.canvas-object-tree button[data-node-id="'+nodeId+'"]')).toBeFocused();
+    await button(page,"Back to combination").click();
+    await expect(inspect).toBeFocused();
+    await expect(time).toHaveValue(frame);
+    await expect(studies.getByText("Saved donor",{exact:true})).toBeVisible();
+    await expect(page.getByLabel("Use donor motion for "+value.nodeName,{exact:true})).toBeChecked();
+    await button(page,"Back to alternatives").click();
+    await expect(button(page,"Resume combination draft")).toBeFocused();
+    await button(page,"Resume combination draft").click();
+    await button(page,"Alternatives").click();
+    await button(page,"Saved alternatives").click();
+    await expect(page.getByRole("heading",{name:"Compare editable alternatives",exact:true})).toBeFocused();
+    await inspect.click();
+    await expect(page.locator('.canvas-object-tree button[data-node-id="'+nodeId+'"]')).toBeFocused();
+    await button(page,"Back to combination").click();
+    await expect(page.getByRole("heading",{name:"Alternatives",exact:true})).toBeVisible();
+    await expect(inspect).toBeFocused();
+    await expect(time).toHaveValue(frame);
     await button(page,"Brief").click();await review(page);
     await expect(page.getByLabel("Combination candidate name")).toHaveValue("Combined editable strategy");
     await page.reload();await revision(page,source.revision);await review(page);
     await expect(page.getByLabel("Combination reason")).toHaveValue(/Keep the base composition/);
     await expect(button(page,"Create inactive combined candidate")).toBeDisabled();
     expect(combinationRequests(service)).toHaveLength(0);expect(await value.observe("raw draft and reload remain uncommitted")).toEqual(source);
-    await preview(page);expect(await service.project(source.id)).toEqual(source);
+    await preview(page);
+    await expect(page.getByRole("heading",{name:"Reviewed source changes at r"+source.revision})).toBeFocused();
+    const candidatePreview=page.getByRole("region",{name:"Canonical combination preview",exact:true});
+    await expect(candidatePreview.getByText("No authored keyframes.",{exact:true})).toBeVisible();
+    await expect(candidatePreview.getByText("x at 1/1 s",{exact:true})).toBeVisible();
+    await expect(candidatePreview.getByText(/\(linear\)/)).toBeVisible();
+    await candidatePreview.screenshot({path:info.outputPath("combination-candidate-preview.png")});
+    expect(await service.project(source.id)).toEqual(source);
     await button(page,"Create inactive combined candidate").click();await revision(page,source.revision+1);
     const saved=await value.observe("one canonical derivation committed"),created=saved.branches.find(b=>!source.branches.some(prior=>prior.id===b.id))!;
     expect(saved.active_branch).toBe(source.active_branch);expect(saved.scenes).toEqual(source.scenes);expect(saved.audio).toEqual(source.audio);

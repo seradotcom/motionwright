@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import BranchCombinationEditor from "./BranchCombinationEditor";
+import { useMemo, useState, type Ref } from "react";
+import BranchCombinationEditor, { type CombinationNavigation } from "./BranchCombinationEditor";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
 import { ArrowLeftRight, GitCompareArrows, ShieldAlert } from "lucide-react";
 import type { Change, Project, SourceReference } from "./types";
@@ -17,9 +17,11 @@ function sourceLabel(source:SourceReference|null):string {
   return "Manual note: "+source.label;
 }
 export default function CreativeAlternativesPanel({
-  project,commit,combinationCapability,playhead,onSeek,
-}:{
-  project:Project;commit:Commit;combinationCapability?:BranchCombinationCapability;playhead?:number;onSeek?:(absoluteSeconds:number)=>void;
+  project, commit, combinationCapability, playhead, onSeek, combinationNavigation, heading,
+}: {
+  project: Project; commit: Commit; combinationCapability?: BranchCombinationCapability;
+  playhead?: number; onSeek?: (absoluteSeconds: number) => void;
+  combinationNavigation?: CombinationNavigation; heading?: Ref<HTMLHeadingElement>;
 }) {
   const candidates=project.branches.filter(branch=>branch.id!==project.active_branch &&
     project.branch_workspaces.some(snapshot=>snapshot.branch_id===branch.id));
@@ -81,16 +83,12 @@ export default function CreativeAlternativesPanel({
   return <section className="creative-alternatives" aria-label="Creative alternatives evidence">
     <header className="creative-alternatives-heading">
       <div><GitCompareArrows size={17} aria-hidden="true"/><div>
-        <h3>Compare editable alternatives</h3>
-        <p>Positive/negative studies come from explicit human judgement, not automatic ranking</p>
+        <h3 ref={heading} tabIndex={-1}>Compare editable alternatives</h3>
       </div></div>
       <span className="mono">project r{project.revision}</span>
     </header>
     <p className="creative-alternatives-intro">
-      Compare your current branch against an already saved alternative.
-      Text, source objects, camera, keyframes, scene timing and editorial plan are checked
-      using stable identities. The review does not open a native renderer or determine
-      which design is more effective.
+      Compare saved authoring changes in text, objects, camera, motion and scene timing.
     </p>
     {!candidates.length?<p className="creative-alternatives-empty" role="status">
       No saved alternative is available. Create a branch in Changes, edit its source,
@@ -108,6 +106,11 @@ export default function CreativeAlternativesPanel({
           </select>
           {report&&<small className="mono">Alternative base/head: r{report.candidate_base_revision}/r{report.candidate_head_revision}</small>}</label>
       </div>
+    </>}
+    <BranchCombinationEditor key={JSON.stringify([project.id,project.generation,project.active_branch])}
+      project={project} commit={commit} capability={combinationCapability} playhead={playhead} onSeek={onSeek}
+      navigation={combinationNavigation}/>
+    {candidates.length > 0 && <>
       {evaluated.error?<p className="creative-alternatives-error" role="alert">
         Alternative not assessed: {evaluated.error}
       </p>:report&&<>
@@ -193,8 +196,6 @@ export default function CreativeAlternativesPanel({
         {note&&<p className="creative-alternatives-status" role="status">{note}</p>}
       </div>}
     </>}
-    <BranchCombinationEditor key={JSON.stringify([project.id,project.generation,project.active_branch])}
-      project={project} commit={commit} capability={combinationCapability} playhead={playhead} onSeek={onSeek}/>
     <p className="creative-alternatives-boundary">
       A saved positive study does not automatically distill a new component.
       Negative studies do not prohibit a branch by themselves. Source deltas
