@@ -84,6 +84,7 @@ function holdApply(service: ScopedChangeService, type: Change["type"], phase: "b
 function mutationCount(service: ScopedChangeService) { return service.transcript.filter(entry => entry.direction === "request" && "command" in entry.payload && entry.payload.command === "apply_change").length; }
 
 test("three audio groups retain one another's drafts, rational timing and canonical revisions through reopen", async ({ page, audio }, testInfo) => {
+  test.setTimeout(60_000);
   const { service, initial, segmentId, cueId } = audio;
   const mutationsBefore = mutationCount(service);
   await field(page, "Voice gain dB").fill("-4.5");
@@ -121,6 +122,32 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   expect(await service.reopen(saved.id)).toEqual(saved); await openAudioAfterReload(page);
   await expect(field(page, "Voice gain dB")).toHaveValue("-4.5"); await expect(field(page, "Transcript " + segmentId)).toHaveValue(segment.text);
   await mixSection(page).scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath("audio-mix-saved.png") });
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await button(page, "Deliver").click();
+  const profile = saved.deliverables[1];
+  await page.locator('button[data-profile-id="' + profile.id + '"]').click();
+  const check = page.getByRole("button", { name: /^Caption check / });
+  await check.press("Enter");
+  const report = page.getByRole("region", { name: "Caption reading preflight", exact: true });
+  await expect(report).toBeFocused();
+  const opening = report.locator('[data-caption-cue="' + segmentId + '"][data-caption-code="FAST_READING"]');
+  await opening.press("Enter");
+  await expect(field(page, "Transcript " + segmentId)).toBeFocused();
+  await expect(field(page, "Editor preview timebase")).toHaveValue(profile.id);
+  await revision(page, saved.revision);
+
+  await field(page, "Transcript " + segmentId).fill("A short line.");
+  await transcriptRow(page, segmentId).getByTitle("Save transcript segment as explicit manual alignment", { exact: true }).click();
+  await revision(page, saved.revision + 1);
+  await button(page, "Back to caption check").press("Enter");
+  await expect(opening).toBeFocused();
+  await expect(report).toContainText("Reviewed cue");
+  await expect(report).toContainText("A short line.");
+  await report.screenshot({ path: testInfo.outputPath("caption-cue-repaired-390.png") });
+  await expect(page.locator('button[data-profile-id="' + profile.id + '"]')).toHaveAttribute("aria-pressed", "true");
+  const repaired = await service.project(saved.id);
+  expect(repaired.audio.transcript.find(item => item.id === segmentId)).toMatchObject({ text: "A short line.", start: segment.start, end: segment.end });
 });
 
 for (const kind of ["mix", "transcript", "cue"] as const) test(`${kind}: a late real reply retains Old → Sent → Old, then the next revision saves that intent`, async ({ page, audio }) => {

@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { RecipeDraftReview, containRecipeKeyboard } from "./RecipeDraftReview";
 import type { useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
 
@@ -8,17 +9,18 @@ const fields = [
 ] as const;
 
 /** Editable delivery intent. The native measurement/QC path owns all verdicts. */
-export default function DeliveryAudioTargets({ controller, profileId, revision, blockedReason, onDraftAction }: {
+export default function DeliveryAudioTargets({ controller, profileId, revision, blockedReason, onDraftAction, sectionRef }: {
   controller: TargetController;
   profileId: string;
   revision: number;
   blockedReason?: string | null;
+  sectionRef?: Ref<HTMLElement>;
   onDraftAction: () => void;
 }) {
   const id = (field: string) => "delivery-audio-target-" + profileId + "-" + field;
   const hasSaved = fields.some(field => controller.savedValues[field.key] !== "");
   const pending = controller.dirty || controller.awaiting || controller.pending || controller.recoveryBlocked || controller.sourceBehind;
-  return <section className="caption-export-panel" aria-label="Delivery audio targets" onKeyDown={containRecipeKeyboard}>
+  return <section ref={sectionRef} tabIndex={-1} className="caption-export-panel" aria-label="Delivery audio targets" onKeyDown={containRecipeKeyboard}>
     <header>
       <div><strong>Audio targets</strong></div>
       {pending && <span className="status-pill status-unknown">Draft</span>}

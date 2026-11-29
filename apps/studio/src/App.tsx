@@ -128,7 +128,8 @@ import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
 import type { DeliveryRenderResume, OpenDeliveryCanvas } from "./DeliveryProfiles";
-import { lastFramingTime, type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
+import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryCaptionCue, type DeliveryCaptionResume,
+  type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
@@ -1048,6 +1049,7 @@ function DeliverView({
   renderResume,
   onReturnToNativeInspection,
   framingResume,
+  captionResume,
   onRevealBackup,
   rememberedProfileId,
   onSelectProfile,
@@ -1075,6 +1077,7 @@ function DeliverView({
   renderResume?: DeliveryRenderResume;
   onReturnToNativeInspection?: () => void;
   framingResume?: DeliveryFramingResume;
+  captionResume?: DeliveryCaptionResume;
   onRevealBackup?: () => void;
   rememberedProfileId?: string;
   onSelectProfile: (profileId: string) => void;
@@ -1084,7 +1087,7 @@ function DeliverView({
   onImportBundle: (path: string, plan: PortableBundlePlan) => Promise<Project>;
   retainedImportPending: boolean;
   onReviewRetainedImport: () => void;
-  onOpenAudio: () => void;
+  onOpenAudio: (cue?: DeliveryCaptionCue) => void;
   currentProjectState: () => DeliveryProjectState;
   renderEvidence: MotionCanvasRenderEvidence | null;
   onRenderEvidence: (evidence: MotionCanvasRenderEvidence) => void;
@@ -1260,7 +1263,8 @@ function DeliverView({
       </header>
 
       <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
-        renderResume={renderResume} onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
+        renderResume={renderResume} onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
+        captionResume={captionResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
@@ -1894,6 +1898,9 @@ export default function App() {
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [productionOutputRequest, setProductionOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
   const [inspectionOrigin, setInspectionOrigin] = useState<{ scope: string; profileId: string; sceneId: string; sceneTime: number } | null>(null);
+  const [captionNavigation, setCaptionNavigation] = useState<{
+    position: SourceBoardOrigin; target: DeliveryCaptionCue; returning: boolean;
+  } | null>(null);
   const [inspectionReturnScope, setInspectionReturnScope] = useState<string | null>(null);
   const [proceduralNavigation, setProceduralNavigation] = useState<{
     position: SourceBoardOrigin; view: ProceduralCanvasResume; destination: "Canvas" | "Production";
@@ -2239,6 +2246,11 @@ export default function App() {
   useEffect(() => {
     if (timelineEditorOrigin && !activeTimelineOrigin) setTimelineEditorOrigin(null);
   }, [timelineEditorOrigin, activeTimelineOrigin]);
+  const activeCaption = captionNavigation?.position.scope === deliveryScope
+    && workspace === (captionNavigation.returning ? "Deliver" : "Audio") ? captionNavigation : null;
+  useEffect(() => {
+    if (captionNavigation && !activeCaption) setCaptionNavigation(null);
+  }, [captionNavigation, activeCaption]);
   const activeNativeSource = nativeSourceNavigation?.position.scope === deliveryScope &&
     workspace === (nativeSourceNavigation.returning ? nativeSourceNavigation.origin.workspace : "Production") &&
     project?.scenes.some(scene => scene.id === nativeSourceNavigation.sceneId) ? nativeSourceNavigation : null;
@@ -3457,7 +3469,28 @@ export default function App() {
             onSelectProfile={rememberDeliveryProfile}
             commit={commitRequired}
             commitRecipe={commitCamera}
-            onOpenAudio={() => setWorkspace("Audio")}
+            captionResume={activeCaption?.returning ? {
+              target: activeCaption.target, onResumed: () => setCaptionNavigation(null),
+            } : undefined}
+            onOpenAudio={target => {
+              if (target) {
+                if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+                  || !project.deliverables.some(profile => profile.id === target.profileId)
+                  || !project.audio.transcript.some(segment => sameDeliveryCaptionCue(segment, target))) return;
+                setCaptionNavigation({ position: rememberProductionPosition(), target, returning: false });
+                setTimebaseProfileId(target.profileId);
+                setTimecodeMode("ndf");
+                seekTo(seconds(target.start));
+                setTimelineEditorRequest({
+                  nonce: ++timelineRequestSequence.current, scope: timelineSelectionScope(project), sceneId: null,
+                  selection: { kind: "transcript", id: target.segmentId },
+                });
+              } else {
+                setTimelineEditorRequest(null);
+              }
+              setPlaying(false);
+              setWorkspace("Audio");
+            }}
             currentProjectState={currentProjectState}
             desktopMode={boot.native_sdk.mode === "tauri"}
             renderEvidence={nativeRenderReceipt}
@@ -3672,7 +3705,7 @@ export default function App() {
           collapsed={railCollapsed}
           setCollapsed={setRailCollapsed}
         />
-        <div className={"center-stack" + (activeTimelineOrigin ? " timeline-context-open" : "")}>
+        <div className={"center-stack" + (activeTimelineOrigin || activeCaption && !activeCaption.returning ? " timeline-context-open" : "")}>
           {activeTimelineOrigin && <div className="timeline-source-return" role="region" aria-label="Timeline selection">
             <button type="button" className="button compact" onClick={returnToTimeline}>
               <ArrowLeft size={14} aria-hidden="true" /> Back to selected item
@@ -3681,6 +3714,15 @@ export default function App() {
               ? <span role="status">The selected item is no longer saved.</span>
               : activeTimelineOrigin.revision !== project.revision
                 ? <span role="status">The project changed since you opened this item.</span> : null}
+          </div>}
+          {activeCaption && !activeCaption.returning && <div className="timeline-source-return" role="region" aria-label="Caption source">
+            <button type="button" className="button compact" onClick={() => {
+              restoreProductionPosition(activeCaption.position);
+              setCaptionNavigation({ ...activeCaption, returning: true });
+              setWorkspace("Deliver");
+            }}><ArrowLeft size={14} aria-hidden="true" /> Back to caption check</button>
+            {!project.audio.transcript.some(segment => sameDeliveryCaptionCue(segment, activeCaption.target))
+              && <span role="status">Recheck the cue against the current source.</span>}
           </div>}
           <div className="workspace-stage">{activeProposalReview
             ? <section className="production-workspace assistant-review" aria-label="Proposal review">

@@ -1,4 +1,22 @@
-/* Cut Room Ledger caption evidence panel: compact, no invented creative score. */
+.delivery-profile-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.delivery-profile-checks > .button {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  padding: 8px 10px;
+  text-align: start;
+  white-space: normal;
+}
+.delivery-profile-checks > .button span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.delivery-profile-checks > .button strong { font-size: 13px; font-weight: 620; }
+.caption-reading-finding > button { justify-self: start; }
 .caption-reading-preflight {
   border-top: 1px solid var(--border-soft);
   margin-top: 12px;
@@ -45,7 +63,6 @@
   font-size: 11px;
   color: var(--text);
 }
-.caption-reading-provenance .mono { font-size: 10px; color: var(--muted); }
 .caption-reading-intro, .caption-reading-empty {
   font-size: 11px;
   line-height: 1.55;

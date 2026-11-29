@@ -1,6 +1,6 @@
 import { ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryFramingResume } from "./deliveryNavigation";
+import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryCaptionCue, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
 import HybridNativeDelivery,{hybridMasterSectionId,type HybridDeliveryAttempt} from "./HybridNativeDelivery";
@@ -19,7 +19,7 @@ import DeliveryFamilyWorkbench from "./DeliveryFamilyWorkbench";
 import DeliveryFramingComparison from "./DeliveryFramingComparison";
 import { deliveryTextSourceConflict, protectedDeliveryText, type ProtectedDeliveryText } from "./deliveryTextSources";
 import CaptionReadabilityReview from "./CaptionReadabilityReview";
-import { inspectCaptionReadability } from "./captionReadability";
+import { captionReadingVerdict, inspectCaptionReadability } from "./captionReadability";
 import { mltDissolveCut, savedDeliveryRecipe } from "./deliveryRecipe";
 import { useVoiceCutReview } from "./useVoiceCutReview";
 import { useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
@@ -270,6 +270,7 @@ export default function DeliveryProfiles({
   renderResume,
   onReturnToNativeInspection,
   framingResume,
+  captionResume,
   rememberedProfileId,
   onSelectProfile,
   commit,
@@ -293,12 +294,13 @@ export default function DeliveryProfiles({
   renderResume?: DeliveryRenderResume;
   onReturnToNativeInspection?: () => void;
   framingResume?: DeliveryFramingResume;
+  captionResume?: DeliveryCaptionResume;
   rememberedProfileId?: string;
   onSelectProfile?: (profileId: string) => void;
   commit: Commit;
   commitRecipe: (change: Change) => Promise<Project>;
   desktopMode: boolean;
-  onOpenAudio: () => void;
+  onOpenAudio: (cue?: DeliveryCaptionCue) => void;
   currentProjectState: () => DeliveryProjectState;
   renderEvidence: MotionCanvasRenderEvidence | null;
   onRenderEvidence: (evidence: MotionCanvasRenderEvidence) => void;
@@ -316,7 +318,7 @@ export default function DeliveryProfiles({
     setNativeInputSerial(next);
   }, []);
   const [selectedId, setSelectedIdValue] = useState(() =>
-    project.deliverables.find(profile => profile.id === (renderResume?.profileId ?? framingResume?.selection.profileId))?.id
+    project.deliverables.find(profile => profile.id === (renderResume?.profileId ?? framingResume?.selection.profileId ?? captionResume?.target.profileId))?.id
       ?? project.deliverables.find(profile => profile.id === rememberedProfileId)?.id
       ?? project.deliverables.find(profile => profile.id === renderEvidence?.deliverable_id)?.id
       ?? project.deliverables[0]?.id ?? "");
@@ -454,13 +456,14 @@ export default function DeliveryProfiles({
     () => profileTranscript.filter((segment) => segment.alignment.kind === "unknown").length,
     [profileTranscript],
   );
-  const captionStyleIssue = useMemo(() => {
-    if (!draft?.captions) return null;
-    try { return inspectCaptionReadability(project, draft).findings.find(finding =>
-      finding.code === "EMPHASIS_FORMAT_UNSUPPORTED" || finding.code === "EMPHASIS_SOURCE_CONFLICT")?.detail ?? null; }
-    catch { return profileTranscript.some(segment => (segment.emphasis?.length ?? 0) > 0)
-      ? "Caption emphasis cannot be checked against this source clock. Resolve caption timing before exporting." : null; }
-  }, [project, draft, profileTranscript]);
+  const captionReport = useMemo(() => {
+    try { return draft ? inspectCaptionReadability(project, draft) : null; }
+    catch { return null; }
+  }, [project, draft]);
+  const captionStyleIssue = draft?.captions && (captionReport
+    ? captionReport.findings.find(finding => finding.code === "EMPHASIS_FORMAT_UNSUPPORTED" || finding.code === "EMPHASIS_SOURCE_CONFLICT")?.detail ?? null
+    : profileTranscript.some(segment => (segment.emphasis?.length ?? 0) > 0)
+      ? "Caption emphasis cannot be checked against this source clock. Resolve caption timing before exporting." : null);
   const parentProfile = draft?.parent_profile_id
     ? project.deliverables.find((profile) => profile.id === draft.parent_profile_id) ?? null
     : null;
@@ -1039,6 +1042,16 @@ export default function DeliveryProfiles({
   const sectionNav = useRef<HTMLElement>(null);
   const [activeSection, setActiveSection] = useState(renderResume ? "delivery-render" : "delivery-profile-settings");
   const renderSection = useRef<HTMLElement>(null);
+  const audioTargetsSection = useRef<HTMLElement>(null);
+  const captionReviewSection = useRef<HTMLElement>(null);
+  const openCaptionReview = () => {
+    const section = captionReviewSection.current;
+    const details = section?.querySelector("details");
+    if (section && details) {
+      details.open = true;
+      revealDeliverySection(section);
+    }
+  };
   useLayoutEffect(() => {
     if (renderResume && renderSection.current && revealDeliverySection(renderSection.current)) {
       renderResume.onResumed();
@@ -1138,6 +1151,18 @@ export default function DeliveryProfiles({
               </span>}
             </div>
 
+
+            <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
+              <button type="button" className="button" onClick={openCaptionReview}>
+                <span>Caption check</span><strong>{captionReadingVerdict(captionReport)}</strong>
+              </button>
+              <button type="button" className="button" onClick={() => {
+                if (audioTargetsSection.current) revealDeliverySection(audioTargetsSection.current);
+              }}>
+                <span>Audio targets</span><strong>{targetsDraft.awaiting ? "Save unconfirmed" : targetsDraftBlocked ? "Draft"
+                  : targetsDraft.savedValues.target_lufs || targetsDraft.savedValues.target_true_peak_dbtp ? "Saved" : "No targets"}</strong>
+              </button>
+            </div>
 
             <DeliveryFramingComparison project={project} active={selected} scene={scene}
               playhead={playhead} resume={framingResume} outputStatus={outputStatus}
@@ -1732,7 +1757,7 @@ export default function DeliveryProfiles({
             </section>
 
             <DeliveryAudioTargets key={JSON.stringify([project.id, project.generation, project.active_branch, selected.id])}
-              controller={targetsDraft} profileId={selected.id} revision={project.revision}
+              controller={targetsDraft} profileId={selected.id} revision={project.revision} sectionRef={audioTargetsSection}
               blockedReason={profileDraftBlocked ? "Save or resolve the output profile draft before saving audio targets."
                 : busy !== null ? "Wait for the current delivery operation before saving audio targets." : null}
               onDraftAction={() => { noteNativeInput(); liveFilm.current.ready = false; }} />
@@ -2132,8 +2157,8 @@ export default function DeliveryProfiles({
               {captionStyleIssue && <div className="delivery-truth-note warning" role="status" aria-label="Caption style format conflict">{captionStyleIssue}</div>}
               {profileDraftBlocked && <div className="delivery-truth-note">Save or resolve the profile before exporting its sidecar.</div>}
               <CaptionReadabilityReview
-                project={project} profile={draft} saved={selected}
-                onOpenAudio={onOpenAudio}
+                project={project} profile={draft} saved={selected} report={captionReport} sectionRef={captionReviewSection}
+                onOpenAudio={onOpenAudio} resume={captionResume}
               />
             </section>
 

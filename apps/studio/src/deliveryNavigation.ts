@@ -1,4 +1,5 @@
 import type { MouseEvent } from "react";
+import type { RationalTime, TranscriptSegment } from "./types";
 
 export type DeliveryFramingSelection = {
   sceneId: string;
@@ -15,6 +16,34 @@ export type DeliveryFramingResume = {
 export type DeliveryCanvasTarget =
   | ({ kind: "comparison" } & DeliveryFramingSelection)
   | { kind: "repair"; sceneId: string; sceneTime: number; profileId: string; nodeId: string };
+
+export interface DeliveryCaptionCue {
+  profileId: string;
+  takeId: string;
+  segmentId: string;
+  code: string;
+  start: RationalTime;
+  end: RationalTime;
+  contents: string;
+}
+export interface DeliveryCaptionResume {
+  target: DeliveryCaptionCue;
+  onResumed: () => void;
+}
+
+const captionCueContents = (segment: TranscriptSegment) => JSON.stringify([segment.text, segment.alignment, segment.emphasis ?? []]);
+
+export function deliveryCaptionCue(profileId: string, segment: TranscriptSegment, code: string): DeliveryCaptionCue {
+  return { profileId, takeId: segment.voice_track_id, segmentId: segment.id,
+    code, start: segment.start, end: segment.end, contents: captionCueContents(segment) };
+}
+
+export function sameDeliveryCaptionCue(segment: TranscriptSegment, source: DeliveryCaptionCue): boolean {
+  return segment.id === source.segmentId && segment.voice_track_id === source.takeId
+    && segment.start.num === source.start.num && segment.start.den === source.start.den
+    && segment.end.num === source.end.num && segment.end.den === source.end.den
+    && captionCueContents(segment) === source.contents;
+}
 
 export function lastFramingTime(duration: number): number {
   return Math.max(0, Math.floor((duration - .001) * 1000) / 1000);

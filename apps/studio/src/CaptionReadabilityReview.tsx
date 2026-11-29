@@ -1,7 +1,8 @@
 import { AlertTriangle, BookOpenText, CircleHelp, FileText, ShieldAlert } from "lucide-react";
-import { useMemo } from "react";
-import { inspectCaptionReadability } from "./captionReadability";
-import type { DeliverableProfile, Project } from "./types";
+import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
+import { captionReadingVerdict, type CaptionReadabilityReport } from "./captionReadability";
+import { deliveryCaptionCue, revealDeliverySection, sameDeliveryCaptionCue, type DeliveryCaptionCue, type DeliveryCaptionResume } from "./deliveryNavigation";
+import type { DeliverableProfile, Project, TranscriptSegment } from "./types";
 import "./caption-readability.css";
 
 const LABEL:Record<string,string>={
@@ -21,22 +22,41 @@ const LABEL:Record<string,string>={
 };
 
 export default function CaptionReadabilityReview({
-  project, profile, saved, onOpenAudio,
-}:{
-  project:Project; profile:DeliverableProfile;
-  saved:DeliverableProfile|null; onOpenAudio:()=>void;
+  project, profile, saved, report, sectionRef, onOpenAudio, resume,
+}: {
+  project: Project; profile: DeliverableProfile;
+  saved: DeliverableProfile | null; report: CaptionReadabilityReport | null;
+  sectionRef: RefObject<HTMLElement | null>;
+  onOpenAudio: (cue?: DeliveryCaptionCue) => void;
+  resume?: DeliveryCaptionResume;
 }) {
-  const report=useMemo(()=>{
-    try {return inspectCaptionReadability(project,profile);}
-    catch {return null;}
-  },[project,profile]);
+  const [reviewed, setReviewed] = useState(resume?.target);
+  const visibleFindings = report?.findings.slice(0, 18) ?? [];
+  const segments = useMemo(() => new Map(project.audio.transcript.map(segment => [segment.id, segment])),
+    [project.audio.transcript]);
+  const reviewedCue = reviewed?.profileId === profile.id ? segments.get(reviewed.segmentId) : undefined;
+  const reviewedInTake = reviewedCue && reviewedCue.voice_track_id === reviewed?.takeId;
+  const reviewedSourceChanged = reviewed && reviewedCue && !sameDeliveryCaptionCue(reviewedCue, reviewed);
+  const stillFlagged = reviewedCue && visibleFindings.some(finding => finding.segmentId === reviewedCue.id);
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    const details = section?.querySelector("details");
+    if (!resume || !section || !details) return;
+    setReviewed(resume.target);
+    details.open = true;
+    const cue = CSS.escape(resume.target.segmentId);
+    const code = CSS.escape(resume.target.code);
+    const action = resume.target.profileId === profile.id
+      ? section.querySelector<HTMLElement>(`[data-caption-cue="${cue}"][data-caption-code="${code}"]`)
+        ?? section.querySelector<HTMLElement>(`[data-caption-cue="${cue}"]`)
+      : null;
+    revealDeliverySection(action ?? section);
+    resume.onResumed();
+  }, [resume, sectionRef, profile.id]);
+  const openCue = (segment: TranscriptSegment, code: string) => onOpenAudio(deliveryCaptionCue(profile.id, segment, code));
   const dirty=!!saved && JSON.stringify(profile)!==JSON.stringify(saved);
-  const verdict=report?.verdict==="CAPTIONS_DISABLED"?"Disabled":
-    report?.verdict==="STRUCTURAL_BLOCKERS"?"Needs correction":
-    report?.verdict==="EDITOR_REVIEW"?"Editorial review":
-    report?.verdict==="NO_AUTOMATED_FLAGS"?"No automated flags":
-    "Not assessed";
-  return <section className="caption-reading-preflight" aria-label="Caption reading preflight">
+  const verdict = captionReadingVerdict(report);
+  return <section ref={sectionRef} tabIndex={-1} className="caption-reading-preflight" aria-label="Caption reading preflight">
     <details>
       <summary>
         <BookOpenText size={15} aria-hidden="true"/>
@@ -45,33 +65,41 @@ export default function CaptionReadabilityReview({
       </summary>
       <div className="caption-reading-body">
         <div className="caption-reading-provenance">
-          <span>{dirty?"Unsaved profile draft":"Saved profile"} · {profile.language} · r{project.revision}</span>
-          <span className="mono">{project.generation.slice(0,8)} · {profile.name}</span>
+          <span>{profile.name}</span>
+          <span>{dirty ? "Unsaved profile draft" : "Saved profile"} at r{project.revision}</span>
         </div>
+        {reviewed && !reviewedCue && <p className="caption-reading-empty" role="status">
+          {reviewed.profileId === profile.id ? "The selected cue is no longer saved."
+            : "The original output profile is unavailable. This check shows the selected profile."}
+        </p>}
+        {reviewedSourceChanged && <p className="caption-reading-empty" role="status">
+          The cue has changed. This check shows the current saved source.
+        </p>}
+        {reviewedInTake && !stillFlagged && <div className="caption-reading-finding">
+          <strong>Reviewed cue</strong>
+          <p>{reviewedCue.text}</p>
+          <button type="button" className="button compact"
+            data-caption-cue={reviewedCue.id} data-caption-code={reviewed?.code}
+            onClick={() => openCue(reviewedCue, reviewed?.code ?? "")}>Edit cue in Audio</button>
+        </div>}
         {report===null ? <>
           <div className="caption-reading-empty" role="status">
             Source time or data exceeded a bounded analysis; no caption assessment was made.
           </div>
         </> : <>
-          <p className="caption-reading-intro">
-            {report.verdict==="CAPTIONS_DISABLED"
-              ?"This delivery profile has captions disabled. No captions are inferred."
-              :"This check inspects authored transcript timing and text before export. It does not change cues, create a subtitle file or grant any media effect."}
-          </p>
+          {report.verdict === "CAPTIONS_DISABLED" && <p className="caption-reading-intro">This profile has captions disabled.</p>}
           {report.verdict!=="CAPTIONS_DISABLED" && <>
             <div className="caption-reading-metrics">
-              <span><strong>{report.selectedSegments}</strong> source cues</span>
-              <span><strong>{report.inspectedSegments}</strong> inspected</span>
-              <span><strong>{report.blocks}</strong> structural</span>
-              <span><strong>{report.reviews}</strong> editorial</span>
+              <span><strong>{report.selectedSegments}</strong> {report.selectedSegments === 1 ? "cue" : "cues"}</span>
+              {report.inspectedSegments !== report.selectedSegments && <span><strong>{report.inspectedSegments}</strong> inspected</span>}
+              {report.blocks > 0 && <span><strong>{report.blocks}</strong> structural</span>}
+              {report.reviews > 0 && <span><strong>{report.reviews}</strong> editorial</span>}
             </div>
             <div className="caption-reading-findings" aria-label="Caption findings">
-              {report.findings.length===0 ? <p className="caption-reading-empty">
-                No automated flags in the inspected source cues. Actual visual placement, viewer
-                reading, language-specific typography and the final native render remain unverified.
-              </p> : <ol>
-                {report.findings.slice(0,18).map((finding,i)=>{
-                  const Icon=finding.severity==="block"?AlertTriangle:CircleHelp;
+              {visibleFindings.length > 0 && <ol>
+                {visibleFindings.map((finding,i) => {
+                  const Icon = finding.severity === "block" ? AlertTriangle : CircleHelp;
+                  const segment = finding.segmentId ? segments.get(finding.segmentId) : undefined;
                   return <li key={finding.code+"-"+finding.segmentId+"-"+i}
                     className={"caption-reading-finding "+finding.severity}>
                     <div className="caption-reading-finding-header">
@@ -83,6 +111,10 @@ export default function CaptionReadabilityReview({
                     {finding.excerpt && <blockquote>{finding.excerpt}</blockquote>}
                     {finding.sourceStartMs!==null &&
                       <small className="mono">Source {Math.floor(finding.sourceStartMs/1000)}.{String(finding.sourceStartMs%1000).padStart(3,"0")}s</small>}
+                    {segment && <button type="button" className="button compact"
+                      data-caption-cue={segment.id} data-caption-code={finding.code}
+                      aria-label={"Edit cue in Audio: " + (finding.excerpt ?? segment.text.slice(0, 100))}
+                      onClick={() => openCue(segment, finding.code)}>Edit cue in Audio</button>}
                   </li>;
                 })}
               </ol>}
@@ -94,18 +126,15 @@ export default function CaptionReadabilityReview({
               </p>}
             </div>
           </>}
-          <div className="caption-reading-foot">
-            <button type="button" className="button" onClick={onOpenAudio}
-              aria-label="Review transcript in Audio">
+          {!reviewedInTake && <div className="caption-reading-foot">
+            <button type="button" className="button" onClick={() => onOpenAudio()}>
               <FileText size={13} aria-hidden="true"/> Review transcript in Audio
             </button>
-          </div>
-          <div className="caption-reading-truth">
+          </div>}
+          {report.verdict !== "CAPTIONS_DISABLED" && <div className="caption-reading-truth">
             <ShieldAlert size={15} aria-hidden="true"/>
-            <p>{report.guidance} Structural flags here do not replace trusted Rust
-              export validation. A green or empty report is not a native pixel,
-              rights, accessibility or human creative PASS.</p>
-          </div>
+            <p>Native placement and readability require separate review.</p>
+          </div>}
         </>}
       </div>
     </details>

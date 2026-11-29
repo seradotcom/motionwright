@@ -6,10 +6,14 @@ test("Deliver caption reading preflight is source-bound and opens the actual Aud
   const revision=await page.locator(".revision-chip").first().innerText();
   const report=page.getByRole("region",{name:"Caption reading preflight"});
   await expect(report.locator("summary")).toContainText("Caption reading review");
-  await report.locator("summary").click();
+  const checks=page.getByRole("group",{name:"Output profile checks"});
+  await checks.getByRole("button",{name:/^Audio targets/}).press("Enter");
+  await expect(page.getByRole("region",{name:"Delivery audio targets",exact:true})).toBeFocused();
+  await checks.getByRole("button",{name:/^Caption check/}).press("Enter");
+  await expect(report).toBeFocused();
   await expect(report).toContainText("No transcript segments exist for caption export");
   await expect(report).toContainText("structural");
-  await expect(report).toContainText("not a native pixel");
+  await expect(report).toContainText("Native placement and readability require separate review.");
   expect(await page.locator(".revision-chip").first().innerText()).toBe(revision);
   await report.getByRole("button",{name:"Review transcript in Audio"}).click();
   await expect(page.getByRole("button",{name:"Audio",exact:true})).toHaveAttribute("aria-current","page");
@@ -26,6 +30,7 @@ test("draft caption and burn-in changes update the advisory without committing",
   const exportPanel=page.getByRole("region",{name:"Caption sidecar export"});
   await exportPanel.getByLabel("Sidecar").uncheck();
   await expect(report.locator("summary")).toContainText("Disabled");
+  await expect(page.getByRole("button",{name:"Caption check Disabled",exact:true})).toBeVisible();
   await expect(report).toContainText("captions disabled");
   await exportPanel.getByLabel("Sidecar").check();
   await exportPanel.getByLabel("Burn-in").check();
