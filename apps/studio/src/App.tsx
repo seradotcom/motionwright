@@ -2505,10 +2505,11 @@ export default function App() {
   if (view?.kind === "projection") {
     const id = view.head.identity.project_id;
     return (
-      <main className="projection-shell" style={{ minHeight: "100vh", overflow: "auto" }}>
+      <main className="projection-shell">
         <ProjectProjectionWorkspace
           key={JSON.stringify([id, view.head.identity.generation, view.head.identity.revision])}
-          view={view} busy={busy} notice={[bootError, libraryNotice].filter(Boolean).join(" ") || null}
+          view={view} busy={busy} libraryOpen={libraryOpen} rendererLabels={rendererLabels}
+          notice={[bootError, libraryNotice].filter(Boolean).join(" ") || null}
           read={readProjectedPage} onLibrary={() => setLibraryOpen(true)}
           onReload={async () => { await openLibraryProject(id, "pages"); }}
           onOpenEditor={async () => { await openLibraryProject(id, "editor"); }} />
