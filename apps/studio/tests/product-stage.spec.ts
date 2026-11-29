@@ -26,15 +26,42 @@ test("ProductStage requires authorship, reflows original generic UI and preserve
   await page.getByRole("button",{name:"Update ProductStage"}).click();
   await expect(page.getByRole("img",{name:/ProductStage generic_handset 16:9/}))
     .toContainText("Better original flow");
+  await page.getByRole("button",{name:"Compare",exact:true}).click();
+  await page.getByRole("button",{name:"9:16",exact:true}).click();
+  const headingX=async(saved:boolean,copy="Better original flow")=>{
+    const name=saved?/^Saved ProductStage generic_handset 9:16/:/^ProductStage generic_handset 9:16/;
+    const text=page.getByRole("img",{name}).locator("text").filter({hasText:copy});
+    await expect(text).toBeVisible();
+    return Number(await text.getAttribute("x"));
+  };
+  const originalX=await headingX(true);
+  expect(await headingX(false)).toBeCloseTo(originalX,5);
   const editCanvas=page.getByRole("button",{name:"Edit stage objects",exact:true});
   await editCanvas.click();
   const headingObject=page.getByRole("button",{name:"Canvas object ProductStage / screen_heading",exact:true});
   const id=await headingObject.getAttribute("data-node-id");
   await expect(page.getByLabel("Canvas object tree").locator('button[data-node-id="'+id+'"]')).toBeFocused();
   await expect(headingObject).toContainText("Better original flow");
+  const x=page.getByLabel("Canvas X",{exact:true});
+  await x.fill(String(Number(await x.inputValue())+24));
+  await page.getByRole("button",{name:"Commit transform",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Commit transform",exact:true})).toBeDisabled();
   await page.getByRole("button",{name:"Back to ProductStage",exact:true}).click();
   await expect(editCanvas).toBeFocused();
   await expect(page.getByLabel("ProductStage heading")).toHaveValue("Better original flow");
+  expect(await headingX(true)).toBeCloseTo(originalX+13.5,5);
+  expect(await headingX(false)).toBeCloseTo(originalX+13.5,5);
+  await page.getByLabel("ProductStage heading").fill("A revised flow");
+  expect(await headingX(true)).toBeCloseTo(originalX+13.5,5);
+  expect(await headingX(false,"A revised flow")).toBeCloseTo(originalX+13.5,5);
+  await page.screenshot({path:testInfo.outputPath("product-stage-compatible-reflow.png"),fullPage:true});
+
+  const revision=await page.locator(".revision-chip").innerText();
+  await page.getByLabel("ProductStage frame").selectOption("flat_panel");
+  await expect(page.locator(".stage-inspector [role=alert]")).toContainText(/override conflict/i);
+  await expect(page.getByRole("button",{name:"Update ProductStage"})).toBeDisabled();
+  expect(await headingX(true)).toBeCloseTo(originalX+13.5,5);
+  await expect(page.locator(".revision-chip")).toHaveText(revision);
 });
 test("ProductStage rejects unreviewed third-party captures and oversized screen copy",async({page})=>{
   await page.goto("/");

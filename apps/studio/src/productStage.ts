@@ -166,6 +166,49 @@ export async function realizeProductStage(id:string,config:ProductStageConfig,w=
     throw new Error("ProductStage subjects exceed native safe area.");
   return nodes;
 }
+/** Rebase live Canvas adjustments from the matching authoring baseline onto its
+ * realized output geometry. The editor resolves proposed changes with the
+ * normal component merge before projecting them. */
+export async function projectProductStageStudy(
+  instanceId: string, config: ProductStageConfig, baseline: readonly CanvasNode[],
+  nodes: readonly CanvasNode[], width: number, height: number,
+): Promise<CanvasNode[]> {
+  const output = await realizeProductStage(instanceId, config, width, height);
+  const sourceById = new Map(baseline.map(node => [node.id, node]));
+  const liveById = new Map(nodes.map(node => [node.id, node]));
+  const scale = {
+    x: width / 1920, y: height / 1080, width: width / 1920, height: height / 1080,
+    rotation_deg: 1, opacity: 1,
+  };
+  const styleScale = Math.min(width, height) / 1080;
+  return output.flatMap(target => {
+    const source = sourceById.get(target.id);
+    const live = liveById.get(target.id);
+    if (!source || !live) return [];
+    const geometry = (key: keyof typeof scale) => target[key] + (live[key] - source[key]) * scale[key];
+    const {font_size: sourceFont, stroke_width: sourceStroke} = source.style;
+    const {font_size: liveFont, stroke_width: liveStroke} = live.style;
+    const outputFont = liveFont === sourceFont ? target.style.font_size
+      : liveFont === null || sourceFont === null || target.style.font_size === null
+        ? liveFont : target.style.font_size + (liveFont - sourceFont) * styleScale;
+    const keyframes = sameValue(live.keyframes, source.keyframes) ? target.keyframes : live.keyframes.map(key => {
+      const match = (other: CanvasKeyframe) => other.property === key.property && sameValue(other.at, key.at);
+      const from = source.keyframes.find(match)?.value ?? source[key.property];
+      const to = target.keyframes.find(match)?.value ?? target[key.property];
+      return { ...key, value: to + (key.value - from) * scale[key.property] };
+    });
+    return [{
+      ...live,
+      x: geometry("x"), y: geometry("y"), width: geometry("width"), height: geometry("height"),
+      style: {
+        ...live.style, font_size: outputFont,
+        stroke_width: target.style.stroke_width + (liveStroke - sourceStroke) * styleScale,
+      },
+      keyframes,
+    }];
+  });
+}
+
 export async function validateProductStages(project:Project):Promise<void>{
   const stages=project.production_design?.stages??[];
   if(stages.length>16)throw new Error("Too many ProductStage instances.");
