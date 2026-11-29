@@ -874,16 +874,21 @@ export async function exportProjectBundle(
   if (!isTauri()) {
     throw new Error("Portable project bundles require the Motionwright desktop runtime.");
   }
-  const grant = await issueEffectGrant("deliver_local", project, destination);
-  return invoke<PortableBundleExport>("export_project_bundle", {
+  const path = destination.trim();
+  const grant = await issueEffectGrant("deliver_local", project, path);
+  const result = await invoke<PortableBundleExport>("export_project_bundle", {
     request: {
       project_id: project.id,
       generation: project.generation,
       revision: project.revision,
-      path: destination,
+      path,
       effect_grant: grant.token,
     },
   });
+  if (!result || result.destination !== path) {
+    throw new Error("The export destination could not be confirmed. Inspect the original destination before trying again.");
+  }
+  return result;
 }
 
 export async function verifyProjectBundleExport(project: Project, path: string): Promise<PortableBundleExport> {
