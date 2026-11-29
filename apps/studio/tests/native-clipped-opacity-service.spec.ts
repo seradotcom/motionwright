@@ -60,8 +60,8 @@ test("Studio saves an editable FadeOut inside an actual Clip group and independe
         interpolation: "linear",
       };
       const end: CanvasKeyframe = {
-        at: { num: "1", den: "1" }, property: "opacity", value: 1,
-        interpolation: "linear",
+        at: { num: "1", den: "30" }, property: "opacity", value: 1,
+        interpolation: "ease_out_cubic",
       };
       const staged0 = await service.apply(positioned, {
         type: "set_canvas_keyframe", scene_id: scene!.id, node_id: child!.id, keyframe: initial,
@@ -82,17 +82,24 @@ test("Studio saves an editable FadeOut inside an actual Clip group and independe
 
       const edit = async (at: string, value: string, expectedRevision: number) => {
         await editor.locator(".motion-keyframe-jump").filter({ hasText: at }).click();
-        await page.getByLabel("Motion property", { exact: true }).selectOption("opacity");
-        await page.getByLabel("Motion keyframe value", { exact: true }).fill(value);
-        await page.getByLabel("Motion interpolation", { exact: true })
-          .selectOption("linear");
+        const originalKey = at === "0.000s" ? initial : end;
+        await expect(editor.getByLabel("Motion keyframe value", { exact: true })).toHaveValue(String(originalKey.value));
+        await expect(editor.getByLabel("Motion interpolation", { exact: true })).toHaveValue(originalKey.interpolation);
+        await editor.getByLabel("Motion keyframe value", { exact: true }).fill(value);
         await editor.getByRole("button", {
           name: "Add or replace keyframe at playhead", exact: true,
         }).click();
         await expect(revision).toHaveText("r" + expectedRevision);
       };
       await edit("0.000s", "1", staged.revision + 1);
-      await edit("1.000s", "0", staged.revision + 2);
+      const exactRow = editor.locator(".motion-keyframe-jump").filter({ hasText: "0.033s" });
+      await exactRow.click();
+      await expect(exactRow).toHaveAttribute("aria-pressed", "true");
+      const exactTime = editor.getByText("Keyframe time 1/30 s", { exact: true });
+      await expect(exactTime).toBeVisible();
+      await page.getByRole("slider", { name: "Motion playhead" }).press("Home");
+      await expect(exactTime).toHaveCount(0);
+      await edit("0.033s", "0", staged.revision + 2);
       const final = await service.project(original.id);
       const saved = final.scenes.find(item => item.id === scene!.id)!.nodes
         .find(item => item.id === child!.id)!;
@@ -100,6 +107,7 @@ test("Studio saves an editable FadeOut inside an actual Clip group and independe
       expect(saved.parent_id).toBe(group!.id);
       expect(saved.x).toBe(1100);
       expect(saved.opacity).toBe(1);
+      expect(saved.keyframes).toHaveLength(2);
       expect(saved.keyframes).toEqual(expect.arrayContaining([
         { ...initial, value: 1 },
         { ...end, value: 0 },
@@ -125,7 +133,7 @@ test("Studio saves an editable FadeOut inside an actual Clip group and independe
       await page.getByRole("button", { name: "Canvas", exact: true }).click();
       await page.locator(".tree-row").filter({ hasText: scene!.name }).click();
       await page.locator(".canvas-tree-row").filter({ hasText: child!.name }).click();
-      await editor.locator(".motion-keyframe-jump").filter({ hasText: "1.000s" }).click();
+      await editor.locator(".motion-keyframe-jump").filter({ hasText: "0.033s" }).click();
       await expect(revision).toHaveText("r" + final.revision);
       await expect(page.getByRole("button", { name: "Canvas object " + saved.name }))
         .toHaveCSS("opacity", "0");

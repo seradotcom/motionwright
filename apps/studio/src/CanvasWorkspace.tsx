@@ -25,6 +25,7 @@ import {
   PROJECT_CANVAS_WIDTH as PROJECT_WIDTH,
 } from "./canvasCamera";
 import type {
+  CanvasKeyframe,
   CanvasNode,
   CanvasTransform,
   Change,
@@ -32,6 +33,7 @@ import type {
   MotionProperty,
   NodeProperty,
   Project,
+  RationalTime,
   ReparentCoordinatePolicy,
   Scene,
 } from "./types";
@@ -51,6 +53,7 @@ import type { CanvasDraftField, CanvasDraftGroup, CanvasRecoveryEntry, CanvasWor
 
 type Commit = (change: Change) => Promise<Project | void>;
 type CanvasOpacityPreview = { scope: string; value: number };
+type KeyframeSelection = { scope: string; nodeId: string; at: RationalTime };
 
 function nodeTransform(node: CanvasNode): CanvasTransform {
   return {
@@ -726,6 +729,7 @@ export default function CanvasWorkspace({
   const [motionProperty, setMotionProperty] = useState<MotionProperty>("opacity");
   const [motionValue, setMotionValue] = useState(scene?.nodes[0]?.opacity ?? 1);
   const [motionInterpolation, setMotionInterpolation] = useState<MotionInterpolation>("linear");
+  const [keyframeSelection, setKeyframeSelection] = useState<KeyframeSelection | null>(null);
   // Explicit opt-in: dragging writes one pair of motion keys instead of
   // silently altering the base layout when editing a later animation time.
   const [autoKeyPosition, setAutoKeyPosition] = useState(false);
@@ -747,6 +751,7 @@ export default function CanvasWorkspace({
     commit: Commit;
     autoKey: boolean;
     at: number;
+    exactAt: RationalTime | null;
     interpolation: MotionInterpolation;
   } | null>(null);
 
@@ -814,12 +819,23 @@ export default function CanvasWorkspace({
     onObjectSelectionChange?.(creationScope, selectedNode?.id ?? null);
   }, [creationScope, onObjectSelectionChange, selectedNode?.id]);
 
-  const selectedMotionValue = selectedNode?.[motionProperty];
+  const exactKeyTime = keyframeSelection?.scope === creationScope
+    && keyframeSelection.nodeId === selectedNode?.id && scene
+    && seconds(scene.start) + seconds(keyframeSelection.at) === playhead
+    ? keyframeSelection.at : null;
+  const savedMotionKey = exactKeyTime && selectedNode?.keyframes.find(key =>
+    key.property === motionProperty && key.at.num === exactKeyTime.num && key.at.den === exactKeyTime.den);
+  const selectedMotionValue = savedMotionKey ? savedMotionKey.value : selectedNode?.[motionProperty];
+  const selectedMotionCurve = savedMotionKey ? savedMotionKey.interpolation : "linear";
   useEffect(() => {
-    // An unrelated canonical publication can clone the selected object without
-    // changing this property. Preserve its unsent motion input in that case.
+    if (keyframeSelection && !exactKeyTime) setKeyframeSelection(null);
+  }, [keyframeSelection, exactKeyTime]);
+  useEffect(() => {
+    // Reopening a key restores the saved fields. Unrelated project updates do
+    // not reset an unsent input when its source value and curve are unchanged.
     if (selectedMotionValue !== undefined) setMotionValue(selectedMotionValue);
-  }, [selectedNode?.id, selectedMotionValue, motionProperty]);
+    if (exactKeyTime) setMotionInterpolation(selectedMotionCurve);
+  }, [selectedNode?.id, selectedMotionValue, motionProperty, selectedMotionCurve, exactKeyTime]);
 
   useEffect(() => {
     setNativeStartX(selectedNode ? selectedNode.x - 100 : 0);
@@ -884,7 +900,7 @@ export default function CanvasWorkspace({
     && nativeMoveTime > 0 && nativeMoveTime < sceneDurationSeconds);
   const maxPlayhead = Math.max(0, sceneDurationSeconds - 0.001);
   const sceneStartSeconds = seconds(scene.start);
-  const scenePlayhead = Math.max(0, Math.min(playhead - sceneStartSeconds, maxPlayhead));
+  const scenePlayhead = exactKeyTime ? seconds(exactKeyTime) : Math.max(0, Math.min(playhead - sceneStartSeconds, maxPlayhead));
   const gesture = drag.current;
   const viewTime = gesture && gesture.sceneId === scene.id && sameProjectRevision(project, gesture.source)
     ? gesture.at : scenePlayhead;
@@ -1007,6 +1023,7 @@ export default function CanvasWorkspace({
       commit: commitRequired,
       autoKey: autoKeyPosition,
       at: scenePlayhead,
+      exactAt: node.id === selectedNode?.id ? exactKeyTime : null,
       interpolation: motionInterpolation,
     };
   };
@@ -1059,7 +1076,7 @@ export default function CanvasWorkspace({
       type: "set_canvas_position_keyframe",
       scene_id: active.sceneId,
       node_id: active.nodeId,
-      at: rationalSeconds(active.at),
+      at: active.exactAt ?? rationalSeconds(active.at),
       x: next.x,
       y: next.y,
       interpolation: active.interpolation,
@@ -1092,15 +1109,25 @@ export default function CanvasWorkspace({
     });
   };
 
-  const commitKeyframe = () => {
+  const selectKeyframe = (keyframe: CanvasKeyframe) => {
     if (!selectedNode) return;
-    const at = scenePlayhead;
+    const targetPlayhead = sceneStartSeconds + seconds(keyframe.at);
+    setKeyframeSelection({ scope: creationScope, nodeId: selectedNode.id, at: keyframe.at });
+    setMotionProperty(keyframe.property);
+    setMotionValue(keyframe.value);
+    setMotionInterpolation(keyframe.interpolation);
+    onSeek(targetPlayhead);
+  };
+
+  const commitKeyframe = () => {
+    if (!selectedNode || busy) return;
+    const at = exactKeyTime ?? rationalSeconds(scenePlayhead);
     void commit({
       type: "set_canvas_keyframe",
       scene_id: scene.id,
       node_id: selectedNode.id,
       keyframe: {
-        at: rationalSeconds(at),
+        at,
         property: motionProperty,
         value: motionValue,
         interpolation: motionInterpolation,
@@ -1108,7 +1135,7 @@ export default function CanvasWorkspace({
     });
   };
 
-  const removeKeyframe = (at: ReturnType<typeof rationalSeconds>, property: MotionProperty) => {
+  const removeKeyframe = (at: RationalTime, property: MotionProperty) => {
     if (!selectedNode) return;
     void commit({
       type: "remove_canvas_keyframe",
@@ -1404,6 +1431,9 @@ export default function CanvasWorkspace({
                   </div>
                   <span className="mono">{scenePlayhead.toFixed(3)}s</span>
                 </div>
+                {exactKeyTime && <p className="motion-keyframe-context" role="status">
+                  Keyframe time {exactKeyTime.den === "1" ? exactKeyTime.num : exactKeyTime.num + "/" + exactKeyTime.den} s
+                </p>}
                 <div className="canvas-field-grid motion-fields">
                   <label>
                     <span>Property</span>
@@ -1420,7 +1450,7 @@ export default function CanvasWorkspace({
                     <input
                       aria-label="Motion keyframe value"
                       type="number"
-                      step={motionProperty === "opacity" ? "0.05" : "1"}
+                      step={motionProperty === "opacity" ? "any" : "1"}
                       min={motionProperty === "opacity" || motionProperty === "width" || motionProperty === "height" ? "0" : undefined}
                       max={motionProperty === "opacity" ? "1" : undefined}
                       value={motionValue}
@@ -1444,7 +1474,7 @@ export default function CanvasWorkspace({
                 <button
                   className="button full"
                   type="button"
-                  disabled={scenePositionLocked || selectedNode.property_locks.includes(propertyLock(motionProperty))}
+                  disabled={busy || scenePositionLocked || selectedNode.property_locks.includes(propertyLock(motionProperty))}
                   onClick={commitKeyframe}
                 >
                   Add or replace keyframe at playhead
@@ -1459,12 +1489,13 @@ export default function CanvasWorkspace({
                         <button
                           type="button"
                           className="motion-keyframe-jump"
-                          onClick={() => seekSceneTime(seconds(keyframe.at))}
-                          title="Move playhead to keyframe"
+                          onClick={() => selectKeyframe(keyframe)}
+                          aria-pressed={savedMotionKey === keyframe}
+                          title="Select keyframe and move the playhead"
                         >
                           <span className="mono">{seconds(keyframe.at).toFixed(3)}s</span>
                           <strong>{keyframe.property.replace("_deg", "")}</strong>
-                          <span>{keyframe.value} · {keyframe.interpolation.replaceAll("_", " ")}</span>
+                          <span>{keyframe.value}, {keyframe.interpolation.replaceAll("_", " ")}</span>
                         </button>
                         <button
                           type="button"
