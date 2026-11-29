@@ -63,21 +63,26 @@ export default function DependenciesWorkspace({
       setCheckedBytes(0);
     }
     try {
-      const report: AssetIntegrityPage = await assetIntegrityPage(project, cursor, 8);
+      const limit = 8;
+      const report: AssetIntegrityPage = await assetIntegrityPage(project, cursor, limit);
       if (epoch !== epochRef.current) return;
+      const start = cursor ?? 0;
+      const end = Math.min(start + limit, project.assets.length);
+      const expectedNext = end < project.assets.length ? end : null;
+      const expectedAssets = project.assets.slice(start, end);
       if (report.project_id !== project.id
         || report.generation !== project.generation
         || report.revision !== project.revision
         || report.total_assets !== project.assets.length
-        || report.complete !== (report.next === null)
-        || (report.next !== null && report.next <= (cursor ?? 0))
-        || report.items.length > 8
+        || report.next !== expectedNext
+        || report.complete !== (expectedNext === null)
+        || !Array.isArray(report.items)
+        || report.items.length !== expectedAssets.length
+        || report.items.some((item, index) => item?.asset_id !== expectedAssets[index].id)
       ) {
-        throw new Error("Asset integrity report did not match this project revision.");
+        throw new Error("Asset integrity report did not match this project revision and requested page.");
       }
-      setRows((previous) => cursor === null ? report.items
-        : [...previous, ...report.items.filter((item) =>
-          !previous.some((seen) => seen.asset_id === item.asset_id))]);
+      setRows((previous) => cursor === null ? report.items : [...previous, ...report.items]);
       setTotal(report.total_assets);
       setNext(report.next);
       setComplete(report.complete);
