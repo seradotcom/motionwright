@@ -122,7 +122,25 @@ def launch(app, binary, executable_for_pid):
                 child.wait(timeout=4)
 
 
-def controls(ui, name, role, observation=None):
+def boundary_observation(ax, element, parent, window):
+    role = ax.text(element, "AXRole")
+    if role not in {"AXWebArea", "AXScrollArea", "AXGroup", "AXUnknown", "AXWindow"}:
+        role = "other"
+    parent_ref = ax.value(element, "AXParent")
+    window_ref = ax.value(element, "AXWindow")
+    top_ref = ax.value(element, "AXTopLevelUIElement")
+    loaded = ax.value(element, "AXLoaded")
+    return {
+        "role": role,
+        "parent_matches": bool(parent_ref and ax.equal(parent_ref, parent)),
+        "window_matches": bool(ax.owns(window_ref) and ax.equal(window_ref, window)),
+        "top_level_matches": bool(ax.owns(top_ref) and ax.equal(top_ref, window)),
+        "loaded": (bool(ax.boolean_value(loaded))
+                   if loaded and ax.type_id(loaded) == ax.boolean_type else None),
+    }
+
+
+def controls(ui, name, role, observation=None, *, inspect_boundary=False):
     ax = ui.ax
     main = ui.top_window()
     windows = []
@@ -154,6 +172,10 @@ def controls(ui, name, role, observation=None):
                     queue.append((child, depth + 1))
                 elif ax.element_pid(child) not in (None, 0):
                     details["foreign_child"] = True
+                    if inspect_boundary and "foreign_boundary" not in details:
+                        details["foreign_boundary"] = boundary_observation(
+                            ax, child, element, windows[0],
+                        )
         if element_role != role:
             continue
         if not any(ax.text(element, key) == name for key in ("AXTitle", "AXDescription", "AXValue")):
@@ -276,9 +298,19 @@ def main():
                 reopen_ax = result["cold_library_ax"] = {}
                 # Startup can reopen the project or show the modal library.
                 # Choose the entry point only when neither is already present.
-                entry = ui.await_target(
-                    lambda: cold_entry(ui, reopen_ax), "cold workspace or saved project"
-                )
+                try:
+                    entry = ui.await_target(
+                        lambda: cold_entry(ui, reopen_ax), "cold workspace or saved project"
+                    )
+                except TimeoutError:
+                    if reopen_ax.get("foreign_child"):
+                        guard()
+                        second_ax.next_snapshot()
+                        details = result["cold_timeout_ax"] = {}
+                        # Collect only fixed fields at the first foreign edge.
+                        # This second snapshot cannot select a target or perform an action.
+                        controls(ui, PROJECT_TITLE, "AXHeading", details, inspect_boundary=True)
+                    raise
                 if entry != 'opened':
                     if entry == 'library':
                         press(ui, "Open project library", guard)

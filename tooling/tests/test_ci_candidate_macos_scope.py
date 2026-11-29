@@ -168,6 +168,48 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
         self.assertIn('controls(ui, "Create editable motion example", "AXButton", initial_library)', first)
         self.assertLess(first.index('"create-intent.json"'), first.index('first_ax.perform('))
 
+
+    def test_cold_accessibility_records_foreign_web_area_without_using_it(self) -> None:
+        import sys
+        from unittest.mock import Mock
+
+        sys.path.insert(0, str(ROOT / "tooling"))
+        from macos_installed_first_use import controls
+
+        ui = Mock()
+        ui.top_window.return_value = "window"
+        ui.ax.app = "app"
+        ui.ax.owns.side_effect = lambda element: element in {"app", "window"}
+        ui.ax.element_pid.side_effect = lambda element: {"window": 1, "web": 2}.get(element)
+        ui.ax.equal.side_effect = lambda left, right: left == right
+        def children(element, attribute="AXChildren"):
+            if element == "web":
+                self.fail("The observer must not descend into another process")
+            return {("app", "AXWindows"): ("window",),
+                    ("window", "AXChildren"): ("web",)}.get((element, attribute), ())
+        ui.ax.children.side_effect = children
+        ui.ax.text.side_effect = lambda element, attribute: {
+            ("window", "AXTitle"): "Motionwright", ("window", "AXRole"): "AXWindow",
+            ("web", "AXRole"): "AXWebArea",
+        }.get((element, attribute), "")
+        ui.ax.flag.return_value = False
+        ui.ax.value.side_effect = lambda element, attribute: {
+            ("web", "AXParent"): "window", ("web", "AXWindow"): "window",
+            ("web", "AXTopLevelUIElement"): "unrelated", ("web", "AXLoaded"): "true",
+        }.get((element, attribute))
+        ui.ax.type_id.return_value = ui.ax.boolean_type
+        ui.ax.boolean_value.return_value = True
+
+        observation = {}
+        self.assertIsNone(controls(ui, "Motion study", "AXHeading", observation, inspect_boundary=True))
+        self.assertEqual(observation["foreign_boundary"], {
+            "role": "AXWebArea", "parent_matches": True, "window_matches": True,
+            "top_level_matches": False, "loaded": True,
+        })
+        self.assertFalse(observation["own_web_area"])
+        self.assertFalse(observation["exact_target_observed"])
+        ui.ax.perform.assert_not_called()
+
     def test_selected_contract_runs_on_every_macos_only_attempt(self) -> None:
         policy = job_source(self.workflow, "receipt-policy")
         self.assertEqual(
