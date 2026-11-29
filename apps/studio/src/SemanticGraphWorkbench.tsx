@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
+import { ExpandedStudyDialog } from "./ExpandedStudy";
+import { lastFramingTime } from "./deliveryNavigation";
+import { seconds } from "./types";
+import "./semantic-graph-workspace.css";
 import type { DeliverableProfile, Project, RationalTime, ReviewAnchor, Scene } from "./types";
 import { graphPreviewFontFamily, graphPreviewFontLicense, graphPreviewMissingCodepoints, graphPreviewText, loadGraphPreviewFont } from "./semanticGraphFonts";
 import { GRAPH_LIMITS, graphAdmissionIssue, graphEdgeLabelBox, graphEdgePoints, graphFrameTime, graphFromRaw, graphLockIssue, graphPreviewClock, graphReviewAnchor,
@@ -24,6 +28,9 @@ export interface SemanticGraphWorkbenchProps {
   refreshProject: () => Promise<Project>;
   openReview: (anchor: ReviewAnchor) => void;
   playhead?: number;
+  onSeek?: (absoluteSeconds: number) => void;
+  headingRef?: Ref<HTMLHeadingElement>;
+  openRender?: (profileId: string) => void;
   /** Explicit library navigation only; does not admit or replace any source. */
   preferredKind?:GraphContent["kind"];
 }
@@ -357,12 +364,12 @@ export default function SemanticGraphWorkbench(props: SemanticGraphWorkbenchProp
     }
   }, [sourceScope, available, props.displayProfile?.id,props.preferredKind]);
 
-  if (!props.scene || !props.displayProfile) return <section aria-label="Semantic Graph"><h2>Semantic Graph</h2><p>Select a scene and a Deliverable to author its typed Graph.</p></section>;
+  if (!props.scene || !props.displayProfile) return <section aria-label="Semantic Graph"><h2 ref={props.headingRef} tabIndex={props.headingRef ? -1 : undefined}>Semantic Graph</h2><p>Select a scene and a Deliverable to author its typed Graph.</p></section>;
   // A switch between physical Project owners can precede the selection effect.
   // Refuse to mount GraphEditor in that interim render: getSession immediately
   // persists the selected UUID, which may belong to the previous Project.
   if (previousScope.current !== sourceScope) return <section aria-label="Semantic Graph workbench">
-    <h2>Semantic Graph</h2><p role="status">Synchronizing the selected Graph source with this Project.</p>
+    <h2 ref={props.headingRef} tabIndex={props.headingRef ? -1 : undefined}>Semantic Graph</h2><p role="status">Synchronizing the selected Graph source with this Project.</p>
   </section>;
   const stored = available.find(graph => graph.id === selection);
   const missingSaved = selection !== "new:causal_diagram" && selection !== "new:system_flow" && !stored;
@@ -380,12 +387,15 @@ export default function SemanticGraphWorkbench(props: SemanticGraphWorkbenchProp
   const initial = stored ?? lastSaved ?? existingNew ?? (!missingSaved&&props.preferredKind===kind
     ?newCraftSemanticGraph(props.project,props.scene,props.displayProfile,kind,identity.id)
     :newSemanticGraph(props.project,props.scene,props.displayProfile,kind,identity.id));
-  return <section aria-label="Semantic Graph workbench" style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}>
-    <label className="production-field" style={{ padding: "12px 24px", flexShrink: 0 }}><span>Graph source</span><select aria-label="Graph source" value={selection} onChange={e => setSelection(e.target.value)}>
+  return <section aria-label="Semantic Graph workbench" className="semantic-graph-workspace">
+    <header className="semantic-graph-source">
+      <div><h2 ref={props.headingRef} tabIndex={props.headingRef ? -1 : undefined}>Semantic Graph</h2><span>{props.scene.name}</span></div>
+      <label className="production-field"><span>Graph source</span><select aria-label="Graph source" value={selection} onChange={e => setSelection(e.target.value)}>
       {missingSaved && <option value={selection}>Unavailable saved Graph · {selection.slice(0, 8)}</option>}
       {available.map(graph => <option key={graph.id} value={graph.id}>{graph.content.kind === "causal_diagram" ? "Causal diagram" : "System flow"} · {graph.id.slice(0, 8)}</option>)}
       <option value="new:causal_diagram">New causal diagram</option><option value="new:system_flow">New synthetic system flow</option>
-    </select></label>
+      </select></label>
+    </header>
     {props.preferredKind&&<div className="production-help" aria-label="Craft Graph source entry" style={{padding:"0 24px 12px"}}>
       <p>{props.preferredKind==="system_flow"?"System flow library entry: illustrative synthetic events, never a recorded execution.":"Causal diagram library entry: explicitly declared units, meanings and causal bases."}
         {" "}Existing saved or recovered sources keep their original identity and inputs. Opening this editor does not save a Graph or inspect Native support.</p>
@@ -402,7 +412,7 @@ export default function SemanticGraphWorkbench(props: SemanticGraphWorkbenchProp
     </section>}
     {identity.unavailableSavedRoot && !missingSaved
       ? <section aria-label="New Graph identity blocked" className="production-inspector">
-          <h2>Semantic Graph</h2>
+          <h3>Graph identity unavailable</h3>
           <p>The requested new Graph cannot use a previously saved UUID that was removed or reassigned without the original removal receipt. Its prior author draft remains under the original source.</p>
           <label className="production-field"><span>Vertex 1 label</span>
             <textarea aria-label="Vertex 1 label" value="" readOnly rows={2} />
@@ -428,6 +438,8 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
   const [review, setReview] = useState<GraphOutcomeReview | null>(null), [reviewing, setReviewing] = useState(false), [choices, setChoices] = useState<Record<string, "current" | "input">>({});
   const [reviewResource, setReviewResource] = useState("graph:" + session.draft.graphId);
   const [previewMode, setPreviewMode] = useState<"complete" | "playhead">("complete");
+  const [previewSource, setPreviewSource] = useState<"saved" | "draft">("draft");
+  const [studyExpanded, setStudyExpanded] = useState(false);
   const current = useRef(props), mounted = useRef(true), epoch = useRef(0); current.current = props;
   // React's inspecting state is render-scoped. A live ref blocks a second
   // same-render readContext dispatch until its original Promise settles.
@@ -787,18 +799,70 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
   const dependencies = (context?.dependencies ?? []).filter((ref): ref is GraphTargetBinding => ref.kind === "claim" || ref.kind === "canvas_node" || ref.kind === "measured_datum");
   const saved = semanticGraphs(props.project).find(graph => graph.id === draft.graphId), linkedReviews = props.project.reviews.filter(item => item.anchor.resource === "graph:" + draft.graphId || item.anchor.resource.startsWith("graph-vertex:" + draft.graphId + ":") || item.anchor.resource.startsWith("graph-edge:" + draft.graphId + ":"));
   const reviewAnchor = graphReviewAnchor(props.project, reviewResource);
-  return <div className="production-split">
-    <section className="production-inspector" aria-label="Semantic Graph controls">
-      <h2>Semantic Graph</h2><p>{raw.content.kind === "causal_diagram" ? "Causal diagram · declared influence and basis" : "System flow · declared synthetic events"}</p>
-      <p className="production-help">The saved Graph is the editable source. The vector study is editorial; native realization and its evidence use the matching provider profile.</p>
-      <button className="secondary-button" data-graph-inspection-phase={inspectionPhase}
-          data-graph-context-failure-stage={currentContextFailure?.stage}
-          data-graph-context-failure-code={currentContextFailure ? (currentContextFailure.error_code ?? "NONE") : undefined}
-          disabled={busy || inspecting || !props.readContext} onClick={() => void inspectContext()}>Inspect current Graph support and sources</button>
+  const shownGraph = previewSource === "saved" && savedSource ? savedSource : preview;
+  const shownProfile = shownGraph && props.project.deliverables.find(item => item.id === shownGraph.variant_profile_ref);
+  const savedProfile = savedSource && props.project.deliverables.find(item => item.id === savedSource.variant_profile_ref);
+  const sceneStart = props.scene!.start;
+  const sceneTime = props.playhead === undefined ? null : Math.max(0, props.playhead - seconds(sceneStart));
+  const lastSceneTime = lastFramingTime(seconds(props.scene!.duration));
+  const studyAvailable = shownGraph !== null;
+  useEffect(() => {
+    if (!studyAvailable) setStudyExpanded(false);
+  }, [studyAvailable]);
+
+  return <div className="production-split semantic-graph-editor">
+    <section className="production-viewer semantic-graph-study" aria-label="Graph editorial preview">
+      <header>
+        <div><h3>Graph study</h3><p>Browser preview</p></div>
+        {sceneTime !== null && <time dateTime={`PT${sceneTime.toFixed(3)}S`}>{sceneTime.toFixed(3)} s</time>}
+      </header>
+      <div className="semantic-graph-study-controls">
+        {savedSource && <label className="production-field"><span>Study source</span>
+          <select aria-label="Graph study source" value={previewSource} onChange={event => setPreviewSource(event.target.value === "saved" ? "saved" : "draft")}>
+            <option value="draft">Working draft</option><option value="saved">Saved source</option>
+          </select>
+        </label>}
+        <label className="production-field"><span>Graph editorial view</span>
+          <select aria-label="Graph editorial view" value={previewMode} onChange={e => setPreviewMode(e.target.value === "playhead" ? "playhead" : "complete")}>
+            <option value="complete">Complete topology</option><option value="playhead">Follow the scene playhead</option>
+          </select>
+        </label>
+      </div>
+      {shownProfile && shownGraph && <p className="semantic-graph-study-profile">{shownProfile.name} ({shownGraph.reference_frame.width} × {shownGraph.reference_frame.height})</p>}
+      {previewMode === "playhead" && props.onSeek && sceneTime !== null && <label className="production-field">
+        <span>Scene playhead</span>
+        <input aria-label="Graph scene playhead" type="range" min={0} max={lastSceneTime}
+          step={shownProfile ? 1 / seconds(shownProfile.frame_rate) : 0.001} value={Math.min(sceneTime, lastSceneTime)}
+          onChange={event => props.onSeek?.(seconds(sceneStart) + Number(event.target.value))} />
+      </label>}
+      {shownGraph ? <>
+        <div className="production-preview-mat"><GraphPreview graph={shownGraph} sceneStart={sceneStart}
+          playhead={previewMode === "playhead" ? props.playhead : undefined} displayRate={shownProfile?.frame_rate} /></div>
+        <button className="secondary-button semantic-graph-expand" type="button" onClick={() => setStudyExpanded(true)}>Enlarge Graph study</button>
+        {studyExpanded && <ExpandedStudyDialog heading="Expanded Graph study" description={previewSource === "saved" && savedSource ? "Saved source, browser preview" : "Working draft, browser preview"}
+          onClose={() => setStudyExpanded(false)}>
+          <GraphPreview graph={shownGraph} sceneStart={sceneStart} label="Expanded editorial Graph study"
+            playhead={previewMode === "playhead" ? props.playhead : undefined} displayRate={shownProfile?.frame_rate} />
+        </ExpandedStudyDialog>}
+      </> : <p role="status">Complete the geometry and timing fields to preview the draft. Your inputs are retained.</p>}
+      <div className="semantic-graph-native">
+        <h3>Native output</h3>
+        {admission && <p role="status">{admission}</p>}
+        <div className="production-button-row">
+          <button className="secondary-button" data-graph-inspection-phase={inspectionPhase}
+            data-graph-context-failure-stage={currentContextFailure?.stage}
+            data-graph-context-failure-code={currentContextFailure ? (currentContextFailure.error_code ?? "NONE") : undefined}
+            disabled={busy || inspecting || !props.readContext} onClick={() => void inspectContext()}>Inspect current Graph support and sources</button>
+          {savedProfile && props.openRender && <button className="secondary-button" type="button" disabled={busy}
+            onClick={() => props.openRender?.(savedProfile.id)}>Open Render for {savedProfile.name}</button>}
+        </div>
+      </div>
+    </section>
+    <section className="production-inspector semantic-graph-controls" aria-label="Semantic Graph controls">
+      <h3>{raw.content.kind === "causal_diagram" ? "Causal diagram" : "Synthetic system flow"}</h3>
       {savedSource && savedSource.variant_profile_ref !== raw.variant_profile_ref &&
         <button className="secondary-button" disabled={busy || inspecting || !props.readContext}
           onClick={() => void inspectContext(true)}>Inspect saved Graph support for removal</button>}
-      {admission && <p role="status">{admission}</p>}
       {occupancyIssue && <p role="status">{occupancyIssue}</p>}
       <label className="production-field"><span>Graph Deliverable</span><select aria-label="Graph Deliverable" value={raw.variant_profile_ref} onChange={e => edit(next => { next.variant_profile_ref = e.target.value; }, "/variant_profile_ref")}>
         {!profile && <option value={raw.variant_profile_ref}>Unavailable Deliverable · {raw.variant_profile_ref}</option>}
@@ -1008,16 +1072,13 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
         {linkedReviews.map(item => <p key={item.id}>{item.status} · {item.kind} · {item.body}</p>)}
       </section>
     </section>
-    <section className="production-viewer" aria-label="Graph editorial preview"><h3>Editorial vector study</h3><p>Uncommitted source preview · no native render, SQLite save or fidelity acceptance is asserted.</p>
-      <label className="production-field"><span>Graph editorial view</span><select aria-label="Graph editorial view" value={previewMode} onChange={e => setPreviewMode(e.target.value as "complete" | "playhead")}><option value="complete">Complete topology</option><option value="playhead">Follow the scene playhead</option></select></label>
-      {preview ? <div className="production-preview-mat"><GraphPreview graph={preview} sceneStart={props.scene!.start}
-        playhead={previewMode === "playhead" ? props.playhead : undefined} displayRate={profile?.frame_rate} /></div>
-        : <p role="status">Finish the current geometric and timing fields to view the editorial study. Every raw input remains retained.</p>}
-    </section>
   </div>;
 }
 
-function GraphPreview({ graph, sceneStart, playhead, displayRate }: { graph: SemanticGraph; sceneStart: RationalTime; playhead?: number; displayRate?: RationalTime }) {
+function GraphPreview({ graph, sceneStart, playhead, displayRate, label = "Editorial semantic Graph vector study" }: {
+  graph: SemanticGraph; sceneStart: RationalTime; playhead?: number; displayRate?: RationalTime; label?: string;
+}) {
+  const markerId = "graph-arrow-" + useId().replace(/[^a-zA-Z0-9_-]/g, "_");
   const family = graph.style.font_family;
   const [fontAttempt, retryFont] = useState(0);
   const [fontState, setFontState] = useState<{ family: typeof family; ready: boolean; error: string | null }>({ family, ready: false, error: null });
@@ -1051,10 +1112,10 @@ function GraphPreview({ graph, sceneStart, playhead, displayRate }: { graph: Sem
       style={{ fontFamily: graphPreviewFontFamily(family), fontWeight: 400, fontSize, fontStyle: "normal", fontStretch: "normal",
         fontKerning: "normal", fontVariantLigatures: "normal", fontSynthesis: "none", letterSpacing: 0, wordSpacing: 0, whiteSpace: "pre" }}>{line}</text>)}</g>;
   };
-  return <svg className="production-study" role="img" aria-label="Editorial semantic Graph vector study" viewBox={`0 0 ${w} ${h}`} style={{ background: graph.style.background }}>
-    <defs><marker id={"graph-arrow-" + graph.id} markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth"><path d="M 0 0 L 10 5 L 0 10 z" fill={graph.style.edge_color} /></marker></defs>
+  return <svg className="production-study" role="img" aria-label={label} viewBox={`0 0 ${w} ${h}`} style={{ background: graph.style.background }}>
+    <defs><marker id={markerId} markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth"><path d="M 0 0 L 10 5 L 0 10 z" fill={graph.style.edge_color} /></marker></defs>
     <g opacity={inInterval ? 1 : 0} data-graph-active-interval={inInterval}>
-    {graph.content.edges.map(edge => <g key={edge.id} opacity={opacity(edge.appearance)}><polyline points={graphEdgePoints(graph, edge).map(point => `${point.x},${point.y}`).join(" ")} stroke={graph.style.edge_color} strokeWidth={graph.style.edge_width} fill="none" markerEnd={`url(#graph-arrow-${graph.id})`} />
+    {graph.content.edges.map(edge => <g key={edge.id} opacity={opacity(edge.appearance)}><polyline points={graphEdgePoints(graph, edge).map(point => `${point.x},${point.y}`).join(" ")} stroke={graph.style.edge_color} strokeWidth={graph.style.edge_width} fill="none" markerEnd={`url(#${markerId})`} />
       {textBox(edge.label + ("influence" in edge ? " · " + ({ positive: "+", negative: "−", unspecified: "?" }[edge.influence]) : " · " + edge.channel)
         + activeEvents.filter(event => event.edge_id === edge.id).map(event => "\n" + event.label).join(""), graphEdgeLabelBox(graph, edge), edge.id + "-label")}</g>)}
     {graph.content.vertices.map(vertex => <g key={vertex.id} opacity={opacity(vertex.appearance)}>{vertex.shape === "circle" ? <ellipse cx={vertex.box.x + vertex.box.width / 2} cy={vertex.box.y + vertex.box.height / 2} rx={vertex.box.width / 2} ry={vertex.box.height / 2} fill={graph.style.vertex_fill} /> : <rect {...vertex.box} rx={Math.min(vertex.box.width, vertex.box.height) * .04} ry={Math.min(vertex.box.width, vertex.box.height) * .04} fill={graph.style.vertex_fill} />}

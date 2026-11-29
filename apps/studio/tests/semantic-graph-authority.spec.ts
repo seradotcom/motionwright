@@ -1340,6 +1340,7 @@ test("Graph playhead preview uses selected saved source fractional frame rate", 
   expect(source.displayRate).toEqual({ num: "30", den: "1" });
   await field(page, "Graph source").selectOption(source.id);
   await expect(field(page, "Graph Deliverable")).toHaveValue(source.profileId);
+  await field(page, "Graph study source").selectOption("saved");
   await field(page, "Graph editorial view").selectOption("playhead");
   // 9 / (24000/1001) is one ULP below 9009/24000 in the JS clock.
   // Without frame snapping at the selected source rate, the interval
@@ -1350,6 +1351,19 @@ test("Graph playhead preview uses selected saved source fractional frame rate", 
   await page.evaluate(time => window.__GRAPH_AUTHORITY__.setPlayhead(time), sceneStart + expected);
   await expect(page.locator(".production-study [data-graph-active-interval]"))
     .toHaveAttribute("data-graph-active-interval", "true");
+  const study = page.getByRole("img", { name: "Editorial semantic Graph vector study", exact: true });
+  await field(page, "Vertex 1 label").fill("Working preview only");
+  await expect(study).not.toContainText("Working preview only");
+  await field(page, "Graph study source").selectOption("draft");
+  await expect(study).toContainText("Working preview only");
+
+  const enlarge = button(page, "Enlarge Graph study");
+  await enlarge.click();
+  const expanded = page.getByRole("dialog", { name: "Expanded Graph study", exact: true });
+  await expect(expanded.getByRole("img", { name: "Expanded editorial Graph study" })).toContainText("Working preview only");
+  await page.keyboard.press("Escape");
+  await expect(expanded).toHaveCount(0);
+  await expect(enlarge).toBeFocused();
   expect(await requestCount(page)).toBe(1);
 });
 

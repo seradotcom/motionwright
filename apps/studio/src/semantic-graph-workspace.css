@@ -1,0 +1,97 @@
+.semantic-graph-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  container: graph-workspace / inline-size;
+}
+
+.semantic-graph-source,
+.semantic-graph-study > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.semantic-graph-source {
+  padding: 16px clamp(14px, 2.5vw, 24px);
+  border-block-end: 1px solid var(--border-soft);
+}
+
+.semantic-graph-source h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 670;
+  letter-spacing: -0.02em;
+}
+
+.semantic-graph-source h2:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.semantic-graph-source :is(span, .production-field),
+.semantic-graph-study > header time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.semantic-graph-source .production-field { flex: 0 1 16rem; }
+
+.semantic-graph-workspace .semantic-graph-editor {
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.semantic-graph-editor .semantic-graph-study {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  min-width: 0;
+  min-height: 0;
+  gap: 12px;
+  padding: clamp(14px, 2.5vw, 24px);
+}
+
+.semantic-graph-editor .semantic-graph-controls {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  padding: clamp(14px, 2.5vw, 24px);
+}
+
+.semantic-graph-study h3,
+.semantic-graph-controls h3 { margin: 0; font-size: 15px; font-weight: 660; }
+.semantic-graph-study p { margin: 4px 0 0; }
+
+.semantic-graph-study > header time { font-variant-numeric: tabular-nums; }
+.semantic-graph-study-controls { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.semantic-graph-study-controls .production-field { flex: 1 1 10rem; min-width: 0; }
+.semantic-graph-study .production-preview-mat { min-height: 0; padding: 8px; }
+.semantic-graph-study .production-study { max-height: 65dvh; }
+.semantic-graph-study .production-expanded-mat .production-study { max-height: 100%; }
+.semantic-graph-expand { align-self: flex-start; }
+
+.semantic-graph-native {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border-soft);
+}
+.semantic-graph-native .production-button-row {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.semantic-graph-native button { white-space: normal; text-align: start; }
+.semantic-graph-study input[type="range"] { width: 100%; min-width: 0; accent-color: var(--accent); }
+
+@container graph-workspace (max-width: 735px) {
+  .semantic-graph-workspace .semantic-graph-editor { grid-template-columns: minmax(0, 1fr); }
+  .semantic-graph-editor .semantic-graph-study,
+  .semantic-graph-editor .semantic-graph-controls { grid-column: 1; grid-row: auto; }
+  .semantic-graph-editor .semantic-graph-controls { border-block-start: 1px solid var(--border-soft); }
+}

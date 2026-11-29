@@ -1825,6 +1825,7 @@ export default function App() {
   }, [assistantOpen, inspectorOpen]);
   const editorShellRef = useRef<HTMLElement>(null);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
+  const [graphOutputRequest, setGraphOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
   const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigation | null>(null);
   const [jobsPreviewReturn, setJobsPreviewReturn] = useState<{
@@ -2141,6 +2142,11 @@ export default function App() {
   const rememberDeliveryProfile = useCallback((id: string) => {
     if (deliveryScope) setRememberedDeliveryProfile({ scope: deliveryScope, id });
   }, [deliveryScope]);
+  const graphOutputResume = workspace === "Deliver" && graphOutputRequest?.scope === deliveryScope &&
+    project?.deliverables.some(profile => profile.id === graphOutputRequest.profileId) ? graphOutputRequest : null;
+  useEffect(() => {
+    if (graphOutputRequest && !graphOutputResume) setGraphOutputRequest(null);
+  }, [graphOutputRequest, graphOutputResume]);
   const activeFilmRepairReturn = filmRepairReturn && project
     && (workspace === "Canvas" || workspace === "Deliver")
     && filmRepairReturn.scope === deliveryScope
@@ -2761,6 +2767,12 @@ export default function App() {
               return projectHistory(source, after, limit);
             },
           }, refreshProject: refreshGraphProject, openReview: openGraphReview,
+          openRender: profileId => {
+            if (!deliveryScope || !project.deliverables.some(profile => profile.id === profileId)) return;
+            setPlaying(false);
+            setGraphOutputRequest({ scope: deliveryScope, profileId });
+            setWorkspace("Deliver");
+          },
         }} busy={busy} playhead={playhead} onSeek={seekTo} onSelectScene={selectScene} onOpenCanvas={() => setWorkspace("Canvas")} onOpenAudio={target=>{
             setCraftAudioRequest({scope:timelineSelectionScope(project),target});
             setWorkspace("Audio");
@@ -2912,6 +2924,9 @@ export default function App() {
             renderResume={activeFilmRepairReturn ? {
               profileId: activeFilmRepairReturn.profileId,
               onResumed: () => setFilmRepairReturn(null),
+            } : graphOutputResume ? {
+              profileId: graphOutputResume.profileId,
+              onResumed: () => setGraphOutputRequest(null),
             } : undefined}
             onRevealBackup={backupExportScope && backupExportScope === deliveryScope
               ? () => setBackupExportScope(null) : undefined}
