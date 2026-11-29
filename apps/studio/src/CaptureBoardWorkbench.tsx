@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import {useEffect,useState} from "react";
 import type {Change,CanvasNode,Project,Scene,DeliverableProfile} from "./types";
 import type {CaptureBoardMode,CaptureBoardRaw,CaptureBoardRawEntry,CaptureBoardRole} from "./captureBoard";
@@ -54,7 +55,9 @@ function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,o
   return <div className="production-split">
     <section className="production-inspector" aria-label="Source board authoring">
       <h2>{raw.mode==="reference_board"?"Reference board":"Product flow bridge"}</h2>
-      <p className="production-help">Use two distinct registered first-party synthetic captures. The saved configuration binds all three source hashes and keeps source labels visible. The flow mode shows the first state, then reveals the second at an authored interval; it never claims an observed transition.</p>
+      <p className="production-help">{raw.mode==="reference_board"
+        ? "Compare two registered captures."
+        : "Choose two captures and set when the second appears in the edit."}</p>
       <WorkbenchDraftFeedback editor={editor} project={project}/>
       {preferredMode&&preferredMode!==raw.mode&&!stored&&!workbenchHasWork(editor.draft)&&
         <button type="button" className="secondary-button" disabled={editor.blocked} onClick={()=>setMode(preferredMode)}>Use {preferredMode==="product_flow_bridge"?"Product flow bridge":"Reference board"} mode</button>}
@@ -62,7 +65,7 @@ function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,o
         onChange={event=>setMode(event.target.value as CaptureBoardMode)}>
         <option value="reference_board">Static reference board</option><option value="product_flow_bridge">Editorial product-state sequence</option>
       </select></label>
-      {!captures.length&&<p role="status">Import and register two original first-party captures in Capture sources first. No screenshot is synthesized here.</p>}
+      {!captures.length&&<p role="status">Register two original captures in Capture sources.</p>}
       {raw.entries.map((entry,index)=><fieldset key={index} className="production-inspector-group">
         <legend>{raw.mode==="product_flow_bridge"?(index===0?"Before state":"After state"):"Reference "+(index+1)}</legend>
         <label className="production-field"><span>Registered capture</span><select aria-label={"Board capture "+(index+1)} value={entry.capture_id} disabled={editor.busy}
@@ -75,13 +78,19 @@ function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,o
           disabled={editor.busy||raw.mode==="product_flow_bridge"} onChange={event=>patch(index,"role",event.target.value)}>
           {((raw.mode==="product_flow_bridge"?["before","after"]:["context","mechanism","evidence","comparison"]) as CaptureBoardRole[]).map(role=><option key={role} value={role}>{role}</option>)}
         </select></label>
-        <label className="production-field"><span>Short authored label</span><input aria-label={"Board label "+(index+1)} maxLength={24} value={entry.label} disabled={editor.busy}
+        <label className="production-field"><span>On-screen label</span><input aria-label={"Board label "+(index+1)} maxLength={24} value={entry.label} disabled={editor.busy}
           onChange={event=>patch(index,"label",event.target.value)}/></label>
-        <label className="production-field"><span>Explicit permission declaration</span><textarea aria-label={"Board source permission "+(index+1)} value={entry.permission_note} maxLength={320}
+        <label className="production-field"><span>Source-use permission</span><textarea aria-label={"Board source permission "+(index+1)} value={entry.permission_note} maxLength={320}
           disabled={editor.busy} onChange={event=>patch(index,"permission_note",event.target.value)}/></label>
-        {captures.filter(source=>source.id===entry.capture_id).map(source=><p key={source.id} className="production-help">
-          Original revision {source.source_revision}, scope {source.declared_scope}. PNG {source.screenshot_sha256}, manifest {source.manifest_sha256}, fixture {source.fixture_state_sha256}.
-        </p>)}
+        {captures.filter(source=>source.id===entry.capture_id).map(source=><details key={source.id} className="detail-disclosure capture-record">
+          <summary><ChevronRight size={14} aria-hidden="true" />Source details (r{source.source_revision})</summary>
+          <dl>
+            <dt>Scope</dt><dd>{source.declared_scope}</dd>
+            <dt>PNG SHA-256</dt><dd><code>{source.screenshot_sha256}</code></dd>
+            <dt>Receipt SHA-256</dt><dd><code>{source.manifest_sha256}</code></dd>
+            <dt>Fixture SHA-256</dt><dd><code>{source.fixture_state_sha256}</code></dd>
+          </dl>
+        </details>)}
       </fieldset>)}
       {raw.mode==="product_flow_bridge"&&<div className="production-plan-grid">
         <label className="production-field"><span>Second state reveal start (30fps)</span><input aria-label="Board reveal start frame" inputMode="numeric" value={raw.reveal_start_frame}
@@ -93,14 +102,14 @@ function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,o
       <button type="button" className="primary-button" disabled={blocked} onClick={()=>void editor.send("save")}>{stored?"Update source board":"Add source board"}</button>
       {stored&&<button type="button" className="text-button" disabled={editor.blocked||editor.busy||workbenchHasWork(editor.draft)}
         onClick={()=>void editor.send("detach")}>Remove board and generated slots</button>}
-      <p className="production-help">Removal preserves imported assets, capture registrations and claims. This bounded component uses a dedicated empty scene and its own stable layout; edit its configuration here, rather than replacing source slots individually. Other content and mandatory brand profiles are not replaced.</p>
+      {stored&&<p className="production-help">Removing this board keeps its assets, registered captures and claims.</p>}
     </section>
     <section className="production-viewer" aria-label="Source board layout study">
       <h3>Original source layout</h3>
       <label className="production-field"><span>Aspect study</span><select aria-label="Source board aspect" value={aspect} onChange={event=>setAspect(event.target.value as typeof aspect)}>
         <option value="selected">Selected output</option><option value="landscape">16:9</option><option value="square">1:1</option><option value="portrait">9:16</option>
       </select></label>
-      <p className="production-help">Original PNGs are read from this project's saved sources. This layout study previews framing and timing; use Native Render to review the saved film.</p>
+
       {sourceImages.status==="loading"&&<p role="status">Checking original source images...</p>}
       {sourceImages.status==="ready"&&<p role="status">Original source images loaded from verified project assets.</p>}
       {sourceImages.error&&<div><p className="production-error" role="status">Original capture preview unavailable: {sourceImages.error}</p>

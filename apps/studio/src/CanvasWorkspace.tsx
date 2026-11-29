@@ -15,7 +15,7 @@ import { sampledSceneCamera } from "./cameraReframe";
 import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, staticNativeGroupAncestors, staticNativeGroupParent } from "./nativeGroupHierarchy";
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
-import { Camera, Check, Circle, CircleDashed, Folder, LockKeyhole, Move, Scan, Square, Type, Unlock } from "lucide-react";
+import { Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Move, Scan, Square, Tags, Type, Unlock } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
@@ -1125,7 +1125,7 @@ export default function CanvasWorkspace({
     setScopedToolScope(creationScope);
   };
   const arrangingDisabled = busy || addBusy || gesturePending.current;
-  const objectGlyphs = { text: Type, circle: Circle, group: Folder, clip_group: Scan };
+  const objectGlyphs = { text: Type, shape: Diamond, rectangle: Square, circle: Circle, group: Folder, clip_group: Scan };
   if (showArrangement) return <section className="production-workspace canvas-arrange-workspace" aria-label={scopedToolMode==="motion"?"Canvas animation workspace":"Canvas arrangement workspace"}>
     <header><div><h2 ref={arrangementHeading} tabIndex={scopedToolMode === "arrange" ? -1 : undefined}>{scopedToolMode==="motion"?"Edit canvas animation":"Arrange canvas objects"}</h2><span>{scene.name}</span></div>
       <button className="secondary-button" disabled={busy} onClick={() => {
@@ -1204,8 +1204,9 @@ export default function CanvasWorkspace({
               }}>Select objects</button>}
           </div>
           {!selecting && <div className="canvas-create-row" aria-label="Create canvas object">
-            {(["text", "shape", "rectangle", "circle", "group", "clip_group"] as const).map((kind) => (
-              <button
+            {(Object.keys(objectGlyphs) as Array<keyof typeof objectGlyphs>).map((kind) => {
+              const Glyph = objectGlyphs[kind];
+              return <button
                 type="button"
                 className="canvas-create-button"
                 key={kind}
@@ -1214,12 +1215,13 @@ export default function CanvasWorkspace({
                 disabled={sceneContentLocked || scenePositionLocked || addBusy}
                 onClick={() => void addNode(kind)}
               >
+                <Glyph size={14} aria-hidden="true" />
                 {kind.replace("_", " ")}
-              </button>
-            ))}
-            <button type="button" className="canvas-create-button" disabled={!selectedNode || sceneContentLocked || scenePositionLocked || addBusy}
+              </button>;
+            })}
+            <button type="button" className="canvas-create-button canvas-label-tool" disabled={!selectedNode || sceneContentLocked || scenePositionLocked || addBusy}
               title="Create an editable label linked to the selected object" onClick={() => void addNode("context_label")}>
-              context label
+              <Tags size={14} aria-hidden="true" /> context label
             </button>
           </div>}
           {addError && <p className="production-error" role="alert">{addError}</p>}

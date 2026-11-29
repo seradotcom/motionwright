@@ -375,7 +375,7 @@ for (const fault of ["changed-before-save", "readback-differs"] as const) {
       await button(page, "Save profile").click();
       await expect(review(page).getByRole("alert")).toContainText("The save was not sent");
       await expect(input(page, "Profile name")).toHaveValue(rawName);
-      await expect(page.locator(".delivery-profile-editor-head")).not.toContainText("SAVE UNCONFIRMED");
+      await expect(page.locator(".delivery-profile-editor-head").getByText("Save unconfirmed", { exact: true })).toHaveCount(0);
       await expect(review(page)).not.toContainText("Input sent");
       await expect(button(page, "Save profile")).toBeDisabled();
       expect(profileRequests(c.service, c.a.id)).toHaveLength(beforeCount);
@@ -422,7 +422,7 @@ test("an unknown own copy blocks actual Save until explicit reading proves absen
   const beforeCount = profileRequests(c.service, c.a.id).length, beforeGrants = profileGrantCount(c.service, c.project.id);
   try {
     await expect(review(page).getByRole("alert")).toContainText("could not be read");
-    await expect(page.locator(".delivery-profile-editor-head")).toContainText("DRAFT");
+    await expect(page.locator(".delivery-profile-editor-head").getByText("Draft", { exact: true })).toBeVisible();
     await expect(button(page, "Discard blocked profile recovery copy")).toHaveCount(0);
     const rawName = "Raw typed while the original read was unknown  ";
     await input(page, "Profile name").fill(rawName);

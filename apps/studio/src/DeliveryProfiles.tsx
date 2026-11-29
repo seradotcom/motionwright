@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, FileOutput, Play, Plus, Save, Trash2 } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
@@ -174,7 +174,7 @@ export function RecipeDraftReview({
       <p style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12 }}>{showValue(value)}</p>
     </div>)}
   </div>;
-  return <section ref={review} aria-label={title + " draft review"} onKeyDown={containRecipeKeyboard}>
+  return <section className="recipe-draft-review" ref={review} aria-label={title + " draft review"} onKeyDown={containRecipeKeyboard}>
     <p ref={status} tabIndex={-1} role="status"
       className={"production-help" + (cannotReplace || controller.notSent ? "" : " recipe-saved-status")}>
       {controller.pending ? "Save requested; waiting for the project service. You may continue editing recipe inputs."
@@ -266,7 +266,7 @@ export function RecipeDraftReview({
       {cannotReplace && downloadInput}
     </div>
     <details className="delivery-recovery" aria-label={title + " recovery copies"}>
-      <summary>{controller.copies.length > 0 ? "Recovery copies (" + controller.copies.length + ")" : "Draft recovery"}</summary>
+      <summary><ChevronRight size={14} aria-hidden="true" />{controller.copies.length > 0 ? "Recovery copies (" + controller.copies.length + ")" : "Draft recovery"}</summary>
       <p className="production-help">Recover a draft from another editing window. Copies are kept on this device.</p>
       <div className="delivery-editor-actions">
         <button type="button" className="button" onClick={() => afterAction(controller.refreshCopies)}>Refresh {title.toLowerCase()} copies</button>
@@ -1182,52 +1182,92 @@ export default function DeliveryProfiles({
     });
   };
 
+  const sectionNav = useRef<HTMLElement>(null);
+  const [activeSection, setActiveSection] = useState("delivery-profile-settings");
+  const masterSection = mixedRendererCut ? hybridMasterSectionId : "delivery-master";
+
+  useEffect(() => {
+    const nav = sectionNav.current;
+    const viewport = nav?.closest(".workspace-scroll");
+    if (!nav || !viewport) return;
+    const links = [...nav.querySelectorAll<HTMLAnchorElement>("a")];
+    const sections = links.map(link => document.getElementById(link.hash.slice(1)));
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const edge = nav.getBoundingClientRect().bottom + 18;
+      const current = sections.slice().reverse().find(section => section && section.getBoundingClientRect().top <= edge);
+      setActiveSection(current?.id ?? "delivery-profile-settings");
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const resize = new ResizeObserver(schedule);
+    resize.observe(viewport);
+    if (sections[0]) resize.observe(sections[0]);
+    viewport.addEventListener("scroll", schedule, { passive: true });
+    schedule();
+    return () => {
+      viewport.removeEventListener("scroll", schedule);
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [selected?.id, masterSection]);
+
   return (
     <section className="delivery-profile-workbench" aria-label="Delivery profiles" onKeyDown={containRecipeKeyboard}>
-      <header className="delivery-profile-heading">
-        <h3>Output profiles</h3>
-        <div className="delivery-editor-actions">
-          <button type="button" className="button" disabled={!selected || busy !== null || filmDraft.pending} onClick={deriveProfile}>
-            <Plus size={14} /> Derive selected
-          </button>
-          <button type="button" className="button" disabled={busy !== null || filmDraft.pending} onClick={createProfile}>
-            <Plus size={14} /> New profile
-          </button>
-        </div>
-      </header>
-
-      {selected && <nav className="delivery-section-nav" aria-label="Delivery sections">
-        <a href="#delivery-profile-settings" onClick={jumpToDeliverySection}>Profile</a>
-        <a href="#delivery-render" onClick={jumpToDeliverySection}>Render</a>
-        <a href={mixedRendererCut ? "#" + hybridMasterSectionId : "#delivery-master"} onClick={jumpToDeliverySection}>Master</a>
-        <a href="#delivery-export" onClick={jumpToDeliverySection}>Export</a>
+      {selected && <nav ref={sectionNav} className="delivery-section-nav" aria-label="Delivery sections">
+        {([
+          ["Profile", "delivery-profile-settings"], ["Render", "delivery-render"],
+          ["Master", masterSection], ["Export", "delivery-export"],
+        ] as const).map(([label, id]) => <a key={id} href={"#" + id}
+          aria-current={activeSection === id ? "location" : undefined} onClick={jumpToDeliverySection}>{label}</a>)}
       </nav>}
       <RetainedProfileDrafts project={project} />
 
       <div className="delivery-profile-layout">
-        <div className="delivery-profile-index" role="list" aria-label="Delivery profile index">
-          {project.deliverables.map((profile) => (
-            <div role="listitem" key={profile.id}>
-              <button
-                type="button"
-                data-profile-id={profile.id}
-                aria-pressed={profile.id === selected?.id}
-                className={profile.id === selected?.id ? "delivery-profile-row selected" : "delivery-profile-row"}
-                onClick={() => setSelectedId(profile.id)}
-              >
-                <span className="format-frame" aria-hidden="true" style={{
-                  width: 28 * Math.min(1, profile.width / profile.height),
-                  aspectRatio: profile.width + " / " + profile.height,
-                }} />
-                <span className="delivery-profile-row-copy">
-                  <strong>{profile.name}</strong>
-                  <span className="delivery-profile-meta"><span>{profile.width} × {profile.height}</span><span>{profile.language.toUpperCase()}</span></span>
-                </span>
-                <span className="delivery-codec">{codecLabel[profile.video_codec]}</span>
+        <aside className="delivery-profile-selector" aria-label="Output profiles">
+          <header className="delivery-profile-heading">
+            <h3>Output profiles</h3>
+            <div className="delivery-profile-tools">
+              <button type="button" className="plain-icon" aria-label="Derive selected" title="Derive selected"
+                disabled={!selected || busy !== null || filmDraft.pending} onClick={deriveProfile}>
+                <Copy size={16} aria-hidden="true" />
+              </button>
+              <button type="button" className="plain-icon" aria-label="New profile" title="New profile"
+                disabled={busy !== null || filmDraft.pending} onClick={createProfile}>
+                <Plus size={16} aria-hidden="true" />
               </button>
             </div>
-          ))}
-        </div>
+          </header>
+          <div className="delivery-profile-index" role="list" aria-label="Delivery profile index">
+            {project.deliverables.map((profile) => (
+              <div role="listitem" key={profile.id}>
+                <button
+                  type="button"
+                  data-profile-id={profile.id}
+                  aria-pressed={profile.id === selected?.id}
+                  className={profile.id === selected?.id ? "delivery-profile-row selected" : "delivery-profile-row"}
+                  onClick={() => setSelectedId(profile.id)}
+                >
+                  <span className="delivery-format-icon" aria-hidden="true">
+                    <span className="format-frame" style={{
+                      width: Math.max(5, 20 * Math.min(1, profile.width / profile.height)),
+                      height: Math.max(5, 20 * Math.min(1, profile.height / profile.width)),
+                    }} />
+                  </span>
+                  <span className="delivery-profile-row-copy">
+                    <strong>{profile.name}</strong>
+                    <span className="delivery-profile-meta">
+                      <span>{profile.width} × {profile.height}</span><span>{codecLabel[profile.video_codec]}</span>
+                      {profile.language.toLowerCase() !== "en" && <span>{profile.language.toUpperCase()}</span>}
+                    </span>
+                  </span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </aside>
 
         {draft && selected && (
           <div className="delivery-profile-editor" id="delivery-profile-settings" tabIndex={-1}>
@@ -1242,231 +1282,169 @@ export default function DeliveryProfiles({
             <DeliveryFramingComparison project={project} active={selected} scene={scene}
               playhead={playhead} onOpenCanvas={onOpenCanvas} />
 
-            <section className="caption-export-panel" aria-label="Output profile draft review" onKeyDown={containRecipeKeyboard}>
-              <p role="status" className="production-help">
-                {profileDraft.pending ? "Save requested. You may keep editing; later input will remain separate."
-                  : profileDraft.awaiting ? "The original profile outcome is UNKNOWN. Matching saved values cannot acknowledge it; the capture and later input remain retained."
-                  : dirty ? Object.keys(profileDraft.edits).length + " output field(s) have pending input."
-                  : "Showing saved output values at revision r" + project.revision + "."}
-              </p>
-              {profileDraft.locked && <p className="portable-message error">The project content lock blocks profile changes.</p>}
-              {profileDraft.sourceBehind && <p className="portable-message error">This draft refers to a newer saved revision. Open the current project before saving or resolving it.</p>}
-              {profileDraft.error && <p className="portable-message error" role="alert">{profileDraft.error}</p>}
-              {profileDraft.message && <p className="production-help" role="status">{profileDraft.message}</p>}
-              {profileDraft.recoveryReadUnverified && <button type="button" className="button" disabled={profileDraft.pending}
-                onClick={() => { noteNativeInput(); profileDraft.rereadRecoveryCopy(); }}>Read profile recovery copy again</button>}
-              {profileDraft.unreadableCopy && !profileDraft.recoveryReadUnverified && !profileDraft.awaiting && <button type="button" className="button" disabled={profileDraft.pending}
-                onClick={() => { noteNativeInput(); profileDraft.discardUnreadableCopy(); }}>Discard blocked profile recovery copy</button>}
-
-              {profileDraft.recoveryBlocked && <div className="portable-operation-copy">
-                <p className="production-help">Saving requires both the exact recovery copy and its tab pointer to be read back. Current input remains available for download.</p>
-                <button type="button" className="button" disabled={profileDraft.pending}
-                  onClick={() => { noteNativeInput(); profileDraft.retryRecovery(); }}>Verify profile recovery copy</button>
-              </div>}
-              {(profileDraft.dirty || profileDraft.awaiting || profileDraft.recoveryBlocked) && <button type="button" className="button"
-                onClick={profileDraft.download}>Download current profile input</button>}
-              {profileDraft.awaiting && <section aria-label="Unconfirmed profile save">
-                <p className="production-help">The original capture remains UNKNOWN. Read this saved project and its history before starting a separate author intent; no original request will be replayed.</p>
-                <button type="button" className="button" disabled={profileDraft.pending || profileDraft.reviewing}
-                  onClick={() => { noteNativeInput(); void profileDraft.readOutcome(); }}>Read saved profile and history</button>
-                {profileDraft.outcome && <div role="region" aria-label="Saved profile outcome">
-                  <p>Saved profile and contiguous history read at r{profileDraft.outcome.project.revision}.
-                    These observations do not identify or acknowledge the original request.</p>
-                  <p>Matching upsert revisions: {profileDraft.outcome.matchingValueRevisions.join(", ") || "none"}.</p>
-                  <button type="button" className="button" disabled={profileDraft.pending || profileDraft.recoveryBlocked}
-                    onClick={() => { noteNativeInput(); profileDraft.continueAfterReview(); }}>Keep original attempt and start a separate profile edit</button>
-                </div>}
-              </section>}
-              {Object.keys(profileDraft.edits).length > 0 && <details open={profileDraft.conflicts.length > 0 || profileDraft.awaiting}
-                aria-label="Output profile pending fields">
-                <summary>Review pending output fields ({Object.keys(profileDraft.edits).length})</summary>
-                {Object.entries(profileDraft.edits).map(([field, edit]) => {
-                  const label = field.startsWith("text:")
-                    ? "Delivery text " + (project.scenes.flatMap(scene => scene.nodes).find(node => node.id === field.slice(5))?.name ?? field.slice(5))
-                    : field.replaceAll("_", " ");
-                  const sent = profileDraft.sentFields[field];
-                  return <div key={field} role="group" aria-label={label + " pending input"}>
-                    <strong>{label}{profileDraft.conflicts.includes(field) ? " (saved value changed)" : ""}</strong>
-                    <div className="portable-plan" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
-                      {([["Saved before", edit.base], ["Saved now", profileDraft.savedValues[field] ?? "null"],
-                        ...(sent ? [["Input sent", sent.raw]] : []), ["My current input", edit.value]] as string[][]).map(([heading, value]) =>
-                        <div key={heading}><span>{heading}</span>
-                          <p style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12 }}>{value === "" ? "(empty input)" : value}</p>
-                        </div>)}
-                    </div>
-                    <div className="delivery-editor-actions">
-                      <button type="button" className="button" disabled={profileDraft.pending || profileDraft.sourceBehind || profileDraft.awaiting || profileDraft.recoveryBlocked}
-                        onClick={() => { noteNativeInput(); profileDraft.resolve(field, "saved"); }}>Keep saved {label}</button>
-                      {(profileDraft.conflicts.includes(field) || sent) && <button type="button" className="button"
-                        disabled={profileDraft.pending || profileDraft.sourceBehind || profileDraft.awaiting || profileDraft.recoveryBlocked}
-                        onClick={() => { noteNativeInput(); profileDraft.resolve(field, "draft"); }}>Keep my input {label}</button>}
-                    </div>
-                  </div>;
-                })}
-              </details>}
-              <details aria-label="Output profile recovery copies">
-                <summary>Profile recovery copies{profileDraft.copies.length > 0 ? " (" + profileDraft.copies.length + ")" : ""}</summary>
-                <p className="production-help">Separate editing windows are listed only for this project generation, branch and profile. Recovery keeps the original copy.</p>
-                <button type="button" className="button" onClick={profileDraft.refreshCopies}>Refresh profile copies</button>
-                {profileDraft.copies.map((copy, index) => <div key={copy.key}>
-                  <span>{copy.readable ? "Copy " + (index + 1) + " (r" + copy.revision + ", " + copy.fields + " fields)" : "Unreadable copy. Original retained."}</span>
-                  <button type="button" className="button" disabled={!copy.readable || profileDraftBlocked}
-                    onClick={() => { noteNativeInput(); profileDraft.recoverCopy(copy.key); }}>Recover profile copy {index + 1}</button>
-                </div>)}
-              </details>
-            </section>
-
-            <fieldset disabled={filmDraft.pending} aria-label="Output profile settings"
-              style={{ margin: 0, padding: 0, border: 0, minWidth: 0, display: "grid", gap: 14 }}>
+            <fieldset className="delivery-profile-settings" disabled={filmDraft.pending} aria-label="Output profile settings">
             {parentProfile && (
               <div className="delivery-truth-note">
                 Derived from {parentProfile.name} (r{draft.source_revision ?? "?"}).
               </div>
             )}
 
-            <div className="delivery-field-grid">
-              <label className="span-2">
-                <span className="field-label">Profile name</span>
-                <input value={profileDraft.values.name} maxLength={160} onChange={(event) => setProfileField("name", event.target.value)} />
-              </label>
-              <label>
-                <span className="field-label">Width</span>
-                <input type="text" inputMode="numeric" value={profileDraft.values.width} onChange={(event) => setProfileField("width", event.target.value)} />
-              </label>
-              <label>
-                <span className="field-label">Height</span>
-                <input type="text" inputMode="numeric" value={profileDraft.values.height} onChange={(event) => setProfileField("height", event.target.value)} />
-              </label>
-              <label>
-                <span className="field-label">Language / locale</span>
-                <input value={profileDraft.values.language} maxLength={64} onChange={(event) => setProfileField("language", event.target.value)} />
-              </label>
-              <label>
-                <span className="field-label">Framing</span>
-                <select
-                  aria-label="Framing"
-                  value={draft.framing_strategy}
-                  onChange={(event) => {
-                    const framing = event.target.value as DeliverableProfile["framing_strategy"];
-                    setDraft({ ...draft, framing_strategy: framing, crop_approved: framing === "crop" ? draft.crop_approved : false });
-                  }}
-                >
-                  <option value="replan">Replan composition</option>
-                  <option value="crop">Approved crop</option>
-                </select>
-              </label>
-              <label>
-                <span className="field-label">Frame rate</span>
-                <select
-                  aria-label="Frame rate"
-                  value={draft.frame_rate.num + "/" + draft.frame_rate.den}
-                  onChange={(event) => {
-                    const [num, den] = event.target.value.split("/");
-                    setDraft({ ...draft, frame_rate: { num, den } });
-                  }}
-                >
-                  {!["24/1", "25/1", "30000/1001", "30/1", "60000/1001", "60/1"].includes(draft.frame_rate.num + "/" + draft.frame_rate.den)
-                    && <option value={draft.frame_rate.num + "/" + draft.frame_rate.den}>{draft.frame_rate.num}/{draft.frame_rate.den} fps (saved rate)</option>}
-                  <option value="24/1">24 fps</option>
-                  <option value="25/1">25 fps</option>
-                  <option value="30000/1001">29.97 fps</option>
-                  <option value="30/1">30 fps</option>
-                  <option value="60000/1001">59.94 fps</option>
-                  <option value="60/1">60 fps</option>
-                </select>
-              </label>
-              <label>
-                <span className="field-label">Color space</span>
-                <select value={draft.color_space} onChange={(event) => setDraft({ ...draft, color_space: event.target.value as DeliverableProfile["color_space"] })}>
-                  <option value="rec709">Rec.709</option>
-                  <option value="display_p3">Display P3</option>
-                  <option value="rec2020">Rec.2020</option>
-                </select>
-              </label>
-              <label>
-                <span className="field-label">Container</span>
-                <select value={draft.container} onChange={(event) => setDraft({ ...draft, container: event.target.value as DeliverableProfile["container"] })}>
-                  <option value="mp4">MP4</option>
-                  <option value="mov">MOV</option>
-                  <option value="webm">WebM</option>
-                  <option value="mkv">Matroska</option>
-                </select>
-              </label>
-              <label>
-                <span className="field-label">Video codec</span>
-                <select value={draft.video_codec} onChange={(event) => setDraft({ ...draft, video_codec: event.target.value as DeliverableProfile["video_codec"] })}>
-                  <option value="h264">H.264</option>
-                  <option value="hevc">HEVC</option>
-                  <option value="prores_422_hq">ProRes 422 HQ</option>
-                  <option value="vp9">VP9</option>
-                  <option value="av1">AV1</option>
-                </select>
-              </label>
-              <label>
-                <span className="field-label">Audio codec</span>
-                <select value={draft.audio_codec} onChange={(event) => setDraft({ ...draft, audio_codec: event.target.value as DeliverableProfile["audio_codec"] })}>
-                  <option value="aac">AAC</option>
-                  <option value="pcm_s16_le">PCM 16-bit</option>
-                  <option value="opus">Opus</option>
-                </select>
-              </label>
-              <label>
-                <span className="field-label">Sample rate</span>
-                <select value={draft.audio_sample_rate_hz} onChange={(event) => setDraft({ ...draft, audio_sample_rate_hz: Number(event.target.value) })}>
-                  <option value={44100}>44.1 kHz</option>
-                  <option value={48000}>48 kHz</option>
-                  <option value={96000}>96 kHz</option>
-                </select>
-              </label>
-              <label>
-                <span className="field-label">Voice take</span>
-                <select
-                  value={draft.voice_track_id ?? ""}
-                  onChange={(event) => setDraft({ ...draft, voice_track_id: event.target.value || null })}
-                >
-                  <option value="">Unbound / single transcript only</option>
-                  {project.audio.voice_tracks.map((track) => (
-                    <option key={track.id} value={track.id}>{track.label} ({track.measured_duration.num}/{track.measured_duration.den} s)</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="field-label">Cut label</span>
-                <input value={profileDraft.values.cut_label} maxLength={256} placeholder="e.g. social-short" onChange={(event) => setProfileField("cut_label", event.target.value)} />
-              </label>
-              <label>
-                <span className="field-label">Brand profile</span>
-                <input value={profileDraft.values.brand_profile} maxLength={256} placeholder="Optional" onChange={(event) => setProfileField("brand_profile", event.target.value)} />
-              </label>
-              <label className="delivery-inline-check">
-                <input
-                  type="checkbox"
-                  checked={draft.timing_locked}
-                  onChange={(event) => setDraft({ ...draft, timing_locked: event.target.checked })}
-                />
-                <span><strong>Lock source timing</strong><small>Reject changed measured VO duration instead of silently stretching it.</small></span>
-              </label>
-              <label className="delivery-inline-check">
-                <input
-                  type="checkbox"
-                  checked={draft.crop_approved}
-                  disabled={draft.framing_strategy !== "crop"}
-                  onChange={(event) => setDraft({ ...draft, crop_approved: event.target.checked })}
-                />
-                <span><strong>Approve crop</strong><small>Required only when framing is explicitly set to crop.</small></span>
-              </label>
-              <label className="span-2">
-                <span className="field-label">Adaptation notes (one decision per line)</span>
-                <textarea
-                  rows={3}
-                  aria-label="Adaptation notes (one decision per line)"
-                  value={profileDraft.values.adaptation_notes}
-                  placeholder="Why this variant differs from its parent."
-                  onChange={(event) => setProfileField("adaptation_notes", event.target.value)}
-                />
-                <small>Raw spacing and blank lines stay while editing. Save turns each nonblank line into one trimmed note.</small>
-              </label>
-            </div>
+            <section className="delivery-settings-group" aria-label="Format">
+              <h4>Format</h4>
+              <div className="delivery-field-grid">
+                <label className="span-2">
+                  <span className="field-label">Profile name</span>
+                  <input value={profileDraft.values.name} maxLength={160} onChange={(event) => setProfileField("name", event.target.value)} />
+                </label>
+                <label>
+                  <span className="field-label">Width</span>
+                  <input type="text" inputMode="numeric" value={profileDraft.values.width} onChange={(event) => setProfileField("width", event.target.value)} />
+                </label>
+                <label>
+                  <span className="field-label">Height</span>
+                  <input type="text" inputMode="numeric" value={profileDraft.values.height} onChange={(event) => setProfileField("height", event.target.value)} />
+                </label>
+                <label>
+                  <span className="field-label">Language / locale</span>
+                  <input value={profileDraft.values.language} maxLength={64} onChange={(event) => setProfileField("language", event.target.value)} />
+                </label>
+                <label>
+                  <span className="field-label">Framing</span>
+                  <select
+                    aria-label="Framing"
+                    value={draft.framing_strategy}
+                    onChange={(event) => {
+                      const framing = event.target.value as DeliverableProfile["framing_strategy"];
+                      setDraft({ ...draft, framing_strategy: framing, crop_approved: framing === "crop" ? draft.crop_approved : false });
+                    }}
+                  >
+                    <option value="replan">Replan composition</option>
+                    <option value="crop">Approved crop</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="field-label">Frame rate</span>
+                  <select
+                    aria-label="Frame rate"
+                    value={draft.frame_rate.num + "/" + draft.frame_rate.den}
+                    onChange={(event) => {
+                      const [num, den] = event.target.value.split("/");
+                      setDraft({ ...draft, frame_rate: { num, den } });
+                    }}
+                  >
+                    {!["24/1", "25/1", "30000/1001", "30/1", "60000/1001", "60/1"].includes(draft.frame_rate.num + "/" + draft.frame_rate.den)
+                      && <option value={draft.frame_rate.num + "/" + draft.frame_rate.den}>{draft.frame_rate.num}/{draft.frame_rate.den} fps (saved rate)</option>}
+                    <option value="24/1">24 fps</option>
+                    <option value="25/1">25 fps</option>
+                    <option value="30000/1001">29.97 fps</option>
+                    <option value="30/1">30 fps</option>
+                    <option value="60000/1001">59.94 fps</option>
+                    <option value="60/1">60 fps</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="field-label">Color space</span>
+                  <select value={draft.color_space} onChange={(event) => setDraft({ ...draft, color_space: event.target.value as DeliverableProfile["color_space"] })}>
+                    <option value="rec709">Rec.709</option>
+                    <option value="display_p3">Display P3</option>
+                    <option value="rec2020">Rec.2020</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="field-label">Container</span>
+                  <select value={draft.container} onChange={(event) => setDraft({ ...draft, container: event.target.value as DeliverableProfile["container"] })}>
+                    <option value="mp4">MP4</option>
+                    <option value="mov">MOV</option>
+                    <option value="webm">WebM</option>
+                    <option value="mkv">Matroska</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="field-label">Video codec</span>
+                  <select value={draft.video_codec} onChange={(event) => setDraft({ ...draft, video_codec: event.target.value as DeliverableProfile["video_codec"] })}>
+                    <option value="h264">H.264</option>
+                    <option value="hevc">HEVC</option>
+                    <option value="prores_422_hq">ProRes 422 HQ</option>
+                    <option value="vp9">VP9</option>
+                    <option value="av1">AV1</option>
+                  </select>
+                </label>
+              </div>
+            </section>
+            <section className="delivery-settings-group" aria-label="Audio and timing">
+              <h4>Audio and timing</h4>
+              <div className="delivery-field-grid">
+                <label>
+                  <span className="field-label">Audio codec</span>
+                  <select value={draft.audio_codec} onChange={(event) => setDraft({ ...draft, audio_codec: event.target.value as DeliverableProfile["audio_codec"] })}>
+                    <option value="aac">AAC</option>
+                    <option value="pcm_s16_le">PCM 16-bit</option>
+                    <option value="opus">Opus</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="field-label">Sample rate</span>
+                  <select value={draft.audio_sample_rate_hz} onChange={(event) => setDraft({ ...draft, audio_sample_rate_hz: Number(event.target.value) })}>
+                    <option value={44100}>44.1 kHz</option>
+                    <option value={48000}>48 kHz</option>
+                    <option value={96000}>96 kHz</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="field-label">Voice take</span>
+                  <select
+                    value={draft.voice_track_id ?? ""}
+                    onChange={(event) => setDraft({ ...draft, voice_track_id: event.target.value || null })}
+                  >
+                    <option value="">Unbound / single transcript only</option>
+                    {project.audio.voice_tracks.map((track) => (
+                      <option key={track.id} value={track.id}>{track.label} ({track.measured_duration.num}/{track.measured_duration.den} s)</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="delivery-inline-check">
+                  <input
+                    type="checkbox"
+                    checked={draft.timing_locked}
+                    onChange={(event) => setDraft({ ...draft, timing_locked: event.target.checked })}
+                  />
+                  <span><strong>Lock source timing</strong><small>Require the saved voice duration.</small></span>
+                </label>
+              </div>
+            </section>
+            <section className="delivery-settings-group" aria-label="Adaptation">
+              <h4>Adaptation</h4>
+              <div className="delivery-field-grid">
+                <label>
+                  <span className="field-label">Cut label</span>
+                  <input value={profileDraft.values.cut_label} maxLength={256} placeholder="e.g. social-short" onChange={(event) => setProfileField("cut_label", event.target.value)} />
+                </label>
+                <label>
+                  <span className="field-label">Brand profile</span>
+                  <input value={profileDraft.values.brand_profile} maxLength={256} placeholder="Optional" onChange={(event) => setProfileField("brand_profile", event.target.value)} />
+                </label>
+                <label className="delivery-inline-check">
+                  <input
+                    type="checkbox"
+                    checked={draft.crop_approved}
+                    disabled={draft.framing_strategy !== "crop"}
+                    onChange={(event) => setDraft({ ...draft, crop_approved: event.target.checked })}
+                  />
+                  <span><strong>Approve crop</strong><small>Required for crop framing.</small></span>
+                </label>
+                <label className="span-2">
+                  <span className="field-label">Adaptation notes (one decision per line)</span>
+                  <textarea
+                    rows={3}
+                    aria-label="Adaptation notes (one decision per line)"
+                    value={profileDraft.values.adaptation_notes}
+                    placeholder="Why this variant differs from its parent."
+                    onChange={(event) => setProfileField("adaptation_notes", event.target.value)}
+                  />
+                  <small>Raw spacing and blank lines stay while editing. Save turns each nonblank line into one trimmed note.</small>
+                </label>
+              </div>
+            </section>
 
             <section className="caption-export-panel" aria-label="Variant content">
               <header>
@@ -1586,6 +1564,80 @@ export default function DeliveryProfiles({
             </div>
             </fieldset>
 
+            <section className="delivery-profile-draft" aria-label="Output profile draft review" onKeyDown={containRecipeKeyboard}>
+              <p role="status" className={"production-help" + (profileDraftBlocked ? "" : " recipe-saved-status")}>
+                {profileDraft.pending ? "Save requested. You may keep editing; later input will remain separate."
+                  : profileDraft.awaiting ? "The original profile outcome is UNKNOWN. Matching saved values cannot acknowledge it; the capture and later input remain retained."
+                  : dirty ? Object.keys(profileDraft.edits).length + " output field(s) have pending input."
+                  : "Showing saved output values at revision r" + project.revision + "."}
+              </p>
+              {profileDraft.locked && <p className="portable-message error">The project content lock blocks profile changes.</p>}
+              {profileDraft.sourceBehind && <p className="portable-message error">This draft refers to a newer saved revision. Open the current project before saving or resolving it.</p>}
+              {profileDraft.error && <p className="portable-message error" role="alert">{profileDraft.error}</p>}
+              {profileDraft.message && <p className="production-help" role="status">{profileDraft.message}</p>}
+              {profileDraft.recoveryReadUnverified && <button type="button" className="button" disabled={profileDraft.pending}
+                onClick={() => { noteNativeInput(); profileDraft.rereadRecoveryCopy(); }}>Read profile recovery copy again</button>}
+              {profileDraft.unreadableCopy && !profileDraft.recoveryReadUnverified && !profileDraft.awaiting && <button type="button" className="button" disabled={profileDraft.pending}
+                onClick={() => { noteNativeInput(); profileDraft.discardUnreadableCopy(); }}>Discard blocked profile recovery copy</button>}
+
+              {profileDraft.recoveryBlocked && <div className="portable-operation-copy">
+                <p className="production-help">Saving requires both the exact recovery copy and its tab pointer to be read back. Current input remains available for download.</p>
+                <button type="button" className="button" disabled={profileDraft.pending}
+                  onClick={() => { noteNativeInput(); profileDraft.retryRecovery(); }}>Verify profile recovery copy</button>
+              </div>}
+              {(profileDraft.dirty || profileDraft.awaiting || profileDraft.recoveryBlocked) && <button type="button" className="button"
+                onClick={profileDraft.download}>Download current profile input</button>}
+              {profileDraft.awaiting && <section aria-label="Unconfirmed profile save">
+                <p className="production-help">The original capture remains UNKNOWN. Read this saved project and its history before starting a separate author intent; no original request will be replayed.</p>
+                <button type="button" className="button" disabled={profileDraft.pending || profileDraft.reviewing}
+                  onClick={() => { noteNativeInput(); void profileDraft.readOutcome(); }}>Read saved profile and history</button>
+                {profileDraft.outcome && <div role="region" aria-label="Saved profile outcome">
+                  <p>Saved profile and contiguous history read at r{profileDraft.outcome.project.revision}.
+                    These observations do not identify or acknowledge the original request.</p>
+                  <p>Matching upsert revisions: {profileDraft.outcome.matchingValueRevisions.join(", ") || "none"}.</p>
+                  <button type="button" className="button" disabled={profileDraft.pending || profileDraft.recoveryBlocked}
+                    onClick={() => { noteNativeInput(); profileDraft.continueAfterReview(); }}>Keep original attempt and start a separate profile edit</button>
+                </div>}
+              </section>}
+              {Object.keys(profileDraft.edits).length > 0 && <details open={profileDraft.conflicts.length > 0 || profileDraft.awaiting}
+                aria-label="Output profile pending fields">
+                <summary>Review pending output fields ({Object.keys(profileDraft.edits).length})</summary>
+                {Object.entries(profileDraft.edits).map(([field, edit]) => {
+                  const label = field.startsWith("text:")
+                    ? "Delivery text " + (project.scenes.flatMap(scene => scene.nodes).find(node => node.id === field.slice(5))?.name ?? field.slice(5))
+                    : field.replaceAll("_", " ");
+                  const sent = profileDraft.sentFields[field];
+                  return <div key={field} role="group" aria-label={label + " pending input"}>
+                    <strong>{label}{profileDraft.conflicts.includes(field) ? " (saved value changed)" : ""}</strong>
+                    <div className="portable-plan" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
+                      {([["Saved before", edit.base], ["Saved now", profileDraft.savedValues[field] ?? "null"],
+                        ...(sent ? [["Input sent", sent.raw]] : []), ["My current input", edit.value]] as string[][]).map(([heading, value]) =>
+                        <div key={heading}><span>{heading}</span>
+                          <p style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12 }}>{value === "" ? "(empty input)" : value}</p>
+                        </div>)}
+                    </div>
+                    <div className="delivery-editor-actions">
+                      <button type="button" className="button" disabled={profileDraft.pending || profileDraft.sourceBehind || profileDraft.awaiting || profileDraft.recoveryBlocked}
+                        onClick={() => { noteNativeInput(); profileDraft.resolve(field, "saved"); }}>Keep saved {label}</button>
+                      {(profileDraft.conflicts.includes(field) || sent) && <button type="button" className="button"
+                        disabled={profileDraft.pending || profileDraft.sourceBehind || profileDraft.awaiting || profileDraft.recoveryBlocked}
+                        onClick={() => { noteNativeInput(); profileDraft.resolve(field, "draft"); }}>Keep my input {label}</button>}
+                    </div>
+                  </div>;
+                })}
+              </details>}
+              <details className="delivery-recovery" aria-label="Output profile recovery copies">
+                <summary><ChevronRight size={14} aria-hidden="true" />Profile recovery copies{profileDraft.copies.length > 0 ? " (" + profileDraft.copies.length + ")" : ""}</summary>
+                <p className="production-help">Separate editing windows are listed only for this project generation, branch and profile. Recovery keeps the original copy.</p>
+                <button type="button" className="button" onClick={profileDraft.refreshCopies}>Refresh profile copies</button>
+                {profileDraft.copies.map((copy, index) => <div key={copy.key}>
+                  <span>{copy.readable ? "Copy " + (index + 1) + " (r" + copy.revision + ", " + copy.fields + " fields)" : "Unreadable copy. Original retained."}</span>
+                  <button type="button" className="button" disabled={!copy.readable || profileDraftBlocked}
+                    onClick={() => { noteNativeInput(); profileDraft.recoverCopy(copy.key); }}>Recover profile copy {index + 1}</button>
+                </div>)}
+              </details>
+            </section>
+
             <section className="caption-export-panel" id="delivery-render" tabIndex={-1} aria-label="Native Motion Canvas production">
               <header>
                 <div>
@@ -1644,7 +1696,7 @@ export default function DeliveryProfiles({
                         {projectionBlocked ? (
                           <>
                             <strong>Film projection blocked</strong>
-                            {" "}<span id={projectionDetailId}>{currentPreflight.reason ?? "Review the scene framing and output profile."}</span>
+                            <span id={currentPreflight.reason ? undefined : projectionDetailId}>Review the scene framing and output profile, then check again.</span>
                           </>
                         ) : (
                           <>
@@ -1656,13 +1708,19 @@ export default function DeliveryProfiles({
                           </>
                         )}
                       </p>
+                      {projectionBlocked && currentPreflight.reason && (
+                        <details className="delivery-recovery delivery-projection-diagnostics">
+                          <summary><ChevronRight size={14} aria-hidden="true" />Projection details</summary>
+                          <p id={projectionDetailId}>{currentPreflight.reason}</p>
+                        </details>
+                      )}
                     </div>
                   )}
                 </div>
                 {renderError && (
                   <div className="portable-message error delivery-render-error" role="alert">
-                    <strong>Render needs attention</strong>
-                    <span>{renderError}</span>
+                    <TriangleAlert size={16} aria-hidden="true" />
+                    <div><strong>Render could not continue</strong><p>{renderError}</p></div>
                   </div>
                 )}
               </div>

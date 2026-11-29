@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Folder, X } from "lucide-react";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
@@ -340,7 +340,7 @@ export function ProjectLibraryDialog({
           disabled={busy} aria-label="Close project library"><X size={18} aria-hidden="true" /></button>
       </header>
       <p id={descriptionId} className="project-library-description">
-        Open a saved project, import an existing one or start a new project.
+        Open, import or create a local project.
       </p>
       {notice && <p className="project-library-notice" role="status">{notice}</p>}
       <div className="project-library-content">
@@ -377,6 +377,7 @@ export function ProjectLibraryDialog({
               const pending = opening?.kind === "open" && opening.projectId === item.id;
               return (
                 <li key={item.id} className={"project-library-item" + (selected ? " is-current" : "")}>
+                  <span className="project-library-item-icon"><Folder size={18} aria-hidden="true" /></span>
                   <div className="project-library-item-copy">
                     <div className="project-library-item-title">
                       <strong>{item.title || "Untitled stored project"}</strong>
@@ -391,12 +392,12 @@ export function ProjectLibraryDialog({
                       <code className="project-library-id">{item.id}</code>
                     </details>
                   </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                  <button type="button" className="project-library-button project-library-open"
-                    disabled={busy} aria-label={`${selected ? "Reopen" : "Open"} ${item.title}`}
-                    onClick={() => void openSaved(item)}>
-                    {pending ? "Opening…" : selected ? "Reopen" : "Open"}
-                  </button>
+                  <div className="project-library-item-actions">
+                    <button type="button" className="project-library-button project-library-open"
+                      disabled={busy} aria-label={`${selected ? "Reopen" : "Open"} ${item.title}`}
+                      onClick={() => void openSaved(item)}>
+                      {pending ? "Opening…" : selected ? "Reopen" : "Open"}
+                    </button>
                     {onBrowse && <button type="button" className="project-library-button"
                       disabled={busy} aria-label={"Browse pages of " + item.title}
                       onClick={() => void openSaved(item, "pages")}>Browse pages</button>}

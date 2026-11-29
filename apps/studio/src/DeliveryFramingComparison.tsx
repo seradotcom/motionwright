@@ -1,4 +1,4 @@
-import { ArrowRight, PanelsLeftRight } from "lucide-react";
+import { ArrowRight, ChevronRight, PanelsLeftRight } from "lucide-react";
 import { useState } from "react";
 import ProfileCompositionStudy from "./ProfileCompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
@@ -17,8 +17,8 @@ export default function DeliveryFramingComparison(props: Props) {
   const { project, scene } = props;
   const [open, setOpen] = useState(false);
   if (project.deliverables.length < 2) return null;
-  return <details className="delivery-framing-comparison" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><PanelsLeftRight size={16} aria-hidden="true" /> Compare framing</summary>
+  return <details className="delivery-framing-comparison detail-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><ChevronRight size={14} aria-hidden="true" /><PanelsLeftRight size={15} aria-hidden="true" /> Compare framing</summary>
     {open && (scene?.renderer === "motion-canvas"
       ? <FramingStudy key={JSON.stringify([project.id, project.generation, project.active_branch, scene.id])}
         {...props} scene={scene}/>
