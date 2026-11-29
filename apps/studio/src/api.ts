@@ -533,10 +533,19 @@ export async function waveformPage(
       page_size: pageSize,
     },
   });
+  const start = pageIndex * pageSize;
   if (!page || page.schema !== "motionwright.waveform-page.v1" || page.algorithm !== "sample-peak-max-abs-v1"
     || page.source_sha256 !== track.source_sha256 || page.sample_rate_hz !== track.sample_rate_hz
     || page.channels !== track.channels || page.page_index !== pageIndex || page.page_size !== pageSize
-    || page.start_peak !== pageIndex * pageSize || !Array.isArray(page.peaks) || page.peaks.length > pageSize) {
+    || page.start_peak !== start || page.frames_per_peak !== 2048
+    || !Number.isSafeInteger(page.total_frames) || page.total_frames <= 0
+    || BigInt(page.total_frames) * BigInt(track.measured_duration.den)
+      !== BigInt(track.measured_duration.num) * BigInt(track.sample_rate_hz)
+    || page.peak_count !== Math.ceil(page.total_frames / page.frames_per_peak)
+    || start >= page.peak_count || !Array.isArray(page.peaks)
+    || page.peaks.length !== Math.min(pageSize, page.peak_count - start)
+    || page.peaks.some(peak => !Number.isFinite(peak) || peak < 0 || peak > 1)
+    || page.has_previous !== (pageIndex > 0) || page.has_next !== (start + pageSize < page.peak_count)) {
     throw new Error("The waveform page does not match the selected voice take or requested range.");
   }
   return page;
