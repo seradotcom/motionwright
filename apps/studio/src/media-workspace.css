@@ -1,3 +1,4 @@
+.media-header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .media-workspace { container-type: inline-size; min-inline-size: 0; }
 .media-workspace .workspace-heading { align-items: center; flex-wrap: wrap; gap: 12px; }
 .media-filters {

@@ -439,6 +439,9 @@
   font-weight: 650;
   letter-spacing: -0.025em;
 }
+.capture-source-heading h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; width: fit-content; }
+.capture-source-entry { display: grid; gap: 8px; }
+.capture-entry-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .capture-source-heading p,
 .capture-source-notice p {
   margin: 0;

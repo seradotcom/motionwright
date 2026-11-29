@@ -149,6 +149,18 @@ test("Two original CAS capture fixtures survive source board authoring, ordered 
     await permission.fill("Test author permits this original synthetic reference.");
     await expect(editor.getByRole("button",{name:"Add source board",exact:true})).toBeEnabled();
     await expectOriginalImages(page,[a.record,b.record]);
+    const source=page.getByRole("button",{name:"Open original source 1 at revision "+a.record.source_revision,exact:true});
+    const originalUrl=await source.locator("img").getAttribute("src");
+    expect(originalUrl).toMatch(/^blob:/);
+    await source.click();
+    const dialog=page.getByRole("dialog",{name:"Original capture at r"+a.record.source_revision,exact:true});
+    const original=dialog.getByRole("img",{name:"Redacted Studio capture at revision "+a.record.source_revision,exact:true});
+    await expect(original).toHaveAttribute("src",originalUrl!);
+    await expect(original).toHaveJSProperty("naturalWidth",1440);
+    await expect(original).toHaveJSProperty("naturalHeight",940);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(source).toBeFocused();
     expect(await service.project(base.id)).toEqual(base);
     await editor.getByRole("button",{name:"Add source board",exact:true}).click();
     await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+(base.revision+1));

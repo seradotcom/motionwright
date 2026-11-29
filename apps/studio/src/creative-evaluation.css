@@ -34,7 +34,7 @@
 .creative-evaluation-stage {
   display: grid;
   gap: 16px;
-  grid-template-columns: minmax(220px, 1fr) minmax(0, 1.65fr);
+  grid-template-columns: minmax(190px, 1fr) minmax(0, 1.65fr);
 }
 
 .creative-evaluation-section {
@@ -104,6 +104,6 @@
 .creative-evaluation-report [data-outcome="fail"] { color: var(--danger); }
 .creative-evaluation-report [data-outcome="not_assessed"] { color: var(--muted); }
 
-@container evaluation (max-width: 650px) {
+@container evaluation (max-width: 510px) {
   .creative-evaluation-stage { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,24 +1,40 @@
-import { ChevronRight } from "lucide-react";
-import {useEffect,useState} from "react";
+import { ChevronRight, FolderOpen, Maximize2 } from "lucide-react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import type {Change,CanvasNode,Project,Scene,DeliverableProfile} from "./types";
 import type {CaptureBoardMode,CaptureBoardRaw,CaptureBoardRawEntry,CaptureBoardRole} from "./captureBoard";
 import {applyCaptureBoardChange,captureBoardFromRaw,defaultCaptureBoardRaw,realizeCaptureBoard} from "./captureBoard";
 import {workbenchScope,workbenchHasWork} from "./creativeWorkbenchDraft";
 import {useCreativeWorkbenchDraft,WorkbenchDraftFeedback} from "./useCreativeWorkbenchDraft";
 import CompositionStudy from "./CompositionStudy";
+import { CaptureImageDialog } from "./CaptureImageDialog";
 import {useCaptureSourceImages} from "./useCaptureSourceImages";
 import {seconds} from "./types";
 
 type Props={project:Project;scene:Scene|null;displayProfile:DeliverableProfile|null;commit:(change:Change)=>Promise<Project>;
-  busy:boolean;playhead:number;onSeek:(time:number)=>void;onOpenRender:()=>void;preferredMode?:CaptureBoardMode};
+  busy:boolean;playhead:number;onSeek:(time:number)=>void;onOpenRender:()=>void;preferredMode?:CaptureBoardMode;
+  onOpenCaptures?:()=>void;restoreLauncher?:boolean;onRestored?:()=>void};
+
+export type SourceBoardOrigin={scope:string;sceneId:string|null;sceneTime:number;profileId:string|null};
 const studyId="00000000-0000-4000-8000-000000000005";
 export default function CaptureBoardWorkbench(props:Props){
   return <BoardEditor key={workbenchScope(props.project,{kind:"capture_board",sceneId:props.scene?.id??null})} {...props}/>;
 }
-function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,onOpenRender,preferredMode}:Props){
+function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,onOpenRender,preferredMode,onOpenCaptures,restoreLauncher,onRestored}:Props){
   const stored=project.production_design?.capture_boards?.find(board=>board.scene_id===scene?.id);
   const editor=useCreativeWorkbenchDraft(project,{kind:"capture_board",sceneId:scene?.id??null},commit,busy);
   const input=editor.draft.input as {kind:"capture_board";config:CaptureBoardRaw},raw=input.config;
+  const heading=useRef<HTMLHeadingElement>(null);
+  const sourceLauncher=useRef<HTMLButtonElement>(null);
+  const entered=useRef(false);
+  const [expandedId,setExpandedId]=useState<string|null>(null);
+  useLayoutEffect(()=>{
+    if(entered.current)return;
+    entered.current=true;
+    const target=restoreLauncher ? sourceLauncher.current??heading.current : heading.current;
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:restoreLauncher?"nearest":"start"});
+    if(restoreLauncher)onRestored?.();
+  },[restoreLauncher,onRestored]);
   const [preview,setPreview]=useState<CanvasNode[]>([]),[problem,setProblem]=useState<string|null>(null),[preparing,setPreparing]=useState(false);
   const [aspect,setAspect]=useState<"selected"|"landscape"|"square"|"portrait">("selected");
   const size=aspect==="landscape"?{width:1920,height:1080}:aspect==="square"?{width:1080,height:1080}:
@@ -52,12 +68,72 @@ function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,o
   };
   const localTime=scene?Math.max(0,Math.min(seconds(scene.duration),playhead-seconds(scene.start))):0;
   const blocked=editor.blocked||preparing||!!problem||!preview.length||!scene;
-  return <div className="production-split">
-    <section className="production-inspector" aria-label="Source board authoring">
-      <h2>{raw.mode==="reference_board"?"Reference board":"Product flow bridge"}</h2>
-      <p className="production-help">{raw.mode==="reference_board"
-        ? "Compare two registered captures."
-        : "Choose two captures and set when the second appears in the edit."}</p>
+  const expandedCapture=expandedId ? captures.find(capture=>capture.id===expandedId) : undefined;
+  const expandedOriginal=expandedId ? sourceImages.originals[expandedId] : undefined;
+  const profileIncludesBoard=Boolean(scene && displayProfile && displayProfile.framing_strategy==="replan" &&
+    (!displayProfile.included_scene_ids.length || displayProfile.included_scene_ids.includes(scene.id)) &&
+    (stored?.mode!=="product_flow_bridge" || (displayProfile.frame_rate.num==="30" && displayProfile.frame_rate.den==="1")));
+  return <div className="production-plan capture-board-workspace">
+    <header className="capture-source-heading">
+      <h2 ref={heading} tabIndex={-1}>{raw.mode==="reference_board"?"Reference board":"Product flow bridge"}</h2>
+      {captures.length>=2 && <p>{raw.mode==="reference_board" ? "Compare two registered captures."
+        : "Choose two captures and set when the second appears in the edit."}</p>}
+    </header>
+    <div className="capture-board-gate">
+      {captures.length<2 && <p role="status">{captures.length} of 2 source captures registered</p>}
+      {onOpenCaptures && <button type="button" className="secondary-button" ref={sourceLauncher} disabled={busy} onClick={onOpenCaptures}>
+        <FolderOpen size={15} aria-hidden="true" /> Open Capture sources
+      </button>}
+    </div>
+    <div className="capture-board-workspace-grid">
+    <section className="capture-board-layout" aria-label="Source board layout study">
+      <h3>Original source layout</h3>
+      {captures.length<2 ? <div className="capture-board-empty">No source preview yet.</div> : <>
+        <label className="production-field"><span>Aspect study</span><select aria-label="Source board aspect" value={aspect}
+          onChange={event=>setAspect(event.target.value as typeof aspect)}>
+          <option value="selected">Selected output</option><option value="landscape">16:9</option><option value="square">1:1</option><option value="portrait">9:16</option>
+        </select></label>
+        {sourceImages.status==="loading" && <p role="status">Checking original source images…</p>}
+        {sourceImages.error && <div className="capture-image-error">
+          <p className="production-error" role="status">Original capture preview unavailable: {sourceImages.error}</p>
+          <button type="button" className="secondary-button" onClick={sourceImages.retry}>Retry original images</button>
+        </div>}
+        {sourceImages.status==="ready" && <div className="capture-board-originals" aria-label="Original capture pair">
+          {raw.entries.map((entry,index)=>{
+            const capture=captures.find(record=>record.id===entry.capture_id);
+            const original=capture && sourceImages.originals[capture.id];
+            if(!capture || !original)return null;
+            return <figure key={capture.id}>
+              <button type="button" className="capture-board-original" onClick={()=>setExpandedId(capture.id)}
+                aria-label={"Open original source "+(index+1)+" at revision "+capture.source_revision}>
+                <img src={original.url} alt="" width={capture.viewport_width} height={capture.viewport_height}
+                  data-source-sha256={original.sha256}/>
+                <Maximize2 size={14} aria-hidden="true"/>
+              </button>
+              <figcaption><strong>{entry.label.trim()||"Source "+(index+1)}</strong>
+                <span>{entry.role}</span><span>r{capture.source_revision}</span></figcaption>
+            </figure>;
+          })}
+        </div>}
+        <div className="production-preview-mat capture-board-preview">{preview.length?
+          <CompositionStudy nodes={preview} width={size.width} height={size.height} time={localTime}
+            imageSources={sourceImages.images} background="#101820"
+            label={sourceImages.status==="ready"?"Source board with original capture images":"Source board layout, original images unavailable"}/>:
+          <p role="status">{preparing?"Preparing source-bound layout…":"Choose two distinct records and complete their source-use declarations."}</p>}
+        </div>
+        <label className="production-field"><span>Scene-local time ({localTime.toFixed(2)} s)</span>
+          <input aria-label="Source board playhead" type="range" min={0} max={scene?seconds(scene.duration):6}
+            step={1/30} value={localTime} disabled={!scene} onChange={event=>{if(scene)onSeek(seconds(scene.start)+Number(event.target.value));}}/>
+        </label>
+      </>}
+      {stored && <button type="button" className="secondary-button"
+        disabled={!profileIncludesBoard||editor.blocked||workbenchHasWork(editor.draft)}
+        onClick={onOpenRender}>Review saved board in Native Render</button>}
+      {stored && !profileIncludesBoard && <p className="production-help">Choose a compatible Replan output that includes this scene to review the saved board.</p>}
+      {expandedCapture && expandedOriginal && <CaptureImageDialog capture={expandedCapture} original={expandedOriginal} onClose={()=>setExpandedId(null)}/>}
+    </section>
+    {(captures.length>=2 || stored || workbenchHasWork(editor.draft)) && <section className="capture-board-authoring" aria-label="Source board authoring">
+      <h3>Board settings</h3>
       <WorkbenchDraftFeedback editor={editor} project={project}/>
       {preferredMode&&preferredMode!==raw.mode&&!stored&&!workbenchHasWork(editor.draft)&&
         <button type="button" className="secondary-button" disabled={editor.blocked} onClick={()=>setMode(preferredMode)}>Use {preferredMode==="product_flow_bridge"?"Product flow bridge":"Reference board"} mode</button>}
@@ -65,10 +141,9 @@ function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,o
         onChange={event=>setMode(event.target.value as CaptureBoardMode)}>
         <option value="reference_board">Static reference board</option><option value="product_flow_bridge">Editorial product-state sequence</option>
       </select></label>
-      {!captures.length&&<p role="status">Register two original captures in Capture sources.</p>}
       {raw.entries.map((entry,index)=><fieldset key={index} className="production-inspector-group">
         <legend>{raw.mode==="product_flow_bridge"?(index===0?"Before state":"After state"):"Reference "+(index+1)}</legend>
-        <label className="production-field"><span>Registered capture</span><select aria-label={"Board capture "+(index+1)} value={entry.capture_id} disabled={editor.busy}
+        <label className="production-field"><span>Registered capture</span><select aria-label={"Board capture "+(index+1)} value={entry.capture_id} disabled={editor.busy||!captures.length}
           onChange={event=>patch(index,"capture_id",event.target.value)}>
           <option value="">Choose source</option>{captures.map(source=><option key={source.id} value={source.id}>
             r{source.source_revision} / {source.screenshot_sha256.slice(0,12)} / {source.app_version}
@@ -103,23 +178,7 @@ function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,o
       {stored&&<button type="button" className="text-button" disabled={editor.blocked||editor.busy||workbenchHasWork(editor.draft)}
         onClick={()=>void editor.send("detach")}>Remove board and generated slots</button>}
       {stored&&<p className="production-help">Removing this board keeps its assets, registered captures and claims.</p>}
-    </section>
-    <section className="production-viewer" aria-label="Source board layout study">
-      <h3>Original source layout</h3>
-      <label className="production-field"><span>Aspect study</span><select aria-label="Source board aspect" value={aspect} onChange={event=>setAspect(event.target.value as typeof aspect)}>
-        <option value="selected">Selected output</option><option value="landscape">16:9</option><option value="square">1:1</option><option value="portrait">9:16</option>
-      </select></label>
-
-      {sourceImages.status==="loading"&&<p role="status">Checking original source images...</p>}
-      {sourceImages.status==="ready"&&<p role="status">Original source images loaded from verified project assets.</p>}
-      {sourceImages.error&&<div><p className="production-error" role="status">Original capture preview unavailable: {sourceImages.error}</p>
-        <button type="button" className="secondary-button" onClick={sourceImages.retry}>Retry original images</button></div>}
-      <div className="production-preview-mat">{preview.length?<CompositionStudy nodes={preview} width={size.width} height={size.height} time={localTime}
-        imageSources={sourceImages.images} background="#101820"
-        label={sourceImages.status==="ready"?"Source board with original capture images":"Source board layout, original images unavailable"}/>:<p role="status">{preparing?"Preparing source-bound layout...":"Choose two valid source records and review the constraints."}</p>}</div>
-      <label className="production-field"><span>Scene-local time ({localTime.toFixed(2)} s)</span><input aria-label="Source board playhead" type="range" min={0} max={scene?seconds(scene.duration):6}
-        step={1/30} value={localTime} disabled={!scene} onChange={event=>onSeek(seconds(scene!.start)+Number(event.target.value))}/></label>
-      <button type="button" className="secondary-button" disabled={!stored||editor.blocked||workbenchHasWork(editor.draft)} onClick={onOpenRender}>Review saved board in Native Render</button>
-    </section>
+    </section>}
+    </div>
   </div>;
 }
