@@ -178,7 +178,11 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
         self.assertIn("actions/artifacts/15287076721/zip", observe)
         self.assertIn("macos_installed_first_use.py --retained-cold-ax", observe)
         self.assertNotIn("cargo build", observe)
-        self.assertNotIn("create-intent", observe)
+        witness, effects = observe.split("      - name: Verify the retained installation", 1)
+        self.assertNotIn("create-intent", witness)
+        self.assertIn("        if: inputs.verify_macos_first_use", effects)
+        self.assertIn("macos_installed_first_use.py --retained-first-use", effects)
+        self.assertIn("path: retained-product-source", witness)
 
     def test_selected_contract_runs_on_every_macos_only_attempt(self) -> None:
         policy = job_source(self.workflow, "receipt-policy")

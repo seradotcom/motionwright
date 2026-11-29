@@ -218,13 +218,13 @@ def press(ui, name, guard):
 
 
 def cold_entry(ui, observation):
-    opened = controls(ui, PROJECT_TITLE, "AXHeading", observation)
+    opened = controls(ui, PROJECT_TITLE, "AXHeading", observation, inspect_boundary=True)
     if opened:
         return 'opened'
-    saved = controls(ui, f"Open {PROJECT_TITLE}", "AXButton", observation)
+    saved = controls(ui, f"Open {PROJECT_TITLE}", "AXButton", observation, inspect_boundary=True)
     if saved:
         return 'saved'
-    if controls(ui, "Open project library", "AXButton", observation):
+    if controls(ui, "Open project library", "AXButton", observation, inspect_boundary=True):
         return 'library'
     return None
 
@@ -246,6 +246,29 @@ def retained_archive(path):
     return members[RETAINED_DMG], smoke["automated_inspection"]["binary"]
 
 
+def copy_retained_candidate(temp, output):
+    dmg_bytes, binary_check = retained_archive(temp / "motionwright-retained-macos.zip")
+    dmg = output / "candidate.dmg"
+    dmg.write_bytes(dmg_bytes)
+    mount = output / "mount"
+    mount.mkdir()
+    app = output / "Motionwright.app"
+    subprocess.run(["/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint",
+                    str(mount), str(dmg)], check=True, timeout=45, stdout=subprocess.DEVNULL)
+    try:
+        original, = tuple(mount.glob("*.app"))
+        require(original.is_dir() and not original.is_symlink(), "macos_first_use_invalid_retained_bundle")
+        subprocess.run(["/usr/bin/ditto", str(original), str(app)], check=True, timeout=30)
+    finally:
+        subprocess.run(["/usr/bin/hdiutil", "detach", str(mount)], check=True, timeout=30,
+                       stdout=subprocess.DEVNULL)
+    binary = app / "Contents/MacOS/motionwright-desktop"
+    require(regular_file(binary, 512 * 1024 * 1024) == {
+        "bytes": binary_check["binary_bytes"], "sha256": binary_check["binary_sha256"]},
+        "macos_first_use_retained_binary_mismatch")
+    return app, binary, binary_check
+
+
 def observe_retained_cold_ax():
     source, run = admit_runner(os.environ, platform.system(), platform.machine(), retained=True)
     require(not any(name in os.environ for name in ("MOTIONWRIGHT_SEMWRIGHT_CONNECTION", "GH_TOKEN")),
@@ -259,25 +282,7 @@ def observe_retained_cold_ax():
               "status": "NOT_OBSERVED", "project_creation": "NOT_RUN",
               "installed_first_use_acceptance": "NOT_RUN", "launches": []}
     try:
-        dmg_bytes, binary_check = retained_archive(temp / "motionwright-retained-macos.zip")
-        dmg = output / "candidate.dmg"
-        dmg.write_bytes(dmg_bytes)
-        mount = output / "mount"
-        mount.mkdir()
-        app = output / "Motionwright.app"
-        subprocess.run(["/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint",
-                        str(mount), str(dmg)], check=True, timeout=45, stdout=subprocess.DEVNULL)
-        try:
-            original, = tuple(mount.glob("*.app"))
-            require(original.is_dir() and not original.is_symlink(), "macos_first_use_invalid_retained_bundle")
-            subprocess.run(["/usr/bin/ditto", str(original), str(app)], check=True, timeout=30)
-        finally:
-            subprocess.run(["/usr/bin/hdiutil", "detach", str(mount)], check=True, timeout=30,
-                           stdout=subprocess.DEVNULL)
-        binary = app / "Contents/MacOS/motionwright-desktop"
-        require(regular_file(binary, 512 * 1024 * 1024) == {
-            "bytes": binary_check["binary_bytes"], "sha256": binary_check["binary_sha256"]},
-            "macos_first_use_retained_binary_mismatch")
+        app, binary, _ = copy_retained_candidate(temp, output)
 
         sys.path.insert(0, str(ROOT / "tooling/otio-media"))
         from kdenlive_macos_editor import Accessibility, EditorUI, editor_pid_executable
@@ -321,8 +326,13 @@ def observe_retained_cold_ax():
         publish(output, "result.json", report)
 
 
-def main():
-    source, run = admit_runner(os.environ, platform.system(), platform.machine())
+def main(*, retained=False):
+    observer, run = admit_runner(os.environ, platform.system(), platform.machine(), retained=retained)
+    source = RETAINED_SOURCE if retained else observer
+    product = ROOT / "retained-product-source" if retained else ROOT
+    if retained:
+        require(os.environ.get("MW_MACOS_VERIFY_RETAINED_FIRST_USE") == "true"
+                and "GH_TOKEN" not in os.environ, "macos_first_use_retained_action_not_admitted")
     require("MOTIONWRIGHT_SEMWRIGHT_CONNECTION" not in os.environ, "macos_first_use_not_offline")
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     output = temp / f"motionwright-macos-first-use-{run}-1"
@@ -330,24 +340,32 @@ def main():
     result = {"schema": "motionwright.macos-installed-first-use/1",
               "source_sha": source, "run_id": run, "run_attempt": 1, "status": "NOT_VERIFIED",
               "human_install_acceptance": "NOT_RUN", "release_published": False}
+    if retained:
+        result.update(observer_source_sha=observer, original_artifact=15287076721,
+                      original_run=46202865021, original_archive_sha256=RETAINED_ZIP_SHA)
     stage = "admit_candidate"
     try:
-        app = temp / "motionwright-macos-smoke/installed/Motionwright.app"
-        binary = app / "Contents/MacOS/motionwright-desktop"
-        inspected = ROOT / "ci-evidence/macos-dmg-smoke.json"
-        regular_file(inspected, 2 * 1024 * 1024)
-        smoke = json.loads(inspected.read_bytes())
-        inspection = smoke["automated_inspection"]
-        original = inspection["binary"]
-        require(smoke["candidate"]["source_revision"] == source and smoke["bundle_kind"] == "dmg"
-                and inspection["status"] == "PASS"
-                and inspection["cargo_build_binding"]["status"] == "CAPTURED_ROOT_BINARY_BYTE_EXACT"
-                and regular_file(binary, 512 * 1024 * 1024) == {
-                    "bytes": original["binary_bytes"], "sha256": original["binary_sha256"]},
-                "macos_first_use_installed_binary_changed")
-        result.update(dmg_sha256=smoke["candidate_archive"]["sha256"],
-                      binary_sha256=original["binary_sha256"])
-        cohort = admit_checkout(ROOT, source)
+        if retained:
+            app, binary, original = copy_retained_candidate(temp, output)
+            result.update(dmg_sha256=RETAINED_MEMBERS[RETAINED_DMG][1],
+                          binary_sha256=original["binary_sha256"])
+        else:
+            app = temp / "motionwright-macos-smoke/installed/Motionwright.app"
+            binary = app / "Contents/MacOS/motionwright-desktop"
+            inspected = ROOT / "ci-evidence/macos-dmg-smoke.json"
+            regular_file(inspected, 2 * 1024 * 1024)
+            smoke = json.loads(inspected.read_bytes())
+            inspection = smoke["automated_inspection"]
+            original = inspection["binary"]
+            require(smoke["candidate"]["source_revision"] == source and smoke["bundle_kind"] == "dmg"
+                    and inspection["status"] == "PASS"
+                    and inspection["cargo_build_binding"]["status"] == "CAPTURED_ROOT_BINARY_BYTE_EXACT"
+                    and regular_file(binary, 512 * 1024 * 1024) == {
+                        "bytes": original["binary_bytes"], "sha256": original["binary_sha256"]},
+                    "macos_first_use_installed_binary_changed")
+            result.update(dmg_sha256=smoke["candidate_archive"]["sha256"],
+                          binary_sha256=original["binary_sha256"])
+        cohort = admit_checkout(product, source)
         data = Path.home().resolve(strict=True) / "Library/Application Support" / IDENTIFIER
         require(not os.path.lexists(data), "macos_first_use_app_data_already_exists")
 
@@ -383,12 +401,17 @@ def main():
             first_ax.close()
         stage = "verify_saved_sqlite"
         initial = read_snapshot(data, storage_cohort=cohort, expected_title=PROJECT_TITLE)
+        result.update(first_pid=first_pid, first_saved_sqlite={
+            "schema_version": initial.schema_version, "event_count": initial.event_count,
+            "revision": initial.revision, "document_sha256": initial.document_sha256,
+        })
 
         stage = "launch_cold"
         second_ax = Accessibility()
         try:
             with launch(app, binary, editor_pid_executable) as (second_pid, guard):
                 require(second_pid != first_pid, "macos_first_use_pid_was_reused")
+                result["cold_pid"] = second_pid
                 second_ax.attach(second_pid)
                 stage = "observe_reopened_project"
                 ui = EditorUI(second_ax, guard)
@@ -409,7 +432,7 @@ def main():
         reopened = read_snapshot(data, storage_cohort=cohort, expected_title=PROJECT_TITLE)
         persistence = attest_persistence(initial, reopened)
         require(regular_file(binary, 512 * 1024 * 1024)["sha256"] == result["binary_sha256"]
-                and admit_checkout(ROOT, source) == cohort, "macos_first_use_original_changed")
+                and admit_checkout(product, source) == cohort, "macos_first_use_original_changed")
         result.update(status="PASS", first_pid=first_pid, cold_pid=second_pid, persistence=persistence)
         return 0
     except (ValueError, OSError, TimeoutError, subprocess.SubprocessError, KeyError, TypeError) as error:
@@ -425,5 +448,7 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--retained-cold-ax"]:
         raise SystemExit(observe_retained_cold_ax())
+    if sys.argv[1:] == ["--retained-first-use"]:
+        raise SystemExit(main(retained=True))
     require(len(sys.argv) == 1, "macos_first_use_unknown_invocation")
     raise SystemExit(main())
