@@ -55,6 +55,17 @@ describe("editorial display timebase", () => {
     expect(stepEditorialFrame(2_002 / 30_000, broadcastRate, 1, 3)).toBe(3_003 / 30_000);
   });
 
+  it("steps from a project out point to the last frame strictly before it", () => {
+    const ntsc = r(30_000, 1_001);
+    const lastPartialFrame = 89 * 1001 / 30_000;
+    expect(stepEditorialFrame(3, ntsc, -1, 3)).toBe(lastPartialFrame);
+    expect(stepEditorialFrame(lastPartialFrame, ntsc, -1, 3)).toBe(88 * 1001 / 30_000);
+
+    const alignedEnd = 90 * 1001 / 30_000;
+    expect(stepEditorialFrame(alignedEnd, ntsc, -1, alignedEnd)).toBe(lastPartialFrame);
+    expect(stepEditorialFrame(3, r(30, 1), -1, 3)).toBe(89 / 30);
+  });
+
   it("steps precisely by the selected profile frame duration and respects bounds", () => {
     expect(stepEditorialFrame(0, r(25, 1), 1, 3)).toBeCloseTo(0.04, 12);
     expect(stepEditorialFrame(0, r(30, 1), 1, 3)).toBeCloseTo(1 / 30, 12);
