@@ -1347,8 +1347,9 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   const [repairDraft,setRepairDraft]=useState<NativeReviewRepairDraft|null>(null);
   const [catalogChoice,setCatalogChoice]=useState<CraftDefinition|null>(props.resumeProcedural?.pattern ?? props.resumeMeasured?.pattern ?? props.resumeStage?.pattern ?? props.resumeComponent?.pattern ?? null);
   const showingCraftSource = Boolean(catalogChoice && props.craftContext);
+  const restoredCraftEditor = useRef<ProductionTool|null>(props.resumeStage ? "stage" : props.resumeComponent ? "component" : null);
   useLayoutEffect(() => {
-    if (!showingCraftSource || tab === "procedural" || tab === "data" || tab === "stage" || tab === "component") return;
+    if (!showingCraftSource || tab === "procedural" || tab === "data" || tab === restoredCraftEditor.current) return;
     craftHeading.current?.focus({ preventScroll: true });
     craftHeading.current?.scrollIntoView({ block: "start" });
   }, [showingCraftSource, tab]);
@@ -1358,6 +1359,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
     setTab("library");
   };
   const openCraft=(route:CraftRoute,definition:CraftDefinition,selection:CraftLibrarySelection)=>{
+    restoredCraftEditor.current=null;
     setRepairDraft(null);setCatalogChoice(definition);
     props.onOpenCraft?.(route,definition,selection,craftAudioTarget(definition));
     if (route === "canvas" && !props.onOpenCraft) props.onOpenCanvas();

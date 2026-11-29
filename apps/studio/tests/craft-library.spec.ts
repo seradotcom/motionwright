@@ -44,6 +44,15 @@ test("library previews the real generator and explicitly loads a recoverable aut
   expect(scene.nodes).toHaveLength(6);
   expect(saved.production_design?.heroes.find(item=>item.scene_id===scene.id)?.config.layout).toBe("typography_focus");
   await expect(button(page,"Load library example")).toBeDisabled();
+  const editObjects=button(page,"Edit objects");
+  await editObjects.click();
+  await expect(page.getByLabel("Canvas object tree")).toBeVisible();
+  await button(page,"Back to Components").click();
+  await expect(editObjects).toBeFocused();
+  await button(page,"Back to Craft library").click();
+  await expect(launcher).toBeFocused();
+  await expect(library.getByRole("button",{name:"9:16",exact:true})).toHaveAttribute("aria-pressed","true");
+  expect(await readStudioProject(page)).toEqual(saved);
 });
 
 test("library focus transfer stages and reviews two exact opacity tracks in one reversible source revision",async({page})=>{
