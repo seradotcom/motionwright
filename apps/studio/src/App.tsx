@@ -1980,6 +1980,8 @@ export default function App() {
 
   const [bootReady, setBootReady] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const projectTitleRef = useRef<HTMLHeadingElement>(null);
+  const createdProjectFocus = useRef<string | null>(null);
   const [focusRetainedImports, setFocusRetainedImports] = useState(false);
   const [libraryNotice, setLibraryNotice] = useState<string | null>(null);
   const [creationCopies, setCreationCopies] = useState<ProjectCreationCopy[]>([]);
@@ -2254,6 +2256,12 @@ export default function App() {
   }, []);
 
   const project = boot?.project ?? null;
+  useEffect(() => {
+    if (libraryOpen || !createdProjectFocus.current) return;
+    const createdId = createdProjectFocus.current;
+    createdProjectFocus.current = null;
+    if (project?.id === createdId) projectTitleRef.current?.focus();
+  }, [libraryOpen, project?.id]);
   const editorialDuration = useMemo(() => project ? projectTimelineDuration(project) : 0, [project]);
   const savedAssets = project?.assets;
   const productionDesign = project?.production_design;
@@ -2827,7 +2835,11 @@ export default function App() {
     <ProjectLibraryDialog key="project-library" open={libraryOpen}
       currentProjectId={view ? projectViewId(view) : null} currentProject={project}
       focusRetainedImports={focusRetainedImports}
-      onClose={() => { setLibraryOpen(false); setFocusRetainedImports(false); }}
+      onClose={createdProjectId => {
+        createdProjectFocus.current = createdProjectId ?? null;
+        setLibraryOpen(false);
+        setFocusRetainedImports(false);
+      }}
       onList={listProjectLibrary} onOpen={openLibraryProject}
       onBrowse={id => openLibraryProject(id, "pages")}
       onCreate={createLibraryProject} creationCopies={creationCopies}
@@ -3699,7 +3711,7 @@ export default function App() {
             <div className="brand-mark" aria-hidden="true">MW</div>
             <div className="brand-copy">
               <strong>Motionwright</strong>
-              <h1 className="project-title">{project.title}</h1>
+              <h1 ref={projectTitleRef} className="project-title" tabIndex={-1}>{project.title}</h1>
             </div>
           </div>
           <div className="project-context">

@@ -96,7 +96,8 @@
   gap: 8px;
 }
 
-.project-library-actions > .project-library-button {
+.project-library-actions > .project-library-button,
+.project-library-example {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -410,6 +411,10 @@ figure.project-library-cover {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.project-library-empty > .project-library-example {
+  margin-block-start: 14px;
 }
 
 .project-library-error,
