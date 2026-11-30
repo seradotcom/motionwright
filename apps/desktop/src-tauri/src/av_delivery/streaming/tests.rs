@@ -87,6 +87,16 @@ fn master_above_ipc_limit_plays_exact_bounded_ranges_and_seeks() {
     let descriptor = streams.prepare(&fixture.source, fixture.token).unwrap();
     assert_eq!(descriptor.size_bytes, fixture.bytes.len() as u64);
     assert_ne!(descriptor.stream_token, fixture.token);
+    assert!(
+        streams
+            .read_prepared_bytes(
+                descriptor.stream_token,
+                &descriptor.sha256,
+                &fixture.project,
+                &fixture.deliveries
+            )
+            .is_err()
+    );
     let first = fixture.request(&streams, descriptor.stream_token, "bytes=0-");
     assert_eq!(first.status(), StatusCode::PARTIAL_CONTENT);
     assert_eq!(first.body(), &fixture.bytes[..MAX_RANGE_BYTES as usize]);
@@ -109,6 +119,46 @@ fn master_above_ipc_limit_plays_exact_bounded_ranges_and_seeks() {
         !serde_json::to_string(&descriptor)
             .unwrap()
             .contains("master.mp4")
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn small_master_binary_read_reuses_the_retained_descriptor_and_checks_every_block() {
+    let fixture = Fixture::new(MAX_RANGE_BYTES as usize + 257);
+    let streams = ReviewStreams::default();
+    let descriptor = streams.prepare(&fixture.source, fixture.token).unwrap();
+    let path = fixture.root.path().join("master.mp4");
+    let retained = fixture.root.path().join("retained.mp4");
+    std::fs::rename(&path, &retained).unwrap();
+    std::fs::write(&path, b"replacement at the original name").unwrap();
+    let read = |token, sha: &str, project: &Project| {
+        streams.read_prepared_bytes(token, sha, project, &fixture.deliveries)
+    };
+    assert_eq!(
+        read(
+            descriptor.stream_token,
+            &descriptor.sha256,
+            &fixture.project
+        )
+        .unwrap(),
+        fixture.bytes
+    );
+    assert!(read(fixture.token, &descriptor.sha256, &fixture.project).is_err());
+    assert!(read(descriptor.stream_token, &"0".repeat(64), &fixture.project).is_err());
+    let mut stale = fixture.project.clone();
+    stale.revision += 1;
+    assert!(read(descriptor.stream_token, &descriptor.sha256, &stale).is_err());
+    let mut writer = File::options().write(true).open(retained).unwrap();
+    writer.seek(SeekFrom::Start(MAX_RANGE_BYTES)).unwrap();
+    writer.write_all(b"changed").unwrap();
+    assert!(
+        read(
+            descriptor.stream_token,
+            &descriptor.sha256,
+            &fixture.project
+        )
+        .is_err()
     );
 }
 
@@ -444,6 +494,28 @@ fn playback_selectors_cannot_mix_receipt_hints_with_session_or_private_file_auth
     let mut mixed = session;
     mixed["decoded_measurement_receipt_id"] = serde_json::json!(Uuid::new_v4());
     assert!(serde_json::from_value::<PlaybackSelection>(mixed).is_err());
+    let prepared = serde_json::json!({
+        "project_id":Uuid::new_v4(),"generation":Uuid::new_v4(),"revision":7,
+        "stream_token":Uuid::new_v4(),"expected_master_sha256":"1".repeat(64),
+    });
+    assert!(matches!(
+        serde_json::from_value::<PlaybackSelection>(prepared.clone()).unwrap(),
+        PlaybackSelection::Prepared(_)
+    ));
+    for field in [
+        "export_token",
+        "mux_receipt_id",
+        "deliverable_id",
+        "owner_root",
+        "path",
+    ] {
+        let mut mixed = prepared.clone();
+        mixed[field] = serde_json::json!(Uuid::new_v4());
+        assert!(
+            serde_json::from_value::<PlaybackSelection>(mixed).is_err(),
+            "{field}"
+        );
+    }
 }
 
 #[test]

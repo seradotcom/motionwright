@@ -26,7 +26,7 @@ Preparation validates the owner path and original SHA-256, retains the opened fi
 
 Every protocol request checks the actual registered Tauri owner window, its private resource identity, trusted entry URL and live project scope before and after reading. Only the media CSP admits this local scheme. No filesystem scope, network listener or general fetch authority is exposed.
 
-The binary IPC reader accepts original files up to 16 MiB. Saved mux review uses it once if the WebView rejects the exact private media URI as unsupported. Studio verifies the returned size and SHA-256 before creating a temporary Blob and retains the saved timing report. Larger masters require the bounded range reader and a WebView that supports the private media URI. Browser decoders may prefetch or revisit ranges, so the response limit applies to each range.
+The binary IPC reader accepts original files up to 16 MiB. Saved mux review uses it once if the WebView rejects the exact private media URI as unsupported. The owner command checks the prepared stream, current project and original digest, then reads the same open descriptor and verifies its retained blocks again. Studio verifies the returned size and SHA-256 before creating a temporary Blob and retains the saved timing report. Larger masters require the bounded range reader and a WebView that supports the private media URI. Browser decoders may prefetch or revisit ranges, so the response limit applies to each range.
 
 ## Reopen an original master after restarting
 

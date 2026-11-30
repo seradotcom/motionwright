@@ -1,6 +1,8 @@
 //! Bounded playback of a completed master. No file path, grant, native dispatch,
 //! receipt mutation or exported-media authority is accepted from the WebView.
-use super::{DeliverySource, MAX_MASTER_BYTES, NativeMasterDeliveryRegistry};
+use super::{
+    DeliverySource, MAX_BROWSER_REVIEW_BYTES, MAX_MASTER_BYTES, NativeMasterDeliveryRegistry,
+};
 use motionwright_domain::Project;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -38,12 +40,23 @@ pub(crate) struct PlaybackRequest {
     pub stream: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PreparedPlaybackRequest {
+    pub project_id: Uuid,
+    pub generation: Uuid,
+    pub revision: u64,
+    pub stream_token: Uuid,
+    pub expected_master_sha256: String,
+}
+
 /// The closed alternatives share an owner command, not authority. A durable
 /// receipt selector always takes the original read-only recovery path.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum PlaybackSelection {
     Session(PlaybackRequest),
+    Prepared(PreparedPlaybackRequest),
     Receipt(super::AudioQcRecoveryRequest),
     SavedMux(super::SavedMasterRecoveryRequest),
 }
@@ -52,6 +65,7 @@ impl PlaybackSelection {
     pub(crate) fn source(&self) -> (Uuid, Uuid, u64) {
         match self {
             Self::Session(request) => (request.project_id, request.generation, request.revision),
+            Self::Prepared(request) => (request.project_id, request.generation, request.revision),
             Self::Receipt(request) => (request.project_id, request.generation, request.revision),
             Self::SavedMux(request) => (request.project_id, request.generation, request.revision),
         }
@@ -319,13 +333,12 @@ impl ReviewStreams {
         Ok(descriptor)
     }
 
-    fn response(
+    fn resolve_stream(
         &self,
         token: Uuid,
         project: &Project,
         deliveries: &NativeMasterDeliveryRegistry,
-        request: &Request<Vec<u8>>,
-    ) -> Result<Response<Vec<u8>>, StatusCode> {
+    ) -> Result<Arc<ReviewStream>, StatusCode> {
         let stream = self.find(token)?;
         let selected = &stream.selection;
         if project.id != selected.project_id
@@ -340,6 +353,74 @@ impl ReviewStreams {
         if source.sha256 != stream.sha256 || source.deliverable_id != selected.deliverable_id {
             return Err(StatusCode::GONE);
         }
+        Ok(stream)
+    }
+
+    fn bounded_prepared_stream(
+        &self,
+        token: Uuid,
+        expected_sha256: &str,
+        project: &Project,
+        deliveries: &NativeMasterDeliveryRegistry,
+    ) -> Result<Arc<ReviewStream>, String> {
+        let stream = self
+            .resolve_stream(token, project, deliveries)
+            .map_err(|_| UNAVAILABLE)?;
+        if stream.size > MAX_BROWSER_REVIEW_BYTES || stream.sha256 != expected_sha256 {
+            return Err(UNAVAILABLE.into());
+        }
+        Ok(stream)
+    }
+
+    pub(crate) fn confirm_prepared(
+        &self,
+        request: &PreparedPlaybackRequest,
+        project: &Project,
+        deliveries: &NativeMasterDeliveryRegistry,
+    ) -> Result<(), String> {
+        self.bounded_prepared_stream(
+            request.stream_token,
+            &request.expected_master_sha256,
+            project,
+            deliveries,
+        )
+        .map(drop)
+    }
+
+    /// Assemble a small binary reply from the same open descriptor as the
+    /// private range reader. Every returned block retains its original hash.
+    pub(crate) fn read_prepared_bytes(
+        &self,
+        token: Uuid,
+        expected_sha256: &str,
+        project: &Project,
+        deliveries: &NativeMasterDeliveryRegistry,
+    ) -> Result<Vec<u8>, String> {
+        let stream = self.bounded_prepared_stream(token, expected_sha256, project, deliveries)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(stream.size as usize)
+            .map_err(|_| UNAVAILABLE)?;
+        for start in (0..stream.size).step_by(MAX_RANGE_BYTES as usize) {
+            let end = (start + MAX_RANGE_BYTES).min(stream.size) - 1;
+            bytes.extend(stream.read_range(start, end).map_err(|_| UNAVAILABLE)?);
+        }
+        let current = self.bounded_prepared_stream(token, expected_sha256, project, deliveries)?;
+        if !Arc::ptr_eq(&stream, &current) || hex::encode(Sha256::digest(&bytes)) != expected_sha256
+        {
+            return Err(UNAVAILABLE.into());
+        }
+        Ok(bytes)
+    }
+
+    fn response(
+        &self,
+        token: Uuid,
+        project: &Project,
+        deliveries: &NativeMasterDeliveryRegistry,
+        request: &Request<Vec<u8>>,
+    ) -> Result<Response<Vec<u8>>, StatusCode> {
+        let stream = self.resolve_stream(token, project, deliveries)?;
         if request.method() != Method::GET && request.method() != Method::HEAD {
             return Err(StatusCode::METHOD_NOT_ALLOWED);
         }

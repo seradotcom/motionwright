@@ -4153,6 +4153,7 @@ async fn review_native_av_master(
         .admit_preparation()
         .ok_or("Original media read capacity is busy; retry after current readers finish.")?;
     let mut expected_connection = None;
+    let mut prepared_reader = None;
     let response = match request {
         av_delivery::streaming::PlaybackSelection::Session(request) => {
             let source = state.av_delivery.resolve(&project, request.export_token)?;
@@ -4178,6 +4179,20 @@ async fn review_native_av_master(
                 .map_err(|_| "Native AV preview read task failed.".to_string())??;
                 tauri::ipc::Response::new(data)
             }
+        }
+        av_delivery::streaming::PlaybackSelection::Prepared(request) => {
+            let streams = state.av_review.clone();
+            let deliveries = state.av_delivery.clone();
+            let token = request.stream_token;
+            let expected = request.expected_master_sha256.clone();
+            let data = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+                let _preparation = preparation;
+                streams.read_prepared_bytes(token, &expected, &project, &deliveries)
+            })
+            .await
+            .map_err(|_| "Native AV preview read task failed.".to_string())??;
+            prepared_reader = Some(request);
+            tauri::ipc::Response::new(data)
         }
         av_delivery::streaming::PlaybackSelection::Receipt(request) => {
             let path = selected_connection_path(&state, project.id)?;
@@ -4234,6 +4249,11 @@ async fn review_native_av_master(
     let latest = state.service.project(project_id).map_err(sanitized)?;
     if latest.generation != generation || latest.revision != revision {
         return Err("Project changed during native AV preview readback.".into());
+    }
+    if let Some(request) = prepared_reader {
+        state
+            .av_review
+            .confirm_prepared(&request, &latest, &state.av_delivery)?;
     }
     if let Some(original) = expected_connection
         && selected_connection_path(&state, project_id)? != original
