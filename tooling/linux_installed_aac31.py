@@ -28,11 +28,16 @@ from native_host_installed_shared_state import (
 )
 from source_checkout_observation import regular_file
 
+PLAYER_REGION = "Native master playback review"
 PLAYER = "Verified native MP4 review player"
 METADATA = "1920 × 1080 · 1.03 s decoded metadata"
+METADATA_FOOTER = METADATA + "Read-only recovery; export permissions from an earlier session are not restored."
+SAVED_SECTION = "Saved original MP4s"
 RETAINED_PHASES = ("play-retained", "reopen")
+SAVED_REVIEW_STEPS = ("find-saved-", "select-saved-")
 RETAINED_WORKER_PHASES = frozenset(
-    prefix + phase for phase in RETAINED_PHASES for prefix in ("", "open-project-", "navigate-")
+    prefix + phase for phase in RETAINED_PHASES
+    for prefix in ("", "open-project-", "navigate-", *SAVED_REVIEW_STEPS)
 )
 LOCAL_REQUEST_MAX = 64 * 1024
 ACTION_READY = frozenset({"visible", "enabled", "sensitive"})
@@ -52,12 +57,16 @@ class ReviewBridge(ui.AtspiBridge):
             if role is not None:
                 self.roles[role] = kind
         self._button_names_only = False
+        self._section_names_only = False
 
     def view(self, node):
         role = self.roles.get(self.call(node.get_role), "other")
         state = self.call(node.get_state_set)
         states = frozenset(name for name, value in self.states.items() if state.contains(value))
-        named = role == "button" or (not self._button_names_only and role != "other")
+        if self._section_names_only:
+            named = role == "section"
+        else:
+            named = role == "button" or (not self._button_names_only and role != "other")
         name = self.call(node.get_name) if named and "visible" in states and "defunct" not in states else ""
         return ui.View(node, role, name or "", states, frozenset())
 
@@ -72,17 +81,49 @@ class ReviewBridge(ui.AtspiBridge):
                 return
             self.call(context.iteration, False)
 
-    def tree(self, binding, *, buttons_only=False):
+    def tree(self, binding, *, buttons_only=False, section_headers_only=False):
         self.pump()
         owner = ui.unique(
             [app for app in self.applications() if self.pid(app) == binding["pid"]],
             "AAC31_APPLICATION",
         )
         self._button_names_only = buttons_only
+        self._section_names_only = section_headers_only
         try:
+            if section_headers_only:
+                return self.saved_section_headers(owner)
             return ui.walk(self, owner)
         finally:
             self._button_names_only = False
+            self._section_names_only = False
+
+    def saved_section_headers(self, owner):
+        # Locate the delivery panel outside list items. Do not traverse the
+        # inventory or unrelated row contents to discover its top-level section.
+        pending, headers, visited = [(owner, 0)], [], 0
+        while pending:
+            node, depth = pending.pop()
+            if depth > ui.MAX_DEPTH or visited >= ui.MAX_NODES:
+                raise ui.ProbeError("ACCESSIBLE_TREE_LIMIT")
+            visited += 1
+            view = self.view(node)
+            if "defunct" in view.states or view.role == "list item":
+                continue
+            if view.role == "section" and view.name == SAVED_SECTION:
+                headers.append(view)
+                continue
+            children = self.children(node)
+            if visited + len(pending) + len(children) > ui.MAX_NODES:
+                raise ui.ProbeError("ACCESSIBLE_TREE_LIMIT")
+            pending.extend((child, depth + 1) for child in reversed(children))
+        return headers
+
+    def exact_unnamed_text(self, view, expected):
+        if view.name or "Text" not in self.call(view.node.get_interfaces):
+            return False
+        if self.call(self.api.Text.get_character_count, view.node) != len(expected):
+            return False
+        return self.call(self.api.Text.get_text, view.node, 0, len(expected)) == expected
 
 
 def wait_for(bridge, operation, *, seconds=None):
@@ -188,20 +229,72 @@ def press(bridge, binding, label, journal, stage, *, seconds=30):
     return invoke(bridge, binding, view, journal, stage)
 
 
+def saved_section(bridge, binding):
+    section = ui.unique(
+        [view for view in bridge.tree(binding, section_headers_only=True)
+         if view.role == "section" and view.name == SAVED_SECTION
+         and "visible" in view.states and "defunct" not in view.states],
+        "AAC31_SAVED_SECTION",
+    )
+    same_window(bridge, binding, section)
+    return section
+
+
+def find_saved_original(bridge, binding, journal):
+    def find():
+        section = saved_section(bridge, binding)
+        return exact(bridge, binding, "Find saved MP4s", button=True, enabled=True, within=section.node)
+
+    invoke(bridge, binding, wait_for(bridge, find, seconds=30), journal, "find-saved")
+
+
 def saved_review_control(bridge, binding, master):
+    section = saved_section(bridge, binding)
     label = "Review saved original " + master.id
     matches = []
-    for row in bridge.tree(binding):
+    for row in ui.walk(bridge, section.node):
         if row.role != "list item" or "visible" not in row.states or "defunct" in row.states:
             continue
         try:
-            control = exact(bridge, binding, label, button=True, enabled=True, within=row.node)
+            control = exact(bridge, binding, label, button=True, within=row.node)
         except ui.NotReady:
             continue
         matches.append((row, control))
     row, control = ui.unique(matches, "AAC31_SAVED_RECEIPT_ROW")
-    exact(bridge, binding, master.sha256, within=row.node)
+    ui.unique(
+        [view for view in ui.walk(bridge, row.node)
+         if "visible" in view.states and "defunct" not in view.states
+         and (view.name == master.sha256
+              or (view.role == "section" and bridge.exact_unnamed_text(view, master.sha256)))],
+        "EXACT_AAC31_CONTROL",
+    )
+    if not ACTION_READY <= control.states:
+        raise ui.NotReady("AAC31_CONTROL_NOT_ENABLED")
     return control
+
+
+def select_saved_original(bridge, binding, journal, master):
+    review = wait_for(bridge, lambda: saved_review_control(bridge, binding, master), seconds=30)
+    invoke(bridge, binding, review, journal, "select-original")
+
+
+def saved_review_player(bridge, binding):
+    section = saved_section(bridge, binding)
+    panel = ui.unique(
+        [view for view in ui.walk(bridge, section.node)
+         if view.role == "section" and view.name == PLAYER_REGION
+         and "visible" in view.states and "defunct" not in view.states],
+        "AAC31_VIDEO_REVIEW",
+    )
+    views = [view for view in ui.walk(bridge, panel.node)
+             if "visible" in view.states and "defunct" not in view.states]
+    player = ui.unique([view for view in views if view.name == PLAYER], "AAC31_VIDEO_PLAYER")
+    # WebKitGTK exposes the recovery footnote as one unnamed Text object,
+    # concatenating the metadata and the adjacent permissions notice.
+    ui.unique([view for view in views if view.name == METADATA
+               or (view.role in {"section", "text"} and bridge.exact_unnamed_text(view, METADATA_FOOTER))],
+              "AAC31_VIDEO_METADATA")
+    return player
 
 
 def player_proof(bridge, binding, player, journal, gdk, evidence):
@@ -324,6 +417,11 @@ def worker(request, phase, binding, seconds):
             open_project_window(request, binding, bridge, journal)
         elif phase.startswith("navigate-"):
             press(bridge, binding, "Deliver", journal, "open-deliver")
+        elif phase.startswith("find-saved-"):
+            find_saved_original(bridge, binding, journal)
+        elif phase.startswith("select-saved-"):
+            master = review_master(request, database, source, output)
+            select_saved_original(bridge, binding, journal, master)
         elif phase == "check-source":
             journal.put("before-check-source", {"binding": binding})
             press(bridge, binding, "Check hybrid sources", journal, "check-source")
@@ -370,18 +468,22 @@ def await_original(database, source, output, deadline):
     raise ui.ProbeError("AAC31_ORIGINAL_COMPLETION_DEADLINE")
 
 
+def review_master(request, database, source, output):
+    if "retained_master" in request:
+        return admit_retained_master(request["retained_master"], database, source, output)
+    return original_master(database, source, output)
+
+
 def operate_window(request, phase, binding, bridge, journal, gdk, database, output, source):
     require(phase in {"render", *RETAINED_PHASES}, "invalid installed AAC31 review phase")
-    master = original_master(database, source, output)
+    master = review_master(request, database, source, output)
     if phase == "render":
         completed = wait_for(bridge, lambda: exact(bridge, binding, "Completed original hybrid master"))
         wait_for(bridge, lambda: exact(bridge, binding, master.sha256, within=completed.node))
+        find_saved_original(bridge, binding, journal)
+        select_saved_original(bridge, binding, journal, master)
 
-    press(bridge, binding, "Find saved MP4s", journal, "find-saved")
-    review = wait_for(bridge, lambda: saved_review_control(bridge, binding, master))
-    invoke(bridge, binding, review, journal, "select-original")
-    player = wait_for(bridge, lambda: exact(bridge, binding, PLAYER))
-    wait_for(bridge, lambda: exact(bridge, binding, METADATA))
+    player = wait_for(bridge, lambda: saved_review_player(bridge, binding))
     same_window(bridge, binding, player)
     played = None
     if phase in {"render", "play-retained"}:
@@ -468,6 +570,12 @@ def observe_window(request_path, evidence, phase, binding, deadline, database, s
         observe_stage(request_path, evidence, "check-source", binding, deadline, limit=30)
         observe_stage(request_path, evidence, "create", binding, deadline, limit=90)
         await_original(database, source, output, deadline)
+    else:
+        # Each successful gesture may replace part of the WebKit tree. A fresh
+        # observer uses the same window identity and cannot repeat either action.
+        for prefix in SAVED_REVIEW_STEPS:
+            observe_stage(request_path, evidence, prefix + phase, binding, deadline, limit=25,
+                          **stage_options)
     return observe_stage(request_path, evidence, phase, binding, deadline, **stage_options)
 
 
@@ -640,11 +748,9 @@ def main() -> None:
     observation = parser.add_mutually_exclusive_group()
     observation.add_argument("--inspect-delivery", action="store_true")
     observation.add_argument("--verify-retained-original", action="store_true")
-    parser.add_argument("--worker", choices=("open-project-render", "open-project-reopen",
-                                             "open-project-play-retained",
-                                             "navigate-render", "navigate-reopen", "navigate-play-retained",
-                                             "check-source", "inspect-delivery", "capture-window", "create",
-                                             "render", *RETAINED_PHASES))
+    parser.add_argument("--worker", choices=("open-project-render", "navigate-render", "check-source",
+                                             "inspect-delivery", "capture-window", "create", "render",
+                                             *sorted(RETAINED_WORKER_PHASES)))
     parser.add_argument("--binding")
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--local-readback-request-sha256", help=argparse.SUPPRESS)

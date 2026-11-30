@@ -90,12 +90,14 @@ class InstalledAAC31ProofTests(unittest.TestCase):
                 installed.observe_window(Path("request"), Path("evidence"), phase, *arguments,
                                          local_request_sha256=digest)
             self.assertEqual([c.args[2] for c in stage.call_args_list], [
-                "open-project-play-retained", "navigate-play-retained", "play-retained",
-                "open-project-reopen", "navigate-reopen", "reopen",
+                "open-project-play-retained", "navigate-play-retained",
+                "find-saved-play-retained", "select-saved-play-retained", "play-retained",
+                "open-project-reopen", "navigate-reopen",
+                "find-saved-reopen", "select-saved-reopen", "reopen",
             ])
             self.assertTrue(all(c.kwargs["local_request_sha256"] == digest for c in stage.call_args_list))
             stage.reset_mock()
-            for phase, inspect in (("render", False), ("reopen", True)):
+            for phase, inspect in (("render", False), ("reopen", True), ("find-saved-reopen", False)):
                 with self.assertRaisesRegex(ValueError, "local AAC31 phase"):
                     installed.observe_window(Path("request"), Path("evidence"), phase, *arguments,
                                              inspect_delivery=inspect, local_request_sha256=digest)
@@ -116,10 +118,11 @@ class InstalledAAC31ProofTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "local AAC31 phase"):
                             installed.main()
                 worker.assert_not_called()
-                with patch.object(sys, "argv", args + ["--worker", "reopen"]), patch("builtins.print"):
-                    installed.main()
-                worker.assert_called_once_with(request, "reopen", {}, 30)
-                worker.reset_mock()
+                for phase in ("find-saved-reopen", "select-saved-reopen", "reopen"):
+                    with patch.object(sys, "argv", args + ["--worker", phase]), patch("builtins.print"):
+                        installed.main()
+                    worker.assert_called_once_with(request, phase, {}, 30)
+                    worker.reset_mock()
                 path.write_bytes(raw + b" ")
                 with patch.object(sys, "argv", args + ["--worker", "reopen"]):
                     with self.assertRaisesRegex(ValueError, "local AAC31 request digest differs"):
@@ -241,8 +244,18 @@ class InstalledAAC31ProofTests(unittest.TestCase):
             )
         self.assertEqual(report["playback"], ["played"])
         self.assertEqual([call.args[2] for call in stage.call_args_list],
-                         ["open-project-play-retained", "navigate-play-retained", "play-retained"])
+                         ["open-project-play-retained", "navigate-play-retained",
+                          "find-saved-play-retained", "select-saved-play-retained", "play-retained"])
         await_render.assert_not_called()
+
+    def test_retained_find_failure_stops_before_selection_without_retry(self):
+        binding = {"pid": 9001, "window": "0x42", "start_time": "100"}
+        with patch.object(installed, "observe_stage", side_effect=[{}, {}, TimeoutError("Find stalled")]) as stage:
+            with self.assertRaisesRegex(TimeoutError, "Find stalled"):
+                installed.observe_window(Path("request"), Path("evidence"), "reopen", binding,
+                                         time.monotonic() + 90, Mock(), Mock(), Mock())
+        self.assertEqual([call.args[2] for call in stage.call_args_list],
+                         ["open-project-reopen", "navigate-reopen", "find-saved-reopen"])
 
     def test_retained_archive_checks_the_last_member_before_creating_the_namespace(self):
         stem = "mw-hybrid-" + "a" * 20
@@ -300,6 +313,7 @@ class InstalledAAC31ProofTests(unittest.TestCase):
         bridge.roles = {1: "text", 2: "button"}
         bridge.states = {"visible": "visible", "enabled": "enabled"}
         bridge._button_names_only = True
+        bridge._section_names_only = False
         state = SimpleNamespace(contains=lambda value: value in {"visible", "enabled"})
         unrelated = SimpleNamespace(get_role=lambda: 1, get_state_set=lambda: state,
                                     get_name=Mock(side_effect=AssertionError("unrelated IPC")))
@@ -417,6 +431,10 @@ class InstalledAAC31ProofTests(unittest.TestCase):
         def item(node, role, name):
             return installed.ui.View(node, role, name, ready, frozenset())
 
+        code = Mock(get_interfaces=Mock(return_value=["Text"]))
+        footer = Mock(get_interfaces=Mock(return_value=["Text"]))
+        expected_footer = (installed.METADATA +
+                           "Read-only recovery; export permissions from an earlier session are not restored.")
         views = {
             "deliver": item("deliver", "button", "Deliver"),
             "check": item("check", "button", "Check hybrid sources"),
@@ -426,40 +444,103 @@ class InstalledAAC31ProofTests(unittest.TestCase):
             "completed-digest": item("completed-digest", "text", digest),
             "saved": item("saved", "section", "Saved original MP4s"),
             "row": item("row", "list item", ""),
-            "saved-digest": item("saved-digest", "text", digest),
+            "unrelated-row": item("unrelated-row", "list item", ""),
+            "unrelated-review": item("unrelated-review", "button", review),
+            "saved-digest": item(code, "section", ""),
             "review": item("review", "button", review),
             "player": item("player", "video", installed.PLAYER),
-            "metadata": item("metadata", "text", installed.METADATA),
+            "player-region": item("player-region", "section", "Native master playback review"),
+            "outside-metadata": item("outside-metadata", "text", installed.METADATA),
+            footer: item(footer, "section", ""),
         }
-        children = {"complete": ["completed-digest"], "saved": ["find", "row"],
-                    "row": ["saved-digest", "review"]}
-        initial = ["deliver", "check", "create", "find", "complete", "completed-digest", "saved"]
+        children = {"complete": ["completed-digest"],
+                    "saved": ["find", "row", "player-region", "outside-metadata"],
+                    "player-region": ["player", footer],
+                    "row": [code, "review"],
+                    "unrelated-row": ["unrelated-review"]}
+        initial = ["deliver", "check", "create", "find", "complete", "completed-digest", "saved",
+                   "unrelated-row", "unrelated-review"]
         action = []
 
         def invoke(_, __, target, ___, stage):
             action.append((target.node, stage))
 
-        def tree(_, *, buttons_only=False):
+        def tree(_, *, buttons_only=False, section_headers_only=False):
+            if section_headers_only:
+                return [views["saved"]]
             known = initial + (["row", "saved-digest", "review"] if ("find", "find-saved") in action else [])
-            return [views[node] for node in known + ["player", "metadata"]]
+            return [views[node] for node in known + ["player", "outside-metadata"]]
 
-        bridge = SimpleNamespace(tree=tree, view=views.__getitem__, refresh_view=views.__getitem__,
-                                 children=lambda node: children.get(node, ()),
-                                 deadline=time.monotonic() + 5)
+        bridge = installed.ReviewBridge.__new__(installed.ReviewBridge)
+        bridge.tree = tree
+        views[code] = views["saved-digest"]
+        bridge.view = views.__getitem__
+        bridge.children = lambda node: children.get(node, ())
+        bridge.deadline = time.monotonic() + 5
+        bridge.api = SimpleNamespace(Text=SimpleNamespace(
+            get_character_count=Mock(side_effect=lambda node: len(expected_footer) if node is footer else 64),
+            get_text=Mock(side_effect=lambda node, start, end: expected_footer if node is footer else digest),
+        ))
         with patch.object(installed, "invoke", side_effect=invoke), patch.object(
             installed, "original_master", return_value=master,
         ), patch.object(
             installed, "same_window",
         ), patch.object(installed, "player_proof", return_value=["played"]):
+            installed.find_saved_original(bridge, {}, Mock())
+            installed.select_saved_original(bridge, {}, Mock(), master)
             result = installed.operate_window(
-                {"evidence": "."}, "render", {}, bridge, Mock(), Mock(), Mock(), Mock(), Mock(),
+                {"evidence": "."}, "play-retained", {}, bridge, Mock(), Mock(), Mock(), Mock(), Mock(),
             )
         self.assertEqual(result["master"]["sha256"], digest)
-        self.assertEqual([name for node, name in action if node == "review"], ["select-original"])
+        self.assertEqual(action, [("find", "find-saved"), ("review", "select-original")])
 
-        views["saved-digest"] = item("saved-digest", "text", "b" * 64)
-        with self.assertRaisesRegex(installed.ui.NotReady, "MISSING_EXACT_AAC31_CONTROL"):
-            installed.saved_review_control(bridge, {}, master)
+        bridge.api.Text.get_text.assert_any_call(code, 0, 64)
+        bridge.api.Text.get_text.assert_any_call(footer, 0, len(expected_footer))
+        with patch.object(installed, "same_window"):
+            bridge.api.Text.get_text.side_effect = None
+            bridge.api.Text.get_text.return_value = expected_footer.replace("1.03 s", "1.30 s")
+            with self.assertRaisesRegex(installed.ui.NotReady, "MISSING_AAC31_VIDEO_METADATA"):
+                installed.saved_review_player(bridge, {})
+            views[footer] = item(footer, "text", installed.METADATA)
+            self.assertEqual(installed.saved_review_player(bridge, {}).node, "player")
+
+            bridge.api.Text.get_text.return_value = "b" * 64
+            with self.assertRaisesRegex(installed.ui.NotReady, "MISSING_EXACT_AAC31_CONTROL"):
+                installed.saved_review_control(bridge, {}, master)
+
+            bridge.api.Text.get_text.reset_mock()
+            bridge.api.Text.get_character_count.side_effect = None
+            bridge.api.Text.get_character_count.return_value = 65
+            with self.assertRaisesRegex(installed.ui.NotReady, "MISSING_EXACT_AAC31_CONTROL"):
+                installed.saved_review_control(bridge, {}, master)
+            bridge.api.Text.get_text.assert_not_called()
+
+            views[code] = item(code, "section", digest)
+            self.assertEqual(installed.saved_review_control(bridge, {}, master).node, "review")
+            views["legacy-digest"] = item("legacy-digest", "text", digest)
+            children["row"].append("legacy-digest")
+            with self.assertRaisesRegex(installed.ui.ProbeError, "AMBIGUOUS_EXACT_AAC31_CONTROL"):
+                installed.saved_review_control(bridge, {}, master)
+
+    def test_saved_section_discovery_skips_row_contents_and_requires_one_panel(self):
+        ready = frozenset({"visible"})
+        views = {
+            "app": installed.ui.View("app", "other", "", ready, frozenset()),
+            "row": installed.ui.View("row", "list item", "", ready, frozenset()),
+            "panel": installed.ui.View("panel", "section", installed.SAVED_SECTION, ready, frozenset()),
+            "duplicate": installed.ui.View("duplicate", "section", installed.SAVED_SECTION, ready, frozenset()),
+        }
+        children = {"app": ["row", "panel"]}
+        bridge = installed.ReviewBridge.__new__(installed.ReviewBridge)
+        bridge.view = views.__getitem__
+        bridge.children = children.__getitem__
+        bridge.tree = lambda binding, *, section_headers_only: bridge.saved_section_headers("app")
+        with patch.object(installed, "same_window") as check_owner:
+            self.assertEqual(installed.saved_section(bridge, {}).node, "panel")
+            check_owner.assert_called_once_with(bridge, {}, views["panel"])
+            children["app"].append("duplicate")
+            with self.assertRaisesRegex(installed.ui.ProbeError, "AMBIGUOUS_AAC31_SAVED_SECTION"):
+                installed.saved_section(bridge, {})
 
     def test_recovery_rejects_substituted_bytes_or_a_second_mux_dispatch(self):
         source = Source("735370d7-4c68-4382-b081-ecd3d8687f11",
