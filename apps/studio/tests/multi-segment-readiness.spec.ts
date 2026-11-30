@@ -34,13 +34,16 @@ async function saveFixtureRecipe(page: RecipeFixturePage, group: "film" | "mix" 
 }
 
 
-test("Deliver checks multi-segment source readiness with only an owner preview token", async ({ page }) => {
+test("Deliver checks multi-segment source readiness with only an owner preview token", async ({ page }, info) => {
   // Explicitly synthetic Tauri bridge for UI/IPC; this does NOT fabricate a
   // real native render or prove that a two-segment final MP4 exists.
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
   const profile = boot.project.deliverables[0];
   const scenes = boot.project.scenes.filter((item) => item.renderer === "motion-canvas");
+  scenes[0].duration = { num: "6", den: "1" };
+  scenes[1].start = { num: "6", den: "1" };
+  scenes[1].duration = { num: "10", den: "1" };
   profile.included_scene_ids = scenes.map(scene => scene.id);
   const previewToken = "77777777-7777-4777-8777-777777777777";
   const source = {
@@ -52,7 +55,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
     segments: scenes.map((scene, i) => ({
       segment_id: "segment-" + i,
       scene_ids: [scene.id],
-      frame_count: i === 0 ? 210 : 270,
+      frame_count: i === 0 ? 180 : 300,
       plan_ref: "synthetic-plan-" + i,
       fingerprint: "synthetic-fingerprint-" + i,
       job_ref: "synthetic-job-" + i,
@@ -63,7 +66,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
       token: previewToken,
       segment_id: "segment-0",
       scene_ids: [scenes[0].id],
-      frame_count: 210,
+      frame_count: 180,
     }],
   };
   await installRecipeAuthoringFixture(page);
@@ -128,8 +131,8 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
             mlt_observation_frame_limit: 204,
             total_frames: 480,
             segments: [
-              { segment_id: "segment-0", scene_ids: [evidence.segments[0].scene_ids[0]], start_frame: 0, frame_count: 210 },
-              { segment_id: "segment-1", scene_ids: [evidence.segments[1].scene_ids[0]], start_frame: 210, frame_count: 270 },
+              { segment_id: "segment-0", scene_ids: [evidence.segments[0].scene_ids[0]], start_frame: 0, frame_count: 180 },
+              { segment_id: "segment-1", scene_ids: [evidence.segments[1].scene_ids[0]], start_frame: 180, frame_count: 300 },
             ],
             evidence_scope: "manifest-digest-verified-not-composited-mp4",
           };
@@ -153,10 +156,17 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   const filmResult = page.getByLabel("Native Film preflight result");
   await expect(filmResult).toContainText("This cut needs 480 frames. Native mastering can verify up to 204 at this resolution.");
   const cut = page.getByRole("region", { name: "Variant content", exact: true });
-  await filmResult.getByRole("link", { name: "Review variant cut", exact: true }).press("Enter");
+  const filmCutLink = filmResult.getByRole("link", { name: "Review variant cut", exact: true });
+  await filmCutLink.press("Enter");
   await expect(cut).toBeFocused();
+  const capacity = cut.getByRole("group", { name: "Mastering frame limit" });
+  await expect(capacity).toContainText("Saved cut480");
+  await expect(capacity).toContainText("Frame limit204");
   await expect(region).toHaveCount(0);
-  await page.getByRole("link", { name: "Render", exact: true }).press("Enter");
+  const backToDeliver = cut.getByRole("button", { name: "Back to Deliver" });
+  await backToDeliver.press("Enter");
+  await expect(filmCutLink).toBeFocused();
+  await expect(filmCutLink).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Render native segments" }).click();
   await expect(region).toBeVisible();
   const check = region.getByRole("button", { name: "Check native multi-segment sources" });
@@ -175,15 +185,36 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await expect(revision).toHaveText("r" + (boot.project.revision + 1));
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await master.getByRole("link", { name: "Review variant cut", exact: true }).press("Enter");
+  const masterCutLink = master.getByRole("link", { name: "Review variant cut", exact: true });
+  await masterCutLink.press("Enter");
   await expect(cut).toBeFocused();
   await expect(cut.getByText("Variant content", { exact: true })).toBeInViewport({ ratio: 1 });
   await expect(cut.getByRole("button", { name: "Use full sequence", exact: true })).toBeVisible();
   await expect(activeProfile).toHaveAttribute("aria-pressed", "true");
   await expect(revision).toHaveText("r" + (boot.project.revision + 1));
-  await page.getByRole("link", { name: "Master", exact: true }).press("Enter");
-  await expect(master).toBeFocused();
+  const sceneIncludes = cut.getByRole("checkbox", { name: "Include", exact: true });
+  await sceneIncludes.nth(0).press("Space");
+  await expect(capacity).toContainText("Draft cut300");
+  await expect(capacity.getByRole("status")).toContainText("Draft exceeds the recorded frame limit.");
+  await sceneIncludes.nth(0).press("Space");
+  await sceneIncludes.nth(1).press("Space");
+  await expect(sceneIncludes.nth(1)).toBeFocused();
+  await expect(capacity).toContainText("Draft cut180");
+  await expect(capacity.getByRole("status")).toContainText("Draft is within the recorded frame limit.");
+  await expect.poll(() => capacity.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(capacity).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("mastering-frame-limit-390.png") });
+  await page.getByLabel("Frame rate", { exact: true }).selectOption("24/1");
+  await expect(capacity.getByRole("status")).toContainText("Use the saved dimensions and frame rate");
+  await expect(capacity).not.toContainText("Draft cut180");
+  await page.getByLabel("Frame rate", { exact: true }).selectOption("30/1");
+  await expect(capacity).toContainText("Draft cut180");
+  await backToDeliver.press("Enter");
+  await expect(masterCutLink).toBeFocused();
+  await expect(masterCutLink).toBeInViewport({ ratio: 1 });
+  await expect(master).toContainText("This cut needs 480 frames.");
   await expect(assemble).toBeDisabled();
+  await expect(revision).toHaveText("r" + (boot.project.revision + 1));
   const requests = await page.evaluate(() => (
     window as unknown as { __SOURCE_READS__: Array<Record<string, unknown>> }
   ).__SOURCE_READS__);
