@@ -9,6 +9,14 @@ test("identity intake focuses the registry and requires an imported declaration"
   await page.keyboard.press("Tab");
   const addSource=page.getByRole("button", {name:"Add identity source",exact:true});
   await expect(addSource).toBeFocused();
+  const openMedia = page.getByRole("button", { name: "Open Media", exact: true });
+  const revision = await page.locator(".revision-chip").first().innerText();
+  await openMedia.press("Enter");
+  await expect(page.getByRole("heading", { name: "Media", exact: true })).toBeFocused();
+  await expect(page.getByText("Open the desktop app to import or preview original files.")).toBeVisible();
+  await page.getByRole("button", { name: "Back to Identity and consent", exact: true }).press("Enter");
+  await expect(openMedia).toBeFocused();
+  await expect(page.locator(".revision-chip").first()).toHaveText(revision);
   await addSource.click();
   await expect(page.getByRole("heading", {name:"Add identity source",exact:true})).toBeFocused();
   await expect(page.getByLabel("Verify provenance file")).toBeDisabled();

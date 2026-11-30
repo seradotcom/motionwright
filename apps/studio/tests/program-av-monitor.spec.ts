@@ -34,6 +34,78 @@ async function saveFixtureRecipe(page: RecipeFixturePage, group: "film" | "mix" 
 }
 
 
+test("Program shows no picture during a gap or the audio tail", async ({ page }, info) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const [first, , last] = boot.project.scenes;
+  boot.project.scenes = [first, last];
+  boot.project.audio.voice_tracks.push({
+    id: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+    asset_id: boot.project.assets[0].id,
+    label: "Voice tail",
+    sample_rate_hz: 48000,
+    channels: 2,
+    measured_duration: { num: "32", den: "1" },
+    source_sha256: boot.project.assets[0].content_sha256!,
+    loudness_lufs: null,
+    true_peak_dbfs: null,
+  });
+  boot.project.audio.active_voice_track_id = boot.project.audio.voice_tracks[0].id;
+  await page.addInitScript(initial => {
+    const desktop = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    };
+    desktop.__TAURI_INTERNALS__ = { invoke: async (command, args) =>
+      window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial)) };
+  }, boot);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/");
+  const program = page.getByRole("region", { name: "Program preview", exact: true });
+  const source = program.getByRole("status", { name: "Program source", exact: true });
+  const timecode = program.locator(".timecode");
+  const scope = page.getByRole("group", { name: "Timeline navigation surface" });
+  const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+  async function seek(value: string) {
+    await page.getByTitle("Go to timecode", { exact: true }).click();
+    await address.fill(value);
+    await address.press("Enter");
+  }
+
+  await seek("00:06:29");
+  await expect(timecode).toHaveText("00:06:29");
+  await expect(source).toHaveText("Design representation");
+  await expect(program.locator(".frame-meta")).toContainText(first.name);
+
+  await seek("7s");
+  await expect(source).toHaveText("No picture");
+  await expect(program.getByText("No picture at this time", { exact: true })).toBeVisible();
+  await expect(program.locator(".frame-meta")).toHaveCount(0);
+  await expect(scope.getByLabel("Measured voice track Voice tail", { exact: true })).toBeVisible();
+  await program.screenshot({ path: info.outputPath("program-picture-gap-390.png") });
+  await program.getByRole("button", { name: "Go to selected scene", exact: true }).press("Enter");
+  await expect(program).toBeFocused();
+  await expect(timecode).toHaveText("00:00:00");
+
+  await seek("00:27:29");
+  await expect(timecode).toHaveText("00:27:29");
+  await expect(source).toHaveText("Design representation");
+  await expect(program.locator(".frame-meta")).toContainText(last.name);
+
+  await seek("29s");
+  await expect(timecode).toHaveText("00:29:00");
+  await expect(source).toHaveText("No picture");
+  await seek("32s");
+  await expect(timecode).toHaveText("00:32:00");
+  await expect(source).toHaveText("No picture");
+  await seek("7s");
+  await expect(source).toHaveText("No picture");
+  await expect(program.locator(".frame-meta")).toHaveCount(0);
+  await program.getByRole("button", { name: "Go to selected scene", exact: true }).press("Enter");
+  await expect(program).toBeFocused();
+  await expect(timecode).toHaveText("00:16:00");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r12");
+});
+
 test("Program AV monitor reads exact source token only for matching scene, profile and revision", async ({ page }) => {
   // Synthetic Tauri contract: actual H.264/AAC decode and WebView playback
   // remain independently validated; no synthetic master is called native PASS.

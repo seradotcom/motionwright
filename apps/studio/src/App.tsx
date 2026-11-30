@@ -117,6 +117,7 @@ import type { ProceduralCanvasResume } from "./ProceduralFieldWorkbench";
 import type { StageCanvasResume } from "./ProductStageWorkbench";
 import type { ComponentCanvasResume } from "./ProductionDesignWorkspace";
 import type { MeasuredReturnView } from "./MeasuredDataWorkbench";
+import type { IdentityMediaReturn } from "./IdentityOriginWorkbench";
 import type { GenerationMediaView } from "./GenerationOutputReview";
 import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import type { CombinationCanvasTarget, CombinationNavigation } from "./BranchCombinationEditor";
@@ -380,6 +381,7 @@ export function PreviewSurface({
     target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     onNativeSourcesRestored?.();
   }, [restoringNativeSources, onNativeSourcesRestored]);
+  const pictureScene = sceneAtTimelineTime(project, playhead);
   const receipt = resolveSceneRenderReceipt(project, scene, profile, renderEvidence);
   const nativeFrame = nativeFrameAtPlayhead(project, scene, profile, renderEvidence, playhead);
   const nativeAv = programMasterAtPlayhead(project, scene, profile, renderEvidence, avEvidence, playhead);
@@ -515,10 +517,10 @@ export function PreviewSurface({
   // Revisions preserve decoded pixels, while native reads still require an
   // explicit opt-in tied to the exact current authority. A restored local copy
   // is always historical, even when its source revision matches the project.
-  const [choice, setChoice] = useState<{ source: "design" | "frames" | "window" | "av" | "recovery"; authority: string }>(
+  const [choice, setChoice] = useState<{ source: "auto" | "design" | "frames" | "window" | "av" | "recovery"; authority: string }>(
     () => requestedFrameToken && nativeFrame?.token === requestedFrameToken
       ? { source: "frames", authority: authorityKey }
-      : { source: "recovery", authority: "" },
+      : { source: "auto", authority: "" },
   );
   useLayoutEffect(() => {
     if (requestedFrameToken) onFrameRequestUsed?.();
@@ -530,19 +532,24 @@ export function PreviewSurface({
   // cannot resurrect it; moving between scenes of the same master can retain it.
   useEffect(() => {
     setChoice(previous => previous.authority === (previous.source === "av" ? avAuthorityKey : previous.source === "window" ? windowAuthorityKey : authorityKey)
-      ? previous : { source: "recovery", authority: authorityKey });
+      ? previous : { source: "auto", authority: authorityKey });
   }, [avAuthorityKey, authorityKey, windowAuthorityKey]);
   const recovery = usePreviewRecovery(previewRecoveryScope(project, scene, profile), project.revision, authorityKey);
   const showingNative = choice.source === "frames" && choice.authority === authorityKey && nativeFrame !== null;
   const showingAv = choice.source === "av" && choice.authority === avAuthorityKey && nativeAv !== null;
   const showingWindow = choice.source === "window" && choice.authority === windowAuthorityKey && windowFrame !== null;
-  const showingHistorical = recovery.frame !== null && !showingNative && !showingWindow && !showingAv && choice.source !== "design";
-  const relative = scene ? Math.max(0, Math.min(seconds(scene.duration), playhead - seconds(scene.start))) : 0;
-  const hasProgramDesign = hasEditableProgramDesign(scene);
+  const showingHistorical = recovery.frame !== null && !showingNative && !showingWindow && !showingAv
+    && (choice.source === "recovery" || (choice.source === "auto" && pictureScene !== null && pictureScene.id === scene?.id));
+  const displayScene = showingNative || showingWindow || showingAv || showingHistorical ? scene : pictureScene;
+  const displayReceipt = displayScene === scene ? receipt : resolveSceneRenderReceipt(project, displayScene, profile, renderEvidence);
+  const relative = displayScene
+    ? Math.max(0, Math.min(seconds(displayScene.duration), playhead - seconds(displayScene.start))) : 0;
+  const hasProgramDesign = hasEditableProgramDesign(displayScene);
+  const noPicture = displayScene === null && !showingHistorical;
   const sourceLabel = showingAv ? (nativeAv?.reviewOnly ? "Captioned MP4" : "Verified H.264/AAC master")
     : showingWindow ? "Native window preview"
       : showingNative ? "Verified native PNG"
-        : showingHistorical ? "Historical preview" : "Design representation";
+        : showingHistorical ? "Historical preview" : noPicture ? "No picture" : "Design representation";
   const sourceDetail = showingAv ? (nativeAv?.reviewOnly ? "Review only" : "Decoded playback")
     : showingWindow && currentWindowReceipt ? "Verification " + currentWindowReceipt.response.window.validation.verdict
       : showingNative ? "Sampled frames"
@@ -606,6 +613,10 @@ export function PreviewSurface({
           onClick={() => selectPreviewSource(showingWindow ? "design" : "window")}>
           {showingWindow ? "Show design" : "Show window frames"}
         </button>}
+        {noPicture && scene && <button type="button" className="button compact" onClick={() => {
+          onSeek(seconds(scene.start));
+          previewPane.current?.focus({ preventScroll: true });
+        }}>Go to selected scene</button>}
         <div className="timecode">{formatTime(playhead, rate, mode)}</div>
         {onWindowEditors && <details style={{ flex: "1 1 100%", minWidth: 0, paddingBottom: 6 }}>
           <summary>Native window preview</summary>
@@ -673,43 +684,39 @@ export function PreviewSurface({
         </details>}
       </div>
       <div className="preview-stage">
-        <div className="safe-frame">
-          <div className="frame-meta">
-            <span>{showingHistorical ? recovery.frame!.sceneName : scene?.name ?? "No scene selected"}</span>
-            <span>{showingHistorical ? "Retained native PNG" : scene ? rendererLabels[scene.renderer] : "—"}</span>
-          </div>
-          {scene ? (
+        <div className={"safe-frame" + (noPicture ? " no-picture" : "")}>
+          {!noPicture && <div className="frame-meta">
+            <span>{showingHistorical ? recovery.frame!.sceneName : displayScene?.name}</span>
+            <span>{showingHistorical ? "Retained native PNG" : displayScene && rendererLabels[displayScene.renderer]}</span>
+          </div>}
+          {displayScene ? (
             <>
               {!hasProgramDesign && <>
               <div className="preview-copy">
-                <span className="scene-kicker">SCENE {project.scenes.indexOf(scene) + 1}</span>
-                <h2>{scene.name}</h2>
-                <p>{scene.objective || "No objective set."}</p>
+                <span className="scene-kicker">SCENE {project.scenes.indexOf(displayScene) + 1}</span>
+                <h2>{displayScene.name}</h2>
+                <p>{displayScene.objective || "No objective set."}</p>
               </div>
               <div className="semantic-diagram" aria-label="Semantic composition representation">
                 <div className="semantic-node strong">Intent</div>
                 <MoveRight size={16} aria-hidden="true" />
                 <div className="semantic-node">Native SDK</div>
                 <MoveRight size={16} aria-hidden="true" />
-                <div className="semantic-node accent">{rendererLabels[scene.renderer]}</div>
+                <div className="semantic-node accent">{rendererLabels[displayScene.renderer]}</div>
               </div>
               </>}
               {hasProgramDesign && !showingNative && !showingWindow && !showingAv && !showingHistorical &&
-                <ProgramDesignStudy project={project} scene={scene} time={relative} profile={profile}/>}
+                <ProgramDesignStudy project={project} scene={displayScene} time={relative} profile={profile}/>}
               <div className="preview-progress" aria-hidden="true">
                 <span
                   style={{
-                    width: `${Math.max(4, (relative / Math.max(seconds(scene.duration), 1)) * 100)}%`,
+                    width: `${Math.max(4, (relative / Math.max(seconds(displayScene.duration), 1)) * 100)}%`,
                   }}
                 />
               </div>
             </>
-          ) : (
-            <div className="empty-stage">
-              <Film size={26} />
-              <strong>Select a scene</strong>
-              <span>Its semantic preview and revision state will appear here.</span>
-            </div>
+          ) : noPicture && (
+            <div className="empty-stage"><strong>No picture at this time</strong></div>
           )}
           {showingHistorical && recovery.frame && <RetainedPreviewFrame
             frame={recovery.frame} currentRevision={project.revision} confirmed={recovery.confirmed} />}
@@ -746,39 +753,41 @@ export function PreviewSurface({
       <footer className="preview-footer">
         <span>{profile ? profile.width + " × " + profile.height : "No output profile selected"}</span>
         <span>{timebaseLabel(rate, mode)} (editorial)</span>
-        <span className={"preview-evidence receipt-" + (receipt?.kind ?? "none")} aria-label="Scene native render receipt">
-          {receipt?.kind === "current" ? (
-            <>
-              <CircleCheck size={13} aria-hidden="true" />
-              Segment receipt: {receipt.segment.frame_count} frames (r{receipt.revision}, metadata only)
-            </>
-          ) : receipt?.kind === "stale" ? (
-            <>
-              <CircleDashed size={13} aria-hidden="true" />
-              Stale receipt from r{receipt.revision} (project at r{project.revision})
-            </>
-          ) : receipt?.kind === "other_profile" ? (
-            <>
-              <CircleDashed size={13} aria-hidden="true" />
-              Receipt for {receipt.profileName} (different profile)
-            </>
-          ) : (
-            <><CircleDashed size={13} aria-hidden="true" /> No {currentWindowReceipt ? "full " : ""}render evidence attached</>
+        {!noPicture && <>
+          <span className={"preview-evidence receipt-" + (displayReceipt?.kind ?? "none")} aria-label="Scene native render receipt">
+            {displayReceipt?.kind === "current" ? (
+              <>
+                <CircleCheck size={13} aria-hidden="true" />
+                Segment receipt: {displayReceipt.segment.frame_count} frames (r{displayReceipt.revision}, metadata only)
+              </>
+            ) : displayReceipt?.kind === "stale" ? (
+              <>
+                <CircleDashed size={13} aria-hidden="true" />
+                Stale receipt from r{displayReceipt.revision} (project at r{project.revision})
+              </>
+            ) : displayReceipt?.kind === "other_profile" ? (
+              <>
+                <CircleDashed size={13} aria-hidden="true" />
+                Receipt for {displayReceipt.profileName} (different profile)
+              </>
+            ) : (
+              <><CircleDashed size={13} aria-hidden="true" /> No {currentWindowReceipt && displayScene === scene ? "full " : ""}render evidence attached</>
+            )}
+          </span>
+          {(displayReceipt || showingHistorical) && (
+            <button className="button compact" type="button" onClick={onInspectRender}>
+              Inspect receipt in Deliver
+            </button>
           )}
-        </span>
-        {(receipt || showingHistorical) && (
-          <button className="button compact" type="button" onClick={onInspectRender}>
-            Inspect receipt in Deliver
-          </button>
-        )}
+        </>}
       </footer>
       {(recovery.frame || recovery.error) && <div className="preview-recovery-status" aria-label="Preview recovery status"
         style={{ padding: "0.6rem 1rem", borderTop: "1px solid var(--border)", fontSize: "0.78rem", lineHeight: 1.5 }}>
         {recovery.frame && <span role="status">{recovery.busy ? "Saving the decoded preview for reopening…"
           : recovery.confirmed ? "Recovery copy confirmed for reopening. It remains historical and cannot certify a current render."
           : recovery.owned.length > 0
-            ? "Preview remains visible in memory; its recovery copy is not confirmed. An earlier saved copy is preserved."
-            : "Preview remains visible in memory; its recovery copy is not confirmed. Retry recovery before closing Studio."}</span>}
+            ? "Decoded preview is available in this session. Its recovery copy is not confirmed. An earlier saved copy is preserved."
+            : "Decoded preview is available in this session. Its recovery copy is not confirmed. Retry recovery before closing Studio."}</span>}
         {recovery.error && <p role="alert">{recovery.error}</p>}
         {showingHistorical && <p>No current render is shown. Inspect its status in Deliver to request a new authorized render.</p>}
         {recovery.error && <button type="button" className="button compact" disabled={recovery.busy}
@@ -1921,6 +1930,9 @@ export default function App() {
   const [measuredNavigation, setMeasuredNavigation] = useState<{
     position: SourceBoardOrigin; view: MeasuredReturnView; destination: "Canvas" | "Media" | "Production";
   } | null>(null);
+  const [identityNavigation, setIdentityNavigation] = useState<{
+    position: SourceBoardOrigin; view: IdentityMediaReturn; destination: "Media" | "Production";
+  } | null>(null);
   const [generationNavigation, setGenerationNavigation] = useState<{
     position: SourceBoardOrigin; view: GenerationMediaView; destination: "Media" | "Production";
   } | null>(null);
@@ -2297,6 +2309,13 @@ export default function App() {
   useEffect(() => {
     if (measuredNavigation && !activeMeasured && !inspectingMeasuredMedia) setMeasuredNavigation(null);
   }, [measuredNavigation, activeMeasured, inspectingMeasuredMedia]);
+  const identityOriginExists = identityNavigation?.position.scope === deliveryScope;
+  const activeIdentity = identityOriginExists && identityNavigation?.destination === workspace ? identityNavigation : null;
+  const inspectingIdentityMedia = identityOriginExists && identityNavigation?.destination === "Media"
+    && activeNativeSource?.origin.workspace === "Media";
+  useEffect(() => {
+    if (identityNavigation && !activeIdentity && !inspectingIdentityMedia) setIdentityNavigation(null);
+  }, [identityNavigation, activeIdentity, inspectingIdentityMedia]);
   const generationOriginExists = generationNavigation?.position.scope === deliveryScope &&
     project?.paid_generation?.jobs.some(job => job.spec.id === generationNavigation?.view.jobId);
   const activeGeneration = generationOriginExists && generationNavigation?.destination === workspace ? generationNavigation : null;
@@ -2939,6 +2958,12 @@ export default function App() {
     setWorkspace("Production");
   } : undefined;
 
+  const returnToIdentity = activeIdentity?.destination === "Media" ? () => {
+    restoreProductionPosition(activeIdentity.position);
+    setIdentityNavigation({ ...activeIdentity, destination: "Production" });
+    setWorkspace("Production");
+  } : undefined;
+
   const returnToGeneration = activeGeneration?.destination === "Media" ? () => {
     restoreProductionPosition(activeGeneration.position);
     setGenerationNavigation({ ...activeGeneration, destination: "Production" });
@@ -3031,9 +3056,10 @@ export default function App() {
             setCaptureNavigation({ ...activeCapture, destination: "Production" });
             setWorkspace("Production");
           } : undefined}
-          returnToProduction={returnToGeneration ? { label: "Back to Generation journal", action: returnToGeneration }
+          returnToProduction={returnToIdentity ? { label: "Back to Identity and consent", action: returnToIdentity }
+            : returnToGeneration ? { label: "Back to Generation journal", action: returnToGeneration }
             : returnToMeasured ? { label: "Back to Measured data", action: returnToMeasured } : undefined}
-          originalAssetId={activeGeneration?.view.assetId}
+          originalAssetId={returnToIdentity ? null : activeGeneration?.view.assetId}
           onOpenNativeSource={openNativeSource}
           restoredSource={activeNativeSource?.returning && activeNativeSource.origin.workspace === "Media"
             ? activeNativeSource.origin.selection : undefined}
@@ -3177,6 +3203,14 @@ export default function App() {
             setPlaying(false);
             setTimelineEditorRequest(null);
             setWorkspace("Canvas");
+          }}
+          resumeIdentity={activeIdentity?.view}
+          onIdentityResumed={() => setIdentityNavigation(null)}
+          onOpenIdentityMedia={view => {
+            setIdentityNavigation({ position: rememberProductionPosition(), view, destination: "Media" });
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Media");
           }}
           resumeGeneration={activeGeneration?.view}
           onGenerationResumed={() => setGenerationNavigation(null)}

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Ban, FileUp, Plus, RefreshCw, Save } from "lucide-react";
+import { Ban, FileUp, FolderOpen, Plus, RefreshCw, Save } from "lucide-react";
 import type { Change, Project } from "./types";
 import {
   IDENTITY_SOURCE_SCHEMA,
@@ -17,9 +17,30 @@ const reviewLabel: Record<IdentityUseReview, string> = {
   human_consent_needs_independent_review: "Independent consent review required",
   fictional_source_needs_owner_approval: "Owner approval required",
 };
-type Props={project:Project;commit:(change:Change)=>Promise<void>;busy:boolean};
 type Provenance = ReturnType<typeof identitySourceEvidence>;
 type Consent = ReturnType<typeof identityConsentEvidence>;
+type VerifiedEvidence<T> = { sha256: string; declaration: T };
+
+export interface IdentityMediaReturn {
+  baseRevision: number;
+  sourceId: string;
+  consentId: string;
+  sourceEvidence: VerifiedEvidence<Provenance> | null;
+  consentEvidence: VerifiedEvidence<Consent> | null;
+  selectedId: string;
+  revokingId: string | null;
+  reason: string;
+  hadEvidenceAssets: boolean;
+}
+
+type Props = {
+  project: Project;
+  commit: (change: Change) => Promise<void>;
+  busy: boolean;
+  resume?: IdentityMediaReturn;
+  onResumed?: () => void;
+  onOpenMedia: (view: IdentityMediaReturn) => void;
+};
 
 async function readEvidence(file: File, digest: string): Promise<unknown> {
   if (file.size > 64 * 1024) throw new Error("Choose a declaration of 64 KiB or smaller.");
@@ -31,15 +52,16 @@ async function readEvidence(file: File, digest: string): Promise<unknown> {
   catch { throw new Error("The selected declaration must contain UTF-8 JSON."); }
 }
 
-export default function IdentityOriginWorkbench({project,commit,busy}:Props){
+export default function IdentityOriginWorkbench({project,commit,busy,resume,onResumed,onOpenMedia}:Props){
   const sources=project.production_design?.identity_origins??[];
   const revoked=project.production_design?.identity_revocations??[];
   const assets=project.assets.filter(a=>a.media_type==="application/json" && /^[0-9a-f]{64}$/.test(a.content_sha256??""));
-  const [base,setBase]=useState(project.revision);
-  const [sourceId,setSourceId]=useState("");
-  const [consentId,setConsentId]=useState("");
-  const [sourceEvidence,setSourceEvidence]=useState<{ sha256:string; declaration:Provenance }|null>(null);
-  const [consent,setConsent]=useState<Consent|null>(null);
+  const hasDraft = resume && (resume.sourceId || resume.consentId || resume.revokingId);
+  const [base,setBase]=useState(hasDraft ? resume.baseRevision : project.revision);
+  const [sourceId,setSourceId]=useState(resume?.sourceId ?? "");
+  const [consentId,setConsentId]=useState(resume?.consentId ?? "");
+  const [sourceEvidence,setSourceEvidence]=useState(resume?.sourceEvidence ?? null);
+  const [consentEvidence,setConsentEvidence]=useState(resume?.consentEvidence ?? null);
   const [fileError,setFileError]=useState<string|null>(null);
   const fileEpoch=useRef(0);
   const latestRevision=useRef(project.revision);
@@ -48,10 +70,15 @@ export default function IdentityOriginWorkbench({project,commit,busy}:Props){
   const consentAsset=assets.find(asset=>asset.id===consentId);
   const provenance=sourceEvidence && sourceAsset?.content_sha256===sourceEvidence.sha256 ? sourceEvidence.declaration : null;
   const human=provenance?.origin==="human_likeness";
-  const [selectedId,setSelectedId]=useState("");
-  const [revokingId,setRevokingId]=useState<string|null>(null);
-  const [reason,setReason]=useState("");
+  const consent=human && consentEvidence && consentAsset?.content_sha256===consentEvidence.sha256
+    && provenance.consent_sha256===consentEvidence.sha256 ? consentEvidence.declaration : null;
+  const [selectedId,setSelectedId]=useState(resume?.selectedId ?? "");
+  const [revokingId,setRevokingId]=useState(resume?.revokingId ?? null);
+  const [reason,setReason]=useState(resume?.reason ?? "");
+  const revealedRevocation=useRef(revokingId);
   const heading=useRef<HTMLHeadingElement>(null);
+  const mediaLauncher=useRef<HTMLButtonElement>(null);
+  const provenanceSelect=useRef<HTMLSelectElement>(null);
   const intakeHeading=useRef<HTMLHeadingElement>(null);
   const recordHeading=useRef<HTMLHeadingElement>(null);
   const reasonInput=useRef<HTMLTextAreaElement>(null);
@@ -71,19 +98,29 @@ export default function IdentityOriginWorkbench({project,commit,busy}:Props){
     target?.focus({preventScroll:true});
     target?.scrollIntoView({block,inline:"nearest"});
   };
-  useLayoutEffect(()=>{ focusSection(heading.current); },[]);
+  useLayoutEffect(()=>{
+    if (resume) {
+      const target = !resume.hadEvidenceAssets && assets.length > 0 ? provenanceSelect.current : mediaLauncher.current;
+      focusSection(target, "nearest");
+      onResumed?.();
+    } else {
+      focusSection(heading.current);
+    }
+    return () => { fileEpoch.current++; };
+  },[]);
   useLayoutEffect(()=>{
     if(!revealRecord.current || !recordHeading.current) return;
     revealRecord.current=false;
     focusSection(recordHeading.current,"nearest");
   });
   useLayoutEffect(()=>{
-    if(revokingId) focusSection(reasonInput.current,"nearest");
+    if(revokingId && revokingId!==revealedRevocation.current) focusSection(reasonInput.current,"nearest");
+    revealedRevocation.current=revokingId;
   },[revokingId]);
 
   function selectProvenance(id:string){
     fileEpoch.current++;
-    setSourceId(id);setSourceEvidence(null);setConsent(null);setConsentId("");setFileError(null);
+    setSourceId(id);setSourceEvidence(null);setConsentEvidence(null);setConsentId("");setFileError(null);
   }
   async function verifyEvidence(file:File|undefined, role:"provenance"|"consent"){
     const token=++fileEpoch.current;
@@ -91,9 +128,9 @@ export default function IdentityOriginWorkbench({project,commit,busy}:Props){
     const asset=role==="provenance"?sourceAsset:consentAsset;
     setFileError(null);
     if(role==="provenance"){
-      setSourceEvidence(null);setConsent(null);setConsentId("");
+      setSourceEvidence(null);setConsentEvidence(null);setConsentId("");
     }else{
-      setConsent(null);
+      setConsentEvidence(null);
     }
     if(!file || !asset?.content_sha256)return;
     try{
@@ -105,7 +142,7 @@ export default function IdentityOriginWorkbench({project,commit,busy}:Props){
       } else if(provenance){
         if(provenance.consent_sha256!==asset.content_sha256)
           throw new Error("Choose the separate consent file named by the verified provenance fingerprint.");
-        setConsent(identityConsentEvidence(input,provenance));
+        setConsentEvidence({sha256:asset.content_sha256,declaration:identityConsentEvidence(input,provenance)});
       }
     } catch(e){if(matches())setFileError(explain(e));}
   }
@@ -160,7 +197,13 @@ export default function IdentityOriginWorkbench({project,commit,busy}:Props){
         <button type="button" className="secondary-button" onClick={()=>focusSection(intakeHeading.current)}>
           <Plus size={14} aria-hidden="true"/> Add identity source
         </button>
+        <button type="button" ref={mediaLauncher} className="secondary-button" disabled={busy} onClick={() =>
+          onOpenMedia({baseRevision:base,sourceId,consentId,sourceEvidence,consentEvidence,
+            selectedId:selected?.id ?? "",revokingId,reason,hadEvidenceAssets:assets.length > 0})}>
+          <FolderOpen size={14} aria-hidden="true"/> Open Media
+        </button>
       </div>
+      {!assets.length && <p>Import a provenance JSON file in Media to register a source.</p>}
     </header>
     {stale && <div className="production-notice" role="status">
         <strong>Draft based on r{base}. Current project is r{project.revision}.</strong>
@@ -229,10 +272,9 @@ export default function IdentityOriginWorkbench({project,commit,busy}:Props){
     {lastAction && <p role="status">{lastAction}</p>}
     <section className="production-records-section" aria-labelledby="identity-intake-heading">
       <h3 id="identity-intake-heading" ref={intakeHeading} tabIndex={-1}>Add identity source</h3>
-      {!assets.length && <p>Import a provenance JSON file in Media to register a source.</p>}
       <div className="production-plan-grid">
         <label className="production-field"><span>Imported provenance</span>
-          <select aria-label="Identity provenance source" value={sourceId} onChange={event=>selectProvenance(event.target.value)}>
+          <select ref={provenanceSelect} aria-label="Identity provenance source" value={sourceId} onChange={event=>selectProvenance(event.target.value)}>
             <option value="">Select an imported JSON declaration</option>
             {assets.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
@@ -267,7 +309,7 @@ export default function IdentityOriginWorkbench({project,commit,busy}:Props){
       {human && <>
         <label className="production-field"><span>Distinct consent JSON Asset</span>
           <select aria-label="Identity consent evidence" value={consentId}
-            onChange={event=>{fileEpoch.current++;setConsentId(event.target.value);setConsent(null);setFileError(null);}}>
+            onChange={event=>{fileEpoch.current++;setConsentId(event.target.value);setConsentEvidence(null);setFileError(null);}}>
             <option value="">Select an independently imported consent source</option>
             {assets.filter(a=>a.id!==sourceId && (!provenance || a.content_sha256===provenance.consent_sha256)).map(a=>
               <option key={a.id} value={a.id}>{a.name}</option>)}
