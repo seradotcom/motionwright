@@ -1147,6 +1147,24 @@ function formatByteCount(value: string) {
   return display.toString() + " " + units[unit];
 }
 
+type PortableExportAction = "export" | "verify_export" | "choose_export";
+type PortableExportResult =
+  | { kind: "success"; title: string; summary: string; destination: string }
+  | { kind: "error"; title: string; message: string; changeDestination: boolean };
+
+const portableExportCopy = {
+  exported: "Bundle exported",
+  verified: (revision: number) => "Verified existing bundle against saved r" + revision,
+  verifiedSummary: "Project, history and original files match.",
+  failure: {
+    export: "Bundle could not be exported",
+    verify_export: "Bundle could not be verified",
+    choose_export: "Destination could not be selected",
+  },
+  destinationExists: "The export destination already exists.",
+  changeDestination: "Change destination",
+};
+
 function DeliverView({
   project,
   scene,
@@ -1226,79 +1244,117 @@ function DeliverView({
   const bundlePlan = bundleInspection && bundleInspection.path === importPath.trim()
     ? bundleInspection.plan : null;
   const [portableBusy, setPortableBusy] = useState<"export" | "inspect" | "import" | "choose" | "choose_export" | "verify_export" | null>(null);
-  const [portableStatus, setPortableStatus] = useState<
-    | { kind: "export"; title: string; summary: string; destination: string }
-    | { kind: "import"; title: string }
-    | null
-  >(null);
-  const [portableError, setPortableError] = useState<string | null>(null);
-
+  const [portableImportStatus, setPortableImportStatus] = useState<string | null>(null);
+  const [portableImportError, setPortableImportError] = useState<string | null>(null);
+  const [exportFeedback, setExportFeedback] = useState<(PortableExportResult & { scope: string }) | null>(null);
+  const exportPathInput = useRef<HTMLInputElement>(null);
+  const exportFeedbackTarget = useRef<HTMLDivElement>(null);
+  const exportFeedbackSource = useRef<HTMLButtonElement>(null);
+  const activeExport = useRef<number | null>(null);
   const destinationPickerTurn = useRef(0);
-  const destinationScope = JSON.stringify([desktopMode, project.id, project.generation, project.revision]);
+  const destinationScope = JSON.stringify([desktopMode, project.id, project.generation, project.active_branch, project.revision]);
+  const currentExportFeedback = exportFeedback?.scope === destinationScope ? exportFeedback : null;
+
   useLayoutEffect(() => {
-    setPortableBusy(current => current === "choose_export" || current === "verify_export" ? null : current);
-    return () => { destinationPickerTurn.current++; };
+    setPortableBusy(current => current === "choose_export" || current === "verify_export" || current === "export" ? null : current);
+    return () => {
+      destinationPickerTurn.current++;
+      activeExport.current = null;
+      exportFeedbackSource.current = null;
+    };
   }, [destinationScope]);
 
-  const chooseExportDestination = async () => {
-    if (!desktopMode || portableBusy !== null) return;
+  useLayoutEffect(() => {
+    const source = exportFeedbackSource.current;
+    exportFeedbackSource.current = null;
+    if (currentExportFeedback && source === document.activeElement && exportFeedbackTarget.current) {
+      revealDeliverySection(exportFeedbackTarget.current);
+    }
+  }, [currentExportFeedback]);
+
+  const runExportAction = async (
+    kind: PortableExportAction,
+    source: HTMLButtonElement,
+    operation: (isCurrent: () => boolean) => Promise<PortableExportResult | null>,
+  ) => {
+    if (!desktopMode || portableBusy !== null || activeExport.current !== null) return;
     const turn = ++destinationPickerTurn.current;
-    setPortableBusy("choose_export");
-    setPortableError(null);
+    activeExport.current = turn;
+    const isCurrent = () => destinationPickerTurn.current === turn;
+    const report = (result: PortableExportResult) => {
+      if (!isCurrent()) return;
+      exportFeedbackSource.current = source;
+      setExportFeedback({ ...result, scope: destinationScope });
+    };
+    setPortableBusy(kind);
+    if (kind === "export") setExportFeedback(null);
     try {
-      const path = await chooseBundleExportDestination(project, "portable_project");
-      if (destinationPickerTurn.current === turn && path !== null && path !== exportPath) {
-        setExportPath(path);
-        setPortableStatus(null);
-      }
+      const result = await operation(isCurrent);
+      if (result) report(result);
     } catch (reason) {
-      if (destinationPickerTurn.current === turn) {
-        setPortableError(reason instanceof Error ? reason.message : String(reason));
-      }
+      const message = reason instanceof Error ? reason.message : String(reason);
+      const exportCollision = "export destination already exists";
+      const pickerCollision = "The export destination already exists. Choose a new folder name.";
+      const changeDestination = (kind === "export"
+          && (message === exportCollision || message === "export_project_bundle: " + exportCollision))
+        || (kind === "choose_export" && message === pickerCollision);
+      report({ kind: "error", title: portableExportCopy.failure[kind], changeDestination,
+        message: changeDestination ? portableExportCopy.destinationExists : message });
     } finally {
-      if (destinationPickerTurn.current === turn) setPortableBusy(null);
+      if (isCurrent()) {
+        activeExport.current = null;
+        setPortableBusy(null);
+      }
     }
   };
 
-  const verifyExistingExport = async () => {
-    if (!desktopMode || portableBusy !== null) return;
-    const turn = ++destinationPickerTurn.current;
-    setPortableBusy("verify_export");
-    setPortableError(null);
-    try {
-      const path = await choosePortableProjectSource("folder");
-      if (destinationPickerTurn.current !== turn || path === null) return;
-      setPortableStatus(null);
-      const result = await verifyProjectBundleExport(project, path);
-      if (destinationPickerTurn.current !== turn) return;
-      setPortableStatus({
-        kind: "export",
-        title: "Verified existing bundle against saved r" + project.revision,
-        summary: "Project, history and original files match.",
-        destination: result.destination,
-      });
-    } catch (reason) {
-      if (destinationPickerTurn.current === turn) {
-        setPortableError(reason instanceof Error ? reason.message : String(reason));
+  const chooseExportDestination = (source: HTMLButtonElement) =>
+    runExportAction("choose_export", source, async isCurrent => {
+      const path = await chooseBundleExportDestination(project, "portable_project");
+      if (isCurrent() && path !== null && path !== exportPath) {
+        setExportPath(path);
+        setExportFeedback(null);
       }
-    } finally {
-      if (destinationPickerTurn.current === turn) setPortableBusy(null);
-    }
+      return null;
+    });
+
+  const verifyExistingExport = (source: HTMLButtonElement) =>
+    runExportAction("verify_export", source, async isCurrent => {
+      const path = await choosePortableProjectSource("folder");
+      if (!isCurrent() || path === null) return null;
+      setExportFeedback(null);
+      const result = await verifyProjectBundleExport(project, path);
+      return { kind: "success", title: portableExportCopy.verified(project.revision),
+        summary: portableExportCopy.verifiedSummary, destination: result.destination };
+    });
+
+  const exportBundle = (source: HTMLButtonElement) => {
+    const path = exportPath.trim();
+    if (!path || portableReport.blocking.length > 0) return;
+    return runExportAction("export", source, async () => {
+      const result = await exportProjectBundle(project, path);
+      assertPortableExportReceipt(portableReport, result);
+      return { kind: "success", title: portableExportCopy.exported,
+        summary: "Saved r" + portableReport.revision + " with " + result.blob_count +
+          (result.blob_count === 1 ? " original file" : " original files") +
+          " (" + formatByteCount(result.total_blob_bytes) + ").",
+        destination: result.destination };
+    });
   };
 
   const chooseImportSource = async (kind: PortableProjectSourceKind) => {
-    if (!desktopMode || portableBusy !== null) return;
+    if (!desktopMode || portableBusy !== null || activeExport.current !== null) return;
     setPortableBusy("choose");
-    setPortableError(null);
+    setPortableImportError(null);
     try {
       const path = await choosePortableProjectSource(kind);
       if (path !== null && path !== importPath.trim()) {
         setImportPath(path);
         setBundleInspection(null);
-        setPortableStatus(null);
+        setPortableImportStatus(null);
       }
     } catch (reason) {
-      setPortableError(reason instanceof Error ? reason.message : String(reason));
+      setPortableImportError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setPortableBusy(null);
     }
@@ -1306,40 +1362,17 @@ function DeliverView({
 
   const inspectBundle = async () => {
     const path = importPath.trim();
-    if (!desktopMode || !path) return;
+    if (!desktopMode || !path || portableBusy !== null || activeExport.current !== null) return;
     setPortableBusy("inspect");
     setBundleInspection(null);
-    setPortableStatus(null);
-    setPortableError(null);
+    setPortableImportStatus(null);
+    setPortableImportError(null);
     try {
       const plan = await inspectProjectBundle(path);
       setBundleInspection({ path, plan });
     } catch (reason) {
       setBundleInspection(null);
-      setPortableError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setPortableBusy(null);
-    }
-  };
-
-  const exportBundle = async () => {
-    if (!desktopMode || !exportPath.trim() || portableReport.blocking.length > 0) return;
-    setPortableBusy("export");
-    setPortableStatus(null);
-    setPortableError(null);
-    try {
-      const result = await exportProjectBundle(project, exportPath.trim());
-      assertPortableExportReceipt(portableReport, result);
-      setPortableStatus({
-        kind: "export",
-        title: "Bundle exported",
-        summary: "Saved r" + portableReport.revision + " with " + result.blob_count +
-          (result.blob_count === 1 ? " original file" : " original files") +
-          " (" + formatByteCount(result.total_blob_bytes) + ").",
-        destination: result.destination,
-      });
-    } catch (reason) {
-      setPortableError(reason instanceof Error ? reason.message : String(reason));
+      setPortableImportError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setPortableBusy(null);
     }
@@ -1347,20 +1380,18 @@ function DeliverView({
 
   const importBundle = async () => {
     const inspected = bundleInspection;
-    if (!desktopMode || retainedImportPending || !inspected || inspected.path !== importPath.trim()) return;
+    if (!desktopMode || portableBusy !== null || activeExport.current !== null
+      || retainedImportPending || !inspected || inspected.path !== importPath.trim()) return;
     setPortableBusy("import");
-    setPortableStatus(null);
-    setPortableError(null);
+    setPortableImportStatus(null);
+    setPortableImportError(null);
     try {
       const imported = await onImportBundle(inspected.path, inspected.plan);
-      setPortableStatus({
-        kind: "import",
-        title: "Imported " + imported.title + " at revision " + imported.revision +
-          " with a fresh execution generation.",
-      });
+      setPortableImportStatus("Imported " + imported.title + " at revision " + imported.revision +
+        " with a fresh execution generation.");
       setBundleInspection(null);
     } catch (reason) {
-      setPortableError(reason instanceof Error ? reason.message : String(reason));
+      setPortableImportError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setPortableBusy(null);
     }
@@ -1427,57 +1458,70 @@ function DeliverView({
           <label>
             <span className="field-label">Destination path</span>
             <input
+              ref={exportPathInput}
               aria-label="Portable export path"
               value={exportPath}
               disabled={!desktopMode || portableBusy !== null}
               placeholder="/absolute/path/project.motionwright"
               onChange={(event) => {
                 setExportPath(event.target.value);
-                setPortableStatus(status => status?.kind === "export" ? null : status);
+                setExportFeedback(null);
               }}
             />
           </label>
           <div className="portable-actions">
             {desktopMode && (
-              <button type="button" className="button" disabled={portableBusy !== null}
-                onClick={() => void chooseExportDestination()}>Choose portable bundle destination</button>
+              <button type="button" className="button" aria-disabled={portableBusy !== null}
+                onClick={event => void chooseExportDestination(event.currentTarget)}>Choose portable bundle destination</button>
             )}
             <button
               type="button"
               className="button button-primary"
-              disabled={!desktopMode || !exportPath.trim() || portableBusy !== null
-                || portableReport.blocking.length > 0}
-              onClick={() => void exportBundle()}
+              disabled={!desktopMode || !exportPath.trim() || portableReport.blocking.length > 0}
+              aria-disabled={portableBusy !== null}
+              onClick={event => void exportBundle(event.currentTarget)}
             >
               {portableBusy === "export" ? "Exporting…" : "Export bundle"}
             </button>
             {desktopMode && (
-              <button type="button" className="button secondary" disabled={portableBusy !== null}
-                onClick={() => void verifyExistingExport()}>
+              <button type="button" className="button secondary" aria-disabled={portableBusy !== null}
+                onClick={event => void verifyExistingExport(event.currentTarget)}>
                 {portableBusy === "verify_export" ? "Checking existing bundle…" : "Verify existing export"}
               </button>
             )}
           </div>
-        </div>
-
-        <div className="portable-export-feedback">
-          <div role="status" aria-atomic="true">
-            {portableStatus?.kind === "export" && (
-              <div className="portable-message success">
+          <div className="portable-export-feedback" data-has-result={Boolean(currentExportFeedback)}>
+            <div role="status" aria-atomic="true"
+              className={currentExportFeedback?.kind === "success" ? "portable-message success" : "sr-only"}
+              tabIndex={currentExportFeedback?.kind === "success" ? -1 : undefined}
+              ref={currentExportFeedback?.kind === "success" ? exportFeedbackTarget : undefined}>
+              {currentExportFeedback?.kind === "success" && <>
                 <CircleCheck size={16} aria-hidden="true" />
                 <div>
-                  <strong>{portableStatus.title}</strong>
-                  <span>{portableStatus.summary}</span>
+                  <strong>{currentExportFeedback.title}</strong>
+                  <span>{currentExportFeedback.summary}</span>
+                </div>
+              </>}
+            </div>
+            {currentExportFeedback?.kind === "success" && (
+              <details className="portable-export-destination">
+                <summary>Show destination</summary>
+                <p><bdi>{currentExportFeedback.destination}</bdi></p>
+              </details>
+            )}
+            {currentExportFeedback?.kind === "error" && <>
+              <div className="portable-message error" role="alert" tabIndex={-1} ref={exportFeedbackTarget}>
+                <div>
+                  <strong>{currentExportFeedback.title}</strong>
+                  <span>{currentExportFeedback.message}</span>
                 </div>
               </div>
-            )}
+              {currentExportFeedback.changeDestination && <button type="button" className="button compact"
+                disabled={portableBusy !== null} onClick={() => exportPathInput.current && revealDeliverySection(exportPathInput.current)}>
+                {portableExportCopy.changeDestination}
+              </button>}
+            </>}
           </div>
-          {portableStatus?.kind === "export" && (
-            <details className="portable-export-destination">
-              <summary>Show destination</summary>
-              <p>{portableStatus.destination}</p>
-            </details>
-          )}
         </div>
 
         <div className="portable-operation import-operation">
@@ -1495,7 +1539,8 @@ function DeliverView({
               onChange={(event) => {
                 setImportPath(event.target.value);
                 setBundleInspection(null);
-                setPortableStatus(null);
+                setPortableImportStatus(null);
+                setPortableImportError(null);
               }}
             />
           </label>
@@ -1545,16 +1590,16 @@ function DeliverView({
               onClick={onReviewRetainedImport}>Review retained import</button>
           </div>
         )}
-        {portableError && (
+        {portableImportError && (
           <div className="portable-message error" role="alert">
             <strong>Portable operation blocked.</strong>
-            <span>{portableError}</span>
+            <span>{portableImportError}</span>
           </div>
         )}
-        {portableStatus?.kind === "import" && (
+        {portableImportStatus && (
           <div className="portable-message success" role="status">
             <CircleCheck size={15} aria-hidden="true" />
-            <span>{portableStatus.title}</span>
+            <span>{portableImportStatus}</span>
           </div>
         )}
         <div className="portable-plan" aria-label="Portable original source coverage">

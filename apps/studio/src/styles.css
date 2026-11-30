@@ -4640,6 +4640,25 @@ select:focus {
   opacity: 1;
 }
 .deliver-view .portable-project .button { text-decoration: none; }
+.portable-export-feedback { grid-column: 1 / -1; min-inline-size: 0; }
+.portable-export-feedback[data-has-result="false"] { display: contents; }
+.portable-export-feedback .button { margin-block-start: 8px; }
+.portable-export-feedback .portable-message:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.portable-operation .button[aria-disabled="true"] {
+  color: var(--disabled-ink);
+  background: var(--disabled-fill);
+  cursor: default;
+}
+@media (max-width: 640px) {
+  .portable-operation:not(.import-operation) > .portable-actions .button,
+  .portable-export-feedback .button {
+    min-block-size: 44px;
+    white-space: normal;
+  }
+}
 .portable-export-feedback .portable-message {
   border-block-end: 0;
   padding-block: 12px 0;
