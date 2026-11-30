@@ -3123,6 +3123,8 @@ pub struct ProductionCoordinator {
     hybrid_project_grant: Option<std::sync::Arc<hybrid_budget::HybridProjectGrant>>,
     #[cfg(test)]
     before_dispatch_admission: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(all(test, unix))]
+    expire_motion_wait_after_first_status: bool,
 }
 
 impl ProductionCoordinator {
@@ -3151,6 +3153,8 @@ impl ProductionCoordinator {
             hybrid_project_grant: None,
             #[cfg(test)]
             before_dispatch_admission: None,
+            #[cfg(all(test, unix))]
+            expire_motion_wait_after_first_status: false,
         })
     }
 
@@ -4016,7 +4020,11 @@ impl ProductionCoordinator {
         let deadline = Instant::now() + Duration::from_secs(MOTION_RENDER_POLL_DEADLINE_SECS);
         let mut poll = 0_u32;
         let terminal = loop {
-            if Instant::now() >= deadline {
+            let wait_elapsed = Instant::now() >= deadline;
+            #[cfg(all(test, unix))]
+            let wait_elapsed =
+                wait_elapsed || (self.expire_motion_wait_after_first_status && last_status.is_some());
+            if wait_elapsed {
                 if let (Some(start_receipt_id), Some(status)) =
                     (start_receipt_id, last_status.as_ref())
                 {

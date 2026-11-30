@@ -15,6 +15,127 @@ fn original_options(project: &motionwright_domain::Project) -> FilmBuildOptions 
     }
 }
 
+#[tokio::test]
+#[ignore = "requires a disposable project and a live Motion Canvas provider"]
+async fn live_motion_wait_recovers_original_job_after_store_reopen() {
+    use crate::owner_reconciliation::authorize_original_motion_status;
+    use motionwright_service::{OriginalMotionRenderScope, ProductionJobState};
+
+    println!("live-motion-wait-phase=setup");
+    let database = std::env::var_os("MOTIONWRIGHT_LIVE_WAIT_DATABASE").unwrap();
+    let connection_path = std::env::var_os("MOTIONWRIGHT_LIVE_WAIT_CONNECTION").unwrap();
+    let service = StudioService::open(Path::new(&database)).unwrap();
+    let projects = service.projects(2).unwrap();
+    let [project] = projects.as_slice() else {
+        panic!("expected exactly one seeded project");
+    };
+    let profile = project.deliverables[0].id;
+    assert!(
+        service
+            .production_receipts(project.id, 1)
+            .unwrap()
+            .is_empty()
+    );
+    let request_id = Uuid::new_v4();
+    let stamp = project.stamp();
+    let connection = ProductionConnection::load(Path::new(&connection_path)).unwrap();
+    let mut coordinator = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
+    coordinator.expire_motion_wait_after_first_status = true;
+
+    println!("live-motion-wait-phase=render");
+    let error = coordinator
+        .render_motion_canvas_segments(
+            project.id,
+            &stamp,
+            &request_id.to_string(),
+            profile,
+            &original_options(project),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Timeout);
+    assert!(!error.outcome_known);
+    drop(coordinator);
+    drop(service);
+
+    println!("live-motion-wait-phase=reopen");
+    let reopened = StudioService::open(Path::new(&database)).unwrap();
+    let watermark = reopened.production_receipt_watermark(project.id).unwrap();
+    assert_eq!(reopened.project(project.id).unwrap().stamp(), stamp);
+    let jobs = reopened
+        .production_jobs_for_motion_render(
+            project.id,
+            OriginalMotionRenderScope {
+                generation: project.generation,
+                branch_id: project.active_branch,
+                revision: project.revision,
+                deliverable_id: profile,
+                request_id,
+            },
+        )
+        .unwrap();
+    let [job] = jobs.as_slice() else {
+        panic!("expected the one original render job");
+    };
+    assert_eq!(job.source_profile_id, Some(profile));
+    assert_eq!(job.state, ProductionJobState::OutcomeUnknown);
+    assert_eq!(job.last_command, MOTION_RENDER_WAIT_RECEIPT);
+    assert!(!job.artifact_available && !job.result_available);
+
+    let pair = reopened
+        .original_production_receipt_pair(project.id, &job.root_request_id)
+        .unwrap();
+    let origin =
+        authorize_original_motion_status(project, &stamp, &job.job_ref, job, &pair).unwrap();
+    let receipts = reopened.production_receipts(project.id, 32).unwrap();
+    assert_eq!(
+        receipts
+            .iter()
+            .filter(
+                |receipt| receipt.command == "driver.motion-canvas.render.start"
+                    && receipt.stage == "dispatching"
+            )
+            .count(),
+        1
+    );
+    let wait = receipts
+        .iter()
+        .find(|receipt| receipt.payload["observation"] == MOTION_RENDER_WAIT_RECEIPT)
+        .unwrap();
+    let status = receipts
+        .iter()
+        .find(|receipt| wait.payload["status_receipt_id"] == json!(receipt.id))
+        .unwrap();
+    assert_eq!(wait.payload["start_receipt_id"], json!(pair[1].id));
+    assert_eq!(wait.request_id, status.request_id);
+    assert_eq!(wait.request_sha256, status.request_sha256);
+    assert_eq!(status.command, "driver.motion-canvas.render.status");
+    assert_eq!(status.stage, "completed");
+    assert_eq!(
+        status.payload["result"]["data"]["job_ref"],
+        job.job_ref.as_str()
+    );
+    assert!(matches!(
+        status.payload["result"]["data"]["state"].as_str(),
+        Some("queued" | "starting" | "rendering")
+    ));
+
+    println!("live-motion-wait-phase=observe");
+    let observed = ProductionClient::new(connection)
+        .unwrap()
+        .observe_original_motion_status(&origin)
+        .await
+        .unwrap();
+    assert!(observed.broker_observed && observed.provider_generation_matches_original_start);
+    assert!(observed.read_only && observed.source_authority_checked);
+    assert!(!observed.automatic_retry_permitted && !observed.native_result_verified);
+    assert_eq!(observed.job_ref, job.job_ref);
+    assert_eq!(
+        reopened.production_receipt_watermark(project.id).unwrap(),
+        watermark
+    );
+}
+
 fn original_render_request() -> Value {
     json!({
         "expected_fingerprint": "a".repeat(64),

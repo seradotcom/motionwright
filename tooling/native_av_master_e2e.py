@@ -37,6 +37,9 @@ MW_BIN = ROOT / "target" / "debug" / "examples" / "native-render-e2e"
 RUNTIME = SEMWRIGHT / "integrations" / "motion-canvas" / "runtime"
 GITHUB_SHA = os.environ.get("GITHUB_SHA", "unknown")
 FIXTURE = os.environ.get("MOTIONWRIGHT_E2E_FIXTURE", "baseline")
+WAIT_TEST_BIN = os.environ.get("MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN")
+if WAIT_TEST_BIN and FIXTURE != "baseline":
+    raise SystemExit("live render wait requires the baseline fixture")
 HERO_ASPECTS = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080),
                 "split-landscape": (1920, 1080), "split-portrait": (1080, 1920),
                 "split-square": (1080, 1080),
@@ -64,6 +67,7 @@ if FIXTURE not in {"baseline", "saved-mix", "measured-data", "camera-reframe", "
 EXPECTED_FRAMES = 540 if IS_COMPOSITION else 180 if IS_HERO or IS_STAGE or IS_MEASURED or IS_PROCEDURAL or IS_CAMERA else 60
 EXPECTED_SIZE = HERO_ASPECTS[FIXTURE] if IS_HERO else (1920, 1080)
 EVIDENCE = ROOT / "verification" / (
+    "native-motion-wait-e2e" if WAIT_TEST_BIN else
     "composition-native-e2e" if IS_COMPOSITION else
     "camera-reframe-e2e" if IS_CAMERA else
     "product-stage-e2e" if IS_STAGE else
@@ -135,6 +139,45 @@ def wait_for_socket(process: subprocess.Popen[bytes], socket: Path, log: Path) -
             return
         time.sleep(0.05)
     raise AssertionError("semwrightd did not expose the owner socket")
+
+
+def verify_live_render_wait(
+    test_bin: Path, database: Path, connection: Path, env: dict[str, str]
+) -> None:
+    name = (
+        "production::tests::root_budget_productive_tests::"
+        "live_motion_wait_recovers_original_job_after_store_reopen"
+    )
+    try:
+        test = subprocess.run(
+            [str(test_bin.resolve(strict=True)), "--ignored", "--exact", "--nocapture", name],
+            env={
+                **env,
+                "MOTIONWRIGHT_LIVE_WAIT_DATABASE": str(database),
+                "MOTIONWRIGHT_LIVE_WAIT_CONNECTION": str(connection),
+            },
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise SystemExit("live render wait test could not complete") from None
+
+    output = test.stdout.splitlines()
+    if test.returncode != 0 or not any(
+        line.startswith("test result: ok. 1 passed; 0 failed;") for line in output
+    ):
+        phases = ("setup", "render", "reopen", "observe")
+        observed = [
+            phase for line in output for phase in phases
+            if line.endswith(f"live-motion-wait-phase={phase}")
+        ]
+        phase = observed[-1] if observed else "test-start"
+        raise SystemExit(f"live render wait test failed in phase {phase}")
+    print("native-motion-render-wait=PASS")
 
 
 def main() -> None:
@@ -525,6 +568,10 @@ def main() -> None:
                     "resource": seeded["resource"],
                 },
             )
+
+            if WAIT_TEST_BIN:
+                verify_live_render_wait(Path(WAIT_TEST_BIN), database, connection_path, env)
+                return
 
             if IS_SAVED_MIX:
                 # The Rust public saved-recipe factory stages the actual mix.

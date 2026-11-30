@@ -11,6 +11,10 @@ on:
         options:
           - baseline
           - saved-mix
+      verify_render_wait:
+        description: "Also verify render wait recovery with a live Motion Canvas provider"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'SOURCE_LOCK.json'
@@ -331,6 +335,17 @@ jobs:
           assert result["decoded_moving_frame_channels"] == probe["changed_channel_bytes"]
           assert result["decoded_content_check"] == probe["evidence_scope"]
           PY
+
+      - name: Verify render wait recovery with a live Motion Canvas provider
+        if: inputs.verify_render_wait
+        env:
+          MOTIONWRIGHT_E2E_FIXTURE: baseline
+        run: |
+          set -euo pipefail
+          test_bin="$(cargo test --locked -p motionwright-native --lib --no-run --message-format=json \
+            | jq -er 'select(.reason == "compiler-artifact" and .target.name == "motionwright_native" and .profile.test and .executable != null) | .executable')"
+          test -x "$test_bin"
+          MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN="$test_bin" python3 tooling/native_av_master_e2e.py
 
       - name: Publish only bounded verified native AV files, never raw Broker receipts
         if: always()
