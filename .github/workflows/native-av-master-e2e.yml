@@ -15,6 +15,10 @@ on:
         description: "Also verify render wait recovery with a live Motion Canvas provider"
         type: boolean
         default: false
+      verify_font_recovery:
+        description: "Also verify recovery after importing a managed font"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'SOURCE_LOCK.json'
@@ -344,15 +348,24 @@ jobs:
           PY
 
       - name: Verify render recovery with a live Motion Canvas provider
-        if: inputs.verify_render_wait
+        if: inputs.verify_render_wait || inputs.verify_font_recovery
         env:
           MOTIONWRIGHT_E2E_FIXTURE: baseline
+          VERIFY_RENDER_WAIT: ${{ inputs.verify_render_wait }}
+          VERIFY_FONT_RECOVERY: ${{ inputs.verify_font_recovery }}
         run: |
           set -euo pipefail
           test_bin="$(cargo test --locked -p motionwright-native --lib --no-run --message-format=json \
             | jq -er 'select(.reason == "compiler-artifact" and .target.name == "motionwright_native" and .profile.test and .executable != null) | .executable')"
           test -x "$test_bin"
-          for cutoff in acknowledged polled continuation first-prepared segment-wait; do
+          cutoffs=()
+          if [[ "$VERIFY_RENDER_WAIT" == true ]]; then
+            cutoffs+=(acknowledged polled continuation first-prepared segment-wait)
+          fi
+          if [[ "$VERIFY_FONT_RECOVERY" == true ]]; then
+            cutoffs+=(font-prepared)
+          fi
+          for cutoff in "${cutoffs[@]}"; do
             MOTIONWRIGHT_LIVE_WAIT_CUTOFF="$cutoff" MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN="$test_bin" \
               python3 tooling/native_av_master_e2e.py
           done

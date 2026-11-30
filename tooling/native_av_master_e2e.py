@@ -39,7 +39,9 @@ GITHUB_SHA = os.environ.get("GITHUB_SHA", "unknown")
 FIXTURE = os.environ.get("MOTIONWRIGHT_E2E_FIXTURE", "baseline")
 WAIT_TEST_BIN = os.environ.get("MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN")
 WAIT_CUTOFF = os.environ.get("MOTIONWRIGHT_LIVE_WAIT_CUTOFF", "polled")
-if WAIT_TEST_BIN and (FIXTURE != "baseline" or WAIT_CUTOFF not in {"acknowledged", "polled", "continuation", "first-prepared", "segment-wait"}):
+if WAIT_TEST_BIN and (FIXTURE != "baseline" or WAIT_CUTOFF not in {
+    "acknowledged", "polled", "continuation", "first-prepared", "segment-wait", "font-prepared",
+}):
     raise SystemExit("live render wait requires the baseline fixture and a known cutoff")
 HERO_ASPECTS = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080),
                 "split-landscape": (1920, 1080), "split-portrait": (1080, 1920),
@@ -145,13 +147,14 @@ def wait_for_socket(process: subprocess.Popen[bytes], socket: Path, log: Path) -
 
 
 def verify_live_render_wait(
-    test_bin: Path, database: Path, connection: Path, env: dict[str, str]
+    test_bin: Path, database: Path, connection: Path, media: Path, env: dict[str, str]
 ) -> None:
-    case = (
-        "live_motion_continues_only_unstarted_segments_after_store_reopen"
-        if WAIT_CUTOFF in {"continuation", "first-prepared", "segment-wait"}
-        else "live_motion_wait_recovers_original_job_after_store_reopen"
-    )
+    if WAIT_CUTOFF == "font-prepared":
+        case = "live_motion_resumes_after_managed_font_import"
+    elif WAIT_CUTOFF in {"continuation", "first-prepared", "segment-wait"}:
+        case = "live_motion_continues_only_unstarted_segments_after_store_reopen"
+    else:
+        case = "live_motion_wait_recovers_original_job_after_store_reopen"
     name = "production::tests::root_budget_productive_tests::" + case
     try:
         test = subprocess.run(
@@ -161,12 +164,13 @@ def verify_live_render_wait(
                 "MOTIONWRIGHT_LIVE_WAIT_CUTOFF": WAIT_CUTOFF,
                 "MOTIONWRIGHT_LIVE_WAIT_DATABASE": str(database),
                 "MOTIONWRIGHT_LIVE_WAIT_CONNECTION": str(connection),
+                "MOTIONWRIGHT_LIVE_WAIT_MEDIA": str(media),
             },
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=300 if WAIT_CUTOFF in {"continuation", "first-prepared", "segment-wait"} else 180,
+            timeout=180 if WAIT_CUTOFF in {"acknowledged", "polled"} else 300,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -176,7 +180,7 @@ def verify_live_render_wait(
     if test.returncode != 0 or not any(
         line.startswith("test result: ok. 1 passed; 0 failed;") for line in output
     ):
-        phases = ("setup", "render", "reopen", "observe", "recover-frames")
+        phases = ("setup", "render", "font-import", "reopen", "observe", "recover-frames")
         observed = [
             phase for line in output for phase in phases
             if line.endswith(f"live-motion-wait-phase={phase}")
@@ -576,7 +580,7 @@ def main() -> None:
             )
 
             if WAIT_TEST_BIN:
-                verify_live_render_wait(Path(WAIT_TEST_BIN), database, connection_path, env)
+                verify_live_render_wait(Path(WAIT_TEST_BIN), database, connection_path, paths["media"], env)
                 return
 
             if IS_SAVED_MIX:
