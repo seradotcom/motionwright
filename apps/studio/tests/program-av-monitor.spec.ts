@@ -81,8 +81,8 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   await seek("7.6s");
   await expect(source).toHaveText("No picture");
   await expect(program.getByText("No picture at this time", { exact: true })).toBeVisible();
-  const nextPicture = program.getByText("Next picture at 00:16:00", { exact: true });
-  await expect(nextPicture).toBeVisible();
+  const nextScene = program.getByText("Next scene at 00:16:00", { exact: true });
+  await expect(nextScene).toBeVisible();
   await expect(program.locator(".frame-meta")).toHaveCount(0);
   await expect(scope.getByLabel("Measured voice track Voice tail", { exact: true })).toBeVisible();
   const returnFromFrame = program.locator(".safe-frame").getByRole("button", { name: "Go to selected scene", exact: true });
@@ -98,13 +98,14 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
 
   await seek("00:27:29");
   await expect(timecode).toHaveText("00:27:29");
-  await expect(source).toHaveText("Design representation");
-  await expect(program.locator(".frame-meta")).toContainText(last.name);
+  await expect(source).toHaveText("Preview unavailable");
+  await expect(program.locator(".safe-frame")).toContainText(last.name);
+  await expect(program.getByRole("button", { name: "Open Render", exact: true })).toBeInViewport({ ratio: 1 });
 
   await seek("29s");
   await expect(timecode).toHaveText("00:29:00");
   await expect(source).toHaveText("No picture");
-  await expect(nextPicture).toHaveCount(0);
+  await expect(program.getByText(/^Next scene at /)).toHaveCount(0);
   await seek("32s");
   await expect(timecode).toHaveText("00:32:00");
   await expect(source).toHaveText("No picture");
@@ -357,6 +358,16 @@ test("Program AV monitor reads exact source token only for matching scene, profi
 
 test("browser demo cannot invent final AV monitoring from a semantic project", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("region", { name: "Program preview" })
-    .getByRole("button", { name: "Review final AV" })).toHaveCount(0);
+  const program = page.getByRole("region", { name: "Program preview" });
+  await expect(program.getByRole("button", { name: "Review final AV" })).toHaveCount(0);
+  const profile = fixtureBootstrap.project.deliverables[1];
+  await page.getByLabel("Editor preview timebase", { exact: true }).selectOption(profile.id);
+  await page.locator(".tree-row").filter({ hasText: "Semwright acts natively" }).click();
+  const revision = await page.locator(".command-bar .revision-chip").innerText();
+  await expect(program.getByRole("status", { name: "Program source" })).toHaveText("Preview unavailable");
+  await program.getByRole("button", { name: "Open Render", exact: true }).press("Enter");
+  await expect(page.locator("#delivery-render")).toBeFocused();
+  await expect(page.locator(".tree-row.selected")).toContainText("Semwright acts natively");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
+  await expect(page.locator('[data-profile-id="' + profile.id + '"]')).toHaveAttribute("aria-pressed", "true");
 });
