@@ -13,6 +13,13 @@ export function reviewResourceScene(project: Project, resource: string): Scene |
   return scenes.length === 1 ? scenes[0] : null;
 }
 
+export function reviewAnchorProfile(project: Project, review: CreativeReview) {
+  const { branch_id, profile_id, locale } = review.anchor;
+  if (!profile_id || branch_id !== project.active_branch) return null;
+  return project.deliverables.find(profile =>
+    profile.id === profile_id && (locale == null || profile.language === locale)) ?? null;
+}
+
 export function reviewAnchorDestination(project: Project, review: CreativeReview) {
   const { anchor, status } = review;
   if (anchor.branch_id !== project.active_branch) return null;

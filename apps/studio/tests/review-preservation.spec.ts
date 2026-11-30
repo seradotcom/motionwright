@@ -419,6 +419,7 @@ test("review history keeps its recorded language when the current deliverable la
   await expect(row.getByLabel("Stored review deliverable and language", { exact: true })).toContainText("stored language: " + profile.language);
   await expect(row.getByLabel("Stored review deliverable and language", { exact: true })).not.toContainText("es-MX");
   await expect(row.getByLabel("Stored review deliverable and language", { exact: true })).not.toContainText("Renamed current deliverable");
+  await expect(row.getByText("The original deliverable or language is unavailable on this branch.", { exact: true })).toBeVisible();
   expect((await page.evaluate(() => window.__REVIEW_AUTHORITY__.project())).reviews.find(item => item.id === review.id)?.anchor)
     .toEqual(review.anchor);
 });

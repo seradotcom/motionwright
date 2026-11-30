@@ -49,7 +49,7 @@ function render() {
   sessionStorage.setItem(fixtureKey, JSON.stringify({ project, sceneId }));
   const scene = project.scenes.find(item => item.id === sceneId) ?? null;
   flushSync(() => root.render(mounted ? <StrictMode><ReviewWorkspace project={project} scene={scene}
-    commit={commit} playhead={0.5} onSeek={() => {}} /></StrictMode> : null));
+    commit={commit} playhead={0.5} onSeek={() => {}} onOpenAnchor={() => {}} onSeekAnchor={() => {}} /></StrictMode> : null));
 }
 function find(id: number) {
   const request = requests.find(item => item.id === id), reply = pending.get(id);
