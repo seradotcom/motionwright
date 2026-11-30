@@ -1,4 +1,9 @@
+from contextlib import closing
+from hashlib import sha256
+import json
+import sqlite3
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,6 +11,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import linux_installed_large_master as probe
+from linux_hybrid_original_receipt import Source, original_master, retained_large_master
 
 
 STUDIO = {"window": "0x41", "pid": 401, "start_time": "512"}
@@ -92,6 +98,105 @@ class InstalledLargeMasterObserverTests(unittest.TestCase):
             probe._require_advance(1.00, 1.01, 3.0)
         with self.assertRaisesRegex(probe.ui.NotReady, "SEEK_NOT_OBSERVED"):
             probe._require_seek(1.00, 0.0)
+
+
+class RetainedLargeMasterReceiptTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.database = self.root / "studio.sqlite3"
+        self.source = Source(
+            "1fd81186-f380-45d5-86e6-67482e1d8af1",
+            "32fe4aa0-7699-4cf1-9ddc-432f31a84841",
+            4, "78977341-b0e1-4a96-81b1-4d50a0d00a07",
+        )
+        self.master = self.root / "retained.mp4"
+        # Opaque synthetic bytes exercise only the documented receipt binding.
+        # Codec/decode evidence comes from the installed playback observation.
+        with self.master.open("xb") as file:
+            file.truncate(LARGE.size)
+        zeros = bytes(1024 * 1024)
+        digest = sha256()
+        for _ in range(16):
+            digest.update(zeros)
+        digest.update(b"\0")
+        self.identity = {"receipt_id": LARGE.id, "sha256": digest.hexdigest(), "size": LARGE.size}
+        self.db = self.enterContext(closing(sqlite3.connect(self.database)))
+        self.db.execute(
+            "CREATE TABLE production_receipts(receipt_id,project_id,generation,revision,"
+            "request_id,request_sha256,command,stage,payload_json)"
+        )
+        self.context = {
+            "schema": "motionwright.original-media-reopen/1",
+            "deliverable_id": self.source.deliverable,
+            "args": {"frame_count": 180, "fps_num": 30, "fps_den": 1, "sample_rate": 48000,
+                     "channels": 2, "output_path": self.master.name},
+        }
+        self.insert("intent-large", "selection", "dispatching", {"original_media_reopen": self.context})
+        self.insert(LARGE.id, "selection", "completed", {
+            "original_media_reopen": self.context,
+            "result": {
+                "provenance_checked": True,
+                "execution": {"dry_run": False, "provenance": {"provider": "driver:mlt-video"}},
+                "data": {"profile": "h264-aac-mp4", "artifact": {
+                    "root": "output", "path": self.master.name, "bytes": LARGE.size,
+                    "sha256": self.identity["sha256"],
+                }},
+            },
+        })
+        self.insert("foreign-intent", "another-request", "dispatching", {})
+        self.insert("foreign-result", "another-request", "completed", {})
+
+    def insert(self, receipt_id, request_id, stage, payload):
+        self.db.execute(
+            "INSERT INTO production_receipts VALUES (?,?,?,?,?,?,?,?,?)",
+            (receipt_id, self.source.project, self.source.generation, self.source.revision,
+             request_id, "2" * 64, "driver.mlt-video.av.mux", stage, json.dumps(payload)),
+        )
+        self.db.commit()
+
+    def test_selected_pair_rejects_another_saved_request_without_changing_aac31_scope(self):
+        master, pair = retained_large_master(self.database, self.source, self.root, **self.identity)
+        self.assertEqual((master.id, master.request_id, master.path), (LARGE.id, "selection", self.master))
+        self.assertEqual({row[2] for row in pair}, {"2" * 64})
+        self.assertEqual({row[3] for row in pair}, {"dispatching", "completed"})
+        with self.assertRaisesRegex(ValueError, "expected one original completed AAC31 mux"):
+            original_master(self.database, self.source, self.root)
+        with self.assertRaisesRegex(ValueError, "differs from the admitted"):
+            retained_large_master(self.database, self.source, self.root, **{**self.identity, "sha256": LARGE.sha256})
+
+    def test_observer_checks_the_same_pair_and_media_before_and_after_playback(self):
+        journal, bridge = Mock(), Mock()
+        scope = {"database": self.database, "source": self.source, "output": self.root,
+                 "seek_seconds": 1.0, **self.identity}
+        with patch.object(probe, "observe_large_saved_master", return_value={"seek_observed_seconds": 1.0}) as observe:
+            proof = probe.observe_retained_large_master(bridge, STUDIO, journal, **scope)
+            self.assertEqual(proof, {
+                "schema": "motionwright.installed-large-master-readback/1",
+                "playback": {"seek_observed_seconds": 1.0},
+                "retained_receipt_pair_unchanged": True,
+                "render_dispatch_limit": 0,
+            })
+            self.assertEqual(observe.call_args.args[2].sha256, self.identity["sha256"])
+            journal.put.assert_called_once_with("retained-large-master-observed", proof)
+        journal.reset_mock()
+
+        def alter_saved_pair(*_args, **_kwargs):
+            self.db.execute("UPDATE production_receipts SET request_sha256=? WHERE request_id=?",
+                            ("3" * 64, "selection"))
+            self.db.commit()
+            return {"seek_observed_seconds": 1.0}
+
+        with patch.object(probe, "observe_large_saved_master", side_effect=alter_saved_pair):
+            with self.assertRaisesRegex(probe.ui.ProbeError, "LARGE_MASTER_ORIGINAL_CHANGED"):
+                probe.observe_retained_large_master(bridge, STUDIO, journal, **scope)
+        journal.put.assert_not_called()
+
+        with self.master.open("r+b") as file:
+            file.write(b"changed MP4 header")
+        with patch.object(probe, "observe_large_saved_master") as observe:
+            with self.assertRaisesRegex(ValueError, "MP4 differs from the retained"):
+                probe.observe_retained_large_master(bridge, STUDIO, journal, **scope)
+        observe.assert_not_called()
 
 
 if __name__ == "__main__":

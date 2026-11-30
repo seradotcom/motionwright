@@ -8,6 +8,7 @@ import time
 
 import linux_first_use_accessible as ui
 import linux_installed_aac31 as aac
+from linux_hybrid_original_receipt import retained_large_master
 
 TITLE = "Original MP4 playback"
 HANDOFF = "Open original in native player"
@@ -193,3 +194,21 @@ def observe_large_saved_master(bridge, studio, master, journal, *, seek_seconds)
     }
     journal.put("large-master-playback-observed", proof)
     return proof
+
+
+def observe_retained_large_master(bridge, studio, journal, *, database, source, output,
+                                  receipt_id, sha256, size, seek_seconds):
+    """Observe after Find in the independently admitted, live installed window."""
+    selection = {"receipt_id": receipt_id, "sha256": sha256, "size": size}
+    before = retained_large_master(database, source, output, **selection)
+    proof = observe_large_saved_master(bridge, studio, before[0], journal, seek_seconds=seek_seconds)
+    _require(retained_large_master(database, source, output, **selection) == before,
+             "LARGE_MASTER_ORIGINAL_CHANGED")
+    result = {
+        "schema": "motionwright.installed-large-master-readback/1",
+        "playback": proof,
+        "retained_receipt_pair_unchanged": True,
+        "render_dispatch_limit": 0,
+    }
+    journal.put("retained-large-master-observed", result)
+    return result
