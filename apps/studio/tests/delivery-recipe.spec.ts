@@ -635,9 +635,31 @@ test("a new window with copied session storage offers another window's draft onl
   await expect(copies.getByRole("status", { name: "Scene intent copy refresh status" }))
     .toHaveText("1 recovery copy found.");
   await expect(popup.getByLabel(label, { exact: true })).toHaveValue("hook");
-  await expect(button(copies, "Recover scene intent copy 1")).toBeEnabled();
+  const recoverCopy = button(copies, "Recover scene intent copy 1");
+  await expect(recoverCopy).toBeEnabled();
+  await popup.evaluate(() => {
+    const key = Storage.prototype.key;
+    Storage.prototype.key = function (index) {
+      if (this === window.localStorage) {
+        Storage.prototype.key = key;
+        throw new Error("Temporary storage read failure.");
+      }
+      return key.call(this, index);
+    };
+  });
+  await refreshCopies.press("Enter");
+  await expect(copies.getByRole("alert")).toContainText("Previously listed copies may be out of date.");
+  await expect(recoverCopy).toBeVisible();
+  await expect(refreshCopies).toBeFocused();
   expect(await service.project(project.id)).toEqual(project);
-  await button(copies, "Recover scene intent copy 1").click();
+  await refreshCopies.press("Enter");
+  await expect(copies.getByRole("alert")).toHaveCount(0);
+  await expect(copies.getByRole("status", { name: "Scene intent copy refresh status" }))
+    .toHaveText("1 recovery copy found.");
+  await recoverCopy.press("Enter");
+  const draftStatus = popup.getByRole("region", { name: "Scene intent draft review", exact: true })
+    .getByRole("status").filter({ hasText: "1 recipe field(s) have pending input." });
+  await expect(draftStatus).toBeFocused();
   await expect(popup.getByLabel(label, { exact: true })).toHaveValue("comparison");
   expect(await service.project(project.id)).toEqual(project);
   await expect(page.getByLabel(label, { exact: true })).toHaveValue("comparison");

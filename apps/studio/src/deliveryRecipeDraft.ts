@@ -447,7 +447,7 @@ type RecipeSession = {
   readBlocked: boolean;
   inFlight: boolean;
   backupError: string | null;
-  copyWarning: string | null;
+  copyReadError: string | null;
   copyRefresh: { sequence: number; text: string } | null;
   error: string | null;
   message: string | null;
@@ -479,10 +479,10 @@ function refreshCopies(session: RecipeSession) {
     const own = recipeDraftStorageKey(session.state.input.scope, session.custody.writerId);
     session.copies = result.copies.filter(copy => copy.key !== own);
     session.limited = result.limited;
-    session.copyWarning = result.limited ? "Only the first 64 scoped copies are listed. Original bytes were kept; explicitly discard an unwanted copy and refresh to see the remainder." : null;
+    session.copyReadError = null;
     return true;
   } catch (failure) {
-    session.copyWarning = "Recipe copies could not be inspected. " + explain(failure);
+    session.copyReadError = "Could not read recovery copies. " + explain(failure);
     return false;
   }
 }
@@ -518,7 +518,7 @@ function getSession(project: Project, profileId: string, group: RecipeGroup): Re
     state: recovered ? recoverRecipeAuthorState(recovered, project) : createRecipeAuthorState(project, profileId, group),
     custody: { writerId: crypto.randomUUID(), expectedRaw: null, expectedPointer: pointer },
     pointerObserved, readBlocked: backupError !== null,
-    inFlight: false, backupError, copyWarning: null, copyRefresh: null, error: null,
+    inFlight: false, backupError, copyReadError: null, copyRefresh: null, error: null,
     message: recovered ? (recipeHasWork(recovered)
       ? "Recovered this tab's recipe input. An uncertain save still requires a current saved-project and history review."
       : "Recovered this tab's clean checkpoint; it contains no pending author input.") : null,
@@ -772,7 +772,7 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
       notify(session);
     } catch (failure) { session.error = explain(failure); notify(session); }
   };
-  const error = [...new Set([session.error, session.backupError, session.copyWarning, dirty ? validationError : null]
+  const error = [...new Set([session.error, session.backupError, dirty ? validationError : null]
     .filter((value): value is string => Boolean(value)))].join(" ") || null;
   return {
     values, savedValues: current, edits: visible.input.edits, conflicts, dirty, awaiting: visible.pending !== null,
@@ -783,7 +783,7 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
     unconfirmed, notSent: visible.pending?.outcome === "NOT_SENT", reviewing: session.reviewing,
     review: recipeOutcomeMatches(visible, project, session.review) ? session.review : null,
     set, resolve, save, readOutcome, continueAfterReview, retryBackup, download,
-    copies: session.copies, limited: session.limited, copyRefresh: session.copyRefresh,
+    copies: session.copies, limited: session.limited, copyReadError: session.copyReadError, copyRefresh: session.copyRefresh,
     refreshCopies: () => {
       if (refreshCopies(session)) {
         const count = session.copies.length;
