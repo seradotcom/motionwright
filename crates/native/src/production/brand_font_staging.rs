@@ -2104,9 +2104,10 @@ mod tests {
                     .is_empty()
             );
         }
-        for kind in [
-            ProductionFontInvocationKind::Full,
-            ProductionFontInvocationKind::Window,
+        for (kind, resume_receipt) in [
+            (ProductionFontInvocationKind::Full, None),
+            (ProductionFontInvocationKind::Full, Some(Uuid::new_v4())),
+            (ProductionFontInvocationKind::Window, None),
         ] {
             let QueuedFixture {
                 _directory,
@@ -2127,8 +2128,20 @@ mod tests {
                 source_window: motionwright_domain::SourceFrameWindow { start: 0, end: 1 },
                 options: options.clone(),
             };
-            match kind {
-                ProductionFontInvocationKind::Full => close_then_poll(
+            match (kind, resume_receipt) {
+                (ProductionFontInvocationKind::Full, Some(receipt_id)) => close_then_poll(
+                    coordinator.continue_saved_motion_capture(
+                        project.id,
+                        &expected,
+                        project.deliverables[0].id,
+                        "queued-font-owner",
+                        receipt_id,
+                    ),
+                    &coordinator,
+                    owner,
+                    &custody,
+                ),
+                (ProductionFontInvocationKind::Full, None) => close_then_poll(
                     coordinator.render_motion_canvas_segments(
                         project.id,
                         &expected,
@@ -2140,7 +2153,7 @@ mod tests {
                     owner,
                     &custody,
                 ),
-                ProductionFontInvocationKind::Window => close_then_poll(
+                (ProductionFontInvocationKind::Window, _) => close_then_poll(
                     coordinator.render_motion_canvas_window(
                         project.id,
                         &expected,

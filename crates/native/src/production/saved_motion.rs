@@ -1340,7 +1340,45 @@ impl ProductionCoordinator {
 
     /// Continue a saved cut from the first segment with no original dispatch.
     /// The Desktop command admits a new render grant before calling this method.
-    pub async fn continue_saved_motion_capture(
+    /// Retained font custody is accepted when the future is constructed, before
+    /// any read or dispatch can observe the saved preparation.
+    pub fn continue_saved_motion_capture<'a>(
+        &'a self,
+        project_id: Uuid,
+        expected: &'a RevisionStamp,
+        deliverable_id: Uuid,
+        request_id: &'a str,
+        receipt_id: Uuid,
+    ) -> impl std::future::Future<Output = NativeResult<RecoveredMotionCapture>> + Send + 'a {
+        let accepted = self.accept_retained_font_render(
+            project_id,
+            expected,
+            request_id,
+            ProductionFontInvocationKind::Full,
+        );
+        async move {
+            let mut work = accepted?;
+            let _lease = FullMotionRenderLease::claim(&self.active_motion_projects, project_id)?;
+            if let Some(work) = work.as_mut() {
+                work.start_native()?;
+            }
+            let result = self
+                .continue_saved_motion_capture_inner(
+                    project_id,
+                    expected,
+                    deliverable_id,
+                    request_id,
+                    receipt_id,
+                )
+                .await;
+            if let Some(work) = work {
+                work.finish_native(&result);
+            }
+            result
+        }
+    }
+
+    async fn continue_saved_motion_capture_inner(
         &self,
         project_id: Uuid,
         expected: &RevisionStamp,
@@ -1348,7 +1386,6 @@ impl ProductionCoordinator {
         request_id: &str,
         receipt_id: Uuid,
     ) -> NativeResult<RecoveredMotionCapture> {
-        let _lease = FullMotionRenderLease::claim(&self.active_motion_projects, project_id)?;
         let project = require_current(self, project_id, expected)?;
         let watermark = self
             .service
@@ -1458,41 +1495,25 @@ impl ProductionCoordinator {
             .deliverables
             .iter()
             .any(|profile| profile.id == deliverable_id && profile.burn_in_captions);
-        let mut work = self.accept_retained_font_render(
-            project_id,
-            expected,
-            request_id,
-            ProductionFontInvocationKind::Full,
-        )?;
-        if let Some(work) = work.as_mut() {
-            work.start_native()?;
+        for (index, segment) in segments.into_iter().enumerate().skip(first_unstarted) {
+            scoped
+                .capture_motion_segment_for_cut(
+                    expected,
+                    request_id,
+                    index,
+                    segment,
+                    blend.as_ref(),
+                    captions,
+                    project_id,
+                )
+                .await?;
         }
-        let result = async {
-            for (index, segment) in segments.into_iter().enumerate().skip(first_unstarted) {
-                scoped
-                    .capture_motion_segment_for_cut(
-                        expected,
-                        request_id,
-                        index,
-                        segment,
-                        blend.as_ref(),
-                        captions,
-                        project_id,
-                    )
-                    .await?;
-            }
-            let verified = self
-                .service
-                .latest_production_receipt(project_id, &format!("{request_id}:motion:0:verify"))
-                .map_err(storage_error)?
-                .ok_or_else(|| invalid("The continued render has no original verification"))?;
-            self.recover_saved_motion_capture(project_id, expected, deliverable_id, verified.id)
-        }
-        .await;
-        if let Some(work) = work {
-            work.finish_native(&result);
-        }
-        result
+        let verified = self
+            .service
+            .latest_production_receipt(project_id, &format!("{request_id}:motion:0:verify"))
+            .map_err(storage_error)?
+            .ok_or_else(|| invalid("The continued render has no original verification"))?;
+        self.recover_saved_motion_capture(project_id, expected, deliverable_id, verified.id)
     }
 
     fn scope_saved_motion_root(
