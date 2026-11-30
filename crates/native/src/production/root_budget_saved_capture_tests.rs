@@ -307,11 +307,12 @@ async fn check_cue_render_generation(historically_completed: bool) {
             .err()
             .expect("legacy completion must not conceal the foreign start");
         assert_eq!(rejected.code, ErrorCode::StaleReference);
-        assert!(
-            rejected
-                .message
-                .contains("differs from its applied provider generation")
-        );
+        assert!(!rejected.outcome_known);
+        let progress = rejected
+            .progress
+            .expect("original start must remain unconfirmed");
+        assert_eq!(progress.completed_steps, 1);
+        assert_eq!(progress.failed_step, "driver.motion-canvas.render.start");
     } else {
         assert!(inventory.unwrap().capture.is_none());
         let blocked = reader
