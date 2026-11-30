@@ -16,7 +16,7 @@ import { sampledSceneCamera } from "./cameraReframe";
 import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, staticNativeGroupAncestors, staticNativeGroupParent } from "./nativeGroupHierarchy";
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
-import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Move, Palette, Scan, Square, Tags, Type, Unlock } from "lucide-react";
+import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Palette, Scan, Square, Tags, Type, Unlock } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
@@ -710,6 +710,7 @@ export default function CanvasWorkspace({
   playhead,
   onSeek,
   onPause,
+  onAddScene,
   profile,
   busy = false,
   timelineRequest,
@@ -738,6 +739,7 @@ export default function CanvasWorkspace({
   playhead: number;
   onSeek: (absoluteSeconds: number) => void;
   onPause: () => void;
+  onAddScene?: () => void;
   profile: Project["deliverables"][number] | null;
   busy?: boolean;
   timelineRequest?: TimelineEditorRequest | null;
@@ -942,8 +944,10 @@ export default function CanvasWorkspace({
   if (!scene) {
     return (
       <div className="empty-workspace">
-        <Move size={24} />
-        <strong>Select a scene</strong>
+        <strong>{project.scenes.length ? "Select a scene" : "No scenes yet"}</strong>
+        {!project.scenes.length && onAddScene && (
+          <button type="button" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</button>
+        )}
         {craftContext && <CraftSourceBar context={craftContext} />}
         {visualSystemAction}
       </div>
@@ -1297,7 +1301,7 @@ export default function CanvasWorkspace({
       if (event.code === "Space" && !event.ctrlKey && !event.metaKey && !event.altKey
         && event.target instanceof HTMLElement && event.target.closest("button, summary")) event.stopPropagation();
     }}>
-      <header className="canvas-toolbar" tabIndex={-1}>
+      <header className="canvas-toolbar" tabIndex={-1} data-scene-form-saved>
         <div>
           <strong>Canvas</strong>
           <span>{scene.name}</span>
