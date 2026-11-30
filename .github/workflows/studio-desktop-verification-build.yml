@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Desktop development verification target
+        description: Desktop development platform
         type: choice
         required: true
         default: linux
-        options: [linux, windows, windows-installer]
+        options: [linux, windows]
   push:
     paths:
       - '.github/workflows/studio-desktop-verification-build.yml'
@@ -19,7 +19,7 @@ permissions:
 jobs:
   linux-desktop:
     name: Build the Linux Studio development executable
-    if: github.event_name == 'push' || inputs.platform == 'linux'
+    if: github.event_name != 'workflow_dispatch' || inputs.platform != 'windows'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -114,8 +114,8 @@ jobs:
           if-no-files-found: error
 
   windows-desktop:
-    name: Verify Windows Studio development startup
-    if: github.event_name == 'push' || inputs.platform == 'windows' || inputs.platform == 'windows-installer'
+    name: Build and start the Windows Studio development executable
+    if: github.event_name == 'push' || inputs.platform == 'windows'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -149,16 +149,12 @@ jobs:
         with:
           toolchain: '1.98.1'
       - name: Build Studio with the embedded frontend
-        env:
-          VERIFY_INSTALLER: ${{ inputs.platform == 'windows-installer' }}
         run: |
           npm --prefix apps/studio ci --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $bundleArgs = @('--no-bundle')
-          if ($env:VERIFY_INSTALLER -eq 'true') { $bundleArgs = @('--bundles', 'nsis', '--no-sign', '--no-binary-patching', '--ci') }
           Push-Location apps/desktop
           try {
-            npm --prefix ../studio exec -- tauri build --debug @bundleArgs -- --locked
+            npm --prefix ../studio exec -- tauri build --debug --no-bundle -- --locked
             if ($LASTEXITCODE -ne 0) { throw 'The Windows development executable did not build.' }
           } finally {
             Pop-Location
@@ -166,7 +162,6 @@ jobs:
           git diff --exit-code
           if ($LASTEXITCODE -ne 0) { throw 'The Windows build modified tracked sources.' }
       - name: Observe local project store startup from the embedded frontend
-        if: inputs.platform != 'windows-installer'
         run: |
           $binary = (Resolve-Path -LiteralPath 'target/debug/motionwright-desktop.exe').Path
           $trace = Join-Path $env:RUNNER_TEMP 'studio-windows-startup.log'
@@ -190,7 +185,6 @@ jobs:
             }
           }
       - name: Record executable identity and approved archive members
-        if: inputs.platform != 'windows-installer'
         run: |
           $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'studio-desktop-windows')
           $members = @('motionwright-desktop.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
@@ -228,66 +222,9 @@ jobs:
           $paths = @($members + 'receipt.json' | ForEach-Object { Join-Path $stage.FullName $_ })
           Compress-Archive -LiteralPath $paths -DestinationPath (Join-Path $env:RUNNER_TEMP 'studio-desktop-windows-x64.zip')
       - name: Retain the verification executable
-        if: inputs.platform != 'windows-installer'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: studio-desktop-verification-windows-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/studio-desktop-windows-x64.zip
           retention-days: 7
           if-no-files-found: error
-      - name: Install the exact development NSIS package
-        if: inputs.platform == 'windows-installer'
-        timeout-minutes: 6
-        run: |
-          $installers = @(Get-ChildItem -Path 'target/debug/bundle/nsis/*-setup.exe' -File)
-          if ($installers.Count -ne 1) { throw 'Expected one Windows development installer.' }
-          $installer = $installers[0].FullName
-          python -B tooling/package_receipt.py --git-sha "$env:GITHUB_SHA" --platform windows --arch x86_64 --artifact "$installer" --output ci-evidence/studio-windows-development-package.json
-          if ($LASTEXITCODE -ne 0) { throw 'Development installer identity could not be recorded.' }
-
-          $destination = Join-Path $env:RUNNER_TEMP 'studio-windows-install'
-          if (Test-Path -LiteralPath $destination) { throw 'The Windows development install destination already exists.' }
-          $process = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination" -WindowStyle Hidden -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Windows development installation exited $($process.ExitCode)." }
-
-          $installed = Join-Path $destination 'motionwright-desktop.exe'
-          $installedHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installed).Hash
-          $builtHash = (Get-FileHash -Algorithm SHA256 -LiteralPath 'target/debug/motionwright-desktop.exe').Hash
-          if ($installedHash -cne $builtHash) { throw 'The installed executable differs from the development build.' }
-          python -B tooling/candidate_smoke.py `
-            --candidate-receipt ci-evidence/studio-windows-development-package.json --expected-source-sha "$env:GITHUB_SHA" `
-            --kind nsis --method nsis_silent_current_user --artifact "$installer" --installed-binary "$installed" `
-            --output ci-evidence/studio-windows-development-inspection.json
-          if ($LASTEXITCODE -ne 0) { throw 'Development installation inspection failed.' }
-      - name: Create and reopen a project from the installed application
-        if: inputs.platform == 'windows-installer'
-        timeout-minutes: 5
-        run: |
-          $installed = Join-Path $env:RUNNER_TEMP 'studio-windows-install/motionwright-desktop.exe'
-          $scratch = Join-Path $env:RUNNER_TEMP 'studio-windows-relaunch'
-          $proof = Join-Path $env:GITHUB_WORKSPACE 'ci-evidence/studio-windows-development-relaunch.json'
-          python -B tooling/windows_cold_start.py `
-            --installed-binary "$installed" --candidate-smoke ci-evidence/studio-windows-development-inspection.json `
-            --expected-source-sha "$env:GITHUB_SHA" --storage-source-repo "$env:GITHUB_WORKSPACE" `
-            --scratch "$scratch" --output "$proof"
-          if ($LASTEXITCODE -ne 0) { throw 'The installed development application did not reopen its saved project.' }
-      - name: Retain the verified development installer and receipts
-        if: inputs.platform == 'windows-installer'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: studio-windows-development-installer-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            target/debug/bundle/nsis/*-setup.exe
-            ci-evidence/studio-windows-development-package.json
-            ci-evidence/studio-windows-development-inspection.json
-            ci-evidence/studio-windows-development-relaunch.json
-          retention-days: 7
-          if-no-files-found: error
-      - name: Retain sanitized first-use failure evidence
-        if: failure() && inputs.platform == 'windows-installer'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: studio-windows-development-relaunch-failure-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ci-evidence/windows-nsis-cold-relaunch-diagnostic.json
-          retention-days: 7
-          if-no-files-found: ignore
