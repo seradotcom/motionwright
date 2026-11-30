@@ -64,10 +64,13 @@ async function checkSharedJournal(firstPage, binary) {
   try {
     await spawnResult;
     secondBrowser = await connectWindow(19385);
-    const secondPages = secondBrowser.contexts().flatMap(context => context.pages());
-    const secondStudioPages = secondPages.filter(isStudioPage);
-    expect(secondStudioPages).toHaveLength(1);
-    const [secondPage] = secondStudioPages;
+    const studioPages = () => secondBrowser.contexts()
+      .flatMap(context => context.pages()).filter(isStudioPage);
+    // WebView2 can publish the CDP endpoint before navigating its app target.
+    await expect.poll(() => studioPages().length, {
+      timeout: 30_000, message: "The second process must navigate to the Studio app.",
+    }).toBe(1);
+    const [secondPage] = studioPages();
     await secondPage.getByRole("dialog", { name: "Project library", exact: true }).waitFor();
     const admission = (page) => page.evaluate(scope => window.__TAURI_INTERNALS__.invoke(
       "native_production_admission", { request: scope },
