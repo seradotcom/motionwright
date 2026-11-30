@@ -9,6 +9,7 @@ export interface TimelineReturnPosition {
   exactTime: RationalTime | null;
   view: TimelineView;
   scrollTop: number;
+  pointList?: boolean;
 }
 
 export type TimelineSelection = {

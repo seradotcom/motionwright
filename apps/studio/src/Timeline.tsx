@@ -1,8 +1,9 @@
-import { ArrowLeft, ArrowRight, ChevronDown, Film, Minus, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Change, MarkerChange, Project, RationalTime, RendererKind, SceneTimingChange } from "./types";
 import TimelineMarkerEditor from "./TimelineMarkerEditor";
+import { pointTimeLabel, TimelinePointGlyph, TimelinePointLane, type TimelinePoint } from "./TimelinePoints";
 import TimelineSceneTiming from "./TimelineSceneTiming";
 import { seconds } from "./types";
 import { formatEditorTimecode as formatTime, parseEditorSeekTime, rulerTime, supportsDropFrame, timebaseLabel, validEditorRate } from "./timecode";
@@ -218,6 +219,11 @@ export default function Timeline({
   const viewOptionsId = useId();
   const viewOptionsToggle = useRef<HTMLButtonElement>(null);
   const [viewOptionsOpen, setViewOptionsOpen] = useState(false);
+  const pointsId = useId();
+  const pointToggle = useRef<HTMLButtonElement>(null);
+  const pointList = useRef<HTMLElement>(null);
+  const [pointsOpen, setPointsOpen] = useState(false);
+  const [pointListFocus, setPointListFocus] = useState<TimelineSelection | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -266,11 +272,22 @@ export default function Timeline({
       ? { at: resume.exactTime, value: resume.playhead } : null;
     setSelection(resume.selection);
     setView(resume.view);
+    setPointsOpen(Boolean(resume.pointList));
     setRestored(resume);
     onResumed();
   }, [resume, onResumed]);
+  const findPointRow = (target: TimelineSelection) => pointList.current?.querySelector<HTMLButtonElement>(
+    '[data-point-kind="' + target.kind + '"][data-point-id="' + CSS.escape(target.id) + '"]',
+  );
+  useLayoutEffect(() => {
+    if (!pointsOpen || !pointListFocus) return;
+    const row = findPointRow(pointListFocus);
+    row?.focus();
+    setPointListFocus(null);
+  }, [pointsOpen, pointListFocus]);
   useLayoutEffect(() => {
     if (!restored) return;
+    const row = restored.pointList ? findPointRow(restored.selection) : null;
     const id = CSS.escape(restored.selection.id);
     const match = body.current?.querySelector<HTMLElement>(
       '[data-timeline-kind="' + restored.selection.kind + '"][data-source-id="' + id + '"]',
@@ -279,14 +296,19 @@ export default function Timeline({
     const lane = area.current?.getBoundingClientRect();
     const item = clip && lane && clip.right > lane.left && clip.left < lane.right ? match : null;
     if (body.current) body.current.scrollTop = restored.scrollTop;
-    const target = item ?? heading.current;
+    const target = row ?? item ?? heading.current;
     target?.focus({ preventScroll: true });
-    item?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    setReturnNotice(item ? "" : "The selected item is unavailable in this Timeline view.");
+    (row ?? item)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    setReturnNotice(row || item ? "" : "The selected item is unavailable in this Timeline view.");
     setRestored(null);
   }, [restored]);
   const duration = useMemo(() => projectTimelineDuration(project), [project]);
   const windowRange = timelineWindow(duration, view);
+  const points = useMemo<TimelinePoint[]>(() => {
+    const cuePoints = project.audio.cues.map(cue => ({ kind: "cue" as const, id: cue.id, label: cue.label, at: cue.at, evidence: cue.evidence }));
+    const markerPoints = project.markers.map(marker => ({ kind: "marker" as const, id: marker.id, label: marker.label, at: marker.at }));
+    return [...cuePoints, ...markerPoints].sort((a, b) => seconds(a.at) - seconds(b.at));
+  }, [project.audio.cues, project.markers]);
   const position = (time: number) => ((time - windowRange.start) / windowRange.span) * 100 + "%";
   const playheadPosition = playhead >= windowRange.start && playhead <= windowRange.end
     ? `clamp(5px, ${position(playhead)}, calc(100% - 5px))` : null;
@@ -370,6 +392,27 @@ export default function Timeline({
     if (targetScene && targetScene.id !== selectedSceneId) {
       selectScene(targetScene.id, false);
     }
+  };
+
+
+  const selectPoint = (point: TimelinePoint, reveal = false) => {
+    const time = seconds(point.at);
+    selectAt(time, { kind: point.kind, id: point.id }, undefined, point.at);
+    if (reveal && (time < windowRange.start || time > windowRange.end)) {
+      setView(current => ({
+        ...current, start: timelineWindow(duration, { ...current, start: time - windowRange.span / 2 }).start,
+      }));
+    }
+  };
+
+  const inspectSelection = (pointListOrigin = false) => {
+    if (!selection) return;
+    onEditSelection({
+      selection: { kind: selection.kind, id: selection.id }, playhead,
+      exactTime: exactSeek.current?.value === playhead ? exactSeek.current.at : null,
+      view, scrollTop: body.current?.scrollTop ?? 0, pointList: pointListOrigin,
+    });
+    if (pointListOrigin) setPointsOpen(false);
   };
 
   return (
@@ -465,7 +508,7 @@ export default function Timeline({
         }}>
           {compact && <button ref={viewOptionsToggle} type="button" className="button compact timeline-view-toggle"
             aria-expanded={viewOptionsOpen} aria-controls={viewOptionsId}
-            onClick={() => setViewOptionsOpen(current => !current)}>
+            onClick={() => { setPointsOpen(false); setViewOptionsOpen(current => !current); }}>
             View options <ChevronDown size={14} aria-hidden="true" />
           </button>}
           <div id={viewOptionsId} className="timeline-view-options" hidden={compact && !viewOptionsOpen}>
@@ -496,14 +539,52 @@ export default function Timeline({
             {view.zoom > 1 && <span className="timeline-window-label">{formatTime(windowRange.start,rate,mode)} to {formatTime(windowRange.end,rate,mode)}</span>}
           </div>
         </div>
+        {points.length > 0 && <div className="timeline-point-disclosure" onKeyDown={event => {
+          if (!pointsOpen || event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          setPointsOpen(false);
+          pointToggle.current?.focus();
+        }} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setPointsOpen(false);
+        }}>
+          <button type="button" ref={pointToggle} className="button compact timeline-point-toggle"
+            aria-label="Cues and markers" title="Cues and markers"
+            aria-controls={pointsId} aria-expanded={pointsOpen}
+            onClick={() => { setViewOptionsOpen(false); setPointsOpen(open => !open); }}>
+            <List size={14} aria-hidden="true" /><span>Cues and markers</span>
+          </button>
+          <section className="timeline-point-list" id={pointsId} ref={pointList}
+            aria-label="Cues and markers" hidden={!pointsOpen}>
+            {pointsOpen && <>
+              <h3>Cues and markers</h3>
+              <ol>
+                {points.map(point => (
+                  <li key={point.kind + ":" + point.id}>
+                    <button type="button" data-point-kind={point.kind} data-point-id={point.id}
+                      aria-pressed={selection?.kind === point.kind && selection.id === point.id}
+                      onClick={() => selectPoint(point, true)}>
+                      <span className={"timeline-point-type " + point.kind}>
+                        <TimelinePointGlyph kind={point.kind} />{point.kind === "cue" ? "Cue" : "Marker"}
+                      </span>
+                      <strong>{point.label}</strong>
+                      <span className="timeline-point-time">{pointTimeLabel(point.at, rate, mode)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              {selection?.kind === "cue" && <button type="button" className="button compact" onClick={() => inspectSelection(true)}>
+                Inspect selected cue
+              </button>}
+            </>}
+          </section>
+        </div>}
         <div className="timeline-edit-tools" role="group" aria-label="Edit selection">
-          {selection && selection.kind !== "marker" && <button type="button" className="button compact" onClick={() => onEditSelection({
-            selection: { kind: selection.kind, id: selection.id }, playhead,
-            exactTime: exactSeek.current?.value === playhead ? exactSeek.current.at : null,
-            view, scrollTop: body.current?.scrollTop ?? 0,
-          })}>
-            {selection.kind === "object" ? "Edit animation" : selection.kind === "camera" ? "Edit camera" : selection.kind === "review" ? "Open review" : selection.kind === "beat" ? "Edit scene beats" : "Open audio editor"}
-          </button>}
+          {selection && selection.kind !== "marker" && !(pointsOpen && selection.kind === "cue") && (
+            <button type="button" className="button compact" onClick={() => inspectSelection()}>
+              {selection.kind === "object" ? "Edit animation" : selection.kind === "camera" ? "Edit camera" : selection.kind === "review" ? "Open review" : selection.kind === "beat" ? "Edit scene beats" : "Open audio editor"}
+            </button>
+          )}
           <TimelineMarkerEditor marker={selectedMarker} project={project} rate={rate} mode={mode}
             commit={commitMarker} refresh={refreshMarkerProject} />
           {desktopMode && <TimelineSceneTiming project={project} sceneId={selectedSceneId} playhead={playhead} rate={rate} mode={mode}
@@ -716,50 +797,12 @@ export default function Timeline({
           </div>
           <RangeLane kind="camera" entries={extras.camera} selection={selection} position={position} span={windowRange.span}
             select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>
-          <div className="track review-track">
-            {project.audio.cues.map((cue) => {
-              const at = seconds(cue.at);
-              const selected = selection?.kind === "cue" && selection.id === cue.id;
-              return (
-                <button
-                  key={cue.id}
-                  type="button"
-                  className={"timeline-cue" + (selected ? " selected" : "")}
-                  style={{ left: position(at) }}
-                  aria-label={"Cue: " + cue.label}
-                  data-timeline-kind="cue" data-source-id={cue.id}
-                  aria-pressed={selected}
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={() => selectAt(at, { kind: "cue", id: cue.id },undefined,cue.at)}
-                  title={cue.label + " (" + cue.evidence + ")"}
-                >
-                  <i />
-                  <b>{cue.label}</b>
-                </button>
-              );
-            })}
-            {project.markers.map((marker) => {
-              const at = seconds(marker.at);
-              const selected = selection?.kind === "marker" && selection.id === marker.id;
-              return (
-                <button
-                  key={marker.id}
-                  type="button"
-                  className={"timeline-marker" + (selected ? " selected" : "")}
-                  style={{ left: position(at) }}
-                  data-marker-id={marker.id}
-                  aria-label={"Marker: " + marker.label}
-                  aria-pressed={selected}
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={() => selectAt(at, { kind: "marker", id: marker.id },undefined,marker.at)}
-                  title={marker.label}
-                >
-                  <i />
-                  <b>{marker.label}</b>
-                </button>
-              );
-            })}
-          </div>
+          <TimelinePointLane points={points} selection={selection} start={windowRange.start} end={windowRange.end}
+            span={windowRange.span} width={pixels} onSelect={point => selectPoint(point)} onBrowse={point => {
+              setViewOptionsOpen(false);
+              setPointsOpen(true);
+              setPointListFocus({ kind: point.kind, id: point.id });
+            }} />
           <RangeLane kind="review" entries={extras.review} selection={selection} position={position} span={windowRange.span}
             select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>
           {playheadPosition && <div className="splice-line" style={{ left: playheadPosition }} aria-hidden="true" />}
