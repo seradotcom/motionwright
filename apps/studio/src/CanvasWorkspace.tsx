@@ -130,6 +130,17 @@ const CANVAS_DRAFT_STYLES = `
 .canvas-draft-inspector .inspector-note {color:var(--muted);}
 .canvas-draft-inspector .canvas-field-grid {padding:0;align-items:start;}
 .canvas-draft-inspector .canvas-field-grid label {align-content:start;}
+.canvas-transform-input {display:block;position:relative;min-width:0;}
+.canvas-field-grid .canvas-transform-input input,.canvas-transform-readout {
+  font-family:var(--font-ui);font-size:12px;font-variant-numeric:tabular-nums;
+}
+.canvas-transform-input:has(.canvas-transform-readout) input:not(:focus) {color:transparent;-webkit-text-fill-color:transparent;}
+.canvas-transform-readout {
+  position:absolute;inset:0;display:flex;align-items:center;padding-inline:10px;overflow:hidden;
+  color:var(--text);font-weight:400;letter-spacing:normal;text-transform:none;pointer-events:none;
+}
+.canvas-transform-input input:disabled + .canvas-transform-readout {color:var(--disabled-ink);}
+.canvas-transform-input input:focus + .canvas-transform-readout {visibility:hidden;}
 .canvas-draft-inspector .canvas-field-grid .production-error {font-size:10px;line-height:1.45;text-transform:none;letter-spacing:normal;}
 .canvas-draft-inspector .canvas-text-editor {padding:0;gap:4px;}
 .canvas-draft-inspector .button.full {width:100%;margin:0;}
@@ -260,6 +271,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
   const [initial] = useState(() => recoverCanvasDraft(project, scene.id, node.id));
   const session = useRef(initial.session);
   const [draft, setDraft] = useState(initial.session.draft);
+  const [focusedTransformField, setFocusedTransformField] = useState<keyof CanvasTransform>();
   const projectRef = useRef(project); projectRef.current = project;
   const [copies, setCopies] = useState(initial.copies);
   const [backupError, setBackupError] = useState(initial.backupError);
@@ -533,25 +545,39 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
 
   function renderTransformField(field: keyof CanvasTransform) {
     const input = draft.fields[field], issue = canvasFieldIssue(field, input.raw);
-    const shown = dragPreview && !canvasFieldHasInput(input) ? String(dragPreview[field]) : input.raw;
+    const hasInput = canvasFieldHasInput(input);
+    const raw = dragPreview && !hasInput ? String(dragPreview[field]) : input.raw;
+    const exactValue = issue ? undefined : canvasNumber(raw);
+    let readout: string | undefined;
+    if (exactValue !== undefined && !hasInput && !dragPreview) {
+      const shorter = Number(exactValue.toPrecision(12));
+      // A separate readout preserves the exact input and its selection when editing begins.
+      if (shorter !== exactValue && Math.abs(exactValue - shorter) <= Math.abs(exactValue) * Number.EPSILON) {
+        readout = String(shorter);
+      }
+    }
     return <label key={field}>{field !== "opacity" && <span>{CANVAS_FIELD_LABELS[field]}</span>}
-      <input id={fieldId(field)} aria-label={"Canvas " + CANVAS_FIELD_LABELS[field]}
-        type="text" inputMode="decimal" role="spinbutton"
-        aria-valuenow={issue ? undefined : canvasNumber(shown)}
-        aria-valuemin={field === "opacity" || field === "width" || field === "height" ? 0 : undefined}
-        aria-valuemax={field === "opacity" ? 1 : undefined}
-        aria-invalid={Boolean(issue) || conflicts.some(conflict => conflict.field === field)}
-        aria-describedby={[issue && fieldId(field) + "-error", scenePositionLocked && positionLockId].filter(Boolean).join(" ") || undefined}
-        value={shown} onChange={event => edit(field, event.target.value)}
-        disabled={scenePositionLocked || node.property_locks.includes(propertyLock(field))}
-        onKeyDown={event => {
-          if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
-          event.preventDefault(); event.stopPropagation();
-          let value = (issue ? node[field] : canvasNumber(input.raw)) + (event.key === "ArrowUp" ? 1 : -1) * (field === "opacity" ? 0.05 : 1);
-          if (field === "opacity") value = Math.max(0, Math.min(1, Number(value.toFixed(4))));
-          if (field === "width" || field === "height") value = Math.max(0, value);
-          edit(field, String(value));
-        }}/>
+      <span className="canvas-transform-input">
+        <input id={fieldId(field)} aria-label={"Canvas " + CANVAS_FIELD_LABELS[field]}
+          type="text" inputMode="decimal" role="spinbutton"
+          aria-valuenow={exactValue} aria-valuetext={focusedTransformField === field ? undefined : readout}
+          aria-valuemin={field === "opacity" || field === "width" || field === "height" ? 0 : undefined}
+          aria-valuemax={field === "opacity" ? 1 : undefined}
+          aria-invalid={Boolean(issue) || conflicts.some(conflict => conflict.field === field)}
+          aria-describedby={[issue && fieldId(field) + "-error", scenePositionLocked && positionLockId].filter(Boolean).join(" ") || undefined}
+          value={raw} onChange={event => edit(field, event.target.value)}
+          onFocus={() => setFocusedTransformField(field)} onBlur={() => setFocusedTransformField(undefined)}
+          disabled={scenePositionLocked || node.property_locks.includes(propertyLock(field))}
+          onKeyDown={event => {
+            if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
+            event.preventDefault(); event.stopPropagation();
+            let value = (issue ? node[field] : canvasNumber(input.raw)) + (event.key === "ArrowUp" ? 1 : -1) * (field === "opacity" ? 0.05 : 1);
+            if (field === "opacity") value = Math.max(0, Math.min(1, Number(value.toFixed(4))));
+            if (field === "width" || field === "height") value = Math.max(0, value);
+            edit(field, String(value));
+          }}/>
+        {readout && <span className="canvas-transform-readout" aria-hidden="true">{readout}</span>}
+      </span>
       {field !== "opacity" && issue && <span id={fieldId(field) + "-error"} className="production-error">{issue}</span>}
     </label>;
   }
