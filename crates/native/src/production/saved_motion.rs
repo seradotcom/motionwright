@@ -6,7 +6,7 @@ use motionwright_domain::Project;
 use semwright_native_sdk::types::Execution;
 use std::collections::BTreeMap;
 
-const KEY: &str = "original_motion_reopen";
+pub(super) const RECEIPT_SOURCE: &str = "original_motion_reopen";
 const ORIGINAL_SCHEMA: &str = "motionwright.original-motion-reopen/1";
 const PARTITIONED_SCHEMA: &str = "motionwright.original-motion-reopen/2";
 const BOUNDED_PLAN_SCHEMA: &str = "motionwright.original-motion-reopen/3";
@@ -178,7 +178,7 @@ impl SavedMotionReceiptContext {
         json!(self)
     }
     fn from_receipt(receipt: &ProductionReceipt) -> NativeResult<Option<Self>> {
-        let Some(value) = receipt.payload.get(KEY) else {
+        let Some(value) = receipt.payload.get(RECEIPT_SOURCE) else {
             return Ok(None);
         };
         // Bound the closed context before deserializing another copy of it.
@@ -223,9 +223,20 @@ impl SavedMotionReceiptContext {
         coordinator: &ProductionCoordinator,
         project: &Project,
         request_id: &str,
+        command: &str,
+        mutation: bool,
     ) -> NativeResult<()> {
+        let stage = match (command, mutation) {
+            ("driver.motion-canvas.render.start", true) if self.index == 0 => "render-start",
+            (VERIFY, false) => "verify",
+            _ => {
+                return Err(invalid(
+                    "Saved capture context requires the original start or verification",
+                ));
+            }
+        };
         self.source.check(coordinator, project)?;
-        if request_id != format!("{}:motion:{}:verify", self.source.request_id, self.index)
+        if request_id != format!("{}:motion:{}:{stage}", self.source.request_id, self.index)
             || self.index >= self.source.segment_count
             || coordinator.active_hybrid_budget.is_some()
             || coordinator

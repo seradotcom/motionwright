@@ -3970,12 +3970,23 @@ impl ProductionCoordinator {
 
         let apply_micros = motion_canvas_window::elapsed_micros(phase_started);
         let phase_started = std::time::Instant::now();
+        // Commit the complete source with the first start. A wait can end before
+        // any segment is verified, and later segments share this same Film.
+        let original_source = self
+            .saved_motion_capture
+            .as_ref()
+            .filter(|_| index == 0)
+            .map(|source| {
+                ReceiptDispatchContext::MotionStart(saved_motion::SavedMotionReceiptContext::new(
+                    source, index,
+                ))
+            });
         let started = self
-            .execute(
+            .execute_with_receipt_origin_context(
                 project_id,
                 expected,
                 &format!("{prefix}:render-start"),
-                "driver.motion-canvas.render.start",
+                ("driver.motion-canvas.render.start", true),
                 json!({
                     "expected_fingerprint": fingerprint,
                     "profile": {
@@ -3986,9 +3997,10 @@ impl ProductionCoordinator {
                         "timeout_ms": MOTION_RENDER_TIMEOUT_MS
                     }
                 }),
-                true,
+                original_source,
             )
-            .await?;
+            .await?
+            .into_legacy_value();
         self.revalidate_retained_brand_font_staging()
             .map_err(unconfirmed_started_motion_render)?;
         if let Some(admission) = blend {
@@ -4022,8 +4034,8 @@ impl ProductionCoordinator {
         let terminal = loop {
             let wait_elapsed = Instant::now() >= deadline;
             #[cfg(all(test, unix))]
-            let wait_elapsed =
-                wait_elapsed || (self.expire_motion_wait_after_first_status && last_status.is_some());
+            let wait_elapsed = wait_elapsed
+                || (self.expire_motion_wait_after_first_status && last_status.is_some());
             if wait_elapsed {
                 if let (Some(start_receipt_id), Some(status)) =
                     (start_receipt_id, last_status.as_ref())
@@ -5889,9 +5901,17 @@ impl ProductionCoordinator {
             Some(ReceiptDispatchContext::SavedMaster(context)) => {
                 (None, None, None, Some(context), None, None)
             }
-            Some(ReceiptDispatchContext::MotionObservation { generation, saved }) => {
-                (None, None, None, None, Some((generation, saved)), None)
+            Some(ReceiptDispatchContext::MotionStart(saved)) => {
+                (None, None, None, None, Some((None, Some(saved))), None)
             }
+            Some(ReceiptDispatchContext::MotionObservation { generation, saved }) => (
+                None,
+                None,
+                None,
+                None,
+                Some((Some(generation), saved)),
+                None,
+            ),
             Some(ReceiptDispatchContext::MltTimeline(dispatch)) => {
                 (None, None, None, None, None, Some(dispatch))
             }
@@ -5921,10 +5941,7 @@ impl ProductionCoordinator {
                 "Original media context requires the existing closed mux",
             ));
         }
-        let (motion_generation, motion_context) = match motion_observation {
-            Some((generation, saved)) => (Some(generation), saved),
-            None => (None, None),
-        };
+        let (motion_generation, motion_context) = motion_observation.unwrap_or_default();
         if motion_generation.is_some()
             && (mutation
                 || !matches!(
@@ -5944,13 +5961,18 @@ impl ProductionCoordinator {
             }
             Ok(())
         };
-        if motion_context.is_some()
-            && (command != "driver.motion-canvas.composition.verify" || mutation)
-        {
-            return Err(invalid(
-                "Saved capture context requires the original full verification",
-            ));
-        }
+        let require_original_motion_source = |prior: &ProductionReceipt| -> NativeResult<()> {
+            if let Some(recorded) = prior.payload.get(saved_motion::RECEIPT_SOURCE)
+                && motion_context
+                    .as_ref()
+                    .is_some_and(|context| context.payload() != *recorded)
+            {
+                return Err(invalid(
+                    "Saved capture source differs from its original reopen context",
+                ));
+            }
+            Ok(())
+        };
         let mlt_source = if let Some(dispatch) = &mlt_dispatch {
             dispatch.require_command(command, mutation)?;
             dispatch.receipt_source(self.client.connection())?
@@ -5988,7 +6010,7 @@ impl ProductionCoordinator {
                 payload["original_media_reopen"] = context.payload();
             }
             if let Some(context) = &motion_context {
-                payload["original_motion_reopen"] = context.payload();
+                payload[saved_motion::RECEIPT_SOURCE] = context.payload();
             }
             if let Some(source) = &mlt_source {
                 payload[mlt_timeline::TIMELINE_SOURCE] = source.clone();
@@ -6015,7 +6037,7 @@ impl ProductionCoordinator {
             context.check_current(self, &project)?;
         }
         if let Some(context) = &motion_context {
-            context.check_dispatch(self, &project, request_id)?;
+            context.check_dispatch(self, &project, request_id, command, mutation)?;
         }
         let job_ref = args
             .get("job_ref")
@@ -6083,22 +6105,13 @@ impl ProductionCoordinator {
                     "Original mux source differs from its retained reopen context",
                 ));
             }
-            if prior.stage == "completed"
-                && let Some(recorded) = prior.payload.get("original_motion_reopen")
-                && motion_context
-                    .as_ref()
-                    .is_some_and(|context| context.payload() != *recorded)
-            {
-                return Err(invalid(
-                    "Saved capture source differs from its original reopen context",
-                ));
-            }
             // A legacy completed result is returned unchanged. Replaying it
             // cannot add missing capture context to old durable history.
             if prior.stage == "completed"
                 && let Some(result) = prior.payload.get("result")
             {
                 require_original_mlt_source(&prior)?;
+                require_original_motion_source(&prior)?;
                 check_motion_observation(Some(result))?;
                 manim_graph::validate_dispatch_source(&project, command, &args)?;
                 manim_graph::recheck_before_dispatch(&self.service, &project, command, &args)?;
@@ -6188,6 +6201,7 @@ impl ProductionCoordinator {
                 RootDispatchBudgetOutcome::Admitted(_) => {}
                 RootDispatchBudgetOutcome::AlreadyCompleted(prior) => {
                     require_original_mlt_source(&prior)?;
+                    require_original_motion_source(&prior)?;
                     check_motion_observation(prior.payload.get("result"))?;
                     let previous_result =
                         prior.payload.get("result").cloned().ok_or_else(|| {
@@ -6482,6 +6496,7 @@ enum ReceiptDispatchContext<'a> {
     ),
     Bound(&'a provider_binding::BoundMediaContext),
     SavedMaster(saved_media::SavedMasterReceiptContext),
+    MotionStart(saved_motion::SavedMotionReceiptContext),
     MotionObservation {
         generation: u64,
         saved: Option<saved_motion::SavedMotionReceiptContext>,
