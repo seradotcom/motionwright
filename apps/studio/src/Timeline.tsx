@@ -10,7 +10,7 @@ import type { TimecodeMode } from "./timecode";
 import { resolveTimelineSelection, timelineSelectionScope } from "./timelineSelection";
 import type { TimelineReturnPosition, TimelineSelection } from "./timelineSelection";
 import { timelineMarkerTime } from "./timelineMarkerTime";
-import { addTimelineTime, defaultTimelineView, packTimelineRanges, projectTimelineDuration, readTimelineView, snapTimelineTime,
+import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRanges, projectTimelineDuration, readTimelineView, sceneAtTimelineTime, snapTimelineTime,
   timelineExtraTracks, timelineTicks, timelineWindow, zoomTimeline, MAX_TIMELINE_HEIGHT, MIN_TIMELINE_HEIGHT } from "./timelineNavigation";
 import type { TimelineRangeEntry, TimelineSnap } from "./timelineNavigation";
 import "./timeline-navigation.css";
@@ -282,6 +282,8 @@ export default function Timeline({
   const duration = projectTimelineDuration(project);
   const windowRange = timelineWindow(duration, view);
   const position = (time: number) => ((time - windowRange.start) / windowRange.span) * 100 + "%";
+  const playheadPosition = playhead >= windowRange.start && playhead <= windowRange.end
+    ? `clamp(5px, ${position(playhead)}, calc(100% - 5px))` : null;
   const extras = useMemo(() => timelineExtraTracks(project, selectedProfileId, selectedSceneId, rate),
     [project, selectedProfileId, selectedSceneId, rate]);
   const heights = [24, 36, packTimelineRanges(extras.object).height, 28,
@@ -296,7 +298,7 @@ export default function Timeline({
       const value = Math.max(0,Math.min(duration,seconds(at)));
       exactSeek.current = seconds(at) === value ? { at, value } : null;
       setSelection(null); setPlayhead(value);
-      const target = sceneAtTime(value);
+      const target = sceneAtTimelineTime(project, value, duration);
       if (target && target.id !== selectedSceneId) selectScene(target.id, false);
     } catch (reason) { setViewWarning(reason instanceof Error ? reason.message : String(reason)); }
   };
@@ -311,6 +313,13 @@ export default function Timeline({
       const next = timelineWindow(duration, { ...current, start: value - visible.span / 2 });
       return { ...current, start: next.start };
     });
+  };
+  const seekToLastFrame = () => {
+    try {
+      seekToAddress(lastTimelineFrame(duration, rate));
+    } catch (reason) {
+      setViewWarning(reason instanceof Error ? reason.message : String(reason));
+    }
   };
   const ticks = timelineTicks(windowRange.start, windowRange.span, pixels, rate);
   // The Audio ledger retains every take. The VO lane represents the active
@@ -330,13 +339,6 @@ export default function Timeline({
     }),
   );
 
-  const sceneAtTime = (time: number) =>
-    project.scenes.find((scene) => {
-      const start = seconds(scene.start);
-      const end = start + seconds(scene.duration);
-      return time >= start && time < end;
-    }) ?? null;
-
   const selectAt = (
     time: number,
     nextSelection: TimelineSelection,
@@ -349,7 +351,7 @@ export default function Timeline({
     setSelection(nextSelection);
     const targetScene = sceneId
       ? project.scenes.find((scene) => scene.id === sceneId) ?? null
-      : sceneAtTime(bounded);
+      : sceneAtTimelineTime(project, bounded, duration);
     if (targetScene && targetScene.id !== selectedSceneId) {
       selectScene(targetScene.id, false);
     }
@@ -517,13 +519,14 @@ export default function Timeline({
           aria-label="Timeline navigation surface"
           data-view-start={windowRange.start}
           data-view-end={windowRange.end}
-          title="Drag to seek; middle-drag to pan. Left/right step frames, Page Up/Down pan, +/− zoom, Home/End seek."
+          title="Drag to seek; middle-drag to pan. Left/right step frames, Page Up/Down pan, +/− zoom, Home/End go to the first or last frame."
           onKeyDown={event => {
             if (event.target !== event.currentTarget) return;
             const actions: Record<string,() => void> = {
               ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
               PageUp: () => pan(-windowRange.span/2), PageDown: () => pan(windowRange.span/2),
-              Home: () => seek(0), End: () => seek(duration), "+": () => zoom(view.zoom*2), "=": () => zoom(view.zoom*2),
+              Home: () => seekToAddress({ num: "0", den: "1" }), End: seekToLastFrame,
+              "+": () => zoom(view.zoom*2), "=": () => zoom(view.zoom*2),
               "-": () => zoom(view.zoom/2), " ": togglePlayback,
             };
             if (actions[event.key]) { event.preventDefault(); event.stopPropagation(); actions[event.key](); }
@@ -552,11 +555,12 @@ export default function Timeline({
         >
           <div className="ruler">
             {ticks.map((tick) => (
-              <span key={tick} style={{ left: position(tick) }}>
+              <span key={tick} className={tick === windowRange.end ? "timeline-tick-end" : undefined}
+                style={{ left: position(tick) }}>
                 {windowRange.span < 10 ? formatTime(tick,rate,mode) : rulerTime(tick)}
               </span>
             ))}
-            <i className="timeline-playhead-flag" style={{ left: position(playhead) }} aria-hidden="true" />
+            {playheadPosition && <i className="timeline-playhead-flag" style={{ left: playheadPosition }} aria-hidden="true" />}
           </div>
           <div className="track scene-track">
             {project.scenes.map((scene, index) => {
@@ -734,7 +738,7 @@ export default function Timeline({
           </div>
           <RangeLane kind="review" entries={extras.review} selection={selection} position={position} span={windowRange.span}
             select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>
-          <div className="splice-line" style={{ left: position(playhead) }} aria-hidden="true" />
+          {playheadPosition && <div className="splice-line" style={{ left: playheadPosition }} aria-hidden="true" />}
         </div>
       </div>
     </section>

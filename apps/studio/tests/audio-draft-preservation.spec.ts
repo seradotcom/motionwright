@@ -149,6 +149,15 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   const repaired = await service.project(saved.id);
   expect(repaired.audio.transcript.find(item => item.id === segmentId)).toMatchObject({ text: "A short line.", start: segment.start, end: segment.end });
 
+  const otherProfile = repaired.deliverables[0];
+  await page.locator('button[data-profile-id="' + otherProfile.id + '"]').click();
+  await check.press("Enter");
+  await expect(report).toBeFocused();
+  await expect(report).toContainText(otherProfile.name);
+  await expect(report).not.toContainText("The original output profile is unavailable.");
+  await expect(report).not.toContainText("Reviewed cue");
+  expect(await service.project(saved.id)).toEqual(repaired);
+
   const alternatePath = testInfo.outputPath("synthetic-alternate-caption-take.wav");
   const alternatePcm = pcmWav();
   alternatePcm.writeInt16LE(4096, 44);

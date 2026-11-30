@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { defaultTimelineView,packTimelineRanges,readTimelineView,snapTimelineTime,
+import { defaultTimelineView,lastTimelineFrame,packTimelineRanges,readTimelineView,snapTimelineTime,
   timelineExtraTracks,timelineTicks,timelineWindow,zoomTimeline } from "./timelineNavigation";
 import { fixtureProject } from "./fixture";
 import { resolveTimelineSelection } from "./timelineSelection";
@@ -24,6 +24,11 @@ describe("shared Timeline viewport and saved-source lanes",()=>{
     expect(snapTimelineTime(project,100.10001,"frames",rate,0)).toEqual({num:"1001",den:"10"});
     expect(snapTimelineTime(project,3.334,"cues",rate,.01)).toEqual(project.audio.cues[0].at);
     expect(snapTimelineTime(project,3.334,"off",rate,.01)).not.toEqual(project.audio.cues[0].at);
+  });
+  it("keeps the final frame strictly inside aligned and fractional timeline ends", () => {
+    expect(lastTimelineFrame(36, { num: "30", den: "1" })).toEqual({ num: "1079", den: "30" });
+    expect(lastTimelineFrame(1.001, rate)).toEqual({ num: "29029", den: "30000" });
+    expect(lastTimelineFrame(1.015, rate)).toEqual({ num: "1001", den: "1000" });
   });
   it("bounds ruler density while every displayed tick remains on the chosen frame grid",()=>{
     const ticks=timelineTicks(100.05,1.25,1200,rate);

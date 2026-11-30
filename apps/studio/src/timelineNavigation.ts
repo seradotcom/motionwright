@@ -35,6 +35,11 @@ export function readTimelineView(raw: string | null): TimelineView {
     ? { ...view, height: v.height }
     : view;
 }
+export function lastTimelineFrame(duration: number, rate: RationalTime): RationalTime {
+  const index = Math.floor(duration * editorFps(rate));
+  const candidate = graphFrameTime(index, rate);
+  return index > 0 && seconds(candidate) >= duration ? graphFrameTime(index - 1, rate) : candidate;
+}
 export function timelineWindow(duration: number, view: TimelineView) {
   const span = Math.max(duration / view.zoom, Number.EPSILON);
   const start = Math.max(0, Math.min(duration - span, view.start));
@@ -92,6 +97,13 @@ export function projectTimelineDuration(project: Project): number {
     ...project.audio.cues.map(cue => seconds(cue.at)), ...sfx,
     ...project.reviews.filter(review => review.anchor.branch_id === project.active_branch).flatMap(review =>
       review.anchor.end ? [seconds(review.anchor.end)] : review.anchor.start ? [seconds(review.anchor.start)] : []));
+}
+export function sceneAtTimelineTime(project: Project, time: number, duration: number) {
+  return project.scenes.find(scene => {
+    const start = seconds(scene.start);
+    const end = start + seconds(scene.duration);
+    return time >= start && (time < end || (time === duration && end === duration));
+  }) ?? null;
 }
 export interface TimelineRangeEntry {
   key: string; selection: TimelineSelection; label: string; start: RationalTime; end: RationalTime;
