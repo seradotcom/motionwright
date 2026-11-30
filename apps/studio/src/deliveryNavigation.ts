@@ -18,6 +18,7 @@ export type DeliveryCanvasTarget =
   | { kind: "repair"; sceneId: string; sceneTime: number; profileId: string; nodeId: string };
 
 export interface DeliveryCaptionCue {
+  kind: "cue";
   profileId: string;
   takeId: string;
   segmentId: string;
@@ -26,15 +27,23 @@ export interface DeliveryCaptionCue {
   end: RationalTime;
   contents: string;
 }
+export interface DeliveryCaptionTranscript {
+  kind: "transcript";
+  profileId: string;
+  takeId: string | null;
+}
+
+export type DeliveryCaptionTarget = DeliveryCaptionCue | DeliveryCaptionTranscript;
+
 export interface DeliveryCaptionResume {
-  target: DeliveryCaptionCue;
+  target: DeliveryCaptionTarget;
   onResumed: () => void;
 }
 
 const captionCueContents = (segment: TranscriptSegment) => JSON.stringify([segment.text, segment.alignment, segment.emphasis ?? []]);
 
 export function deliveryCaptionCue(profileId: string, segment: TranscriptSegment, code: string): DeliveryCaptionCue {
-  return { profileId, takeId: segment.voice_track_id, segmentId: segment.id,
+  return { kind: "cue", profileId, takeId: segment.voice_track_id, segmentId: segment.id,
     code, start: segment.start, end: segment.end, contents: captionCueContents(segment) };
 }
 

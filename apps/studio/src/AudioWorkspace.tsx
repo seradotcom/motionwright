@@ -21,6 +21,7 @@ import NarrationTakeReview from "./NarrationTakeReview";
 import VoiceTakeAudition from "./VoiceTakeAudition";
 import type { AudioReviewActions } from "./audioReviewClock";
 import type { CraftAudioTarget } from "./craftLibrary";
+import type { DeliveryCaptionTranscript } from "./deliveryNavigation";
 import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
 import NativeOriginalMixReview from "./NativeOriginalMixReview";
 import type {
@@ -343,10 +344,13 @@ function MixEditor({ project, commit }: { project: Project; commit: Commit }) {
 type AudioWorkspaceProps = {
   craftContext?: CraftSourceContext;
   timelineRequest?: TimelineEditorRequest | null;
+  captionTranscript?: DeliveryCaptionTranscript;
   onTimelineRequestHandled?: (nonce: number) => void;
   audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void; project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
 
-function AudioRetainedDrafts({ project }: { project: Project }) {
+function AudioRetainedDrafts({ project, visibleTakeId, draftTakeId }: {
+  project: Project; visibleTakeId: string | null; draftTakeId: string | null | undefined;
+}) {
   const [copies, setCopies] = useState<AudioRecoveryCopy[]>([]), [error, setError] = useState<string | null>(null);
   const [limit, setLimit] = useState(12);
   const identity = audioProjectIdentity(project);
@@ -354,8 +358,8 @@ function AudioRetainedDrafts({ project }: { project: Project }) {
     const collected = new Map<string, AudioRecoveryCopy>();
     const accepts = (scope: string, group: AudioDraftGroup) => {
       if (scope !== audioDraftScope(project, group)) return false;
-      return !audioCanonicalFields(project, group) || (group.kind === "new-transcript" && group.voiceId !== project.audio.active_voice_track_id)
-        || (group.kind === "transcript" && group.voiceId !== project.audio.active_voice_track_id);
+      return !audioCanonicalFields(project, group) || (group.kind === "new-transcript" && group.voiceId !== draftTakeId)
+        || (group.kind === "transcript" && group.voiceId !== visibleTakeId);
     };
     try {
       const storage = window.localStorage;
@@ -391,7 +395,7 @@ function AudioRetainedDrafts({ project }: { project: Project }) {
     window.addEventListener("storage", listener); window.addEventListener("motionwright-audio-draft", listener);
     return () => { window.removeEventListener("storage", listener); window.removeEventListener("motionwright-audio-draft", listener); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project]);
+  }, [project, visibleTakeId, draftTakeId]);
   if (!copies.length && !error) return null;
   return <section className="audio-editor-section" aria-label="Retained audio drafts">
     <header><div><strong>Retained audio drafts</strong><span>Inputs from removed items or another take remain available. They never recreate a removed source automatically.</span></div></header>
@@ -428,6 +432,7 @@ function AudioWorkspaceEditor({
   onCraftTargetHandled,
   timelineRequest,
   onTimelineRequestHandled,
+  captionTranscript,
 }: AudioWorkspaceProps) {
   const workspace = useRef<HTMLElement>(null);
   const soundPreset = craftTarget === "focus-hit" || craftTarget === "transition-tail" ? craftTarget : undefined;
@@ -456,13 +461,29 @@ function AudioWorkspaceEditor({
   const audioTarget = resolveTimelineSelection(project, audioRequest?.selection ?? null);
   const requestedTranscript = audioTarget?.kind === "transcript"
     ? project.audio.transcript.find(segment => segment.id === audioTarget.id) : undefined;
-  const [viewedTakeId, setViewedTakeId] = useState<string | null>(null);
+  const [viewedTakeId, setViewedTakeId] = useState<string | null>(captionTranscript?.takeId ?? null);
   const viewedTake = project.audio.voice_tracks.find(track =>
     track.id === (requestedTranscript?.voice_track_id ?? viewedTakeId) && track.id !== activeId);
-  const transcriptSegments = viewedTake
+  const missingCaptionTake = Boolean(captionTranscript?.takeId && viewedTakeId === captionTranscript.takeId
+    && !viewedTake && active?.id !== captionTranscript.takeId);
+  const visibleTakeId = missingCaptionTake ? null : viewedTake?.id ?? activeId;
+  const draftTakeId = missingCaptionTake || (viewedTake && viewedTake.id !== captionTranscript?.takeId)
+    ? undefined : visibleTakeId;
+  const transcriptSegments = missingCaptionTake ? [] : viewedTake
     ? project.audio.transcript.filter(segment => segment.voice_track_id === viewedTake.id)
       .sort((left, right) => valueOf(left.start) - valueOf(right.start))
     : activeSegments;
+  const transcriptHeading = useRef<HTMLElement>(null);
+  const voiceHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!captionTranscript) return;
+    const section = transcriptHeading.current?.closest(".audio-transcript-section");
+    const firstInput = section?.querySelector<HTMLElement>("#new-transcript-text:not(:disabled)");
+    const heading = captionTranscript.takeId ? transcriptHeading.current : voiceHeading.current;
+    const target = captionTranscript.takeId && !section?.querySelector(".audio-transcript-row")
+      ? firstInput ?? heading : heading;
+    target?.focus();
+  }, [captionTranscript]);
   const finishAudioRequest = () => {
     if (audioRequest) onTimelineRequestHandled?.(audioRequest.nonce);
   };
@@ -575,7 +596,7 @@ function AudioWorkspaceEditor({
         )}
       </nav>
       <section className="audio-section" id="audio-voice-section" aria-labelledby="audio-voice-heading">
-        <h3 className="audio-section-heading" id="audio-voice-heading" tabIndex={-1}>{audioSections[0].label}</h3>
+        <h3 ref={voiceHeading} className="audio-section-heading" id="audio-voice-heading" tabIndex={-1}>{audioSections[0].label}</h3>
         {sourceLocked && <div className="audio-truth-line" role="status">
           <strong>Original narration is protected.</strong>
           Release the recorded source to import another voice or edit transcript timing and cues.
@@ -706,14 +727,16 @@ function AudioWorkspaceEditor({
 
             <section className="audio-editor-section audio-transcript-section">
               <header>
-                <div><strong tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong></div>
-                {viewedTake
+                <div><strong ref={transcriptHeading} tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong></div>
+                {viewedTake || missingCaptionTake
                   ? <button type="button" className="button compact" onClick={() => setViewedTakeId(null)}>Back to active take</button>
                   : active && <span>{active.label}</span>}
               </header>
               {viewedTake && <p className="production-help">Viewing {viewedTake.label}</p>}
+              {missingCaptionTake && <p role="status" className="production-help">The original take is no longer saved.</p>}
               {transcriptSegments.map(segment => <TranscriptRow key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })} segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
-              {!viewedTake && <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>}
+              {draftTakeId !== undefined &&
+                <NewTranscript key={draftTakeId ?? "no-voice"} project={project} commit={commit} voiceId={draftTakeId}/>}
             </section>
 
             <section className="audio-editor-section">
@@ -737,7 +760,7 @@ function AudioWorkspaceEditor({
           focusProfileId={audioTarget?.kind === "music" ? audioTarget.id : undefined} onProfileFocused={finishAudioRequest}/>
         <MixEditor project={project} commit={commit}/>
       </section>
-      <AudioRetainedDrafts project={project}/>
+      <AudioRetainedDrafts project={project} visibleTakeId={visibleTakeId} draftTakeId={draftTakeId}/>
     </section>
   );
 }

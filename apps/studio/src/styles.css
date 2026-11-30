@@ -4890,6 +4890,10 @@ select:focus {
   .delivery-profile-workbench .delivery-field-grid { grid-template-columns: minmax(0, 1fr); }
   .deliver-view [id^="delivery-"] { scroll-margin-block-start: 82px; }
 }
+@container (max-width: 280px) {
+  .delivery-profile-layout { gap: 12px; }
+  .delivery-profile-index { max-block-size: 7rem; }
+}
 .delivery-feedback {
   position: sticky;
   bottom: 8px;
