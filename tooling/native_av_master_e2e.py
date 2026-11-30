@@ -39,7 +39,7 @@ GITHUB_SHA = os.environ.get("GITHUB_SHA", "unknown")
 FIXTURE = os.environ.get("MOTIONWRIGHT_E2E_FIXTURE", "baseline")
 WAIT_TEST_BIN = os.environ.get("MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN")
 WAIT_CUTOFF = os.environ.get("MOTIONWRIGHT_LIVE_WAIT_CUTOFF", "polled")
-if WAIT_TEST_BIN and (FIXTURE != "baseline" or WAIT_CUTOFF not in {"acknowledged", "polled", "continuation"}):
+if WAIT_TEST_BIN and (FIXTURE != "baseline" or WAIT_CUTOFF not in {"acknowledged", "polled", "continuation", "segment-wait"}):
     raise SystemExit("live render wait requires the baseline fixture and a known cutoff")
 HERO_ASPECTS = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080),
                 "split-landscape": (1920, 1080), "split-portrait": (1080, 1920),
@@ -149,7 +149,7 @@ def verify_live_render_wait(
 ) -> None:
     case = (
         "live_motion_continues_only_unstarted_segments_after_store_reopen"
-        if WAIT_CUTOFF == "continuation"
+        if WAIT_CUTOFF in {"continuation", "segment-wait"}
         else "live_motion_wait_recovers_original_job_after_store_reopen"
     )
     name = "production::tests::root_budget_productive_tests::" + case
@@ -166,7 +166,7 @@ def verify_live_render_wait(
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=300 if WAIT_CUTOFF == "continuation" else 180,
+            timeout=300 if WAIT_CUTOFF in {"continuation", "segment-wait"} else 180,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):

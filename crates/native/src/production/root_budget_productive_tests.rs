@@ -220,6 +220,9 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
     })
     .await
     .unwrap();
+    let SavedMotionWaitResult::Complete(capture) = capture else {
+        panic!("expected a complete single-segment capture");
+    };
     assert_eq!(capture.frame_count, 60);
     drop(recovering);
     drop(reopened);
@@ -327,7 +330,13 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
 
     println!("live-motion-wait-phase=render");
     let mut coordinator = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
-    coordinator.motion_test_stop_before_segment = Some(1);
+    let stopped_before_verification =
+        std::env::var("MOTIONWRIGHT_LIVE_WAIT_CUTOFF").as_deref() == Ok("segment-wait");
+    if stopped_before_verification {
+        coordinator.motion_wait_test_poll_limit = Some(0);
+    } else {
+        coordinator.motion_test_stop_before_segment = Some(1);
+    }
     assert!(
         coordinator
             .render_motion_canvas_segments(project.id, &stamp, &request, profile, &options)
@@ -340,6 +349,31 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
     println!("live-motion-wait-phase=reopen");
     let reopened = StudioService::open(path).unwrap();
     let coordinator = ProductionCoordinator::new(reopened.clone(), connection.clone()).unwrap();
+    let original_key = format!("{request}:motion:0:render-start");
+    let original_pair = reopened
+        .original_production_receipt_pair(project.id, &original_key)
+        .unwrap();
+    if stopped_before_verification {
+        let job_ref = original_pair[1].payload["result"]["data"]["job_ref"]
+            .as_str()
+            .unwrap();
+        println!("live-motion-wait-phase=observe");
+        let outcome = tokio::time::timeout(Duration::from_secs(45), async {
+            loop {
+                if let Some(outcome) = coordinator
+                    .verify_completed_motion_wait(project.id, &stamp, &original_key, job_ref)
+                    .await
+                    .unwrap()
+                {
+                    break outcome;
+                }
+                sleep(Duration::from_millis(250)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(matches!(outcome, SavedMotionWaitResult::Continuation(_)));
+    }
     let inventory = coordinator
         .saved_motion_capture_inventory(project.id, &stamp, profile)
         .unwrap();
@@ -347,10 +381,6 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
     let partial = inventory.continuation.unwrap();
     assert_eq!(partial.request_id.to_string(), request);
     assert_eq!((partial.completed_segments, partial.segment_count), (1, 2));
-    let original_key = format!("{request}:motion:0:render-start");
-    let original_pair = reopened
-        .original_production_receipt_pair(project.id, &original_key)
-        .unwrap();
     let root_id = serde_json::from_value(
         original_pair[0].payload["original_motion_reopen"]["source"]["root_id"].clone(),
     )

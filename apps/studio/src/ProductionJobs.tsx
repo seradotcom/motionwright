@@ -154,7 +154,7 @@ export interface JobsReturnView {
 function JobRow({
   job, open, onSelect, desktopMode, readingOriginal, originalReadUnavailable, originalRead, onReadOriginalStatus,
   onCloseMlt, closeBusy, closePending, closure,
-  onOpenPreview, previewBusy, previewPending, previewError, previewButtonRef,
+  onOpenPreview, previewBusy, previewPending, previewError, previewMessage, focusPreviewMessage, previewButtonRef,
   sourceProfile, onOpenProfile, profileButtonRef, focusOnOpen, onOpenFocusHandled,
 }: {
   job: ProductionJobProjection;
@@ -178,6 +178,8 @@ function JobRow({
   previewBusy: boolean;
   previewPending: boolean;
   previewError?: string;
+  previewMessage?: string;
+  focusPreviewMessage?: boolean;
   previewButtonRef?: Ref<HTMLButtonElement>;
 }) {
   const detailId = useId();
@@ -198,6 +200,10 @@ function JobRow({
       statusResult.current?.focus();
     }
   }, [originalRead]);
+  const previewStatus = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (focusPreviewMessage) previewStatus.current?.focus();
+  }, [focusPreviewMessage, previewMessage]);
   const progress = job.progress && (job.progress.total == null
     ? String(job.progress.completed) : job.progress.completed + " / " + job.progress.total);
   const checkOriginal = desktopMode && canCheckOriginalStatus(job);
@@ -207,7 +213,7 @@ function JobRow({
     ? observation.provider_state : "unknown";
   const localWait = localMotionWaitEnded(job);
   const canVerifyWait = checkOriginal && !!job.source_profile_id
-    && (job.full_motion_render === "final_segment" || (localWait && !job.full_motion_render))
+    && (!!job.full_motion_render || localWait) && !previewMessage
     && observedState === "succeeded_unverified";
   const closeReceipt = () => {
     onSelect(false);
@@ -283,7 +289,9 @@ function JobRow({
             {canVerifyWait && <button type="button" className="button compact" ref={previewButtonRef}
               aria-disabled={previewBusy} aria-busy={previewPending}
               onClick={() => { if (!previewBusy) onOpenPreview(job, true); }}>
-              {previewPending ? "Verifying original preview…" : "Verify original output"}
+              {job.full_motion_render === "segment"
+                ? previewPending ? "Verifying segment…" : "Verify finished segment"
+                : previewPending ? "Verifying original preview…" : "Verify original output"}
             </button>}
             {desktopMode && canOpenOriginalPreview(job) && <button type="button" className="button compact"
               ref={previewButtonRef} aria-disabled={previewBusy} aria-busy={previewPending}
@@ -295,6 +303,7 @@ function JobRow({
               onClick={() => onCloseMlt(job)}>{closePending ? "Waiting for Broker…" : "Request MLT project closure"}</button>}
           </div>
           {previewError && <p className="job-secondary-state" role="alert">{previewError}</p>}
+          {previewMessage && <p ref={previewStatus} tabIndex={-1} className="job-secondary-state" role="status">{previewMessage}</p>}
           {closePending ? <p role="status" className="job-secondary-state">
             When prompted, answer in the original Semwright Broker approval console.
           </p> : closure && <p role="status" className="job-secondary-state">{mltCloseLabels[closure]}</p>}
@@ -381,7 +390,7 @@ export default function ProductionJobsWorkspace({
   const previewScopeRef = useRef(previewScope);
   previewScopeRef.current = previewScope;
   const activePreview = useRef<{ scope: string } | null>(null);
-  const [previewRead, setPreviewRead] = useState<{ scope: string; jobKey: string; busy: boolean; error?: string } | null>(null);
+  const [previewRead, setPreviewRead] = useState<{ scope: string; jobKey: string; busy: boolean; error?: string; message?: string; focusMessage?: boolean } | null>(null);
   const currentPreviewRead = previewRead?.scope === previewScope ? previewRead : null;
   useEffect(() => () => {
     if (activePreview.current) previewGuard.current.cancel(activePreview.current);
@@ -693,19 +702,44 @@ export default function ProductionJobsWorkspace({
     const ticket = previewGuard.current.begin(previewScope);
     activePreview.current = ticket;
     const stillCurrent = () => previewGuard.current.isCurrent(ticket, previewScopeRef.current);
+    const launcher = document.activeElement;
     setPreviewRead({ scope: previewScope, jobKey, busy: true });
+    const clearWait = (profileId: string) => {
+      const waitKey = JSON.stringify([project.id, project.generation, project.active_branch, project.revision, profileId]);
+      const wait = motionRenderWaits.read(waitKey);
+      if (!wait || !isOriginalMotionJob(project, profileId, wait.requestId, job)) return false;
+      motionRenderWaits.save(waitKey, null);
+      return true;
+    };
+    const verifyOriginal = async () => {
+      const verified = await verifySavedMotionWait(project, job);
+      if (verified && "completed_segments" in verified) {
+        if (stillCurrent() && job.source_profile_id) {
+          clearWait(job.source_profile_id);
+          setPreviewRead({
+            scope: previewScope, jobKey, busy: false,
+            message: verified.completed_segments + " of " + verified.segment_count
+              + " segments verified. Continue the cut from the saved capture in Deliver.",
+            focusMessage: launcher === document.activeElement,
+          });
+          refreshRef.current();
+        }
+        return null;
+      }
+      return { deliverable_id: job.source_profile_id, capture: verified };
+    };
     try {
       const inventory = verifyWait
-        ? { deliverable_id: job.source_profile_id, capture: await verifySavedMotionWait(project, job) }
+        ? await verifyOriginal()
         : await readSavedMotionJobCapture(project, job).catch(async cause => {
           if (!stillCurrent() || !job.source_profile_id) throw cause;
           const pending = (await readNativeProductionAdmission(project)).blocked;
           if (!stillCurrent() || !pending?.original_motion_request_id
             || pending.deliverable_id !== job.source_profile_id
             || !isOriginalMotionJob(project, job.source_profile_id, pending.original_motion_request_id, job)) throw cause;
-          return { deliverable_id: job.source_profile_id, capture: await verifySavedMotionWait(project, job) };
+          return verifyOriginal();
         });
-      if (!stillCurrent()) return;
+      if (!inventory || !stillCurrent()) return;
       if (!inventory.capture || !inventory.deliverable_id) throw new Error("The original job has no complete saved preview yet.");
       if (job.source_profile_id && inventory.deliverable_id !== job.source_profile_id) {
         throw new Error("The original preview has a different saved profile.");
@@ -722,12 +756,7 @@ export default function ProductionJobsWorkspace({
       if (matches.length !== 1 || !scene || !frame || frame.segmentId !== segment.segment_id) {
         throw new Error("The recovered preview does not match the original job.");
       }
-      const waitKey = JSON.stringify([project.id, project.generation, project.active_branch, project.revision, inventory.deliverable_id]);
-      const wait = motionRenderWaits.read(waitKey);
-      if (wait && isOriginalMotionJob(project, inventory.deliverable_id, wait.requestId, job)) {
-        motionRenderWaits.save(waitKey, null);
-        refreshRef.current();
-      }
+      if (clearWait(inventory.deliverable_id)) refreshRef.current();
       setPreviewRead(null);
       onOpenPreview(evidence, scene.id, frame.token, origin);
     } catch (reason) {
@@ -984,6 +1013,7 @@ export default function ProductionJobsWorkspace({
                 previewBusy={currentPreviewRead?.busy === true}
                 previewPending={preview?.busy === true}
                 previewError={preview?.error}
+                previewMessage={preview?.message} focusPreviewMessage={preview?.focusMessage}
                 sourceProfile={profile?.name}
                 onOpenProfile={profile ? () => onOpenProfile(profile.id, rememberJobView(jobKey, "profile")) : undefined}
                 profileButtonRef={restoredLauncher === "profile" ? restoredButton : undefined}

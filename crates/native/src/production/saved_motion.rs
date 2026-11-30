@@ -272,6 +272,13 @@ pub struct SavedMotionContinuationHint {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum SavedMotionWaitResult {
+    Complete(SavedMotionCaptureHint),
+    Continuation(SavedMotionContinuationHint),
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct SavedMotionCaptureInventory {
     pub schema: &'static str,
     pub project_id: Uuid,
@@ -317,6 +324,19 @@ struct CaptureSource {
 }
 
 impl CaptureSource {
+    fn continuation_hint(&self) -> NativeResult<SavedMotionContinuationHint> {
+        let request_id = Uuid::parse_str(&self.base.request_id)
+            .ok()
+            .filter(|id| !id.is_nil() && id.to_string() == self.base.request_id)
+            .ok_or_else(|| invalid("Saved render does not have its original Desktop request"))?;
+        Ok(SavedMotionContinuationHint {
+            receipt_id: self.receipt_id,
+            request_id,
+            completed_segments: self.evidence.segments.len(),
+            segment_count: self.base.segment_count,
+        })
+    }
+
     fn hint(&self) -> NativeResult<SavedMotionCaptureHint> {
         Ok(SavedMotionCaptureHint {
             receipt_id: self.receipt_id,
@@ -718,7 +738,7 @@ impl ProductionCoordinator {
         expected: &RevisionStamp,
         start_request_id: &str,
         requested_job: &str,
-    ) -> NativeResult<Option<SavedMotionCaptureHint>> {
+    ) -> NativeResult<Option<SavedMotionWaitResult>> {
         let _lease = FullMotionRenderLease::claim(&self.active_motion_projects, project_id)?;
         let project = require_current(self, project_id, expected)?;
         let (request, suffix) = start_request_id
@@ -746,7 +766,7 @@ impl ProductionCoordinator {
         else {
             return self
                 .saved_motion_capture_for_job(project_id, expected, start_request_id, requested_job)
-                .map(|inventory| inventory.capture);
+                .map(|inventory| inventory.capture.map(SavedMotionWaitResult::Complete));
         };
         let status_prefix = format!("{prefix}:render-status:");
         let local_wait = wait.command == "driver.motion-canvas.render.status"
@@ -785,10 +805,11 @@ impl ProductionCoordinator {
         if SavedMotionReceiptContext::from_receipt(first_dispatch)?.as_ref() != Some(&context)
             || context.index != 0
             || context.source.request_id != request
-            || index + 1 != context.source.segment_count
+            || index >= context.source.segment_count
+            || (index + 1 != context.source.segment_count && context.source.schema != SCHEMA)
         {
             return Err(invalid(
-                "The saved attempt does not cover a complete output",
+                "The saved attempt does not belong to the retained render",
             ));
         }
         let base = context.source;
@@ -968,7 +989,7 @@ impl ProductionCoordinator {
                 base.deliverable_id,
                 None,
                 Some(&wait),
-                false,
+                true,
             )?
             .ok_or_else(|| invalid("The original Film capture is incomplete"))?;
         let proof = self
@@ -986,7 +1007,13 @@ impl ProductionCoordinator {
                 .close_verified_motion_wait(&wait, proof.id, &watermark)
                 .map_err(storage_error)?;
         }
-        saved.hint().map(Some)
+        let output = if saved.evidence.segments.len() == saved.base.segment_count {
+            SavedMotionWaitResult::Complete(saved.hint()?)
+        } else {
+            self.saved_motion_continuation_root(&project, &saved)?;
+            SavedMotionWaitResult::Continuation(saved.continuation_hint()?)
+        };
+        Ok(Some(output))
     }
 
     pub fn saved_motion_capture_for_job(
@@ -1091,18 +1118,7 @@ impl ProductionCoordinator {
             }
             Some(source) if source.base.schema == SCHEMA => {
                 self.saved_motion_continuation_root(&project, &source)?;
-                let request_id = Uuid::parse_str(&source.base.request_id)
-                    .ok()
-                    .filter(|id| !id.is_nil() && id.to_string() == source.base.request_id);
-                (
-                    None,
-                    request_id.map(|request_id| SavedMotionContinuationHint {
-                        receipt_id: source.receipt_id,
-                        request_id,
-                        completed_segments: source.evidence.segments.len(),
-                        segment_count: source.base.segment_count,
-                    }),
-                )
+                (None, source.continuation_hint().ok())
             }
             _ => (None, None),
         };
