@@ -629,7 +629,10 @@ export default function Timeline({
           <TimelineMarkerEditor marker={selectedMarker} project={project} rate={rate} mode={mode}
             commit={commitMarker} refresh={refreshMarkerProject} />
           {desktopMode && <TimelineSceneTiming project={project} sceneId={selectedSceneId} playhead={playhead} rate={rate} mode={mode}
-            commit={commitSceneTiming} refresh={refreshMarkerProject} onSaved={id => selectScene(id, false)} />}
+            commit={commitSceneTiming} refresh={refreshMarkerProject} onSaved={(id, start) => {
+              selectScene(id, false);
+              if (start) setPlayhead(seconds(start), false);
+            }} />}
         </div>
         {(returnNotice || viewWarning || extras.issues.length > 0) && <span className="timeline-view-warning" role="status">{returnNotice || viewWarning || extras.issues.join(", ")}</span>}
       </div>

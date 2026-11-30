@@ -19,7 +19,7 @@ interface Props {
   mode: TimecodeMode;
   commit: (project: Project, change: SceneTimingChange, requestId: string) => Promise<Project>;
   refresh: (project: Project) => Promise<Project>;
-  onSaved: (id: string) => void;
+  onSaved: (id: string, start?: RationalTime) => void;
 }
 
 type Operation = "split" | "trim" | "history";
@@ -50,6 +50,8 @@ function confirmEdit(next: Project, preview: Preview): string | null {
 
 export default function TimelineSceneTiming({ project, sceneId, playhead, rate, mode, commit, refresh, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const positionField = useRef<HTMLInputElement>(null);
+  const [position, setPosition] = useState("");
   const running = useRef(false);
   const scope = timelineSelectionScope(project);
   const [operation, setOperation] = useState<Operation>("split");
@@ -101,6 +103,22 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
     }
   };
 
+  const previewPosition = async (requested: "split" | "trim", address: string) => {
+    if (!scene) return;
+    setPreview(null);
+    const at = parseEditorSeekTime(address, rate, mode);
+    const frames = BigInt(at.num) * BigInt(rate.num);
+    const frameUnit = BigInt(at.den) * BigInt(rate.den);
+    if (frames % frameUnit !== 0n) throw new Error("Enter a position on an editor frame.");
+    if (requested === "split") {
+      const change = { type: "split_scene", scene_id: scene.id, right_scene_id: crypto.randomUUID(), at } as const;
+      setPreview({ operation: requested, ...await previewSceneSplit(project, change) });
+    } else {
+      const change = { type: "trim_scene_end", scene_id: scene.id, at } as const;
+      setPreview({ operation: requested, ...await previewSceneTrim(project, change) });
+    }
+  };
+
   const open = (requested: Operation) => {
     if (running.current) return;
     setPreview(null);
@@ -112,22 +130,20 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
     setOperation(records?.length ? operationFor(records[0].change) : requested);
     dialog.current?.showModal();
     if (!scene || !records || records.length) return;
-    void perform(async () => {
-      if (requested === "history") {
+    if (requested === "history") {
+      void perform(async () => {
         const recent = await projectHistoryRecent(project, project.revision, 64);
         setHistory(recent.filter(event => event.change.scene_id === scene.id && event.change.source
           && (event.change.type === "trim_scene_end" || event.change.type === "reverse_scene_trim")));
-        return;
-      }
-      const at = parseEditorSeekTime(projectFrameIndex(playhead, rate) + "f", rate, "ndf");
-      if (requested === "split") {
-        const change = { type: "split_scene", scene_id: scene.id, right_scene_id: crypto.randomUUID(), at } as const;
-        setPreview({ operation: requested, ...await previewSceneSplit(project, change) });
-      } else {
-        const change = { type: "trim_scene_end", scene_id: scene.id, at } as const;
-        setPreview({ operation: requested, ...await previewSceneTrim(project, change) });
-      }
+      });
+      return;
+    }
+    const frameAddress = projectFrameIndex(playhead, rate) + "f";
+    setPosition(formatEditorTimecode(playhead, rate, mode));
+    requestAnimationFrame(() => {
+      if (dialog.current?.open) positionField.current?.focus();
     });
+    void perform(() => previewPosition(requested, frameAddress));
   };
 
   const inspectTrim = (event: ProjectEvent) => {
@@ -156,7 +172,7 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
         throw new Error("The original " + labelFor(preview.operation) + " response could not be confirmed. Check its saved receipt.");
       }
       finishSceneTiming(window.localStorage, project, attempt);
-      onSaved(selected);
+      onSaved(selected, preview.operation === "split" ? preview.at : undefined);
       setNotice(preview.operation === "split" ? "Scene split saved."
         : preview.operation === "trim" ? "Scene trim saved."
           : extendsScene ? "Scene trim undone." : "Scene trim redone.");
@@ -177,8 +193,10 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
       if (known) {
         if (!advanced) throw new Error("Refresh the saved project before using the original " + original + " receipt.");
         finishSceneTiming(window.localStorage, project, attempt);
-        const selected = attempt.change.type === "split_scene" ? attempt.change.right_scene_id : attempt.change.scene_id;
-        if (saved.scenes.some(item => item.id === selected)) onSaved(selected);
+        const split = attempt.change.type === "split_scene";
+        const selected = saved.scenes.find(item => item.id === (attempt.change.type === "split_scene"
+          ? attempt.change.right_scene_id : attempt.change.scene_id));
+        if (selected) onSaved(selected.id, split ? selected.start : undefined);
         setNotice("The original " + original + " was confirmed.");
         setPreview(null);
         dialog.current?.close();
@@ -208,8 +226,29 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
     <dialog ref={dialog} className="timeline-marker-dialog" aria-labelledby="timeline-scene-timing-title"
       onCancel={event => { if (busy) event.preventDefault(); }}>
       <h2 id="timeline-scene-timing-title">{title}</h2>
+      {scene && operation !== "history" && attempts.length === 0 && (
+        <form className="scene-timing-address" onSubmit={event => {
+          event.preventDefault();
+          void perform(() => previewPosition(operation, position));
+        }}>
+          <label>
+            {operation === "split" ? "Cut position" : "New scene end"}
+            <input ref={positionField} value={position} maxLength={96} readOnly={busy}
+              aria-invalid={fault ? true : undefined}
+              aria-describedby={fault ? "scene-timing-fault" : undefined}
+              onChange={event => {
+                setPosition(event.target.value);
+                setPreview(null);
+                setFault(null);
+              }} />
+          </label>
+          <button type="submit" className="button compact" disabled={busy || !position.trim()}>
+            {operation === "split" ? "Preview cut" : "Preview trim"}
+          </button>
+        </form>
+      )}
       {busy && <p role="status">Checking the saved scene…</p>}
-      {fault && <p role="alert">{fault}</p>}
+      {fault && <p id="scene-timing-fault" role="alert">{fault}</p>}
       {attempts.map(attempt => <div key={attempt.requestId} className="marker-recovery-list">
         <span>Original scene {labelFor(operationFor(attempt.change))} from revision {attempt.revision}</span>
         <button type="button" className="button compact" disabled={busy}
@@ -225,8 +264,8 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
       {preview && attempts.length === 0 && <div className="marker-recovery-list">
         <p>{scene?.name} at {formatEditorTimecode(seconds(preview.at), rate, mode)}</p>
         {preview.operation === "split" ? <>
-          <p>{seconds(preview.left_duration).toFixed(3)} s before and {seconds(preview.right_duration).toFixed(3)} s after.</p>
-          <p>Both scenes keep their editable objects and the absolute positions of their beats. The cut keeps later scenes and audio on the same clock.</p>
+          <p>{formatBeatTime(preview.left_duration)} s before and {formatBeatTime(preview.right_duration)} s after.</p>
+          <p>Both scenes keep editable objects. Beats, later scenes and audio keep their existing times.</p>
           {preview.animated_objects > 0 && <p>The continuation starts with the pose at the cut. Active motion keeps its timing, and constant portions become static poses.</p>}
         </> : <>
           <p>{formatBeatTime(preview.old_duration)} s → {formatBeatTime(preview.new_duration)} s</p>

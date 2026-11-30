@@ -122,6 +122,12 @@
 .timeline-marker-dialog label,
 .marker-recovery-list { display: grid; gap: 8px; }
 .timeline-marker-dialog label { color: var(--muted); font-size: 12px; }
+.timeline-marker-dialog .scene-timing-address {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  margin-block-end: 12px;
+}
+.scene-timing-address input { min-inline-size: 0; font-variant-numeric: tabular-nums; }
 .timeline-marker-dialog p { margin: 4px 0; color: var(--muted); font-size: 12px; }
 .timeline-marker-dialog > button { margin-top: 12px; }
 .marker-recovery-list section { padding-block: 8px; border-block-end: 1px solid var(--border); }
