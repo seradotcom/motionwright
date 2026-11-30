@@ -7958,6 +7958,36 @@ mod tests {
         }
         project.scenes[0].nodes.push(shape);
         let cut = RationalTime::new(1, 2).unwrap();
+        let mut shortened = project.clone();
+        shortened
+            .apply_change(&Change::TrimSceneEnd {
+                scene_id,
+                at: cut,
+                source: Some(motionwright_domain::SceneTrimSource {
+                    request_id: Uuid::now_v7(),
+                    duration: project.scenes[0].duration,
+                }),
+            })
+            .unwrap();
+        let cropped = build_motion_canvas_segments(
+            &shortened,
+            shortened.deliverables[0].id,
+            &fixture_options(&shortened),
+        )
+        .unwrap();
+        assert_eq!(cropped[0].frame_count, 45);
+        assert_eq!(shortened.scenes[1].start, cut);
+        let cropped_plan = realize(&cropped[0].film).unwrap();
+        let text = subject_id(shortened.scenes[0].nodes[0].id, None);
+        assert!(cropped_plan.instructions.iter().any(|instruction| {
+            instruction.start == RationalTime::ZERO
+                && instruction.duration == cut
+                && matches!(&instruction.operation,
+                    semwright_motion_authoring::NativeOp::Tween {
+                        target, channel: semwright_motion_authoring::Channel::Position, ..
+                    } if target == &text)
+        }));
+
         project
             .apply_change(&Change::SplitScene {
                 scene_id,

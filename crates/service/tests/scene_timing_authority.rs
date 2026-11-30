@@ -845,6 +845,152 @@ fn scene_split_persists_linear_geometry_through_the_cut() {
 }
 
 #[test]
+fn animated_trim_restores_original_motion_from_its_receipt() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("animated-trim.sqlite3");
+    let service = StudioService::open(&database).unwrap();
+    let initial = project(&service);
+    let scene_id = initial.scenes[0].id;
+    let node_id = uuid::Uuid::new_v4();
+    let cut = time(3, 2);
+    let motion = |at, x| {
+        [
+            CanvasKeyframe {
+                at,
+                property: MotionProperty::X,
+                value: x,
+                interpolation: MotionInterpolation::Linear,
+            },
+            CanvasKeyframe {
+                at,
+                property: MotionProperty::Y,
+                value: 400.0,
+                interpolation: MotionInterpolation::Linear,
+            },
+        ]
+    };
+    let original = apply(
+        &service,
+        &initial,
+        "author-motion",
+        Change::AddCanvasNode {
+            scene_id,
+            node: CanvasNode {
+                id: node_id,
+                name: "Moving panel".into(),
+                kind: "rectangle".into(),
+                parent_id: None,
+                x: 720.0,
+                y: 400.0,
+                width: 300.0,
+                height: 80.0,
+                rotation_deg: 0.0,
+                opacity: 1.0,
+                text: None,
+                coordinate_space: CoordinateSpace::ProjectPixels,
+                z_index: 0,
+                style: NodeStyle::default(),
+                relations: vec![],
+                property_locks: Default::default(),
+                keyframes: [motion(RationalTime::ZERO, 600.0), motion(time(3, 1), 720.0)].concat(),
+            },
+        },
+    );
+    let request = serde_json::from_value(serde_json::json!({
+        "project_id": original.id, "generation": original.generation,
+        "branch_id": original.active_branch, "revision": original.revision,
+        "scene_id": scene_id, "at": cut,
+    }))
+    .unwrap();
+    let preview = serde_json::to_value(service.preview_scene_trim(&request).unwrap()).unwrap();
+    assert_eq!(preview["animated_objects"], 1);
+    assert_eq!(service.project(original.id).unwrap(), original);
+
+    let trim_id = uuid::Uuid::new_v4();
+    let trimmed = apply(
+        &service,
+        &original,
+        &trim_id.to_string(),
+        Change::TrimSceneEnd {
+            scene_id,
+            at: cut,
+            source: Some(SceneTrimSource {
+                request_id: trim_id,
+                duration: time(7, 1),
+            }),
+        },
+    );
+    let node = &trimmed.scenes[0].nodes[0];
+    assert_eq!(node.x, 660.0);
+    assert_eq!(
+        node.keyframes,
+        [motion(RationalTime::ZERO, 600.0), motion(cut, 660.0)].concat()
+    );
+    assert_eq!(trimmed.scenes[1].start, cut);
+    let edited = apply(
+        &service,
+        &trimmed,
+        "unrelated-marker",
+        Change::AddMarker {
+            label: "Keep this reference".into(),
+            at: time(11, 1),
+        },
+    );
+    drop(service);
+
+    let service = StudioService::open(&database).unwrap();
+    let reverse =
+        |source_revision, current_duration, duration, request_id| Change::ReverseSceneTrim {
+            scene_id,
+            source_revision,
+            source: SceneTrimSource {
+                request_id,
+                duration: current_duration,
+            },
+            duration,
+        };
+    let undo_id = uuid::Uuid::new_v4();
+    let restored = apply(
+        &service,
+        &edited,
+        &undo_id.to_string(),
+        reverse(trimmed.revision, cut, time(7, 1), undo_id),
+    );
+    assert_eq!(restored.scenes, original.scenes);
+    assert_eq!(restored.markers, edited.markers);
+    let redo_id = uuid::Uuid::new_v4();
+    let redone = apply(
+        &service,
+        &restored,
+        &redo_id.to_string(),
+        reverse(restored.revision, time(7, 1), cut, redo_id),
+    );
+    assert_eq!(redone.scenes, trimmed.scenes);
+
+    let changed = apply(
+        &service,
+        &redone,
+        "edit-terminal-motion",
+        Change::SetCanvasKeyframe {
+            scene_id,
+            node_id,
+            keyframe: motion(cut, 672.0)[0].clone(),
+        },
+    );
+    let undo_id = uuid::Uuid::new_v4();
+    let error = service
+        .apply(
+            changed.id,
+            &changed.stamp(),
+            &undo_id.to_string(),
+            &reverse(redone.revision, cut, time(7, 1), undo_id),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("changed after the trim"));
+    assert_eq!(service.project(changed.id).unwrap(), changed);
+}
+
+#[test]
 fn reverse_trim_preserves_later_edits_and_uses_the_original_timing_receipt() {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("trim-history.sqlite3");

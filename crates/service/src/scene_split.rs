@@ -1,6 +1,6 @@
 use crate::{ApplyReceiptObservation, StorageError, StorageResult, StudioService};
 use motionwright_domain::{
-    Change, DomainError, Project, RationalTime, RevisionStamp, SceneTrimSource,
+    Change, DomainError, Project, RationalTime, RevisionStamp, SceneTrimMotion, SceneTrimSource,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -75,6 +75,7 @@ pub struct SceneTrimPreview {
     old_duration: RationalTime,
     new_duration: RationalTime,
     shifted_scenes: usize,
+    animated_objects: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,7 +120,7 @@ impl StudioService {
         &self,
         request: &SceneTrimReverseRequest,
     ) -> StorageResult<SceneTrimReversePreview> {
-        let (project, change) = self.store.lock().prepare_scene_trim_reverse(
+        let (project, change, motion) = self.store.lock().prepare_scene_trim_reverse(
             request.project_id,
             &RevisionStamp {
                 resource: format!("project:{}", request.project_id),
@@ -143,7 +144,7 @@ impl StudioService {
         let at = start
             .checked_add(*duration)
             .map_err(|_| DomainError::Invalid("Scene trim time is out of bounds.".into()))?;
-        let timing = preview_trim_effect(project, &change, request.scene_id, at)?;
+        let timing = preview_trim_effect(project, &change, request.scene_id, at, &motion)?;
         Ok(SceneTrimReversePreview { timing, change })
     }
 
@@ -177,7 +178,22 @@ impl StudioService {
             request.branch_id,
             request.revision,
         )?;
-        preview_trim_effect(candidate, &request.change(), request.scene_id, request.at)
+        let mut change = request.change();
+        if let Change::TrimSceneEnd { source, .. } = &mut change
+            && source.is_none()
+        {
+            let duration = candidate
+                .scenes
+                .iter()
+                .find(|scene| scene.id == request.scene_id)
+                .ok_or_else(|| DomainError::NotFound(format!("scene:{}", request.scene_id)))?
+                .duration;
+            *source = Some(SceneTrimSource {
+                request_id: Uuid::now_v7(),
+                duration,
+            });
+        }
+        preview_trim_effect(candidate, &change, request.scene_id, request.at, &[])
     }
 
     pub fn observe_scene_trim_receipt(
@@ -312,24 +328,32 @@ fn preview_trim_effect(
     change: &Change,
     scene_id: Uuid,
     at: RationalTime,
+    inverse: &[(SceneTrimMotion, SceneTrimMotion)],
 ) -> StorageResult<SceneTrimPreview> {
     let index = candidate
         .scenes
         .iter()
         .position(|scene| scene.id == scene_id)
         .ok_or_else(|| DomainError::NotFound(format!("scene:{scene_id}")))?;
-    let old_duration = candidate.scenes[index].duration;
+    let before = candidate.scenes[index].clone();
     let following: Vec<_> = candidate.scenes[index + 1..]
         .iter()
         .map(|scene| scene.start)
         .collect();
-    candidate.apply_change(change)?;
+    candidate.apply_scene_trim_inverse(change, inverse)?;
+    let after = &candidate.scenes[index];
     Ok(SceneTrimPreview {
         scene_id,
         revision: candidate.revision,
         at,
-        old_duration,
-        new_duration: candidate.scenes[index].duration,
+        old_duration: before.duration,
+        new_duration: after.duration,
+        animated_objects: before
+            .nodes
+            .iter()
+            .zip(&after.nodes)
+            .filter(|(old, new)| old != new)
+            .count(),
         shifted_scenes: candidate.scenes[index + 1..]
             .iter()
             .zip(following)

@@ -59,6 +59,8 @@ jobs:
           foreach ($contract in @(
             'scene_split_persists_linear_geometry_through_the_cut',
             'scene_split_persists_binary_opacity_at_the_cut',
+            'animated_trim_restores_original_motion_from_its_receipt',
+            'reverse_trim_preserves_later_edits_and_uses_the_original_timing_receipt',
             'scene_split_rebases_held_motion_without_changing_its_poses_or_sampling_clock'
           )) {
             $lines = @(cargo test --locked --jobs 2 -p motionwright-service --test scene_timing_authority $contract -- --exact)
