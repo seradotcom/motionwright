@@ -106,10 +106,16 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
       __MULTI_AV__: { sources: Array<Record<string, unknown>>;
         assemblies: Array<Record<string, unknown>>;
         exports: Array<Record<string, unknown>>;
-        reviews: Array<Record<string, unknown>>; statusReads: string[]; effects: number; renders: number };
+        reviews: Array<Record<string, unknown>>; statusReads: string[]; effects: number; renders: number;
+        receiptState?: "missing" | "terminal" };
     };
     shim.__MULTI_AV__ = { sources: [], assemblies: [], exports: [], reviews: [], statusReads: [], effects: 0, renders: 0 };
-    let renderRequest: string | undefined;
+    const saved = unconfirmed ? sessionStorage.getItem("synthetic-render-project") : null;
+    if (saved) {
+      initial.project = JSON.parse(saved);
+      original.revision = initial.project.revision;
+    }
+    let renderRequest = sessionStorage.getItem("synthetic-render-request") ?? undefined;
     shim.__TAURI_INTERNALS__ = {
       invoke: async (command, args) => {
         // Authoring is counted separately from the native-only operations below.
@@ -122,6 +128,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
           initial.project = await apply(initial.project, recipeRequest);
           original.revision = initial.project.revision; // Future synthetic native reply uses the saved source.
           av.revision = initial.project.revision; // Future synthetic native reply uses the saved source.
+          if (unconfirmed) sessionStorage.setItem("synthetic-render-project", JSON.stringify(initial.project));
           return structuredClone(initial.project);
         }
 
@@ -156,6 +163,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
           if (unconfirmed) {
             const request = args?.request as { request_id: string };
             renderRequest = request.request_id;
+            sessionStorage.setItem("synthetic-render-request", renderRequest);
             throw { schema: "motionwright.motion-render-unconfirmed/1", request_id: renderRequest };
           }
           return structuredClone(original);
@@ -171,7 +179,14 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
             local_observations: 2, artifact_available: false, result_available: false,
             last_observation: "outcome_unknown",
           };
-          return [{ ...job, job_ref: "mc:other", root_request_id: renderRequest + "0:motion:1:render-start" }, job];
+          const other = { ...job, job_ref: "mc:other", root_request_id: renderRequest + "0:motion:1:render-start" };
+          const completed = { ...job, job_ref: "mc:completed", root_request_id: renderRequest + ":motion:0:render-start",
+            state: "succeeded", last_command: "driver.motion-canvas.render.result", last_observation: "observed" };
+          if (shim.__MULTI_AV__.receiptState === "missing") return [other, completed];
+          if (shim.__MULTI_AV__.receiptState === "terminal") {
+            return [other, completed, { ...job, state: "failed", last_observation: "observed" }];
+          }
+          return [other, completed, job];
         }
         if (command === "read_original_native_job_status" && renderRequest) {
           const request = args?.request as { job_ref: string };
@@ -252,11 +267,13 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     const start = page.getByRole("button", { name: "Open original render jobs", exact: true });
     const revision = await page.locator(".command-bar .revision-chip").innerText();
     await expect(start).toBeVisible();
+    expect((await start.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await start.press("Enter");
-    await expect(page.getByRole("heading", { name: "mc:original", exact: true })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "mc:original", exact: true })).toBeVisible();
+    await expect(page.getByText("Local wait ended", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open receipt mc:other", exact: true })).toHaveCount(0);
     const check = page.getByRole("button", { name: "Check original native job status", exact: true });
-    await expect(check).toBeEnabled();
+    await expect(check).toBeFocused();
     expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").statusReads)).toEqual([]);
     await check.press("Enter");
     const observation = page.getByRole("status", { name: "Original native job status observation" });
@@ -272,6 +289,24 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     expect(operation.effects).toBe(1);
     expect(operation.statusReads).toEqual(["mc:original"]);
     await page.screenshot({ path: info.outputPath("unconfirmed-render-return.png") });
+    await page.reload();
+    await page.getByRole("button", { name: "Deliver", exact: true }).click();
+    await expect(start).toBeVisible();
+    await page.getByRole("button", { name: "Check Film projection" }).click();
+    await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
+    const recheck = page.getByRole("button", { name: "Recheck saved receipts", exact: true });
+    await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "missing"; });
+    await recheck.press("Enter");
+    await expect(page.getByText("The original result is still unconfirmed in saved receipts.", { exact: true })).toBeVisible();
+    await expect(start).toBeVisible();
+    await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "terminal"; });
+    await recheck.press("Enter");
+    await expect(start).toHaveCount(0);
+    await expect(page.getByText("The original jobs have a confirmed terminal status.", { exact: true })).toBeFocused();
+    const afterReload = await page.evaluate(() => Reflect.get(window, "__MULTI_AV__"));
+    expect(afterReload.renders).toBe(0);
+    expect(afterReload.effects).toBe(0);
+    expect(afterReload.statusReads).toEqual([]);
     return;
   }
   await expect(assemble).toBeVisible();

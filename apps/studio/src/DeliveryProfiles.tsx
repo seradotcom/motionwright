@@ -10,6 +10,7 @@ import { hybridDeliveryAttemptKey, hybridDeliveryAttempts, HybridNativeOperation
 import SavedMotionCapturePanel from "./SavedMotionCapturePanel";
 import type {SavedMotionCaptureHint} from "./savedMotionCapture";
 import DeliveryAudioTargets from "./DeliveryAudioTargets";
+import { hasTerminalMotionObservation, isOriginalMotionJob, motionRenderWaits } from "./motionRenderWait";
 import { nativeAvSelectionFromEvidence, retainedNativeAvReviewSelections } from "./nativeAvAudioQc";
 import {
   evaluateFirstNativeRenderGate, filmPreflightMatchesProject, firstRenderRuntimeScope, nativeRuntimeObservationIssue,
@@ -42,6 +43,7 @@ import {
   preflightMultiSegmentReadiness,
   renderMotionCanvas,
   MotionCanvasRenderUnconfirmed,
+  productionJobs,
   preflightNativeHybrid,
   readOriginalHybridReceipt,
   renderNativeHybridMaster,
@@ -479,7 +481,7 @@ export default function DeliveryProfiles({
   const dissolveCut = useMemo(() => selected ? mltDissolveCut(project, selected) : [], [project, selected]);
   const visibleEvidence = renderEvidence?.generation === project.generation
     && renderEvidence.deliverable_id === selected?.id ? renderEvidence : null;
-  const [busy, setBusy] = useState<"save" | "remove" | "caption" | "otio" | "render" | "preflight" | "multi-source" | "master" | "multi-master" | "export-master" | "verify-media" | "recover-capture" | "hybrid-preflight" | "hybrid-render" | "new" | null>(null);
+  const [busy, setBusy] = useState<"save" | "remove" | "caption" | "otio" | "render" | "preflight" | "multi-source" | "recheck-render" | "master" | "multi-master" | "export-master" | "verify-media" | "recover-capture" | "hybrid-preflight" | "hybrid-render" | "new" | null>(null);
   const projectionDetailId = useId();
   const filmCheckButton = useRef<HTMLButtonElement>(null);
   const [preflight, setPreflight] = useState<FilmPreflightSnapshot | null>(renderResume?.filmTiming?.preflight ?? null);
@@ -741,13 +743,16 @@ export default function DeliveryProfiles({
     fontError,
     monoFontFamily,
   ]);
-  const renderScope = JSON.stringify([firstRenderRuntimeScope(project), project.active_branch]);
-  const [unconfirmedRender, setUnconfirmedRender] = useState(() => renderResume?.motionRequestId
-    ? { requestId: renderResume.motionRequestId, profileId: renderResume.profileId, scope: renderScope }
-    : null);
-  const originalRender = unconfirmedRender?.scope === renderScope
-      && unconfirmedRender.profileId === selected?.id ? unconfirmedRender : null;
+  const motionWaitKey = desktopMode && selected
+    ? JSON.stringify([project.id, project.generation, project.active_branch, project.revision, selected.id]) : "";
+  const originalRender = useSyncExternalStore(motionRenderWaits.subscribe, () => motionRenderWaits.read(motionWaitKey));
+  const [motionWaitFeedback, setMotionWaitFeedback] = useState<{ key: string; message: string; focus: boolean } | null>(null);
   const openOriginalRender = useRef<HTMLButtonElement>(null);
+  const recheckOriginal = useRef<HTMLButtonElement>(null);
+  const motionWaitResult = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (motionWaitFeedback?.key === motionWaitKey && motionWaitFeedback.focus) motionWaitResult.current?.focus();
+  }, [motionWaitFeedback, motionWaitKey]);
   const renderError = error?.action === "render" && error.key === preflightKey ? error.message : null;
   const verifyMediaError = error?.action === "verify-media" ? error.message : null;
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
@@ -1220,9 +1225,39 @@ export default function DeliveryProfiles({
     });
   };
 
+  const readOriginalMotionJobs = async (profileId: string, requestId: string) =>
+    (await productionJobs(project)).filter(job => isOriginalMotionJob(project, profileId, requestId, job));
+
+  const recheckMotionWait = () => {
+    if (!selected || !originalRender) return;
+    void run("recheck-render", async () => {
+      const requestId = originalRender.requestId;
+      let message = "The original result is still unconfirmed in saved receipts.";
+      let focus = false;
+      try {
+        const jobs = await readOriginalMotionJobs(selected.id, requestId);
+        const current = motionRenderWaits.read(motionWaitKey);
+        if (current?.requestId !== requestId) return;
+        const observedRefs = new Set(jobs.map(job => job.job_ref));
+        if (current.jobRefs.length > 0 && current.jobRefs.every(ref => observedRefs.has(ref))
+            && jobs.every(hasTerminalMotionObservation)) {
+          focus = document.activeElement === recheckOriginal.current;
+          motionRenderWaits.save(motionWaitKey, null);
+          message = "The original jobs have a confirmed terminal status.";
+        } else if (current.jobRefs.length > 0 || jobs.some(job => !hasTerminalMotionObservation(job))) {
+          motionRenderWaits.save(motionWaitKey, { requestId, jobRefs: [...new Set([...current.jobRefs, ...observedRefs])] });
+        }
+      } catch {
+        message = "The saved receipts could not be read. The original result remains unconfirmed.";
+      }
+      setMotionWaitFeedback({ key: motionWaitKey, message, focus });
+    });
+  };
+
   const startNativeRender = () => {
-    if (!selected || !renderReady || !firstRenderReady) return;
+    if (!selected || !renderReady || !firstRenderReady || motionRenderWaits.read(motionWaitKey)) return;
     void run("render", async () => {
+      setMotionWaitFeedback(null);
       const gesture = prepareNativeDispatch("render");
       const options = filmOptions();
       // Runtime selection or CLI bytes may have changed since the UI probe.
@@ -1245,13 +1280,19 @@ export default function DeliveryProfiles({
         throw new Error("Native runtime or Film preparation changed. " + gate.explanation);
       }
       const result = await renderMotionCanvas(project, selected.id, options, gesture.beforeDispatch)
-        .catch((error: unknown) => {
+        .catch(async (error: unknown) => {
           if (!(error instanceof MotionCanvasRenderUnconfirmed)) throw error;
-          setUnconfirmedRender({ requestId: error.requestId, profileId: selected.id, scope: renderScope });
+          const requestId = error.requestId;
+          motionRenderWaits.save(motionWaitKey, { requestId, jobRefs: [] });
+          const jobs = await readOriginalMotionJobs(selected.id, requestId).catch(() => []);
+          const current = motionRenderWaits.read(motionWaitKey);
+          if (current?.requestId === requestId && jobs.some(job => !hasTerminalMotionObservation(job))) {
+            motionRenderWaits.save(motionWaitKey,
+              { requestId, jobRefs: [...new Set([...current.jobRefs, ...jobs.map(job => job.job_ref)])] });
+          }
           return null;
         });
       if (!result) return;
-      setUnconfirmedRender(previous => previous?.scope === renderScope && previous.profileId === selected.id ? null : previous);
       if (!gesture.stillCurrent()) { notePreviousNativeResult(); return; }
       onRenderEvidence(result);
       const frames = result.segments.reduce((sum, segment) => sum + segment.frame_count, 0);
@@ -1812,7 +1853,7 @@ export default function DeliveryProfiles({
                   <button
                     type="button"
                     className="button button-primary"
-                    disabled={!renderReady || !firstRenderReady || busy !== null || runtimeProbeBusy}
+                    disabled={!renderReady || !firstRenderReady || busy !== null || runtimeProbeBusy || Boolean(originalRender)}
                     onClick={startNativeRender}
                     aria-describedby={useProjectionReason ? projectionDetailId : undefined}
                     title={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : useProjectionReason ? undefined : firstRenderGate.explanation}
@@ -1891,13 +1932,24 @@ export default function DeliveryProfiles({
                     <TriangleAlert size={16} aria-hidden="true" />
                     <div>
                       <strong>Render outcome unconfirmed</strong>
-                      <p>Check the saved job for this render.</p>
-                      {onInspectDeliveryJobs && <button ref={openOriginalRender} type="button" className="button compact"
-                        onClick={() => onInspectDeliveryJobs(originalRender.profileId, originalRender.requestId)}>
-                        Open original render jobs
-                      </button>}
+                      <p>{selected.name} at r{project.revision}</p>
+                      <div className="delivery-editor-actions">
+                        {onInspectDeliveryJobs && <button ref={openOriginalRender} type="button" className="button compact"
+                          onClick={() => onInspectDeliveryJobs(selected.id, originalRender.requestId)}>
+                          Open original render jobs
+                        </button>}
+                        <button ref={recheckOriginal} type="button" className="button compact"
+                          aria-disabled={busy !== null} onClick={recheckMotionWait}>
+                          {busy === "recheck-render" ? "Reading receipts…" : "Recheck saved receipts"}
+                        </button>
+                      </div>
                     </div>
                   </div>
+                )}
+                {motionWaitFeedback?.key === motionWaitKey && (
+                  <p ref={motionWaitResult} className="delivery-truth-note" role="status" tabIndex={-1}>
+                    {motionWaitFeedback.message}
+                  </p>
                 )}
                 {renderError && (
                   <div className="portable-message error delivery-render-error" role="alert">
