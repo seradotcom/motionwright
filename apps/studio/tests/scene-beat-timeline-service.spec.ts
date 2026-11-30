@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect,test } from "@playwright/test";
 import { ScopedChangeService } from "./support/scopedChangeService";
 import { formatEditorTimecode } from "../src/timecode";
@@ -40,8 +41,24 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
   try {
     const boot = await service.fixtureBootstrap();
     const name = "Editable scene split";
-    const base = await service.apply(boot.project, { type: "add_scene", name, objective: "Preserve editorial timing", duration_seconds: 6 });
+    let base = await service.apply(boot.project, { type: "add_scene", name, objective: "Preserve editorial timing", duration_seconds: 6 });
     const scene = base.scenes.at(-1)!;
+    for (const [name, opening, ending] of [["Fading label", 1, 0], ["Arriving label", 0, 1]] as const) {
+      base = await service.apply(base, {
+        type: "add_canvas_node", scene_id: scene.id,
+        node: {
+          id: randomUUID(), name, kind: "rectangle", parent_id: null,
+          x: 90, y: 20, width: 300, height: 80, rotation_deg: 0, opacity: 1,
+          text: null, coordinate_space: "project_pixels", z_index: 0,
+          style: { fill: null, stroke: null, stroke_width: 0, font_family: null, font_size: null,
+            font_weight: null, line_height: null, blend_mode: "normal" },
+          relations: [], property_locks: [], keyframes: [
+            { at: { num: "5", den: "2" }, property: "opacity", value: opening, interpolation: "hold" },
+            { at: { num: "3", den: "1" }, property: "opacity", value: ending, interpolation: "ease_out_cubic" },
+          ],
+        },
+      });
+    }
     const invoke = service.invoke.bind(service);
     let sent = 0;
     let originalId: string | undefined;
@@ -80,9 +97,19 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
     await address.fill(String(start) + "s");
     await address.press("Enter");
     await expect(dialog.getByRole("alert")).toContainText("strictly inside");
-    await address.fill(String(start + 3) + "s");
+    const inside = formatEditorTimecode(start + 2.7, base.deliverables[0].frame_rate, "ndf");
+    await address.fill(inside);
     await address.press("Enter");
-    await expect(dialog.getByRole("region", { name: "Cut preview" }).locator("dd")).toHaveText(["00:03:00", "00:03:00"]);
+    await expect(dialog.getByRole("alert")).toContainText("crosses a changing motion curve");
+    await expect(address).toHaveValue(inside);
+    await expect(dialog.getByRole("button", { name: "Save scene split", exact: true })).toHaveCount(0);
+    const arrival = formatEditorTimecode(start + 3, base.deliverables[0].frame_rate, "ndf");
+    await dialog.getByRole("button", { name: "Preview fade end at " + arrival, exact: true }).press("Enter");
+    await expect(dialog.getByRole("heading", { name: "Cut preview", exact: true })).toBeFocused();
+    const result = dialog.getByRole("region", { name: "Cut preview" });
+    await expect(result.locator("dd")).toHaveText(["00:03:00", "00:03:00", "Hidden", "Visible"]);
+    await expect(result.getByText("Visibility at the start of the continuation", { exact: true })).toBeVisible();
+    await expect(result.locator("dt")).toHaveText(["Before the cut", "Continuation", "Fading label", "Arriving label"]);
     expect(await service.history(base.id, base.revision, 8)).toEqual([]);
     await dialog.screenshot({ path: info.outputPath("scene-split-preview-390.png") });
     await dialog.getByRole("button", { name: "Save scene split", exact: true }).click();
@@ -105,6 +132,18 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
     await expect(page.locator(".timeline-seek-trigger")).toHaveText(formatEditorTimecode(start + 3, base.deliverables[0].frame_rate, "ndf"));
     expect(observedId).toBe(originalId);
     expect(sent).toBe(1);
+    await page.getByRole("button", { name: "Canvas", exact: true }).click();
+    await page.locator(".tree-row").filter({ has: page.getByText(name, { exact: true }) }).click();
+    await page.locator(".canvas-tree-row").filter({ hasText: "Fading label" }).click();
+    const motion = page.getByRole("region", { name: "Typed motion keyframes" });
+    await motion.getByTitle("Select scene-end keyframe", { exact: true }).click();
+    const visibility = motion.getByRole("combobox", { name: "Scene-end visibility", exact: true });
+    await expect(visibility).toBeFocused();
+    await expect(visibility).toHaveValue("0");
+    await visibility.press("Tab");
+    await expect(motion.getByRole("button", { name: "Save scene-end keyframe", exact: true })).toBeFocused();
+    await motion.getByRole("button", { name: "Back to playhead", exact: true }).click();
+    await expect(visibility).toHaveCount(0);
     const closure = await service.finalizeClosedStore(info.outputPath("closed-store"), saved, [], [async () => { await page.close(); }]);
     finalized = true;
     expect(closure.oracle?.project).toEqual(saved);

@@ -10,7 +10,7 @@ import type { TimecodeMode } from "./timecode";
 import { timelineSelectionScope } from "./timelineSelection";
 import { validateSemanticSfx } from "./semanticSfx";
 import { seconds } from "./types";
-import type { Project, ProjectEvent, RationalTime, SceneTimingChange, SceneTrimReverseChange } from "./types";
+import type { Project, ProjectEvent, RationalTime, Scene, SceneTimingChange, SceneTrimReverseChange } from "./types";
 
 export interface SavedSceneTiming {
   scope: string;
@@ -55,6 +55,35 @@ const operationFor = (change: SceneTimingChange): Operation => change.type === "
 const labelFor = (operation: Operation) => operation === "history" ? "trim reversal" : operation;
 const grows = (before: RationalTime, after: RationalTime) =>
   BigInt(after.num) * BigInt(before.den) > BigInt(before.num) * BigInt(after.den);
+
+function motionArrivalFrame(scene: Scene, position: RationalTime, rate: RationalTime): number | null {
+  const zero = { num: "0", den: "1" };
+  const startUnit = BigInt(scene.start.den);
+  const elapsed = BigInt(position.num) * startUnit - BigInt(scene.start.num) * BigInt(position.den);
+  const elapsedUnit = BigInt(position.den) * startUnit;
+  const offsetFrom = (time: RationalTime) => elapsed * BigInt(time.den) - BigInt(time.num) * elapsedUnit;
+  let arrival: RationalTime | null = null;
+  for (const node of scene.nodes) {
+    if (node.opacity !== 1) continue;
+    const keys = node.keyframes.filter(key => key.property === "opacity")
+      .sort((a, b) => grows(a.at, b.at) ? -1 : grows(b.at, a.at) ? 1 : 0);
+    const index = keys.findIndex(key => offsetFrom(key.at) < 0n);
+    const next = keys[index];
+    const previous = keys[index - 1];
+    const priorValue = previous?.value ?? node.opacity;
+    if (!next || next.interpolation === "hold" || !grows(next.at, scene.duration)
+      || (next.value !== 0 && next.value !== 1) || priorValue !== 1 - next.value
+      || offsetFrom(previous?.at ?? zero) <= 0n) continue;
+    if (!arrival || grows(arrival, next.at)) arrival = next.at;
+  }
+  if (!arrival) return null;
+  const arrivalUnit = BigInt(arrival.den);
+  const numerator = (BigInt(scene.start.num) * arrivalUnit + BigInt(arrival.num) * startUnit) * BigInt(rate.num);
+  const denominator = startUnit * arrivalUnit * BigInt(rate.den);
+  if (denominator <= 0n || numerator % denominator !== 0n) return null;
+  const frame = Number(numerator / denominator);
+  return Number.isSafeInteger(frame) && frame >= 0 ? frame : null;
+}
 
 function formatTimingDuration(duration: RationalTime, rate: RationalTime, mode: TimecodeMode): string {
   const numerator = BigInt(duration.num) * BigInt(rate.num);
@@ -125,7 +154,10 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
   const positionSubmit = useRef<HTMLButtonElement>(null);
   const manualPreview = useRef(false);
   const positionRead = useRef<symbol | null>(null);
-  const [positionFault, setPositionFault] = useState<string | null>(null);
+  const [positionFault, setPositionFault] = useState<{
+    message: string;
+    arrival?: { frame: number; sceneId: string; revision: number; rate: RationalTime };
+  } | null>(null);
   const trimHistorySource = useRef<HTMLButtonElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const trimPreviewFailure = useRef<HTMLDivElement>(null);
@@ -146,6 +178,9 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
   const scene = project.scenes.find(item => item.id === sceneId);
   const current = preview && preview.revision === project.revision && scene?.id === preview.scene_id;
   const soundStarts = current && preview.operation === "split" ? previewSoundStarts(project, preview) : [];
+  const arrival = positionFault?.arrival;
+  const arrivalFrame = arrival?.revision === project.revision && arrival.sceneId === scene?.id
+    && sameSceneTime(arrival.rate, rate) ? arrival.frame : undefined;
   const title = operation === "split" ? "Split scene" : operation === "trim" ? "Trim scene end" : "Scene trim history";
   const extendsScene = preview && preview.operation !== "split" && grows(preview.old_duration, preview.new_duration);
   const confirmLabel = preview?.operation === "history" ? (extendsScene ? "Undo trim" : "Redo trim")
@@ -209,8 +244,9 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
     setFault(null);
     setPreview(null);
     setPositionFault(null);
+    let at: RationalTime | undefined;
     try {
-      const at = parseEditorSeekTime(address, rate, mode);
+      at = parseEditorSeekTime(address, rate, mode);
       const frames = BigInt(at.num) * BigInt(rate.num);
       const frameUnit = BigInt(at.den) * BigInt(rate.den);
       if (frames % frameUnit !== 0n) throw new Error("Enter a position on an editor frame.");
@@ -224,7 +260,15 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
       }
       if (positionRead.current === read && dialog.current?.open) setPreview(next);
     } catch (reason) {
-      if (positionRead.current === read && dialog.current?.open) setPositionFault(message(reason));
+      if (positionRead.current === read && dialog.current?.open) {
+        const error = message(reason);
+        const arrival = requested === "split" && at && error.includes("The cut crosses a changing motion curve on ")
+          ? motionArrivalFrame(scene, at, rate) : null;
+        setPositionFault(arrival === null ? { message: error } : {
+          message: error,
+          arrival: { frame: arrival, sceneId: scene.id, revision: project.revision, rate },
+        });
+      }
     } finally {
       if (positionRead.current === read) {
         positionRead.current = null;
@@ -390,7 +434,17 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
           </button>
         </form>
       )}
-      {positionFault && <p id="scene-timing-position-fault" className="scene-timing-position-fault" role="alert">{positionFault}</p>}
+      {positionFault && <div className="scene-timing-position-advice">
+        <p id="scene-timing-position-fault" className="scene-timing-position-fault" role="alert">{positionFault.message}</p>
+        {arrivalFrame !== undefined && <button type="button" className="button compact" disabled={busy}
+          onClick={() => {
+            const address = formatFrameTimecode(arrivalFrame, rate, mode);
+            setPosition(address);
+            positionField.current?.focus();
+            manualPreview.current = true;
+            void previewPosition("split", address);
+          }}>Preview fade end at {formatFrameTimecode(arrivalFrame, rate, mode)}</button>}
+      </div>}
       {busy && <p role="status">Checking the saved scene…</p>}
       {fault && <p id="scene-timing-fault" role="alert">{fault}</p>}
       {attempts.map(attempt => <div key={attempt.requestId} className="marker-recovery-list">
@@ -447,6 +501,15 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
                 </li>)}
               </ul>
             </details>}
+          </div>}
+          {current && Boolean(preview.continuation_visibility?.length) && <div className="scene-timing-visibility">
+            <strong>Visibility at the start of the continuation</strong>
+            <dl className="scene-timing-durations">
+              {preview.continuation_visibility?.map(({ node_id, visible }) => <div key={node_id}>
+                <dt>{scene?.nodes.find(node => node.id === node_id)?.name}</dt>
+                <dd>{visible ? "Visible" : "Hidden"}</dd>
+              </div>)}
+            </dl>
           </div>}
           <p>Both scenes keep editable objects. Beats keep their timing.</p>
           {preview.animated_objects > 0 && <p>The continuation starts with the pose at the cut. Active motion keeps its timing, and constant portions become static poses.</p>}

@@ -671,6 +671,34 @@ fn scene_split_persists_binary_opacity_at_the_cut() {
             },
         },
     );
+    let preview_at = |at| {
+        let request = serde_json::from_value(serde_json::json!({
+            "project_id": original.id,
+            "generation": original.generation,
+            "branch_id": original.active_branch,
+            "revision": original.revision,
+            "scene_id": source_id,
+            "right_scene_id": continuation_id,
+            "at": at,
+        }))
+        .unwrap();
+        service.preview_scene_split(&request)
+    };
+    let rejection = preview_at(time(1, 2)).unwrap_err();
+    assert!(
+        rejection
+            .to_string()
+            .contains("crosses a changing motion curve")
+    );
+    let preview = serde_json::to_value(preview_at(cut).unwrap()).unwrap();
+    assert_eq!(
+        preview["continuation_visibility"],
+        serde_json::json!([{ "node_id": node_id, "visible": false }])
+    );
+    let later = serde_json::to_value(preview_at(time(2, 1)).unwrap()).unwrap();
+    assert!(later.get("continuation_visibility").is_none());
+    assert_eq!(service.project(original.id).unwrap(), original);
+
     let saved = apply(
         &service,
         &original,
