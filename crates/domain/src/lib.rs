@@ -332,10 +332,10 @@ impl Scene {
             if node
                 .keyframes
                 .iter()
-                .any(|keyframe| keyframe.at >= self.duration)
+                .any(|keyframe| !keyframe.fits_scene_duration(self.duration))
             {
                 return Err(DomainError::Invalid(
-                    "canvas keyframe must stay inside the half-open scene interval".into(),
+                    "canvas keyframe must fit the scene duration".into(),
                 ));
             }
             if !ids.insert(node.id) {
@@ -1191,9 +1191,9 @@ impl Project {
             .iter_mut()
             .find(|scene| scene.id == scene_id)
             .ok_or(DomainError::NotFound(resource))?;
-        if keyframes.iter().any(|key| key.at >= scene.duration) {
+        if keyframes.iter().any(|key| !key.fits_scene_duration(scene.duration)) {
             return Err(DomainError::Invalid(
-                "motion edit must stay inside the half-open scene".into(),
+                "motion edit keyframes must fit the scene duration".into(),
             ));
         }
         let node = scene
@@ -2009,10 +2009,10 @@ impl Project {
                 if node
                     .keyframes
                     .iter()
-                    .any(|keyframe| keyframe.at >= scene.duration)
+                    .any(|keyframe| !keyframe.fits_scene_duration(scene.duration))
                 {
                     return Err(DomainError::Invalid(
-                        "canvas keyframe must stay inside the half-open scene interval".into(),
+                        "canvas keyframe must fit the scene duration".into(),
                     ));
                 }
                 if scene.nodes.iter().any(|existing| existing.id == node.id) {
@@ -2086,9 +2086,9 @@ impl Project {
                     .iter_mut()
                     .find(|scene| scene.id == *scene_id)
                     .ok_or(DomainError::NotFound(resource))?;
-                if keyframe.at >= scene.duration {
+                if !keyframe.fits_scene_duration(scene.duration) {
                     return Err(DomainError::Invalid(
-                        "canvas keyframe must stay inside the half-open scene interval".into(),
+                        "canvas keyframe must fit the scene duration".into(),
                     ));
                 }
                 let node = scene
@@ -2159,9 +2159,9 @@ impl Project {
                     .iter_mut()
                     .find(|scene| scene.id == *scene_id)
                     .ok_or(DomainError::NotFound(resource))?;
-                if *at >= scene.duration {
+                if keys.iter().any(|key| !key.fits_scene_duration(scene.duration)) {
                     return Err(DomainError::Invalid(
-                        "atomic position keys must stay inside the half-open scene".into(),
+                        "atomic position keys must fit the scene duration".into(),
                     ));
                 }
                 let node = scene

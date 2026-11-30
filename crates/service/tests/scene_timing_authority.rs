@@ -627,6 +627,133 @@ fn scene_split_rebases_held_motion_without_changing_its_poses_or_sampling_clock(
 }
 
 #[test]
+fn scene_split_persists_linear_geometry_through_the_cut() {
+    use uuid::Uuid;
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("linear-split.sqlite3");
+    let service = StudioService::open(&database).unwrap();
+    let initial = project(&service);
+    let source_id = initial.scenes[0].id;
+    let continuation_id = Uuid::new_v4();
+    let node_id = Uuid::new_v4();
+    let pose = |at, x| {
+        [
+            CanvasKeyframe {
+                at,
+                property: MotionProperty::X,
+                value: x,
+                interpolation: MotionInterpolation::Linear,
+            },
+            CanvasKeyframe {
+                at,
+                property: MotionProperty::Y,
+                value: 20.0,
+                interpolation: MotionInterpolation::Linear,
+            },
+        ]
+    };
+    let original = apply(
+        &service,
+        &initial,
+        "author-linear-motion",
+        Change::AddCanvasNode {
+            scene_id: source_id,
+            node: CanvasNode {
+                id: node_id,
+                name: "Moving callout".into(),
+                kind: "rectangle".into(),
+                parent_id: None,
+                x: 90.0,
+                y: 20.0,
+                width: 300.0,
+                height: 80.0,
+                rotation_deg: 0.0,
+                opacity: 1.0,
+                text: None,
+                coordinate_space: CoordinateSpace::ProjectPixels,
+                z_index: 0,
+                style: NodeStyle::default(),
+                relations: vec![],
+                property_locks: Default::default(),
+                keyframes: [pose(RationalTime::ZERO, 0.0), pose(time(3, 1), 90.0)].concat(),
+            },
+        },
+    );
+    let cut = time(3, 2);
+    let request = serde_json::from_value(serde_json::json!({
+        "project_id": original.id,
+        "generation": original.generation,
+        "branch_id": original.active_branch,
+        "revision": original.revision,
+        "scene_id": source_id,
+        "right_scene_id": continuation_id,
+        "at": cut,
+    }))
+    .unwrap();
+    let preview = serde_json::to_value(service.preview_scene_split(&request).unwrap()).unwrap();
+    assert_eq!(preview["left_duration"], serde_json::to_value(cut).unwrap());
+    assert_eq!(preview["animated_objects"], 1);
+    assert_eq!(service.project(original.id).unwrap(), original);
+
+    let saved = apply(
+        &service,
+        &original,
+        "split-linear-motion",
+        Change::SplitScene {
+            scene_id: source_id,
+            right_scene_id: continuation_id,
+            at: cut,
+        },
+    );
+    let left = &saved.scenes[0];
+    let right = &saved.scenes[1];
+    assert_eq!(left.duration, cut);
+    assert_eq!(right.start, cut);
+    assert_eq!(right.id, continuation_id);
+    assert_eq!(left.nodes[0].id, node_id);
+    assert_ne!(right.nodes[0].id, node_id);
+    assert_eq!(left.nodes[0].x, 45.0);
+    assert_eq!(right.nodes[0].x, 90.0);
+    assert_eq!(
+        left.nodes[0].keyframes,
+        [pose(RationalTime::ZERO, 0.0), pose(cut, 45.0)].concat(),
+    );
+    assert_eq!(
+        right.nodes[0].keyframes,
+        [pose(RationalTime::ZERO, 45.0), pose(cut, 90.0)].concat(),
+    );
+    assert_eq!(&saved.scenes[2..], &original.scenes[1..]);
+    assert_eq!(
+        service
+            .history(original.id, original.revision, 4)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let bundle = directory.path().join("linear-split.motionwright");
+    service.export_project_bundle(saved.id, &bundle).unwrap();
+    drop(service);
+    let reopened = StudioService::open(&database).unwrap();
+    assert_eq!(reopened.project(saved.id).unwrap(), saved);
+    let head = reopened.project_projection_head(saved.id).unwrap();
+    let left_ref = motionwright_service::SceneRef {
+        id: source_id,
+        ordinal: 0,
+    };
+    let objects = reopened
+        .project_scene_nodes(&head.identity, &left_ref, None, 1)
+        .unwrap();
+    assert_eq!(objects.items, left.nodes);
+    let restored = StudioService::open(directory.path().join("restored.sqlite3"))
+        .unwrap()
+        .import_project_bundle(&bundle)
+        .unwrap();
+    assert_eq!(restored.scenes, saved.scenes);
+}
+
+#[test]
 fn reverse_trim_preserves_later_edits_and_uses_the_original_timing_receipt() {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("trim-history.sqlite3");

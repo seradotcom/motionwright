@@ -179,7 +179,11 @@ describe("scoped style and complete animation repair", () => {
     expect(() => parseScopedMotion([row, { ...row, at: "2/60" }])).toThrow(/same time/);
     for (const value of ["-", "1.", "1e", "Infinity"]) expect(() => parseScopedMotion([{ ...row, value }])).toThrow();
     expect(() => parseScopedMotion([{ ...row, property: "opacity", value: "1.1" }])).toThrow();
-    expect(() => parseScopedMotion([{ ...row, at: "2" }], { num: "2", den: "1" })).toThrow(/before its end/);
+    const duration = { num: "2", den: "1" };
+    const terminal = { ...row, at: "2", interpolation: "linear" } as const;
+    expect(parseScopedMotion([terminal], duration)[0].at).toEqual(duration);
+    expect(() => parseScopedMotion([{ ...row, at: "2" }], duration)).toThrow(/Only linear geometry/);
+    expect(() => parseScopedMotion([{ ...terminal, property: "opacity", value: "1" }], duration)).toThrow(/Only linear geometry/);
     const { node } = source(), raw = scopedStyleRaw(node.style);
     expect(parseScopedStyle({ ...raw, fill: "", font_family: "", font_size: "" })).toMatchObject({ fill: null, font_family: null, font_size: null });
     expect(() => parseScopedStyle({ ...raw, font_weight: "2.5" })).toThrow();

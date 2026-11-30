@@ -58,7 +58,7 @@ export function retimeMotionRows(rows: ScopedMotionRow[], input: MotionRangeInpu
     };
     return { ...key, at: canonical(add(start, mapped)) };
   });
-  // This also checks the half-open scene, duplicate slots and canonical bounds.
+  // Revalidate scene bounds, duplicate slots and exact rational times.
   const result = scopedMotionRows(parseScopedMotion(scopedMotionRows(shifted), duration));
   if (JSON.stringify(result) === JSON.stringify(scopedMotionRows(keys)))
     throw new Error("This range already matches the animation draft.");

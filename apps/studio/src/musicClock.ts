@@ -5,6 +5,7 @@
  * Every actual cut is rechecked by the Rust domain behind the native SDK.
  */
 import type { Project, RationalTime } from "./types";
+import { keyframeFitsSceneDuration } from "./canvasMotion";
 import { validateSfxProject } from "./semanticSfx";
 import { MAX_MUSIC_SOURCE_SAMPLE_FRAMES, validateAudioRecipeCut } from "./audioRecipeContract";
 
@@ -338,7 +339,7 @@ export function inspectMusicConform(
       throw new Error("Music conform requires positive bounded scene durations.");
     if(selectedBoundary) {
       if(scene.nodes.some(node=>node.keyframes.some(key=>
-         compare(fraction(key.at),duration)>=0)))
+         !keyframeFitsSceneDuration(key, asTime(duration)))))
         throw new Error("Music conform would strand a scene-local canvas keyframe.");
       if(scene.beats.some(beat=>
         compare(add(fraction(beat.start),fraction(beat.duration)),duration)>0))

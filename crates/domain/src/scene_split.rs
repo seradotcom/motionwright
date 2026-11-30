@@ -50,6 +50,8 @@ fn split_node_motion(
     }
     right.keyframes.clear();
     let keys = std::mem::take(&mut left.keyframes);
+    let mut channels = Vec::new();
+    let mut linear_intervals = BTreeSet::new();
     for property in MOTION_PROPERTIES {
         let mut channel: Vec<_> = keys.iter().filter(|key| key.property == property).collect();
         if channel.is_empty() {
@@ -69,18 +71,58 @@ fn split_node_motion(
             )));
         }
         let middle = channel.partition_point(|key| key.at < cut);
-        let hold_value = channel[..middle]
-            .last()
-            .map_or(*motion_value(left, property), |key| key.value);
-        let next = channel.get(middle).copied();
-        if let Some(next) = next
-            && next.interpolation != MotionInterpolation::Hold
-            && next.value != hold_value
+        let previous = channel[..middle].last();
+        let start = previous.map_or(RationalTime::ZERO, |key| key.at);
+        let value = previous.map_or(*motion_value(left, property), |key| key.value);
+        if let Some(next) = channel.get(middle)
+            && next.value != value
         {
-            return Err(DomainError::Invalid(format!(
-                "The cut crosses a changing motion curve on “{}”. Choose a frame where that property holds.",
-                left.name
-            )));
+            match next.interpolation {
+                MotionInterpolation::Hold => {}
+                MotionInterpolation::Linear if property != MotionProperty::Opacity => {
+                    linear_intervals.insert((start, next.at));
+                }
+                _ => {
+                    return Err(DomainError::Invalid(format!(
+                        "The cut crosses a changing motion curve on “{}”. Choose a frame where that property holds.",
+                        left.name
+                    )));
+                }
+            }
+        }
+        channels.push((property, channel, middle, start, value));
+    }
+
+    for (property, channel, middle, start, value) in channels {
+        let next = channel.get(middle).copied();
+        let mut seam_value = value;
+        // Keep constant channels with matching times, such as Y in an X/Y move.
+        if let Some(next) = next
+            && property != MotionProperty::Opacity
+            && next.interpolation == MotionInterpolation::Linear
+            && linear_intervals.contains(&(start, next.at))
+        {
+            if cut == next.at {
+                seam_value = next.value;
+            } else if value != next.value {
+                let invalid_time = |_| DomainError::Invalid("Motion time is out of bounds.".into());
+                let elapsed = cut.checked_sub(start).map_err(invalid_time)?;
+                let span = next.at.checked_sub(start).map_err(invalid_time)?;
+                let progress =
+                    (elapsed.num as f64 * span.den as f64) / (elapsed.den as f64 * span.num as f64);
+                let delta = next.value - value;
+                seam_value = if delta.is_finite() {
+                    value + delta * progress
+                } else {
+                    value * (1.0 - progress) + next.value * progress
+                };
+            }
+            left.keyframes.push(CanvasKeyframe {
+                at: cut,
+                property,
+                value: seam_value,
+                interpolation: MotionInterpolation::Linear,
+            });
         }
         left.keyframes
             .extend(channel[..middle].iter().map(|key| (**key).clone()));
@@ -89,7 +131,7 @@ fn split_node_motion(
             right.keyframes.push(CanvasKeyframe {
                 at: RationalTime::ZERO,
                 property,
-                value: hold_value,
+                value: seam_value,
                 interpolation: MotionInterpolation::Linear,
             });
         }

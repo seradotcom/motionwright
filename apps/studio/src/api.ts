@@ -1,3 +1,4 @@
+import { keyframeFitsSceneDuration } from "./canvasMotion";
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
 import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory} from "./savedMotionCapture";
 import {parseSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
@@ -1939,8 +1940,7 @@ function applyCanvasMotion(next: Project, sceneId: string, nodeId: string, keyfr
   const slots = new Set<string>();
   for (const key of keyframes) {
     const numerator = BigInt(key.at.num), denominator = BigInt(key.at.den);
-    if (denominator <= 0n || numerator < 0n
-      || numerator * BigInt(scene.duration.den) >= BigInt(scene.duration.num) * denominator
+    if (!keyframeFitsSceneDuration(key, scene.duration)
       || !Number.isFinite(key.value)
       || ((key.property === "width" || key.property === "height") && key.value < 0)
       || (key.property === "opacity" && (key.value < 0 || key.value > 1))) {
@@ -2320,10 +2320,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       const node = scene?.nodes.find((entry) => entry.id === change.node_id);
       if (!scene || !node) throw new Error("resource not found: node:" + change.node_id);
-      const at = Number(change.keyframe.at.num) / Number(change.keyframe.at.den);
-      const duration = Number(scene.duration.num) / Number(scene.duration.den);
       const { property, value } = change.keyframe;
-      if (!Number.isFinite(at) || at < 0 || at >= duration || !Number.isFinite(value)) {
+      if (!keyframeFitsSceneDuration(change.keyframe, scene.duration) || !Number.isFinite(value)) {
         throw new Error("canvas keyframe is out of bounds");
       }
       if ((property === "width" || property === "height") && value < 0) {
@@ -2366,9 +2364,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       const node = scene?.nodes.find((entry) => entry.id === change.node_id);
       if (!scene || !node) throw new Error("resource not found: node:" + change.node_id);
-      const at = Number(change.at.num) / Number(change.at.den);
-      const duration = Number(scene.duration.num) / Number(scene.duration.den);
-      if (!Number.isFinite(at) || at < 0 || at >= duration ||
+      const xKey: CanvasKeyframe = { at: change.at, property: "x", value: change.x, interpolation: change.interpolation };
+      if (!keyframeFitsSceneDuration(xKey, scene.duration) ||
           !Number.isFinite(change.x) || !Number.isFinite(change.y)) {
         throw new Error("atomic canvas position keyframe is out of bounds");
       }
@@ -2376,7 +2373,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         throw new Error("resource is locked: node motion property");
       }
       const keys: CanvasKeyframe[] = [
-        { at: change.at, property: "x", value: change.x, interpolation: change.interpolation },
+        xKey,
         { at: change.at, property: "y", value: change.y, interpolation: change.interpolation },
       ];
       const existing = keys.filter((key) => node.keyframes.some((item) =>

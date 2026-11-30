@@ -653,7 +653,7 @@ fn read_nodes(
         if node
             .keyframes
             .iter()
-            .any(|keyframe| keyframe.at >= duration)
+            .any(|keyframe| !keyframe.fits_scene_duration(duration))
         {
             return Err(invalid("canvas keyframe exceeds its scene interval"));
         }

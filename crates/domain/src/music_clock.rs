@@ -173,7 +173,7 @@ impl Project {
             .nodes
             .iter()
             .flat_map(|node| &node.keyframes)
-            .any(|keyframe| keyframe.at >= new_duration)
+            .any(|keyframe| !keyframe.fits_scene_duration(new_duration))
         {
             return Err(DomainError::Invalid(
                 "music cut would strand an authored canvas keyframe".into(),

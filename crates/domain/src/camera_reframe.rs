@@ -149,7 +149,7 @@ pub fn exact_canvas_pose_waypoints(
     for (at, keys) in slots {
         let numerator = i128::from(at.num) * i128::from(fps.num);
         let denominator = i128::from(at.den) * i128::from(fps.den);
-        if at >= scene.duration
+        if keys.iter().any(|key| !key.fits_scene_duration(scene.duration))
             || denominator <= 0
             || numerator < 0
             || numerator % denominator != 0
@@ -327,7 +327,7 @@ fn camera_motion_start(node: &CanvasNode, scene: &Scene) -> Result<CanvasNode> {
         if keys.len() != 2
             || keys[0].at != RationalTime::ZERO
             || keys[1].at <= RationalTime::ZERO
-            || keys[1].at >= scene.duration
+            || !keys[1].fits_scene_duration(scene.duration)
             || keys[0].interpolation != MotionInterpolation::Linear
             || (i128::from(keys[1].at.num) * 30) % i128::from(keys[1].at.den) != 0
         {

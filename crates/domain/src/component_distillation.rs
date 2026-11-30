@@ -443,7 +443,7 @@ impl Project {
                 .nodes
                 .iter()
                 .flat_map(|node| &node.keyframes)
-                .any(|key| key.at >= scene.duration)
+                .any(|key| !key.fits_scene_duration(scene.duration))
         {
             return Err(DomainError::Invalid(
                 "the frozen variation requires a Motion Canvas scene that contains its motion"
