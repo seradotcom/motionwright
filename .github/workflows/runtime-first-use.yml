@@ -31,13 +31,13 @@ on:
   workflow_dispatch:
     inputs:
       verification_scope:
-        description: Select runtime preflight, installed evaluator refusal, or all runtime controls
+        description: Select runtime preflight, installed CLI compatibility, installed evaluator refusal, or all runtime controls
         type: choice
-        options: [all, preflight, installed-evaluator-decline]
+        options: [all, preflight, installed-evaluator-decline, installed-cli-compatibility]
         required: true
         default: all
       source_sha:
-        description: Full lowercase source commit SHA; required for the installed evaluator case
+        description: Full lowercase source commit SHA; required for selected installed cases
         type: string
         required: false
         default: ""
@@ -64,7 +64,7 @@ concurrency:
 
 jobs:
   portable-preflight:
-    if: github.event_name != 'workflow_dispatch' || inputs.verification_scope != 'installed-evaluator-decline'
+    if: github.event_name != 'workflow_dispatch' || (inputs.verification_scope != 'installed-evaluator-decline' && inputs.verification_scope != 'installed-cli-compatibility')
     name: First-use preflight (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -352,7 +352,7 @@ jobs:
         run: python tooling/source_policy.py
 
   windows-reference-preservation:
-    if: github.event_name != 'workflow_dispatch' || (inputs.verification_scope != 'preflight' && inputs.verification_scope != 'installed-evaluator-decline')
+    if: github.event_name != 'workflow_dispatch' || (inputs.verification_scope != 'preflight' && inputs.verification_scope != 'installed-evaluator-decline' && inputs.verification_scope != 'installed-cli-compatibility')
     name: ${{ matrix.check_name }}
     needs: portable-preflight
     runs-on: ${{ matrix.os }}
@@ -643,5 +643,64 @@ jobs:
             ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/evaluator/process-closure.json
             ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/evaluator/experiment/negative-result.json
             ${{ runner.temp }}/mw-installed-evaluator-${{ github.run_id }}/observation/evaluator/experiment/*/*.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  linux-runtime-compatibility:
+    name: Installed Linux CLI compatibility
+    if: github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'installed-cli-compatibility'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    permissions:
+      contents: read
+      actions: read
+    env:
+      EXPECTED_VERIFIER_SHA: ${{ inputs.source_sha }}
+    defaults:
+      run:
+        working-directory: g
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: g
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run source checks before executing the installed app
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tooling python3 -B -c 'import os; from linux_installed_runtime_compatibility_ci import admitted_run; admitted_run(os.environ)'
+          python3 -B tooling/source_policy.py
+          python3 -B tooling/public_surface_policy.py
+          python3 -B -m unittest tooling.tests.test_linux_installed_runtime_compatibility
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: p
+          ref: 7eae18f8ef84334a57a30175086b78cf8357ad06
+          persist-credentials: false
+      - name: Authenticate the original AppImage and Semwright CLI archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 -B -E -s tooling/linux_installed_runtime_compatibility_ci.py download
+      - name: Provision the required accessibility and GTK libraries
+        timeout-minutes: 10
+        run: bash tooling/ci_linux_candidate_apt.sh --no-install-recommends libwebkit2gtk-4.1-0 libappindicator3-1 librsvg2-2 libfuse2 xvfb xauth x11-utils dbus-x11 python3-gi python3-cryptography gir1.2-atspi-2.0 at-spi2-core libatk-adaptor
+      - name: Observe both CLI version states in the installed app
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 1440x940x24" dbus-run-session -- /usr/bin/python3 -B -E -s \
+            tooling/linux_installed_runtime_compatibility_ci.py observe --product-checkout ../p
+      - name: Retain bounded version observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-installed-cli-compatibility-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/runtime-compatibility.json
+            ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/appimage-extraction-terminal.json
+            ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/appimage-extraction-closure.json
+            ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/first-use-closure.json
+            ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/*/observation-intent.json
+            ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/*/process-closure.json
           if-no-files-found: ignore
           retention-days: 14
