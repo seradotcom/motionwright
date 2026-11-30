@@ -86,15 +86,18 @@ test("owner reviews explicit native changes and accepts one project transaction"
   await expect(change).toBeDisabled();
   await page.getByLabel("OTIO reviewer declaration").fill("Owner test-only identity");
   await page.getByLabel("OTIO review rationale").fill("Accept original reordering and tail trim, never NLE media or effects");
-  const acceptedLosses = page.getByLabel(/I reviewed and accept the listed property losses/);
+  const acceptedLosses = page.getByLabel("I accept the listed import limits.", { exact: true });
   await expect(acceptedLosses).toBeVisible();
   expect((await acceptedLosses.boundingBox())?.width).toBeLessThanOrEqual(44);
   await acceptedLosses.check();
   await expect(change).toBeDisabled(); // Existing absolute markers and voice are still present.
-  await page.getByLabel(/I acknowledge existing audio, transcript or marker timestamps/).check();
+  await page.getByLabel(/^I accept that audio, transcript and marker times stay fixed/).check();
   await expect(change).toBeEnabled();
   const before=await page.evaluate(()=>(window as unknown as {__OTIO_ACCEPTANCE_CALLS__:Array<{name:string}>}).__OTIO_ACCEPTANCE_CALLS__);
   expect(before.filter(call=>call.name==="apply_change")).toHaveLength(0);
+  await page.screenshot({path:info.outputPath("otio-owner-review-light.png"),fullPage:true});
+  await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.screenshot({path:info.outputPath("otio-owner-review-dark.png"),fullPage:true});
   await change.click();
   await expect(page.locator(".revision-chip")).not.toHaveText(rev);

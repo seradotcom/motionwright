@@ -268,8 +268,8 @@ test(flowTitle, async ({ page }, info) => {
     await page.getByLabel("OTIO review rationale").fill(
       "Keep the original author video and scene objects; accept only reordering and end trim",
     );
-    await page.getByLabel(/I reviewed and accept the listed property losses/).check();
-    const absoluteAudio = page.getByLabel(/I acknowledge existing audio, transcript or marker timestamps/);
+    await page.getByLabel("I accept the listed import limits.", { exact: true }).check();
+    const absoluteAudio = page.getByLabel(/^I accept that audio, transcript and marker times stay fixed/);
     if (await absoluteAudio.count()) await absoluteAudio.check();
     await expect(commit).toBeEnabled();
     await commit.click();

@@ -7491,6 +7491,12 @@ select:focus {
 .otio-cut-losses li::before { content: "–"; position: absolute; left: 1px; color: var(--muted); }
 .otio-cut-review details { border-top: 1px solid var(--border-soft); padding-top: 11px; }
 .otio-cut-review summary { cursor: pointer; font-size: 12px; font-weight: 650; }
+.otio-import-limits > p {
+  margin: 7px 0 5px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .otio-cut-review .otio-cut-approval {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
