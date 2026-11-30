@@ -352,7 +352,7 @@ jobs:
           test_bin="$(cargo test --locked -p motionwright-native --lib --no-run --message-format=json \
             | jq -er 'select(.reason == "compiler-artifact" and .target.name == "motionwright_native" and .profile.test and .executable != null) | .executable')"
           test -x "$test_bin"
-          for cutoff in acknowledged polled continuation segment-wait; do
+          for cutoff in acknowledged polled continuation first-prepared segment-wait; do
             MOTIONWRIGHT_LIVE_WAIT_CUTOFF="$cutoff" MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN="$test_bin" \
               python3 tooling/native_av_master_e2e.py
           done

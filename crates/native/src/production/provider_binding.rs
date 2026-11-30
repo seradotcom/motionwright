@@ -771,6 +771,20 @@ impl ProductionCoordinator {
 }
 
 impl BoundFontCoordinator<'_> {
+    /// Reopening a prepared segment needs a live observation under a new lease.
+    /// The archived font read belongs to its original binding.
+    pub(super) async fn observe(&self, command: &str) -> NativeResult<Value> {
+        if self.binding.mutation_for(command)? {
+            return Err(invalid("Saved font observations must be read-only"));
+        }
+        let raw = self
+            .coordinator
+            .client
+            .execute_bound_media_transport(&self.binding, command, json!({}), false)
+            .await?;
+        self.binding.qualify_result(&raw, command, false)
+    }
+
     pub(super) async fn execute(
         &self,
         project_id: Uuid,

@@ -3152,6 +3152,7 @@ pub struct ProductionCoordinator {
     active_motion_budget: Option<MotionRootBudgetScope>,
     // Set only by the complete producer; Window and hybrid cannot mint this context.
     saved_motion_capture: Option<std::sync::Arc<saved_motion::SavedMotionBase>>,
+    resumed_motion_fonts: Option<usize>,
     // The mixed-renderer route owns one preflighted root across MC, static
     // Manim and its closed MLT continuation. No scoped client is public.
     active_hybrid_budget: Option<hybrid_budget::HybridRootBudgetScope>,
@@ -3163,7 +3164,7 @@ pub struct ProductionCoordinator {
     #[cfg(all(test, unix))]
     motion_wait_test_poll_limit: Option<u32>,
     #[cfg(all(test, unix))]
-    motion_test_stop_before_segment: Option<usize>,
+    motion_test_stop_after_apply: Option<usize>,
 }
 
 impl ProductionCoordinator {
@@ -3189,6 +3190,7 @@ impl ProductionCoordinator {
             active_motion_projects: custody.active_motion_projects.clone(),
             active_motion_budget: None,
             saved_motion_capture: None,
+            resumed_motion_fonts: None,
             active_hybrid_budget: None,
             hybrid_project_grant: None,
             #[cfg(test)]
@@ -3196,7 +3198,7 @@ impl ProductionCoordinator {
             #[cfg(all(test, unix))]
             motion_wait_test_poll_limit: None,
             #[cfg(all(test, unix))]
-            motion_test_stop_before_segment: None,
+            motion_test_stop_after_apply: None,
         })
     }
 
@@ -3933,8 +3935,14 @@ impl ProductionCoordinator {
         let phase_started = std::time::Instant::now();
         let film = serde_json::to_value(&segment.film)
             .map_err(|_| invalid("Canonical Film could not be encoded"))?;
-        self.prepare_motion_fonts(project_id, expected, prefix, &segment.film)
-            .await?;
+        self.prepare_motion_fonts(
+            project_id,
+            expected,
+            prefix,
+            &segment.film,
+            self.resumed_motion_fonts == Some(index),
+        )
+        .await?;
 
         self.revalidate_retained_brand_font_staging()?;
         let fonts_micros = motion_canvas_window::elapsed_micros(phase_started);
@@ -4008,6 +4016,14 @@ impl ProductionCoordinator {
 
         if let Some(hybrid) = &self.active_hybrid_budget {
             hybrid.retain_motion_source(self, index, segment, prefix, &fingerprint, &applied)?;
+        }
+
+        #[cfg(all(test, unix))]
+        if self.motion_test_stop_after_apply == Some(index) {
+            return Err(unconfirmed_started_motion_render(Error::new(
+                ErrorCode::Timeout,
+                "Render interrupted after applying the Film",
+            )));
         }
 
         let apply_micros = motion_canvas_window::elapsed_micros(phase_started);
@@ -4388,13 +4404,6 @@ impl ProductionCoordinator {
         )?;
         let mut evidence = Vec::with_capacity(segments.len());
         for (index, segment) in segments.into_iter().enumerate() {
-            #[cfg(all(test, unix))]
-            if self.motion_test_stop_before_segment == Some(index) {
-                return Err(unconfirmed_started_motion_render(Error::new(
-                    ErrorCode::Timeout,
-                    "Render interrupted between segments",
-                )));
-            }
             evidence.push(
                 scoped
                     .capture_motion_segment_for_cut(
@@ -6006,6 +6015,11 @@ impl ProductionCoordinator {
             ));
         }
         let (motion_generation, motion_context) = motion_observation.unwrap_or_default();
+        let motion_context = motion_context.or_else(|| {
+            self.saved_motion_capture
+                .as_deref()?
+                .preparation_anchor(request_id, command)
+        });
         if motion_generation.is_some()
             && (mutation
                 || !matches!(
@@ -6125,8 +6139,12 @@ impl ProductionCoordinator {
             .or_else(|| args.get("job"))
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let digest = if media_context.is_some() {
-            request_digest(command, &with_context(json!({"args": &args})))?
+        let digest = if let Some((key, context)) = &media_context {
+            // The bound operation retains its existing replay identity. A full
+            // Film's optional reopen metadata is qualified separately.
+            let mut bound_args = json!({"args": &args});
+            bound_args[*key] = context.clone();
+            request_digest(command, &bound_args)?
         } else {
             request_digest(command, &args)?
         };

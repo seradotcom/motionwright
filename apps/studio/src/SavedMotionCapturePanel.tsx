@@ -110,7 +110,8 @@ export default function SavedMotionCapture({
     {showReadResult && <div id={readId} ref={readResult} className="saved-capture-feedback" tabIndex={-1}
       role={state.kind === "error" ? "alert" : "status"}>
       {state.kind === "error" ? "Could not check the capture. Check the original connection and try again."
-        : continuation ? <>{continuation.completed_segments} of {continuation.segment_count} segments verified.</>
+        : continuation ? (continuation.completed_segments === 0 ? "Ready to continue the first segment."
+          : <>{continuation.completed_segments} of {continuation.segment_count} segments verified.</>)
         : capture ? <><strong>Saved capture found</strong>
           <p>{capture.segment_count} {capture.segment_count === 1 ? "segment" : "segments"}, {capture.frame_count} frames,{" "}
             {(capture.frame_count * capture.fps_den / capture.fps_num).toFixed(2)} s</p></>

@@ -70,7 +70,7 @@ test("leaving and returning to a source cannot revive its pending inventory",asy
 });
 
 
-test("Continuing a saved cut uses a fresh grant for its original request", async ({ page }) => {
+test("Continuing a prepared first segment uses a fresh grant for its original request", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/tests/fixtures/saved-motion-capture.html");
   const original = await source(page);
@@ -81,11 +81,11 @@ test("Continuing a saved cut uses a fresh grant for its original request", async
     id: inventory.id,
     value: {
       ...original.inventory, capture: null,
-      continuation: { receipt_id: receipt, request_id: requestId, completed_segments: 1, segment_count: 2 },
+      continuation: { receipt_id: receipt, request_id: requestId, completed_segments: 0, segment_count: 2 },
     },
   });
   const panel = page.getByRole("region", { name: "Saved Motion Canvas capture" });
-  await expect(panel.getByRole("status")).toHaveText("1 of 2 segments verified.");
+  await expect(panel.getByRole("status")).toHaveText("Ready to continue the first segment.");
   const resume = panel.getByRole("button", { name: "Continue render", exact: true });
   await expect(resume).toBeEnabled();
   expect(await page.evaluate(() => window.__SAVED_MOTION__.calls().some(call => call.command === "issue_effect_grant"))).toBe(false);
