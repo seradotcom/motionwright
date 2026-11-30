@@ -176,8 +176,14 @@ class ExperimentBridge(ui.AtspiBridge):
              and self.owner_pid(view.node) == self.binding["pid"],
              "CODE_EXPERIMENT_CONTROL_OWNER_CHANGED")
 
-    def ready(self, view, *, editing=False):
-        self.check_owner(view)
+    def ready(self, view, *, editing=False, prepared_section=None):
+        def check_owner(current):
+            if prepared_section is None:
+                self.check_owner(current)
+            else:
+                self.check_prepared_owner(prepared_section, current)
+
+        check_owner(view)
         self.call(view.node.clear_cache_single)
         current = self.view(view.node)
         need((view.role, view.name) == (current.role, current.name)
@@ -195,15 +201,23 @@ class ExperimentBridge(ui.AtspiBridge):
                  and "defunct" not in current.states, "CODE_EXPERIMENT_CONTROL_REPLACED")
             if not required <= current.states:
                 raise ui.NotReady("CODE_EXPERIMENT_CONTROL_NOT_SHOWING")
-            self.check_owner(current)
+            check_owner(current)
 
         self.wait(ready_view)
 
-    def click(self, view, stage):
+    def click(self, view, stage, *, prepared_section=None):
+        if prepared_section is not None:
+            need(stage == "request-run", "CODE_EXPERIMENT_PREPARED_SCOPE_CHANGED")
+            self.ready(view, prepared_section=prepared_section)
+            _, fresh = self.request_run_control(prepared_section)
+            need(fresh.node == view.node and ui.USABLE <= fresh.states,
+                 "CODE_EXPERIMENT_PREPARED_ROUTE_CHANGED")
+            self.journal.put("prepared-source-observed", {"binding": self.binding, "source_sha256": SOURCE_SHA})
         indexes = [i for i, label in enumerate(self.actions(view.node))
                    if label.casefold() in {"click", "press", "activate"}]
         need(len(indexes) == 1, "CODE_EXPERIMENT_ACTION_NOT_UNIQUE")
-        self.ready(view)
+        if prepared_section is None:
+            self.ready(view)
         self.journal.put(stage + "-intent", {"binding": self.binding, "control": view.name, "retry": False})
         returned = self.invoke(view.node, indexes[0]) is True
         self.journal.put(stage + "-return", {"acknowledged": returned})
@@ -251,8 +265,46 @@ class ExperimentBridge(ui.AtspiBridge):
                         entries.add(text)
         return entries
 
-    def request_run_control(self):
-        section = self.in_main("Saved-scene code experiment", ("section",))
+    def check_prepared_owner(self, section, button):
+        self.call(section.node.clear_cache_single)
+        current = self.view(section.node)
+        need((current.role, current.name) == ("section", "Saved-scene code experiment")
+             and "visible" in current.states and "defunct" not in current.states,
+             "CODE_EXPERIMENT_PREPARED_SCOPE_CHANGED")
+        self.check_owner(current)
+        need((button.role, button.name) == ("button", CLICKS["request-run"]),
+             "CODE_EXPERIMENT_PREPARED_SCOPE_CHANGED")
+
+        pending, visited, route = [(section.node, ())], [], None
+        while pending:
+            node, path = pending.pop()
+            need(node not in visited and len(path) <= ui.MAX_DEPTH
+                 and len(visited) < ui.MAX_NODES, "CODE_EXPERIMENT_PREPARED_ROUTE_LIMIT")
+            visited.append(node)
+            if node == button.node:
+                route = path
+                continue
+            if "defunct" in self.view(node).states:
+                continue
+            children = self.children(node)
+            need(len(visited) + len(pending) + len(children) <= ui.MAX_NODES,
+                 "CODE_EXPERIMENT_PREPARED_ROUTE_LIMIT")
+            pending.extend((child, (*path, (node, index, child))) for index, child in enumerate(children))
+        need(route, "CODE_EXPERIMENT_PREPARED_ROUTE_CHANGED")
+
+        # WebKitGTK can expose a stale Parent reference for this button
+        # after preparation. Verify each live forward edge and the child's
+        # index inside it, keeping the owning panel attached to GTK.
+        for parent, index, child in route:
+            self.call(parent.clear_cache_single)
+            need(self.call(parent.get_child_at_index, index) == child, "CODE_EXPERIMENT_PREPARED_ROUTE_CHANGED")
+            self.call(child.clear_cache_single)
+            need(self.call(child.get_index_in_parent) == index, "CODE_EXPERIMENT_PREPARED_ROUTE_CHANGED")
+        self.check_owner(current)
+
+    def request_run_control(self, section=None):
+        if section is None:
+            section = self.in_main("Saved-scene code experiment", ("section",))
         self.check_owner(section)
         views = ui.walk(self, section.node)
         texts = self.bounded_text(views, include_containers=True)
@@ -265,8 +317,8 @@ class ExperimentBridge(ui.AtspiBridge):
         button = self.match(views, CLICKS["request-run"], ("button",), views=True)
         if not digests or not {"enabled", "sensitive"} <= button.states:
             raise ui.NotReady("CODE_EXPERIMENT_PREPARATION_PENDING")
-        self.check_owner(button)
-        return button
+        self.check_prepared_owner(section, button)
+        return section, button
 
     def experiment_observation(self, stage):
         section_name = ("Saved-scene code experiment" if stage == "observed-fixture-selection"
@@ -331,6 +383,9 @@ STAGES = (*CLICKS, *INPUTS, *OBSERVATIONS, *DIALOGS, "save-fixture-scene")
 def preparation_failure(error):
     known = {
         "CODE_EXPERIMENT_PREPARED_SOURCE_MISMATCH",
+        "CODE_EXPERIMENT_PREPARED_SCOPE_CHANGED",
+        "CODE_EXPERIMENT_PREPARED_ROUTE_CHANGED",
+        "CODE_EXPERIMENT_PREPARED_ROUTE_LIMIT",
         "CODE_EXPERIMENT_CONTROL_OWNER_CHANGED",
         "CODE_EXPERIMENT_CONTROL_CHANGED",
         "MISSING_CODE_EXPERIMENT_SAVED-SCENE_CODE_EXPERIMENT",
@@ -360,9 +415,8 @@ def stage_worker(evidence, stage, binding, seconds):
         bridge = ExperimentBridge(Atspi, binding=binding, journal=journal,
                                   deadline=time.monotonic() + seconds, glib=GLib)
         if stage == "request-run":
-            view = bridge.wait(bridge.request_run_control)
-            journal.put("prepared-source-observed", {"binding": binding, "source_sha256": SOURCE_SHA})
-            bridge.click(view, stage)
+            section, view = bridge.wait(bridge.request_run_control)
+            bridge.click(view, stage, prepared_section=section)
         elif stage in CLICKS:
             view = bridge.wait(lambda: bridge.in_main(CLICKS[stage], ("button",)))
             bridge.click(view, stage)
