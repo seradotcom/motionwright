@@ -1,6 +1,6 @@
 import { ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryCaptionCue, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
+import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
 import HybridNativeDelivery,{hybridMasterSectionId,type HybridDeliveryAttempt} from "./HybridNativeDelivery";
@@ -302,7 +302,7 @@ export default function DeliveryProfiles({
   commit: Commit;
   commitRecipe: (change: Change) => Promise<Project>;
   desktopMode: boolean;
-  onOpenAudio: (cue?: DeliveryCaptionCue) => void;
+  onOpenAudio: (target?: DeliveryCaptionTarget) => void;
   currentProjectState: () => DeliveryProjectState;
   renderEvidence: MotionCanvasRenderEvidence | null;
   onRenderEvidence: (evidence: MotionCanvasRenderEvidence) => void;

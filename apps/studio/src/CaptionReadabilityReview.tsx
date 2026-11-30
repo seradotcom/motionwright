@@ -1,7 +1,7 @@
 import { AlertTriangle, BookOpenText, CircleHelp, FileText, ShieldAlert } from "lucide-react";
 import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
 import { captionReadingVerdict, type CaptionReadabilityReport } from "./captionReadability";
-import { deliveryCaptionCue, revealDeliverySection, sameDeliveryCaptionCue, type DeliveryCaptionCue, type DeliveryCaptionResume } from "./deliveryNavigation";
+import { deliveryCaptionCue, revealDeliverySection, sameDeliveryCaptionCue, type DeliveryCaptionTarget, type DeliveryCaptionResume } from "./deliveryNavigation";
 import type { DeliverableProfile, Project, TranscriptSegment } from "./types";
 import "./caption-readability.css";
 
@@ -27,10 +27,10 @@ export default function CaptionReadabilityReview({
   project: Project; profile: DeliverableProfile;
   saved: DeliverableProfile | null; report: CaptionReadabilityReport | null;
   sectionRef: RefObject<HTMLElement | null>;
-  onOpenAudio: (cue?: DeliveryCaptionCue) => void;
+  onOpenAudio: (target: DeliveryCaptionTarget) => void;
   resume?: DeliveryCaptionResume;
 }) {
-  const [reviewed, setReviewed] = useState(resume?.target);
+  const [reviewed, setReviewed] = useState(resume?.target.kind === "cue" ? resume.target : undefined);
   const visibleFindings = report?.findings.slice(0, 18) ?? [];
   const segments = useMemo(() => new Map(project.audio.transcript.map(segment => [segment.id, segment])),
     [project.audio.transcript]);
@@ -42,20 +42,29 @@ export default function CaptionReadabilityReview({
     const section = sectionRef.current;
     const details = section?.querySelector("details");
     if (!resume || !section || !details) return;
-    setReviewed(resume.target);
+    const { target } = resume;
     details.open = true;
-    const cue = CSS.escape(resume.target.segmentId);
-    const code = CSS.escape(resume.target.code);
-    const action = resume.target.profileId === profile.id
-      ? section.querySelector<HTMLElement>(`[data-caption-cue="${cue}"][data-caption-code="${code}"]`)
-        ?? section.querySelector<HTMLElement>(`[data-caption-cue="${cue}"]`)
-      : null;
+    let action = null;
+    if (target.kind === "cue") {
+      setReviewed(target);
+      if (target.profileId === profile.id) {
+        const cue = CSS.escape(target.segmentId);
+        const code = CSS.escape(target.code);
+        action = section.querySelector<HTMLElement>(`[data-caption-cue="${cue}"][data-caption-code="${code}"]`)
+          ?? section.querySelector<HTMLElement>(`[data-caption-cue="${cue}"]`);
+      }
+    } else if (target.profileId === profile.id) {
+      action = section.querySelector<HTMLElement>("[data-caption-transcript]");
+    }
     revealDeliverySection(action ?? section);
     resume.onResumed();
   }, [resume, sectionRef, profile.id]);
   const openCue = (segment: TranscriptSegment, code: string) => onOpenAudio(deliveryCaptionCue(profile.id, segment, code));
   const dirty=!!saved && JSON.stringify(profile)!==JSON.stringify(saved);
   const verdict = captionReadingVerdict(report);
+  const takeId = report?.voiceTrackId ?? (report?.findings.some(finding => finding.code === "NO_TRANSCRIPT")
+    ? project.audio.active_voice_track_id : null);
+  const take = project.audio.voice_tracks.find(track => track.id === takeId);
   return <section ref={sectionRef} tabIndex={-1} className="caption-reading-preflight" aria-label="Caption reading preflight">
     <details>
       <summary>
@@ -127,7 +136,8 @@ export default function CaptionReadabilityReview({
             </div>
           </>}
           {!reviewedInTake && <div className="caption-reading-foot">
-            <button type="button" className="button" onClick={() => onOpenAudio()}>
+            <button type="button" className="button" data-caption-transcript onClick={() =>
+              onOpenAudio({ kind: "transcript", profileId: profile.id, takeId: take?.id ?? null })}>
               <FileText size={13} aria-hidden="true"/> Review transcript in Audio
             </button>
           </div>}

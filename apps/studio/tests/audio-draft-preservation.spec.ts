@@ -148,6 +148,49 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await expect(page.locator('button[data-profile-id="' + profile.id + '"]')).toHaveAttribute("aria-pressed", "true");
   const repaired = await service.project(saved.id);
   expect(repaired.audio.transcript.find(item => item.id === segmentId)).toMatchObject({ text: "A short line.", start: segment.start, end: segment.end });
+
+  const alternatePath = testInfo.outputPath("synthetic-alternate-caption-take.wav");
+  const alternatePcm = pcmWav();
+  alternatePcm.writeInt16LE(4096, 44);
+  await writeFile(alternatePath, alternatePcm);
+  let alternateSource = await service.importVoice(repaired, alternatePath, "Alternate caption take");
+  const alternate = alternateSource.audio.voice_tracks.find(track => track.label === "Alternate caption take")!;
+  const activeTakeId = repaired.audio.active_voice_track_id!;
+  if (alternateSource.audio.active_voice_track_id !== activeTakeId) {
+    alternateSource = await service.apply(alternateSource, { type: "set_active_voice_track", track_id: activeTakeId });
+  }
+  alternateSource = await service.apply(alternateSource, {
+    type: "upsert_deliverable", profile: { ...profile, voice_track_id: alternate.id },
+  });
+  await page.reload();
+  await revision(page, alternateSource.revision);
+  await button(page, "Deliver").click();
+  await page.locator('button[data-profile-id="' + profile.id + '"]').click();
+  await check.press("Enter");
+  await expect(report).toContainText("Voice transcript missing");
+  const transcript = report.getByRole("button", { name: "Review transcript in Audio", exact: true });
+  await transcript.press("Enter");
+  await expect(field(page, "New transcript text")).toBeFocused();
+  await expect(page.getByText("Viewing Alternate caption take", { exact: true })).toBeVisible();
+  await expect(field(page, "Transcript " + segmentId)).toHaveCount(0);
+  expect(await service.project(saved.id)).toEqual(alternateSource);
+
+  await field(page, "New transcript start").fill("0.25");
+  await field(page, "New transcript end").fill("1.75");
+  await field(page, "New transcript text").fill("Alternate caption.");
+  await button(page, "Add manual segment").press("Enter");
+  await revision(page, alternateSource.revision + 1);
+  const authored = await service.project(saved.id);
+  expect(authored.audio.active_voice_track_id).toBe(activeTakeId);
+  expect(authored.audio.transcript.find(item => item.id === segmentId)).toEqual(repaired.audio.transcript.find(item => item.id === segmentId));
+  expect(authored.audio.transcript.find(item => item.voice_track_id === alternate.id)).toMatchObject({
+    text: "Alternate caption.", start: { num: "1", den: "4" }, end: { num: "7", den: "4" },
+  });
+  await button(page, "Back to caption check").press("Enter");
+  await expect(transcript).toBeFocused();
+  await expect(report).toContainText("1 cue");
+  await expect(page.locator('button[data-profile-id="' + profile.id + '"]')).toHaveAttribute("aria-pressed", "true");
+  expect(await service.reopen(authored.id)).toEqual(authored);
 });
 
 for (const kind of ["mix", "transcript", "cue"] as const) test(`${kind}: a late real reply retains Old → Sent → Old, then the next revision saves that intent`, async ({ page, audio }) => {

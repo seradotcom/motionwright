@@ -128,7 +128,7 @@ import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
 import type { DeliveryRenderResume, OpenDeliveryCanvas } from "./DeliveryProfiles";
-import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryCaptionCue, type DeliveryCaptionResume,
+import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryCaptionTarget, type DeliveryCaptionResume,
   type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
@@ -1089,7 +1089,7 @@ function DeliverView({
   onImportBundle: (path: string, plan: PortableBundlePlan) => Promise<Project>;
   retainedImportPending: boolean;
   onReviewRetainedImport: () => void;
-  onOpenAudio: (cue?: DeliveryCaptionCue) => void;
+  onOpenAudio: (target?: DeliveryCaptionTarget) => void;
   currentProjectState: () => DeliveryProjectState;
   renderEvidence: MotionCanvasRenderEvidence | null;
   onRenderEvidence: (evidence: MotionCanvasRenderEvidence) => void;
@@ -1902,7 +1902,7 @@ export default function App() {
   const [productionOutputRequest, setProductionOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
   const [inspectionOrigin, setInspectionOrigin] = useState<{ scope: string; profileId: string; sceneId: string; sceneTime: number } | null>(null);
   const [captionNavigation, setCaptionNavigation] = useState<{
-    position: SourceBoardOrigin; target: DeliveryCaptionCue; returning: boolean;
+    position: SourceBoardOrigin; target: DeliveryCaptionTarget; returning: boolean;
   } | null>(null);
   const [inspectionReturnScope, setInspectionReturnScope] = useState<string | null>(null);
   const [proceduralNavigation, setProceduralNavigation] = useState<{
@@ -2251,6 +2251,7 @@ export default function App() {
   }, [timelineEditorOrigin, activeTimelineOrigin]);
   const activeCaption = captionNavigation?.position.scope === deliveryScope
     && workspace === (captionNavigation.returning ? "Deliver" : "Audio") ? captionNavigation : null;
+  const activeCaptionCue = activeCaption?.target.kind === "cue" ? activeCaption.target : null;
   useEffect(() => {
     if (captionNavigation && !activeCaption) setCaptionNavigation(null);
   }, [captionNavigation, activeCaption]);
@@ -3063,6 +3064,7 @@ export default function App() {
             craftTarget={craftAudioRequest?.scope===timelineSelectionScope(project)?craftAudioRequest.target:undefined}
             onCraftTargetHandled={consumeCraftAudioRequest}
             timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest}
+            captionTranscript={activeCaption?.target.kind === "transcript" ? activeCaption.target : undefined}
             playhead={playhead}
             onSeek={seekTo}
           />
@@ -3498,16 +3500,22 @@ export default function App() {
             onOpenAudio={target => {
               if (target) {
                 if (!sameProjectRevision(bootRef.current?.project ?? null, project)
-                  || !project.deliverables.some(profile => profile.id === target.profileId)
-                  || !project.audio.transcript.some(segment => sameDeliveryCaptionCue(segment, target))) return;
-                setCaptionNavigation({ position: rememberProductionPosition(), target, returning: false });
+                  || !project.deliverables.some(profile => profile.id === target.profileId)) return;
+                const position = rememberProductionPosition();
+                if (target.kind === "cue") {
+                  if (!project.audio.transcript.some(segment => sameDeliveryCaptionCue(segment, target))) return;
+                  seekTo(seconds(target.start));
+                  setTimelineEditorRequest({
+                    nonce: ++timelineRequestSequence.current, scope: timelineSelectionScope(project), sceneId: null,
+                    selection: { kind: "transcript", id: target.segmentId },
+                  });
+                } else {
+                  if (target.takeId && !project.audio.voice_tracks.some(track => track.id === target.takeId)) return;
+                  setTimelineEditorRequest(null);
+                }
+                setCaptionNavigation({ position, target, returning: false });
                 setTimebaseProfileId(target.profileId);
                 setTimecodeMode("ndf");
-                seekTo(seconds(target.start));
-                setTimelineEditorRequest({
-                  nonce: ++timelineRequestSequence.current, scope: timelineSelectionScope(project), sceneId: null,
-                  selection: { kind: "transcript", id: target.segmentId },
-                });
               } else {
                 setTimelineEditorRequest(null);
               }
@@ -3744,7 +3752,7 @@ export default function App() {
               setCaptionNavigation({ ...activeCaption, returning: true });
               setWorkspace("Deliver");
             }}><ArrowLeft size={14} aria-hidden="true" /> Back to caption check</button>
-            {!project.audio.transcript.some(segment => sameDeliveryCaptionCue(segment, activeCaption.target))
+            {activeCaptionCue && !project.audio.transcript.some(segment => sameDeliveryCaptionCue(segment, activeCaptionCue))
               && <span role="status">Recheck the cue against the current source.</span>}
           </div>}
           <div className="workspace-stage">{activeProposalReview
