@@ -1085,23 +1085,40 @@ function SourcesWorkbench({project,scene,commitCamera,busy,sourceServices,displa
       project={project} scene={scene} profile={displayProfile} busy={busy} commit={commitCamera} refreshProject={sourceServices.refreshProject}/>}
     <SourceAttachmentEditor key={productionScope(project,{kind:"source",sceneId:scene?.id ?? null})} project={project} scene={scene} commitCamera={commitCamera} busy={busy}/>
     <div className="production-capsule-list">{capsules.map(capsule => {
+      const asset = project.assets.find(item => item.id === capsule.source_asset_id && item.content_sha256 === capsule.source_sha256);
       const propertyLosses = (capsule.property_fidelity ?? []).filter(({ fidelity }) =>
         fidelity === "baked" || fidelity === "approximate" || fidelity === "unavailable");
-      return <article key={capsule.id}>
-        <header><strong>{capsule.label}</strong><span>{capsule.fidelity.renderer} / {capsule.fidelity.renderer_version}</span></header>
-        <p className="mono">sha256:{capsule.source_sha256}</p>
-        <dl>{(["visual", "temporal", "structural", "editable"] as const).map(dimension =>
-          <div key={dimension}><dt>{dimension}</dt><dd>{capsule.fidelity[dimension]}</dd></div>)}</dl>
-        {capsule.fidelity.losses.map(loss => <p key={loss}>{loss}</p>)}
-        {propertyLosses.length > 0 && <>
-          <p><strong>Declared property losses</strong></p>
-          <ul aria-label="Declared property losses">
-            {propertyLosses.map(property => <li key={property.path}>
-              <code>{property.path}</code> · {property.fidelity}. {property.loss_note}
-            </li>)}
-          </ul>
-        </>}
-        <small>Declared support metadata, not an independently verified renderer receipt.</small>
+      return <article key={capsule.id} aria-label={capsule.label}>
+        <header>
+          <div><strong>{capsule.label}</strong>
+            {asset?.name !== capsule.label && <p>{asset?.name ?? sourceRelinkCopy.unavailable}</p>}
+          </div>
+          <div className="production-capsule-renderer">
+            <span>{capsule.fidelity.renderer}</span><span>{capsule.fidelity.renderer_version}</span>
+          </div>
+        </header>
+        <dl className="production-capsule-fidelity" aria-label="Declared fidelity">
+          {(["visual", "temporal", "structural", "editable"] as const).map(dimension => (
+            <div key={dimension}><dt>{dimension}</dt><dd>{capsule.fidelity[dimension]}</dd></div>
+          ))}
+        </dl>
+        {(capsule.fidelity.losses.length > 0 || propertyLosses.length > 0) &&
+          <details className="production-capsule-details">
+            <summary>Fidelity limitations</summary>
+            {capsule.fidelity.losses.map(loss => <p key={loss}>{loss}</p>)}
+            {propertyLosses.length > 0 && (
+              <ul className="production-capsule-property-losses" aria-label="Declared property losses">
+                {propertyLosses.map(property => <li key={property.path}>
+                  <div><code>{property.path}</code><span>{property.fidelity}</span></div>
+                  {property.loss_note && <p>{property.loss_note}</p>}
+                </li>)}
+              </ul>
+            )}
+          </details>}
+        <details className="production-capsule-details source-relink-identity">
+          <summary>{sourceRelinkCopy.identity}</summary>
+          <dl><div><dt>{sourceRelinkCopy.currentDigest}</dt><dd className="mono">{capsule.source_sha256}</dd></div></dl>
+        </details>
       </article>;
     })}</div>
     <NativeSourceRelinkWorkbench key={JSON.stringify([project.id, project.generation, project.active_branch, scene?.id ?? null])}
