@@ -18,7 +18,7 @@ async function addAndReselectFirstFrameMarker(page: Page) {
   await expect(revision).toHaveText("r" + (beforeRevision + 1));
 }
 
-test("the timeline and canvas use the selected delivery profile's frame duration", async ({ page }) => {
+test("the timeline and canvas use the selected delivery profile's frame duration", async ({ page }, info) => {
   await page.goto("/");
   const timecode = page.locator(".timeline-header .timecode");
   const timebase = page.getByLabel("Editor preview timebase");
@@ -36,6 +36,19 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await expect(resize).toHaveAttribute("aria-valuenow", String(initialHeight));
 
   await expect(timebase.locator("option:checked")).toContainText("30 fps NDF");
+  await page.setViewportSize({ width: 320, height: 720 });
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  await timeline.getByRole("button", { name: "Expand timeline", exact: true }).press("Enter");
+  await expect.poll(() => timeline.evaluate(node => node.getBoundingClientRect().bottom - window.innerHeight))
+    .toBeLessThanOrEqual(1);
+  await expect(timeline.getByRole("button", { name: "Cues and markers", exact: true }).getByText("Cues", { exact: true }))
+    .toBeVisible();
+  const tracks = timeline.locator(".timeline-body");
+  await tracks.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await expect(tracks.getByText("Reviews", { exact: true })).toBeInViewport();
+  await expect(tracks.locator(".ruler")).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("expanded-timeline-320.png") });
+  await timeline.getByRole("button", { name: "Compact timeline", exact: true }).press("Enter");
   await page.setViewportSize({ width: 390, height: 850 });
   await expect(timebase).toBeInViewport({ ratio: 1 });
   await expect.poll(() => timebase.evaluate((select: HTMLSelectElement) => {

@@ -552,7 +552,7 @@ export default function Timeline({
             aria-label="Cues and markers" title="Cues and markers"
             aria-controls={pointsId} aria-expanded={pointsOpen}
             onClick={() => { setViewOptionsOpen(false); setPointsOpen(open => !open); }}>
-            <List size={14} aria-hidden="true" /><span>Cues and markers</span>
+            <List size={14} aria-hidden="true" /><span>{compact ? "Cues" : "Cues and markers"}</span>
           </button>
           <section className="timeline-point-list" id={pointsId} ref={pointList}
             aria-label="Cues and markers" hidden={!pointsOpen}>
