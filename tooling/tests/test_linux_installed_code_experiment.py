@@ -137,8 +137,11 @@ class ExperimentPreparationTests(unittest.TestCase):
 
     def observe(self, view, texts):
         self.bridge.bounded_text.return_value = set(texts)
-        with patch.object(experiment.ui, "walk", return_value=[self.panel, view]):
-            return self.bridge.request_run_control()
+        with (patch.object(experiment.ui, "walk", return_value=[self.panel, view]),
+              patch.object(self.bridge, "check_prepared_owner") as owner):
+            result = self.bridge.request_run_control()
+            owner.assert_called_once_with(self.panel, view)
+            return result
 
     def test_waits_for_exact_preparation_and_an_enabled_button(self):
         with self.assertRaises(experiment.ui.NotReady):
@@ -147,8 +150,8 @@ class ExperimentPreparationTests(unittest.TestCase):
             self.observe(self.pending, [experiment.SOURCE_SHA])
         with self.assertRaises(experiment.ui.NotReady):
             self.observe(self.ready, [])
-        self.assertIs(self.observe(self.ready, [experiment.SOURCE_SHA]), self.ready)
-        self.bridge.check_owner.assert_called_with(self.ready)
+        self.assertEqual(self.observe(self.ready, [experiment.SOURCE_SHA]), (self.panel, self.ready))
+        self.bridge.check_owner.assert_called_with(self.panel)
 
     def test_rejects_foreign_digests_and_known_prepare_refusal(self):
         with self.assertRaisesRegex(experiment.ui.ProbeError, "CODE_EXPERIMENT_PREPARED_SOURCE_MISMATCH"):
@@ -158,6 +161,32 @@ class ExperimentPreparationTests(unittest.TestCase):
         with self.assertRaisesRegex(experiment.ui.ProbeError, "CODE_EXPERIMENT_PREPARE_DESCRIPTOR_MISMATCH"):
             self.observe(self.pending, ["Error: The inspected experiment does not match the saved scene and source."])
 
+    def test_prepared_owner_rechecks_the_tree_edge_in_both_directions(self):
+        root, wrapper, leaf, foreign = Mock(), Mock(), Mock(), Mock()
+        section = experiment.ui.View(root, self.panel.role, self.panel.name, self.panel.states, frozenset())
+        button = experiment.ui.View(leaf, self.ready.role, self.ready.name, self.ready.states, frozenset())
+        children = {root: [wrapper], wrapper: [leaf], leaf: []}
+        self.bridge.children = Mock(side_effect=children.__getitem__)
+        self.bridge.view = Mock(side_effect=lambda node: section if node is root else button)
+        self.bridge.call = Mock(side_effect=lambda call, *args: call(*args))
+        root.get_child_at_index.return_value = wrapper
+        wrapper.get_child_at_index.return_value = leaf
+        wrapper.get_index_in_parent.return_value = 0
+        leaf.get_index_in_parent.return_value = 0
+
+        self.bridge.check_prepared_owner(section, button)
+        self.assertEqual(self.bridge.check_owner.call_count, 2)
+        self.bridge.check_owner.assert_called_with(section)
+        wrapper.get_child_at_index.assert_called_once_with(0)
+        leaf.clear_cache_single.assert_called()
+
+        wrapper.get_child_at_index.return_value = foreign
+        with self.assertRaisesRegex(experiment.ui.ProbeError, "CODE_EXPERIMENT_PREPARED_ROUTE_CHANGED"):
+            self.bridge.check_prepared_owner(section, button)
+        wrapper.get_child_at_index.return_value = leaf
+        leaf.get_index_in_parent.return_value = -1
+        with self.assertRaisesRegex(experiment.ui.ProbeError, "CODE_EXPERIMENT_PREPARED_ROUTE_CHANGED"):
+            self.bridge.check_prepared_owner(section, button)
 
     def test_preparation_failure_exports_only_fixed_codes(self):
         pending = experiment.ui.NotReady("CODE_EXPERIMENT_PREPARATION_PENDING")
