@@ -1,3 +1,4 @@
+import { isOriginalMotionJob, localMotionWaitEnded } from "./motionRenderWait";
 import {
   ArrowLeft,
   ChevronRight,
@@ -171,7 +172,7 @@ function JobRow({
   useEffect(() => {
     if (open && (opening.current || focusOnOpen)) {
       opening.current = false;
-      detailHeading.current?.focus();
+      (focusOnOpen ? statusButton.current ?? detailHeading.current : detailHeading.current)?.focus();
     }
   }, [open, focusOnOpen]);
   useEffect(() => {
@@ -202,6 +203,7 @@ function JobRow({
       </div>
       <div role="cell" className="job-row-state">
         <span className={"job-state job-state-" + job.state}><StateMark state={job.state} />{stateLabels[job.state]}</span>
+        {localMotionWaitEnded(job) && <small>Local wait ended</small>}
         {job.applicability === "stale" && <small>STALE</small>}
         {progress != null && <small>Progress {progress}</small>}
       </div>
@@ -696,17 +698,12 @@ export default function ProductionJobsWorkspace({
     return project.deliverables.find(profile => profile.id === job.source_profile_id);
   };
   const receipts = historyOpen ? historicalJobs : jobs;
-  const motionPrefix = originalMotionRequestId ? originalMotionRequestId + ":motion:" : null;
-  const profileReceipts = filterByProfile ? receipts.filter(job => {
-    if (job.generation !== project.generation || job.revision !== project.revision || job.applicability !== "current") return false;
-    if (!motionPrefix) return job.source_profile_id === sourceProfile.id;
-    return job.provider === "driver:motion-canvas"
-      && (!job.source_profile_id || job.source_profile_id === sourceProfile.id)
-      && job.root_request_id.startsWith(motionPrefix)
-      && /^(0|[1-9][0-9]*):render-start$/.test(job.root_request_id.slice(motionPrefix.length));
-  }) : receipts;
+  const profileReceipts = filterByProfile ? receipts.filter(job => originalMotionRequestId
+    ? isOriginalMotionJob(project, sourceProfile.id, originalMotionRequestId, job)
+    : job.source_profile_id === sourceProfile.id && job.generation === project.generation
+      && job.revision === project.revision && job.applicability === "current") : receipts;
   useEffect(() => {
-    if (!motionPrefix || !filterByProfile || originalOpened.current || restoredView || selectedJobKey) return;
+    if (!originalMotionRequestId || !filterByProfile || originalOpened.current || restoredView || selectedJobKey) return;
     const reconcilable = profileReceipts.filter(job => job.state === "outcome_unknown" || job.state === "cancel_requested");
     const original = reconcilable.length === 1 ? reconcilable[0] : profileReceipts.length === 1 ? profileReceipts[0] : null;
     if (!original) return;
@@ -714,7 +711,7 @@ export default function ProductionJobsWorkspace({
     const key = productionJobKey(project.id, original);
     if (document.activeElement === heading.current) originalFocusKey.current = key;
     setSelectedJobKey(key);
-  }, [filterByProfile, motionPrefix, profileReceipts, project.id, restoredView, selectedJobKey]);
+  }, [filterByProfile, originalMotionRequestId, profileReceipts, project.id, restoredView, selectedJobKey]);
   const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
   const visibleJobs = terms.length === 0 ? profileReceipts : profileReceipts.filter(job => {
     const text = normalizeEditorSearch([job.job_ref, providerLabel(job.provider), job.provider,
@@ -729,20 +726,20 @@ export default function ProductionJobsWorkspace({
       <header className="workspace-heading jobs-heading">
         <div>
           <h2 ref={heading} tabIndex={-1}>{filterByProfile
-            ? motionPrefix ? "Original render jobs" : sourceProfile.name : "Production jobs"}</h2>
-          {filterByProfile && <p className="jobs-profile-context">{motionPrefix
+            ? originalMotionRequestId ? "Original render jobs" : sourceProfile.name : "Production jobs"}</h2>
+          {filterByProfile && <p className="jobs-profile-context">{originalMotionRequestId
             ? sourceProfile.name + " at r" + project.revision : "Production jobs at r" + project.revision}</p>}
         </div>
         <div className="jobs-heading-actions">
           {onReturnToDelivery && (
             <button type="button" className="button compact" onClick={onReturnToDelivery}>
-              <ArrowLeft size={13} aria-hidden="true" /> {motionPrefix ? "Back to Render" : "Back to hybrid master"}
+              <ArrowLeft size={13} aria-hidden="true" /> {originalMotionRequestId ? "Back to Render" : "Back to hybrid master"}
             </button>
           )}
           {sourceProfile && <button type="button" className="button compact" onClick={() => {
             setUnfilteredScope(filterByProfile ? sourceScope : undefined);
             heading.current?.focus();
-          }}>{filterByProfile ? jobsScopeText.all : motionPrefix ? "Show original render jobs" : jobsScopeText.profile}</button>}
+          }}>{filterByProfile ? jobsScopeText.all : originalMotionRequestId ? "Show original render jobs" : jobsScopeText.profile}</button>}
           <span className="count-label" aria-live="polite">
             {historyOpen
               ? historicalLoading && historicalJobs.length === 0
@@ -808,7 +805,7 @@ export default function ProductionJobsWorkspace({
             <strong>{recovery.code === "ORIGINAL_JOB_OUTCOME_UNKNOWN"
               ? "Original native render outcome is unknown"
               : "Native cancellation has not been confirmed"}</strong>
-            {filterByProfile && motionPrefix ? (
+            {filterByProfile && originalMotionRequestId ? (
               <span>Check the original job before starting another render.</span>
             ) : <>
               <span>{recovery.affectedJobs} current-revision native job
@@ -862,7 +859,7 @@ export default function ProductionJobsWorkspace({
       </div>}
       {!waitingForFirstPage && filterByProfile && profileReceipts.length === 0 ? (
         <div className="jobs-empty" role="status">
-          <strong>{motionPrefix ? "No jobs for this render in the loaded receipts."
+          <strong>{originalMotionRequestId ? "No jobs for this render in the loaded receipts."
             : historyOpen ? "No matching receipts in the loaded history." : "No matching receipts in recent jobs."}</strong>
           {historyOpen && historicalCursor && <span>Load older jobs to search more receipts.</span>}
         </div>
