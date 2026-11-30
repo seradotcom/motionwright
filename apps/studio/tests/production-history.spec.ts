@@ -385,11 +385,17 @@ for (const difference of ["provider", "generation", "revision"] as const) {
       const originalRow = history.getByRole("row").nth(1);
       const collisionRow = history.getByRole("row").nth(17);
       for (const [row, expected] of [[originalRow, original], [collisionRow, collision]] as const) {
-        await expect(row.locator(".job-ref-cell strong")).toHaveAttribute("title", expected.job_ref);
-        await expect(row.getByText(expected.provider, { exact: true })).toBeVisible();
-        await expect(row.getByRole("cell").nth(3).getByText("r" + expected.revision, { exact: true }))
-          .toBeVisible();
-        await expect(row.locator('span[title="' + expected.generation + '"]')).toHaveCount(1);
+        const openReceipt = row.getByRole("button", { name: "Open receipt " + expected.job_ref, exact: true });
+        await openReceipt.press("Enter");
+        const receipt = row.getByRole("region", { name: expected.job_ref, exact: true });
+        const heading = receipt.getByRole("heading", { name: expected.job_ref, exact: true });
+        await expect(heading).toBeFocused();
+        await expect(receipt.locator("header p")).toContainText("r" + expected.revision);
+        await receipt.getByText("Technical references", { exact: true }).press("Enter");
+        await expect(receipt.getByText(expected.provider, { exact: true })).toBeVisible();
+        await expect(receipt.getByText(expected.generation, { exact: true })).toBeVisible();
+        await receipt.getByRole("button", { name: "Back to receipts", exact: true }).press("Enter");
+        await expect(openReceipt).toBeFocused();
       }
       const bridge = await page.evaluate(() => (window as unknown as {
         __SCOPED_JOB_IDENTITY__: IdentityBridge;
