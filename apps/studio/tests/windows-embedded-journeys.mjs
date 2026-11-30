@@ -6,7 +6,16 @@ if (process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true" || !pr
   throw new Error("The embedded Studio walkthrough requires the Windows Actions runner.");
 }
 
-const browser = await chromium.connectOverCDP("http://127.0.0.1:19384", { timeout: 20_000 });
+const endpoint = "http://127.0.0.1:19384";
+await expect.poll(async () => {
+  try {
+    const response = await fetch(endpoint + "/json/version", { signal: AbortSignal.timeout(1_000) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}, { timeout: 20_000, message: "The test WebView must expose its loopback endpoint." }).toBe(true);
+const browser = await chromium.connectOverCDP(endpoint, { timeout: 10_000 });
 try {
   const pages = browser.contexts().flatMap(context => context.pages());
   const studioPages = pages.filter(page => /^https?:\/\/tauri\.localhost(?:\/|$)/.test(page.url()));
