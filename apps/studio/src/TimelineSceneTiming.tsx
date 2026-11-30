@@ -9,7 +9,7 @@ import { formatEditorTimecode, parseEditorSeekTime, projectFrameIndex } from "./
 import type { TimecodeMode } from "./timecode";
 import { timelineSelectionScope } from "./timelineSelection";
 import { seconds } from "./types";
-import type { Project, ProjectEvent, RationalTime, SceneTimingChange } from "./types";
+import type { Project, ProjectEvent, RationalTime, SceneTimingChange, SceneTrimReverseChange } from "./types";
 
 interface Props {
   project: Project;
@@ -35,6 +35,21 @@ const labelFor = (operation: Operation) => operation === "history" ? "trim rever
 const grows = (before: RationalTime, after: RationalTime) =>
   BigInt(after.num) * BigInt(before.den) > BigInt(before.num) * BigInt(after.den);
 
+function trimHistoryAction(event: ProjectEvent): string {
+  if (event.change.type === "trim_scene_end") return "Review restoration";
+  const { duration, source } = event.change as Partial<SceneTrimReverseChange>;
+  if (duration && source?.duration) {
+    try {
+      formatBeatTime(duration);
+      formatBeatTime(source.duration);
+      return grows(source.duration, duration) ? "Preview reapplying the trim" : "Review restoration";
+    } catch {
+      return "Review saved trim";
+    }
+  }
+  return "Review saved trim";
+}
+
 function confirmEdit(next: Project, preview: Preview): string | null {
   const index = next.scenes.findIndex(item => item.id === preview.scene_id);
   if (index < 0) return null;
@@ -51,12 +66,16 @@ function confirmEdit(next: Project, preview: Preview): string | null {
 export default function TimelineSceneTiming({ project, sceneId, playhead, rate, mode, commit, refresh, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const positionField = useRef<HTMLInputElement>(null);
+  const trimHistorySource = useRef<HTMLButtonElement>(null);
+  const trimPreviewHeading = useRef<HTMLHeadingElement>(null);
+  const trimPreviewFailure = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState("");
   const running = useRef(false);
   const scope = timelineSelectionScope(project);
   const [operation, setOperation] = useState<Operation>("split");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [history, setHistory] = useState<ProjectEvent[] | null>(null);
+  const [historyFault, setHistoryFault] = useState<{ revision: number; message: string } | null>(null);
   const [attempts, setAttempts] = useState<SceneTimingAttempt[]>([]);
   const [fault, setFault] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,6 +107,12 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
     // The timeline remounts on project, generation or branch changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
+
+  useEffect(() => {
+    if (!dialog.current?.open) return;
+    if (historyFault) trimPreviewFailure.current?.focus();
+    else if (preview?.operation === "history") trimPreviewHeading.current?.focus();
+  }, [preview, historyFault]);
 
   const perform = async (action: () => Promise<void>) => {
     if (running.current) return;
@@ -123,6 +148,8 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
     if (running.current) return;
     setPreview(null);
     setHistory(null);
+    setHistoryFault(null);
+    trimHistorySource.current = null;
     setCanSeparate(null);
     setFault(null);
     setNotice("");
@@ -146,11 +173,24 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
     void perform(() => previewPosition(requested, frameAddress));
   };
 
-  const inspectTrim = (event: ProjectEvent) => {
+  const inspectTrim = (event: ProjectEvent, source: HTMLButtonElement) => {
     if (!scene || scene.id !== event.change.scene_id) return;
     void perform(async () => {
+      trimHistorySource.current = source;
       setPreview(null);
-      setPreview({ operation: "history", ...await previewSceneTrimReverse(project, scene.id, event.revision, crypto.randomUUID()) });
+      setHistoryFault(null);
+      try {
+        setPreview({ operation: "history", ...await previewSceneTrimReverse(project, scene.id, event.revision, crypto.randomUUID()) });
+      } catch (reason) {
+        setHistoryFault({ revision: event.revision, message: message(reason) });
+      }
+    });
+  };
+
+  const returnToHistory = () => {
+    setPreview(null);
+    requestAnimationFrame(() => {
+      if (dialog.current?.open) trimHistorySource.current?.focus();
     });
   };
 
@@ -256,12 +296,30 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
         {canSeparate === attempt.requestId && <button type="button" className="button compact" disabled={busy}
           onClick={() => check(attempt, true)}>Keep original and close</button>}
       </div>)}
-      {operation === "history" && history && attempts.length === 0 && <div className="marker-recovery-list">
-        {history.length === 0 && <p>No reversible trim was found in the last 64 revisions.</p>}
-        {history.slice(0, 8).map(event => <button type="button" className="button compact" key={event.revision}
-          disabled={busy} onClick={() => inspectTrim(event)}>Review inverse at r{event.revision}</button>)}
+      {operation === "history" && history && attempts.length === 0 && <div hidden={preview?.operation === "history"}>
+        <div className="marker-recovery-list">
+          {history.length === 0 && <p>No reversible trim was found in the last 64 revisions.</p>}
+          {history.slice(0, 8).map(event => {
+            const action = trimHistoryAction(event);
+            return <div className="scene-trim-history-row" key={event.revision}>
+              <button type="button" className="button compact" aria-label={`${action} at r${event.revision}`}
+                disabled={busy} onClick={click => inspectTrim(event, click.currentTarget)}>
+                <span>{action}</span><span className="scene-trim-revision">r{event.revision}</span>
+              </button>
+              {historyFault?.revision === event.revision && <div className="scene-trim-preview-failure"
+                role="group" aria-labelledby="trim-preview-unavailable" aria-describedby="trim-preview-reason"
+                ref={trimPreviewFailure} tabIndex={-1}>
+                <strong id="trim-preview-unavailable">Trim preview unavailable</strong>
+                <p id="trim-preview-reason">{historyFault.message}</p>
+              </div>}
+            </div>;
+          })}
+        </div>
       </div>}
       {preview && attempts.length === 0 && <div className="marker-recovery-list">
+        {preview.operation === "history" && <h3 className="scene-trim-preview-heading" tabIndex={-1} ref={trimPreviewHeading}>
+          {extendsScene ? "Restore the previous duration" : "Reapply the trim"}
+        </h3>}
         <p>{scene?.name} at {formatEditorTimecode(seconds(preview.at), rate, mode)}</p>
         {preview.operation === "split" ? <>
           <p>{formatBeatTime(preview.left_duration)} s before and {formatBeatTime(preview.right_duration)} s after.</p>
@@ -277,11 +335,16 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
             : "The scene sequence ends here."}</p>
           {Boolean(preview.animated_objects) && <p>{extendsScene ? "Restores the saved motion for " : "Trims motion for "}
             {preview.animated_objects} {preview.animated_objects === 1 ? "object" : "objects"}.</p>}
+          {preview.operation === "history" && Boolean(preview.animated_objects) && <p>Edits to other properties stay as saved.</p>}
           <p>Audio and markers keep their absolute positions.</p>
         </>}
         {!current && <p role="alert">The saved scene changed. Open a new preview to continue.</p>}
-        <button type="button" className="button button-primary compact" disabled={busy || !current}
-          onClick={save}>{confirmLabel}</button>
+        <div className={preview.operation === "history" ? "scene-trim-preview-actions" : "marker-recovery-list"}>
+          <button type="button" className="button button-primary compact" disabled={busy || !current}
+            onClick={save}>{confirmLabel}</button>
+          {preview.operation === "history" && <button type="button" className="button compact" disabled={busy}
+            onClick={returnToHistory}>Back to history</button>}
+        </div>
       </div>}
       <button type="button" className="button compact" disabled={busy} onClick={() => dialog.current?.close()}>Close</button>
     </dialog>

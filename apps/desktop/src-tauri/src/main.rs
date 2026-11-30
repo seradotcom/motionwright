@@ -966,6 +966,7 @@ fn scene_trim_preview_error(error: motionwright_service::StorageError) -> String
             | "Scene trim would change approved scene timing."
             | "The original scene trim receipt is unavailable on this branch."
             | "The affected scene timing changed after the original trim."
+            | "The affected object motion changed after the trim."
             | "The saved scene duration changed."
             | "Scene trim would change protected delivery timing."
             | "Trimming requires an editable scene without a bound capsule."

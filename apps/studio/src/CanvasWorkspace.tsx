@@ -68,6 +68,20 @@ function nodeTransform(node: CanvasNode): CanvasTransform {
   };
 }
 
+const canvasPlayheadCopy = {
+  label: "Scene playhead",
+  controlLabel: "Motion playhead",
+  controlHelp: "Scene time linked to the project timeline",
+  sceneEndPose: "Scene-end pose",
+  backToPlayhead: "Back to playhead",
+  seconds: (value: string) => value + " seconds",
+  duration: (value: string) => "of " + value + " s",
+};
+
+function canvasSceneSeconds(value: number) {
+  return value.toFixed(3).replace(/0$/, "");
+}
+
 function numberValue(value: string, fallback: number) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -792,6 +806,7 @@ export default function CanvasWorkspace({
   const retainMotionInput = useRef(false);
   const motionValueInput = useRef<HTMLInputElement>(null);
   const terminalOpacityInput = useRef<HTMLSelectElement>(null);
+  const scenePlayheadInput = useRef<HTMLInputElement>(null);
   const focusTerminalValue = useRef(false);
   // Explicit opt-in: dragging writes one pair of motion keys instead of
   // silently altering the base layout when editing a later animation time.
@@ -1014,7 +1029,10 @@ export default function CanvasWorkspace({
     && nativeMoveTime > 0 && nativeMoveTime < sceneDurationSeconds);
   const maxPlayhead = Math.max(0, sceneDurationSeconds - 0.001);
   const sceneStartSeconds = seconds(scene.start);
-  const scenePlayhead = exactMotionTime ? seconds(exactMotionTime) : Math.max(0, Math.min(playhead - sceneStartSeconds, maxPlayhead));
+  const sharedScenePlayhead = Math.max(0, Math.min(playhead - sceneStartSeconds, maxPlayhead));
+  const scenePlayhead = exactMotionTime ? seconds(exactMotionTime) : sharedScenePlayhead;
+  const sharedSceneTime = canvasSceneSeconds(sharedScenePlayhead);
+  const sceneEndTime = canvasSceneSeconds(sceneDurationSeconds);
   const motionTime = exactMotionTime ?? rationalSeconds(scenePlayhead);
   const profileRate = profile?.frame_rate;
   const framePlacement = profileRate && !editingSceneEndKey ? nearestSceneFrame(motionTime, scene.duration, profileRate) : null;
@@ -1023,7 +1041,14 @@ export default function CanvasWorkspace({
     ? gesture.at : scenePlayhead;
   const viewCamera = sampledSceneCamera(scene, project.production_design?.camera_reframes, viewTime);
   const seekSceneTime = (relativeSeconds: number) => {
+    if (editingSceneEndKey) setKeyframeSelection(null);
     onSeek(sceneStartSeconds + Math.max(0, Math.min(relativeSeconds, maxPlayhead)));
+  };
+  const returnToScenePlayhead = () => {
+    setKeyframeSelection(null);
+    const input = scenePlayheadInput.current;
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
 
   const addNode = async (kind: "text" | "shape" | "rectangle" | "circle" | "group" | "clip_group" | "context_label") => {
@@ -1354,15 +1379,21 @@ export default function CanvasWorkspace({
           {!selecting && <button className="button compact" ref={arrangementButton}
             disabled={arrangingDisabled || scene.nodes.length < 2} onClick={openArrangement}>Arrange objects</button>}
           <label className="motion-playhead">
-            <span className="mono">{scenePlayhead.toFixed(2)}s / {sceneDurationSeconds.toFixed(2)}s</span>
+            <span className="scene-playhead-value">
+              <span>{canvasPlayheadCopy.label}</span>
+              <time dateTime={"PT" + sharedSceneTime + "S"}>{sharedSceneTime} s</time>
+              {!editingSceneEndKey && <span>{canvasPlayheadCopy.duration(sceneEndTime)}</span>}
+            </span>
             <input
-              aria-label="Motion playhead"
-              title="Scene time linked to the project timeline"
+              ref={scenePlayheadInput}
+              aria-label={canvasPlayheadCopy.controlLabel}
+              aria-valuetext={canvasPlayheadCopy.seconds(sharedSceneTime)}
+              title={canvasPlayheadCopy.controlHelp}
               type="range"
               min="0"
               max={Math.max(maxPlayhead, 0)}
               step="0.001"
-              value={scenePlayhead}
+              value={sharedScenePlayhead}
               onChange={(event) => seekSceneTime(numberValue(event.target.value, 0))}
             />
           </label>
@@ -1455,7 +1486,12 @@ export default function CanvasWorkspace({
         <section className="canvas-stage-shell" aria-label="Semantic canvas">
           <div className="canvas-stage-header">
             <div className="canvas-stage-meta">
-              <span>Design preview</span>
+              {editingSceneEndKey ? (
+                <span className="scene-end-presentation">
+                  <strong>{canvasPlayheadCopy.sceneEndPose}</strong>
+                  <time dateTime={"PT" + sceneEndTime + "S"}>{sceneEndTime} s</time>
+                </span>
+              ) : <span>Design preview</span>}
               <span>{PROJECT_WIDTH} × {PROJECT_HEIGHT}</span>
               {viewCamera.sourceId && <span>Camera motion</span>}
             </div>
@@ -1669,6 +1705,11 @@ export default function CanvasWorkspace({
                 >
                   {editingSceneEndKey ? "Save scene-end keyframe" : "Add or replace keyframe at playhead"}
                 </button>
+                {editingSceneEndKey && (
+                  <button className="button compact scene-end-return" type="button" onClick={returnToScenePlayhead}>
+                    {canvasPlayheadCopy.backToPlayhead}
+                  </button>
+                )}
                 <div className="motion-keyframe-list">
                   {selectedNode.keyframes.length === 0 ? (
                     <span className="canvas-empty-note">No authored motion on this object.</span>
