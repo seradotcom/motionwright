@@ -25,7 +25,7 @@ export function keyframeFitsSceneDuration(
   const denominator = BigInt(key.at.den);
   if (numerator < 0n || denominator <= 0n) return false;
   const delta = numerator * BigInt(duration.den) - BigInt(duration.num) * denominator;
-  return delta < 0n || (delta === 0n && key.interpolation === "linear" && key.property !== "opacity");
+  return delta < 0n || (delta === 0n && key.interpolation !== "hold" && key.property !== "opacity");
 }
 
 export const motionProperties: MotionProperty[] = ["x", "y", "width", "height", "rotation_deg", "opacity"];

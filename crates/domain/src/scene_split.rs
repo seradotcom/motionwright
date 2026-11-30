@@ -40,7 +40,7 @@ fn split_node_motion(
     right.keyframes.clear();
     let keys = std::mem::take(&mut left.keyframes);
     let mut channels = Vec::new();
-    let mut linear_intervals = BTreeSet::new();
+    let mut cut_intervals = BTreeSet::new();
     for property in MOTION_PROPERTIES {
         let mut channel: Vec<_> = keys.iter().filter(|key| key.property == property).collect();
         if channel.is_empty() {
@@ -68,8 +68,11 @@ fn split_node_motion(
         {
             match next.interpolation {
                 MotionInterpolation::Hold => {}
-                MotionInterpolation::Linear if property != MotionProperty::Opacity => {
-                    linear_intervals.insert((start, next.at));
+                curve
+                    if property != MotionProperty::Opacity
+                        && (curve == MotionInterpolation::Linear || cut == next.at) =>
+                {
+                    cut_intervals.insert((start, next.at));
                 }
                 _ => {
                     return Err(DomainError::Invalid(format!(
@@ -88,8 +91,9 @@ fn split_node_motion(
         // Keep constant channels with matching times, such as Y in an X/Y move.
         if let Some(next) = next
             && property != MotionProperty::Opacity
-            && next.interpolation == MotionInterpolation::Linear
-            && linear_intervals.contains(&(start, next.at))
+            && next.interpolation != MotionInterpolation::Hold
+            && (next.interpolation == MotionInterpolation::Linear || cut == next.at)
+            && cut_intervals.contains(&(start, next.at))
         {
             if cut == next.at {
                 seam_value = next.value;
@@ -110,7 +114,7 @@ fn split_node_motion(
                 at: cut,
                 property,
                 value: seam_value,
-                interpolation: MotionInterpolation::Linear,
+                interpolation: next.interpolation,
             });
         }
         left.keyframes

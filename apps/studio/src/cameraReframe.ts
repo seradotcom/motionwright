@@ -98,7 +98,7 @@ function cameraMotionPoses(node: Scene["nodes"][number], scene: Scene): PoseGeom
     if (den <= 0n) fail();
     for (const point of points) {
       const at = BigInt(point.frame) * den;
-      if (at > end || (at === end && point.curve !== "linear") || (point.curve === "hold" && at + den > end)) fail();
+      if (at > end || (point.curve === "hold" && at + den > end)) fail();
     }
   } catch { fail(); }
   return [draft.start, ...draft.waypoints.map(point => point.pose), node];

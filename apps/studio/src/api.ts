@@ -1929,7 +1929,7 @@ function applyNodeTransform(node: CanvasNode, transform: CanvasTransform): void 
   Object.assign(node, transform);
 }
 
-function syncLinearEndPose(node: CanvasNode, key: CanvasKeyframe, duration: RationalTime): void {
+function syncTerminalMotionPose(node: CanvasNode, key: CanvasKeyframe, duration: RationalTime): void {
   if (key.at.num === duration.num && key.at.den === duration.den
     && node.keyframes.some(previous => previous.at.num === "0" && previous.property === key.property)) {
     node[key.property] = key.value;
@@ -1973,7 +1973,7 @@ function applyCanvasMotion(next: Project, sceneId: string, nodeId: string, keyfr
   if (transform) applyNodeTransform(node, transform);
   node.keyframes = structuredClone(keyframes);
   if (!transform) {
-    for (const key of keyframes) syncLinearEndPose(node, key, scene.duration);
+    for (const key of keyframes) syncTerminalMotionPose(node, key, scene.duration);
   }
   const propertyOrder = ["x", "y", "width", "height", "rotation_deg", "opacity"];
   node.keyframes.sort((left, right) => {
@@ -2358,7 +2358,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         if (node.keyframes.length >= 128) throw new Error("canvas keyframe budget exceeded");
         node.keyframes.push(structuredClone(change.keyframe));
       }
-      syncLinearEndPose(node, change.keyframe, scene.duration);
+      syncTerminalMotionPose(node, change.keyframe, scene.duration);
       node.keyframes.sort((left, right) => {
         const leftAt = Number(left.at.num) / Number(left.at.den);
         const rightAt = Number(right.at.num) / Number(right.at.den);
@@ -2395,7 +2395,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         throw new Error("atomic canvas position keyframes exceed node budget");
       }
       for (const key of keys) {
-        syncLinearEndPose(node, key, scene.duration);
+        syncTerminalMotionPose(node, key, scene.duration);
         const index = node.keyframes.findIndex((item) =>
           item.at.num === key.at.num && item.at.den === key.at.den &&
           item.property === key.property
