@@ -746,11 +746,29 @@ fn another_database_cannot_adopt_copied_root_id_as_new_authority() {
 fn acknowledged_full_motion_start_blocks_until_its_own_terminal_receipt() {
     let (_tmp, path, mut store, project) = setup();
     let root = start_root(&mut store, &project, "native-render", ceilings(8));
+    let other_root = start_root(&mut store, &project, "other-profile", ceilings(2));
+    let mut other_writer = Store::open(&path).unwrap();
+    let other_start = || {
+        let mut competing = dispatch(
+            &project,
+            other_root,
+            &format!("{}:motion:0:render-start", Uuid::new_v4()),
+            one(),
+        );
+        competing.receipt.payload["original_motion_reopen"] =
+            json!({"index":0,"source":{"root_id":other_root}});
+        competing
+    };
     let prefix = format!("{}:motion:0", Uuid::new_v4());
     let mut start = dispatch(&project, root, &format!("{prefix}:render-start"), one());
     let source = json!({"index":0,"source":{"root_id":root}});
     start.receipt.payload["original_motion_reopen"] = source.clone();
     store.admit_root_operation_dispatch(start.clone()).unwrap();
+    assert!(
+        other_writer
+            .admit_root_operation_dispatch(other_start())
+            .is_err()
+    );
     let acknowledged = store
         .append_production_receipt(ProductionReceiptInput {
             stage: "completed".into(),
@@ -781,6 +799,18 @@ fn acknowledged_full_motion_start_blocks_until_its_own_terminal_receipt() {
             .map(|(receipt, _)| receipt)
     };
     assert_eq!(visible_blocker(&store).as_ref(), Some(&acknowledged));
+    assert!(
+        other_writer
+            .admit_root_operation_dispatch(other_start())
+            .is_err()
+    );
+    assert_eq!(
+        other_writer
+            .root_operation_budget(project.id, other_root)
+            .unwrap()
+            .spent,
+        RootBudgetUnits::default(),
+    );
     let next_root = || RootOperationBudgetInput {
         project_id: project.id,
         generation: project.generation,
@@ -826,6 +856,12 @@ fn acknowledged_full_motion_start_blocks_until_its_own_terminal_receipt() {
     }
     assert_eq!(visible_blocker(&store), None);
     store.create_root_operation_budget(next_root()).unwrap();
+    assert!(matches!(
+        other_writer
+            .admit_root_operation_dispatch(other_start())
+            .unwrap(),
+        RootDispatchBudgetOutcome::Admitted(_)
+    ));
 }
 
 #[test]
