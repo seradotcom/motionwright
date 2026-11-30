@@ -106,7 +106,12 @@ async fn saved_capture_rejects_foreign_generations_during_render_and_recovery() 
 }
 
 #[tokio::test]
-async fn cue_render_start_retains_the_foreign_generation_as_unknown() {
+async fn cue_render_start_retains_unknown_and_blocks_historical_recovery() {
+    check_cue_render_generation(false).await;
+    check_cue_render_generation(true).await;
+}
+
+async fn check_cue_render_generation(historically_completed: bool) {
     use motionwright_domain::{
         AudioCue, CueEvidence, DeliveryRecipe, MotionCanvasAudioCuePolicy, RationalTime,
     };
@@ -158,83 +163,167 @@ async fn cue_render_start_retains_the_foreign_generation_as_unknown() {
     });
     let plan = semwright_semantic_composition::canonical_digest(&body).unwrap();
     let planned = json!({"plan_ref":plan,"repair":false,"resulting_fingerprint":"aa".repeat(32),
-                         "plan":{"digest":plan,"body":body}});
+                     "plan":{"digest":plan,"body":body}});
     let applied = json!({"applied":true,"execution_status":"completed","plan_ref":plan,
-                         "intent_digest":digest,"fingerprint":"aa".repeat(32)});
+                     "intent_digest":digest,"fingerprint":"aa".repeat(32)});
 
     let mut connection = saved_capture_connection(&temp, project.resource_key());
     let script = fs::read_to_string(&connection.executable).unwrap();
     let script = script
-        .replace(
-            r#"{"plan_ref":"plan-native-1","repair":false}"#,
-            &planned.to_string(),
-        )
-        .replace(
-            r#"{"applied":true,"execution_status":"completed","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
-            &applied.to_string(),
-        );
+    .replace(
+        r#"{"plan_ref":"plan-native-1","repair":false}"#,
+        &planned.to_string(),
+    )
+    .replace(
+        r#"{"applied":true,"execution_status":"completed","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
+        &applied.to_string(),
+    );
     let marker = r#""provider_generation":2"#;
     assert_eq!(script.matches(marker).count(), 1);
     let foreign = script.replace(marker, r#""provider_generation":3"#);
+    let predicate = if historically_completed {
+        "case \"$7\" in *.render.start|*.render.result|*.composition.verify) true;; *) false;; esac"
+    } else {
+        "[ \"$7\" = 'driver.motion-canvas.render.start' ]"
+    };
+
     fs::write(
         &connection.executable,
-        format!(
-            "#!/bin/sh\nif [ \"$7\" = 'driver.motion-canvas.render.start' ]; then\n{foreign}\nexit $?\nfi\n{script}"
-        ),
+        format!("#!/bin/sh\nif {predicate}; then\n{foreign}\nexit $?\nfi\n{script}"),
     )
     .unwrap();
     connection.executable_sha256 = sha256_file(&connection.executable).unwrap();
     let owner = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
 
-    let error = owner
-        .render_motion_canvas_segments(
-            project.id,
-            &project.stamp(),
+    let stamp = project.stamp();
+    if historically_completed {
+        // This is the old coordinator's receipt sequence before the start
+        // needed the applied generation, including the completed verification.
+        let scoped = owner
+            .with_motion_scene_boundary_scope(&project, profile, &options, &segments[0].scene_ids)
+            .unwrap();
+        let base = saved_motion::SavedMotionBase::for_full(
+            &scoped,
+            &project,
             "cue-generation",
             profile,
             &options,
+            &segments,
         )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::StaleReference);
-    assert!(!error.outcome_known);
-    let rows = service.production_receipts(project.id, 32).unwrap();
-    let start = rows
-        .iter()
-        .find(|row| row.stage == "outcome_unknown")
+        .unwrap()
         .unwrap();
-    assert_eq!(start.command, "driver.motion-canvas.render.start");
-    assert_eq!(
-        motion_render_generation(start.payload.get("result")).unwrap(),
-        3
-    );
-    assert!(rows.iter().all(|row| !matches!(
-        row.command.as_str(),
-        "driver.motion-canvas.render.status"
-            | "driver.motion-canvas.render.result"
-            | "driver.motion-canvas.composition.verify"
-    )));
-
+        for (suffix, command, mutation, args) in [
+            (
+                "plan",
+                "driver.motion-canvas.composition.plan",
+                false,
+                json!({
+                    "film":film,"budget":{"max_iterations":8,"max_operations":MOTION_PLAN_MAX_OPERATIONS,
+                        "max_findings":1024,"max_observations":128,"max_elapsed_ms":120000}
+                }),
+            ),
+            (
+                "apply",
+                "driver.motion-canvas.composition.apply",
+                true,
+                json!({"plan_ref":plan,"dry_run":false}),
+            ),
+            (
+                "render-start",
+                "driver.motion-canvas.render.start",
+                true,
+                original_render_request(),
+            ),
+            (
+                "render-result",
+                "driver.motion-canvas.render.result",
+                false,
+                json!({"job_ref":"job-native-1"}),
+            ),
+            (
+                "verify",
+                "driver.motion-canvas.composition.verify",
+                false,
+                json!({"plan_ref":plan,"job_ref":"job-native-1"}),
+            ),
+        ] {
+            let context = match suffix {
+                "render-result" | "verify" => Some(ReceiptDispatchContext::MotionObservation {
+                    generation: 3,
+                    saved: (suffix == "verify")
+                        .then(|| saved_motion::SavedMotionReceiptContext::new(&base, 0)),
+                }),
+                _ => None,
+            };
+            scoped
+                .execute_with_receipt_origin_context(
+                    project.id,
+                    &stamp,
+                    &format!("cue-generation:motion:0:{suffix}"),
+                    (command, mutation),
+                    args,
+                    context,
+                )
+                .await
+                .unwrap();
+        }
+    } else {
+        let error = owner
+            .render_motion_canvas_segments(
+                project.id,
+                &project.stamp(),
+                "cue-generation",
+                profile,
+                &options,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::StaleReference);
+        assert!(!error.outcome_known);
+        let rows = service.production_receipts(project.id, 32).unwrap();
+        let start = rows
+            .iter()
+            .find(|row| row.stage == "outcome_unknown")
+            .unwrap();
+        assert_eq!(start.command, "driver.motion-canvas.render.start");
+        assert_eq!(
+            motion_render_generation(start.payload.get("result")).unwrap(),
+            3
+        );
+        assert!(rows.iter().all(|row| !matches!(
+            row.command.as_str(),
+            "driver.motion-canvas.render.status"
+                | "driver.motion-canvas.render.result"
+                | "driver.motion-canvas.composition.verify"
+        )));
+    }
     drop(owner);
     drop(service);
     let store = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
     let reader = ProductionCoordinator::new(store, connection).unwrap();
-    assert!(
-        reader
-            .saved_motion_capture_inventory(project.id, &project.stamp(), profile)
-            .unwrap()
-            .capture
-            .is_none()
-    );
-    let blocked = reader
-        .require_no_unresolved_scene_requests(
-            project.id,
-            "cue-generation",
-            SceneRequestFamily::Motion,
-        )
-        .unwrap_err();
-    assert_eq!(blocked.code, ErrorCode::Conflict);
-    assert!(!blocked.outcome_known);
+    let inventory = reader.saved_motion_capture_inventory(project.id, &stamp, profile);
+    if historically_completed {
+        let rejected = inventory
+            .err()
+            .expect("legacy completion must not conceal the foreign start");
+        assert_eq!(rejected.code, ErrorCode::StaleReference);
+        assert!(
+            rejected
+                .message
+                .contains("differs from its applied provider generation")
+        );
+    } else {
+        assert!(inventory.unwrap().capture.is_none());
+        let blocked = reader
+            .require_no_unresolved_scene_requests(
+                project.id,
+                "cue-generation",
+                SceneRequestFamily::Motion,
+            )
+            .unwrap_err();
+        assert_eq!(blocked.code, ErrorCode::Conflict);
+        assert!(!blocked.outcome_known);
+    }
     assert_eq!(reader.client.execute_calls.load(Ordering::SeqCst), 0);
 }
 
