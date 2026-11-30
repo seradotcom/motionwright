@@ -1665,9 +1665,9 @@ export default function CanvasWorkspace({
                     </select>
                   </label>
                   <label>
-                    <span>Value</span>
+                    <span>{editingSceneEndKey && motionProperty === "opacity" ? "Scene-end visibility" : "Value"}</span>
                     {editingSceneEndKey && motionProperty === "opacity" ? (
-                      <select ref={terminalOpacityInput} aria-label="Motion keyframe value" value={motionValue}
+                      <select ref={terminalOpacityInput} value={motionValue}
                         onChange={(event) => setMotionValue(Number(event.target.value))}>
                         <option value={0}>Hidden</option>
                         <option value={1}>Visible</option>

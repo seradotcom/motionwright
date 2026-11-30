@@ -218,6 +218,10 @@
 .scene-timing-durations div + div { border-block-start: 1px solid var(--border); }
 .scene-timing-durations dt { color: var(--muted); }
 .scene-timing-durations dd { margin: 0; font-weight: 650; }
+.scene-timing-position-advice, .scene-timing-visibility { display: grid; gap: 6px; }
+.scene-timing-position-advice .button { justify-self: start; }
+.scene-timing-visibility strong { font-size: 13px; }
+.scene-timing-visibility dt { overflow-wrap: anywhere; }
 .scene-timing-sound { display: grid; gap: 3px; }
 .scene-timing-sound strong { font-size: 13px; }
 .scene-timing-sound-starts { min-inline-size: 0; }

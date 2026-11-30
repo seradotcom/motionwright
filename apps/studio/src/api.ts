@@ -1809,6 +1809,7 @@ export interface SceneSplitPreview {
   right_duration: RationalTime;
   animated_objects: number;
   moved_sound_effects: number;
+  continuation_visibility?: Array<{ node_id: string; visible: boolean }>;
 }
 
 export interface SceneTrimPreview {
@@ -1882,6 +1883,15 @@ export async function previewSceneSplit(project: Project, change: SceneSplitChan
       || !Number.isSafeInteger(result.animated_objects) || result.animated_objects < 0
       || !Number.isSafeInteger(result.moved_sound_effects) || result.moved_sound_effects < 0) {
     throw new Error("The split preview does not match the selected scene and frame.");
+  }
+  const visibility = result.continuation_visibility;
+  if (visibility !== undefined) {
+    const scene = project.scenes.find(item => item.id === change.scene_id);
+    const ids = new Set(scene?.nodes.map(node => node.id));
+    if (!Array.isArray(visibility) || visibility.length > ids.size || visibility.some(item =>
+      !item || typeof item.visible !== "boolean" || !ids.delete(item.node_id))) {
+      throw new Error("The split preview contains visibility for an unexpected object.");
+    }
   }
   return result;
 }

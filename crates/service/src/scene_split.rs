@@ -1,6 +1,7 @@
 use crate::{ApplyReceiptObservation, StorageError, StorageResult, StudioService};
 use motionwright_domain::{
-    Change, DomainError, Project, RationalTime, RevisionStamp, SceneTrimMotion, SceneTrimSource,
+    Change, DomainError, MotionInterpolation, MotionProperty, Project, RationalTime, RevisionStamp,
+    SceneTrimMotion, SceneTrimSource,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -37,6 +38,14 @@ pub struct SceneSplitPreview {
     right_duration: RationalTime,
     animated_objects: usize,
     moved_sound_effects: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    continuation_visibility: Vec<SceneSplitVisibility>,
+}
+
+#[derive(Debug, Serialize)]
+struct SceneSplitVisibility {
+    node_id: Uuid,
+    visible: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -236,21 +245,53 @@ impl StudioService {
                     .count()
             });
         candidate.apply_change(&request.change())?;
-        let duration = |id| {
+        let scene = |id| {
             candidate
                 .scenes
                 .iter()
                 .find(|scene| scene.id == id)
-                .map(|scene| scene.duration)
                 .ok_or_else(|| DomainError::NotFound(format!("scene:{id}")))
         };
+        let left = scene(request.scene_id)?;
+        let right = scene(request.right_scene_id)?;
+        // The split keeps node order while remapping the continuation identities.
+        let continuation_visibility = left
+            .nodes
+            .iter()
+            .zip(&right.nodes)
+            .filter(|(source, _)| {
+                source.keyframes.iter().any(|key| {
+                    key.at == left.duration
+                        && key.property == MotionProperty::Opacity
+                        && key.interpolation != MotionInterpolation::Hold
+                })
+            })
+            .filter_map(|(source, continuation)| {
+                let opening = continuation
+                    .keyframes
+                    .iter()
+                    .find(|key| {
+                        key.at == RationalTime::ZERO && key.property == MotionProperty::Opacity
+                    })
+                    .map_or(continuation.opacity, |key| key.value);
+                let visible = match opening {
+                    0.0 => false,
+                    1.0 => true,
+                    _ => return None,
+                };
+                Some(SceneSplitVisibility {
+                    node_id: source.id,
+                    visible,
+                })
+            })
+            .collect();
         Ok(SceneSplitPreview {
             scene_id: request.scene_id,
             right_scene_id: request.right_scene_id,
             revision: request.revision,
             at: request.at,
-            left_duration: duration(request.scene_id)?,
-            right_duration: duration(request.right_scene_id)?,
+            left_duration: left.duration,
+            right_duration: right.duration,
             moved_sound_effects: candidate
                 .audio
                 .sfx_cues
@@ -258,6 +299,7 @@ impl StudioService {
                 .filter(|cue| cue.scene_id == request.right_scene_id)
                 .count(),
             animated_objects,
+            continuation_visibility,
         })
     }
 
