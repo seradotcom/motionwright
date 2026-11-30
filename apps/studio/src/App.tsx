@@ -343,10 +343,10 @@ const reviewFramingText = {
   heading: "Review framing",
   saved: "Saved profile",
   current: "Current profile",
+  savedLanguage: "Saved language",
   noProfile: "No delivery profile selected",
-  missing: "The saved profile is unavailable on this branch.",
-  different: "The viewer is using a different profile from the saved note.",
-  changedLanguage: (saved: string, current: string) => `The note’s saved output language is ${saved}. The original profile now uses ${current}.`,
+  unavailable: "Unavailable on this branch",
+  changedLanguage: (language: string) => "The saved profile now uses " + language + ".",
   canvas: "Canvas shows the scene’s source framing.",
 };
 
@@ -368,19 +368,33 @@ function ReviewFraming({ review, saved, current, canvas }: {
   const { profile_id, locale } = review.anchor;
   const changedLanguage = saved && locale != null && saved.language !== locale;
   const usesSaved = Boolean(saved && !changedLanguage && current?.id === saved.id);
-  const notice = profile_id && !saved ? reviewFramingText.missing
-    : changedLanguage ? reviewFramingText.changedLanguage(displayReviewLanguage(locale), displayReviewLanguage(saved.language))
-    : saved && current?.id !== saved.id ? reviewFramingText.different : null;
+  const savedLanguage = locale ?? (usesSaved ? current?.language : undefined);
+  const currentDimensions = current && <span>{current.width} × {current.height}</span>;
+  const noteLabel = profile_id ? reviewFramingText.saved : reviewFramingText.savedLanguage;
   return (
     <div className="review-framing" role="region" aria-label={reviewFramingText.heading}>
-      <div className="review-framing-title">
-        <strong>{usesSaved ? reviewFramingText.saved : reviewFramingText.current}</strong>
-        <span>{current ? <bdi>{current.name}</bdi> : reviewFramingText.noProfile}</span>
+      <div className="review-framing-profiles">
+        {!usesSaved && <div className="review-framing-profile" role="group" aria-label={reviewFramingText.current}>
+          <div className="review-framing-title">
+            <strong>{reviewFramingText.current}</strong>
+            <span>{current ? <bdi>{current.name}</bdi> : reviewFramingText.noProfile}</span>
+          </div>
+          {current && <div className="review-framing-meta">
+            {currentDimensions}<span>{displayReviewLanguage(current.language)}</span>
+          </div>}
+        </div>}
+        {(profile_id || savedLanguage) && <div className="review-framing-profile" role="group" aria-label={noteLabel}>
+          <div className="review-framing-title">
+            <strong>{noteLabel}</strong>
+            {profile_id && <span>{saved ? <bdi>{saved.name}</bdi> : reviewFramingText.unavailable}</span>}
+          </div>
+          {(usesSaved || savedLanguage) && <div className="review-framing-meta">
+            {usesSaved && currentDimensions}
+            {savedLanguage && <span>{displayReviewLanguage(savedLanguage)}</span>}
+          </div>}
+        </div>}
       </div>
-      {current && <div className="review-framing-meta">
-        <span>{current.width} × {current.height}</span><span>{displayReviewLanguage(current.language)}</span>
-      </div>}
-      {notice && <p className="review-framing-notice">{notice}</p>}
+      {changedLanguage && <p className="review-framing-notice">{reviewFramingText.changedLanguage(displayReviewLanguage(saved.language))}</p>}
       {canvas && <p>{reviewFramingText.canvas}</p>}
     </div>
   );
