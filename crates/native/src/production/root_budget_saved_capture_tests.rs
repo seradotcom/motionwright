@@ -18,7 +18,12 @@ fn saved_capture_connection(temp: &tempfile::TempDir, resource: String) -> Produ
     let manifest_path = directory.join("artifact-manifest.json");
     fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     let digest = sha256_file(&manifest_path).unwrap();
-    let script = fs::read_to_string(&connection.executable).unwrap()
+    let script = fs::read_to_string(&connection.executable).unwrap();
+    // The runtime labels every Driver registration as third-party metadata.
+    let driver_metadata = r#""untrusted_metadata":false"#;
+    assert_eq!(script.matches(driver_metadata).count(), 1);
+    let script = script
+        .replace(driver_metadata, r#""untrusted_metadata":true"#)
         .replace(&format!("\"manifest_sha256\":\"{}\"","b".repeat(64)),
             &format!("\"manifest\":\"render-native-1/artifact-manifest.json\",\"manifest_sha256\":\"{digest}\""))
         .replace("case \"$command\" in\n",
@@ -161,6 +166,21 @@ async fn saved_capture_reopens_closed_store_without_redispatch_or_new_budget() {
         .unwrap();
     assert_eq!(hint.segment_count, 1);
     assert_eq!(hint.frame_count, 60);
+    let retained = reopened
+        .latest_production_receipt(project.id, "saved-full:motion:0:verify")
+        .unwrap()
+        .unwrap();
+    assert_eq!(retained.id, hint.receipt_id);
+    assert_eq!(
+        retained
+            .payload
+            .pointer("/result/execution/provenance/untrusted_metadata"),
+        Some(&json!(true))
+    );
+    assert_eq!(
+        retained.payload.pointer("/result/provenance_checked"),
+        Some(&json!(true))
+    );
     let original = reader
         .recover_saved_motion_capture(project.id, &project.stamp(), profile, hint.receipt_id)
         .unwrap();
