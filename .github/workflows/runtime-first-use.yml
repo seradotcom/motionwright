@@ -702,5 +702,6 @@ jobs:
             ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/first-use-closure.json
             ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/*/observation-intent.json
             ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/*/process-closure.json
+            ${{ runner.temp }}/mw-installed-runtime-${{ github.run_id }}/observation/*/*-terminal.json
           if-no-files-found: ignore
           retention-days: 14

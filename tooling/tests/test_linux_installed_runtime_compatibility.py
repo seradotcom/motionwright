@@ -1,7 +1,9 @@
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -75,6 +77,25 @@ class InstalledRuntimeCompatibilityTests(unittest.TestCase):
         self.assertEqual(Path(record["executable"]).read_bytes(), ci.VERSION_ONLY)
         self.assertTrue(Path(record["socket"]).is_file())
         self.assertEqual(Path(record["socket"]).stat().st_size, 0)
+
+    def test_window_uses_three_fresh_workers_for_the_same_owned_window(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        binding = {"window": "0x41", "pid": 401, "start_time": "513"}
+        stages = []
+
+        def run(argv, *, stdout, **_options):
+            stage = argv[argv.index("--stage") + 1]
+            self.assertEqual(json.loads(argv[argv.index("--binding") + 1]), binding)
+            stages.append(stage)
+            stdout.write(json.dumps({"phase": stage, "binding": binding, "observation": {"ok": True}}).encode())
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(ci.subprocess, "run", side_effect=run), patch.object(ci.installed, "publish") as publish:
+            self.assertEqual(ci.observe_window(root, {"project_title": "Fixture"}, binding, time.monotonic() + 15),
+                             {"ok": True})
+        self.assertEqual(stages, ["open", "navigate", "version"])
+        self.assertEqual([call.args[0].name for call in publish.call_args_list],
+                         ["open-terminal.json", "navigate-terminal.json", "version-terminal.json"])
 
     def test_selector_runs_only_one_linux_job(self):
         workflow = (Path(__file__).resolve().parents[2] / ci.WORKFLOW).read_text()
