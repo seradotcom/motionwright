@@ -36,7 +36,7 @@
   min-inline-size: 0;
   min-block-size: 36px;
   max-inline-size: 100%;
-  border: 1px solid transparent;
+  border: 1px solid var(--field-border-state, var(--field-border));
   border-radius: var(--control-radius);
   padding-inline: 10px;
   background: var(--field-fill);
