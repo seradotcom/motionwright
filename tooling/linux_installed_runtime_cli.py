@@ -16,6 +16,14 @@ MAX_NODE_TEXT = 4096
 MAX_PANEL_TEXT = 32 * 1024
 
 
+class RuntimeCliMismatch(ValueError):
+    """A settled runtime row disagreed with the admitted observation."""
+
+    def __init__(self, diagnostic):
+        super().__init__("The installed CLI status, versions, SDK pin or executable digest disagree")
+        self.diagnostic = diagnostic
+
+
 def _panel_visible(view):
     return ((view.role, view.name) == ("section", PANEL)
             and "visible" in view.states and "defunct" not in view.states)
@@ -81,8 +89,26 @@ def observe_runtime_cli(bridge, binding, journal, *, project_id, generation, rev
         badges = {badge for row in rows for badge in RUNTIME_BADGE.findall(row)}
         if not badges or badges == {"CHECKING"}:
             raise ui.NotReady("RUNTIME_CLI_STATUS_PENDING")
-        require(badges == {expected_badge} and any(expected_row.search(row) for row in rows),
-                "The installed CLI status, versions, SDK pin or executable digest disagree")
+        badge_matches = badges == {expected_badge}
+        exact_row_matches = any(expected_row.search(row) for row in rows)
+        if not (badge_matches and exact_row_matches):
+            def matches(pattern):
+                return any(re.search(pattern, row) is not None for row in rows)
+
+            version_end = r"(?![a-zA-Z0-9+_-]|\.[0-9])"
+            raise RuntimeCliMismatch({
+                "badges": sorted(badges),
+                "badge_matches": badge_matches,
+                "exact_row_matches": exact_row_matches,
+                "observed_version_matches": matches(
+                    r"\bSemwright CLI\s*" + re.escape(observed_version) + version_end),
+                "expected_version_matches": matches(
+                    r"(?:matches supported|currently supports)\s*" + re.escape(expected_version) + version_end),
+                "sdk_pin_matches": matches(r"\bMotionwright source pin\s*" + re.escape(sdk_pin[:12]) + "…"),
+                "executable_digest_required": compatible,
+                "executable_digest_matches": compatible and matches(
+                    r"\bexecutable\s*" + re.escape(digest_prefix) + "…"),
+            })
         require("Required resource:" in panel_text and set(PROJECT_RESOURCE.findall(panel_text)) == {project_id},
                 "The installed runtime panel belongs to another project")
         current = bridge.refresh_view(panel.node)

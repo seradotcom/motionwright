@@ -97,6 +97,26 @@ class InstalledRuntimeCompatibilityTests(unittest.TestCase):
         self.assertEqual([call.args[0].name for call in publish.call_args_list],
                          ["open-terminal.json", "navigate-terminal.json", "version-terminal.json"])
 
+    def test_failure_report_keeps_only_known_codes_and_source_locations(self):
+        error_message = "The installed runtime panel belongs to another project"
+        try:
+            raise ValueError(error_message)
+        except ValueError as error:
+            report = ci.worker_failure(error)
+        self.assertEqual(report["code"], "CLI_RESOURCE_MISMATCH")
+        self.assertEqual(report["frames"][0]["module"], Path(__file__).name)
+        self.assertNotIn(error_message, json.dumps(report))
+        self.assertNotIn("untrusted text", json.dumps(ci.worker_failure(ValueError("untrusted text"))))
+
+    def test_worker_failure_preserves_only_the_cli_observation_diagnostic(self):
+        from linux_installed_runtime_cli import RuntimeCliMismatch
+
+        diagnostic = {"badges": ["UNAVAILABLE"], "badge_matches": False, "exact_row_matches": False}
+        report = ci.worker_failure(RuntimeCliMismatch(diagnostic))
+        self.assertEqual(report["code"], "CLI_ROW_MISMATCH")
+        self.assertEqual(report["observation"], diagnostic)
+        self.assertEqual(set(report), {"code", "type", "frames", "observation"})
+
     def test_selector_runs_only_one_linux_job(self):
         workflow = (Path(__file__).resolve().parents[2] / ci.WORKFLOW).read_text()
         self.assertEqual(workflow.count("  linux-runtime-compatibility:\n"), 1)
