@@ -281,6 +281,10 @@ function StatusPill({ state }: { state: ProjectState | Scene["status"] }) {
   return <span className={"status-pill status-" + state}>{label}</span>;
 }
 
+function AssistantEntryIcon() {
+  return <span className="assistant-entry-icon" aria-hidden="true"><MessageSquareText size={17} /></span>;
+}
+
 function IconButton({
   label,
   onClick,
@@ -584,7 +588,7 @@ export function PreviewSurface({
           {assistant && <button type="button" className="button compact program-assistant-toggle"
             ref={assistant.buttonRef} aria-controls="studio-assistant-panel" aria-label="Assistant for Program"
             aria-expanded={assistant.expanded} onClick={assistant.onToggle}>
-            <MessageSquareText size={15} aria-hidden="true" /> Assistant
+            <AssistantEntryIcon /> Assistant
           </button>}
           <span className="preview-source" role="status" aria-label="Program source">
             <span>{sourceLabel}</span>
@@ -4198,10 +4202,10 @@ export default function App() {
               <button type="button" ref={inspectorTab} role="tab" id="studio-inspector-tab" aria-controls="studio-inspector-panel"
                 aria-selected={!assistantOpen} tabIndex={assistantOpen ? -1 : 0}
                 onClick={() => activateInspectorPanel("inspector")}>Inspector</button>
-              <button type="button" role="tab" id="studio-assistant-tab" aria-controls="studio-assistant-panel"
+              <button type="button" className="assistant-entry-tab" role="tab" id="studio-assistant-tab" aria-controls="studio-assistant-panel"
                 aria-selected={assistantOpen} tabIndex={assistantOpen ? 0 : -1}
                 onClick={() => activateInspectorPanel("assistant")}>
-                <MessageSquareText size={15} aria-hidden="true" />Assistant
+                <AssistantEntryIcon />Assistant
               </button>
             </div>
             {assistantOpen && <IconButton label="Close assistant" onClick={closeAssistantPanel}><X size={15} /></IconButton>}

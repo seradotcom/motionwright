@@ -190,7 +190,7 @@
   position: sticky;
   inset-block-start: 0;
   z-index: 7;
-  background: var(--surface-1);
+  background: var(--timeline-ruler, var(--surface-1));
 }
 .timeline-playhead-flag {
   position: absolute;
