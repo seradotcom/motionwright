@@ -128,7 +128,7 @@ import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
-import type { DeliveryRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
+import type { DeliveryFilmTimingTarget, DeliveryRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
 import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryAudioTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume,
   type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import { deliveryCaptionCue, jumpToDeliverySection, revealDeliverySection, type DeliveryCaptionCue } from "./deliveryNavigation";
@@ -397,6 +397,7 @@ export function PreviewSurface({
   onWindowEditors,
   onInspectWindow,
   onReturnToReview,
+  onReturnToFilmTiming,
   reviewFraming,
   onReturnToJobs,
   onReturnToDependencies,
@@ -428,6 +429,7 @@ export function PreviewSurface({
   onWindowEditors?: UpdateNativeWindowEditors;
   onInspectWindow?: () => void;
   onReturnToReview?: () => void;
+  onReturnToFilmTiming?: () => void;
   reviewFraming?: ReactNode;
   onReturnToJobs?: () => void;
   onReturnToDependencies?: () => void;
@@ -657,6 +659,9 @@ export function PreviewSurface({
         </button>}
         {onReturnToReview && <button type="button" className="button compact" onClick={onReturnToReview}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to review
+        </button>}
+        {onReturnToFilmTiming && <button type="button" className="button compact" onClick={onReturnToFilmTiming}>
+          <ArrowLeft size={14} aria-hidden="true" /> Back to delivery check
         </button>}
         {onOpenNativeSources && <button type="button" className="button compact" ref={sourceLauncher} onClick={onOpenNativeSources}>
           <FolderOpen size={14} aria-hidden="true" /> Open native sources
@@ -1170,6 +1175,7 @@ function DeliverView({
   scene,
   playhead,
   onOpenCanvas,
+  onReviewFilmTiming,
   renderResume,
   onConfigureRuntime,
   onReturnToNativeInspection,
@@ -1201,6 +1207,7 @@ function DeliverView({
   scene: Scene | null;
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
+  onReviewFilmTiming: (target: DeliveryFilmTimingTarget) => void;
   renderResume?: DeliveryRenderResume;
   onConfigureRuntime: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
@@ -1410,6 +1417,7 @@ function DeliverView({
       </header>
 
       <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
+        onReviewFilmTiming={onReviewFilmTiming}
         renderResume={renderResume} onConfigureRuntime={onConfigureRuntime}
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
         captionResume={captionResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
@@ -2172,6 +2180,9 @@ export default function App() {
     scope: string; revision: number; sceneId: string | null; playhead: number; profileId: string | null;
     view: MediaDependencySelection; returning: boolean;
   } | null>(null);
+  const [filmTimingNavigation, setFilmTimingNavigation] = useState<{
+    target: DeliveryFilmTimingTarget; position: SourceBoardOrigin; revision: number; playhead: number; returning: boolean;
+  } | null>(null);
   const [framingReturn, setFramingReturn] = useState<(DeliveryFramingSelection & { scope: string }) | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
   const pendingEditorFocus = useRef<{
@@ -2683,6 +2694,20 @@ export default function App() {
   useEffect(() => {
     if (framingReturn && !activeFramingReturn) setFramingReturn(null);
   }, [framingReturn, activeFramingReturn]);
+
+  const activeFilmTiming = project && filmTimingNavigation
+    && filmTimingNavigation.position.scope === deliveryScope
+    && project.deliverables.some(profile => profile.id === filmTimingNavigation.target.profileId)
+    && workspace === (filmTimingNavigation.returning ? "Deliver" : "Timeline") ? filmTimingNavigation : null;
+  useLayoutEffect(() => {
+    if (!activeFilmTiming || activeFilmTiming.returning) return;
+    const target = editorShellRef.current?.querySelector<HTMLElement>("[data-film-timing-entry]");
+    target?.focus();
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeFilmTiming]);
+  useEffect(() => {
+    if (filmTimingNavigation && !activeFilmTiming) setFilmTimingNavigation(null);
+  }, [filmTimingNavigation, activeFilmTiming]);
 
   const activeJobsNavigation = project && jobsNavigation
     && jobsNavigation.scope === timelineSelectionScope(project) && jobsNavigation.revision === project.revision
@@ -3735,6 +3760,14 @@ export default function App() {
           windowEditors={nativeWindowEditors} onWindowEditors={setNativeWindowEditors}
           onInspectWindow={() => setWorkspace("Jobs")}
           onReturnToReview={returnToReview} reviewFraming={reviewFraming}
+          onReturnToFilmTiming={activeFilmTiming && !activeFilmTiming.returning ? () => {
+            restoreProductionPosition(activeFilmTiming.position);
+            if (activeFilmTiming.revision === project.revision || !activeFilmTiming.position.sceneId) {
+              setPlayhead(Math.min(activeFilmTiming.playhead, projectTimelineDuration(project)));
+            }
+            setFilmTimingNavigation({ ...activeFilmTiming, returning: true });
+            setWorkspace("Deliver");
+          } : undefined}
           onReturnToJobs={activeJobsNavigation?.destination === "Timeline" ? returnToJobs : undefined}
           onReturnToDependencies={activeDependencyReturn ? () => {
             setPlaying(false);
@@ -3914,7 +3947,25 @@ export default function App() {
               setHybridOrigin({ destination: "Jobs", scope: timelineSelectionScope(project), revision: project.revision, profileId });
               setWorkspace("Jobs");
             }}
-            renderResume={activeHybridOrigin ? {
+            onReviewFilmTiming={target => {
+              if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+                || !project.deliverables.some(profile => profile.id === target.profileId)) return;
+              const candidate = project.scenes.find(scene => scene.id === target.sceneId);
+              if (!candidate) return;
+              setFilmTimingNavigation({ target, position: rememberProductionPosition(), revision: project.revision, playhead, returning: false });
+              setPlaying(false);
+              selectScene(candidate.id, false);
+              setTimelineEditorRequest(null);
+              setPlayhead(seconds(candidate.start));
+              setTimebaseProfileId(target.profileId);
+              setWorkspace("Timeline");
+            }}
+            renderResume={activeFilmTiming?.returning ? {
+              profileId: activeFilmTiming.target.profileId,
+              filmTiming: { stage: activeFilmTiming.target.stage,
+                preflight: activeFilmTiming.revision === project.revision ? activeFilmTiming.target.preflight : null },
+              onResumed: () => setFilmTimingNavigation(null),
+            } : activeHybridOrigin ? {
               profileId: activeHybridOrigin.profileId,
               section: "hybrid",
               onResumed: () => setHybridOrigin(null),

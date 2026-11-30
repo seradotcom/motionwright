@@ -156,7 +156,10 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   const filmResult = page.getByLabel("Native Film preflight result");
   await expect(filmResult).toContainText("This cut needs 480 frames. Native mastering can verify up to 204 at this resolution.");
   const cut = page.getByRole("region", { name: "Variant content", exact: true });
-  const filmCutLink = filmResult.getByRole("link", { name: "Review variant cut", exact: true });
+  const filmLimit = page.locator("#delivery-render-limit");
+  await expect(filmLimit).toContainText("480 frames");
+  await expect(filmLimit).toContainText("204 frames");
+  const filmCutLink = filmLimit.getByRole("link", { name: "Review variant cut", exact: true });
   await filmCutLink.press("Enter");
   await expect(cut).toBeFocused();
   const capacity = cut.getByRole("group", { name: "Mastering frame limit" });
@@ -212,7 +215,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await backToDeliver.press("Enter");
   await expect(masterCutLink).toBeFocused();
   await expect(masterCutLink).toBeInViewport({ ratio: 1 });
-  await expect(master).toContainText("This cut needs 480 frames.");
+  await expect(master.locator("#delivery-master-limit")).toContainText("480 frames");
   await expect(assemble).toBeDisabled();
   await expect(revision).toHaveText("r" + (boot.project.revision + 1));
   const requests = await page.evaluate(() => (
