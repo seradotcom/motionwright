@@ -38,6 +38,8 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
   const [first, , last] = boot.project.scenes;
+  first.start = { num: "2", den: "5" };
+  first.duration = { num: "36", den: "5" };
   boot.project.scenes = [first, last];
   boot.project.audio.voice_tracks.push({
     id: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
@@ -71,20 +73,22 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
     await address.press("Enter");
   }
 
-  await seek("00:06:29");
-  await expect(timecode).toHaveText("00:06:29");
+  await seek("00:07:17");
+  await expect(timecode).toHaveText("00:07:17");
   await expect(source).toHaveText("Design representation");
   await expect(program.locator(".frame-meta")).toContainText(first.name);
 
-  await seek("7s");
+  await seek("7.6s");
   await expect(source).toHaveText("No picture");
   await expect(program.getByText("No picture at this time", { exact: true })).toBeVisible();
+  const nextPicture = program.getByText("Next picture at 00:16:00", { exact: true });
+  await expect(nextPicture).toBeVisible();
   await expect(program.locator(".frame-meta")).toHaveCount(0);
   await expect(scope.getByLabel("Measured voice track Voice tail", { exact: true })).toBeVisible();
   await program.screenshot({ path: info.outputPath("program-picture-gap-390.png") });
   await program.getByRole("button", { name: "Go to selected scene", exact: true }).press("Enter");
   await expect(program).toBeFocused();
-  await expect(timecode).toHaveText("00:00:00");
+  await expect(timecode).toHaveText("00:00:12");
 
   await seek("00:27:29");
   await expect(timecode).toHaveText("00:27:29");
@@ -94,15 +98,34 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   await seek("29s");
   await expect(timecode).toHaveText("00:29:00");
   await expect(source).toHaveText("No picture");
+  await expect(nextPicture).toHaveCount(0);
   await seek("32s");
   await expect(timecode).toHaveText("00:32:00");
   await expect(source).toHaveText("No picture");
-  await seek("7s");
+  await seek("7.6s");
   await expect(source).toHaveText("No picture");
   await expect(program.locator(".frame-meta")).toHaveCount(0);
   await program.getByRole("button", { name: "Go to selected scene", exact: true }).press("Enter");
   await expect(program).toBeFocused();
   await expect(timecode).toHaveText("00:16:00");
+
+  const workingScene = page.locator(".timeline-selection-context strong");
+  await expect(workingScene).toHaveText(last.name);
+  const ruler = await scope.locator(".ruler").boundingBox();
+  if (!ruler) throw new Error("The Timeline ruler is unavailable.");
+  const x = (time: number) => ruler.x + (time / 32) * ruler.width;
+  const y = ruler.y + ruler.height / 2;
+  await page.mouse.move(x(4), y);
+  await page.mouse.down();
+  await expect(program.locator(".frame-meta")).toContainText(first.name);
+  await expect(workingScene).toHaveText(last.name);
+  await page.mouse.move(x(10), y);
+  await expect(source).toHaveText("No picture");
+  await expect(workingScene).toHaveText(last.name);
+  await page.mouse.move(x(5), y);
+  await page.mouse.up();
+  await expect(workingScene).toHaveText(first.name);
+  await expect(program.locator(".frame-meta")).toContainText(first.name);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r12");
 });
 

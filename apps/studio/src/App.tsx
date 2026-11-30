@@ -546,6 +546,10 @@ export function PreviewSurface({
     ? Math.max(0, Math.min(seconds(displayScene.duration), playhead - seconds(displayScene.start))) : 0;
   const hasProgramDesign = hasEditableProgramDesign(displayScene);
   const noPicture = displayScene === null && !showingHistorical;
+  const nextPictureAt = noPicture ? project.scenes.reduce((next, candidate) => {
+    const start = seconds(candidate.start);
+    return start > playhead ? Math.min(next, start) : next;
+  }, Infinity) : Infinity;
   const sourceLabel = showingAv ? (nativeAv?.reviewOnly ? "Captioned MP4" : "Verified H.264/AAC master")
     : showingWindow ? "Native window preview"
       : showingNative ? "Verified native PNG"
@@ -716,7 +720,10 @@ export function PreviewSurface({
               </div>
             </>
           ) : noPicture && (
-            <div className="empty-stage"><strong>No picture at this time</strong></div>
+            <div className="empty-stage">
+              <strong>No picture at this time</strong>
+              {Number.isFinite(nextPictureAt) && <span>Next picture at {formatTime(nextPictureAt, rate, mode)}</span>}
+            </div>
           )}
           {showingHistorical && recovery.frame && <RetainedPreviewFrame
             frame={recovery.frame} currentRevision={project.revision} confirmed={recovery.confirmed} />}
@@ -2242,6 +2249,7 @@ export default function App() {
   }, []);
 
   const project = boot?.project ?? null;
+  const editorialDuration = useMemo(() => project ? projectTimelineDuration(project) : 0, [project]);
   const savedAssets = project?.assets;
   const productionDesign = project?.production_design;
   const describedAssets = useMemo(() => savedAssets ? describeProjectAssets(savedAssets, productionDesign) : [],
@@ -2498,40 +2506,38 @@ export default function App() {
 
   // All visual workspaces seek the same project-global editorial clock.
   // A seek is a view operation, not a creative project mutation.
-  const seekTo = useCallback((requestedSeconds: number) => {
+  const seekTo = useCallback((requestedSeconds: number, selectCoveringScene = true) => {
     if (!project || !Number.isFinite(requestedSeconds)) return;
-    const duration = projectTimelineDuration(project);
-    const next = Math.max(0, Math.min(duration, requestedSeconds));
+    const next = Math.max(0, Math.min(editorialDuration, requestedSeconds));
     setPlaying(false);
     setPlayhead(next);
-    const scene = sceneAtTimelineTime(project, next, duration);
+    if (!selectCoveringScene) return;
+    const scene = sceneAtTimelineTime(project, next, editorialDuration);
     if (scene) setSelectedSceneId(scene.id);
-  }, [project]);
+  }, [project, editorialDuration]);
 
   const stepFrame = useCallback((direction: -1 | 1) => {
     if (!project) return;
     setPlaying(false);
-    const duration = projectTimelineDuration(project);
-    const next = stepEditorialFrame(playhead, timebaseRate, direction, duration);
+    const next = stepEditorialFrame(playhead, timebaseRate, direction, editorialDuration);
     setPlayhead(next);
-    const scene = sceneAtTimelineTime(project, next, duration);
+    const scene = sceneAtTimelineTime(project, next, editorialDuration);
     if (scene) setSelectedSceneId(scene.id);
-  }, [playhead, project, timebaseRate.num, timebaseRate.den]);
+  }, [playhead, project, editorialDuration, timebaseRate.num, timebaseRate.den]);
 
   useEffect(() => {
     if (!playing || !project) return;
-    const duration = projectTimelineDuration(project);
     const timer = window.setInterval(() => {
       setPlayhead((current) => {
-        const next = Math.min(duration, current + 0.1);
-        const scene = sceneAtTimelineTime(project, next, duration);
+        const next = Math.min(editorialDuration, current + 0.1);
+        const scene = sceneAtTimelineTime(project, next, editorialDuration);
         if (scene) setSelectedSceneId(scene.id);
-        if (next >= duration) setPlaying(false);
+        if (next >= editorialDuration) setPlaying(false);
         return next;
       });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [playing, project]);
+  }, [playing, project, editorialDuration]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
