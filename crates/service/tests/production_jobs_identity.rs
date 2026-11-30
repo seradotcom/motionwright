@@ -165,7 +165,7 @@ fn history_restores_the_budgeted_source_profile_without_resolving_an_unknown_job
                 project.id, project.generation, project.revision, profile
             ),
             limits: RootBudgetUnits {
-                attempts: 3,
+                attempts: 4,
                 ..RootBudgetUnits::default()
             },
         })
@@ -191,10 +191,12 @@ fn history_restores_the_budgeted_source_profile_without_resolving_an_unknown_job
             })
             .unwrap();
     };
-    let start_ack = json!({"result": {
-        "data": {"job_ref": "native-job", "state": "queued"},
-        "execution": {"provenance": {"provider_generation": 7}}
-    }});
+    let start_ack = |job_ref: &str| {
+        json!({"result": {
+            "data": {"job_ref": job_ref, "state": "queued"},
+            "execution": {"provenance": {"provider_generation": 7}}
+        }})
+    };
     record_dispatch(&service, "original:start", start, true);
     put(
         &service,
@@ -202,8 +204,19 @@ fn history_restores_the_budgeted_source_profile_without_resolving_an_unknown_job
         "original:start",
         start,
         "completed",
-        start_ack.clone(),
+        start_ack("native-job"),
     );
+    for request_id in ["colliding:first", "colliding:second"] {
+        record_dispatch(&service, request_id, start, true);
+        put(
+            &service,
+            &project,
+            request_id,
+            start,
+            "completed",
+            start_ack("colliding-job"),
+        );
+    }
     record_dispatch(&service, "original:status", status, false);
     put(
         &service,
@@ -232,17 +245,10 @@ fn history_restores_the_budgeted_source_profile_without_resolving_an_unknown_job
         watermark
     );
 
-    record_dispatch(&service, "ambiguous:start", start, true);
-    put(
-        &service,
-        &project,
-        "ambiguous:start",
-        start,
-        "completed",
-        start_ack,
-    );
-    let jobs = service.production_jobs(project.id, 16).unwrap();
-    let ambiguous = jobs.iter().find(|job| job.job_ref == "native-job").unwrap();
+    let ambiguous = jobs
+        .iter()
+        .find(|job| job.job_ref == "colliding-job")
+        .unwrap();
     assert_eq!(ambiguous.source_profile_id, None);
     assert_eq!(ambiguous.state, ProductionJobState::OutcomeUnknown);
 }
