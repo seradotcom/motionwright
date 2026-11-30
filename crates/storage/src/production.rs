@@ -4,6 +4,7 @@ use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -811,6 +812,40 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(receipts)
+    }
+
+    /// Read the immutable roots of render dispatches in an existing receipt snapshot.
+    pub fn production_render_dispatch_roots(
+        &self,
+        project_id: Uuid,
+        through_id: Uuid,
+    ) -> Result<BTreeMap<String, String>> {
+        let tx = self.conn.unchecked_transaction()?;
+        super::root_operation_budget::validate_schema(&tx, 6)?;
+        let through = receipt_anchor(&tx, project_id, through_id)?;
+        let roots = {
+            let mut stmt = tx.prepare(
+                "SELECT d.request_id, root.operation_key
+                 FROM production_operation_debits AS d
+                 JOIN production_operation_roots AS root
+                   ON root.project_id=d.project_id AND root.root_id=d.root_id
+                  AND root.generation=d.generation AND root.revision=d.revision
+                 JOIN production_receipts AS receipt
+                   ON receipt.project_id=d.project_id AND receipt.receipt_id=d.receipt_id
+                  AND receipt.request_id=d.request_id AND receipt.generation=d.generation
+                  AND receipt.revision=d.revision AND receipt.command=d.command
+                  AND receipt.request_sha256=d.request_sha256 AND receipt.stage='dispatching'
+                 JOIN production_receipt_order AS o
+                   ON o.project_id=d.project_id AND o.receipt_id=d.receipt_id
+                 WHERE d.project_id=?1 AND o.sequence<=?2 AND d.command GLOB 'driver.*.render.start'",
+            )?;
+            stmt.query_map(params![project_id.to_string(), through], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<BTreeMap<_, _>>>()?
+        };
+        tx.commit()?;
+        Ok(roots)
     }
 
     /// Existing UI latest-window API remains compatible.

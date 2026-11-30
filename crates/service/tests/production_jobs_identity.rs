@@ -1,6 +1,7 @@
 use motionwright_domain::Project;
 use motionwright_service::{
-    ProductionJobState, ProductionObservationState, ProductionReceiptInput, StudioService,
+    ProductionJobState, ProductionObservationState, ProductionReceiptInput, RootBudgetUnits,
+    RootDispatchBudgetInput, RootOperationBudgetInput, StudioService,
 };
 use serde_json::{Value, json};
 
@@ -134,6 +135,116 @@ fn persisted_manim_start_status_result_reappears_after_service_reopen() {
         reopened.production_receipt_watermark(project.id).unwrap(),
         before
     );
+}
+
+#[test]
+fn history_restores_the_budgeted_source_profile_without_resolving_an_unknown_job() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("jobs.sqlite3");
+    let service = StudioService::open(&db).unwrap();
+    let project = service.create_project("Delivery profile history").unwrap();
+    let profile = project.deliverables[1].id;
+    let start = "driver.motion-canvas.render.start";
+    let status = "driver.motion-canvas.render.status";
+    complete(
+        &service,
+        &project,
+        "legacy:start",
+        start,
+        "legacy-job",
+        "queued",
+        (7, false),
+    );
+    let root = service
+        .create_root_operation_budget(RootOperationBudgetInput {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            operation_key: format!(
+                "motion-canvas/{}/{}/{}/{}",
+                project.id, project.generation, project.revision, profile
+            ),
+            limits: RootBudgetUnits {
+                attempts: 3,
+                ..RootBudgetUnits::default()
+            },
+        })
+        .unwrap();
+    let record_dispatch = |service: &StudioService, key: &str, command: &str, mutation: bool| {
+        service
+            .admit_root_operation_dispatch(RootDispatchBudgetInput {
+                root_id: root.root_id,
+                receipt: ProductionReceiptInput {
+                    project_id: project.id,
+                    generation: project.generation,
+                    revision: project.revision,
+                    request_id: key.into(),
+                    request_sha256: "ab".repeat(32),
+                    command: command.into(),
+                    stage: "dispatching".into(),
+                    payload: json!({"mutation": mutation}),
+                },
+                units: RootBudgetUnits {
+                    attempts: 1,
+                    ..RootBudgetUnits::default()
+                },
+            })
+            .unwrap();
+    };
+    let start_ack = json!({"result": {
+        "data": {"job_ref": "native-job", "state": "queued"},
+        "execution": {"provenance": {"provider_generation": 7}}
+    }});
+    record_dispatch(&service, "original:start", start, true);
+    put(
+        &service,
+        &project,
+        "original:start",
+        start,
+        "completed",
+        start_ack.clone(),
+    );
+    record_dispatch(&service, "original:status", status, false);
+    put(
+        &service,
+        &project,
+        "original:status",
+        status,
+        "outcome_unknown",
+        json!({"job_ref": "native-job", "source_profile_id": project.deliverables[0].id}),
+    );
+
+    let watermark = service.production_receipt_watermark(project.id).unwrap();
+    drop(service);
+    let service = StudioService::open(&db).unwrap();
+    let jobs = service
+        .production_jobs_snapshot(project.id, &watermark)
+        .unwrap();
+    let original = jobs.iter().find(|job| job.job_ref == "native-job").unwrap();
+    assert_eq!(original.root_request_id, "original:start");
+    assert_eq!(original.source_profile_id, Some(profile));
+    assert_eq!(original.state, ProductionJobState::OutcomeUnknown);
+    assert!(!original.result_available && !original.artifact_available);
+    let legacy = jobs.iter().find(|job| job.job_ref == "legacy-job").unwrap();
+    assert_eq!(legacy.source_profile_id, None);
+    assert_eq!(
+        service.production_receipt_watermark(project.id).unwrap(),
+        watermark
+    );
+
+    record_dispatch(&service, "ambiguous:start", start, true);
+    put(
+        &service,
+        &project,
+        "ambiguous:start",
+        start,
+        "completed",
+        start_ack,
+    );
+    let jobs = service.production_jobs(project.id, 16).unwrap();
+    let ambiguous = jobs.iter().find(|job| job.job_ref == "native-job").unwrap();
+    assert_eq!(ambiguous.source_profile_id, None);
+    assert_eq!(ambiguous.state, ProductionJobState::OutcomeUnknown);
 }
 
 #[test]

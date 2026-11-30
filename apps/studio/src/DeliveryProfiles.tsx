@@ -269,6 +269,7 @@ export default function DeliveryProfiles({
   onOpenCanvas,
   renderResume,
   onReturnToNativeInspection,
+  onReturnToJobs,
   framingResume,
   captionResume,
   rememberedProfileId,
@@ -293,6 +294,7 @@ export default function DeliveryProfiles({
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
   onReturnToNativeInspection?: () => void;
+  onReturnToJobs?: () => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   rememberedProfileId?: string;
@@ -1040,6 +1042,11 @@ export default function DeliveryProfiles({
   const sectionNav = useRef<HTMLElement>(null);
   const [activeSection, setActiveSection] = useState(renderResume ? "delivery-render" : "delivery-profile-settings");
   const renderSection = useRef<HTMLElement>(null);
+  const profileHeading = useRef<HTMLHeadingElement>(null);
+  const fromJobs = Boolean(onReturnToJobs);
+  useLayoutEffect(() => {
+    if (fromJobs && profileHeading.current) revealDeliverySection(profileHeading.current);
+  }, [fromJobs]);
   const audioTargetsSection = useRef<HTMLElement>(null);
   const captionReviewSection = useRef<HTMLElement>(null);
   const openCaptionReview = () => {
@@ -1143,7 +1150,8 @@ export default function DeliveryProfiles({
         {draft && selected && (
           <div className="delivery-profile-editor" id="delivery-profile-settings" tabIndex={-1}>
             <div className="delivery-profile-editor-head">
-              <h3>{selected.name}</h3>
+              <h3 ref={profileHeading} tabIndex={-1}>{selected.name}</h3>
+              {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>Back to jobs</button>}
               {profileDraftBlocked && <span className="status-pill status-stale">
                 {profileDraft.awaiting ? "Save unconfirmed" : "Draft"}
               </span>}

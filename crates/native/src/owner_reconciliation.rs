@@ -304,6 +304,7 @@ mod tests {
             job_ref,
             provider: "driver:motion-canvas".into(),
             root_request_id: start.request_id.clone(),
+            source_profile_id: None,
             generation: project.generation,
             revision: project.revision,
             state: ProductionJobState::OutcomeUnknown,
