@@ -47,7 +47,7 @@ function BoundaryRow({
   tone?: "current" | "unknown" | "stale";
 }) {
   return (
-    <div className="integration-boundary-row">
+    <div className="integration-boundary-row" role="group" aria-label={name}>
       <div>
         <strong>{name}</strong>
         <span>{body}</span>

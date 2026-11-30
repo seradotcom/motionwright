@@ -19,6 +19,9 @@ INCOMPATIBLE = f"Semwright CLI 99.0.0 is present, but Motionwright currently sup
 
 
 class Node(str):
+    def get_text_iface(self):
+        return self if self.text is not None else None
+
     def get_interfaces(self):
         return ["Text"] if self.text is not None else []
 
@@ -36,20 +39,47 @@ class RuntimeCliObserverTests(unittest.TestCase):
         self.bridge.api.Text.get_character_count.side_effect = lambda node: len(node.text)
         self.bridge.api.Text.get_text.side_effect = lambda node, start, end: node.text[start:end]
 
-    def show(self, detail, status, *, project=PROJECT, outside="", merged=False):
-        row = ["Semwright production runtime", detail, status]
-        parts = (["".join(row)] if merged else row) + [
-            "Remote Semwright Platform", outside,
-            f"Required resource: project:{project}. The owner-created connection must name this exact project.",
-        ]
-        nodes = {}
-        for idx, part in enumerate(parts):
-            node = Node(str(idx))
-            node.text = part if idx % 2 == 1 else None
-            nodes[node] = ui.View(node, "other" if node.text is not None else "text", part if node.text is None else "",
-                                  frozenset({"visible"}), frozenset())
-        self.bridge.view.side_effect = {self.panel.node: self.panel, **nodes}.__getitem__
-        self.bridge.children.side_effect = lambda node: list(nodes) if node == self.panel.node else []
+    def show(self, detail, badge, *, project=PROJECT, outside="", duplicate=False):
+        group = Node("group")
+        group.text = f"Semwright production runtime\n{detail}\n{badge}\n"
+        badge_node = Node("badge")
+        badge_node.text = badge
+        other = Node("remote")
+        other.text = outside
+        resource = Node("resource")
+        resource.text = f"Required resource: project:{project}. Visible resource."
+        visible = frozenset({"visible"})
+        nodes = {
+            self.panel.node: self.panel,
+            group: ui.View(group, "section", "Semwright production runtime", visible, frozenset()),
+            badge_node: ui.View(badge_node, "section", "", visible, frozenset()),
+            other: ui.View(other, "section", "Remote Semwright Platform", visible, frozenset()),
+            resource: ui.View(resource, "other", "", visible, frozenset()),
+        }
+        root_children = [group, other, resource]
+        if duplicate:
+            alias = Node("duplicate")
+            alias.text = group.text
+            nodes[alias] = ui.View(alias, "section", nodes[group].name, visible, frozenset())
+            root_children.insert(1, alias)
+        children = {self.panel.node: root_children, group: [badge_node]}
+        self.bridge.view.side_effect = nodes.__getitem__
+        self.bridge.children.side_effect = lambda node: children.get(node, [])
+
+    def test_reads_the_complete_text_of_a_named_webkit_group(self):
+        self.show(READY, "READY")
+        result = self.observe()
+        self.assertEqual(result["executable_sha256_prefix"], DIGEST[:12])
+        self.journal.put.assert_called_once_with("runtime-cli-observed", result)
+
+    def test_refuses_other_or_ambiguous_runtime_groups(self):
+        self.show(READY.replace(DIGEST[:12], "a" * 12), "READY", outside=READY)
+        with self.assertRaises(runtime.RuntimeCliMismatch):
+            self.observe()
+        self.show(READY, "READY", duplicate=True)
+        with self.assertRaisesRegex(ui.ProbeError, "AMBIGUOUS_RUNTIME_CLI_ROW"):
+            self.observe()
+        self.journal.put.assert_not_called()
 
     def observe(self, *, observed="1.0.0", sha=DIGEST):
         with patch.object(ui, "x11_identity", return_value=WINDOW):
@@ -59,7 +89,7 @@ class RuntimeCliObserverTests(unittest.TestCase):
             )
 
     def test_ready_matches_digest_in_its_own_badge_and_takes_no_action(self):
-        self.show(READY, "READY", merged=True)
+        self.show(READY, "READY")
         result = self.observe()
         self.assertEqual(result["cli_status"], "ready")
         self.assertEqual(result["executable_sha256_prefix"], DIGEST[:12])
