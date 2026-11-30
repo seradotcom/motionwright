@@ -46,22 +46,16 @@ def original_members(stem, cas):
     return sources
 
 
-def recover_inputs(runner, run, expected_sha):
-    installed.need(RUN_ID.fullmatch(run) and run != os.environ["GITHUB_RUN_ID"]
-                   and SHA.fullmatch(expected_sha), "invalid retained render selection")
-    parts = [os.environ.pop(f"AAC31_ORIGINAL_{part}", "") for part in range(PARTS)]
-    while parts and not parts[-1]:
-        parts.pop()
-    installed.need(parts and all(0 < len(part) <= 48_000 for part in parts),
-                   "incomplete retained original")
-    packed = base64.b64decode("".join(parts), validate=True)
+def verify_retained_archive(packed, run, expected_sha):
+    """Authenticate the original archive before creating any local or CI state."""
+    installed.need(RUN_ID.fullmatch(run) and SHA.fullmatch(expected_sha),
+                   "invalid retained render selection")
     installed.need(len(packed) <= MAX_COMPRESSED and seal.sha(packed) == expected_sha,
                    "retained original transport digest differs")
     decoder = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=64 * 1024 * 1024)
     raw = decoder.decompress(packed, max_length=MAX_EXPANDED + 1)
     installed.need(decoder.eof and not decoder.unused_data and len(raw) <= MAX_EXPANDED,
                    "retained original exceeds its expansion budget")
-    root = runner / ("mwa-" + run)
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
         members = archive.getmembers()
         by_name = {member.name: member for member in members}
@@ -89,6 +83,24 @@ def recover_inputs(runner, run, expected_sha):
             installed.need(meta["files"][name] == {"bytes": len(data), "sha256": seal.sha(data)},
                            "retained original member was replaced")
             verified[name] = data
+    return verified, meta
+
+
+def recover_inputs(runner, run, expected_sha):
+    installed.need(RUN_ID.fullmatch(run) and run != os.environ["GITHUB_RUN_ID"]
+                   and SHA.fullmatch(expected_sha), "invalid retained render selection")
+    parts = [os.environ.pop(f"AAC31_ORIGINAL_{part}", "") for part in range(PARTS)]
+    while parts and not parts[-1]:
+        parts.pop()
+    installed.need(parts and all(0 < len(part) <= 48_000 for part in parts),
+                   "incomplete retained original")
+    packed = base64.b64decode("".join(parts), validate=True)
+    return restore_retained_archive(runner, run, expected_sha, packed)
+
+
+def restore_retained_archive(runner, run, expected_sha, packed):
+    verified, meta = verify_retained_archive(packed, run, expected_sha)
+    root = runner / ("mwa-" + run)
     # Materialize the namespace only after authenticating the complete roster.
     root.mkdir(mode=0o700)
     for name, data in verified.items():
