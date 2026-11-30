@@ -15,6 +15,12 @@ import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRa
 import type { TimelineRangeEntry, TimelineSnap } from "./timelineNavigation";
 import "./timeline-navigation.css";
 
+type ExactSeek = { at: RationalTime; value: number };
+type TimelineDrag = { start: number; span: number; width: number } & (
+  { kind: "pan"; x: number } |
+  { kind: "seek"; left: number; origin: number; exact: ExactSeek | null }
+);
+
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return <button type="button" className="icon-button" aria-label={label} title={label} onClick={onClick}>{children}</button>;
 }
@@ -174,7 +180,7 @@ export default function Timeline({
   selectedSceneId: string | null;
   selectScene: (id: string, seekToStart?: boolean) => void;
   playhead: number;
-  setPlayhead: (value: number) => void;
+  setPlayhead: (value: number, selectCoveringScene?: boolean) => void;
   commit: (change: Change) => Promise<void>;
   commitMarker: (change: MarkerChange, requestId: string) => Promise<Project>;
   refreshMarkerProject: (project: Project) => Promise<Project>;
@@ -239,8 +245,8 @@ export default function Timeline({
   const [viewWarning, setViewWarning] = useState(initialView.warning);
   const area = useRef<HTMLDivElement>(null);
   const [pixels, setPixels] = useState(1000);
-  const exactSeek = useRef<{ at: RationalTime; value: number } | null>(null);
-  const gesture = useRef<{ kind: "seek" | "pan"; x: number; start: number; span: number; width: number } | null>(null);
+  const exactSeek = useRef<ExactSeek | null>(null);
+  const gesture = useRef<TimelineDrag | null>(null);
   useEffect(() => {
     try { window.sessionStorage.setItem(storageKey, JSON.stringify(view)); }
     catch { setViewWarning("The timeline view is available in this session but its recovery preference could not be saved."); }
@@ -279,7 +285,7 @@ export default function Timeline({
     setReturnNotice(item ? "" : "The selected item is unavailable in this Timeline view.");
     setRestored(null);
   }, [restored]);
-  const duration = projectTimelineDuration(project);
+  const duration = useMemo(() => projectTimelineDuration(project), [project]);
   const windowRange = timelineWindow(duration, view);
   const position = (time: number) => ((time - windowRange.start) / windowRange.span) * 100 + "%";
   const playheadPosition = playhead >= windowRange.start && playhead <= windowRange.end
@@ -292,15 +298,24 @@ export default function Timeline({
   const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum,height) => sum + height,0) };
   const pan = (amount: number) => setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: timelineWindow(duration,current).start + amount }).start }));
   const zoom = (value: number) => setView(current => zoomTimeline(current, duration, value, Math.max(windowRange.start, Math.min(windowRange.end, playhead))));
-  const seek = (time: number) => {
+  const scrub = (drag: Extract<TimelineDrag, { kind: "seek" }>, clientX: number, commit: boolean) => {
     try {
-      const at = snapTimelineTime(project, Math.max(0,Math.min(duration,time)), view.snap, rate, windowRange.span * 8 / Math.max(1,pixels));
-      const value = Math.max(0,Math.min(duration,seconds(at)));
+      const ratio = Math.max(0, Math.min(1, (clientX - drag.left) / drag.width));
+      const time = drag.start + ratio * drag.span;
+      const at = snapTimelineTime(project, Math.max(0, Math.min(duration, time)), view.snap, rate, drag.span * 8 / Math.max(1, pixels));
+      const value = Math.max(0, Math.min(duration, seconds(at)));
       exactSeek.current = seconds(at) === value ? { at, value } : null;
-      setSelection(null); setPlayhead(value);
-      const target = sceneAtTimelineTime(project, value, duration);
-      if (target && target.id !== selectedSceneId) selectScene(target.id, false);
+      if (commit) setSelection(null);
+      setPlayhead(value, commit);
     } catch (reason) { setViewWarning(reason instanceof Error ? reason.message : String(reason)); }
+  };
+  const cancelDrag = () => {
+    const drag = gesture.current;
+    gesture.current = null;
+    if (drag?.kind === "seek") {
+      exactSeek.current = drag.exact;
+      setPlayhead(drag.origin, false);
+    }
   };
   const seekToAddress = (at: RationalTime) => {
     const value = seconds(at);
@@ -532,26 +547,35 @@ export default function Timeline({
             if (actions[event.key]) { event.preventDefault(); event.stopPropagation(); actions[event.key](); }
           }}
           onPointerDown={event => {
-            if (event.button !== 0 && event.button !== 1) return;
+            if (!event.isPrimary || gesture.current || (event.button !== 0 && event.button !== 1)) return;
             event.preventDefault();
             const bounds = event.currentTarget.getBoundingClientRect();
-            gesture.current = {kind:event.button===1?"pan":"seek",x:event.clientX,start:windowRange.start,span:windowRange.span,width:bounds.width};
+            const range = { start: windowRange.start, span: windowRange.span, width: Math.max(1, bounds.width) };
+            const drag: TimelineDrag = event.button === 1 ? { ...range, kind: "pan", x: event.clientX }
+              : { ...range, kind: "seek", left: bounds.left, origin: playhead, exact: exactSeek.current };
+            gesture.current = drag;
             event.currentTarget.setPointerCapture(event.pointerId);
-            if (event.button===0) seek(windowRange.start + Math.max(0,Math.min(1,(event.clientX-bounds.left)/bounds.width))*windowRange.span);
+            if (drag.kind === "seek") scrub(drag, event.clientX, false);
           }}
           onPointerMove={event => {
+            if (!event.isPrimary) return;
             const drag = gesture.current;
-            if (!drag) return;
-            if (drag.kind==="pan") {
-              const nextStart = drag.start-(event.clientX-drag.x)/drag.width*drag.span;
-              setView(current=>({...current,start:timelineWindow(duration,{...current,start:nextStart}).start}));
-            } else {
-              const bounds=event.currentTarget.getBoundingClientRect();
-              seek(drag.start+Math.max(0,Math.min(1,(event.clientX-bounds.left)/bounds.width))*drag.span);
+            if (drag?.kind === "pan") {
+              const nextStart = drag.start - (event.clientX - drag.x) / drag.width * drag.span;
+              setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: nextStart }).start }));
+            } else if (drag?.kind === "seek") {
+              scrub(drag, event.clientX, false);
             }
           }}
-          onPointerUp={event => { gesture.current=null; if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId); }}
-          onPointerCancel={() => { gesture.current=null; }}
+          onPointerUp={event => {
+            if (!event.isPrimary) return;
+            const drag = gesture.current;
+            gesture.current = null;
+            if (drag?.kind === "seek") scrub(drag, event.clientX, true);
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+          }}
+          onPointerCancel={event => { if (event.isPrimary) cancelDrag(); }}
+          onLostPointerCapture={event => { if (event.isPrimary) cancelDrag(); }}
         >
           <div className="ruler">
             {ticks.map((tick) => (

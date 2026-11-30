@@ -85,12 +85,21 @@ export function snapTimelineTime(project: Project, time: number, mode: TimelineS
   if (!Number.isSafeInteger(frame)) throw new Error("The displayed instant exceeds the frame navigation range.");
   return graphFrameTime(frame, rate);
 }
+function sceneEndSeconds(scene: Project["scenes"][number]): number {
+  try {
+    return seconds(addTimelineTime(scene.start, scene.duration));
+  } catch {
+    // A saved start and duration can have a sum beyond the authoring range.
+    return seconds(scene.start) + seconds(scene.duration);
+  }
+}
+
 export function projectTimelineDuration(project: Project): number {
   const sfx = (project.audio.sfx_cues ?? []).flatMap(cue => {
     try { return [validateSemanticSfx(project, cue).absolute_end_frame / 30]; } catch { return []; }
   });
   return Math.max(1,
-    ...project.scenes.map(scene => seconds(scene.start) + seconds(scene.duration)),
+    ...project.scenes.map(sceneEndSeconds),
     ...project.markers.map(marker => seconds(marker.at)),
     ...project.audio.voice_tracks.map(track => seconds(track.measured_duration)),
     ...project.audio.transcript.map(segment => seconds(segment.end)),
@@ -102,8 +111,9 @@ export function projectTimelineDuration(project: Project): number {
 export function sceneAtTimelineTime(project: Project, time: number, duration?: number) {
   return project.scenes.find(scene => {
     const start = seconds(scene.start);
-    const end = start + seconds(scene.duration);
-    return time >= start && (time < end || (time === duration && end === duration));
+    if (time < start) return false;
+    const end = sceneEndSeconds(scene);
+    return time < end || (time === duration && end === duration);
   }) ?? null;
 }
 export interface TimelineRangeEntry {

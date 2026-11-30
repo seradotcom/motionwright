@@ -1284,8 +1284,14 @@ kbd {
   font-weight: 550;
 }
 
+.safe-frame.no-picture .empty-stage span {
+  color: #a7acb5;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (forced-colors: active) {
-  .safe-frame.no-picture .empty-stage strong { color: CanvasText; }
+  .safe-frame.no-picture .empty-stage strong,
+  .safe-frame.no-picture .empty-stage span { color: CanvasText; }
 }
 
 .frame-meta {
