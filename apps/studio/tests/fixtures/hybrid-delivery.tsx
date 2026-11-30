@@ -42,7 +42,9 @@ project.scenes.forEach((scene,index)=>{
   scene.duration=shortenedClock?{num:index===0?"15":"16",den:"30"}:{num:String(duration),den:"1"};
 });
 for(const branch of project.branches)if(branch.id===project.active_branch)branch.head_revision=20;
-const profile=project.deliverables[0];
+const secondaryProfile=params.get("profile")==="secondary";
+const profile=project.deliverables[secondaryProfile?1:0];
+if (secondaryProfile) profile.name="Hybrid output";
 profile.width=1920;profile.height=1080;profile.frame_rate={num:"30",den:"1"};
 profile.included_scene_ids=[];profile.video_codec="h264";profile.audio_codec="aac";
 profile.audio_sample_rate_hz=48000;profile.color_space="rec709";profile.container="mp4";
@@ -56,7 +58,7 @@ const grant="11111111-1111-4111-8111-111111111111";
 const mux="22222222-2222-4222-8222-222222222222";
 let holdGrant=false,grantReply:(()=>void)|null=null,unknown=false;
 let holdMaster=false,masterReply:(()=>void)|null=null;
-let compatibleRuntime=true;
+let compatibleRuntime=params.get("runtime")!=="unconfigured";
 const hint=()=>({mux_receipt_id:mux,master_sha256:"c".repeat(64),frame_count:frameCount,fps_num:30,fps_den:1});
 const scope=(request:Record<string,unknown>)=>({
   project_id:request.project_id,generation:request.generation,revision:request.revision,
@@ -95,6 +97,13 @@ Object.assign(window,{__TAURI_INTERNALS__:{invoke:async(command:string,args:{req
       throw new Error("Unexpected hybrid receipt source.");
     }
     return await window.__READ_HYBRID_RECEIPTS__?.(request) ?? false;
+  }
+  if(studio&&command==="choose_semwright_connection"){
+    if(request.project_id!==project.id||request.generation!==project.generation||request.revision!==project.revision){
+      throw new Error("Unexpected Semwright connection source.");
+    }
+    compatibleRuntime=true;
+    return true;
   }
   if(command==="production_runtime_status")return {
     status:compatibleRuntime?"ready":"unconfigured",version_compatible:compatibleRuntime,

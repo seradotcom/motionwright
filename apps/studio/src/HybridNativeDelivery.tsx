@@ -12,14 +12,14 @@ export const hybridMasterSectionId = "delivery-hybrid-master";
 export default function HybridNativeDelivery({
   project,deliverableId,canCheck,canRender,checking,attempt,source,
   runtimeIssue,blocked,currentProjectState,onCheck,onRender,onOpenAudio,onInspectJobs,savedMastersSectionId,
-  receiptReview,onRecheckReceipts,
+  receiptReview,onRecheckReceipts,onConfigureRuntime,
 }:{
   project:Project;deliverableId:string;canCheck:boolean;canRender:boolean;checking:boolean;
   attempt:HybridDeliveryAttempt|null;source:HybridSourcePreflight|null;
   runtimeIssue:string|null;blocked:boolean;currentProjectState:()=>DeliveryProjectState;
   onCheck:()=>void;onRender:()=>void;onOpenAudio:()=>void;onInspectJobs?:()=>void;
   savedMastersSectionId?:string;
-  receiptReview:HybridReceiptReview|null;onRecheckReceipts:()=>void;
+  receiptReview:HybridReceiptReview|null;onRecheckReceipts:()=>void;onConfigureRuntime?:()=>void;
 }){
   const [reviewKey,setReviewKey]=useState<string|null>(null);
   const section = useRef<HTMLElement>(null);
@@ -54,7 +54,14 @@ export default function HybridNativeDelivery({
     {source&&<p role="status"><CircleCheck size={14} aria-hidden="true"/>
       {" "}{source.source_count} sources checked for {(source.frame_count/source.fps_num).toFixed(2)} s of video. Creating the master requires your render permission.
     </p>}
-    {runtimeIssue&&<p className="delivery-truth-note">{runtimeIssue}</p>}
+    {runtimeIssue && <>
+      <p className="delivery-truth-note">{runtimeIssue}</p>
+      {onConfigureRuntime && <div className="delivery-editor-actions">
+        <button type="button" className="button compact" onClick={onConfigureRuntime}>
+          Configure Semwright runtime
+        </button>
+      </div>}
+    </>}
     {attempt?.status==="dispatching"&&<p role="status">
       The original operation is in progress. Its result will remain in Jobs and saved masters.
     </p>}

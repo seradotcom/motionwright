@@ -128,7 +128,7 @@ import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
-import type { DeliveryRenderResume, OpenDeliveryCanvas } from "./DeliveryProfiles";
+import type { DeliveryRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
 import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryCaptionTarget, type DeliveryCaptionResume,
   type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import { deliveryCaptionCue, jumpToDeliverySection, revealDeliverySection, type DeliveryCaptionCue } from "./deliveryNavigation";
@@ -1101,7 +1101,7 @@ function DeliverView({
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
-  onConfigureRuntime: (profileId: string) => void;
+  onConfigureRuntime: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
   onInspectHybridJobs: (profileId: string) => void;
@@ -1984,7 +1984,7 @@ export default function App() {
   } | null>(null);
   const [runtimeSetupOrigin, setRuntimeSetupOrigin] = useState<({
     scope: string; revision: number;
-  } & ({ workspace: "Workflows" } | { workspace: "Deliver"; profileId: string })) | null>(null);
+  } & ({ workspace: "Workflows" } | { workspace: "Deliver"; profileId: string; section?: DeliveryRenderResume["section"] })) | null>(null);
   const [dependencyReturn, setDependencyReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: DependencyReferenceOrigin;
   } | null>(null);
@@ -3557,11 +3557,14 @@ export default function App() {
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}
           onBackToWorkflows={activeRuntimeSetupOrigin?.workspace === "Workflows"
             ? () => setWorkspace("Workflows") : undefined}
-          onBackToRender={activeRuntimeSetupOrigin?.workspace === "Deliver" ? () => {
-            if (sameProjectRevision(bootRef.current?.project ?? null, project)) {
-              setPlaying(false);
-              setWorkspace("Deliver");
-            }
+          deliveryReturn={activeRuntimeSetupOrigin?.workspace === "Deliver" ? {
+            label: activeRuntimeSetupOrigin.section === "hybrid" ? "Back to hybrid master" : "Back to Render",
+            onReturn: () => {
+              if (sameProjectRevision(bootRef.current?.project ?? null, project)) {
+                setPlaying(false);
+                setWorkspace("Deliver");
+              }
+            },
           } : undefined} />;
       case "Alternatives":
         return <RichAlternativesView project={project} scene={selectedScene} commit={commit} savedAlternatives={{
@@ -3643,12 +3646,12 @@ export default function App() {
               selection: activeFramingReturn,
               onResumed: () => setFramingReturn(null),
             } : undefined}
-            onConfigureRuntime={profileId => {
+            onConfigureRuntime={(profileId, section) => {
               if (!sameProjectRevision(bootRef.current?.project ?? null, project)
                 || !project.deliverables.some(profile => profile.id === profileId)) return;
               setPlaying(false);
               setRuntimeSetupOrigin({ workspace: "Deliver", scope: timelineSelectionScope(project),
-                revision: project.revision, profileId });
+                revision: project.revision, profileId, section });
               setWorkspace("Integrations");
             }}
             onInspectHybridJobs={profileId => {
@@ -3665,6 +3668,7 @@ export default function App() {
               onResumed: () => setHybridJobsOrigin(null),
             } : activeRuntimeSetupOrigin?.workspace === "Deliver" ? {
               profileId: activeRuntimeSetupOrigin.profileId,
+              section: activeRuntimeSetupOrigin.section,
               onResumed: () => setRuntimeSetupOrigin(null),
             } : activeFilmRepairReturn ? {
               profileId: activeFilmRepairReturn.profileId,

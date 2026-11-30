@@ -43,8 +43,35 @@ test("five saved hybrid scenes route through three sources and preserve the orig
   expect(observed.filter(call=>call.command==="render_native_hybrid_master")).toHaveLength(1);
   expect(observed.filter(call=>call.command==="issue_effect_grant").map(call=>call.request.effect)).toEqual(["render_local","deliver_local"]);
 });
-test("a two-source cut checks and creates a master with the normal render permission",async({page})=>{
-  await page.goto("/tests/fixtures/hybrid-delivery.html?layout=manim-first");
+test("a two-source cut returns from Semwright setup and renders with the normal permission",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/tests/fixtures/hybrid-delivery.html?layout=manim-first&workspace=studio&profile=secondary&runtime=unconfigured");
+  const clock=page.locator(".timeline-seek-trigger");
+  await clock.click();
+  await page.getByLabel("Go to timecode").fill("2.5s");
+  await page.getByLabel("Go to timecode").press("Enter");
+  const savedClock=await clock.innerText();
+  await page.getByRole("button",{name:"Deliver",exact:true}).press("Enter");
+  const profile=page.getByRole("button",{name:/^Hybrid output/});
+  await profile.click();
+  const configure=panel(page).getByRole("button",{name:"Configure Semwright runtime",exact:true});
+  await expect(configure).toBeVisible();
+  await expect(panel(page).getByRole("button",{name:"Check hybrid sources",exact:true})).toBeDisabled();
+  await configure.press("Enter");
+  const setup=page.getByLabel("Configure Semwright runtime",{exact:true});
+  const setupHeading=setup.getByRole("heading",{name:"Connect a Semwright runtime"});
+  await expect(setupHeading).toBeFocused();
+  await expect(setupHeading).toBeInViewport();
+  await setup.getByRole("button",{name:"Choose Semwright connection",exact:true}).press("Enter");
+  await expect(setup.getByRole("status")).toContainText("Owner-selected runtime saved for this project.");
+  await setup.getByRole("button",{name:"Back to hybrid master",exact:true}).press("Enter");
+  await expect(panel(page)).toBeFocused();
+  await expect(panel(page).getByText("Native hybrid master",{exact:true})).toBeInViewport();
+  await expect(profile).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r20");
+  await expect(clock).toHaveText(savedClock);
+  await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
+  expect((await commands(page)).filter(call=>["native_hybrid_preflight","issue_effect_grant","render_native_hybrid_master"].includes(call.command))).toHaveLength(0);
   await ready(page);
   await expect(panel(page).getByRole("status")).toContainText("2 sources checked for 4.00 s");
   await panel(page).getByRole("button",{name:"Create hybrid master",exact:true}).click();
@@ -92,12 +119,12 @@ test("UNKNOWN returns from Jobs and survives reopening the original profile with
   await panel(page).getByRole("button",{name:"Create hybrid master",exact:true}).click();
   await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
   await page.evaluate(()=>window.__HYBRID_DELIVERY__.disconnectRuntime());
+  const checksBefore = (await commands(page)).filter(call=>call.command==="production_runtime_status").length;
   await page.getByRole("button",{name:"Recheck Semwright CLI",exact:true}).click();
-  await expect(panel(page)).toContainText("Connect a compatible Semwright runtime to render.");
+  await expect.poll(async()=> (await commands(page)).filter(call=>call.command==="production_runtime_status").length).toBeGreaterThan(checksBefore);
   await expect(page.getByRole("button",{name:"Configure Semwright runtime",exact:true})).toHaveCount(0);
   await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
-  await panel(page).getByRole("button",{name:"Check hybrid sources",exact:true}).click();
-  await expect(panel(page).getByRole("button",{name:"Check hybrid sources",exact:true})).toBeEnabled();
+  await expect(panel(page).getByRole("button",{name:"Check hybrid sources",exact:true})).toBeDisabled();
   await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
   await panel(page).getByRole("button",{name:"Open production jobs",exact:true}).press("Enter");
   const jobs=page.getByRole("region",{name:"Production jobs",exact:true});
@@ -138,7 +165,7 @@ test("UNKNOWN returns from Jobs and survives reopening the original profile with
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
   await page.getByRole("button",{name:/^Master 16:9/}).click();
   await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
-  await expect(panel(page)).toContainText("Connect a compatible Semwright runtime to render.");
+  await expect(panel(page).getByRole("button",{name:"Configure Semwright runtime",exact:true})).toHaveCount(0);
   await panel(page).getByRole("button",{name:"Open production jobs",exact:true}).press("Enter");
   await expect(jobs.getByRole("row").filter({hasText:"OUTCOME UNKNOWN"})).toContainText("Master 16:9");
   await jobs.getByRole("button",{name:"Back to hybrid master",exact:true}).press("Enter");
@@ -147,6 +174,7 @@ test("UNKNOWN returns from Jobs and survives reopening the original profile with
   await panel(page).getByRole("button",{name:"Recheck original receipts",exact:true}).press("Enter");
   await expect(panel(page)).toBeFocused();
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
+  await expect(panel(page).getByRole("button",{name:"Configure Semwright runtime",exact:true})).toBeVisible();
   expect((await commands(page)).filter(call=>["issue_effect_grant","render_native_hybrid_master"].includes(call.command))).toHaveLength(0);
 });
 test("late completion remains with its original revision and is not adopted by the new view",async({page})=>{

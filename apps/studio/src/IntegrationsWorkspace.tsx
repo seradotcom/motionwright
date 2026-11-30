@@ -100,29 +100,29 @@ function SignedObserverPanel({project}: {project: Project}) {
 type IntegrationProps={
   project:Project;nativeSdk:Bootstrap["native_sdk"];commit:(change:Change)=>Promise<Project>;
   onBackToWorkflows?: () => void;
-  onBackToRender?: () => void;
+  deliveryReturn?: { label: string; onReturn: () => void };
 };
 export default function IntegrationsWorkspace(props:IntegrationProps) {
   const key=JSON.stringify([integrationScope(props.project),props.nativeSdk.mode,
     props.nativeSdk.pinned_revision,props.nativeSdk.version]);
   return <IntegrationWorkspaceEditor key={key} {...props}/>;
 }
-function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,onBackToRender}:IntegrationProps) {
+function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,deliveryReturn}:IntegrationProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const runtimeHeading = useRef<HTMLHeadingElement>(null);
   const runtimeSetupHeading = useRef<HTMLHeadingElement>(null);
   const handoffHeading = useRef<HTMLHeadingElement>(null);
   const rendererHeading = useRef<HTMLHeadingElement>(null);
-  const fromRender = Boolean(onBackToRender);
+  const fromDelivery = Boolean(deliveryReturn);
   const fromWorkflows = Boolean(onBackToWorkflows);
   useLayoutEffect(() => {
-    if (fromRender && runtimeSetupHeading.current) {
+    if (fromDelivery && runtimeSetupHeading.current) {
       runtimeSetupHeading.current.scrollIntoView({ block: "start" });
       runtimeSetupHeading.current.focus({ preventScroll: true });
       return;
     }
     (fromWorkflows ? runtimeHeading.current : heading.current)?.focus();
-  }, [fromRender, fromWorkflows]);
+  }, [fromDelivery, fromWorkflows]);
   const editor=useIntegrationAuthoringDraft(project,commit);
   const input=editor.draft.input;
   const draft:ExtensionProfile={
@@ -392,7 +392,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
           <div className="integration-runtime-actions">
             <button
               type="button"
-              className={fromRender ? "button button-primary" : "button"}
+              className={fromDelivery ? "button button-primary" : "button"}
               disabled={nativeSdk.mode !== "tauri" || runtimeBusy}
               onClick={() => void updateRuntimeSelection("choose")}
             >
@@ -414,9 +414,9 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
             >
               Choose font media folder
             </button>
-            {onBackToRender && (
-              <button type="button" className="button secondary" disabled={runtimeBusy} onClick={onBackToRender}>
-                <ArrowLeft size={13} aria-hidden="true" /> Back to Render
+            {deliveryReturn && (
+              <button type="button" className="button secondary" disabled={runtimeBusy} onClick={deliveryReturn.onReturn}>
+                <ArrowLeft size={13} aria-hidden="true" /> {deliveryReturn.label}
               </button>
             )}
           </div>

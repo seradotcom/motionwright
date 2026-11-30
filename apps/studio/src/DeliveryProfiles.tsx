@@ -93,6 +93,7 @@ function exactDraftCutFrames(project: Project, profile: DeliverableProfile, cust
 export type OpenDeliveryCanvas = (target: DeliveryCanvasTarget) => void;
 
 export type DeliveryRenderResume = { profileId: string; section?: "hybrid"; onResumed: () => void };
+export type OpenDeliveryRuntimeSetup = (profileId: string, section?: DeliveryRenderResume["section"]) => void;
 
 function retainOriginalMasterSelection(project: Project, profileId: string,
   evidence: MltAvMasterEvidence | NativeMultisegmentAvMasterEvidence) {
@@ -323,7 +324,7 @@ export default function DeliveryProfiles({
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
-  onConfigureRuntime?: (profileId: string) => void;
+  onConfigureRuntime?: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
   onInspectHybridJobs?: (profileId: string) => void;
@@ -749,6 +750,10 @@ export default function DeliveryProfiles({
   const deliveryError = error?.action === "render" || error?.action === "verify-media"
     || (error?.action === "hybrid-render" && currentHybridAttempt?.status === "stopped") ? null : error?.message;
   const runtimeIssue = nativeRuntimeObservationIssue(project, runtimeObservation);
+  const canCheckHybridSources = renderReady && mixedRendererCut && hybridReceiptReview === "clear"
+    && !runtimeProbeBusy && runtimeIssue === null;
+  const hybridRuntimeIssue = hybridReceiptReview === "clear" && !currentHybridAttempt && !runtimeProbeBusy
+    ? runtimeIssue : null;
   const liveFilm = useRef({ key: preflightKey, ready: renderReady, mounted: true });
   liveFilm.current.key = preflightKey;
   liveFilm.current.ready = renderReady;
@@ -766,8 +771,7 @@ export default function DeliveryProfiles({
   };
   const nativeReadiness: Record<NativeAction, boolean> = {
     render: renderReady,
-    hybrid: renderReady && mixedRendererCut && Boolean(currentHybridSource) && !runtimeIssue
-      && hybridReceiptReview === "clear",
+    hybrid: canCheckHybridSources && Boolean(currentHybridSource),
     master: masterReady, "multi-master": multiMasterReady, export: exportReady,
   };
   const liveNative = useRef({
@@ -1047,7 +1051,7 @@ export default function DeliveryProfiles({
   };
 
   const inspectHybridSources = () => {
-    if(!selected || !renderReady || !mixedRendererCut)return;
+    if (!selected || !canCheckHybridSources) return;
     const key=preflightKey;
     void run("hybrid-preflight",async()=>{
       const gesture=prepareNativeDispatch("render");
@@ -1942,12 +1946,14 @@ export default function DeliveryProfiles({
 
             {mixedRendererCut && selected && <HybridNativeDelivery
               project={project} deliverableId={selected.id}
-              canCheck={renderReady && busy===null && hybridReceiptReview === "clear"}
+              canCheck={canCheckHybridSources && busy === null}
               canRender={nativeReadiness.hybrid && !currentHybridAttempt && busy===null}
               checking={busy==="hybrid-preflight"} attempt={currentHybridAttempt}
               receiptReview={hybridReceiptReview}
               onRecheckReceipts={() => setReceiptReviewRequest(previous => previous + 1)}
-              source={currentHybridSource} runtimeIssue={runtimeIssue?.explanation ?? null}
+              source={currentHybridSource} runtimeIssue={hybridRuntimeIssue?.explanation ?? null}
+              onConfigureRuntime={onConfigureRuntime && renderReady && busy === null && hybridRuntimeIssue
+                ? () => onConfigureRuntime(selected.id, "hybrid") : undefined}
               blocked={profileDraftBlocked || recipeDraftBlocked || busy!==null}
               currentProjectState={currentProjectState}
               onCheck={inspectHybridSources} onRender={createHybridMaster} onOpenAudio={onOpenAudio}
