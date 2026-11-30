@@ -33,6 +33,17 @@ impl SceneTrimMotion {
     }
 }
 
+fn trim_keys_by_channel(keys: &[CanvasKeyframe]) -> BTreeMap<MotionProperty, Vec<&CanvasKeyframe>> {
+    let mut channels = BTreeMap::<_, Vec<_>>::new();
+    for key in keys {
+        channels.entry(key.property).or_default().push(key);
+    }
+    for keys in channels.values_mut() {
+        keys.sort_by_key(|key| key.at);
+    }
+    channels
+}
+
 impl Project {
     pub(crate) fn apply_general_scene_timing(&mut self, change: &Change) -> Result<()> {
         self.ensure_unlocked(&self.resource_key(), &[LockKind::Timing])?;
@@ -269,23 +280,10 @@ impl Project {
             if expected.node_id != restored.node_id || affected.len() != motions.len() {
                 return Err(conflict());
             }
-            if expected.keyframes != restored.keyframes {
-                if node.keyframes != expected.keyframes {
-                    return Err(conflict());
-                }
-                if node
-                    .keyframes
-                    .iter()
-                    .chain(&restored.keyframes)
-                    .any(|key| node.property_locks.contains(&key.property.node_property()))
-                {
-                    return Err(DomainError::Locked(format!(
-                        "node:{} motion property",
-                        node.id
-                    )));
-                }
-                node.keyframes.clone_from(&restored.keyframes);
-            }
+            let expected_keys = trim_keys_by_channel(&expected.keyframes);
+            let restored_keys = trim_keys_by_channel(&restored.keyframes);
+            let current_keys = trim_keys_by_channel(&node.keyframes);
+            let mut changed_keys = BTreeSet::new();
             let from = expected.transform;
             let to = restored.transform;
             let mut transform = crate::canvas::node_transform(node);
@@ -317,18 +315,37 @@ impl Project {
                     &mut transform.opacity,
                 ),
             ] {
-                if was != will_be {
-                    if *field != was {
-                        return Err(conflict());
-                    }
-                    if node.property_locks.contains(&property.node_property()) {
-                        return Err(DomainError::Locked(format!(
-                            "node:{} motion property",
-                            node.id
-                        )));
-                    }
-                    *field = will_be;
+                let keys_changed = expected_keys.get(&property) != restored_keys.get(&property);
+                if !keys_changed && was == will_be {
+                    continue;
                 }
+                if *field != was || current_keys.get(&property) != expected_keys.get(&property) {
+                    return Err(conflict());
+                }
+                if node.property_locks.contains(&property.node_property()) {
+                    return Err(DomainError::Locked(format!(
+                        "node:{} motion property",
+                        node.id
+                    )));
+                }
+                if keys_changed {
+                    changed_keys.insert(property);
+                }
+                *field = will_be;
+            }
+            if node.keyframes == expected.keyframes {
+                node.keyframes.clone_from(&restored.keyframes);
+            } else if !changed_keys.is_empty() {
+                node.keyframes
+                    .retain(|key| !changed_keys.contains(&key.property));
+                node.keyframes.extend(
+                    restored
+                        .keyframes
+                        .iter()
+                        .filter(|key| changed_keys.contains(&key.property))
+                        .cloned(),
+                );
+                node.keyframes.sort_by_key(|key| (key.at, key.property));
             }
             node.apply_transform(&transform)?;
         }
