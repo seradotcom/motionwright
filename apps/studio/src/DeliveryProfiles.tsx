@@ -320,7 +320,7 @@ export default function DeliveryProfiles({
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
-  onConfigureRuntime: (profileId: string) => void;
+  onConfigureRuntime?: (profileId: string) => void;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
   framingResume?: DeliveryFramingResume;
@@ -1647,7 +1647,7 @@ export default function DeliveryProfiles({
                   >
                     <Play size={14} /> {busy === "render" ? "Rendering…" : currentMotion ? "Render native segments again" : "Render native segments"}
                   </button>
-                  {selected && renderReady && runtimeIssue && !runtimeProbeBusy && (
+                  {onConfigureRuntime && selected && renderReady && !mixedRendererCut && runtimeIssue && !runtimeProbeBusy && (
                     <button type="button" className="button" disabled={busy !== null}
                       onClick={() => onConfigureRuntime(selected.id)}>
                       Configure Semwright runtime
