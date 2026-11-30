@@ -265,12 +265,14 @@ function JobRow({
             <button type="button" className="button compact" onClick={closeReceipt}><ArrowLeft size={14} aria-hidden="true" /> Back to receipts</button>
             {onOpenProfile && <button type="button" className="button compact" ref={profileButtonRef}
               onClick={onOpenProfile}>Open source profile</button>}
-            {canVerifyWait && <button type="button" className="button compact" disabled={previewBusy}
-              onClick={() => onOpenPreview(job, true)}>
+            {canVerifyWait && <button type="button" className="button compact" ref={previewButtonRef}
+              aria-disabled={previewBusy} aria-busy={previewPending}
+              onClick={() => { if (!previewBusy) onOpenPreview(job, true); }}>
               {previewPending ? "Verifying original preview…" : "Verify original output"}
             </button>}
             {desktopMode && canOpenOriginalPreview(job) && <button type="button" className="button compact"
-              ref={previewButtonRef} disabled={previewBusy} onClick={() => onOpenPreview(job)}>
+              ref={previewButtonRef} aria-disabled={previewBusy} aria-busy={previewPending}
+              onClick={() => { if (!previewBusy) onOpenPreview(job); }}>
               {previewPending ? "Verifying original preview…" : "Open original preview"}
             </button>}
             {desktopMode && onCloseMlt && canCloseMlt(job) && <button type="button" className="button compact"
