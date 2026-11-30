@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, CircleCheck, CircleDashed, RefreshCw, Search, TriangleAlert } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowUpRight, CircleCheck, CircleDashed, RefreshCw, Search, TriangleAlert } from "lucide-react";
 import { assetIntegrityPage } from "./api";
 import { assetReferences } from "./assetReferences";
 import { normalizeEditorSearch } from "./editorCommandSearch";
@@ -40,12 +40,16 @@ export default function DependenciesWorkspace({
   project,
   desktopMode,
   onOpenScene,
+  focusedAssetId,
+  onReturnToMedia,
   returnView,
   onReturnViewFocused,
 }: {
   project: Project;
   desktopMode: boolean;
   onOpenScene: (sceneId: string, origin: DependencyReferenceOrigin) => void;
+  focusedAssetId?: string;
+  onReturnToMedia?: () => void;
   returnView?: DependencyReferenceOrigin;
   onReturnViewFocused: () => void;
 }) {
@@ -56,8 +60,11 @@ export default function DependenciesWorkspace({
   const [onlyIssues, setOnlyIssues] = useState(origin?.onlyIssues ?? false);
   const heading = useRef<HTMLHeadingElement>(null);
   const restoredButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    (restoredButton.current ?? heading.current)?.focus();
+  const focusedRow = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const target = restoredButton.current ?? focusedRow.current ?? heading.current;
+    target?.focus({ preventScroll: true });
+    if (restoredButton.current || focusedRow.current) target?.scrollIntoView({ block: "nearest" });
     if (origin) onReturnViewFocused();
   }, []);
   const [rows, setRows] = useState<AssetIntegrityRecord[]>(integrity?.rows ?? []);
@@ -81,6 +88,7 @@ export default function DependenciesWorkspace({
   const verified = rows.filter((row) => row.status === "verified").length;
   const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
   const visibleAssets = project.assets.filter(asset => {
+    if (focusedAssetId) return asset.id === focusedAssetId;
     const info = summaries.get(asset.id);
     if (onlyIssues && (!info || !isProblem(info.status))) return false;
     if (terms.length === 0) return true;
@@ -133,14 +141,7 @@ export default function DependenciesWorkspace({
     }
   }
 
-  return (
-    <div className="workspace-scroll table-view dependencies-integrity">
-      <header className="workspace-heading">
-        <div>
-          <h2 ref={heading} tabIndex={-1}>Dependencies</h2>
-        </div>
-        <span className="status-pill status-unknown">Graph status unknown</span>
-      </header>
+  const localIntegrity = (
       <section className="asset-audit" aria-label="Local asset SHA-256 integrity">
         <div className="asset-audit-head">
           <div>
@@ -193,7 +194,20 @@ export default function DependenciesWorkspace({
           </div>
         )}
       </section>
-      {project.assets.length > 0 && <div className="workspace-filter-row">
+  );
+
+  return (
+    <div className={"workspace-scroll table-view dependencies-integrity" + (focusedAssetId ? " dependencies-focused" : "")}>
+      <header className="workspace-heading">
+        <div>
+          <h2 ref={heading} tabIndex={-1}>Dependencies</h2>
+        </div>
+        {onReturnToMedia ? <button type="button" className="button compact" onClick={onReturnToMedia}>
+          <ArrowLeft size={14} aria-hidden="true" /> Back to Media
+        </button> : <span className="status-pill status-unknown">Graph status unknown</span>}
+      </header>
+      {!focusedAssetId && localIntegrity}
+      {!focusedAssetId && project.assets.length > 0 && <div className="workspace-filter-row">
         <label><Search size={15} aria-hidden="true" />
           <input type="search" aria-label="Find dependencies" placeholder="Find dependencies" value={query}
             onChange={event => setQuery(event.target.value)} />
@@ -211,7 +225,8 @@ export default function DependenciesWorkspace({
           const info = summaries.get(asset.id);
           return (
             <div className="data-row dependency-row" role="row" key={asset.id}
-              aria-label={"Asset " + asset.name}>
+              tabIndex={asset.id === focusedAssetId ? -1 : undefined}
+              ref={asset.id === focusedAssetId ? focusedRow : undefined} aria-label={"Asset " + asset.name}>
               <span role="cell" className="dependency-source" title={asset.media_type}>{asset.name}</span>
               <div role="cell" className="dependency-uses">
                 {uses.length === 0 ? "No saved references" : <ul className="asset-reference-list">
@@ -243,6 +258,7 @@ export default function DependenciesWorkspace({
           );
         })}
       </div>
+      {focusedAssetId && localIntegrity}
       {project.assets.length > 0 && visibleAssets.length === 0 && !busy && !error && <p className="honesty-note" role="status">
         {onlyIssues && terms.length === 0 ? "No integrity issues in the checked assets." : "No matching dependencies."}
       </p>}
