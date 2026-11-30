@@ -36,6 +36,7 @@ pub struct SceneSplitPreview {
     left_duration: RationalTime,
     right_duration: RationalTime,
     animated_objects: usize,
+    moved_sound_effects: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -250,6 +251,12 @@ impl StudioService {
             at: request.at,
             left_duration: duration(request.scene_id)?,
             right_duration: duration(request.right_scene_id)?,
+            moved_sound_effects: candidate
+                .audio
+                .sfx_cues
+                .iter()
+                .filter(|cue| cue.scene_id == request.right_scene_id)
+                .count(),
             animated_objects,
         })
     }

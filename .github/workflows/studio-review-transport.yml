@@ -70,6 +70,14 @@ jobs:
               throw "Scene split contract failed: $contract"
             }
           }
+          $sfxCase = 'split_preserves_sound_effect_positions_and_beat_anchors_after_reopen'
+          $lines = @(cargo test --locked --jobs 2 -p motionwright-service --test semantic_sfx $sfxCase -- --exact)
+          $result = $LASTEXITCODE
+          $lines | Write-Output
+          if ($result -ne 0 -or $lines -cnotcontains "test $sfxCase ... ok") {
+            throw 'Scene split sound effect persistence failed.'
+          }
+
           foreach ($native in @(
             'film::tests::native_film_preserves_linear_geometry_across_a_scene_split',
             'film::tests::native_film_preserves_an_eased_arrival_at_a_scene_split',

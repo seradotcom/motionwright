@@ -367,3 +367,148 @@ fn opt_in_tail_reopens_with_exact_wav_and_invalid_edits_leave_the_durable_journa
         imported
     );
 }
+
+#[test]
+fn split_preserves_sound_effect_positions_and_beat_anchors_after_reopen() {
+    use motionwright_domain::{Beat, RationalTime, SfxTailPolicy};
+    use serde_json::json;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("split-sfx.sqlite3");
+    let service = StudioService::open(&db).unwrap();
+    let (initial, crossing, _) = fixture(&service, tmp.path());
+    let scene_id = crossing.scene_id;
+    let right_scene_id = Uuid::new_v4();
+    let beat_id = Uuid::new_v4();
+    let apply = |project: &Project, request_id, change| {
+        service
+            .apply(project.id, &project.stamp(), request_id, &change)
+            .unwrap()
+            .project
+    };
+    let frames = |count| RationalTime::new(count, 30).unwrap();
+    let with_beat = apply(
+        &initial,
+        "add-sfx-beat",
+        Change::UpsertSceneBeat {
+            scene_id,
+            beat: Beat {
+                id: beat_id,
+                label: "Reveal".into(),
+                objective: "Show the panel".into(),
+                start: frames(45),
+                duration: frames(15),
+            },
+        },
+    );
+    let after_cut = SemanticSfxCue {
+        id: Uuid::new_v4(),
+        offset_frames: 30,
+        source_frames: 8,
+        attack_frames: 0,
+        release_frames: 0,
+        ..crossing.clone()
+    };
+    let anchored = SemanticSfxCue {
+        id: Uuid::new_v4(),
+        anchor: SfxAnchor::BeatStart { beat_id },
+        offset_frames: -2,
+        ..after_cut.clone()
+    };
+    let mut project = with_beat;
+    for (request, cue) in [
+        ("crossing", &crossing),
+        ("after-cut", &after_cut),
+        ("anchored", &anchored),
+    ] {
+        project = apply(
+            &project,
+            request,
+            Change::UpsertSemanticSfx { cue: cue.clone() },
+        );
+    }
+    let preview = |project: &Project, at| {
+        service.preview_scene_split(
+            &serde_json::from_value(json!({
+                "project_id": project.id,
+                "generation": project.generation,
+                "branch_id": project.active_branch,
+                "revision": project.revision,
+                "scene_id": scene_id,
+                "right_scene_id": right_scene_id,
+                "at": at,
+            }))
+            .unwrap(),
+        )
+    };
+    let at = frames(24);
+    assert!(
+        preview(&project, at)
+            .unwrap_err()
+            .to_string()
+            .contains("scene-local sound effect")
+    );
+    assert!(
+        preview(&project, frames(44))
+            .unwrap_err()
+            .to_string()
+            .contains("beat-anchored sound effect")
+    );
+    assert_eq!(service.project(project.id).unwrap(), project);
+
+    let crossing = SemanticSfxCue {
+        tail_policy: SfxTailPolicy::ContinueAcrossCuts,
+        ..crossing
+    };
+    let ready = apply(
+        &project,
+        "allow-effect-tail",
+        Change::UpsertSemanticSfx {
+            cue: crossing.clone(),
+        },
+    );
+    let schedule = ready.validated_sfx_schedule().unwrap();
+    let preview = serde_json::to_value(preview(&ready, at).unwrap()).unwrap();
+    assert_eq!(preview["moved_sound_effects"], 2);
+    assert_eq!(service.project(ready.id).unwrap(), ready);
+    let saved = apply(
+        &ready,
+        "split-with-sfx",
+        Change::SplitScene {
+            scene_id,
+            right_scene_id,
+            at,
+        },
+    );
+    drop(service);
+
+    let reopened = StudioService::open(&db).unwrap().project(saved.id).unwrap();
+    assert_eq!(reopened, saved);
+    assert_eq!(reopened.validated_sfx_schedule().unwrap(), schedule);
+    for profile in &ready.deliverables {
+        assert_eq!(
+            reopened
+                .validated_sfx_schedule_for_profile(profile.id)
+                .unwrap(),
+            ready
+                .validated_sfx_schedule_for_profile(profile.id)
+                .unwrap()
+        );
+    }
+    assert_eq!(
+        reopened.audio.sfx_cues,
+        vec![
+            crossing,
+            SemanticSfxCue {
+                scene_id: right_scene_id,
+                offset_frames: 6,
+                ..after_cut
+            },
+            SemanticSfxCue {
+                scene_id: right_scene_id,
+                ..anchored
+            },
+        ]
+    );
+    assert_eq!(reopened.scenes[1].beats[0].id, beat_id);
+}
