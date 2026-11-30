@@ -610,6 +610,16 @@ test("a new window with copied session storage offers another window's draft onl
   const { a } = initial;
   const project = await seedRecipe(service, initial.project, a);
   await proof.attach(service, page); await film(page, a);
+  const originalCopies = page.locator('details[aria-label="Scene intent recovery copies"]');
+  await originalCopies.locator("summary").press("Enter");
+  const refreshOriginalCopies = button(originalCopies, "Refresh scene intent copies");
+  await refreshOriginalCopies.press("Enter");
+  await expect(originalCopies.getByRole("status", { name: "Scene intent copy refresh status" }))
+    .toHaveText("No recovery copies found.");
+  await expect(refreshOriginalCopies).toBeFocused();
+  expect(await service.project(project.id)).toEqual(project);
+  await originalCopies.locator("summary").press("Enter");
+
   const label = project.scenes[0].name + " narrative role";
   await page.getByLabel(label, { exact: true }).selectOption("comparison");
   const pendingPopup = context.waitForEvent("page");
@@ -622,6 +632,9 @@ test("a new window with copied session storage offers another window's draft onl
   const refreshCopies = button(copies, "Refresh scene intent copies");
   await refreshCopies.click();
   await expect(refreshCopies).toBeFocused();
+  await expect(copies.getByRole("status", { name: "Scene intent copy refresh status" }))
+    .toHaveText("1 recovery copy found.");
+  await expect(popup.getByLabel(label, { exact: true })).toHaveValue("hook");
   await expect(button(copies, "Recover scene intent copy 1")).toBeEnabled();
   expect(await service.project(project.id)).toEqual(project);
   await button(copies, "Recover scene intent copy 1").click();

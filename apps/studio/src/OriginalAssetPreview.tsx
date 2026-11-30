@@ -23,6 +23,7 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
   project:Project;asset:Asset;displayName:string;onClose:()=>void;onInspectDependency?:()=>void;
 }){
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
+  const closeButton=useRef<HTMLButtonElement>(null);
   const media=useRef<HTMLMediaElement|null>(null);
   const attachMedia=useCallback((node:HTMLMediaElement|null)=>{media.current=node;},[]);
   const [attempt,setAttempt]=useState(0),[descriptor,setDescriptor]=useState<AssetPreviewDescriptor|null>(null);
@@ -63,6 +64,7 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
     setReady(false);
     setError("Check that the saved file is intact and that Studio can play its format.");
   };
+  const checking=!error&&!ready;
   return <dialog className="original-asset-preview" ref={dialog} aria-labelledby="original-asset-preview-title"
     onCancel={event=>{event.preventDefault();onClose();}}>
     <header>
@@ -70,7 +72,7 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
         <h2 id="original-asset-preview-title" ref={heading} tabIndex={-1}>Original imported media</h2>
         <p title={displayName}>{displayName}</p>
       </div>
-      <button type="button" className="icon-button" aria-label="Close preview" title="Close preview" onClick={onClose}>
+      <button type="button" ref={closeButton} className="icon-button" aria-label="Close preview" title="Close preview" onClick={onClose}>
         <X size={18} aria-hidden="true"/>
       </button>
     </header>
@@ -86,16 +88,20 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
           <audio ref={attachMedia} aria-label={"Original audio "+displayName} controls preload="metadata"
             onLoadedMetadata={loaded} onCanPlay={()=>setReady(true)} onError={failed}/>}
       </div>}
-      {!error&&!ready&&<p className="original-asset-status" role="status">
-        <CircleDashed size={16} aria-hidden="true"/> Checking the saved original…
-      </p>}
+      <p className={checking ? "original-asset-status" : "sr-only"} role="status">
+        {checking ? <><CircleDashed size={16} aria-hidden="true"/> Checking the saved original…</>
+          : error ? "" : "Original media ready."}
+      </p>
       {error&&<div className="original-asset-error">
         <div role="alert">
           <TriangleAlert size={16} aria-hidden="true"/>
           <div><strong>Preview unavailable</strong><p>{error}</p></div>
         </div>
         <div className="original-asset-error-actions">
-          <button type="button" className="button" onClick={()=>setAttempt(value=>value+1)}>Reopen original media</button>
+          <button type="button" className="button" onClick={()=>{
+            closeButton.current?.focus();
+            setAttempt(value=>value+1);
+          }}>Reopen original media</button>
           {onInspectDependency && <button type="button" className="button" onClick={onInspectDependency}>Inspect saved dependency</button>}
         </div>
       </div>}
