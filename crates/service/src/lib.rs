@@ -716,6 +716,17 @@ impl StudioService {
         self.store.lock().list_project_summaries(cursor, limit)
     }
 
+    pub fn search_project_summaries(
+        &self,
+        query: &str,
+        cursor: Option<&ProjectCursor>,
+        limit: usize,
+    ) -> StorageResult<ProjectPage> {
+        self.store
+            .lock()
+            .search_project_summaries(query, cursor, limit)
+    }
+
     pub fn export_project(&self, id: Uuid) -> StorageResult<ProjectBackup> {
         self.store.lock().export_project(id)
     }

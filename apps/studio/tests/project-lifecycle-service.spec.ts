@@ -329,9 +329,30 @@ test("a corrupt creation record can be downloaded intact and reviewed without bl
 
 test("real pagination preserves all identities and library keyboard focus survives repeated opens", async ({ page, lifecycle }, testInfo) => {
   const { service } = lifecycle, projects: Project[] = [];
-  for (let index = 0; index < 25; index++) projects.push(await createStored(service, "Saved direction " + String(index + 1).padStart(2, "0")));
+  for (let index = 0; index < 25; index++) {
+    const title = index === 0 ? "Caf\u00e9 focus 100%" : "Saved direction " + String(index + 1).padStart(2, "0");
+    projects.push(await createStored(service, title));
+  }
   await page.goto("/"); await openLibrary(page);
   const list = dialog(page).getByRole("list", { name: "Saved projects" });
+  await expect(list.getByRole("listitem")).toHaveCount(20);
+  await expect(list.getByText(projects[0].title, { exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 768 });
+  const search = dialog(page).getByRole("searchbox", { name: "Search saved projects", exact: true });
+  await search.fill("  CAF\u00c9 FOCUS 100%  ");
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByText(projects[0].title, { exact: true })).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("library-search-390.png") });
+  await search.fill("no saved title");
+  await expect(dialog(page).getByText("No projects match your search.", { exact: true })).toBeVisible();
+  await search.fill("Saved direction");
+  await expect(list.getByRole("listitem")).toHaveCount(20);
+  await expect(list.getByText(projects[0].title, { exact: true })).toHaveCount(0);
+  await button(page, "Load more projects").click();
+  await expect(list.getByRole("listitem")).toHaveCount(24);
+  await search.clear();
   await expect(list.getByRole("listitem")).toHaveCount(20);
   await button(page, "Load more projects").focus(); await page.keyboard.press("Enter");
   await expect(list.getByRole("listitem")).toHaveCount(25);
