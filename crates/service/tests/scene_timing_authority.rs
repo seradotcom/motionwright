@@ -936,6 +936,40 @@ fn animated_trim_restores_original_motion_from_its_receipt() {
             at: time(11, 1),
         },
     );
+    let opacity = CanvasKeyframe {
+        at: RationalTime::ZERO,
+        property: MotionProperty::Opacity,
+        value: 0.0,
+        interpolation: MotionInterpolation::Linear,
+    };
+    let edited = apply(
+        &service,
+        &edited,
+        "add-unrelated-opacity",
+        Change::SetCanvasKeyframe {
+            scene_id,
+            node_id,
+            keyframe: opacity.clone(),
+        },
+    );
+    let edited = apply(
+        &service,
+        &edited,
+        "lock-unrelated-opacity",
+        Change::SetNodePropertyLock {
+            scene_id,
+            node_id,
+            property: NodeProperty::Opacity,
+            locked: true,
+        },
+    );
+    let with_later_opacity = |mut scenes: Vec<Scene>| {
+        let node = &mut scenes[0].nodes[0];
+        node.keyframes.push(opacity.clone());
+        node.keyframes.sort_by_key(|key| (key.at, key.property));
+        node.property_locks.insert(NodeProperty::Opacity);
+        scenes
+    };
     drop(service);
 
     let service = StudioService::open(&database).unwrap();
@@ -956,7 +990,7 @@ fn animated_trim_restores_original_motion_from_its_receipt() {
         &undo_id.to_string(),
         reverse(trimmed.revision, cut, time(7, 1), undo_id),
     );
-    assert_eq!(restored.scenes, original.scenes);
+    assert_eq!(restored.scenes, with_later_opacity(original.scenes));
     assert_eq!(restored.markers, edited.markers);
     let redo_id = uuid::Uuid::new_v4();
     let redone = apply(
@@ -965,7 +999,7 @@ fn animated_trim_restores_original_motion_from_its_receipt() {
         &redo_id.to_string(),
         reverse(restored.revision, time(7, 1), cut, redo_id),
     );
-    assert_eq!(redone.scenes, trimmed.scenes);
+    assert_eq!(redone.scenes, with_later_opacity(trimmed.scenes));
 
     let changed = apply(
         &service,
