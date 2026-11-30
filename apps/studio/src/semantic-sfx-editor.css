@@ -60,35 +60,46 @@ p.sfx-help {
 }
 .sfx-target {
   min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+  background: var(--surface-1);
 }
 .semantic-sfx-editor .sfx-target-button {
   display: grid;
   width: 100%;
   gap: 4px;
+  min-block-size: 44px;
   padding: 10px 12px;
-  text-align: left;
-  border: 1px solid var(--border, #333a44);
-  border-radius: 6px;
+  text-align: start;
+  border: 1px solid transparent;
+  border-inline-start-width: 3px;
+  border-radius: var(--control-radius);
   background: transparent;
   color: inherit;
 }
 .semantic-sfx-editor .sfx-target-button[aria-pressed="true"] {
-  border-color: var(--accent, #b0d6c0);
-  box-shadow: inset 3px 0 0 var(--accent, #b0d6c0);
+  border-inline-start-color: var(--accent);
+  background: var(--accent-wash);
 }
 .sfx-target-label {
-  font-weight: 600;
-}
-.sfx-selected-label {
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 650;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sfx-target-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-block-start: 1px solid var(--border-soft);
+}
+.sfx-target-actions > .button.compact { min-block-size: 44px; }
+.sfx-project-start { display: grid; gap: 2px; color: var(--muted); font-size: 0.75rem; }
+.sfx-project-start .sfx-mono { color: var(--text); white-space: nowrap; }
+@media (forced-colors: active) {
+  .semantic-sfx-editor .sfx-target-button[aria-pressed="true"] { border-inline-start-color: Highlight; }
 }
 .sfx-id,
 .sfx-mono {
