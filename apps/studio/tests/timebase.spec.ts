@@ -117,13 +117,63 @@ test("drop-frame timecode is a deliberate display mode, not inferred by fraction
   await addAndReselectFirstFrameMarker(page);
 });
 
-test("markers can be renamed, moved exactly, and removed", async ({ page }) => {
+test("markers can be renamed, moved exactly, and removed", async ({ page }, info) => {
   await page.goto("/");
   const revision = page.locator(".revision-chip").first();
   const before = Number((await revision.innerText()).slice(1));
   const markerCount = await page.locator(".timeline-marker").count();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const cue = page.getByRole("button", { name: "Cue: Problem contrast", exact: true });
+  await cue.press("Enter");
   await page.getByRole("button", { name: "Marker", exact: true }).click();
   const created = page.getByRole("button", { name: "Marker: Marker " + (markerCount + 1), exact: true });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(async () => {
+      const [a, b] = await Promise.all([cue.boundingBox(), created.boundingBox()]);
+      return Boolean(a && b && a.width >= 24 && b.width >= 24
+        && (a.x + a.width <= b.x + 0.1 || b.x + b.width <= a.x + 0.1));
+    }).toBe(true);
+  }
+  await created.click();
+  await expect(created).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".timeline-header .timecode")).toHaveText("00:08:00");
+
+  const toggle = page.getByRole("button", { name: "Cues and markers", exact: true });
+  await toggle.press("Enter");
+  const list = page.getByRole("region", { name: "Cues and markers", exact: true });
+  await expect(list).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(list.getByRole("button").first()).toBeFocused();
+  const audioCue = list.getByRole("button", { name: /Cue Problem contrast 00:08:00/ });
+  await audioCue.press("Enter");
+  await expect(cue).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Open audio editor", exact: true })).toHaveCount(0);
+  const inspect = list.getByRole("button", { name: "Inspect selected cue", exact: true });
+  const cueId = await cue.getAttribute("data-source-id");
+  expect(cueId).toBeTruthy();
+  await inspect.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Cue label " + cueId, exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Back to selected item", exact: true }).press("Enter");
+  await expect(audioCue).toBeFocused();
+  await expect(page.locator(".timeline-header .timecode")).toHaveText("00:08:00");
+  await page.screenshot({ path: info.outputPath("timeline-cues-and-markers-390.png") });
+
+  await audioCue.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await expect(page.locator(".timeline-header .timecode")).toHaveText("00:08:00");
+
+  const crowdedLane = await page.addStyleTag({ content: ".timeline-body .track-area { inline-size: 120px; }" });
+  await page.getByRole("button", { name: /^Browse \d+ cues and markers$/ }).first().click();
+  await expect(list.locator("button[data-point-id]:focus")).toHaveCount(1);
+  await list.getByRole("button", { name: new RegExp("Marker Marker " + (markerCount + 1) + " 00:08:00") }).press("Enter");
+  await expect(page.locator(".timeline-header .timecode")).toHaveText("00:08:00");
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await crowdedLane.evaluate(style => style.remove());
+  await expect(revision).toHaveText("r" + (before + 1));
+
   await created.click();
   const id = await created.getAttribute("data-marker-id");
   expect(id).toBeTruthy();
