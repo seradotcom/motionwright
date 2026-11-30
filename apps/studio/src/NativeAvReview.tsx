@@ -1,6 +1,6 @@
 import { CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useLocalMediaElement } from "./audioReviewPlayback";
+import { shouldMirrorLocalMediaClock, useLocalMediaElement } from "./audioReviewPlayback";
 import type {NativeAvPlayback,SavedHybridTiming} from "./nativeAvMedia";
 import {streamClockIssue,type HybridMasterStreamClock} from "./hybridNative";
 import type {SavedMasterHint} from "./savedNativeMedia";
@@ -35,6 +35,7 @@ export default function NativeAvReview({
   initialHybridClock,
   savedDelivery,
   seekTimeSeconds,
+  playheadMediaClock,
   onMediaTime,
   onMediaPlay,
   embedded = false,
@@ -49,7 +50,8 @@ export default function NativeAvReview({
   savedDelivery?: ReactNode;
   /** Optional exact Film output-relative time when embedded in Program. */
   seekTimeSeconds?: number;
-  onMediaTime?: (seconds: number) => void;
+  playheadMediaClock?: symbol | null;
+  onMediaTime?: (seconds: number, mediaClock: symbol) => void;
   onMediaPlay?: () => void;
   embedded?: boolean;
   editorialPlaying?: boolean;
@@ -83,7 +85,10 @@ export default function NativeAvReview({
   const setMetadata = (value: string | null) => storeMetadata({ key: readKey, value });
   const localPlayer = useLocalMediaElement<HTMLVideoElement>();
   const videoRef = localPlayer.element;
-  const lastReportedMediaTimeRef = useRef<number | null>(null);
+  const publishMediaTime = (element: HTMLVideoElement) => {
+    const mediaClock = localPlayer.clock();
+    if (mediaClock && Number.isFinite(element.currentTime)) onMediaTime?.(element.currentTime, mediaClock);
+  };
   const editorSeekRef = useRef<number | null>(null);
   // React Strict Mode replays effect setup/cleanup during mount. Reuse the
   // same in-flight read without caching settled media beyond the active view.
@@ -94,7 +99,6 @@ export default function NativeAvReview({
     let objectUrl: string | null = null;
     setPlayback({ kind: "loading" });
     setMetadata(null);
-    lastReportedMediaTimeRef.current = null;
     editorSeekRef.current = null;
     const existing = pendingRef.current;
     const promise = existing?.key === readKey ? existing.promise
@@ -148,13 +152,9 @@ export default function NativeAvReview({
     const player = videoRef.current;
     if (!player) return;
     const requested = Math.max(0, seekTimeSeconds);
-    // A media clock update should not seek the decoder back to itself;
-    // explicit editor stepping or timeline scrubbing *does* change the source.
-    if (lastReportedMediaTimeRef.current !== null &&
-      Math.abs(lastReportedMediaTimeRef.current - requested) < 0.015) {
-      lastReportedMediaTimeRef.current = null;
-      return;
-    }
+    const mirroringSeek = editorSeekRef.current !== null
+      && Math.abs(player.currentTime - editorSeekRef.current) < 0.015;
+    if (!shouldMirrorLocalMediaClock(playheadMediaClock, player, mirroringSeek)) return;
     if (Math.abs(player.currentTime - requested) >= 0.015) {
       // An explicit editor seek hands the clock back to the editor. Continuing
       // playback here would immediately overwrite the exact selected frame.
@@ -166,7 +166,7 @@ export default function NativeAvReview({
         // Some WebViews require loadedmetadata; that event re-applies the seek.
       }
     }
-  }, [playback.kind, seekTimeSeconds]);
+  }, [playback.kind, playheadMediaClock, seekTimeSeconds]);
 
   useEffect(() => {
     if (editorialPlaying) videoRef.current?.pause();
@@ -208,9 +208,12 @@ export default function NativeAvReview({
             }
           }}
           onPlay={(event) => {
+            if (event.currentTarget.paused) return;
             if (visibleKey.current !== readKey) { event.currentTarget.pause(); return; }
+            editorSeekRef.current = null;
             localPlayer.claim();
             onMediaPlay?.();
+            publishMediaTime(event.currentTarget);
           }}
           onSeeking={(event) => {
             if (visibleKey.current !== readKey) return;
@@ -219,17 +222,12 @@ export default function NativeAvReview({
             // A seek made in the media controls owns the clock; a seek applied
             // from the editor only mirrors it and cannot steal audio playback.
             localPlayer.claim();
-          }}
-          onSeeked={(event) => {
-            if (editorSeekRef.current !== null && Math.abs(event.currentTarget.currentTime - editorSeekRef.current) < 0.015)
-              editorSeekRef.current = null;
+            publishMediaTime(event.currentTarget);
           }}
           onTimeUpdate={(event) => {
-            if (visibleKey.current !== readKey || !localPlayer.ownsPlayback()) return;
-            const current = event.currentTarget.currentTime;
-            if (!Number.isFinite(current)) return;
-            lastReportedMediaTimeRef.current = current;
-            onMediaTime?.(current);
+            if (visibleKey.current === readKey && editorSeekRef.current === null) {
+              publishMediaTime(event.currentTarget);
+            }
           }}
           onError={() => {
             if (visibleKey.current !== readKey) return;

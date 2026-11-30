@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "./types";
 import { audioMediaToProject, audioReviewScope, buildAudioReviewClock, projectToAudioMedia,
   type AudioReviewClock, type AudioReviewRequest } from "./audioReviewClock";
-import { useLocalAudioElement } from "./audioReviewPlayback";
+import { shouldMirrorLocalMediaClock, useLocalAudioElement } from "./audioReviewPlayback";
 import "./audio-review.css";
 
 type Props = { project: Project; request: AudioReviewRequest; playhead: number; editorialPlaying: boolean;
-  onSeek: (seconds: number) => void; onClose: () => void };
+  playheadMediaClock?: symbol | null; onSeek: (seconds: number, mediaClock?: symbol) => void; onClose: () => void };
 export default function AudioReviewTransport(props: Props) {
   const inspection = useMemo(() => {
     try {
@@ -24,7 +24,8 @@ export default function AudioReviewTransport(props: Props) {
       </section>;
 }
 
-function MappedAudioReview({ project, request, clock, playhead, editorialPlaying, onSeek, onClose }: Props & { clock: AudioReviewClock }) {
+function MappedAudioReview({ project, request, clock, playhead, playheadMediaClock, editorialPlaying, onSeek, onClose }:
+  Props & { clock: AudioReviewClock }) {
   const [url, setUrl] = useState<string | undefined>();
   const player = useLocalAudioElement();
   const [ready, setReady] = useState(false), readyRef = useRef(false);
@@ -37,7 +38,8 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
   const stopFrame = () => { if (frame.current !== null) cancelAnimationFrame(frame.current); frame.current = null; };
   const publish = () => {
     const element = player.element.current;
-    if (!element || !readyRef.current) return;
+    const mediaClock = player.clock();
+    if (!element || !readyRef.current || !mediaClock) return;
     const mapped = audioMediaToProject(live.current.clock, element.currentTime);
     if (mapped === null) {
       element.pause(); stopFrame(); setError("The media clock is outside the saved audio range. Playback stopped.");
@@ -45,7 +47,7 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
     }
     if (lastEmitted.current === null || Math.abs(mapped - lastEmitted.current) >= .5 / clock.sampleRate) {
       lastEmitted.current = mapped;
-      live.current.onSeek(mapped);
+      live.current.onSeek(mapped, mediaClock);
     }
   };
   const tick = () => {
@@ -66,7 +68,9 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
       setNotice("Audio paused while the design preview is playing.");
       return;
     }
-    if (lastEmitted.current !== null && Math.abs(playhead - lastEmitted.current) < .5 / clock.sampleRate) return;
+    const mirroringSeek = editorSeek.current !== null
+      && Math.abs(element.currentTime - editorSeek.current) < .5 / clock.sampleRate;
+    if (!shouldMirrorLocalMediaClock(playheadMediaClock, element, mirroringSeek)) return;
     suppressPauseSample.current = true; element.pause(); stopFrame();
     if (!readyRef.current) return;
     const next = projectToAudioMedia(clock, playhead);
@@ -78,7 +82,7 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
       editorSeek.current = next; element.currentTime = next;
     }
     lastEmitted.current = playhead; setNotice(null);
-  }, [playhead, editorialPlaying, clock]);
+  }, [playhead, playheadMediaClock, editorialPlaying, clock]);
   const metadata = () => {
     const element = player.element.current;
     if (!element) return;
@@ -100,8 +104,10 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
     <div className="audio-review-controls">
       <audio aria-label="Timeline audio playback" ref={player.bind} controls preload="metadata" src={url}
         onLoadedMetadata={metadata}
-        onPlay={() => {
+        onPlay={(event) => {
+          if (event.currentTarget.paused) return;
           if (!readyRef.current || !inside || error) { player.pause(); return; }
+          editorSeek.current = null;
           suppressPauseSample.current = false; player.claim(); setNotice(null); stopFrame(); tick();
         }}
         onPause={() => { stopFrame(); if (!suppressPauseSample.current && player.ownsPlayback()) publish(); suppressPauseSample.current = false; }}
@@ -109,10 +115,6 @@ function MappedAudioReview({ project, request, clock, playhead, editorialPlaying
           if (!readyRef.current) return;
           if (editorSeek.current !== null && Math.abs(event.currentTarget.currentTime - editorSeek.current) < .5 / clock.sampleRate) return;
           editorSeek.current = null; player.claim(); publish();
-        }}
-        onSeeked={(event) => {
-          if (editorSeek.current !== null && Math.abs(event.currentTarget.currentTime - editorSeek.current) < .5 / clock.sampleRate)
-            editorSeek.current = null;
         }}
         onTimeUpdate={() => { if (readyRef.current && player.ownsPlayback() && !player.element.current?.paused) publish(); }}
         onEnded={() => { stopFrame(); if (player.ownsPlayback()) publish(); }}

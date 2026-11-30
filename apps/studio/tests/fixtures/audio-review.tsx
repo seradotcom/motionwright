@@ -29,7 +29,10 @@ initial.deliverables[0].voice_track_id=voice;initial.deliverables[0].audio_sampl
 initial.deliverables[0].included_scene_ids=[];
 const original=wav(4),short=wav(3),independent=URL.createObjectURL(original);
 function Fixture() {
-  const [project,setProject]=useState(initial),[playhead,setPlayhead]=useState(0),[design,setDesign]=useState(false);
+  const [project,setProject]=useState(initial),[design,setDesign]=useState(false);
+  const [{seconds:playhead,mediaClock},setPosition]=useState<{seconds:number;mediaClock:symbol|null}>({seconds:0,mediaClock:null});
+  const setPlayhead=(seconds:number,source?:symbol)=>setPosition(previous=>previous.seconds===seconds
+    &&previous.mediaClock===(source??null)?previous:{seconds,mediaClock:source??null});
   const [session,setSession]=useState<{key:number;request:AudioReviewRequest}|null>({key:1,request:{
     scope:audioReviewScope(initial),kind:"mix",sourceId:initial.deliverables[0].id,label:"Synthetic full-cut review",wav:original}});
   const other=useLocalAudioElement();
@@ -39,7 +42,8 @@ function Fixture() {
     <button onClick={()=>setNative(value=>!value)}>{native?"Close":"Open"} synthetic MP4 component</button>
     {native&&<div style={{position:"relative",width:420,height:300}}>
       <NativeAvReview project={project} exportToken="synthetic-media-clock" embedded
-        seekTimeSeconds={playhead} onMediaTime={setPlayhead} onMediaPlay={()=>setDesign(false)} editorialPlaying={design}/>
+        seekTimeSeconds={playhead} playheadMediaClock={mediaClock}
+        onMediaTime={setPlayhead} onMediaPlay={()=>setDesign(false)} editorialPlaying={design}/>
     </div>}
     <output aria-label="Observed project playhead">{playhead.toFixed(6)}</output>
     <output aria-label="Observed design playback">{String(design)}</output>
@@ -51,8 +55,8 @@ function Fixture() {
       scope:audioReviewScope(project),kind:"mix",sourceId:project.deliverables[0].id,label:"Synthetic wrong duration",wav:short}}))}>Use mismatched decoded duration</button>
     <audio aria-label="Independent source playback" src={independent} controls ref={other.bind} onPlay={other.claim}/>
     {session&&<AudioReviewTransport key={session.key} project={project} request={session.request}
-      playhead={playhead} editorialPlaying={design} onClose={()=>setSession(null)}
-      onSeek={next=>{setPlayhead(next);setDesign(false);}}/>}
+      playhead={playhead} playheadMediaClock={mediaClock} editorialPlaying={design} onClose={()=>setSession(null)}
+      onSeek={(next,source)=>{setPlayhead(next,source);setDesign(false);}}/>}
   </main>;
 }
 createRoot(document.getElementById("root")!).render(<StrictMode><Fixture/></StrictMode>);
