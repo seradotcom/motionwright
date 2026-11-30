@@ -133,10 +133,10 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
     expect(observedId).toBe(originalId);
     expect(sent).toBe(1);
     await page.getByRole("button", { name: "Canvas", exact: true }).click();
-    await page.locator(".tree-row").filter({ has: page.getByText(name, { exact: true }) }).click();
-    await page.locator(".canvas-tree-row").filter({ hasText: "Fading label" }).click();
+    await page.getByRole("button", { name: name + " Motion Canvas", exact: true }).click({ timeout: 5_000 });
+    await page.locator(".canvas-tree-row").filter({ hasText: "Fading label" }).click({ timeout: 5_000 });
     const motion = page.getByRole("region", { name: "Typed motion keyframes" });
-    await motion.getByTitle("Select scene-end keyframe", { exact: true }).click();
+    await motion.getByTitle("Select scene-end keyframe", { exact: true }).click({ timeout: 5_000 });
     const visibility = motion.getByRole("combobox", { name: "Scene-end visibility", exact: true });
     await expect(visibility).toBeFocused();
     await expect(visibility).toHaveValue("0");
