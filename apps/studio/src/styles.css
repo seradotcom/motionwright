@@ -5064,9 +5064,14 @@ select:focus {
   align-items: start;
   flex-wrap: wrap;
 }
-.caption-export-panel > header strong {
+.caption-export-panel > header strong,
+.caption-export-panel > header h4 {
+  margin: 0;
   font-size: 0.9375rem;
   font-weight: 650;
+}
+.delivery-verify-shortcut {
+  justify-items: start;
 }
 .caption-export-panel > header span {
   line-height: 1.5;

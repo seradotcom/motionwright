@@ -636,7 +636,8 @@ export default function DeliveryProfiles({
     monoFontFamily,
   ]);
   const renderError = error?.action === "render" && error.key === preflightKey ? error.message : null;
-  const deliveryError = error?.action === "render" ? null : error?.message;
+  const verifyMediaError = error?.action === "verify-media" ? error.message : null;
+  const deliveryError = error?.action === "render" || error?.action === "verify-media" ? null : error?.message;
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
   const repairTarget = currentPreflight?.verdict === "unsupported" ? currentPreflight.repair_target : null;
   const repairScene = repairTarget && motionScenes.find(scene => scene.id === repairTarget.scene_id
@@ -900,9 +901,6 @@ export default function DeliveryProfiles({
     void run("verify-media", async () => {
       const result = await verifyPortableMediaReceipt(verifyManifestPath, trustedMediaSha256);
       setVerifiedMedia(result);
-      setMessage("The MP4 matches the unsigned receipt. SHA-256 "
-        + result.sha256.slice(0, 16) + "…, source r" + result.source_revision
-        + (result.trusted_anchor_matched ? ". Independent hash verified." : ""));
     });
   };
 
@@ -1961,7 +1959,13 @@ export default function DeliveryProfiles({
                   <strong>Export MP4</strong>
                   <span>Copy the completed native H.264/AAC master with SHA-256 verification. Existing files are never overwritten.</span>
                 </div>
-                <span className="status-pill status-unknown">Local file</span>
+                <div className="delivery-verify-shortcut">
+                  <a className="button compact" href="#delivery-verify-mp4" onClick={jumpToDeliverySection}
+                    aria-describedby={desktopMode ? undefined : "delivery-verify-shortcut-desktop"}>
+                    <CircleCheck size={14} aria-hidden="true" /> Verify delivered MP4
+                  </a>
+                  {!desktopMode && <span id="delivery-verify-shortcut-desktop">Requires Desktop</span>}
+                </div>
               </header>
               <div className="caption-controls delivery-mp4-controls">
                 <label className="caption-path">
@@ -2024,12 +2028,12 @@ export default function DeliveryProfiles({
             <section className="caption-export-panel" aria-label="Verify portable MP4 integrity">
               <header>
                 <div>
-                  <strong>Verify a delivered MP4</strong>
-                  <span>Open an existing portable receipt and compare the local MP4 bytes, even after the original editing session has ended.</span>
+                  <h4 id="delivery-verify-mp4" tabIndex={-1}>Verify a delivered MP4</h4>
+                  <span>Compare an existing MP4 with its portable receipt.</span>
+                  {!desktopMode && <span>Open this project in Desktop to check local files.</span>}
                 </div>
-                <span className="status-pill status-unknown">READ ONLY</span>
               </header>
-              <div className="caption-controls">
+              <div className="caption-controls delivery-mp4-controls">
                 <label className="caption-path">
                   <span className="field-label">Verification receipt path</span>
                   <input type="text"
@@ -2070,6 +2074,7 @@ export default function DeliveryProfiles({
                   }}
                 />
               </label>
+              {verifyMediaError && <p className="portable-message error" role="alert">{verifyMediaError}</p>}
               {verifiedMedia && (
                 <div className="portable-plan" aria-label="Portable MP4 integrity result" role="status">
                   <div><span>Byte comparison</span><strong>SHA-256 CONTENT MATCH</strong></div>

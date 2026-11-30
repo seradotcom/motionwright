@@ -58,7 +58,10 @@ test("local portable MP4 verification is explicit, read-only and supports an ind
 
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await page.getByRole("navigation", { name: "Delivery sections" }).getByRole("link", { name: "Export" }).click();
+  await page.getByRole("link", { name: "Verify delivered MP4" }).click();
   const panel = page.getByRole("region", { name: "Verify portable MP4 integrity" });
+  await expect(panel.getByRole("heading", { name: "Verify a delivered MP4" })).toBeFocused();
   const action = panel.getByRole("button", { name: "Verify local MP4" });
   const path = panel.getByRole("textbox", { name: "Portable MP4 receipt path" });
   const anchor = panel.getByRole("textbox", { name: "Independent trusted MP4 SHA-256" });
@@ -71,13 +74,13 @@ test("local portable MP4 verification is explicit, read-only and supports an ind
   const result = panel.getByLabel("Portable MP4 integrity result");
   await expect(result).toContainText("SHA-256 CONTENT MATCH");
   await expect(result).toContainText("NOT PROVIDED");
-  await expect(result).toContainText("r44 · self-declared");
+  await expect(result).toContainText("r44 (declared by receipt)");
   await expect(result).not.toContainText("PUBLISHER VERIFIED");
 
   await anchor.fill("ABC123");
   await expect(result).toHaveCount(0);
   await action.click();
-  await expect(page.getByRole("alert")).toContainText("64 lowercase hexadecimal characters");
+  await expect(panel.getByRole("alert")).toContainText("64 lowercase hexadecimal characters");
   const noDispatchedAnchor = await page.evaluate(() => (
     window as unknown as { __MEDIA_CHECK__: { calls: unknown[] } }
   ).__MEDIA_CHECK__.calls.length);
@@ -111,7 +114,7 @@ test("local portable MP4 verification is explicit, read-only and supports an ind
   await path.fill("/home/test/tampered.mp4.motionwright-integrity.json");
   await expect(result).toHaveCount(0);
   await action.click();
-  await expect(page.getByRole("alert")).toContainText("does not match");
+  await expect(panel.getByRole("alert")).toContainText("does not match");
   await expect(result).toHaveCount(0);
   await expect(panel).toContainText("does not authenticate the publisher");
 });
@@ -119,7 +122,23 @@ test("local portable MP4 verification is explicit, read-only and supports an ind
 test("browser preview cannot claim to verify local files", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  const exportLink = page.getByRole("navigation", { name: "Delivery sections" })
+    .getByRole("link", { name: "Export" });
+  const verifyLink = page.getByRole("link", { name: "Verify delivered MP4" });
   const panel = page.getByRole("region", { name: "Verify portable MP4 integrity" });
+  const heading = panel.getByRole("heading", { name: "Verify a delivered MP4" });
+  for (const width of [1440, 1024, 768, 390]) {
+    await page.setViewportSize({ width, height: 768 });
+    await exportLink.press("Enter");
+    await expect(verifyLink).toBeInViewport({ ratio: 1 });
+    await expect(verifyLink).toHaveAccessibleDescription("Requires Desktop");
+    await page.keyboard.press("Tab");
+    await expect(verifyLink).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByText("Open this project in Desktop to check local files.")).toBeInViewport();
+  }
   await expect(panel.getByRole("textbox", { name: "Portable MP4 receipt path" })).toBeDisabled();
   await expect(panel.getByRole("button", { name: "Verify local MP4" })).toBeDisabled();
   await expect(panel.getByLabel("Portable MP4 integrity result")).toHaveCount(0);
