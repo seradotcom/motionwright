@@ -542,8 +542,16 @@ pub(crate) fn install_owner_window(
         // The release executable and the ordinary development artifact omit it.
         #[cfg(all(windows, debug_assertions, feature = "windows-embedded-journeys"))]
         if std::env::var_os("MOTIONWRIGHT_WINDOWS_EMBEDDED_JOURNEYS").is_some_and(|v| v == "1") {
-            config.additional_browser_args =
-                Some("--remote-debugging-port=19384 --remote-debugging-address=127.0.0.1".into());
+            let port = if std::env::var_os("MOTIONWRIGHT_WINDOWS_SECOND_EMBEDDED_WINDOW")
+                .is_some_and(|value| value == "1")
+            {
+                19385
+            } else {
+                19384
+            };
+            config.additional_browser_args = Some(format!(
+                "--remote-debugging-port={port} --remote-debugging-address=127.0.0.1"
+            ));
         }
         let navigation_owner = owner.clone();
         record_windows_startup("owner-window-create-entered");

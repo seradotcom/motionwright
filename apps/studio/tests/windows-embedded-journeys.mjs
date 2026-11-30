@@ -1,24 +1,101 @@
 import { chromium, expect } from "@playwright/test";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
+import { promisify } from "node:util";
 
 if (process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true" || !process.env.RUNNER_TEMP) {
   throw new Error("The embedded Studio walkthrough requires the Windows Actions runner.");
 }
 
-const endpoint = "http://127.0.0.1:19384";
-await expect.poll(async () => {
+const isStudioPage = page => /^https?:\/\/tauri\.localhost(?:\/|$)/.test(page.url());
+
+async function connectWindow(port) {
+  const endpoint = "http://127.0.0.1:" + port;
+  await expect.poll(async () => {
+    try {
+      const response = await fetch(endpoint + "/json/version", { signal: AbortSignal.timeout(1_000) });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }, { timeout: 20_000, message: "The test WebView must expose its loopback endpoint." }).toBe(true);
+  return chromium.connectOverCDP(endpoint, { timeout: 10_000 });
+}
+
+async function checkSharedJournal(firstPage, binary) {
+  if (!binary || !isAbsolute(binary) || !process.env.APPDATA) throw new Error("The test Desktop binary or store root is absent.");
+  const database = join(process.env.APPDATA, "com.seradotcom.motionwright", "motionwright.sqlite3");
+  // The runner-owned database gets one deliberately unconfirmed dispatch fixture.
+  // No runtime or production provider is launched to create this marker.
+  const observeStore = promisify(execFile);
+  const storeScript = [
+    "import datetime, json, pathlib, sqlite3, sys, uuid",
+    "db = pathlib.Path(sys.argv[1]).resolve(strict=True)",
+    "with sqlite3.connect(db.as_uri() + '?mode=rw', uri=True, timeout=10) as conn:",
+    "    conn.execute('PRAGMA foreign_keys=ON')",
+    "    [(project_id, generation, revision, document)] = conn.execute('SELECT id, generation, revision, document_json FROM projects').fetchall()",
+    "    project = json.loads(document)",
+    "    assert revision == 1 and project['id'] == project_id and project['generation'] == generation",
+    "    scope = dict(project_id=project_id, generation=generation, revision=revision, branch_id=project['active_branch'])",
+    "    assert conn.execute('SELECT COUNT(*) FROM production_receipts').fetchone() == (0,)",
+    "    if sys.argv[2] == 'seed':",
+    "        receipt_id = str(uuid.uuid4())",
+    "        command = 'driver.motion-canvas.render.start'",
+    "        stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')",
+    "        conn.execute('INSERT INTO production_receipts VALUES (?,?,?,?,?,?,?,?,?,?)', (receipt_id, project_id, generation, revision, str(uuid.uuid4()) + ':motion:0:render-start', 'a'*64, command, 'dispatching', json.dumps({'mutation':True}), stamp))",
+    "        assert conn.execute('SELECT project_id FROM production_receipt_order WHERE receipt_id=?', (receipt_id,)).fetchone() == (project_id,)",
+    "    print(json.dumps(scope))",
+  ].join("\n");
+  const read = async (mode) => JSON.parse((await observeStore("python", ["-I", "-B", "-c", storeScript, database, mode], {
+    timeout: 15_000, windowsHide: true, maxBuffer: 16_384,
+  })).stdout);
+  const scope = await read("inspect");
+  const secondProcess = spawn(binary, [], {
+    cwd: dirname(binary), windowsHide: true, stdio: "ignore",
+    env: { ...process.env, MOTIONWRIGHT_WINDOWS_SECOND_EMBEDDED_WINDOW: "1",
+      WEBVIEW2_USER_DATA_FOLDER: join(process.env.RUNNER_TEMP, "studio-webview-secondary") },
+  });
+  // Register process errors before waiting for its CDP listener.
+  const spawnResult = once(secondProcess, "spawn");
+  const exited = once(secondProcess, "exit").catch(() => {});
+  let secondBrowser;
   try {
-    const response = await fetch(endpoint + "/json/version", { signal: AbortSignal.timeout(1_000) });
-    return response.ok;
-  } catch {
-    return false;
+    await spawnResult;
+    secondBrowser = await connectWindow(19385);
+    const secondPages = secondBrowser.contexts().flatMap(context => context.pages());
+    const secondStudioPages = secondPages.filter(isStudioPage);
+    expect(secondStudioPages).toHaveLength(1);
+    const [secondPage] = secondStudioPages;
+    await secondPage.getByRole("dialog", { name: "Project library", exact: true }).waitFor();
+    const admission = (page) => page.evaluate(scope => window.__TAURI_INTERNALS__.invoke(
+      "native_production_admission", { request: scope },
+    ), scope);
+    for (const report of await Promise.all([admission(firstPage), admission(secondPage)])) {
+      expect(report).toEqual({ ...scope, blocked: null });
+    }
+    expect(await read("seed")).toEqual(scope);
+    for (const report of await Promise.all([admission(firstPage), admission(secondPage)])) {
+      expect(report).toEqual({ ...scope, blocked: { deliverable_id: null, original_motion_request_id: null } });
+    }
+    const firstRevision = firstPage.locator(".command-bar .revision-chip");
+    await expect(firstRevision).toHaveText("r1");
+    console.log("windows-studio-shared-render-journal=PASS");
+  } finally {
+    try {
+      await secondBrowser?.close();
+    } finally {
+      if (secondProcess.exitCode === null && secondProcess.signalCode === null) secondProcess.kill();
+      await exited;
+    }
   }
-}, { timeout: 20_000, message: "The test WebView must expose its loopback endpoint." }).toBe(true);
-const browser = await chromium.connectOverCDP(endpoint, { timeout: 10_000 });
+}
+
+const browser = await connectWindow(19384);
 try {
   const pages = browser.contexts().flatMap(context => context.pages());
-  const studioPages = pages.filter(page => /^https?:\/\/tauri\.localhost(?:\/|$)/.test(page.url()));
+  const studioPages = pages.filter(isStudioPage);
   expect(studioPages).toHaveLength(1);
   const [page] = studioPages;
   page.setDefaultTimeout(12_000);
@@ -107,6 +184,7 @@ try {
   await check(preview).toBeFocused();
   await check(revision).toHaveText("r1");
   console.log("windows-studio-original-media=PASS");
+  await checkSharedJournal(page, process.argv[2]);
 } finally {
   await browser.close();
 }
