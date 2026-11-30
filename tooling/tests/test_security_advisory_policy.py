@@ -118,8 +118,10 @@ class SecurityAdvisoryPolicyTests(unittest.TestCase):
         chain = evidence["glib_owner_chain"]
         self.assertEqual(chain["schema"], "motionwright.v01-glib-owner-chain/1")
         self.assertEqual(chain["advisory_status"], "OPEN_PATCHED_SOURCE_INSTALLED_UNVERIFIED")
-        self.assertEqual(len(chain["reviewed_direct_owners"]), 11)
-        self.assertEqual(len(chain["reviewed_transitive_owners"]), 22)
+        advisories = json.loads((ROOT / "docs/security/known-rustsec-advisories.json").read_bytes())
+        glib = next(item for item in advisories["advisories"] if item["id"] == "RUSTSEC-2024-0429")
+        self.assertEqual(chain["reviewed_direct_owners"], glib["reviewed_direct_owners"])
+        self.assertEqual(chain["reviewed_transitive_owners"], glib["reviewed_transitive_owners"])
         self.assertEqual(chain["observed_first_party_owners"], ["motionwright-desktop"])
         self.assertFalse(chain["glib_vulnerability_fixed"])
         self.assertFalse(chain["linux_target_reachability_proven"])
