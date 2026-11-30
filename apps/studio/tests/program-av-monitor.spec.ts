@@ -85,6 +85,12 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   await expect(nextPicture).toBeVisible();
   await expect(program.locator(".frame-meta")).toHaveCount(0);
   await expect(scope.getByLabel("Measured voice track Voice tail", { exact: true })).toBeVisible();
+  const returnFromFrame = program.locator(".safe-frame").getByRole("button", { name: "Go to selected scene", exact: true });
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(returnFromFrame).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
   await program.screenshot({ path: info.outputPath("program-picture-gap-390.png") });
   await program.getByRole("button", { name: "Go to selected scene", exact: true }).press("Enter");
   await expect(program).toBeFocused();

@@ -655,6 +655,8 @@ export default function DeliveryProfiles({
     ? "This cut needs " + mltReport.total_frames.toLocaleString("en-US")
       + " frames. Native mastering can verify up to " + mltFrameLimit.toLocaleString("en-US") + " at this resolution."
     : "This cut exceeds the native MLT verification limit at this resolution.";
+  const reviewCutLink = <a className="delivery-cut-link" href="#delivery-variant-content"
+    onClick={jumpToDeliverySection}>Review variant cut</a>;
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
     && hybridSource?.key === preflightKey ? hybridSource.report : null;
   const currentHybridAttempt = hybridAttempt?.key === preflightKey ? hybridAttempt.attempt : null;
@@ -1337,7 +1339,7 @@ export default function DeliveryProfiles({
               </div>
             </section>
 
-            <section className="caption-export-panel" aria-label="Variant content">
+            <section className="caption-export-panel" id="delivery-variant-content" tabIndex={-1} aria-label="Variant content">
               <header>
                 <div>
                   <strong>Variant content</strong>
@@ -1602,6 +1604,7 @@ export default function DeliveryProfiles({
                               {" "}{currentPreflight.total_frames} planned frames at r{currentPreflight.revision}.
                             </strong>
                             {projectionDetail && <span id={projectionDetailId}>{projectionDetail}</span>}
+                            {mltObservationBlocked && reviewCutLink}
                           </>
                         )}
                       </p>
@@ -1849,7 +1852,10 @@ export default function DeliveryProfiles({
                   </button>
                 )}
               </div>
-              {mltObservationBlocked && <p role="status" className="delivery-truth-note warning">{mltLimitMessage}</p>}
+              {mltObservationBlocked && <div className="delivery-truth-note delivery-master-limit warning">
+                <span role="status">{mltLimitMessage}</span>
+                {reviewCutLink}
+              </div>}
               {!mixedRendererCut && !masterPreviewToken && !multiSourceToken && (
                 <div className="delivery-truth-note">
                   <CircleDashed size={14} /> Render the saved Motion Canvas cut or reopen its original saved capture before mastering.

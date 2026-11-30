@@ -150,7 +150,13 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Check Film projection" }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
-  await expect(page.getByLabel("Native Film preflight result")).toContainText("This cut needs 480 frames. Native mastering can verify up to 204 at this resolution.");
+  const filmResult = page.getByLabel("Native Film preflight result");
+  await expect(filmResult).toContainText("This cut needs 480 frames. Native mastering can verify up to 204 at this resolution.");
+  const cut = page.getByRole("region", { name: "Variant content", exact: true });
+  await filmResult.getByRole("link", { name: "Review variant cut", exact: true }).press("Enter");
+  await expect(cut).toBeFocused();
+  await expect(region).toHaveCount(0);
+  await page.getByRole("link", { name: "Render", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Render native segments" }).click();
   await expect(region).toBeVisible();
   const check = region.getByRole("button", { name: "Check native multi-segment sources" });
@@ -160,7 +166,24 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await expect(report).toContainText("2 segments");
   await expect(report).toContainText("480 exact frames");
   await expect(report).toContainText("This cut needs 480 frames. Native mastering can verify up to 204 at this resolution.");
-  await expect(page.getByRole("button", { name: "Assemble multi-segment MP4" })).toBeDisabled();
+  const master = page.getByRole("region", { name: "Canonical audiovisual mastering" });
+  const assemble = master.getByRole("button", { name: "Assemble multi-segment MP4" });
+  await expect(assemble).toBeDisabled();
+  const profileIndex = page.getByRole("list", { name: "Delivery profile index" });
+  const activeProfile = profileIndex.locator('button[data-profile-id="' + profile.id + '"]');
+  const revision = page.locator(".command-bar .revision-chip");
+  await expect(revision).toHaveText("r" + (boot.project.revision + 1));
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await master.getByRole("link", { name: "Review variant cut", exact: true }).press("Enter");
+  await expect(cut).toBeFocused();
+  await expect(cut.getByText("Variant content", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(cut.getByRole("button", { name: "Use full sequence", exact: true })).toBeVisible();
+  await expect(activeProfile).toHaveAttribute("aria-pressed", "true");
+  await expect(revision).toHaveText("r" + (boot.project.revision + 1));
+  await page.getByRole("link", { name: "Master", exact: true }).press("Enter");
+  await expect(master).toBeFocused();
+  await expect(assemble).toBeDisabled();
   const requests = await page.evaluate(() => (
     window as unknown as { __SOURCE_READS__: Array<Record<string, unknown>> }
   ).__SOURCE_READS__);
