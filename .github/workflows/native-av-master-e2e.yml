@@ -363,6 +363,10 @@ jobs:
             cutoffs+=(acknowledged polled continuation first-prepared segment-wait)
           fi
           if [[ "$VERIFY_FONT_RECOVERY" == true ]]; then
+            owner_case=production::brand_font_staging::tests::queued_future_after_owner_close_refuses_before_capture_then_releases_known_entry
+            owner_result="$("$test_bin" --exact "$owner_case")"
+            printf '%s\n' "$owner_result"
+            grep -Fxq "test $owner_case ... ok" <<< "$owner_result"
             cutoffs+=(font-prepared)
           fi
           for cutoff in "${cutoffs[@]}"; do
