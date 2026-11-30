@@ -394,7 +394,7 @@ jobs:
           python3 -B - <<'PY_RUNTIME_PROFILES'
           import hashlib, importlib.util, json, os, re, subprocess
           from pathlib import Path
-          pin = "0e80f9104534f3bd0d5bfbdc5b1869bacedff423"
+          pin = "d0544270fc31fddc570e6f2ae25e14c49e87f02f"
           metadata = json.loads(subprocess.run(
               ["cargo", "metadata", "--locked", "--format-version", "1"],
               check=True, capture_output=True, text=True).stdout)
