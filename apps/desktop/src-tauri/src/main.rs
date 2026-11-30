@@ -5689,7 +5689,64 @@ async fn rollback_runtime_profile(
     Ok(result)
 }
 
+#[cfg(all(windows, debug_assertions, feature = "windows-embedded-journeys"))]
+fn write_embedded_journal_fixture() -> Result<(), String> {
+    if std::env::var_os("GITHUB_ACTIONS").is_none_or(|flag| flag != "true")
+        || std::env::var_os("MOTIONWRIGHT_WINDOWS_EMBEDDED_JOURNEYS").is_none_or(|flag| flag != "1")
+    {
+        return Err("The journal fixture requires the isolated Windows runner.".into());
+    }
+    let store = std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .ok_or("The Windows runner store is unavailable.")?
+        .join("com.seradotcom.motionwright")
+        .join("motionwright.sqlite3");
+    if !store.is_file() {
+        return Err("The runner Store must already exist.".into());
+    }
+    let service = StudioService::open(store).map_err(sanitized)?;
+    let projects = service.projects(2).map_err(sanitized)?;
+    let [project] = projects.as_slice() else {
+        return Err("Exactly one test project is required.".into());
+    };
+    if project.revision != 1
+        || !service
+            .production_receipts(project.id, 1)
+            .map_err(sanitized)?
+            .is_empty()
+    {
+        return Err(
+            "The runner project must be at its prepared revision with an empty native journal."
+                .into(),
+        );
+    }
+    service
+        .append_production_receipt(motionwright_service::ProductionReceiptInput {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            request_id: format!("{}:motion:0:render-start", Uuid::new_v4()),
+            request_sha256: "a".repeat(64),
+            command: "driver.motion-canvas.render.start".into(),
+            stage: "dispatching".into(),
+            payload: serde_json::json!({"mutation":true}),
+        })
+        .map_err(sanitized)?;
+    Ok(())
+}
+
 fn main() {
+    #[cfg(all(windows, debug_assertions, feature = "windows-embedded-journeys"))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|flag| flag == "--write-embedded-journal-fixture")
+    {
+        if let Err(error) = write_embedded_journal_fixture() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     tauri::Builder::default()
         .plugin(desktop_owner::lifecycle_plugin())
         .plugin(tauri_plugin_dialog::init())
