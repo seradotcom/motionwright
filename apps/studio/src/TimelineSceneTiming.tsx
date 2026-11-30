@@ -272,6 +272,8 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
           <p>{preview.shifted_scenes === 1 ? "1 following scene moves " + (extendsScene ? "later" : "earlier")
             : preview.shifted_scenes > 1 ? preview.shifted_scenes + " following scenes move " + (extendsScene ? "later" : "earlier")
             : "The scene sequence ends here."}</p>
+          {Boolean(preview.animated_objects) && <p>{extendsScene ? "Restores the saved motion for " : "Trims motion for "}
+            {preview.animated_objects} {preview.animated_objects === 1 ? "object" : "objects"}.</p>}
           <p>Audio and markers keep their absolute positions.</p>
         </>}
         {!current && <p role="alert">The saved scene changed. Open a new preview to continue.</p>}

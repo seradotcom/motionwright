@@ -1,9 +1,10 @@
 //! Atomic authority for scene timing edits that can reflow later scenes.
 use crate::{
-    Change, DomainError, LockKind, Project, RationalTime, RendererKind, Result, SceneStatus,
+    CanvasKeyframe, CanvasNode, CanvasTransform, Change, DomainError, LockKind, MotionProperty,
+    Project, RationalTime, RendererKind, Result, SceneStatus,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,6 +12,25 @@ use uuid::Uuid;
 pub struct SceneTrimSource {
     pub request_id: Uuid,
     pub duration: RationalTime,
+}
+
+/// Motion-only state retained in an original trim's verified local receipt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneTrimMotion {
+    pub node_id: Uuid,
+    pub transform: CanvasTransform,
+    pub keyframes: Vec<CanvasKeyframe>,
+}
+
+impl SceneTrimMotion {
+    pub fn capture(node: &CanvasNode) -> Self {
+        Self {
+            node_id: node.id,
+            transform: crate::canvas::node_transform(node),
+            keyframes: node.keyframes.clone(),
+        }
+    }
 }
 
 impl Project {
@@ -160,7 +180,161 @@ impl Project {
                 "The trimmed duration must align to the scene's delivery frame grids.".into(),
             ));
         }
+        if source.is_some() {
+            self.crop_scene_motion(index, duration)?;
+        }
         self.ripple_scene_end(index, duration)
+    }
+
+    fn crop_scene_motion(&mut self, index: usize, duration: RationalTime) -> Result<()> {
+        let scene = &self.scenes[index];
+        let affected = scene
+            .nodes
+            .iter()
+            .filter(|node| {
+                node.keyframes
+                    .iter()
+                    .any(|key| !key.fits_scene_duration(duration))
+            })
+            .map(|node| node.id)
+            .collect::<BTreeSet<_>>();
+        if affected.is_empty() {
+            return Ok(());
+        }
+        self.ensure_trim_motion_scope(index, &affected)?;
+        for node in &mut self.scenes[index].nodes {
+            if affected.contains(&node.id) {
+                crate::scene_split::split_node_motion(node, None, duration)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn ensure_trim_motion_scope(&self, index: usize, affected: &BTreeSet<Uuid>) -> Result<()> {
+        let scene = &self.scenes[index];
+        let locks = &[
+            LockKind::Content,
+            LockKind::Timing,
+            LockKind::Renderer,
+            LockKind::Position,
+            LockKind::Style,
+        ];
+        self.ensure_unlocked(&self.resource_key(), locks)?;
+        self.ensure_unlocked(&format!("scene:{}", scene.id), locks)?;
+        for node in &scene.nodes {
+            if node.relations.iter().any(|relation| {
+                affected.contains(&node.id) || affected.contains(&relation.target_id)
+            }) {
+                return Err(DomainError::Invalid(
+                    "This trim would change an animated object relation.".into(),
+                ));
+            }
+        }
+        for id in affected {
+            self.ensure_scene_motion_node_unlocked(*id)?;
+        }
+        Ok(())
+    }
+
+    /// Applies the inverse supplied by the verified original trim receipt.
+    /// Motion edits made after the trim conflict only in the affected channels.
+    pub fn apply_scene_trim_inverse(
+        &mut self,
+        change: &Change,
+        motions: &[(SceneTrimMotion, SceneTrimMotion)],
+    ) -> Result<()> {
+        if motions.is_empty() {
+            return self.apply_change(change);
+        }
+        let Change::ReverseSceneTrim { scene_id, .. } = change else {
+            return Err(DomainError::Invalid(
+                "The retained motion belongs to a scene trim reversal.".into(),
+            ));
+        };
+        let index = self.scene_trim_index(*scene_id)?;
+        let affected = motions
+            .iter()
+            .map(|(expected, _)| expected.node_id)
+            .collect::<BTreeSet<_>>();
+        self.ensure_trim_motion_scope(index, &affected)?;
+        let mut candidate = self.clone();
+        let conflict =
+            || DomainError::Invalid("The affected object motion changed after the trim.".into());
+        for (expected, restored) in motions {
+            let node = candidate.scenes[index]
+                .nodes
+                .iter_mut()
+                .find(|node| node.id == expected.node_id)
+                .ok_or_else(conflict)?;
+            if expected.node_id != restored.node_id || affected.len() != motions.len() {
+                return Err(conflict());
+            }
+            if expected.keyframes != restored.keyframes {
+                if node.keyframes != expected.keyframes {
+                    return Err(conflict());
+                }
+                if node
+                    .keyframes
+                    .iter()
+                    .chain(&restored.keyframes)
+                    .any(|key| node.property_locks.contains(&key.property.node_property()))
+                {
+                    return Err(DomainError::Locked(format!(
+                        "node:{} motion property",
+                        node.id
+                    )));
+                }
+                node.keyframes.clone_from(&restored.keyframes);
+            }
+            let from = expected.transform;
+            let to = restored.transform;
+            let mut transform = crate::canvas::node_transform(node);
+            for (property, was, will_be, field) in [
+                (MotionProperty::X, from.x, to.x, &mut transform.x),
+                (MotionProperty::Y, from.y, to.y, &mut transform.y),
+                (
+                    MotionProperty::Width,
+                    from.width,
+                    to.width,
+                    &mut transform.width,
+                ),
+                (
+                    MotionProperty::Height,
+                    from.height,
+                    to.height,
+                    &mut transform.height,
+                ),
+                (
+                    MotionProperty::RotationDeg,
+                    from.rotation_deg,
+                    to.rotation_deg,
+                    &mut transform.rotation_deg,
+                ),
+                (
+                    MotionProperty::Opacity,
+                    from.opacity,
+                    to.opacity,
+                    &mut transform.opacity,
+                ),
+            ] {
+                if was != will_be {
+                    if *field != was {
+                        return Err(conflict());
+                    }
+                    if node.property_locks.contains(&property.node_property()) {
+                        return Err(DomainError::Locked(format!(
+                            "node:{} motion property",
+                            node.id
+                        )));
+                    }
+                    *field = will_be;
+                }
+            }
+            node.apply_transform(&transform)?;
+        }
+        candidate.apply_change(change)?;
+        *self = candidate;
+        Ok(())
     }
 
     pub(crate) fn reverse_scene_trim(

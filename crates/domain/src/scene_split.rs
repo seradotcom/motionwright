@@ -29,15 +29,17 @@ const MOTION_PROPERTIES: [MotionProperty; 6] = [
     MotionProperty::Opacity,
 ];
 
-fn split_node_motion(
+pub(crate) fn split_node_motion(
     left: &mut CanvasNode,
-    right: &mut CanvasNode,
+    mut right: Option<&mut CanvasNode>,
     cut: RationalTime,
 ) -> Result<()> {
     if left.keyframes.is_empty() {
         return Ok(());
     }
-    right.keyframes.clear();
+    if let Some(right) = right.as_deref_mut() {
+        right.keyframes.clear();
+    }
     let keys = std::mem::take(&mut left.keyframes);
     let mut channels = Vec::new();
     let mut cut_intervals = BTreeSet::new();
@@ -128,6 +130,9 @@ fn split_node_motion(
         left.keyframes
             .extend(channel[..middle].iter().map(|key| (**key).clone()));
 
+        let Some(right) = right.as_deref_mut() else {
+            continue;
+        };
         if next.is_none_or(|key| key.at > cut) {
             right.keyframes.push(CanvasKeyframe {
                 at: RationalTime::ZERO,
@@ -150,7 +155,9 @@ fn split_node_motion(
         }
     }
     normalize_split_pose(left);
-    normalize_split_pose(right);
+    if let Some(right) = right {
+        normalize_split_pose(right);
+    }
     Ok(())
 }
 
@@ -357,27 +364,8 @@ impl Project {
         };
         for (source, node) in left.nodes.iter_mut().zip(&mut right.nodes) {
             let original = node.id;
-            self.ensure_unlocked(
-                &format!("node:{original}"),
-                &[
-                    LockKind::Content,
-                    LockKind::Timing,
-                    LockKind::Renderer,
-                    LockKind::Position,
-                    LockKind::Style,
-                ],
-            )?;
-            self.ensure_unlocked(
-                &format!("canvas-node:{original}"),
-                &[
-                    LockKind::Content,
-                    LockKind::Timing,
-                    LockKind::Renderer,
-                    LockKind::Position,
-                    LockKind::Style,
-                ],
-            )?;
-            split_node_motion(source, node, left_duration)?;
+            self.ensure_scene_motion_node_unlocked(original)?;
+            split_node_motion(source, Some(node), left_duration)?;
             node.id = remap(original)?;
             node.parent_id = node.parent_id.map(remap).transpose()?;
             for relation in &mut node.relations {
@@ -402,6 +390,18 @@ impl Project {
         }
         self.scenes.splice(index..=index, [left, right]);
         Ok(())
+    }
+
+    pub(crate) fn ensure_scene_motion_node_unlocked(&self, id: Uuid) -> Result<()> {
+        let kinds = &[
+            LockKind::Content,
+            LockKind::Timing,
+            LockKind::Renderer,
+            LockKind::Position,
+            LockKind::Style,
+        ];
+        self.ensure_unlocked(&format!("node:{id}"), kinds)?;
+        self.ensure_unlocked(&format!("canvas-node:{id}"), kinds)
     }
 
     fn require_unbound_split_scene(&self, scene_id: Uuid) -> Result<()> {

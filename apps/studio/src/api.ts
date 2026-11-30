@@ -1731,7 +1731,11 @@ export interface SceneTrimPreview {
   old_duration: RationalTime;
   new_duration: RationalTime;
   shifted_scenes: number;
+  animated_objects?: number;
 }
+
+const validTrimMotionCount = (value: number | undefined) =>
+  value === undefined || (Number.isSafeInteger(value) && value >= 0);
 
 const sceneTimingScope = (project: Project, revision: number) => ({
   project_id: project.id, generation: project.generation, branch_id: project.active_branch, revision,
@@ -1762,7 +1766,8 @@ export async function previewSceneTrimReverse(
       || change.source.duration?.num !== result.old_duration?.num || change.source.duration?.den !== result.old_duration?.den
       || change.duration?.num !== result.new_duration?.num || change.duration?.den !== result.new_duration?.den
       || !result.old_duration || !result.new_duration
-      || !Number.isSafeInteger(result.shifted_scenes) || result.shifted_scenes < 0) {
+      || !Number.isSafeInteger(result.shifted_scenes) || result.shifted_scenes < 0
+      || !validTrimMotionCount(result.animated_objects)) {
     throw new Error("The trim history preview does not match the original saved edit.");
   }
   return result;
@@ -1774,7 +1779,8 @@ export async function previewSceneTrim(project: Project, change: SceneTrimChange
   if (!result || result.scene_id !== change.scene_id || result.revision !== project.revision
       || result.at?.num !== change.at.num || result.at?.den !== change.at.den
       || !result.old_duration || !result.new_duration
-      || !Number.isSafeInteger(result.shifted_scenes) || result.shifted_scenes < 0) {
+      || !Number.isSafeInteger(result.shifted_scenes) || result.shifted_scenes < 0
+      || !validTrimMotionCount(result.animated_objects)) {
     throw new Error("The trim preview does not match the selected scene and frame.");
   }
   return result;

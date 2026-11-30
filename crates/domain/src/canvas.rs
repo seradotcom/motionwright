@@ -427,7 +427,7 @@ impl CanvasTransform {
     }
 }
 
-fn node_transform(node: &CanvasNode) -> CanvasTransform {
+pub(crate) fn node_transform(node: &CanvasNode) -> CanvasTransform {
     CanvasTransform {
         x: node.x,
         y: node.y,

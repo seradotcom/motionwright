@@ -40,7 +40,7 @@ mod scene_beat_timeline;
 mod scene_boundary;
 mod scene_split;
 mod scene_timing_guard;
-pub use scene_timing_guard::SceneTrimSource;
+pub use scene_timing_guard::{SceneTrimMotion, SceneTrimSource};
 mod semantic_graph;
 mod semantic_sfx;
 mod stage_capture;

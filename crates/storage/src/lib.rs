@@ -1659,7 +1659,8 @@ impl Store {
             });
         }
 
-        scene_trim::verify_scene_trim(&tx, &project, request_id, change)?;
+        let trim_inverse = scene_trim::verify_scene_trim(&tx, &project, request_id, change)?;
+        let trim_motion = scene_trim::capture_motion(&project, change, &trim_inverse)?;
         if let Change::UpsertSceneBoundary { boundary } = change {
             scene_boundary_target::verify_upsert_target(&tx, &project, boundary)?;
         }
@@ -1751,7 +1752,11 @@ impl Store {
         let result_sql_revision = i64::try_from(result_revision).map_err(|_| {
             DomainError::Invalid("project revision exceeds SQLite integer range".into())
         })?;
-        project.apply_change(change)?;
+        if trim_inverse.is_empty() {
+            project.apply_change(change)?;
+        } else {
+            project.apply_scene_trim_inverse(change, &trim_inverse)?;
+        }
         if let Change::EditPaidGeneration {
             edit: PaidGenerationEdit::Append { event, .. },
         } = change
@@ -1834,7 +1839,7 @@ impl Store {
             request_id: request_id.to_owned(),
             replayed: false,
         };
-        let result_json = serde_json::to_string(&outcome)?;
+        let result_json = scene_trim::encode_result(&outcome, &trim_motion)?;
         let binding_json = apply_receipt_binding::create_binding(
             &base,
             request_id,
