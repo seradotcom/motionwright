@@ -1,7 +1,7 @@
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
 import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory} from "./savedMotionCapture";
 import {parseSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
-import { parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
+import { MAX_BINARY_REVIEW_BYTES, parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
 import { applyDeliverySettingPropagation } from "./deliveryFamily";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
 import { requiresRendererFidelityReview } from "./rendererFidelityReview";
@@ -1680,12 +1680,16 @@ export async function prepareVerifiedNativeAvReview(
   const playback = parseNativeAvPlayback(data,{project,exportToken,deliverableId,masterSha256});
   if (playback.kind !== "bytes" || masterSha256 === null) return playback;
 
-  // Bind the exact bytes passed to the player, including legacy binary replies.
-  const bytes = Uint8Array.from(playback.bytes);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  const observed = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-  if (observed !== masterSha256) throw new Error("Native media playback does not match the selected original source.");
+  const bytes=await bindNativeReviewBytes(playback.bytes,masterSha256);
   return { kind: "bytes", bytes };
+}
+
+async function bindNativeReviewBytes(input:Uint8Array,masterSha256:string):Promise<Uint8Array>{
+  const bytes=Uint8Array.from(input);
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+  const observed=Array.from(digest,byte=>byte.toString(16).padStart(2,"0")).join("");
+  if(observed!==masterSha256) throw new Error("Native media playback does not match the selected original source.");
+  return bytes;
 }
 
 /** Reconstruct one original master reader from a durable receipt selector.
@@ -3174,10 +3178,21 @@ export async function prepareSavedNativeMuxReview(project:Project,deliverableId:
     request:{project_id:project.id,generation:project.generation,revision:project.revision,
       deliverable_id:deliverableId,mux_receipt_id:hint.mux_receipt_id,expected_master_sha256:hint.master_sha256},
   });
-  return parseNativeAvPlayback(data,{
+  const playback=parseNativeAvPlayback(data,{
     project,exportToken:null,deliverableId,masterSha256:hint.master_sha256,
     savedHybridFrameCount:hint.fps_num===30&&hint.fps_den===1?hint.frame_count:undefined,
   });
+  if(playback.kind!=="stream"||!playback.url.startsWith("motionwright-media://localhost/")
+    ||playback.sizeBytes>MAX_BINARY_REVIEW_BYTES) return playback;
+  // Saved mux discovery has already admitted this opaque review-only token.
+  // Only the small Session IPC may return original binary media.
+  const {export_token:reviewToken}=data as {export_token:string};
+  const {sizeBytes,sha256}=playback;
+  return {...playback,readSmallSavedMaster:async()=>{
+    const bytes=await readVerifiedNativeAvReview(project,reviewToken);
+    if(bytes.byteLength!==sizeBytes) throw new Error("Native media does not match the selected original length.");
+    return bindNativeReviewBytes(bytes,sha256);
+  }};
 }
 
 
