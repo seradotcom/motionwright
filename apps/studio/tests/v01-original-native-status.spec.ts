@@ -101,6 +101,9 @@ test("owner explicitly observes only original native job; no render restart or f
   await expect(originalStatus).toContainText("Results and media remain unverified.");
   await page.screenshot({ path: testInfo.outputPath("expanded-receipt.png") });
   await originalStatus.press("Tab");
+  const technical = row.getByText("Technical references", { exact: true });
+  await expect(technical).toBeFocused();
+  await technical.press("Tab");
   const back = row.getByRole("button", { name: "Back to receipts", exact: true });
   await expect(back).toBeFocused();
   await back.press("Enter");

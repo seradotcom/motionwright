@@ -70,7 +70,7 @@ test("leaving and returning to a source cannot revive its pending inventory",asy
 });
 
 
-test("Continuing a prepared first segment uses a fresh grant for its original request", async ({ page }) => {
+for (const segmentCount of [1, 2]) test(`Continuing a prepared ${segmentCount}-segment render uses its original request`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/tests/fixtures/saved-motion-capture.html");
   const original = await source(page);
@@ -85,7 +85,7 @@ test("Continuing a prepared first segment uses a fresh grant for its original re
     id: inventory.id,
     value: {
       ...original.inventory, capture: null,
-      continuation: { receipt_id: receipt, request_id: requestId, completed_segments: 0, segment_count: 2 },
+      continuation: { receipt_id: receipt, request_id: requestId, completed_segments: 0, segment_count: segmentCount },
     },
   });
   const panel = page.getByRole("region", { name: "Saved Motion Canvas capture" });
@@ -110,11 +110,17 @@ test("Continuing a prepared first segment uses a fresh grant for its original re
     effect_grant: "55555555-5555-4555-8555-555555555555",
   });
   const { receipt_id, capture_sha256, ...native } = original.result;
-  native.segments.push({ ...native.segments[0], segment_id: "second-segment", job_ref: "second-job" });
-  native.preview.push({ ...native.preview[0], segment_id: "second-segment", token: "66666666-6666-4666-8666-666666666666" });
+  if (segmentCount === 2) {
+    native.segments.push({ ...native.segments[0], segment_id: "second-segment", job_ref: "second-job" });
+    native.preview.push({ ...native.preview[0], segment_id: "second-segment", token: "66666666-6666-4666-8666-666666666666" });
+  }
   await page.evaluate(({ id, value }) => window.__SAVED_MOTION__.resolve(id, value), { id: run.id, value: native });
-  await expect.poll(() => page.evaluate(() => window.__SAVED_MOTION__.adopted()[0]?.segments.length)).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.__SAVED_MOTION__.adopted()[0]?.segments.length)).toBe(segmentCount);
   expect(await page.evaluate(() => window.__SAVED_MOTION__.readWait())).toBeNull();
   await expect(resume).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Check native multi-segment sources" })).toBeFocused();
+  const destination = segmentCount === 1
+    ? page.getByRole("region", { name: "Native render evidence", exact: true })
+    : page.getByRole("button", { name: "Check native multi-segment sources" });
+  await expect(destination).toBeFocused();
+  await expect(destination).toBeInViewport();
 });

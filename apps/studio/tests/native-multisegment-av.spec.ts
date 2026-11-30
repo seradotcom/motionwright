@@ -34,10 +34,12 @@ async function saveFixtureRecipe(page: RecipeFixturePage, group: "film" | "mix" 
 }
 
 
-for (const scenario of ["master", "captioned", "unconfirmed"] as const) {
+for (const scenario of ["master", "captioned", "unconfirmed", "unconfirmed-complete", "unconfirmed-by-job"] as const) {
 const captioned = scenario === "captioned";
-const unconfirmed = scenario === "unconfirmed";
+const unconfirmed = scenario.startsWith("unconfirmed");
 test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its original job and returns to Render"
+  + (scenario === "unconfirmed-complete" ? " with its completed capture"
+    : scenario === "unconfirmed-by-job" ? " through an exact job lookup" : "")
   : captioned ? "captioned MP4 remains review-only" : "final AV is source-token-bound, measured and export-authorized"), async ({ page }, info) => {
   // Synthetic IPC contract only. Real FFV1/AV mux and decoded audio gates are
   // independently executed in exact-SHA Semwright Broker CI, never faked here.
@@ -109,6 +111,8 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
         assemblies: Array<Record<string, unknown>>;
         exports: Array<Record<string, unknown>>;
         reviews: Array<Record<string, unknown>>; statusReads: string[]; effects: number; renders: number;
+        inventoryCase?: "wrong-receipt" | "wrong-request" | "partial" | "complete" | "by-job";
+        byJobReads?: number; continuations?: number; recoveries?: number;
         receiptState?: "full" | "acknowledged" | "segment" | "segment_verified" | "missing" | "terminal" | "read_error"; raceBeforeStart?: boolean };
     };
     shim.__MULTI_AV__ = { sources: [], assemblies: [], exports: [], reviews: [], statusReads: [], effects: 0, renders: 0 };
@@ -176,7 +180,52 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
           shim.__MULTI_AV__.effects++;
           return { token: "synthetic-effect-" + shim.__MULTI_AV__.effects };
         }
+        if (command === "saved_motion_capture_inventory" && renderRequest) {
+          const request = args?.request as { deliverable_id?: string; job?: { job_ref: string; start_request_id: string } };
+          const mode = shim.__MULTI_AV__.inventoryCase;
+          const ownReceipt = "11111111-1111-4111-8111-111111111111";
+          const another = "77777777-7777-4777-8777-777777777777";
+          const hint = { receipt_id: ownReceipt, capture_sha256: "b".repeat(64), segment_count: 2,
+            frame_count: 480, fps_num: original.frame_rate.num, fps_den: original.frame_rate.den };
+          const inventory = { schema: "motionwright.saved-motion-inventory/1", project_id: initial.project.id,
+            generation: original.generation, revision: original.revision, deliverable_id: original.deliverable_id, capture: null };
+          if (request.job) {
+            if (request.job.job_ref !== "mc:original" || request.job.start_request_id !== renderRequest + ":motion:0:render-start")
+              throw Error("Inventory lookup changed the verified job.");
+            shim.__MULTI_AV__.byJobReads = (shim.__MULTI_AV__.byJobReads ?? 0) + 1;
+            return { ...inventory, capture: mode === "by-job" ? hint : null };
+          }
+          if (request.deliverable_id !== original.deliverable_id) throw Error("Inventory lookup changed the verified profile.");
+          if (mode === "complete") return { ...inventory, capture: hint };
+          if (mode === "by-job") return { ...inventory, capture: { ...hint, receipt_id: another } };
+          return { ...inventory, continuation: {
+            receipt_id: mode === "wrong-receipt" ? another : ownReceipt,
+            request_id: mode === "wrong-request" ? another : renderRequest,
+            completed_segments: 1, segment_count: 2,
+          } };
+        }
+        if (command === "recover_saved_motion_capture" && renderRequest) {
+          const request = args?.request as { deliverable_id: string; receipt_id: string };
+          if (request.deliverable_id !== original.deliverable_id || request.receipt_id !== "11111111-1111-4111-8111-111111111111")
+            throw Error("Recovery requested another saved receipt.");
+          shim.__MULTI_AV__.recoveries = (shim.__MULTI_AV__.recoveries ?? 0) + 1;
+          return { ...original, receipt_id: request.receipt_id, capture_sha256: "b".repeat(64),
+            segments: original.segments.map((segment, index) => ({ ...segment,
+              job_ref: index === 0 ? "mc:original" : segment.job_ref,
+              artifact: { frame_count: segment.frame_count, manifest_sha256: "c".repeat(64) } })),
+            preview: original.segments.map((segment, index) => ({ segment_id: segment.segment_id,
+              scene_ids: segment.scene_ids, frame_count: segment.frame_count,
+              token: index === 0 ? "22222222-2222-4222-8222-222222222222" : "33333333-3333-4333-8333-333333333333" })),
+          };
+        }
         if (command === "render_motion_canvas") {
+          const continuation = args?.request as { request_id?: string; resume_receipt_id?: string };
+          if (continuation?.resume_receipt_id) {
+            if (continuation.request_id !== renderRequest || continuation.resume_receipt_id !== "11111111-1111-4111-8111-111111111111")
+              throw Error("Continuation changed the original request.");
+            shim.__MULTI_AV__.continuations = (shim.__MULTI_AV__.continuations ?? 0) + 1;
+            return structuredClone(original);
+          }
           if (shim.__MULTI_AV__.raceBeforeStart) {
             shim.__MULTI_AV__.raceBeforeStart = false;
             shim.__MULTI_AV__.receiptState = "segment";
@@ -249,6 +298,10 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
           }
           sessionStorage.setItem("test-original-verification", request.job.job_ref);
           await new Promise(resolve => setTimeout(resolve, 250));
+          if (!segment && sessionStorage.getItem("test-verify-error") === "1") {
+            sessionStorage.removeItem("test-verify-error");
+            throw Error("The saved output no longer matches the original receipt.");
+          }
           if (segment) {
             shim.__MULTI_AV__.receiptState = "segment_verified";
             return {
@@ -337,11 +390,24 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     await check.press("Enter");
     const observation = page.getByRole("status", { name: "Original native job status observation" });
     await expect(observation).toBeFocused();
-    await expect(observation).toContainText("Results and media remain unverified.");
+    await expect(observation).toContainText("Provider reports render complete");
+    await expect(observation).toContainText("Verify the original output to open it in Program.");
     const verify = page.getByRole("button", { name: "Verify original output", exact: true });
-    await expect(verify).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(verify).toBeFocused();
+    await expect(verify).toHaveClass(/button-primary/);
+    expect((await verify.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await verify.press("Enter");
-    await expect(page.getByRole("alert").filter({ hasText: "The original job has no complete saved preview yet." })).toBeVisible();
+    const pending = page.getByRole("status").filter({ hasText: "The original output is still pending." });
+    await expect(pending).toBeVisible();
+    await expect(verify).toHaveAccessibleDescription(await pending.innerText());
+    await expect(verify).toBeFocused();
+    await page.evaluate(() => sessionStorage.setItem("test-verify-error", "1"));
+    await verify.press("Enter");
+    const mismatch = page.getByRole("alert").filter({ hasText: "The saved output no longer matches the original receipt." });
+    await expect(mismatch).toBeVisible();
+    await expect(pending).toHaveCount(0);
+    await expect(verify).toHaveAccessibleDescription(await mismatch.innerText());
     await expect(verify).toBeFocused();
     expect(await page.evaluate(() => sessionStorage.getItem("test-original-verification"))).toBe("mc:original");
     await page.screenshot({ path: info.outputPath("original-render-receipt.png") });
@@ -435,11 +501,65 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     await expect(check).toBeFocused();
     await check.press("Enter");
     await expect(observation).toBeFocused();
+    await expect(observation).toContainText("Provider reports segment complete");
     const verifySegment = page.getByRole("button", { name: "Verify finished segment", exact: true });
+    await page.keyboard.press("Tab");
+    await expect(verifySegment).toBeFocused();
+    await expect(verifySegment).toHaveClass(/button-primary/);
     await verifySegment.press("Enter");
     const saved = page.getByRole("status").filter({ hasText: "1 of 2 segments verified." });
     await expect(saved).toBeFocused();
     await expect(verifySegment).toHaveCount(0);
+    const openSaved = page.getByRole("button", { name: "Open saved render in Deliver", exact: true });
+    await page.keyboard.press("Tab");
+    await expect(openSaved).toBeFocused();
+    const effectsBefore = await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").effects);
+    await openSaved.press("Enter");
+    const find = page.getByRole("button", { name: "Check saved render", exact: true });
+    const continueRender = page.getByRole("button", { name: "Continue render", exact: true });
+    const reopen = page.getByRole("button", { name: "Reopen saved capture", exact: true });
+    const back = page.getByRole("button", { name: "Back to jobs", exact: true });
+    await expect(find).toBeFocused();
+    await expect(find).toBeInViewport();
+    await expect(originalProfile).toHaveAttribute("aria-pressed", "true");
+    for (const mode of ["wrong-receipt", "wrong-request"] as const) {
+      await page.evaluate(mode => { Reflect.get(window, "__MULTI_AV__").inventoryCase = mode; }, mode);
+      await find.press("Enter");
+      const changed = page.getByRole("alert").filter({ hasText: "The original saved render could not be confirmed." });
+      await expect(changed).toBeFocused();
+      await expect(continueRender).toHaveCount(0);
+      await expect(reopen).toHaveCount(0);
+    }
+    await back.press("Enter");
+    await expect(openSaved).toBeFocused();
+    await expect(saved).toBeVisible();
+    await openSaved.press("Enter");
+    await expect(find).toBeFocused();
+    const branch = scenario === "unconfirmed-by-job" ? "by-job"
+      : scenario === "unconfirmed-complete" ? "complete" : "partial";
+    await page.evaluate(branch => { Reflect.get(window, "__MULTI_AV__").inventoryCase = branch; }, branch);
+    await find.press("Enter");
+    if (branch === "partial") {
+      await expect(continueRender).toBeEnabled();
+      await expect(reopen).toHaveCount(0);
+      await expect(page.getByText("1 of 2 segments verified.", { exact: true })).toBeVisible();
+      await page.screenshot({ path: info.outputPath("verified-render-handoff.png") });
+      expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").effects)).toBe(effectsBefore);
+      await continueRender.press("Enter");
+      await expect(page.getByRole("button", { name: "Check native multi-segment sources", exact: true })).toBeFocused();
+      expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").continuations)).toBe(1);
+      expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").effects)).toBe(effectsBefore + 1);
+    } else {
+      await expect(page.getByText("Saved render completed", { exact: true })).toBeVisible();
+      await expect(continueRender).toHaveCount(0);
+      await expect(reopen).toBeEnabled();
+      await page.screenshot({ path: info.outputPath("verified-render-handoff.png") });
+      await reopen.press("Enter");
+      await expect(page.getByText("Saved native capture reopened:", { exact: false })).toBeFocused();
+      expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").recoveries)).toBe(1);
+      expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").byJobReads)).toBe(branch === "by-job" ? 3 : 2);
+      expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").effects)).toBe(effectsBefore);
+    }
     await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
     return;
   }

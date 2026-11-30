@@ -1,4 +1,4 @@
-import type {MotionCanvasRenderEvidence,Project} from "./types";
+import type {MotionCanvasRenderEvidence,ProductionJobProjection,Project} from "./types";
 
 export interface SavedMotionCaptureHint {
   receipt_id:string;
@@ -13,6 +13,11 @@ export interface SavedMotionContinuationHint {
   request_id: string;
   completed_segments: number;
   segment_count: number;
+}
+
+export interface SavedMotionCaptureHandoff {
+  hint: SavedMotionContinuationHint;
+  job: Pick<ProductionJobProjection, "job_ref" | "root_request_id">;
 }
 
 export interface SavedMotionCaptureInventory {

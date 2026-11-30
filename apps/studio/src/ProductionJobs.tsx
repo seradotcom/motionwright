@@ -17,6 +17,7 @@ import {
 import { createNativeAvReadGuard } from "./nativeAvAudioQc";
 import { nativeFrameAtPlayhead } from "./nativeFrameSelection";
 import { seconds } from "./types";
+import type { SavedMotionCaptureHandoff, SavedMotionContinuationHint } from "./savedMotionCapture";
 import { RECEIPT_RECHECK_MS, shouldAutoRecheckReceipts } from "./jobRefresh";
 import { nativeRecoveryWarning } from "./nativeRecovery";
 import { normalizeEditorSearch } from "./editorCommandSearch";
@@ -134,9 +135,24 @@ const jobsScopeText = {
   profile: "Show profile jobs",
 };
 
+const savedRenderCopy = {
+  progress: (completed: number, total: number) => completed + " of " + total + " segments verified.",
+  help: "Check the saved render in Deliver before continuing the remaining segments.",
+  open: "Open saved render in Deliver",
+  segmentComplete: "Provider reports segment complete",
+  segmentVerified: "Original segment verified.",
+  unchecked: "Verify the original output to open it in Program.",
+  verify: "Verify original output",
+  verifying: "Verifying original output…",
+  pending: "The original output is still pending. Try verification again shortly.",
+} as const;
+
+type PreviewReadIssue = { kind: "pending" | "error"; message: string };
+
 export interface JobsReturnView {
   jobKey: string;
-  launcher: "preview" | "profile";
+  launcher: "preview" | "profile" | "continuation";
+  continuation?: SavedMotionCaptureHandoff;
   query: string;
   hybridShowsAll?: boolean;
   recent: { jobs: ProductionJobProjection[]; readAt: string | null; error: string | null };
@@ -154,7 +170,8 @@ export interface JobsReturnView {
 function JobRow({
   job, open, onSelect, desktopMode, readingOriginal, originalReadUnavailable, originalRead, onReadOriginalStatus,
   onCloseMlt, closeBusy, closePending, closure,
-  onOpenPreview, previewBusy, previewPending, previewError, previewMessage, focusPreviewMessage, previewButtonRef,
+  onOpenPreview, previewBusy, previewPending, previewIssue, continuation, onOpenContinuation, continuationButtonRef,
+  focusPreviewMessage, previewButtonRef,
   sourceProfile, onOpenProfile, profileButtonRef, focusOnOpen, onOpenFocusHandled,
 }: {
   job: ProductionJobProjection;
@@ -177,8 +194,10 @@ function JobRow({
   onOpenPreview: (job: ProductionJobProjection, verifyWait?: boolean) => void;
   previewBusy: boolean;
   previewPending: boolean;
-  previewError?: string;
-  previewMessage?: string;
+  previewIssue?: PreviewReadIssue;
+  continuation?: SavedMotionContinuationHint;
+  onOpenContinuation?: () => void;
+  continuationButtonRef?: Ref<HTMLButtonElement>;
   focusPreviewMessage?: boolean;
   previewButtonRef?: Ref<HTMLButtonElement>;
 }) {
@@ -187,6 +206,11 @@ function JobRow({
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const statusButton = useRef<HTMLButtonElement>(null);
   const statusResult = useRef<HTMLDivElement>(null);
+  const verificationStep = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const step = verificationStep.current;
+    if (previewIssue && step?.contains(document.activeElement)) step.scrollIntoView({ block: "nearest" });
+  }, [previewIssue]);
   const opening = useRef(false);
   useEffect(() => {
     if (open && (opening.current || focusOnOpen)) {
@@ -200,10 +224,10 @@ function JobRow({
       statusResult.current?.focus();
     }
   }, [originalRead]);
-  const previewStatus = useRef<HTMLParagraphElement>(null);
+  const previewStatus = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focusPreviewMessage) previewStatus.current?.focus();
-  }, [focusPreviewMessage, previewMessage]);
+  }, [focusPreviewMessage, continuation]);
   const progress = job.progress && (job.progress.total == null
     ? String(job.progress.completed) : job.progress.completed + " / " + job.progress.total);
   const checkOriginal = desktopMode && canCheckOriginalStatus(job);
@@ -213,7 +237,7 @@ function JobRow({
     ? observation.provider_state : "unknown";
   const localWait = localMotionWaitEnded(job);
   const canVerifyWait = checkOriginal && !!job.source_profile_id
-    && (!!job.full_motion_render || localWait) && !previewMessage
+    && (!!job.full_motion_render || localWait) && !continuation
     && observedState === "succeeded_unverified";
   const closeReceipt = () => {
     onSelect(false);
@@ -247,14 +271,58 @@ function JobRow({
             <p>r{job.revision} <span>{profile}</span></p>
           </header>
           {job.cancellation_requested && job.state !== "cancelled" && <p>Cancellation is not confirmed.</p>}
+          {localWait && <p id={detailId + "-local-wait"}>Studio stopped waiting. The original result is still unconfirmed.</p>}
+          {checkOriginal && !continuation && <button type="button" ref={statusButton}
+            className={canVerifyWait ? "button job-check-original" : "button button-primary job-check-original"}
+            aria-describedby={localWait ? detailId + "-local-wait" : undefined}
+            aria-label="Check original native job status" aria-busy={readingOriginal} aria-disabled={originalReadUnavailable}
+            onClick={event => onReadOriginalStatus(job, event.currentTarget)}>
+            {readingOriginal ? "Reading original status…" : "Check original status"}
+          </button>}
+          {originalRead && !continuation && <div ref={statusResult} tabIndex={-1} className="job-original-result"
+            role={originalRead.error ? "alert" : "status"}
+            aria-label={originalRead.error ? "Original native status read not confirmed" : "Original native job status observation"}>
+            {originalRead.error ? <><strong>Original status unavailable</strong><p>{originalRead.error}</p></> : observation && <>
+              <strong>{job.full_motion_render === "segment" && observedState === "succeeded_unverified"
+                ? savedRenderCopy.segmentComplete : originalProviderStatus[observedState] ?? originalProviderStatus.unknown}</strong>
+              {observedState === "succeeded_unverified" && <p>{canVerifyWait
+                ? (job.full_motion_render === "segment" ? "Verify the finished segment to check what remains." : savedRenderCopy.unchecked)
+                : "Results and media remain unverified."}</p>}
+              {observedState === "unknown" && observation.diagnostic === "original_connection_changed" &&
+                <p>Select the original Semwright connection to check this job.</p>}
+            </>}
+          </div>}
+          {canVerifyWait && <div className="job-verification-step" ref={verificationStep}>
+            <button type="button" className="button button-primary job-check-original" ref={previewButtonRef}
+              aria-disabled={previewBusy} aria-busy={previewPending}
+              aria-describedby={previewIssue ? detailId + "-preview-issue" : undefined}
+              onClick={() => { if (!previewBusy) onOpenPreview(job, true); }}>
+              {job.full_motion_render === "segment"
+                ? previewPending ? "Verifying segment…" : "Verify finished segment"
+                : previewPending ? savedRenderCopy.verifying : savedRenderCopy.verify}
+            </button>
+            {previewIssue && <p id={detailId + "-preview-issue"} className="job-verification-feedback"
+              role={previewIssue.kind === "error" ? "alert" : "status"}>{previewIssue.message}</p>}
+          </div>}
+          {continuation && <>
+            <div className="job-original-result" id={detailId + "-verified"} ref={previewStatus} tabIndex={-1} role="status">
+              <strong>{savedRenderCopy.progress(continuation.completed_segments, continuation.segment_count)}</strong>
+              <p>{savedRenderCopy.help}</p>
+            </div>
+            {onOpenContinuation && <button type="button" ref={continuationButtonRef}
+              className="button button-primary job-check-original" aria-describedby={detailId + "-verified"}
+              onClick={onOpenContinuation}>{savedRenderCopy.open}</button>}
+          </>}
           <dl className="job-detail-facts">
             <div><dt>Provider</dt><dd>{providerLabel(job.provider)}</dd></div>
             <div><dt>Applicability</dt><dd>{job.applicability === "current" ? "Applies to open revision" : "Historical result"}</dd></div>
             <div><dt>{observationLabel(job)}</dt><dd>{observedAt(job.last_observed_at)}</dd></div>
             {progress != null && <div><dt>Progress</dt><dd>{progress}</dd></div>}
-            <div><dt>Output</dt><dd>{job.result_available ? "Original result recorded. " : ""}
+            <div><dt>Output</dt><dd>{continuation ? savedRenderCopy.segmentVerified : <>
+              {job.result_available ? "Original result recorded. " : ""}
               {job.artifact_available ? "Artifact recorded. Bytes unchecked in this view."
-                : job.result_available ? "No artifact recorded." : "No output recorded"}</dd></div>
+                : job.result_available ? "No artifact recorded." : "No output recorded"}
+            </>}</dd></div>
             <div><dt>Local observations</dt><dd>{job.local_observations}</dd></div>
             {job.provider_generation != null && <div><dt>Provider generation</dt><dd>{job.provider_generation}</dd></div>}
           </dl>
@@ -265,35 +333,11 @@ function JobRow({
               {job.source_profile_id && <div><dt>Source profile ID</dt><dd className="mono">{job.source_profile_id}</dd></div>}
             </dl>
           </details>
-          {localWait && <p id={detailId + "-local-wait"}>Studio stopped waiting. The original result is still unconfirmed.</p>}
-          {checkOriginal && <button type="button" className="button button-primary job-check-original" ref={statusButton}
-            aria-describedby={localWait ? detailId + "-local-wait" : undefined}
-            aria-label="Check original native job status" aria-busy={readingOriginal} aria-disabled={originalReadUnavailable}
-            onClick={event => onReadOriginalStatus(job, event.currentTarget)}>
-            {readingOriginal ? "Reading original status…" : "Check original status"}
-          </button>}
-          {originalRead && <div ref={statusResult} tabIndex={-1} className="job-original-result"
-            role={originalRead.error ? "alert" : "status"}
-            aria-label={originalRead.error ? "Original native status read not confirmed" : "Original native job status observation"}>
-            {originalRead.error ? <><strong>Original status unavailable</strong><p>{originalRead.error}</p></> : observation && <>
-              <strong>{originalProviderStatus[observedState] ?? originalProviderStatus.unknown}</strong>
-              {observedState === "succeeded_unverified" && <p>Results and media remain unverified.</p>}
-              {observedState === "unknown" && observation.diagnostic === "original_connection_changed" &&
-                <p>Select the original Semwright connection to check this job.</p>}
-            </>}
-          </div>}
           <div className="job-detail-actions">
             <button type="button" className="button compact" onClick={closeReceipt}><ArrowLeft size={14} aria-hidden="true" /> Back to receipts</button>
             {onOpenProfile && <button type="button" className="button compact" ref={profileButtonRef}
               onClick={onOpenProfile}>Open source profile</button>}
-            {canVerifyWait && <button type="button" className="button compact" ref={previewButtonRef}
-              aria-disabled={previewBusy} aria-busy={previewPending}
-              onClick={() => { if (!previewBusy) onOpenPreview(job, true); }}>
-              {job.full_motion_render === "segment"
-                ? previewPending ? "Verifying segment…" : "Verify finished segment"
-                : previewPending ? "Verifying original preview…" : "Verify original output"}
-            </button>}
-            {desktopMode && canOpenOriginalPreview(job) && <button type="button" className="button compact"
+            {!continuation && desktopMode && canOpenOriginalPreview(job) && <button type="button" className="button compact"
               ref={previewButtonRef} aria-disabled={previewBusy} aria-busy={previewPending}
               onClick={() => { if (!previewBusy) onOpenPreview(job); }}>
               {previewPending ? "Verifying original preview…" : "Open original preview"}
@@ -302,8 +346,8 @@ function JobRow({
               disabled={closeBusy || (closure !== undefined && closure !== "confirmation_unavailable")}
               onClick={() => onCloseMlt(job)}>{closePending ? "Waiting for Broker…" : "Request MLT project closure"}</button>}
           </div>
-          {previewError && <p className="job-secondary-state" role="alert">{previewError}</p>}
-          {previewMessage && <p ref={previewStatus} tabIndex={-1} className="job-secondary-state" role="status">{previewMessage}</p>}
+          {!canVerifyWait && previewIssue && <p className="job-secondary-state"
+            role={previewIssue.kind === "error" ? "alert" : "status"}>{previewIssue.message}</p>}
           {closePending ? <p role="status" className="job-secondary-state">
             When prompted, answer in the original Semwright Broker approval console.
           </p> : closure && <p role="status" className="job-secondary-state">{mltCloseLabels[closure]}</p>}
@@ -390,7 +434,12 @@ export default function ProductionJobsWorkspace({
   const previewScopeRef = useRef(previewScope);
   previewScopeRef.current = previewScope;
   const activePreview = useRef<{ scope: string } | null>(null);
-  const [previewRead, setPreviewRead] = useState<{ scope: string; jobKey: string; busy: boolean; error?: string; message?: string; focusMessage?: boolean } | null>(null);
+  const [previewRead, setPreviewRead] = useState<{
+    scope: string; jobKey: string; busy: boolean; issue?: PreviewReadIssue;
+    continuation?: SavedMotionContinuationHint; focusMessage?: boolean;
+  } | null>(() => restoredView?.continuation ? {
+    scope: previewScope, jobKey: restoredView.jobKey, busy: false, continuation: restoredView.continuation.hint,
+  } : null);
   const currentPreviewRead = previewRead?.scope === previewScope ? previewRead : null;
   useEffect(() => () => {
     if (activePreview.current) previewGuard.current.cancel(activePreview.current);
@@ -718,8 +767,7 @@ export default function ProductionJobsWorkspace({
           clearWait(job.source_profile_id);
           setPreviewRead({
             scope: previewScope, jobKey, busy: false,
-            message: verified.completed_segments + " of " + verified.segment_count
-              + " segments verified. Continue the cut from the saved capture in Deliver.",
+            continuation: verified,
             focusMessage: launcher === document.activeElement,
           });
           refreshRef.current();
@@ -740,6 +788,11 @@ export default function ProductionJobsWorkspace({
           return verifyOriginal();
         });
       if (!inventory || !stillCurrent()) return;
+      if (verifyWait && !inventory.capture) {
+        setPreviewRead({ scope: previewScope, jobKey, busy: false,
+          issue: { kind: "pending", message: savedRenderCopy.pending } });
+        return;
+      }
       if (!inventory.capture || !inventory.deliverable_id) throw new Error("The original job has no complete saved preview yet.");
       if (job.source_profile_id && inventory.deliverable_id !== job.source_profile_id) {
         throw new Error("The original preview has a different saved profile.");
@@ -763,7 +816,7 @@ export default function ProductionJobsWorkspace({
       if (stillCurrent()) {
         const error = reason instanceof Error ? reason.message
           : typeof reason === "string" ? reason : "The original preview is unavailable.";
-        setPreviewRead({ scope: previewScope, jobKey, busy: false, error });
+        setPreviewRead({ scope: previewScope, jobKey, busy: false, issue: { kind: "error", message: error } });
       }
     } finally {
       previewGuard.current.cancel(ticket);
@@ -994,6 +1047,7 @@ export default function ProductionJobsWorkspace({
               const profile = sourceProfileFor(job);
               const restoredLauncher = restoredView?.jobKey === jobKey ? restoredView.launcher : null;
               const preview = currentPreviewRead?.jobKey === jobKey ? currentPreviewRead : null;
+              const savedRender = preview?.continuation;
               return <JobRow key={jobKey} job={job} open={selectedJobKey === jobKey}
                 onSelect={open => {
                   originalOpened.current = true;
@@ -1012,8 +1066,16 @@ export default function ProductionJobsWorkspace({
                 previewButtonRef={restoredLauncher === "preview" ? restoredButton : undefined}
                 previewBusy={currentPreviewRead?.busy === true}
                 previewPending={preview?.busy === true}
-                previewError={preview?.error}
-                previewMessage={preview?.message} focusPreviewMessage={preview?.focusMessage}
+                previewIssue={preview?.issue}
+                continuation={preview?.continuation} focusPreviewMessage={preview?.focusMessage}
+                onOpenContinuation={profile && savedRender ? () => onOpenProfile(profile.id, {
+                  ...rememberJobView(jobKey, "continuation"),
+                  continuation: {
+                    hint: savedRender,
+                    job: { job_ref: job.job_ref, root_request_id: job.root_request_id },
+                  },
+                }) : undefined}
+                continuationButtonRef={restoredLauncher === "continuation" ? restoredButton : undefined}
                 sourceProfile={profile?.name}
                 onOpenProfile={profile ? () => onOpenProfile(profile.id, rememberJobView(jobKey, "profile")) : undefined}
                 profileButtonRef={restoredLauncher === "profile" ? restoredButton : undefined}

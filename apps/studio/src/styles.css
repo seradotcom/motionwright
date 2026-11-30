@@ -4598,6 +4598,10 @@ select:focus {
 .deliver-view :is(#delivery-portable-project, #delivery-otio-cut-review) {
   scroll-margin-block-start: 12px;
 }
+.delivery-native-render-evidence:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
 .deliver-view .portable-plan strong {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -5186,8 +5190,9 @@ select:focus {
   font-weight: 650;
 }
 .saved-motion-capture { justify-items: start; }
-.saved-motion-capture > .button { min-block-size: 44px; }
-.saved-motion-capture > .button[aria-busy="true"] { cursor: progress; }
+.saved-capture-step { display: grid; justify-items: start; gap: 8px; min-inline-size: 0; scroll-margin-block: 8px; }
+.saved-motion-capture .button { min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
+.saved-motion-capture .button[aria-busy="true"] { cursor: progress; }
 .saved-capture-feedback {
   display: grid;
   gap: 4px;
@@ -6174,7 +6179,10 @@ select:focus {
 .job-identities { inline-size: 100%; color: var(--muted); font-size: 12px; }
 .job-identities summary { cursor: pointer; }
 .job-identities .job-detail-facts { margin-block-start: 9px; }
-.job-check-original { min-block-size: 44px; }
+.job-check-original { min-block-size: 44px; scroll-margin: 8px; }
+.job-verification-step { display: grid; justify-items: start; gap: 7px; scroll-margin-block: 8px; }
+.job-detail .job-verification-feedback[role="alert"] { color: var(--danger); }
+.saved-motion-capture { scroll-margin-block: 12px; }
 .job-check-original[aria-disabled="true"] { cursor: default; }
 .job-original-result {
   display: grid;

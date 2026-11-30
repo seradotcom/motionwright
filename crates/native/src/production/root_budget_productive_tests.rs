@@ -498,17 +498,38 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
             .len(),
         2
     );
+    let verified_job = capture.evidence().segments[0].job_ref.clone();
+    let verified_digest = capture.capture_sha256().to_owned();
     drop(coordinator);
     drop(reopened);
-    let coordinator =
-        ProductionCoordinator::new(StudioService::open(path).unwrap(), connection).unwrap();
-    assert!(
-        coordinator
-            .saved_motion_capture_inventory(project.id, &stamp, profile)
-            .unwrap()
-            .capture
-            .is_some()
+
+    let reopened = StudioService::open(path).unwrap();
+    let watermark = reopened.production_receipt_watermark(project.id).unwrap();
+    let coordinator = ProductionCoordinator::new(reopened.clone(), connection).unwrap();
+    let inventory = coordinator
+        .saved_motion_capture_inventory(project.id, &stamp, profile)
+        .unwrap();
+    let by_job = coordinator
+        .saved_motion_capture_for_job(project.id, &stamp, &original_key, &verified_job)
+        .unwrap();
+    assert_eq!(by_job.deliverable_id, profile);
+    assert_eq!(json!(&by_job.capture), json!(&inventory.capture));
+    let saved = by_job.capture.unwrap();
+    assert_eq!((saved.segment_count, saved.frame_count), (2, 120));
+    assert_eq!(saved.capture_sha256, verified_digest);
+    if completed == 1 {
+        assert_eq!(saved.receipt_id, partial.receipt_id);
+    }
+    let recovered = coordinator
+        .recover_saved_motion_capture(project.id, &stamp, profile, saved.receipt_id)
+        .unwrap();
+    assert_eq!(recovered.capture_sha256(), verified_digest);
+    assert_eq!(recovered.evidence().segments[0].job_ref, verified_job);
+    assert_eq!(
+        reopened.production_receipt_watermark(project.id).unwrap(),
+        watermark
     );
+    assert_eq!(coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
