@@ -10,14 +10,16 @@ type Discovery = { kind: "idle" | "loading" | "error" }
 type ReopenOutcome = "reopened" | "unavailable" | "stale";
 
 export default function SavedMotionCapture({
-  project, deliverableId, blocked, busy, continuing, canContinue, hasCurrentCapture, onRecover, onContinue,
+  project, deliverableId, blocked, busy, continuing, admissionReady, waitingRequestId, hasCurrentCapture,
+  onRecover, onContinue,
 }: {
   project: Project;
   deliverableId: string;
   blocked: boolean;
   busy: boolean;
   continuing: boolean;
-  canContinue: boolean;
+  admissionReady: boolean;
+  waitingRequestId?: string;
   hasCurrentCapture: boolean;
   onRecover(hint: SavedMotionCaptureHint): Promise<ReopenOutcome>;
   onContinue(hint: SavedMotionContinuationHint): void;
@@ -40,6 +42,8 @@ export default function SavedMotionCapture({
   const reopenState = reopened?.key === key ? reopened.kind : null;
   const capture = state.kind === "ready" ? state.inventory.capture : null;
   const continuation = state.kind === "ready" && !hasCurrentCapture ? state.inventory.continuation : undefined;
+  const waitingForDifferentRender = Boolean(continuation && waitingRequestId && waitingRequestId !== continuation.request_id);
+  const canContinue = admissionReady && !waitingForDifferentRender;
   const loading = state.kind === "loading";
   const reopening = reopenState === "loading";
   const showReadResult = state.kind === "error" || (state.kind === "ready" && (!!capture || !!continuation || !hasCurrentCapture));
@@ -110,6 +114,7 @@ export default function SavedMotionCapture({
     {showReadResult && <div id={readId} ref={readResult} className="saved-capture-feedback" tabIndex={-1}
       role={state.kind === "error" ? "alert" : "status"}>
       {state.kind === "error" ? "Could not check the capture. Check the original connection and try again."
+        : waitingForDifferentRender ? "Check the other unconfirmed render before continuing this one."
         : continuation ? (continuation.completed_segments === 0 ? "Ready to continue the first segment."
           : <>{continuation.completed_segments} of {continuation.segment_count} segments verified.</>)
         : capture ? <><strong>Saved capture found</strong>

@@ -1377,7 +1377,11 @@ export default function DeliveryProfiles({
     if (destination) revealDeliverySection(destination);
   }, [busy, currentMotion, motionWaitKey]);
   const startNativeRender = (continuation?: SavedMotionContinuationHint) => {
-    if (!selected || !renderReady || !admissionReady || motionRenderWaits.read(motionWaitKey)
+    const hasConflictingWait = () => {
+      const wait = motionRenderWaits.read(motionWaitKey);
+      return wait !== null && wait.requestId !== continuation?.request_id;
+    };
+    if (!selected || !renderReady || !admissionReady || hasConflictingWait()
       || (!continuation && !firstRenderReady)) return;
     const launcher = document.activeElement;
     void run(continuation ? "continue-capture" : "render", async () => {
@@ -1412,13 +1416,17 @@ export default function DeliveryProfiles({
       const observeAdmission = async () => {
         const report = await readNativeProductionAdmission(project).catch(() => null);
         gesture.beforeDispatch();
-        if (!report || report.blocked || motionRenderWaits.read(motionWaitKey)) focusRecoveryFromRender();
+        if (!report || report.blocked || hasConflictingWait()) focusRecoveryFromRender();
         setAttemptRead({ key: attemptKey, report });
         return report;
       };
       const admission = await observeAdmission();
-      if (!admission || admission.blocked || motionRenderWaits.read(motionWaitKey)) return;
-      const result = await renderMotionCanvas(project, selected.id, options, gesture.beforeDispatch, continuation)
+      if (!admission || admission.blocked || hasConflictingWait()) return;
+      const beforeDispatch = () => {
+        gesture.beforeDispatch();
+        if (hasConflictingWait()) throw new Error("Check the other unconfirmed render before continuing.");
+      };
+      const result = await renderMotionCanvas(project, selected.id, options, beforeDispatch, continuation)
         .catch(async (error: unknown) => {
           if (!(error instanceof MotionCanvasRenderUnconfirmed)) {
             if (gesture.stillCurrent() && (await observeAdmission())?.blocked) return null;
@@ -1426,7 +1434,9 @@ export default function DeliveryProfiles({
           }
           focusRecoveryFromRender();
           const requestId = error.requestId;
-          motionRenderWaits.save(motionWaitKey, { requestId, jobRefs: [] });
+          const retained = motionRenderWaits.read(motionWaitKey);
+          if (retained && retained.requestId !== requestId) return null;
+          motionRenderWaits.save(motionWaitKey, { requestId, jobRefs: retained?.jobRefs ?? [] });
           const jobs = await readOriginalMotionJobs(selected.id, requestId).catch(() => []);
           const current = motionRenderWaits.read(motionWaitKey);
           if (current?.requestId === requestId && jobs.some(job => !hasTerminalMotionObservation(job))) {
@@ -1442,6 +1452,9 @@ export default function DeliveryProfiles({
           || result.revision !== project.revision || result.deliverable_id !== selected.id
           || result.segments.length !== continuation.segment_count) {
           throw new Error("The completed capture differs from the saved cut.");
+        }
+        if (motionRenderWaits.read(motionWaitKey)?.requestId === continuation.request_id) {
+          motionRenderWaits.save(motionWaitKey, null);
         }
         if (launcher === document.activeElement) completedContinuationFocus.current = motionWaitKey;
       }
@@ -2158,8 +2171,9 @@ export default function DeliveryProfiles({
               )}
               {desktopMode && <SavedMotionCapturePanel project={project} deliverableId={selected.id}
                 blocked={!renderReady} busy={busy !== null}
-                continuing={busy === "continue-capture"} canContinue={admissionReady && !originalRender}
-                hasCurrentCapture={!!currentMotion} onRecover={reopenSavedCapture} onContinue={startNativeRender} />}
+                continuing={busy === "continue-capture"} admissionReady={admissionReady}
+                waitingRequestId={originalRender?.requestId} hasCurrentCapture={!!currentMotion}
+                onRecover={reopenSavedCapture} onContinue={startNativeRender} />}
               {currentMotion && currentMotion.segments.length > 1 && (
                 <div className="delivery-multi-source" role="region"
                   aria-label="Multi-segment native MLT source readiness">
