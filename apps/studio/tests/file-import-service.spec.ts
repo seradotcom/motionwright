@@ -517,7 +517,7 @@ test("real portable handoff preserves authored audio, isolates an old import req
   const bundle = info.outputPath("portable-import-continuity.motionwright");
   await button(page, "Deliver").click(); await field(page, "Portable export path").fill(bundle);
   await button(page, "Export bundle").click();
-  await expect(page.locator(".portable-project .portable-message")).toContainText("Portable bundle written to");
+  await expect(page.locator(".portable-project .portable-message")).toContainText("Bundle exported");
   const manifestBytes = await readFile(join(bundle, "manifest.json"));
   const manifest = JSON.parse(manifestBytes.toString()) as {
     backup: { project: Project }; blobs: { relative_path: string; sha256: string; size_bytes: number }[];
@@ -544,7 +544,8 @@ test("real portable handoff preserves authored audio, isolates an old import req
     await targetPage.goto("/");
     // The remembered source project is absent from this store. Select the
     // actual target project through Library without erasing recovery data.
-    await expect(targetPage.getByRole("alert", { name: "Project open error" })).toContainText("project not found");
+    await expect(targetPage.getByRole("alert", { name: "Project open error" })).toContainText("The requested saved project is unavailable.");
+    await button(targetPage, "Open project library").click();
     await expect(targetPage.getByRole("heading", { name: "Project library", exact: true })).toBeVisible();
     await button(targetPage, "Open " + targetOriginal.title).click();
     await revision(targetPage, targetOriginal.revision);
@@ -576,7 +577,8 @@ test("real portable handoff preserves authored audio, isolates an old import req
     await expect(button(targetPage, "Check original import")).toBeDisabled();
     const secondPath = info.outputPath("portable-owned-pcm-B.wav"); await writeFile(secondPath, pcm(390));
     await importVoiceUi(targetPage, secondPath, "Portable measured take B");
-    await expect(targetPage.getByText("Voice import blocked.", { exact: true })).toBeVisible();
+    await expect(targetPage.getByRole("region", { name: "Voice and transcript" }).getByRole("alert"))
+      .toContainText("This project has a retained import.");
     expect(requests(target, "import_voice_file")).toEqual([]);
     expect(await target.project(donor.id)).toEqual(restored);
     expect((await copies(targetPage, project.id))[0].raw).toBe(originalCopy.raw);

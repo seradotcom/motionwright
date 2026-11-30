@@ -1151,7 +1151,11 @@ function DeliverView({
   const bundlePlan = bundleInspection && bundleInspection.path === importPath.trim()
     ? bundleInspection.plan : null;
   const [portableBusy, setPortableBusy] = useState<"export" | "inspect" | "import" | "choose" | "choose_export" | "verify_export" | null>(null);
-  const [portableStatus, setPortableStatus] = useState<string | null>(null);
+  const [portableStatus, setPortableStatus] = useState<
+    | { kind: "export"; title: string; summary: string; destination: string }
+    | { kind: "import"; title: string }
+    | null
+  >(null);
   const [portableError, setPortableError] = useState<string | null>(null);
 
   const destinationPickerTurn = useRef(0);
@@ -1192,11 +1196,12 @@ function DeliverView({
       setPortableStatus(null);
       const result = await verifyProjectBundleExport(project, path);
       if (destinationPickerTurn.current !== turn) return;
-      setPortableStatus(
-        "Verified existing bundle against saved r" + project.revision + ". The saved project, journal and " +
-        result.blob_count + " original CAS blobs (" + formatByteCount(result.total_blob_bytes) + ") match at " +
-        result.destination + ".",
-      );
+      setPortableStatus({
+        kind: "export",
+        title: "Verified existing bundle against saved r" + project.revision,
+        summary: "Project, history and original files match.",
+        destination: result.destination,
+      });
     } catch (reason) {
       if (destinationPickerTurn.current === turn) {
         setPortableError(reason instanceof Error ? reason.message : String(reason));
@@ -1250,16 +1255,14 @@ function DeliverView({
     try {
       const result = await exportProjectBundle(project, exportPath.trim());
       assertPortableExportReceipt(portableReport, result);
-      setPortableStatus(
-        "Portable bundle written to " + result.destination + ". Saved r" +
-        portableReport.revision + " with " + result.blob_count + " original CAS blobs (" +
-        formatByteCount(result.total_blob_bytes) + "). " +
-        portableReport.saved_lock_count + " saved locks and " +
-        portableReport.saved_measured_table_count + " measured tables remain in the project document." +
-        (portableReport.external.length
-          ? " " + portableReport.external.length + " external runtime, editor, extension, integration or font prerequisite(s) need review after import."
-          : ""),
-      );
+      setPortableStatus({
+        kind: "export",
+        title: "Bundle exported",
+        summary: "Saved r" + portableReport.revision + " with " + result.blob_count +
+          (result.blob_count === 1 ? " original file" : " original files") +
+          " (" + formatByteCount(result.total_blob_bytes) + ").",
+        destination: result.destination,
+      });
     } catch (reason) {
       setPortableError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -1275,10 +1278,11 @@ function DeliverView({
     setPortableError(null);
     try {
       const imported = await onImportBundle(inspected.path, inspected.plan);
-      setPortableStatus(
-        "Imported " + imported.title + " at revision " + imported.revision +
-        " with a fresh execution generation.",
-      );
+      setPortableStatus({
+        kind: "import",
+        title: "Imported " + imported.title + " at revision " + imported.revision +
+          " with a fresh execution generation.",
+      });
       setBundleInspection(null);
     } catch (reason) {
       setPortableError(reason instanceof Error ? reason.message : String(reason));
@@ -1352,7 +1356,10 @@ function DeliverView({
               value={exportPath}
               disabled={!desktopMode || portableBusy !== null}
               placeholder="/absolute/path/project.motionwright"
-              onChange={(event) => setExportPath(event.target.value)}
+              onChange={(event) => {
+                setExportPath(event.target.value);
+                setPortableStatus(status => status?.kind === "export" ? null : status);
+              }}
             />
           </label>
           <div className="portable-actions">
@@ -1376,6 +1383,26 @@ function DeliverView({
               </button>
             )}
           </div>
+        </div>
+
+        <div className="portable-export-feedback">
+          <div role="status" aria-atomic="true">
+            {portableStatus?.kind === "export" && (
+              <div className="portable-message success">
+                <CircleCheck size={16} aria-hidden="true" />
+                <div>
+                  <strong>{portableStatus.title}</strong>
+                  <span>{portableStatus.summary}</span>
+                </div>
+              </div>
+            )}
+          </div>
+          {portableStatus?.kind === "export" && (
+            <details className="portable-export-destination">
+              <summary>Show destination</summary>
+              <p>{portableStatus.destination}</p>
+            </details>
+          )}
         </div>
 
         <div className="portable-operation import-operation">
@@ -1449,10 +1476,10 @@ function DeliverView({
             <span>{portableError}</span>
           </div>
         )}
-        {portableStatus && (
+        {portableStatus?.kind === "import" && (
           <div className="portable-message success" role="status">
-            <CircleCheck size={15} />
-            <span>{portableStatus}</span>
+            <CircleCheck size={15} aria-hidden="true" />
+            <span>{portableStatus.title}</span>
           </div>
         )}
         <div className="portable-plan" aria-label="Portable original source coverage">
