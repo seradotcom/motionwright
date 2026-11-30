@@ -388,8 +388,10 @@ class AtspiBridge:
             raise ProbeError("DEADLINE")
         return function(*arguments)
 
-    def children(self, node):
+    def children(self, node, *, count_may_be_pending=False):
         count = self.call(node.get_child_count)
+        if count_may_be_pending and count == -1:
+            raise NotReady("ACCESSIBLE_CHILD_COUNT_PENDING")
         if count < 0 or count > MAX_NODES:
             raise ProbeError("ACCESSIBLE_CHILD_LIMIT")
         result = [self.call(node.get_child_at_index, i) for i in range(count)]

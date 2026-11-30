@@ -290,8 +290,9 @@ def saved_review_player(bridge, binding, section):
             and "visible" in current.states and "defunct" not in current.states,
             "AAC31 saved review panel changed after selection")
     same_window(bridge, binding, current)
+    children = bridge.children(current.node, count_may_be_pending=True)
     panel = ui.unique(
-        [view for view in map(bridge.view, bridge.children(current.node))
+        [view for view in map(bridge.view, children)
          if view.role == "section" and view.name == PLAYER_REGION
          and "visible" in view.states and "defunct" not in view.states],
         "AAC31_VIDEO_REVIEW",
@@ -489,7 +490,7 @@ def operate_window(request, phase, binding, bridge, journal, gdk, database, outp
         wait_for(bridge, lambda: exact(bridge, binding, master.sha256, within=completed.node))
         find_saved_original(bridge, binding, journal)
     section = select_saved_original(bridge, binding, journal, master)
-    player = wait_for(bridge, lambda: saved_review_player(bridge, binding, section))
+    player = wait_for(bridge, lambda: saved_review_player(bridge, binding, section), seconds=30)
     same_window(bridge, binding, player)
     played = None
     if phase in {"render", "play-retained"}:
