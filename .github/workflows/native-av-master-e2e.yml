@@ -178,6 +178,8 @@ jobs:
             | tee -a verification/native-av-master-e2e/job-integrity-test.log
           cargo test --locked -p motionwright-service --lib orphan_motion_result_cannot_prove_success_without_acknowledged_start -- --nocapture \
             | tee -a verification/native-av-master-e2e/job-integrity-test.log
+          cargo test --locked -p motionwright-service --lib jobs::tests::motion_wait_deadline_retains_the_acknowledged_job_without_claiming_a_terminal_state -- --exact \
+            | tee -a verification/native-av-master-e2e/job-integrity-test.log
           python3 - <<'PY'
           import hashlib, json, os
           from pathlib import Path
@@ -190,6 +192,7 @@ jobs:
           assert "forged_status_or_result_must_never_become_native_render_evidence" in contents
           assert "foreign_motion_status_or_result_is_unknown_in_studio_and_sdk_job_projection" in contents
           assert "orphan_motion_result_cannot_prove_success_without_acknowledged_start" in contents
+          assert "test jobs::tests::motion_wait_deadline_retains_the_acknowledged_job_without_claiming_a_terminal_state ... ok" in contents
           (root / "job-integrity-contract.json").write_text(json.dumps({
               "schema":"motionwright.synthetic-job-identity-conformance/1",
               "motionwright_sha":os.environ["GITHUB_SHA"],

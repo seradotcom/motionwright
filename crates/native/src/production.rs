@@ -11,8 +11,8 @@ use motionwright_domain::{
 };
 use motionwright_manim_profile::ManimRenderProfile;
 use motionwright_service::{
-    MAX_BRAND_FONT_BYTES, RootBudgetUnits, RootDispatchBudgetInput, RootDispatchBudgetOutcome,
-    RootOperationBudget, RootOperationBudgetInput, StudioService,
+    MAX_BRAND_FONT_BYTES, MOTION_RENDER_WAIT_RECEIPT, RootBudgetUnits, RootDispatchBudgetInput,
+    RootDispatchBudgetOutcome, RootOperationBudget, RootOperationBudgetInput, StudioService,
 };
 use motionwright_storage::{ProductionReceipt, ProductionReceiptInput};
 use semwright_media_time::Rate;
@@ -2602,6 +2602,7 @@ impl SceneRequestFamily {
                         | "plan"
                         | "apply"
                         | "render-start"
+                        | "render-wait"
                         | "render-result"
                         | "verify"
                 ) {
@@ -3985,6 +3986,31 @@ impl ProductionCoordinator {
         let mut poll = 0_u32;
         let terminal = loop {
             if Instant::now() >= deadline {
+                if let Some(start_receipt_id) =
+                    started.pointer("/receipt/id").and_then(Value::as_str)
+                {
+                    let payload = json!({
+                        "job_ref": job_ref,
+                        "start_receipt_id": start_receipt_id,
+                        "provider_generation": original_generation,
+                    });
+                    if let Ok(request_sha256) = request_digest(MOTION_RENDER_WAIT_RECEIPT, &payload)
+                    {
+                        // Recording the local deadline cannot settle the provider job.
+                        let _ = self
+                            .service
+                            .append_production_receipt(ProductionReceiptInput {
+                                project_id,
+                                generation: expected.generation,
+                                revision: expected.revision,
+                                request_id: format!("{prefix}:render-wait"),
+                                request_sha256,
+                                command: MOTION_RENDER_WAIT_RECEIPT.into(),
+                                stage: "outcome_unknown".into(),
+                                payload,
+                            });
+                    }
+                }
                 return Err(unconfirmed_started_motion_render(Error::new(
                     ErrorCode::Timeout,
                     "Motion Canvas render did not reach a terminal state before the bounded deadline",
