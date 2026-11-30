@@ -25,17 +25,31 @@ type TimelineDrag = { start: number; span: number; width: number } & (
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return <button type="button" className="icon-button" aria-label={label} title={label} onClick={onClick}>{children}</button>;
 }
-function TimelineSeekField({ playhead, duration, rate, mode, onSeek }: {
+type PlayheadEdge = "left" | "right";
+const playheadLocationText = {
+  left: (time: string) => "Locate playhead to the left at " + time,
+  right: (time: string) => "Locate playhead to the right at " + time,
+};
+
+function TimelineSeekField({ playhead, duration, rate, mode, outside, onSeek, onLocate }: {
   playhead: number; duration: number; rate: RationalTime; mode: TimecodeMode;
+  outside: PlayheadEdge | null;
   onSeek: (time: RationalTime) => void;
+  onLocate: () => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const locateFocused = useRef(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const open = draft !== null;
   const currentTimecode = formatTime(playhead, rate, mode);
+  const locateLabel = outside ? playheadLocationText[outside](currentTimecode) : undefined;
+
+  useLayoutEffect(() => {
+    if (!outside && locateFocused.current) trigger.current?.focus({ preventScroll: true });
+  }, [outside]);
 
   useEffect(() => {
     if (open) {
@@ -59,6 +73,16 @@ function TimelineSeekField({ playhead, duration, rate, mode, onSeek }: {
         if (open) close(true);
         else setDraft(currentTimecode);
       }}>{currentTimecode}</button>
+    <button type="button" className="timeline-locate-playhead" hidden={!outside}
+      aria-label={locateLabel} title={locateLabel}
+      onFocus={() => { locateFocused.current = true; }}
+      onBlur={() => { locateFocused.current = false; }}
+      onClick={() => {
+        trigger.current?.focus({ preventScroll: true });
+        onLocate();
+      }}>
+      {outside === "left" ? <ArrowLeft size={16} aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}
+    </button>
     {open && <form id={id} className="timeline-seek-form" aria-label="Seek timeline" onSubmit={event => {
       event.preventDefault();
       try {
@@ -350,8 +374,9 @@ export default function Timeline({
     return [...cuePoints, ...markerPoints].sort((a, b) => seconds(a.at) - seconds(b.at));
   }, [project.audio.cues, project.markers]);
   const position = (time: number) => ((time - windowRange.start) / windowRange.span) * 100 + "%";
-  const playheadPosition = playhead >= windowRange.start && playhead <= windowRange.end
-    ? `clamp(5px, ${position(playhead)}, calc(100% - 5px))` : null;
+  const outsidePlayhead: PlayheadEdge | null = playhead < windowRange.start ? "left"
+    : playhead > windowRange.end ? "right" : null;
+  const playheadPosition = !outsidePlayhead ? `clamp(5px, ${position(playhead)}, calc(100% - 5px))` : null;
   const extras = useMemo(() => timelineExtraTracks(project, selectedProfileId, selectedSceneId, rate),
     [project, selectedProfileId, selectedSceneId, rate]);
   const heights = [24, 36, packTimelineRanges(extras.object).height, 28,
@@ -359,6 +384,10 @@ export default function Timeline({
     28, 28, packTimelineRanges(extras.camera).height, 28, packTimelineRanges(extras.review).height];
   const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum,height) => sum + height,0) };
   const pan = (amount: number) => setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: timelineWindow(duration,current).start + amount }).start }));
+  const revealPlayhead = () => setView(current => {
+    const { span } = timelineWindow(duration, current);
+    return { ...current, start: timelineWindow(duration, { ...current, start: playhead - span / 2 }).start };
+  });
   const zoom = (value: number) => setView(current => zoomTimeline(current, duration, value, Math.max(windowRange.start, Math.min(windowRange.end, playhead))));
   const scrub = (drag: Extract<TimelineDrag, { kind: "seek" }>, clientX: number, commit: boolean) => {
     try {
@@ -458,7 +487,7 @@ export default function Timeline({
   return (
     <section id="studio-timeline" hidden={hidden} ref={panelRef} className={"timeline-panel timeline-with-navigation"
       + (view.expanded ? " timeline-expanded" : "") + (scrollShell ? " timeline-shell-scroll" : "")}
-      aria-label="Timeline" style={{ minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
+      aria-label="Timeline" data-playhead-outside={outsidePlayhead ?? undefined} style={{ minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
       <TimelineResizeHandle controls={timelineBodyId} height={panelHeight} min={minPanelHeight} max={maxPanelHeight}
         onResize={height => setView(current => ({ ...current, height }))} />
       <div className="timeline-header">
@@ -528,7 +557,8 @@ export default function Timeline({
             <Plus size={12} /> Marker
           </button>
           <TimelineSeekField key={rate.num + "/" + rate.den + "/" + mode}
-            playhead={playhead} duration={duration} rate={rate} mode={mode} onSeek={seekToAddress} />
+            playhead={playhead} duration={duration} rate={rate} mode={mode}
+            outside={outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead} />
         </div>
       </div>
       <div className="timeline-navigation" aria-label="Timeline view controls">
@@ -569,8 +599,7 @@ export default function Timeline({
               <input type="range" aria-label="Timeline pan" min={0} max={Math.max(0,duration - windowRange.span)} step="any"
                 value={windowRange.start} onChange={event => setView(current => ({ ...current,start:Number(event.target.value) }))}/>
               <button className="button compact" aria-label="Pan timeline later" disabled={windowRange.end >= duration} onClick={() => pan(windowRange.span / 2)}><ArrowRight size={14} aria-hidden="true" /></button>
-              <button className="button compact" onClick={() => setView(current => ({ ...current,
-                start: timelineWindow(duration,{...current,start:playhead-windowRange.span/2}).start }))}>Show playhead</button>
+              <button className="button compact" onClick={revealPlayhead}>Show playhead</button>
             </div>}
             <div className="timeline-tool-group" role="group" aria-label="View settings">
               <label>Snap <select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
