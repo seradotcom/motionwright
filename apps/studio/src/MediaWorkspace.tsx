@@ -46,6 +46,9 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   const [selectedId, setSelectedId] = useState<string | null>(restoredSource?.assetId ?? originalAssetId ?? null);
   const [importOpen, setImportOpen] = useState(desktopMode && originalAssetId === null && !restoredSource);
   const heading = useRef<HTMLHeadingElement>(null);
+  const importLauncher = useRef<HTMLButtonElement>(null);
+  const returnLauncher = useRef<HTMLButtonElement>(null);
+  const focusAfterImport = useRef(false);
   const restoredLauncher = useRef<HTMLButtonElement>(null);
   const entered = useRef(false);
   const layout = useRef<HTMLDivElement>(null);
@@ -65,6 +68,11 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     if (originalAssetId || restoredSource) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (restoredSource) onRestoredSource?.();
   }, [originalAssetId, assets, restoredSource, onRestoredSource]);
+  useLayoutEffect(() => {
+    if (busy || importOpen || !focusAfterImport.current) return;
+    focusAfterImport.current = false;
+    (returnLauncher.current ?? importLauncher.current)?.focus();
+  }, [busy, importOpen]);
   useLayoutEffect(() => {
     if (!revealDetail.current) return;
     revealDetail.current = false;
@@ -90,11 +98,11 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     <header className="workspace-heading">
       <h2 ref={heading} tabIndex={-1}>Media</h2>
       {(desktopMode || onReturnToCapture || returnToProduction) && <div className="media-header-actions">
-        {desktopMode && <button type="button" className="button button-primary" disabled={busy}
+        {desktopMode && <button type="button" className="button button-primary" ref={importLauncher} disabled={busy}
           aria-expanded={importOpen} onClick={() => setImportOpen(open => !open)}>
           {importOpen ? <X size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Import asset
         </button>}
-        {returnToProduction && <button type="button" className="button" disabled={busy} onClick={returnToProduction.action}>
+        {returnToProduction && <button type="button" className="button" ref={returnLauncher} disabled={busy} onClick={returnToProduction.action}>
           <ArrowLeft size={15} aria-hidden="true" /> {returnToProduction.label}
         </button>}
         {onReturnToCapture && <button type="button" className="button" disabled={busy} onClick={onReturnToCapture}>
@@ -103,7 +111,10 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
       </div>}
     </header>
     {desktopMode && importOpen && <div className="media-import">
-      {renderImport(() => setImportOpen(false))}
+      {renderImport(() => {
+        focusAfterImport.current = true;
+        setImportOpen(false);
+      })}
     </div>}
     {!desktopMode && <p className="media-note">Open the desktop app to import or preview original files.</p>}
     {assets.length === 0 ? <p className="media-note">No assets saved in this project.</p> : <>

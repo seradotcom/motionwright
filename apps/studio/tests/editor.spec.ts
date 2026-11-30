@@ -187,6 +187,8 @@ test("scene selection and timeline seeking share one playhead context", async ({
   await address.press("Enter");
   await expect(timelineTimecode).toHaveText("00:36:00");
   await expect(page.locator(".tree-row").filter({ hasText: "One revision graph" })).toHaveClass(/selected/);
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Program preview" }).getByText("No picture at this time")).toBeVisible();
   const endTick = timelineSurface.locator(".timeline-tick-end");
   await expect(endTick).toHaveText("00:36:00");
   await expect(endTick).toBeInViewport({ ratio: 1 });

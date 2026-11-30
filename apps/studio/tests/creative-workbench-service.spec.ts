@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { Change, Project } from "../src/types";
@@ -615,18 +615,66 @@ test("Identity admits exact imported declarations and revokes only the reviewed 
     const source={schema:"motionwright.identity-origin-evidence/1",source_project_id:project.id,
       source_generation:project.generation,origin_description:"An original identity record for an educational fixture",
       created_by_declaration:"The scope is declared by its author",...scope};
-    const fictional=await importJson("fictional.json", {...source,id:fictionalId,origin:"original_fictional",
-      display_label:"Fictional narrator",consent_sha256:null,synthetic_disclosure:DISCLOSURE_FICTIONAL});
+    const fictionalPath=info.outputPath("identity-evidence", "fictional.json");
+    const fictionalBytes=Buffer.from(JSON.stringify({...source,id:fictionalId,origin:"original_fictional",
+      display_label:"Fictional narrator",consent_sha256:null,synthetic_disclosure:DISCLOSURE_FICTIONAL}));
+    await writeFile(fictionalPath,fictionalBytes);
     const likeness=await importJson("likeness.json", {...source,id:likenessId,origin:"human_likeness",
       display_label:"Consent review record",consent_sha256:consent.asset.content_sha256,synthetic_disclosure:DISCLOSURE_HUMAN});
-    const initial=project;
+    const beforeMedia=project;
     await service.attachFixturePage(page, project.id);
+    await page.setViewportSize({width:390,height:900});
     await page.goto("/");
     await button(page,"Production").click();
-    await button(page,"Identity & consent").click();
+    await page.getByRole("combobox",{name:"Production tool",exact:true}).selectOption({label:"Identity & consent"},{timeout:15000});
     const select=page.getByLabel("Identity provenance source");
     const verify=page.getByLabel("Verify provenance file");
     const register=button(page,"Register declared identity source");
+    const consentSelect=page.getByLabel("Identity consent evidence");
+    const verifyConsent=page.getByLabel("Verify consent file");
+    await select.selectOption(likeness.asset.id);
+    await verify.setInputFiles(likeness.file);
+    await consentSelect.selectOption(consent.asset.id);
+    await verifyConsent.setInputFiles(consent.file);
+    await expect(register).toBeEnabled();
+    const workingScene=page.getByLabel("Production working scene");
+    const sceneId=await workingScene.inputValue();
+    const otherScene=beforeMedia.scenes.find(scene=>scene.id!==sceneId);
+    if (!otherScene) throw new Error("The Identity fixture requires a second scene.");
+    const timeAddress=page.locator(".timeline-header .timecode");
+    const timeBefore=await timeAddress.innerText();
+    const openMedia=button(page,"Open Media");
+    await openMedia.press("Enter");
+    await expect(page.getByRole("heading",{name:"Media",exact:true})).toBeFocused();
+    await revision(page,beforeMedia.revision);
+
+    await page.getByLabel("Local asset path").fill(fictionalPath);
+    await button(page,"Import").click();
+    await revision(page,beforeMedia.revision+1);
+    const back=button(page,"Back to Identity and consent");
+    await expect(back).toBeFocused();
+    await button(page,"Open project rail").click();
+    await page.locator(".tree-row").filter({hasText:otherScene.name}).click({timeout:15000});
+    await expect(timeAddress).not.toHaveText(timeBefore);
+    await button(page,"Collapse project rail").click({timeout:15000});
+    await back.press("Enter");
+    await expect(openMedia).toBeFocused();
+    await expect(workingScene).toHaveValue(sceneId);
+    await expect(timeAddress).toHaveText(timeBefore);
+    await expect(select).toHaveValue(likeness.asset.id);
+    await expect(consentSelect).toHaveValue(consent.asset.id);
+    await expect(page.getByText("One educational presentation",{exact:true})).toBeVisible();
+    await expect(register).toBeDisabled();
+    await button(page,"Reconcile current revision").click();
+    await expect(register).toBeEnabled();
+
+    const initial=await service.project(project.id);
+    expect(initial.scenes).toEqual(beforeMedia.scenes);
+    expect(initial.production_design?.identity_origins ?? []).toEqual(beforeMedia.production_design?.identity_origins ?? []);
+    const storedAsset=initial.assets.find(asset=>!beforeMedia.assets.some(prior=>prior.id===asset.id));
+    expect(storedAsset).toMatchObject({name:"fictional.json",media_type:"application/json",
+      content_sha256:createHash("sha256").update(fictionalBytes).digest("hex")});
+    const fictional={asset:storedAsset!,file:{name:"fictional.json",mimeType:"application/json",buffer:fictionalBytes}};
     await select.selectOption(fictional.asset.id);
     await verify.setInputFiles(likeness.file);
     await expect(page.getByRole("alert")).toContainText("differs from the imported declaration");

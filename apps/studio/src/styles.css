@@ -1272,6 +1272,22 @@ kbd {
   pointer-events: none;
 }
 
+.safe-frame.no-picture::after { content: none; }
+
+.safe-frame.no-picture .empty-stage {
+  padding: 12px;
+}
+
+.safe-frame.no-picture .empty-stage strong {
+  color: #c8cbd0;
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+
+@media (forced-colors: active) {
+  .safe-frame.no-picture .empty-stage strong { color: CanvasText; }
+}
+
 .frame-meta {
   height: 28px;
   display: flex;

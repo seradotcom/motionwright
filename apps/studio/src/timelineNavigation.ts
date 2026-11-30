@@ -98,7 +98,8 @@ export function projectTimelineDuration(project: Project): number {
     ...project.reviews.filter(review => review.anchor.branch_id === project.active_branch).flatMap(review =>
       review.anchor.end ? [seconds(review.anchor.end)] : review.anchor.start ? [seconds(review.anchor.start)] : []));
 }
-export function sceneAtTimelineTime(project: Project, time: number, duration: number) {
+/** Passing the project duration permits retaining the last editing scene at the terminal seek. */
+export function sceneAtTimelineTime(project: Project, time: number, duration?: number) {
   return project.scenes.find(scene => {
     const start = seconds(scene.start);
     const end = start + seconds(scene.duration);
