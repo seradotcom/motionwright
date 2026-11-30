@@ -90,6 +90,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
           return structuredClone(initial.project);
         }
 
+        if (command === "native_production_admission") return { ...args?.request, blocked: null };
         if (command === "production_runtime_status") return {
           status: "ready", reason: null, expected_version: "1.0.0",
           observed_version: "1.0.0", version_compatible: true,

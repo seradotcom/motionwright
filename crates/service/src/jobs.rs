@@ -116,6 +116,37 @@ impl OriginalMotionRenderScope {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeProductionAdmissionScope {
+    pub project_id: Uuid,
+    pub generation: Uuid,
+    pub branch_id: Uuid,
+    pub revision: u64,
+}
+
+impl NativeProductionAdmissionScope {
+    pub(crate) fn matches_project(&self, project: &motionwright_domain::Project) -> bool {
+        project.id == self.project_id
+            && project.generation == self.generation
+            && project.active_branch == self.branch_id
+            && project.revision == self.revision
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NativeProductionAdmission {
+    #[serde(flatten)]
+    pub scope: NativeProductionAdmissionScope,
+    pub blocked: Option<NativeProductionBlocker>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NativeProductionBlocker {
+    pub deliverable_id: Option<Uuid>,
+    pub original_motion_request_id: Option<Uuid>,
+}
+
 pub const MOTION_RENDER_WAIT_RECEIPT: &str = "motionwright.motion-canvas.render.wait";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

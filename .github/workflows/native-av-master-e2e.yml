@@ -178,6 +178,10 @@ jobs:
           set -euo pipefail
           cargo test --locked -p motionwright-native --lib motion_render_integrity -- --nocapture \
             | tee verification/native-av-master-e2e/job-integrity-test.log
+          cargo test --locked -p motionwright-storage --test production_operation_budget preexisting_unresolved_dispatch_blocks_new_root_in_same_project -- --exact \
+            | tee -a verification/native-av-master-e2e/job-integrity-test.log
+          cargo test --locked -p motionwright-native --lib productive_shared_custody_retains_only_original_store_and_connection -- --nocapture \
+            | tee -a verification/native-av-master-e2e/job-integrity-test.log
           cargo test --locked -p motionwright-service --lib foreign_motion_status_or_result_is_unknown_in_studio_and_sdk_job_projection -- --nocapture \
             | tee -a verification/native-av-master-e2e/job-integrity-test.log
           cargo test --locked -p motionwright-service --lib orphan_motion_result_cannot_prove_success_without_acknowledged_start -- --nocapture \

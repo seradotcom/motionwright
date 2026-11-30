@@ -89,6 +89,7 @@ test("sampled native PNG readback uses only a session grant and follows the edit
           return structuredClone(project);
         }
 
+        if (command === "native_production_admission") return { ...args?.request, blocked: null };
         if (command === "production_runtime_status") return {
           status: "ready", reason: null, expected_version: "1.0.0",
           observed_version: "1.0.0", version_compatible: true,
@@ -233,6 +234,7 @@ test("invalid synthetic frame bytes display a truthful readback error and a retr
           return structuredClone(initialBoot.project);
         }
 
+        if (command === "native_production_admission") return { ...args?.request, blocked: null };
         if (command === "production_runtime_status") return {
           status: "ready", reason: null, expected_version: "1.0.0",
           observed_version: "1.0.0", version_compatible: true,
@@ -424,6 +426,7 @@ async function installNativeWindowFixture(page: RecipeFixturePage) {
         if (active?.head_revision !== state.project.revision) throw new Error("Synthetic authoring lost the active branch head.");
         return structuredClone(state.project);
       }
+      if (command === "native_production_admission") return { ...args?.request, blocked: null };
       if (command === "production_runtime_status") return {
         status: "ready", reason: null, expected_version: "1.0.0", observed_version: "1.0.0", version_compatible: true,
         executable_sha256: "a".repeat(64), connection_identity: "b".repeat(64), pinned_revision: "c".repeat(40),

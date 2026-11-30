@@ -44,6 +44,8 @@ import {
   renderMotionCanvas,
   MotionCanvasRenderUnconfirmed,
   productionJobsForMotionRender,
+  readNativeProductionAdmission,
+  type NativeProductionAdmission,
   preflightNativeHybrid,
   readOriginalHybridReceipt,
   renderNativeHybridMaster,
@@ -401,7 +403,7 @@ export default function DeliveryProfiles({
   onConfigureRuntime?: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
-  onInspectDeliveryJobs?: (profileId: string, motionRequestId?: string) => void;
+  onInspectDeliveryJobs?: (profileId: string, motionRequestId?: string, returnProfileId?: string) => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   rememberedProfileId?: string;
@@ -746,6 +748,38 @@ export default function DeliveryProfiles({
   const motionWaitKey = desktopMode && selected
     ? JSON.stringify([project.id, project.generation, project.active_branch, project.revision, selected.id]) : "";
   const originalRender = useSyncExternalStore(motionRenderWaits.subscribe, () => motionRenderWaits.read(motionWaitKey));
+  const checkSavedAttempt = desktopMode && !mixedRendererCut;
+  const [attemptSerial, setAttemptSerial] = useState(0);
+  const attemptKey = JSON.stringify([project.id, project.generation, project.active_branch, project.revision, attemptSerial]);
+  const [attemptRead, setAttemptRead] = useState<{ key: string; report: NativeProductionAdmission | null } | null>(null);
+  const savedAttempt = attemptRead?.key === attemptKey ? attemptRead.report : undefined;
+  const savedBlocker = savedAttempt?.blocked;
+  const originalAttemptProfile = savedBlocker?.deliverable_id
+    ? project.deliverables.find(profile => profile.id === savedBlocker.deliverable_id) : undefined;
+  const admissionReady = Boolean(savedAttempt && savedAttempt.blocked === null);
+  const renderSection = useRef<HTMLElement>(null);
+  const savedAttemptRetry = useRef<HTMLButtonElement>(null);
+  const nativeRenderButton = useRef<HTMLButtonElement>(null);
+  const restoreSavedAttemptFocus = useRef(false);
+  useEffect(() => {
+    if (!checkSavedAttempt) return;
+    let current = true;
+    void readNativeProductionAdmission(project).then(
+      report => { if (current) setAttemptRead({ key: attemptKey, report }); },
+      () => { if (current) setAttemptRead({ key: attemptKey, report: null }); },
+    );
+    return () => { current = false; };
+  }, [checkSavedAttempt, project, attemptKey]);
+  useLayoutEffect(() => {
+    if (savedAttempt === undefined || !restoreSavedAttemptFocus.current) return;
+    restoreSavedAttemptFocus.current = false;
+    if (document.activeElement !== document.body && document.activeElement !== savedAttemptRetry.current) return;
+    const destination = admissionReady
+      ? [nativeRenderButton.current, filmCheckButton.current].find(button => button && !button.disabled)
+        ?? renderSection.current
+      : savedAttemptRetry.current;
+    if (destination) revealDeliverySection(destination, destination);
+  }, [savedAttempt, admissionReady]);
   const [motionWaitFeedback, setMotionWaitFeedback] = useState<{ key: string; message: string; focus: boolean } | null>(null);
   const openOriginalRender = useRef<HTMLButtonElement>(null);
   const recheckOriginal = useRef<HTMLButtonElement>(null);
@@ -1244,6 +1278,7 @@ export default function DeliveryProfiles({
             && jobs.every(hasTerminalMotionObservation)) {
           focus = document.activeElement === recheckOriginal.current;
           motionRenderWaits.save(motionWaitKey, null);
+          setAttemptSerial(value => value + 1);
           message = "The original jobs have a confirmed terminal status.";
         } else if (current.jobRefs.length > 0 || jobs.some(job => !hasTerminalMotionObservation(job))) {
           motionRenderWaits.save(motionWaitKey, { requestId, jobRefs: [...new Set([...current.jobRefs, ...observedRefs])] });
@@ -1256,7 +1291,7 @@ export default function DeliveryProfiles({
   };
 
   const startNativeRender = () => {
-    if (!selected || !renderReady || !firstRenderReady || motionRenderWaits.read(motionWaitKey)) return;
+    if (!selected || !renderReady || !firstRenderReady || !admissionReady || motionRenderWaits.read(motionWaitKey)) return;
     void run("render", async () => {
       setMotionWaitFeedback(null);
       const gesture = prepareNativeDispatch("render");
@@ -1280,6 +1315,10 @@ export default function DeliveryProfiles({
       if (!gate.may_request_native_render) {
         throw new Error("Native runtime or Film preparation changed. " + gate.explanation);
       }
+      const admission = await readNativeProductionAdmission(project).catch(() => null);
+      gesture.beforeDispatch();
+      setAttemptRead({ key: attemptKey, report: admission });
+      if (!admission || admission.blocked || motionRenderWaits.read(motionWaitKey)) return;
       const result = await renderMotionCanvas(project, selected.id, options, gesture.beforeDispatch)
         .catch(async (error: unknown) => {
           if (!(error instanceof MotionCanvasRenderUnconfirmed)) throw error;
@@ -1308,7 +1347,6 @@ export default function DeliveryProfiles({
   const [activeSection, setActiveSection] = useState(renderResume?.filmTiming?.stage
     ?? (renderResume?.section === "hybrid" ? hybridMasterSectionId
       : renderResume ? "delivery-render" : "delivery-profile-settings"));
-  const renderSection = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (!currentPreflight || !mltObservationBlocked || document.activeElement !== filmCheckButton.current) return;
     const result = renderSection.current?.querySelector<HTMLElement>("#delivery-render-limit");
@@ -1335,10 +1373,11 @@ export default function DeliveryProfiles({
     const timingAction = stage ? document.getElementById(stage + "-review-timing") : null;
     const target = stage ? document.getElementById(stage + "-limit") ?? document.getElementById(stage)
       : renderResume.section === "hybrid" ? document.getElementById(hybridMasterSectionId) : renderSection.current;
+    if (renderResume.motionRequestId && !openOriginalRender.current && checkSavedAttempt && savedAttempt === undefined) return;
     const originalAction = renderResume.motionRequestId ? openOriginalRender.current : null;
     const destination = originalAction?.closest<HTMLElement>(".delivery-render-unconfirmed") ?? target;
     if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? destination)) renderResume.onResumed();
-  }, [renderResume]);
+  }, [renderResume, checkSavedAttempt, savedAttempt]);
   const masterSection = mixedRendererCut ? hybridMasterSectionId : "delivery-master";
 
   useEffect(() => {
@@ -1854,9 +1893,12 @@ export default function DeliveryProfiles({
                   <button
                     type="button"
                     className="button button-primary"
-                    disabled={!renderReady || !firstRenderReady || busy !== null || runtimeProbeBusy || Boolean(originalRender)}
+                    ref={nativeRenderButton}
+                    disabled={!renderReady || !firstRenderReady || !admissionReady || busy !== null || runtimeProbeBusy || Boolean(originalRender)}
                     onClick={startNativeRender}
-                    aria-describedby={useProjectionReason ? projectionDetailId : undefined}
+                    aria-describedby={[useProjectionReason ? projectionDetailId : null,
+                      checkSavedAttempt && !originalRender && !admissionReady ? "delivery-saved-attempt" : null]
+                      .filter(Boolean).join(" ") || undefined}
                     title={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : useProjectionReason ? undefined : firstRenderGate.explanation}
                   >
                     <Play size={14} /> {busy === "render" ? "Rendering…" : currentMotion ? "Render native segments again" : "Render native segments"}
@@ -1874,7 +1916,7 @@ export default function DeliveryProfiles({
                   </button>
                 </div>
                 <div className="delivery-render-status" role="status" aria-atomic="true">
-                  {!useProjectionReason && (!firstRenderReady || (!renderError && !originalRender && !currentMotion)) && (
+                  {!useProjectionReason && (!firstRenderReady || (admissionReady && !renderError && !originalRender && !currentMotion)) && (
                     <div className={"delivery-truth-note " + (firstRenderReady ? "" : "warning")}
                       role="group" aria-label="First native production readiness">
                       {firstRenderReady
@@ -1943,6 +1985,35 @@ export default function DeliveryProfiles({
                           aria-disabled={busy !== null} onClick={recheckMotionWait}>
                           {busy === "recheck-render" ? "Reading receipts…" : "Recheck saved receipts"}
                         </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {checkSavedAttempt && !originalRender && !admissionReady && (
+                  <div className="portable-message delivery-render-error delivery-render-unconfirmed">
+                    <TriangleAlert size={16} aria-hidden="true" />
+                    <div>
+                      <div id="delivery-saved-attempt" role="status" aria-atomic="true">
+                        <strong>{savedBlocker ? "Saved native attempt needs review"
+                          : savedAttempt === null ? "Saved native attempts could not be checked" : "Checking saved native attempts…"}</strong>
+                        {originalAttemptProfile && <p>{originalAttemptProfile.id !== selected?.id ? "Original profile: " : ""}
+                          {originalAttemptProfile.name}</p>}
+                        {savedBlocker && !savedBlocker.original_motion_request_id && <p>Job reference unavailable.</p>}
+                      </div>
+                      <div className="delivery-editor-actions">
+                        {savedBlocker?.deliverable_id && savedBlocker.original_motion_request_id && onInspectDeliveryJobs &&
+                          <button ref={openOriginalRender} type="button" className="button button-primary compact"
+                            onClick={() => onInspectDeliveryJobs(savedBlocker.deliverable_id!, savedBlocker.original_motion_request_id!, selected?.id)}>
+                            Open original render jobs
+                          </button>}
+                        {(savedAttempt !== undefined || restoreSavedAttemptFocus.current) &&
+                          <button ref={savedAttemptRetry} type="button" className="button compact"
+                            aria-disabled={savedAttempt === undefined || busy !== null}
+                            onClick={() => {
+                              if (savedAttempt === undefined || busy !== null) return;
+                              restoreSavedAttemptFocus.current = true;
+                              setAttemptSerial(value => value + 1);
+                            }}>Recheck saved attempt</button>}
                       </div>
                     </div>
                   </div>

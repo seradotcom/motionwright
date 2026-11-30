@@ -46,6 +46,7 @@ fn main() {
             "asset_preview_open",
             "asset_preview_close",
             "production_jobs",
+            "native_production_admission",
             "mlt_cleanup_inventory",
             "read_original_native_job_status",
             "close_original_mlt_project",

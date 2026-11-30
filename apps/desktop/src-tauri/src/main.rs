@@ -1856,6 +1856,22 @@ async fn production_jobs(
     .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+async fn native_production_admission(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: motionwright_service::NativeProductionAdmissionScope,
+) -> Result<motionwright_service::NativeProductionAdmission, String> {
+    let service = state.service.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        service
+            .native_production_admission(request)
+            .map_err(sanitized)
+    })
+    .await
+    .map_err(|_| "Saved native attempts could not be checked.".to_owned())?
+}
+
 /// Read-only inventory of native MLT project lifetime receipts.
 #[tauri::command]
 async fn mlt_cleanup_inventory(
@@ -2745,6 +2761,23 @@ async fn render_motion_canvas(
         .map_err(sanitized)?;
     if project.generation != request.generation || project.revision != request.revision {
         return Err("Render grant scope is stale; refresh before retrying.".into());
+    }
+    let admission_scope = motionwright_service::NativeProductionAdmissionScope {
+        project_id: project.id,
+        generation: project.generation,
+        branch_id: project.active_branch,
+        revision: project.revision,
+    };
+    let admission_service = state.service.clone();
+    let admission = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        admission_service
+            .native_production_admission(admission_scope)
+            .map_err(sanitized)
+    })
+    .await
+    .map_err(|_| "Saved native attempts could not be checked.".to_owned())??;
+    if admission.blocked.is_some() {
+        return Err("Review the saved native attempt before starting another render.".into());
     }
     state.effect_grants.consume(
         request.effect_grant,
@@ -5757,6 +5790,7 @@ fn main() {
             asset_preview_open,
             asset_preview_close,
             production_jobs,
+            native_production_admission,
             mlt_cleanup_inventory,
             read_original_native_job_status,
             close_original_mlt_project,

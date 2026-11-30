@@ -2559,6 +2559,40 @@ fn verified_manim_camera_getter_digest(
     Ok(Some(digest))
 }
 
+type ActiveMotionProjects = std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<Uuid>>>;
+
+struct FullMotionRenderLease<'a> {
+    projects: &'a ActiveMotionProjects,
+    project_id: Uuid,
+}
+
+impl<'a> FullMotionRenderLease<'a> {
+    fn claim(projects: &'a ActiveMotionProjects, project_id: Uuid) -> NativeResult<Self> {
+        if !projects
+            .lock()
+            .map_err(|_| backend("Native render admission is unavailable"))?
+            .insert(project_id)
+        {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                "A Motion Canvas render is already active for this project",
+            ));
+        }
+        Ok(Self {
+            projects,
+            project_id,
+        })
+    }
+}
+
+impl Drop for FullMotionRenderLease<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut projects) = self.projects.lock() {
+            projects.remove(&self.project_id);
+        }
+    }
+}
+
 /// Backend-owned lifetime for the existing bounded receipt custody.
 /// Never serialize this handle or expose its private snapshot to the WebView.
 /// A retained terminal is not durable, a grant, or permission to redispatch.
@@ -2568,6 +2602,7 @@ pub struct ProductionReceiptCustody {
     // Retain the actual private accounting provenance between Desktop IPC
     // invocations. This is not serialized or reconstructed from UI evidence.
     motion_budget_roots: RetainedMotionRoots,
+    active_motion_projects: ActiveMotionProjects,
 }
 
 impl ProductionReceiptCustody {
@@ -3112,6 +3147,7 @@ pub struct ProductionCoordinator {
     // Pair the retained operation with its original Film-options digest.
     // A fresh process cannot silently reuse or remint the persisted root.
     motion_budget_roots: RetainedMotionRoots,
+    active_motion_projects: ActiveMotionProjects,
     active_motion_budget: Option<MotionRootBudgetScope>,
     // Set only by the complete producer; Window and hybrid cannot mint this context.
     saved_motion_capture: Option<std::sync::Arc<saved_motion::SavedMotionBase>>,
@@ -3147,6 +3183,7 @@ impl ProductionCoordinator {
             retained_brand_font_root: None,
             scene_boundary_scope: None,
             motion_budget_roots: custody.motion_budget_roots.clone(),
+            active_motion_projects: custody.active_motion_projects.clone(),
             active_motion_budget: None,
             saved_motion_capture: None,
             active_hybrid_budget: None,
@@ -4257,6 +4294,7 @@ impl ProductionCoordinator {
         );
         async move {
             let mut work = accepted?;
+            let _active = FullMotionRenderLease::claim(&self.active_motion_projects, project_id)?;
             if let Some(work) = work.as_mut() {
                 work.start_native()?;
             }

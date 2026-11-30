@@ -38,7 +38,8 @@ pub use code_experiment::{
 };
 pub use import_limits::ImportLimits;
 pub use jobs::{
-    MOTION_RENDER_WAIT_RECEIPT, OriginalMotionRenderScope, ProductionJobApplicability,
+    MOTION_RENDER_WAIT_RECEIPT, NativeProductionAdmission, NativeProductionAdmissionScope,
+    NativeProductionBlocker, OriginalMotionRenderScope, ProductionJobApplicability,
     ProductionJobProgress, ProductionJobProjection, ProductionJobState, ProductionObservationState,
 };
 pub use mlt_cleanup::{
@@ -1376,6 +1377,83 @@ impl StudioService {
         let mut jobs = self.production_jobs_snapshot_inner(project_id, &watermark, Some(&scope))?;
         scope.retain_jobs(&mut jobs);
         Ok(jobs)
+    }
+
+    /// Observe the same historical blocker as native accounting admission.
+    /// A job shortcut is available only for a current, independently projected acknowledgement.
+    pub fn native_production_admission(
+        &self,
+        scope: NativeProductionAdmissionScope,
+    ) -> StorageResult<NativeProductionAdmission> {
+        let watermark = self.production_receipt_watermark(scope.project_id)?;
+        let unresolved = self.store.lock().native_production_admission_blocker(
+            scope.project_id,
+            scope.generation,
+            scope.branch_id,
+            scope.revision,
+        )?;
+        let project = self.project(scope.project_id)?;
+        if !scope.matches_project(&project) {
+            return Err(invalid_import(
+                "Production admission scope is no longer current",
+            ));
+        }
+        let blocked = if let Some((receipt, operation_key)) = unresolved {
+            let operation_prefix = format!(
+                "motion-canvas/{}/{}/{}/",
+                receipt.project_id, receipt.generation, receipt.revision
+            );
+            let deliverable_id = operation_key
+                .as_deref()
+                .and_then(|key| key.strip_prefix(&operation_prefix))
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .filter(|id| project.deliverables.iter().any(|profile| profile.id == *id));
+            let original_motion_request_id =
+                if let (Some(profile), Some(job_ref), Some((raw, phase))) = (
+                    deliverable_id,
+                    receipt
+                        .payload
+                        .get("job_ref")
+                        .and_then(serde_json::Value::as_str),
+                    receipt.request_id.rsplit_once(":motion:"),
+                ) && receipt.generation == scope.generation
+                    && receipt.revision == scope.revision
+                    && receipt.command.starts_with("driver.motion-canvas.")
+                    && let Some((segment, _)) = phase.split_once(':')
+                    && segment
+                        .parse::<usize>()
+                        .is_ok_and(|value| value.to_string() == segment)
+                    && let Ok(request_id) = Uuid::parse_str(raw)
+                {
+                    let original_start = format!("{raw}:motion:{segment}:render-start");
+                    self.production_jobs_snapshot(scope.project_id, &watermark)?
+                        .into_iter()
+                        .find(|job| {
+                            job.job_ref == job_ref
+                                && job.root_request_id == original_start
+                                && job.source_profile_id == Some(profile)
+                                && job.provider == "driver:motion-canvas"
+                                && job.generation == scope.generation
+                                && job.revision == scope.revision
+                                && job.applicability == ProductionJobApplicability::Current
+                        })
+                        .map(|_| request_id)
+                } else {
+                    None
+                };
+            Some(NativeProductionBlocker {
+                deliverable_id,
+                original_motion_request_id,
+            })
+        } else {
+            None
+        };
+        if !scope.matches_project(&self.project(scope.project_id)?)
+            || self.production_receipt_watermark(scope.project_id)? != watermark
+        {
+            return Err(StorageError::ReceiptStreamChanged);
+        }
+        Ok(NativeProductionAdmission { scope, blocked })
     }
 
     /// Snapshot the locally persisted production receipt stream independently

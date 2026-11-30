@@ -328,6 +328,7 @@ type DeliveryJobsOrigin = {
   scope: string;
   revision: number;
   profileId: string;
+  returnProfileId: string;
   position: SourceBoardOrigin;
   playhead: number;
   motionRequestId?: string;
@@ -1222,7 +1223,7 @@ function DeliverView({
   onConfigureRuntime: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
-  onInspectDeliveryJobs: (profileId: string, motionRequestId?: string) => void;
+  onInspectDeliveryJobs: (profileId: string, motionRequestId?: string, returnProfileId?: string) => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   onRevealBackup?: () => void;
@@ -3971,14 +3972,15 @@ export default function App() {
                 revision: project.revision, profileId, section });
               setWorkspace("Integrations");
             }}
-            onInspectDeliveryJobs={(profileId, motionRequestId) => {
+            onInspectDeliveryJobs={(profileId, motionRequestId, returnProfileId = profileId) => {
               if (!sameProjectRevision(bootRef.current?.project ?? null, project)
-                || !project.deliverables.some(profile => profile.id === profileId)) return;
+                || !project.deliverables.some(profile => profile.id === profileId)
+                || !project.deliverables.some(profile => profile.id === returnProfileId)) return;
               setJobsNavigation(null);
               setPlaying(false);
               setDeliveryOrigin({ destination: "Jobs", scope: timelineSelectionScope(project), revision: project.revision,
-                profileId, position: rememberProductionPosition(), playhead, motionRequestId });
-              rememberDeliveryProfile(profileId);
+                profileId, returnProfileId, position: rememberProductionPosition(), playhead, motionRequestId });
+              rememberDeliveryProfile(returnProfileId);
               setWorkspace("Jobs");
             }}
             onReviewFilmTiming={target => {
@@ -4000,7 +4002,7 @@ export default function App() {
                 preflight: activeFilmTiming.revision === project.revision ? activeFilmTiming.target.preflight : null },
               onResumed: () => setFilmTimingNavigation(null),
             } : activeDeliveryOrigin ? {
-              profileId: activeDeliveryOrigin.profileId,
+              profileId: activeDeliveryOrigin.destination === "Jobs" ? activeDeliveryOrigin.returnProfileId : activeDeliveryOrigin.profileId,
               section: activeDeliveryOrigin.destination === "Jobs" && activeDeliveryOrigin.motionRequestId ? undefined : "hybrid",
               motionRequestId: activeDeliveryOrigin.destination === "Jobs" ? activeDeliveryOrigin.motionRequestId : undefined,
               onResumed: () => setDeliveryOrigin(null),
