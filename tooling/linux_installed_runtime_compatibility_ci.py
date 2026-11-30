@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 from types import SimpleNamespace
 
 import linux_cold_start as cold
@@ -28,6 +29,16 @@ JOB = "linux-runtime-compatibility"
 REF = "refs/heads/integrate/phase1-final-composition-20261027"
 SCRIPT = Path(__file__).resolve()
 WORKER_STAGES = ("open", "navigate", "version")
+EXPECTED_FAILURES = {
+    "The installed CLI status, versions, SDK pin or executable digest disagree": "CLI_ROW_MISMATCH",
+    "The installed runtime panel belongs to another project": "CLI_RESOURCE_MISMATCH",
+    "The Runtime boundaries panel changed": "CLI_PANEL_CHANGED",
+    "Runtime accessibility text changed while reading": "CLI_ACCESSIBLE_TEXT_CHANGED",
+    "Runtime panel exceeded the observation limit": "CLI_ACCESSIBLE_TEXT_BUDGET",
+    "RUNTIME_CLI_STATUS_PENDING": "CLI_STATUS_PENDING",
+    "RUNTIME_BOUNDARIES_PANEL": "CLI_PANEL_NOT_OBSERVED",
+    "INSTALLED_RUNTIME_ATSPI_INIT": "ATSPI_INIT",
+}
 VERSION_ONLY = b"""#!/bin/sh
 test "$#" = 1 && test "$1" = "--version" || exit 2
 printf '%s\n' 'semwright 99.0.0'
@@ -108,6 +119,21 @@ def worker(stage, observation, binding, deadline):
         journal.close()
 
 
+def worker_failure(error):
+    from linux_installed_runtime_cli import RuntimeCliMismatch
+
+    frames = traceback.extract_tb(error.__traceback__, limit=10)
+    report = {
+        "code": EXPECTED_FAILURES.get(str(error), "UNCLASSIFIED_WORKER_FAILURE"),
+        "type": type(error).__name__,
+        "frames": [{"module": Path(frame.filename).name, "function": frame.name, "line": frame.lineno}
+                   for frame in frames],
+    }
+    if isinstance(error, RuntimeCliMismatch):
+        report["observation"] = error.diagnostic
+    return report
+
+
 def observe_window(case, metadata, binding, deadline):
     for stage in WORKER_STAGES:
         seconds = int(deadline - time.monotonic())
@@ -125,10 +151,15 @@ def observe_window(case, metadata, binding, deadline):
             exit_code = process.returncode
             state = "EXITED"
         finally:
-            installed.publish(case / (stage + "-terminal.json"), {
+            terminal = {
                 "phase": stage, "binding": binding, "state": state, "exit_code": exit_code,
                 "stdout": regular_file(result, 32 * 1024), "stderr": regular_file(stderr, 64 * 1024),
-            })
+            }
+            if exit_code == 2 and terminal["stdout"]["bytes"]:
+                failure = json.loads(result.read_bytes())
+                if failure.get("phase") == stage and failure.get("binding") == binding:
+                    terminal["failure"] = failure["failure"]
+            installed.publish(case / (stage + "-terminal.json"), terminal)
         inputs.require(exit_code == 0, "INSTALLED_RUNTIME_WORKER_FAILED_" + stage.upper())
         report = json.loads(result.read_bytes())
         inputs.require(report["phase"] == stage and report["binding"] == binding,
@@ -220,8 +251,14 @@ def main():
     args = parser.parse_args()
     revision = admitted_run(os.environ)
     if args.operation == "worker":
-        print(json.dumps(worker(args.stage, json.loads(args.request), json.loads(args.binding), args.deadline)))
-        return
+        binding = json.loads(args.binding)
+        try:
+            result = worker(args.stage, json.loads(args.request), binding, args.deadline)
+        except Exception as error:
+            print(json.dumps({"phase": args.stage, "binding": binding, "failure": worker_failure(error)}))
+            return 2
+        print(json.dumps(result))
+        return 0
     source_observation(Path.cwd(), revision, (
         WORKFLOW, "tooling/linux_installed_runtime_compatibility_inputs.py",
         "tooling/linux_installed_runtime_compatibility_ci.py", "tooling/linux_installed_runtime_cli.py",
@@ -239,4 +276,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -103,6 +103,33 @@ class RuntimeCliObserverTests(unittest.TestCase):
                     self.observe(observed="99.0.0", sha=None)
                 self.journal.put.assert_not_called()
 
+    def test_mismatch_reports_only_allowlisted_badges_and_comparison_results(self):
+        cases = (
+            (READY.replace(DIGEST[:12], "a" * 12) + " private visible text", "READY", "1.0.0",
+             ["READY"], True, True, False, True),
+            (INCOMPATIBLE.replace("99.0.0", "98.0.0"), "INCOMPATIBLE", "99.0.0",
+             ["INCOMPATIBLE"], True, False, False, False),
+            (READY, "UNAVAILABLE", "1.0.0",
+             ["UNAVAILABLE"], False, True, True, True),
+        )
+        for detail, badge, version, badges, status, observed, executable, digest_required in cases:
+            with self.subTest(badge=badge, version=version, executable=executable):
+                self.show(detail, badge)
+                with self.assertRaises(runtime.RuntimeCliMismatch) as rejected:
+                    self.observe(observed=version, sha=DIGEST if digest_required else None)
+                self.assertEqual(rejected.exception.diagnostic, {
+                    "badges": badges,
+                    "badge_matches": status,
+                    "exact_row_matches": False,
+                    "observed_version_matches": observed,
+                    "expected_version_matches": True,
+                    "sdk_pin_matches": True,
+                    "executable_digest_required": digest_required,
+                    "executable_digest_matches": executable,
+                })
+                self.journal.put.assert_not_called()
+                self.bridge.invoke.assert_not_called()
+
     def test_pending_boundary_settles_under_the_same_pid_and_xid(self):
         self.show("Validating the owner-provisioned connection and digest-pinned Semwright CLI.", "CHECKING")
         original_walk = ui.walk
