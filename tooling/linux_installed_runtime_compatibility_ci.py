@@ -27,6 +27,7 @@ WORKFLOW = ".github/workflows/runtime-first-use.yml"
 JOB = "linux-runtime-compatibility"
 REF = "refs/heads/integrate/phase1-final-composition-20261027"
 SCRIPT = Path(__file__).resolve()
+WORKER_STAGES = ("open", "navigate", "version")
 VERSION_ONLY = b"""#!/bin/sh
 test "$#" = 1 && test "$1" = "--version" || exit 2
 printf '%s\n' 'semwright 99.0.0'
@@ -88,8 +89,10 @@ def worker(stage, observation, binding, deadline):
     bridge = desktop.ReviewBridge(Atspi, deadline=deadline, glib=GLib)
     journal = ui.DiskJournal(Path(observation["journal"]) / stage)
     try:
-        if stage == "navigate":
+        if stage == "open":
             desktop.open_project_window(observation, binding, bridge, journal)
+            return {"phase": stage, "binding": binding}
+        if stage == "navigate":
             desktop.press(bridge, binding, "Integrations", journal, "open-integrations")
             return {"phase": stage, "binding": binding}
         from linux_installed_runtime_cli import observe_runtime_cli
@@ -106,18 +109,27 @@ def worker(stage, observation, binding, deadline):
 
 
 def observe_window(case, metadata, binding, deadline):
-    for stage in ("navigate", "version"):
+    for stage in WORKER_STAGES:
         seconds = int(deadline - time.monotonic())
         inputs.require(seconds > 1, "INSTALLED_RUNTIME_WINDOW_DEADLINE")
         (case / stage).mkdir(mode=0o700)
         command = [sys.executable, "-B", "-E", "-s", str(SCRIPT), "worker",
                    "--stage", stage, "--request", json.dumps(metadata),
                    "--binding", json.dumps(binding), "--deadline", str(deadline)]
-        result = case / (stage + ".stdout")
-        with result.open("xb") as output, (case / (stage + ".stderr")).open("xb") as errors:
-            subprocess.run(command, stdout=output, stderr=errors, stdin=subprocess.DEVNULL,
-                           timeout=seconds, check=True)
-        regular_file(result, 32 * 1024)
+        result, stderr = case / (stage + ".stdout"), case / (stage + ".stderr")
+        state, exit_code = "UNKNOWN", None
+        try:
+            with result.open("xb") as output, stderr.open("xb") as errors:
+                process = subprocess.run(command, stdout=output, stderr=errors, stdin=subprocess.DEVNULL,
+                                         timeout=seconds, check=False)
+            exit_code = process.returncode
+            state = "EXITED"
+        finally:
+            installed.publish(case / (stage + "-terminal.json"), {
+                "phase": stage, "binding": binding, "state": state, "exit_code": exit_code,
+                "stdout": regular_file(result, 32 * 1024), "stderr": regular_file(stderr, 64 * 1024),
+            })
+        inputs.require(exit_code == 0, "INSTALLED_RUNTIME_WORKER_FAILED_" + stage.upper())
         report = json.loads(result.read_bytes())
         inputs.require(report["phase"] == stage and report["binding"] == binding,
                        "INSTALLED_RUNTIME_OBSERVATION_BINDING")
@@ -201,7 +213,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("operation", choices=("download", "observe", "worker"))
     parser.add_argument("--product-checkout", type=Path)
-    parser.add_argument("--stage", choices=("navigate", "version"), help=argparse.SUPPRESS)
+    parser.add_argument("--stage", choices=WORKER_STAGES, help=argparse.SUPPRESS)
     parser.add_argument("--request", help=argparse.SUPPRESS)
     parser.add_argument("--binding", help=argparse.SUPPRESS)
     parser.add_argument("--deadline", type=float, help=argparse.SUPPRESS)
