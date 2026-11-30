@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowRightLeft, FileCheck2, ShieldAlert } from "lucide-react";
+import { ArrowRightLeft, FileCheck2 } from "lucide-react";
 import { revealDeliverySection } from "./deliveryNavigation";
 import { sameProjectRevision } from "./projectMutation";
 import type { Change, Project } from "./types";
@@ -580,12 +580,10 @@ export default function OtioCutReviewWorkbench({
             : `End-trim ${names.get(operation.scene_id)} to ${operation.duration.num}/${operation.duration.den} seconds`}
         </li>)}
       </ul>
-      <details open>
-        <summary>Property losses and unsupported NLE features ({selected.preview.property_fidelity.length})</summary>
+      <details open className="otio-import-limits">
+        <summary>Import limits</summary>
+        <p>Studio applies scene order and end trims. Original media and permissions stay with the project.</p>
         <ul className="otio-cut-losses">{selected.preview.loss_report.map((description,index)=><li key={index}>{description}</li>)}</ul>
-        <p className="portable-runtime-note"><ShieldAlert size={14} aria-hidden="true"/>
-          Native camera, typography, audio, captions, locks, source in-points, renderer effects,
-          external identity and publishing rights are not copied from OTIO.</p>
       </details>
       <div className="otio-cut-approval" aria-label="Explicit owner cut approval">
         <label><span className="field-label">Declared reviewer</span>
@@ -597,12 +595,12 @@ export default function OtioCutReviewWorkbench({
         <label className="otio-cut-check">
           <input type="checkbox" checked={losses} disabled={busy||working}
             onChange={event=>setLosses(event.target.checked)}/>
-          I reviewed and accept the listed property losses. No external media, effects or permissions are imported.
+          I accept the listed import limits.
         </label>
         {absolute&&<label className="otio-cut-check">
           <input type="checkbox" checked={anchors} disabled={busy||working}
             onChange={event=>setAnchors(event.target.checked)}/>
-          I acknowledge existing audio, transcript or marker timestamps remain absolute and may need manual reconforming.
+          I accept that audio, transcript and marker times stay fixed and may need adjustments.
         </label>}
         <div className="portable-actions">
           <button className="button button-primary" type="button" disabled={!approved}
