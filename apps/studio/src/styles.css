@@ -5185,6 +5185,24 @@ select:focus {
   font-size: 0.9375rem;
   font-weight: 650;
 }
+.saved-motion-capture { justify-items: start; }
+.saved-motion-capture > .button { min-block-size: 44px; }
+.saved-motion-capture > .button[aria-busy="true"] { cursor: progress; }
+.saved-capture-feedback {
+  display: grid;
+  gap: 4px;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: var(--control-radius);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.saved-capture-feedback strong { color: var(--text); }
+.saved-capture-feedback p { margin: 0; font-variant-numeric: tabular-nums; }
+.saved-capture-feedback[role="alert"] { color: var(--warning); }
+.saved-capture-feedback:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .delivery-verify-shortcut {
   justify-items: start;
 }
