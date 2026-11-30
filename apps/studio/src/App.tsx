@@ -333,6 +333,8 @@ export function PreviewSurface({
   renderEvidence,
   avEvidence,
   onInspectRender,
+  onAddScene,
+  onOpenSceneCanvas,
   onSeek,
   onMediaSeek,
   onPauseEditorial,
@@ -360,7 +362,9 @@ export function PreviewSurface({
   profile: Project["deliverables"][number] | null;
   renderEvidence: MotionCanvasRenderEvidence | null;
   avEvidence: ProgramAvEvidence | null;
-  onInspectRender: () => void;
+  onInspectRender: (source?: Scene) => void;
+  onAddScene?: () => void;
+  onOpenSceneCanvas?: (scene: Scene) => void;
   onSeek: (seconds: number) => void;
   onMediaSeek?: (seconds: number, mediaClock: symbol) => void;
   onPauseEditorial: () => void;
@@ -552,15 +556,19 @@ export function PreviewSurface({
   const relative = displayScene
     ? Math.max(0, Math.min(seconds(displayScene.duration), playhead - seconds(displayScene.start))) : 0;
   const hasProgramDesign = hasEditableProgramDesign(displayScene);
-  const noPicture = displayScene === null && !showingHistorical;
-  const nextPictureAt = noPicture ? project.scenes.reduce((next, candidate) => {
+  const hasPicture = hasProgramDesign || showingNative || showingWindow || showingAv || showingHistorical;
+  const noScene = displayScene === null && !showingHistorical;
+  const canEditCanvas = displayScene?.renderer === "motion-canvas";
+  const emptyCanvas = canEditCanvas && displayScene.nodes.length === 0;
+  const nextSceneAt = noScene ? project.scenes.reduce((next, candidate) => {
     const start = seconds(candidate.start);
     return start > playhead ? Math.min(next, start) : next;
   }, Infinity) : Infinity;
   const sourceLabel = showingAv ? (nativeAv?.reviewOnly ? "Captioned MP4" : "Verified H.264/AAC master")
     : showingWindow ? "Native window preview"
       : showingNative ? "Verified native PNG"
-        : showingHistorical ? "Historical preview" : noPicture ? "No picture" : "Design representation";
+        : showingHistorical ? "Historical preview" : hasProgramDesign ? "Design representation"
+          : noScene ? "No picture" : emptyCanvas ? "Empty scene" : "Preview unavailable";
   const sourceDetail = showingAv ? (nativeAv?.reviewOnly ? "Review only" : "Decoded playback")
     : showingWindow && currentWindowReceipt ? "Verification " + currentWindowReceipt.response.window.validation.verdict
       : showingNative ? "Sampled frames"
@@ -659,7 +667,7 @@ export function PreviewSurface({
                 onClick={() => { void captureWindow(false); }}>Capture native window</button>
               <button type="button" className="button compact" disabled={!desktopMode || (!currentWindowReceipt && !previousWindowReceipt) || anyWindowPending}
                 onClick={() => { void captureWindow(true); }}>{previousWindowReceipt ? "Reuse unchanged window" : "Reuse original window"}</button>
-              <button type="button" className="button compact" onClick={onInspectRender}>Inspect saved Film</button>
+              <button type="button" className="button compact" onClick={() => onInspectRender()}>Inspect saved Film</button>
               {onInspectWindow && <button type="button" className="button compact" onClick={onInspectWindow}>Inspect original jobs</button>}
             </div>
             {!desktopMode && <p role="status" style={{ margin: 0 }}>Native window capture requires the installed desktop runtime.</p>}
@@ -696,45 +704,48 @@ export function PreviewSurface({
         </details>}
       </div>
       <div className="preview-stage">
-        <div className={"safe-frame" + (noPicture ? " no-picture" : "")}>
-          {!noPicture && <div className="frame-meta">
+        <div className={"safe-frame" + (hasPicture ? "" : " no-picture")}>
+          {hasPicture && <div className="frame-meta">
             <span>{showingHistorical ? recovery.frame!.sceneName : displayScene?.name}</span>
             <span>{showingHistorical ? "Retained native PNG" : displayScene && rendererLabels[displayScene.renderer]}</span>
           </div>}
-          {displayScene ? (
+          {hasPicture && displayScene && (
             <>
-              {!hasProgramDesign && <>
-              <div className="preview-copy">
-                <span className="scene-kicker">SCENE {project.scenes.indexOf(displayScene) + 1}</span>
-                <h2>{displayScene.name}</h2>
-                <p>{displayScene.objective || "No objective set."}</p>
-              </div>
-              <div className="semantic-diagram" aria-label="Semantic composition representation">
-                <div className="semantic-node strong">Intent</div>
-                <MoveRight size={16} aria-hidden="true" />
-                <div className="semantic-node">Native SDK</div>
-                <MoveRight size={16} aria-hidden="true" />
-                <div className="semantic-node accent">{rendererLabels[displayScene.renderer]}</div>
-              </div>
-              </>}
               {hasProgramDesign && !showingNative && !showingWindow && !showingAv && !showingHistorical &&
                 <ProgramDesignStudy project={project} scene={displayScene} time={relative} profile={profile}/>}
               <div className="preview-progress" aria-hidden="true">
-                <span
-                  style={{
-                    width: `${Math.max(4, (relative / Math.max(seconds(displayScene.duration), 1)) * 100)}%`,
-                  }}
-                />
+                <span style={{ width: `${Math.max(4, (relative / Math.max(seconds(displayScene.duration), 1)) * 100)}%` }} />
               </div>
             </>
-          ) : noPicture && (
+          )}
+          {!hasPicture && (
             <div className="empty-stage">
-              <strong>No picture at this time</strong>
-              {Number.isFinite(nextPictureAt) && <span>Next picture at {formatTime(nextPictureAt, rate, mode)}</span>}
-              {scene && <button type="button" className="button compact" onClick={() => {
-                onSeek(seconds(scene.start));
-                previewPane.current?.focus({ preventScroll: true });
-              }}>Go to selected scene</button>}
+              {displayScene ? (
+                <>
+                  <strong>{displayScene.name}</strong>
+                  <span>{emptyCanvas ? "No Canvas objects yet" : canEditCanvas
+                    ? "No Program preview for these objects" : "Preview requires a render"}</span>
+                  {canEditCanvas ? onOpenSceneCanvas && (
+                    <button type="button" className="button compact" onClick={() => onOpenSceneCanvas(displayScene)}>Open Canvas</button>
+                  ) : (
+                    <button type="button" className="button compact" onClick={() => onInspectRender(displayScene)}>Open Render</button>
+                  )}
+                </>
+              ) : project.scenes.length === 0 ? (
+                <>
+                  <strong>No scenes yet</strong>
+                  {onAddScene && <button type="button" className="button compact program-add-scene" onClick={onAddScene}>Add a scene</button>}
+                </>
+              ) : (
+                <>
+                  <strong>No picture at this time</strong>
+                  {Number.isFinite(nextSceneAt) && <span>Next scene at {formatTime(nextSceneAt, rate, mode)}</span>}
+                  {scene && <button type="button" className="button compact" onClick={() => {
+                    onSeek(seconds(scene.start));
+                    previewPane.current?.focus({ preventScroll: true });
+                  }}>Go to selected scene</button>}
+                </>
+              )}
             </div>
           )}
           {showingHistorical && recovery.frame && <RetainedPreviewFrame
@@ -776,7 +787,7 @@ export function PreviewSurface({
       <footer className="preview-footer">
         <span>{profile ? "Profile " + profile.width + " × " + profile.height : "No output profile selected"}</span>
         <span>{timebaseLabel(rate, mode)} (editorial)</span>
-        {!noPicture && <>
+        {!noScene && <>
           <span className={"preview-evidence receipt-" + (displayReceipt?.kind ?? "none")} aria-label="Scene native render receipt">
             {displayReceipt?.kind === "current" ? (
               <>
@@ -798,7 +809,7 @@ export function PreviewSurface({
             )}
           </span>
           {(displayReceipt || showingHistorical) && (
-            <button className="button compact" type="button" onClick={onInspectRender}>
+            <button className="button compact" type="button" onClick={() => onInspectRender()}>
               Inspect receipt in Deliver
             </button>
           )}
@@ -1624,6 +1635,9 @@ function ProjectRail({
   desktopMode,
   collapsed,
   setCollapsed,
+  addingScene,
+  onSceneFormChange,
+  onSceneCreated,
 }: {
   project: Project;
   describedAssets: readonly AssetDescription[];
@@ -1635,8 +1649,14 @@ function ProjectRail({
   desktopMode: boolean;
   collapsed: boolean;
   setCollapsed: (value: boolean) => void;
+  addingScene: boolean;
+  onSceneFormChange: (open: boolean) => void;
+  onSceneCreated: () => void;
 }) {
-  const [addingScene, setAddingScene] = useState(false);
+  const sceneName = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (addingScene && !collapsed) sceneName.current?.focus();
+  }, [addingScene, collapsed]);
   const [newName, setNewName] = useState("New scene");
   const [sceneBusy, setSceneBusy] = useState(false);
   const sceneSubmitting = useRef(false);
@@ -1707,7 +1727,8 @@ function ProjectRail({
       <div className="rail-section">
         <div className="rail-section-title">
           <span>Scenes</span>
-          <button type="button" className="plain-icon" aria-label="Add scene" disabled={sceneBusy} onClick={() => { setAddingScene((value) => !value); setSceneError(null); }}>
+          <button type="button" className="plain-icon" aria-label={addingScene ? "Cancel adding scene" : "Add scene"}
+            disabled={sceneBusy} onClick={() => { onSceneFormChange(!addingScene); setSceneError(null); }}>
             {addingScene ? <X size={14} /> : <Plus size={14} />}
           </button>
         </div>
@@ -1722,7 +1743,7 @@ function ProjectRail({
               setSceneError(null);
               try {
                 await commitRequired({ type: "add_scene", name: newName.trim(), objective: "", duration_seconds: 6 });
-                setAddingScene(false);
+                onSceneCreated();
                 setNewName("New scene");
               } catch (reason) {
                 setSceneError(reason instanceof Error ? reason.message : String(reason));
@@ -1732,7 +1753,7 @@ function ProjectRail({
               }
             }}
           >
-            <input value={newName} disabled={sceneBusy} onChange={(event) => setNewName(event.target.value)} aria-label="New scene name" />
+            <input ref={sceneName} value={newName} disabled={sceneBusy} onChange={(event) => setNewName(event.target.value)} aria-label="New scene name" />
             <button className="button button-primary compact" type="submit" disabled={sceneBusy || !newName.trim()}>
               {sceneBusy ? "Adding…" : "Add"}
             </button>
@@ -1932,6 +1953,7 @@ export default function App() {
   const compactWorkspace = useCompactLayout("(max-width: 1180px)");
   const compactAssistantReview = useCompactLayout("(max-width: 660px)");
   const compactProgramAssistant = useCompactLayout("(max-width: 860px)");
+  const [sceneForm, setSceneForm] = useState<{ scope: string; priorRailCollapsed?: boolean } | null>(null);
   const [wideRailCollapsed, setWideRailCollapsed] = useState(false);
   const [compactRailCollapsed, setCompactRailCollapsed] = useState(true);
   const railCollapsed = compactRail ? compactRailCollapsed : wideRailCollapsed;
@@ -2369,6 +2391,17 @@ export default function App() {
     setAssistantOpen(true);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const activeSceneForm = sceneForm?.scope === deliveryScope ? sceneForm : null;
+  const closeSceneForm = (created: boolean) => {
+    setSceneForm(current => current === activeSceneForm ? null : current);
+    const priorCollapsed = activeSceneForm?.priorRailCollapsed;
+    const savedProject = bootRef.current?.project;
+    if (priorCollapsed === undefined || !savedProject || deliveryScope !== timelineSelectionScope(savedProject)) return;
+    const program = editorShellRef.current?.querySelector<HTMLElement>(".preview-wrap");
+    if (!program) return;
+    setRailCollapsed(priorCollapsed);
+    (created ? program : program.querySelector<HTMLElement>(".program-add-scene"))?.focus({ preventScroll: true });
+  };
   const activeMediaDependency = mediaDependency && mediaDependency.scope === deliveryScope
     && mediaDependency.revision === project?.revision && project.assets.some(asset => asset.id === mediaDependency.view.assetId)
     && (mediaDependency.returning ? workspace === "Media" : workspace === "Dependencies"
@@ -3547,7 +3580,31 @@ export default function App() {
           rate={timebaseRate} mode={displayMode} profile={selectedProfile}
           renderEvidence={nativeRenderReceipt}
           avEvidence={nativeRenderReceipt && nativeRenderReceipt.segments.length > 1 ? nativeMultiAvReceipt : nativeAvReceipt}
-          onInspectRender={() => setWorkspace("Deliver")}
+          onInspectRender={source => {
+            if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            if (source && selectedProfile) {
+              selectScene(source.id, false);
+              openProductionRender(selectedProfile.id);
+            } else setWorkspace("Deliver");
+          }}
+          onAddScene={() => {
+            if (!deliveryScope || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            setPlaying(false);
+            if (activeSceneForm && !railCollapsed) {
+              editorShellRef.current?.querySelector<HTMLInputElement>(".add-scene-form input")?.focus();
+              return;
+            }
+            setSceneForm({ scope: deliveryScope, priorRailCollapsed: activeSceneForm?.priorRailCollapsed ?? railCollapsed });
+            setRailCollapsed(false);
+          }}
+          onOpenSceneCanvas={source => {
+            if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            selectScene(source.id, false);
+            pendingEditorFocus.current = { scope: scopedDraftScope(project, source), workspace: "Canvas", nodeId: null };
+            setWorkspace("Canvas");
+          }}
           onSeek={seekTo} onMediaSeek={seekFromMedia} playheadMediaClock={playheadMediaClock}
           onPauseEditorial={() => setPlaying(false)}
           editorialPlaying={playing} desktopMode={boot.native_sdk.mode === "tauri"}
@@ -4023,6 +4080,12 @@ export default function App() {
           desktopMode={boot.native_sdk.mode === "tauri"}
           collapsed={railCollapsed}
           setCollapsed={setRailCollapsed}
+          addingScene={activeSceneForm !== null}
+          onSceneFormChange={open => {
+            if (open && deliveryScope) setSceneForm({ scope: deliveryScope });
+            else closeSceneForm(false);
+          }}
+          onSceneCreated={() => closeSceneForm(true)}
         />
         <div className={"center-stack" + (activeTimelineOrigin || activeHybridVoice || activeCaption && !activeCaption.returning ? " timeline-context-open" : "")}>
           {activeTimelineOrigin && <div className="timeline-source-return" role="region" aria-label="Timeline selection">
