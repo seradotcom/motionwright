@@ -448,6 +448,7 @@ type RecipeSession = {
   inFlight: boolean;
   backupError: string | null;
   copyWarning: string | null;
+  copyRefresh: { sequence: number; text: string } | null;
   error: string | null;
   message: string | null;
   copies: RecipeCopy[];
@@ -479,7 +480,11 @@ function refreshCopies(session: RecipeSession) {
     session.copies = result.copies.filter(copy => copy.key !== own);
     session.limited = result.limited;
     session.copyWarning = result.limited ? "Only the first 64 scoped copies are listed. Original bytes were kept; explicitly discard an unwanted copy and refresh to see the remainder." : null;
-  } catch (failure) { session.copyWarning = "Recipe copies could not be inspected. " + explain(failure); }
+    return true;
+  } catch (failure) {
+    session.copyWarning = "Recipe copies could not be inspected. " + explain(failure);
+    return false;
+  }
 }
 function getSession(project: Project, profileId: string, group: RecipeGroup): RecipeSession {
   const scope = recipeDraftScope(project, profileId, group), existing = sessions.get(scope);
@@ -513,7 +518,7 @@ function getSession(project: Project, profileId: string, group: RecipeGroup): Re
     state: recovered ? recoverRecipeAuthorState(recovered, project) : createRecipeAuthorState(project, profileId, group),
     custody: { writerId: crypto.randomUUID(), expectedRaw: null, expectedPointer: pointer },
     pointerObserved, readBlocked: backupError !== null,
-    inFlight: false, backupError, copyWarning: null, error: null,
+    inFlight: false, backupError, copyWarning: null, copyRefresh: null, error: null,
     message: recovered ? (recipeHasWork(recovered)
       ? "Recovered this tab's recipe input. An uncertain save still requires a current saved-project and history review."
       : "Recovered this tab's clean checkpoint; it contains no pending author input.") : null,
@@ -778,8 +783,19 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
     unconfirmed, notSent: visible.pending?.outcome === "NOT_SENT", reviewing: session.reviewing,
     review: recipeOutcomeMatches(visible, project, session.review) ? session.review : null,
     set, resolve, save, readOutcome, continueAfterReview, retryBackup, download,
-    copies: session.copies, limited: session.limited,
-    refreshCopies: () => { refreshCopies(session); notify(session); },
+    copies: session.copies, limited: session.limited, copyRefresh: session.copyRefresh,
+    refreshCopies: () => {
+      if (refreshCopies(session)) {
+        const count = session.copies.length;
+        const label = count === 1 ? "recovery copy" : "recovery copies";
+        const text = session.limited ? count + " " + label + " listed."
+          : count === 0 ? "No recovery copies found." : count + " " + label + " found.";
+        session.copyRefresh = { sequence: (session.copyRefresh?.sequence ?? 0) + 1, text };
+      } else {
+        session.copyRefresh = null;
+      }
+      notify(session);
+    },
     recoverCopy, discardCopy, clearGroup, discardUnreadableCopy,
   };
 }

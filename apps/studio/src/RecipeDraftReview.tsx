@@ -159,6 +159,9 @@ export function RecipeDraftReview({
         <button type="button" className="button" onClick={controller.refreshCopies}>Refresh {title.toLowerCase()} copies</button>
         {!cannotReplace && downloadInput}
       </div>
+      <p className="sr-only" role="status" aria-label={title + " copy refresh status"}>
+        {controller.copyRefresh && <span key={controller.copyRefresh.sequence}>{controller.copyRefresh.text}</span>}
+      </p>
       {controller.copies.length === 0 && <p className="production-help">No separate copy is currently listed.</p>}
       {controller.copies.map((copy, index) => <div key={copy.key} className="portable-operation"
         style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
