@@ -33,10 +33,11 @@ test("review framing keeps the note profile visible and restores the editor prof
     await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
     const framing = page.getByRole("region", { name: "Review framing", exact: true });
     const current = framing.getByRole("group", { name: "Current profile", exact: true });
-    const original = framing.getByRole("group", { name: "Saved profile", exact: true });
+    const original = framing.getByRole("group", { name: "Note reference", exact: true });
     const languages = new Intl.DisplayNames("en", { type: "language" });
     await expect(current).toContainText(editorProfile.name);
     await expect(original).toContainText(noteProfile.name);
+    await expect(original).toContainText("r" + review.anchor.revision);
     await expect(original).toContainText(languages.of(noteProfile.language)!);
 
     await timebase.selectOption(noteProfile.id);
@@ -51,6 +52,23 @@ test("review framing keeps the note profile visible and restores the editor prof
     await expect(clock).toHaveText(anchoredTime);
     expect(await service.project(baseline.id)).toEqual(saved);
     expect(await service.history(baseline.id, saved.revision)).toEqual([]);
+
+    const resized = await service.apply(saved, { type: "upsert_deliverable",
+      profile: { ...noteProfile, name: "Square crop", width: 1200, height: 1200 } });
+    await page.reload();
+    await button(page, "Review").click();
+    await timebase.selectOption(editorProfile.id);
+    await anchor.press("Enter");
+    await expect(current).toContainText("Square crop");
+    await expect(current).toContainText("1200 × 1200");
+    await expect(original).toContainText("r" + review.anchor.revision);
+    await expect(original).toContainText(languages.of(noteProfile.language)!);
+    await expect(original).not.toContainText(/Square crop|1200/);
+    await button(page, "Back to review").press("Enter");
+    await expect(anchor).toBeFocused();
+    await expect(timebase).toHaveValue(editorProfile.id);
+    expect(await service.project(baseline.id)).toEqual(resized);
+    expect(await service.history(baseline.id, resized.revision)).toEqual([]);
   } finally {
     try {
       await page.close();
