@@ -134,6 +134,20 @@ impl SavedMotionBase {
         })))
     }
 
+    pub(super) fn preparation_anchor(
+        &self,
+        request_id: &str,
+        command: &str,
+    ) -> Option<SavedMotionReceiptContext> {
+        let phase = match command {
+            "driver.motion-canvas.composition.plan" => "plan",
+            "driver.motion-canvas.composition.inspect" => "font-project-inspect",
+            _ => return None,
+        };
+        (request_id == format!("{}:motion:0:{phase}", self.request_id))
+            .then(|| SavedMotionReceiptContext::new(self, 0))
+    }
+
     fn check(&self, coordinator: &ProductionCoordinator, project: &Project) -> NativeResult<()> {
         if !matches!(
             self.schema.as_str(),
@@ -229,9 +243,13 @@ impl SavedMotionReceiptContext {
         let stage = match (command, mutation) {
             ("driver.motion-canvas.render.start", true) => "render-start",
             (VERIFY, false) => "verify",
+            ("driver.motion-canvas.composition.plan", false) if self.index == 0 => "plan",
+            ("driver.motion-canvas.composition.inspect", false) if self.index == 0 => {
+                "font-project-inspect"
+            }
             _ => {
                 return Err(invalid(
-                    "Saved capture context requires the original start or verification",
+                    "Saved capture context requires an original Film operation",
                 ));
             }
         };
@@ -321,6 +339,13 @@ struct CaptureSource {
     base: SavedMotionBase,
     evidence: MotionCanvasRenderEvidence,
     receipt_id: Uuid,
+    preparation: Option<SavedMotionPreparation>,
+}
+
+struct SavedMotionPreparation {
+    generation: u64,
+    fingerprint: Option<String>,
+    fonts: bool,
 }
 
 impl CaptureSource {
@@ -446,6 +471,126 @@ fn reference(value: &Value, pointer: &str) -> NativeResult<String> {
     Ok(text)
 }
 
+fn font_preparation(phase: &str) -> Option<(&'static str, bool)> {
+    match phase.split(':').next()? {
+        "font-project-inspect" => Some(("driver.motion-canvas.composition.inspect", false)),
+        "font-project-create" => Some(("driver.motion-canvas.project.create", true)),
+        "font-list" | "font-readback" => Some(("driver.motion-canvas.asset.list", false)),
+        "font-import" => Some(("driver.motion-canvas.asset.import", true)),
+        _ => None,
+    }
+}
+
+fn saved_motion_preparation(
+    rows: &BTreeMap<String, Vec<ProductionReceipt>>,
+    project: &Project,
+    base: &SavedMotionBase,
+    segment_index: usize,
+    film: &semwright_motion_authoring::Film,
+) -> NativeResult<Option<SavedMotionPreparation>> {
+    let prefix = format!("{}:motion:{segment_index}", base.request_id);
+    let plan_key = format!("{prefix}:plan");
+    let apply_key = format!("{prefix}:apply");
+    let mut generation = None;
+    let mut fingerprint = None;
+    let mut fonts = false;
+    let mut note_generation = |value| {
+        if generation.is_some_and(|saved| saved != value) {
+            return Err(invalid(
+                "Saved preparation spans different Motion Canvas instances",
+            ));
+        }
+        generation = Some(value);
+        Ok(())
+    };
+    for (request, pair) in rows.range(format!("{prefix}:")..) {
+        let Some(phase) = request
+            .strip_prefix(&prefix)
+            .and_then(|suffix| suffix.strip_prefix(':'))
+        else {
+            break;
+        };
+        let Some((command, mutation)) = font_preparation(phase) else {
+            continue;
+        };
+        let [done, intent] = pair.as_slice() else {
+            return Err(invalid(
+                "Saved font preparation is missing its original completion",
+            ));
+        };
+        let binding = &intent.payload["provider_bound_font"];
+        if done.stage != "completed"
+            || intent.stage != "dispatching"
+            || done.payload["font_qualification"] != "admitted"
+            || done.payload["provider_bound_font"] != *binding
+            || done.payload[RECEIPT_SOURCE] != intent.payload[RECEIPT_SOURCE]
+            || done.payload.get("result").is_none()
+            || binding["connection_identity"] != base.connection_identity
+            || binding["provider"] != "driver:motion-canvas"
+            || intent.payload["connection"] != base.connection_identity
+            || intent.payload["mutation"] != mutation
+            || done.request_sha256 != intent.request_sha256
+            || !is_sha256(&intent.request_sha256)
+            || [done, intent].iter().any(|row| {
+                row.command != command
+                    || row.project_id != project.id
+                    || row.generation != project.generation
+                    || row.revision != project.revision
+            })
+        {
+            return Err(invalid(
+                "Saved font preparation differs from its original admitted operation",
+            ));
+        }
+        note_generation(binding["provider_generation"].as_u64().ok_or_else(|| {
+            invalid("Saved font preparation has no original provider generation")
+        })?)?;
+        fonts = true;
+    }
+    let has_plan = !rows[&plan_key].is_empty();
+    let has_apply = !rows[&apply_key].is_empty();
+    if has_apply && !has_plan {
+        return Err(invalid("Saved Film application has no original plan"));
+    }
+    if has_plan {
+        let (plan, planned) = original(
+            rows,
+            base,
+            project,
+            &plan_key,
+            "driver.motion-canvas.composition.plan",
+            json!({"film":film, "budget":saved_plan_budget(&base.schema)}),
+            false,
+        )?;
+        if plan.payload[RECEIPT_SOURCE] != rows[&plan_key][1].payload[RECEIPT_SOURCE] {
+            return Err(invalid("Saved plan differs from its original preparation"));
+        }
+        note_generation(motion_render_generation(plan.payload.get("result"))?)?;
+        if has_apply {
+            let plan_ref = reference(planned, "/plan_ref")?;
+            let (applied, data) = original(
+                rows,
+                base,
+                project,
+                &apply_key,
+                "driver.motion-canvas.composition.apply",
+                json!({"plan_ref":plan_ref, "dry_run":false}),
+                true,
+            )?;
+            if data["applied"] != true || data["execution_status"] != "completed" {
+                return Err(invalid("Saved Film application did not complete"));
+            }
+            note_generation(motion_render_generation(applied.payload.get("result"))?)?;
+            fingerprint = Some(reference(data, "/fingerprint")?);
+        }
+    }
+    Ok(generation.map(|generation| SavedMotionPreparation {
+        generation,
+        fingerprint,
+        fonts,
+    }))
+}
+
 impl ProductionCoordinator {
     fn read_saved_motion_source(
         &self,
@@ -464,15 +609,23 @@ impl ProductionCoordinator {
         verifying_wait: Option<&ProductionReceipt>,
         allow_partial: bool,
     ) -> NativeResult<Option<CaptureSource>> {
-        let mut selected: Option<(Uuid, SavedMotionReceiptContext)> = None;
+        let mut selected: Option<(Uuid, SavedMotionReceiptContext, u8)> = None;
+        let mut anchors = [false; 3];
         audio_analysis::receipt_history::visit_history(&self.service, project.id, true, |row| {
             if row.generation != project.generation
                 || row.revision != project.revision
-                || row.command != VERIFY
                 || row.stage != "completed"
             {
                 return Ok(());
             }
+            let (phase, rank) = match row.command.as_str() {
+                VERIFY => ("verify", 2_u8),
+                "driver.motion-canvas.composition.plan" if allow_partial => ("plan", 1),
+                "driver.motion-canvas.composition.inspect" if allow_partial => {
+                    ("font-project-inspect", 0)
+                }
+                _ => return Ok(()),
+            };
             let Some(context) = SavedMotionReceiptContext::from_receipt(row)? else {
                 return Ok(());
             };
@@ -480,20 +633,24 @@ impl ProductionCoordinator {
                 return Ok(());
             }
             context.source.check(self, project)?;
-            if let Some((_, prior)) = &selected {
-                // A second full capture in the same accounting root is not a
-                // license to choose a different original after process restart.
-                if prior != &context {
-                    return Err(invalid(
-                        "Multiple full captures need their original retained custody",
-                    ));
-                }
-                return Err(invalid("Saved capture has duplicate original completions"));
+            if row.request_id != format!("{}:motion:0:{phase}", context.source.request_id)
+                || anchors[usize::from(rank)]
+                || selected
+                    .as_ref()
+                    .is_some_and(|(_, prior, _)| prior != &context)
+            {
+                return Err(invalid("Saved capture has conflicting original receipts"));
             }
-            selected = Some((row.id, context));
+            anchors[usize::from(rank)] = true;
+            if selected
+                .as_ref()
+                .is_none_or(|(_, _, old_rank)| rank > *old_rank)
+            {
+                selected = Some((row.id, context, rank));
+            }
             Ok(())
         })?;
-        let Some((receipt_id, context)) = selected else {
+        let Some((receipt_id, context, _)) = selected else {
             if selected_id.is_some() {
                 return Err(invalid("Selected saved capture is unavailable"));
             }
@@ -555,12 +712,13 @@ impl ProductionCoordinator {
                 );
             }
         }
-        let mut last_touched = 0;
+        let mut last_render = None;
+        let mut last_prepared = None;
         let run_prefix = format!("{}:motion:", base.request_id);
         audio_analysis::receipt_history::visit_history(&self.service, project.id, false, |row| {
             if allow_partial
                 && SceneRequestFamily::Motion.contains(&base.request_id, &row.request_id)
-                && let Some((index, _)) = row
+                && let Some((index, phase)) = row
                     .request_id
                     .strip_prefix(&run_prefix)
                     .and_then(|rest| rest.split_once(':'))
@@ -571,7 +729,15 @@ impl ProductionCoordinator {
                         "Saved render history extends beyond its original Film",
                     ));
                 }
-                last_touched = last_touched.max(index);
+                if matches!(phase, "plan" | "apply") || font_preparation(phase).is_some() {
+                    last_prepared =
+                        Some(last_prepared.map_or(index, |last: usize| last.max(index)));
+                    if font_preparation(phase).is_some() {
+                        rows.entry(row.request_id.clone()).or_default();
+                    }
+                } else {
+                    last_render = Some(last_render.map_or(index, |last: usize| last.max(index)));
+                }
             }
             if let Some(pair) = rows.get_mut(&row.request_id) {
                 if pair.len() >= 3 {
@@ -581,11 +747,21 @@ impl ProductionCoordinator {
             }
             Ok(())
         })?;
-        let mut evidence = Vec::with_capacity(segments.len());
-        for (index, segment) in segments.into_iter().enumerate() {
-            if allow_partial && index > last_touched {
-                break;
-            }
+        let completed = if allow_partial {
+            last_render.map_or(0, |index| index + 1)
+        } else {
+            segments.len()
+        };
+        if last_prepared.is_some_and(|index| index > completed) {
+            return Err(invalid("Saved render preparation is out of sequence"));
+        }
+        let preparation = if last_prepared == Some(completed) {
+            saved_motion_preparation(&rows, project, &base, completed, &segments[completed].film)?
+        } else {
+            None
+        };
+        let mut evidence = Vec::with_capacity(completed);
+        for (index, segment) in segments.into_iter().take(completed).enumerate() {
             let prefix = format!("{}:motion:{index}", base.request_id);
             let (_, planned) = original(
                 &rows,
@@ -727,6 +903,7 @@ impl ProductionCoordinator {
             },
             base,
             receipt_id,
+            preparation,
         }))
     }
 
@@ -1209,10 +1386,44 @@ impl ProductionCoordinator {
         {
             return Err(unresolved_production_receipt());
         }
-        recovery::validate_saved_motion_proof(
-            &self.client.connection().output_root,
-            &source.evidence,
-        )?;
+        if !source.evidence.segments.is_empty() {
+            recovery::validate_saved_motion_proof(
+                &self.client.connection().output_root,
+                &source.evidence,
+            )?;
+        }
+        if let Some(preparation) = &source.preparation {
+            let inspected = self
+                .client
+                .execute("driver.motion-canvas.composition.inspect", json!({}), false)
+                .await
+                .map_err(|error| {
+                    Error::new(error.code, "Motion Canvas preparation could not be checked")
+                })?;
+            if inspected
+                .value
+                .pointer("/execution/provenance/provider_generation")
+                .and_then(Value::as_u64)
+                != Some(preparation.generation)
+            {
+                return Err(Error::new(
+                    ErrorCode::StaleReference,
+                    "The prepared Film belongs to an earlier Motion Canvas instance",
+                ));
+            }
+            if let Some(fingerprint) = &preparation.fingerprint
+                && inspected
+                    .value
+                    .pointer("/data/fingerprint")
+                    .and_then(Value::as_str)
+                    != Some(fingerprint.as_str())
+            {
+                return Err(Error::new(
+                    ErrorCode::StaleReference,
+                    "The provider no longer has the original prepared Film",
+                ));
+            }
+        }
         let base = &source.base;
         let segments = plan_motion_canvas_segments_with(
             &project,
@@ -1235,6 +1446,13 @@ impl ProductionCoordinator {
 
         let mut scoped = self.scope_saved_motion_root(&project, base, root, &scene_ids)?;
         scoped.saved_motion_capture = Some(std::sync::Arc::new(base.clone()));
+        if source
+            .preparation
+            .as_ref()
+            .is_some_and(|preparation| preparation.fonts)
+        {
+            scoped.resumed_motion_fonts = Some(first_unstarted);
+        }
         self.check_saved_motion_snapshot(&project, expected, &watermark)?;
         let captions = project
             .deliverables
@@ -1263,7 +1481,12 @@ impl ProductionCoordinator {
                     )
                     .await?;
             }
-            self.recover_saved_motion_capture(project_id, expected, deliverable_id, receipt_id)
+            let verified = self
+                .service
+                .latest_production_receipt(project_id, &format!("{request_id}:motion:0:verify"))
+                .map_err(storage_error)?
+                .ok_or_else(|| invalid("The continued render has no original verification"))?;
+            self.recover_saved_motion_capture(project_id, expected, deliverable_id, verified.id)
         }
         .await;
         if let Some(work) = work {

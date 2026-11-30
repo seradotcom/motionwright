@@ -350,13 +350,17 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
 
     println!("live-motion-wait-phase=render");
     let mut coordinator = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
-    let stopped_before_verification =
-        std::env::var("MOTIONWRIGHT_LIVE_WAIT_CUTOFF").as_deref() == Ok("segment-wait");
-    if stopped_before_verification {
-        coordinator.motion_wait_test_poll_limit = Some(0);
-    } else {
-        coordinator.motion_test_stop_before_segment = Some(1);
-    }
+    let cutoff = std::env::var("MOTIONWRIGHT_LIVE_WAIT_CUTOFF").unwrap();
+    let prepared_index = match cutoff.as_str() {
+        "segment-wait" => {
+            coordinator.motion_wait_test_poll_limit = Some(0);
+            None
+        }
+        "first-prepared" => Some(0),
+        "continuation" => Some(1),
+        _ => panic!("Unsupported live render recovery cutoff"),
+    };
+    coordinator.motion_test_stop_after_apply = prepared_index;
     assert!(
         coordinator
             .render_motion_canvas_segments(project.id, &stamp, &request, profile, &options)
@@ -373,7 +377,7 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
     let original_pair = reopened
         .original_production_receipt_pair(project.id, &original_key)
         .unwrap();
-    if stopped_before_verification {
+    if cutoff == "segment-wait" {
         let job_ref = original_pair[1].payload["result"]["data"]["job_ref"]
             .as_str()
             .unwrap();
@@ -394,15 +398,44 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
         .unwrap();
         assert!(matches!(outcome, SavedMotionWaitResult::Continuation(_)));
     }
+    let prepared = prepared_index.map(|index| {
+        let prefix = format!("{request}:motion:{index}");
+        let plan = reopened
+            .original_production_receipt_pair(project.id, &format!("{prefix}:plan"))
+            .unwrap();
+        let apply = reopened
+            .original_production_receipt_pair(project.id, &format!("{prefix}:apply"))
+            .unwrap();
+        assert_eq!((plan.len(), apply.len()), (2, 2));
+        assert!(
+            reopened
+                .original_production_receipt_pair(project.id, &format!("{prefix}:render-start"))
+                .unwrap()
+                .is_empty()
+        );
+        (prefix, plan, apply)
+    });
     let inventory = coordinator
         .saved_motion_capture_inventory(project.id, &stamp, profile)
         .unwrap();
     assert!(inventory.capture.is_none());
     let partial = inventory.continuation.unwrap();
     assert_eq!(partial.request_id.to_string(), request);
-    assert_eq!((partial.completed_segments, partial.segment_count), (1, 2));
+    let completed = usize::from(prepared_index != Some(0));
+    assert_eq!(
+        (partial.completed_segments, partial.segment_count),
+        (completed, 2)
+    );
+    let root_receipt = if prepared_index == Some(0) {
+        assert!(original_pair.is_empty());
+        let (_, plan, _) = prepared.as_ref().unwrap();
+        assert_eq!(partial.receipt_id, plan[1].id);
+        &plan[0]
+    } else {
+        &original_pair[0]
+    };
     let root_id = serde_json::from_value(
-        original_pair[0].payload["original_motion_reopen"]["source"]["root_id"].clone(),
+        root_receipt.payload["original_motion_reopen"]["source"]["root_id"].clone(),
     )
     .unwrap();
     assert_eq!(
@@ -411,7 +444,7 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
             .unwrap()
             .spent
             .render_frames,
-        60
+        if completed == 0 { 0 } else { 60 },
     );
 
     println!("live-motion-wait-phase=recover-frames");
@@ -420,12 +453,26 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
         .await
         .unwrap();
     assert_eq!(capture.evidence().segments.len(), 2);
-    assert_eq!(
-        capture.evidence().segments[0].job_ref,
-        original_pair[1].payload["result"]["data"]["job_ref"]
-            .as_str()
-            .unwrap()
-    );
+    if let [_, first] = original_pair.as_slice() {
+        assert_eq!(
+            capture.evidence().segments[0].job_ref,
+            first.payload["result"]["data"]["job_ref"].as_str().unwrap()
+        );
+    }
+    if let Some((prefix, plan, apply)) = prepared {
+        assert_eq!(
+            reopened
+                .original_production_receipt_pair(project.id, &format!("{prefix}:plan"))
+                .unwrap(),
+            plan
+        );
+        assert_eq!(
+            reopened
+                .original_production_receipt_pair(project.id, &format!("{prefix}:apply"))
+                .unwrap(),
+            apply
+        );
+    }
     assert_eq!(
         reopened
             .root_operation_budget(project.id, root_id)
@@ -434,12 +481,13 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
             .render_frames,
         120
     );
-    assert_eq!(
-        reopened
-            .original_production_receipt_pair(project.id, &original_key)
-            .unwrap(),
-        original_pair
-    );
+    let first = reopened
+        .original_production_receipt_pair(project.id, &original_key)
+        .unwrap();
+    assert_eq!(first.len(), 2);
+    if completed == 1 {
+        assert_eq!(first, original_pair);
+    }
     assert_eq!(
         reopened
             .original_production_receipt_pair(

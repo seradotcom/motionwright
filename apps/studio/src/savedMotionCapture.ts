@@ -60,7 +60,7 @@ export function parseSavedMotionContinuationHint(value: unknown): SavedMotionCon
   const hint = closed(value, ["receipt_id", "request_id", "completed_segments", "segment_count"]);
   if (typeof hint.receipt_id !== "string" || !uuid.test(hint.receipt_id)
     || typeof hint.request_id !== "string" || !uuid.test(hint.request_id)
-    || !positive(hint.completed_segments, 63) || !positive(hint.segment_count, 64)
+    || (hint.completed_segments !== 0 && !positive(hint.completed_segments, 63)) || !positive(hint.segment_count, 64)
     || hint.completed_segments >= hint.segment_count) {
     throw new Error("Saved render continuation differs from the current source.");
   }

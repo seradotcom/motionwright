@@ -496,6 +496,7 @@ impl ProductionCoordinator {
         expected: &RevisionStamp,
         prefix: &str,
         film: &Film,
+        resuming: bool,
     ) -> NativeResult<()> {
         let selected = [&film.editorial.font, &film.editorial.mono_font]
             .into_iter()
@@ -544,22 +545,52 @@ impl ProductionCoordinator {
             })
             .collect::<NativeResult<Vec<_>>>()?;
         staging.revalidate()?;
-        let inspected = bound
-            .execute(
-                project_id,
-                expected,
-                &format!("{prefix}:font-project-inspect"),
-                "driver.motion-canvas.composition.inspect",
-                json!({}),
-                false,
-            )
-            .await?;
-        let inspected = response_data(&inspected)?;
+        let observe = |request_id: String, command: &'static str| {
+            let bound = &bound;
+            async move {
+                if resuming {
+                    // The provider-bound restore read is fresh and carries no
+                    // authority to replay the archived mutation.
+                    let reply = bound.observe(command).await?;
+                    reply
+                        .get("data")
+                        .cloned()
+                        .ok_or_else(|| backend("Prepared font observation has no data"))
+                } else {
+                    let reply = bound
+                        .execute(project_id, expected, &request_id, command, json!({}), false)
+                        .await?;
+                    Ok(response_data(&reply)?.clone())
+                }
+            }
+        };
+        let reject_historical_write = |request_id: &str| -> NativeResult<()> {
+            if resuming
+                && self
+                    .service
+                    .latest_production_receipt(project_id, request_id)
+                    .map_err(storage_error)?
+                    .is_some()
+            {
+                return Err(Error::new(
+                    ErrorCode::StaleReference,
+                    "The provider no longer has the original prepared font state",
+                ));
+            }
+            Ok(())
+        };
+        let inspected = observe(
+            format!("{prefix}:font-project-inspect"),
+            "driver.motion-canvas.composition.inspect",
+        )
+        .await?;
         match inspected.get("fingerprint") {
             Some(Value::Null) => {
                 staging.revalidate()?;
+                let create = format!("{prefix}:font-project-create");
+                reject_historical_write(&create)?;
                 let created = bound.execute(
-                    project_id, expected, &format!("{prefix}:font-project-create"),
+                    project_id, expected, &create,
                     "driver.motion-canvas.project.create",
                     json!({"project":empty_managed_project(film, expected.generation), "dry_run":false}), true,
                 ).await?;
@@ -583,22 +614,16 @@ impl ProductionCoordinator {
         for (index, (font, relative)) in staged.into_iter().enumerate() {
             let id = format!("asset-{}", font.source.asset_id.simple());
             staging.revalidate()?;
-            let listed = bound
-                .execute(
-                    project_id,
-                    expected,
-                    &format!("{prefix}:font-list:{index}"),
-                    "driver.motion-canvas.asset.list",
-                    json!({}),
-                    false,
-                )
-                .await?;
-            let list = response_data(&listed)?;
-            if matching_import(list, &id, &font.source.sha256, font.bytes.len() as u64)? {
+            let list = observe(
+                format!("{prefix}:font-list:{index}"),
+                "driver.motion-canvas.asset.list",
+            )
+            .await?;
+            if matching_import(&list, &id, &font.source.sha256, font.bytes.len() as u64)? {
                 continue;
             }
             let fingerprint = required_string(
-                list,
+                &list,
                 "/fingerprint",
                 "Managed font asset list has no source fingerprint",
             )?;
@@ -608,11 +633,13 @@ impl ProductionCoordinator {
             // The provider checks expected_sha256 before install/commit. A
             // different mount or changed file cannot be silently admitted.
             staging.revalidate()?;
+            let import = format!("{prefix}:font-import:{index}");
+            reject_historical_write(&import)?;
             let imported = bound
                 .execute(
                     project_id,
                     expected,
-                    &format!("{prefix}:font-import:{index}"),
+                    &import,
                     "driver.motion-canvas.asset.import",
                     json!({
                         "expected_fingerprint": fingerprint, "id": id, "kind":"font",
@@ -630,22 +657,12 @@ impl ProductionCoordinator {
                 return Err(backend("Managed font import was not acknowledged"));
             }
             staging.revalidate()?;
-            let observed = bound
-                .execute(
-                    project_id,
-                    expected,
-                    &format!("{prefix}:font-readback:{index}"),
-                    "driver.motion-canvas.asset.list",
-                    json!({}),
-                    false,
-                )
-                .await?;
-            if !matching_import(
-                response_data(&observed)?,
-                &id,
-                &font.source.sha256,
-                font.bytes.len() as u64,
-            )? {
+            let observed = observe(
+                format!("{prefix}:font-readback:{index}"),
+                "driver.motion-canvas.asset.list",
+            )
+            .await?;
+            if !matching_import(&observed, &id, &font.source.sha256, font.bytes.len() as u64)? {
                 return Err(backend(
                     "Managed font import is absent from independent source readback",
                 ));
