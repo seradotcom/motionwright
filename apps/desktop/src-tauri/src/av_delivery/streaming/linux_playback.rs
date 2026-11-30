@@ -14,6 +14,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{self, Receiver, TryRecvError},
     },
     time::{Duration, Instant},
 };
@@ -42,11 +43,23 @@ struct PlaybackSource {
 }
 
 impl PlaybackSource {
-    fn check_scope(&self) -> Result<OwnerPhase, String> {
+    fn check_live(&self) -> Result<OwnerPhase, String> {
         let phase = self.owner.phase()?;
         if self.stopped.load(Ordering::Acquire) {
             return Err(UNAVAILABLE.into());
         }
+        let current = self
+            .streams
+            .find(self.stream.token)
+            .map_err(|_| UNAVAILABLE)?;
+        if !Arc::ptr_eq(&current, &self.stream) {
+            return Err(UNAVAILABLE.into());
+        }
+        Ok(phase)
+    }
+
+    fn check_scope(&self) -> Result<OwnerPhase, String> {
+        let phase = self.check_live()?;
         let project = self
             .service
             .project(self.stream.selection.project_id)
@@ -78,6 +91,43 @@ impl PlaybackSource {
         let _published = self.check_scope()?;
         Ok(bytes)
     }
+}
+
+#[derive(Clone, Copy, Default)]
+struct PlayerControls {
+    toggle_play: bool,
+    seek_to: Option<gst::ClockTime>,
+}
+
+impl PlayerControls {
+    fn pending(self) -> bool {
+        self.toggle_play || self.seek_to.is_some()
+    }
+
+    fn apply(self, pipeline: &gst::Pipeline, playing: &Cell<bool>) -> Result<(), ()> {
+        if let Some(time) = self.seek_to {
+            let _ = pipeline.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, time);
+        }
+        if self.toggle_play {
+            let next = !playing.get();
+            let state = if next {
+                gst::State::Playing
+            } else {
+                gst::State::Paused
+            };
+            pipeline.set_state(state).map_err(|_| ())?;
+            playing.set(next);
+        }
+        Ok(())
+    }
+}
+
+fn observe_scope(source: Arc<PlaybackSource>) -> Receiver<bool> {
+    let (send, receive) = mpsc::sync_channel(1);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = send.send(source.check_scope().is_ok());
+    });
+    receive
 }
 
 /// Cancel this prepared large-original stream. Normal player closure keeps the
@@ -148,7 +198,7 @@ fn show(
     completion: async_runtime::Sender<Result<(), String>>,
 ) -> Result<(), String> {
     source.owner.authorize_protocol(app, OWNER_WINDOW)?;
-    let _phase = source.check_scope()?;
+    let _phase = source.check_live()?;
     let parent = app
         .get_webview_window(OWNER_WINDOW)
         .ok_or(PLAYBACK_ERROR)?
@@ -156,11 +206,6 @@ fn show(
         .map_err(|_| PLAYBACK_ERROR)?;
     let (pipeline, picture, failed) = create_pipeline(source.clone())?;
     let bus = pipeline.bus().ok_or(PLAYBACK_ERROR)?;
-
-    if pipeline.set_state(gst::State::Paused).is_err() {
-        let _ = pipeline.set_state(gst::State::Null);
-        return Err(PLAYBACK_ERROR.into());
-    }
 
     let dialog = gtk::Dialog::builder()
         .title("Original MP4 playback")
@@ -187,7 +232,8 @@ fn show(
     controls.pack_start(&close, false, false, 0);
     box_content.pack_start(&controls, false, false, 8);
 
-    let playing = Rc::new(Cell::new(false));
+    let playing = Cell::new(false);
+    let requested_controls = Rc::new(Cell::new(PlayerControls::default()));
     let updating_position = Rc::new(Cell::new(false));
     let closed = Rc::new(Cell::new(false));
     let error = Rc::new(Cell::new(false));
@@ -199,38 +245,23 @@ fn show(
     });
 
     {
-        let pipeline = pipeline.clone();
-        let playing = playing.clone();
-        let failed = failed.clone();
-        let source = source.clone();
+        let controls = requested_controls.clone();
         play.connect_clicked(move |_| {
-            let Ok(_phase) = source.check_scope() else {
-                return;
-            };
-            let next = !playing.get();
-            let state = if next {
-                gst::State::Playing
-            } else {
-                gst::State::Paused
-            };
-            if pipeline.set_state(state).is_ok() {
-                playing.set(next);
-            } else {
-                failed.store(true, Ordering::Release);
-            }
+            let mut requested = controls.get();
+            requested.toggle_play = !requested.toggle_play;
+            controls.set(requested);
         });
     }
     {
-        let pipeline = pipeline.clone();
+        let controls = requested_controls.clone();
         let updating_position = updating_position.clone();
-        let source = source.clone();
         seek.connect_value_changed(move |seek| {
-            if !updating_position.get()
-                && let Ok(_phase) = source.check_scope()
-            {
-                let time = gst::ClockTime::from_mseconds((seek.value() * 1_000.0).round() as u64);
-                let _ =
-                    pipeline.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, time);
+            if !updating_position.get() {
+                let mut requested = controls.get();
+                requested.seek_to = Some(gst::ClockTime::from_mseconds(
+                    (seek.value() * 1_000.0).round() as u64,
+                ));
+                controls.set(requested);
             }
         });
     }
@@ -243,29 +274,70 @@ fn show(
         dialog.connect_destroy(move |_| {
             closed.set(true);
             source.stopped.store(true, Ordering::Release);
-            let _ = pipeline.set_state(gst::State::Null);
-            let disposition = if error.get() {
-                Err(PLAYBACK_ERROR.into())
-            } else {
-                Ok(())
-            };
-            drop(window.take());
-            let _ = completion.try_send(disposition);
+            let pipeline = pipeline.clone();
+            let window = window.take();
+            let completion = completion.clone();
+            let failed = error.get();
+            tauri::async_runtime::spawn_blocking(move || {
+                let failed = pipeline.set_state(gst::State::Null).is_err() || failed;
+                drop(window);
+                let disposition = if failed {
+                    Err(PLAYBACK_ERROR.into())
+                } else {
+                    Ok(())
+                };
+                let _ = completion.try_send(disposition);
+            });
         });
     }
 
     let app = app.clone();
     let dialog_for_tick = dialog.downgrade();
-    let preroll_started = Instant::now();
-    glib::timeout_add_local(Duration::from_millis(200), move || {
+    let opened = Instant::now();
+    let mut last_scope_check = opened;
+    let mut scope_check = Some((PlayerControls::default(), observe_scope(source.clone())));
+    let mut preroll_started = None::<Instant>;
+    glib::timeout_add_local(Duration::from_millis(50), move || {
         let Some(dialog) = dialog_for_tick.upgrade().filter(|_| !closed.get()) else {
             return glib::ControlFlow::Break;
         };
         if source.owner.authorize_protocol(&app, OWNER_WINDOW).is_err()
-            || source.check_scope().is_err()
+            || source.check_live().is_err()
         {
             dialog.close();
             return glib::ControlFlow::Break;
+        }
+        // Only the worker waits for SQLite or decodes the saved Project.
+        // A gesture travels with the check that began after that gesture.
+        if let Some((controls, receive)) = scope_check.as_ref() {
+            match receive.try_recv() {
+                Ok(true) => {
+                    let controls = *controls;
+                    scope_check = None;
+                    last_scope_check = Instant::now();
+                    if preroll_started.is_none() {
+                        if pipeline.set_state(gst::State::Paused).is_err() {
+                            failed.store(true, Ordering::Release);
+                        }
+                        preroll_started = Some(Instant::now());
+                    }
+                    if controls.apply(&pipeline, &playing).is_err() {
+                        failed.store(true, Ordering::Release);
+                    }
+                }
+                Err(TryRecvError::Empty) => {}
+                Ok(false) | Err(TryRecvError::Disconnected) => {
+                    error.set(preroll_started.is_none());
+                    dialog.close();
+                    return glib::ControlFlow::Break;
+                }
+            }
+        }
+        if scope_check.is_none()
+            && (requested_controls.get().pending()
+                || last_scope_check.elapsed() >= Duration::from_millis(200))
+        {
+            scope_check = Some((requested_controls.take(), observe_scope(source.clone())));
         }
         let mut ended = false;
         while let Some(message) = bus.pop() {
@@ -276,7 +348,9 @@ fn show(
             }
         }
         if failed.load(Ordering::Acquire)
-            || (!play.is_sensitive() && preroll_started.elapsed() >= Duration::from_secs(15))
+            || (scope_check.is_some() && last_scope_check.elapsed() >= Duration::from_secs(15))
+            || (!play.is_sensitive()
+                && preroll_started.unwrap_or(opened).elapsed() >= Duration::from_secs(15))
         {
             error.set(true);
             dialog.close();
@@ -459,20 +533,35 @@ mod tests {
         view.show_all();
 
         let seek_time = gst::ClockTime::from_mseconds(350);
+        let playing = Cell::new(false);
         let playback_completed = (|| {
+            let initial = observe_scope(source.clone());
+            wait_until(&failed, || initial.try_recv() == Ok(true))?;
             pipeline.set_state(gst::State::Paused).ok()?;
             wait_until(&failed, || {
                 pipeline.state(gst::ClockTime::ZERO).1 == gst::State::Paused
             })?;
-            pipeline
-                .seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, seek_time)
-                .ok()?;
+            let seek_scope = observe_scope(source.clone());
+            wait_until(&failed, || seek_scope.try_recv() == Ok(true))?;
+            PlayerControls {
+                seek_to: Some(seek_time),
+                ..Default::default()
+            }
+            .apply(&pipeline, &playing)
+            .ok()?;
             wait_until(&failed, || {
                 pipeline
                     .query_position::<gst::ClockTime>()
                     .is_some_and(|position| (315..=385).contains(&position.mseconds()))
             })?;
-            pipeline.set_state(gst::State::Playing).ok()?;
+            let play_scope = observe_scope(source.clone());
+            wait_until(&failed, || play_scope.try_recv() == Ok(true))?;
+            PlayerControls {
+                toggle_play: true,
+                ..Default::default()
+            }
+            .apply(&pipeline, &playing)
+            .ok()?;
             wait_until(&failed, || {
                 pipeline
                     .query_position::<gst::ClockTime>()
@@ -488,6 +577,10 @@ mod tests {
         );
         revoke(&source.streams, descriptor.stream_token).unwrap();
         assert!(source.read(0, 16).is_err());
+        assert_eq!(
+            observe_scope(source).recv_timeout(Duration::from_secs(2)),
+            Ok(false)
+        );
     }
 
     fn wait_until(failed: &AtomicBool, mut condition: impl FnMut() -> bool) -> Option<()> {
