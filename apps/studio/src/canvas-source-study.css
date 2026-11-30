@@ -31,3 +31,94 @@
   overflow-wrap: anywhere;
 }
 .canvas-distillation-source strong { color: var(--text); }
+
+.canvas-toolbar .motion-playhead {
+  min-width: 0;
+  gap: 8px;
+}
+
+.scene-playhead-value {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 1px 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.scene-end-presentation {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  color: var(--text);
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.scene-playhead-value time,
+.scene-end-presentation time {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scene-end-presentation time {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+.scene-end-return {
+  justify-self: start;
+}
+
+@media (max-width: 700px) {
+  .scene-end-return.button.compact {
+    min-height: 44px;
+  }
+}
+
+@container (max-width: 380px) {
+  .canvas-workspace .canvas-body {
+    --compact-canvas-padding: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: auto;
+  }
+
+  .canvas-body > .canvas-object-tree {
+    flex: none;
+    max-block-size: 132px;
+    border-right: 0;
+    border-block-end: 1px solid var(--border-soft);
+  }
+
+  .canvas-body > .canvas-stage-shell {
+    flex: none;
+    padding: var(--compact-canvas-padding);
+    overflow: visible;
+  }
+
+  .canvas-stage-shell .canvas-stage-header {
+    flex: none;
+    max-height: none;
+  }
+
+  .canvas-stage-shell .canvas-stage-viewport {
+    flex: none;
+    block-size: calc((100cqw - 2 * var(--compact-canvas-padding)) * 9 / 16);
+  }
+
+  .canvas-body > .canvas-properties {
+    flex: none;
+    overflow: visible;
+  }
+}
+
+@media (forced-colors: active) {
+  .scene-end-presentation time {
+    border: 1px solid CanvasText;
+  }
+}

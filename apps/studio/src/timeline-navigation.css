@@ -132,6 +132,24 @@
 .timeline-marker-dialog > button { margin-top: 12px; }
 .marker-recovery-list section { padding-block: 8px; border-block-end: 1px solid var(--border); }
 .marker-recovery-list button { margin: 4px 6px 0 0; }
+.scene-trim-history-row { display: grid; gap: 6px; }
+.scene-trim-history-row > .button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  text-align: start;
+}
+.scene-trim-revision { color: var(--muted); font-variant-numeric: tabular-nums; }
+.scene-trim-preview-heading { margin: 0; font-size: 14px; }
+.scene-trim-preview-failure {
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+  overflow-wrap: anywhere;
+}
+.scene-trim-preview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.scene-trim-preview-actions button { margin: 0; }
 .timeline-seek { position: relative; }
 .timeline-seek-trigger {
   min-height: 25px;
@@ -144,7 +162,7 @@
 }
 .timeline-seek-form {
   position: absolute;
-  z-index: 3;
+  z-index: 8;
   inset-inline-end: 0;
   inset-block-end: calc(100% + 4px);
   width: min(225px, 85vw);

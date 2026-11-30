@@ -173,7 +173,11 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     const reviewInverse = async (revision: number, action: "Undo trim" | "Redo trim") => {
       await page.getByRole("button", { name: "Scene trim history", exact: true }).click();
       const history = page.getByRole("dialog", { name: "Scene trim history", exact: true });
-      await history.getByRole("button", { name: "Review inverse at r" + revision, exact: true }).click();
+      const review = action === "Undo trim" ? "Review restoration" : "Preview reapplying the trim";
+      await history.getByRole("button", { name: review + " at r" + revision, exact: true }).click();
+      await expect(history.getByRole("heading", {
+        name: action === "Undo trim" ? "Restore the previous duration" : "Reapply the trim", exact: true,
+      })).toBeFocused();
       await history.getByRole("button", { name: action, exact: true }).click();
     };
     await reviewInverse(saved.revision, "Undo trim");
