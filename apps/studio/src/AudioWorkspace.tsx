@@ -342,6 +342,7 @@ function MixEditor({ project, commit }: { project: Project; commit: Commit }) {
 }
 
 type AudioWorkspaceProps = {
+  commitTranscriptCreation?: Commit;
   craftContext?: CraftSourceContext;
   timelineRequest?: TimelineEditorRequest | null;
   captionTranscript?: DeliveryCaptionTranscript;
@@ -433,6 +434,7 @@ function AudioWorkspaceEditor({
   timelineRequest,
   onTimelineRequestHandled,
   captionTranscript,
+  commitTranscriptCreation,
 }: AudioWorkspaceProps) {
   const workspace = useRef<HTMLElement>(null);
   const soundPreset = craftTarget === "focus-hit" || craftTarget === "transition-tail" ? craftTarget : undefined;
@@ -736,7 +738,7 @@ function AudioWorkspaceEditor({
               {missingCaptionTake && <p role="status" className="production-help">The original take is no longer saved.</p>}
               {transcriptSegments.map(segment => <TranscriptRow key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })} segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
               {draftTakeId !== undefined &&
-                <NewTranscript key={draftTakeId ?? "no-voice"} project={project} commit={commit} voiceId={draftTakeId}/>}
+                <NewTranscript key={draftTakeId ?? "no-voice"} project={project} commit={commitTranscriptCreation ?? commit} voiceId={draftTakeId}/>}
             </section>
 
             <section className="audio-editor-section">

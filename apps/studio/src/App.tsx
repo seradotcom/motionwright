@@ -131,7 +131,7 @@ import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
 import type { DeliveryRenderResume, OpenDeliveryCanvas } from "./DeliveryProfiles";
 import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryCaptionTarget, type DeliveryCaptionResume,
   type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
-import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
+import { deliveryCaptionCue, jumpToDeliverySection, revealDeliverySection, type DeliveryCaptionCue } from "./deliveryNavigation";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
 import FontPortableCopyEditor from "./FontPortableCopyEditor";
@@ -1919,6 +1919,7 @@ export default function App() {
   const [inspectionOrigin, setInspectionOrigin] = useState<{ scope: string; profileId: string; sceneId: string; sceneTime: number } | null>(null);
   const [captionNavigation, setCaptionNavigation] = useState<{
     position: SourceBoardOrigin; target: DeliveryCaptionTarget; returning: boolean;
+    captureFirstCue: boolean; firstCue?: DeliveryCaptionCue;
   } | null>(null);
   const [inspectionReturnScope, setInspectionReturnScope] = useState<string | null>(null);
   const [proceduralNavigation, setProceduralNavigation] = useState<{
@@ -3066,6 +3067,25 @@ export default function App() {
     },
   });
 
+  const saveFirstCaptionCue = async (change: Change) => {
+    const route = activeCaption;
+    const current = bootRef.current?.project;
+    if (!route?.captureFirstCue || route.firstCue || route.target.kind !== "transcript"
+      || change.type !== "upsert_transcript_segment" || route.target.takeId !== change.segment.voice_track_id
+      || !current || timelineSelectionScope(current) !== route.position.scope
+      || current.audio.transcript.some(segment => segment.voice_track_id === route.target.takeId)) {
+      return commit(change);
+    }
+
+    await commitReportedRequired(change);
+    const cue = deliveryCaptionCue(route.target.profileId, change.segment, "");
+    const saved = bootRef.current?.project;
+    if (saved && timelineSelectionScope(saved) === route.position.scope
+      && saved.audio.transcript.some(segment => sameDeliveryCaptionCue(segment, cue))) {
+      setCaptionNavigation(active => active === route ? { ...active, firstCue: cue } : active);
+    }
+  };
+
   const renderWorkspace = () => {
     switch (workspace) {
       case "Media":
@@ -3115,6 +3135,7 @@ export default function App() {
             onCraftTargetHandled={consumeCraftAudioRequest}
             timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest}
             captionTranscript={activeCaption?.target.kind === "transcript" ? activeCaption.target : undefined}
+            commitTranscriptCreation={activeCaption?.captureFirstCue ? saveFirstCaptionCue : undefined}
             playhead={playhead}
             onSeek={seekTo}
           />
@@ -3563,7 +3584,7 @@ export default function App() {
             commit={commitRequired}
             commitRecipe={commitCamera}
             captionResume={activeCaption?.returning ? {
-              target: activeCaption.target, onResumed: () => setCaptionNavigation(null),
+              target: activeCaption.target, firstCue: activeCaption.firstCue, onResumed: () => setCaptionNavigation(null),
             } : undefined}
             onOpenAudio={target => {
               if (target) {
@@ -3581,7 +3602,9 @@ export default function App() {
                   if (target.takeId && !project.audio.voice_tracks.some(track => track.id === target.takeId)) return;
                   setTimelineEditorRequest(null);
                 }
-                setCaptionNavigation({ position, target, returning: false });
+                const captureFirstCue = target.kind === "transcript" && target.takeId !== null
+                  && !project.audio.transcript.some(segment => segment.voice_track_id === target.takeId);
+                setCaptionNavigation({ position, target, returning: false, captureFirstCue });
                 setTimebaseProfileId(target.profileId);
                 setTimecodeMode("ndf");
               } else {
