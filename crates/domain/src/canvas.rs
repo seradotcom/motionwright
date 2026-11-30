@@ -274,6 +274,15 @@ pub struct CanvasKeyframe {
 }
 
 impl CanvasKeyframe {
+    /// A terminal linear geometry key defines the interpolation endpoint.
+    /// The scene's presentation interval remains half-open.
+    pub fn fits_scene_duration(&self, duration: RationalTime) -> bool {
+        self.at < duration
+            || self.at == duration
+                && self.interpolation == MotionInterpolation::Linear
+                && self.property != MotionProperty::Opacity
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.at.validate().is_err() || self.at < RationalTime::ZERO {
             return Err(DomainError::Invalid(

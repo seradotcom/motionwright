@@ -8,7 +8,7 @@ import { emptyProductionDesign } from "./creativeProduction";
 import { seconds } from "./types";
 import { savedNativePoseDraft, type PoseGeometry } from "./nativePoseDraft";
 import { isStaticNativeGroup, nativeGroupOrderIssue, staticNativeGroupParent } from "./nativeGroupHierarchy";
-import { nativeShapeRotation, nativeStaticShapeRotation } from "./canvasMotion";
+import { keyframeFitsSceneDuration, nativeShapeRotation, nativeStaticShapeRotation } from "./canvasMotion";
 import { exactCanvasOpacitySpans } from "./canvasOpacity";
 import { resolveCanvasRelations } from "./canvasFollow";
 
@@ -66,7 +66,7 @@ function cameraMotionStart(node: Scene["nodes"][number], scene: Scene): Scene["n
     if (!keys.length) continue;
     if (keys.length !== 2 || keys[0].at.num !== "0" || keys[0].at.den !== "1"
       || keys[0].interpolation !== "linear" || seconds(keys[1].at) <= 0
-      || seconds(keys[1].at) >= seconds(scene.duration)) fail();
+      || !keyframeFitsSceneDuration(keys[1], scene.duration)) fail();
     try { if ((BigInt(keys[1].at.num) * 30n) % BigInt(keys[1].at.den) !== 0n) fail(); } catch { fail(); }
     if (!["linear", "ease_out_cubic", "hold"].includes(keys[1].interpolation)) fail();
     const end = JSON.stringify([keys[1].at.num, keys[1].at.den, keys[1].interpolation]);
@@ -98,7 +98,7 @@ function cameraMotionPoses(node: Scene["nodes"][number], scene: Scene): PoseGeom
     if (den <= 0n) fail();
     for (const point of points) {
       const at = BigInt(point.frame) * den;
-      if (at >= end || (point.curve === "hold" && at + den > end)) fail();
+      if (at > end || (at === end && point.curve !== "linear") || (point.curve === "hold" && at + den > end)) fail();
     }
   } catch { fail(); }
   return [draft.start, ...draft.waypoints.map(point => point.pose), node];

@@ -1,6 +1,6 @@
+import { keyframeFitsSceneDuration } from "./canvasMotion";
 import type { CanvasNode, Change, Project, Scene } from "./types";
 import { emptyProductionDesign } from "./creativeProduction";
-import { compareBeatTimelineTime } from "./sceneBeatTimeline";
 
 /** A source-backed proposal is not executable code or a component admission. */
 export const DISTILLATION_SCHEMA="motionwright.component-distillation/1";
@@ -237,7 +237,7 @@ export function applyDistillationChange(project:Project,change:DistillationChang
     if (!compatibleScene(scene) || project.locks.some(lock => lock.resource === "scene:" + scene.id))
       reject("an unlocked Motion Canvas destination is required");
     const nodes = distilledInstanceNodes(instance, proposal);
-    if (nodes.some(node => node.keyframes.some(key => compareBeatTimelineTime(key.at, scene.duration) >= 0)))
+    if (nodes.some(node => node.keyframes.some(key => !keyframeFitsSceneDuration(key, scene.duration))))
       reject("the destination must contain the frozen variation's motion");
     const retained = project.production_design.distillation_instances ?? [];
     const ids = new Set(identities(instance));

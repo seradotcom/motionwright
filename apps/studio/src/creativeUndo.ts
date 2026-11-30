@@ -1,5 +1,5 @@
+import { keyframeFitsSceneDuration } from "./canvasMotion";
 import type { CanvasNode, Project } from "./types";
-import { seconds } from "./types";
 import { emptyProductionDesign, mergeComponentNodes, sameValue } from "./creativeProduction";
 
 export interface CreativePatchRecord {
@@ -46,7 +46,7 @@ export function previewCreativePatchUndo(project:Project,patchId:string) {
   const scope=new Set(record.before.map(n=>n.id));
   const before=scene.nodes.filter(n=>scope.has(n.id)),after=merged.filter(n=>scope.has(n.id));
   if(sameValue(before,after)) throw new Error("Undo would not change the current project.");
-  if(after.some(n=>n.keyframes.some(k=>!Number.isFinite(seconds(k.at)) || seconds(k.at)<0 || seconds(k.at)>=seconds(scene.duration)))) throw new Error("Undo would strand a keyframe outside the current scene.");
+  if(after.some(n=>n.keyframes.some(k=>!keyframeFitsSceneDuration(k, scene.duration)))) throw new Error("Undo would strand a keyframe outside the current scene.");
   let num=BigInt(scene.start.num)*BigInt(scene.duration.den)+BigInt(scene.duration.num)*BigInt(scene.start.den);
   let den=BigInt(scene.start.den)*BigInt(scene.duration.den),a=num<0n?-num:num,b=den;
   while(b!==0n){const r=a%b;a=b;b=r;}num/=a||1n;den/=a||1n;

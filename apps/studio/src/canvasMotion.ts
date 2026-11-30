@@ -1,4 +1,4 @@
-import type { CanvasNode, CanvasTransform, MotionInterpolation, MotionProperty } from "./types";
+import type { CanvasKeyframe, CanvasNode, CanvasTransform, MotionInterpolation, MotionProperty, RationalTime } from "./types";
 import { seconds } from "./types";
 
 /** Literal shape orientation; exact motion admission owns channel timing. */
@@ -15,6 +15,17 @@ export function nativeConstantShapeRotation(node: CanvasNode): boolean {
 }
 export function nativeStaticShapeRotation(node: CanvasNode): boolean {
   return nativeShapeRotation(node) && node.keyframes.length === 0;
+}
+
+export function keyframeFitsSceneDuration(
+  key: Pick<CanvasKeyframe, "at" | "property" | "interpolation">,
+  duration: RationalTime,
+): boolean {
+  const numerator = BigInt(key.at.num);
+  const denominator = BigInt(key.at.den);
+  if (numerator < 0n || denominator <= 0n) return false;
+  const delta = numerator * BigInt(duration.den) - BigInt(duration.num) * denominator;
+  return delta < 0n || (delta === 0n && key.interpolation === "linear" && key.property !== "opacity");
 }
 
 export const motionProperties: MotionProperty[] = ["x", "y", "width", "height", "rotation_deg", "opacity"];

@@ -885,7 +885,7 @@ fn native_linear_position_motion(
         || ys[0].at != RationalTime::ZERO
         || xs[1].at != ys[1].at
         || xs[1].at <= RationalTime::ZERO
-        || xs[1].at >= scene.duration
+        || !xs[1].fits_scene_duration(scene.duration)
         || xs[1].value != node.x
         || ys[1].value != node.y
         || xs[0].interpolation != MotionInterpolation::Linear
@@ -1023,7 +1023,7 @@ fn native_linear_geometry_motion(
         };
         if keys[0].at != RationalTime::ZERO
             || keys[1].at <= RationalTime::ZERO
-            || keys[1].at >= scene.duration
+            || !keys[1].fits_scene_duration(scene.duration)
             || keys[1].value != base_value
             || keys[0].interpolation != MotionInterpolation::Linear
         {
@@ -1364,7 +1364,8 @@ fn append_native_pose_track(
         let next = points.get(index + 1);
         // A Hold interval changes only at its start. Its next literal pose
         // is set by the following invocation, or by the last-frame Set.
-        if next.is_none() && from.curve != MotionInterpolation::Hold {
+        if next.is_none() && (from.curve != MotionInterpolation::Hold || from.at == scene.duration)
+        {
             continue;
         }
         let held = next.is_none_or(|to| to.curve == MotionInterpolation::Hold);
@@ -7867,6 +7868,61 @@ mod tests {
             (project.scenes[0].nodes[0].x, project.scenes[0].nodes[0].y,),
             source_pose
         );
+    }
+
+    #[test]
+    fn native_film_preserves_linear_geometry_across_a_scene_split() {
+        let mut project = fixture_project();
+        let scene_id = project.scenes[0].id;
+        let continuation = Uuid::now_v7();
+        set_exact_linear_position_keys(&mut project.scenes[0].nodes[0]);
+        let mut shape = node("shape", None);
+        shape.x = 720.0;
+        shape.y = 460.0;
+        set_exact_geometry_keys(&mut shape);
+        for key in &mut shape.keyframes {
+            key.interpolation = MotionInterpolation::Linear;
+        }
+        project.scenes[0].nodes.push(shape);
+        let cut = RationalTime::new(1, 2).unwrap();
+        project
+            .apply_change(&Change::SplitScene {
+                scene_id,
+                right_scene_id: continuation,
+                at: cut,
+            })
+            .unwrap();
+
+        let segments = build_motion_canvas_segments(
+            &project,
+            project.deliverables[0].id,
+            &fixture_options(&project),
+        )
+        .unwrap();
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].scene_ids[0..2], [scene_id, continuation]);
+        assert_eq!(segments[0].frame_count, 90);
+        let realized = realize(&segments[0].film).unwrap();
+        for (index, start) in [RationalTime::ZERO, cut].into_iter().enumerate() {
+            let text_id = subject_id(project.scenes[index].nodes[0].id, None);
+            let shape_id = subject_id(project.scenes[index].nodes[1].id, None);
+            for target in [text_id, shape_id] {
+                assert!(
+                    realized.instructions.iter().any(|instruction| {
+                        instruction.start == start
+                            && instruction.duration == cut
+                            && match &instruction.operation {
+                                semwright_motion_authoring::NativeOp::Tween {
+                                    target: subject,
+                                    ..
+                                } => subject == &target,
+                                _ => false,
+                            }
+                    }),
+                    "Missing linear tween for {target} at {start:?}"
+                );
+            }
+        }
     }
 
     fn set_exact_geometry_keys(node: &mut CanvasNode) {

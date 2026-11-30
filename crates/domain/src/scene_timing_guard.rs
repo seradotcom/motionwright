@@ -84,7 +84,7 @@ impl Project {
             .nodes
             .iter()
             .flat_map(|node| &node.keyframes)
-            .any(|keyframe| keyframe.at >= duration)
+            .any(|keyframe| !keyframe.fits_scene_duration(duration))
         {
             return Err(DomainError::Invalid(
                 "scene duration would strand an authored keyframe".into(),

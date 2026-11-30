@@ -1,3 +1,4 @@
+import { keyframeFitsSceneDuration } from "./canvasMotion";
 import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
 import type { Change, LockKind, Project, RationalTime } from "./types";
 
@@ -40,7 +41,7 @@ export function applyGeneralSceneTiming(project: Project, change: TimingChange):
     const duration = change.duration, scene = scenes[index];
     if (compare(duration, { num: "0", den: "1" }) <= 0 || compare(duration, { num: "86400", den: "1" }) > 0)
       throw new Error("scene duration is out of bounds");
-    if (scene.nodes.some(node => node.keyframes.some(keyframe => compare(keyframe.at, duration) >= 0)))
+    if (scene.nodes.some(node => node.keyframes.some(keyframe => !keyframeFitsSceneDuration(keyframe, duration))))
       throw new Error("scene duration would strand an authored keyframe");
     if (scene.beats.some(beat => compare(add(beat.start, beat.duration), duration) > 0))
       throw new Error("scene duration would strand an authored beat");

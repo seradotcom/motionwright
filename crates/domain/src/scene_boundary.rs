@@ -745,7 +745,7 @@ impl Project {
                     || endpoint.nodes.iter().any(|node| {
                         node.keyframes
                             .iter()
-                            .any(|frame| frame.at >= scene.duration)
+                            .any(|frame| !frame.fits_scene_duration(scene.duration))
                     })
                 {
                     return Err(invalid(

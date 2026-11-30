@@ -56,6 +56,25 @@ jobs:
             throw 'The selected SQLite contract did not pass.'
           }
 
+          foreach ($contract in @(
+            'scene_split_persists_linear_geometry_through_the_cut',
+            'scene_split_rebases_held_motion_without_changing_its_poses_or_sampling_clock'
+          )) {
+            $lines = @(cargo test --locked --jobs 2 -p motionwright-service --test scene_timing_authority $contract -- --exact)
+            $result = $LASTEXITCODE
+            $lines | Write-Output
+            if ($result -ne 0 -or $lines -cnotcontains "test $contract ... ok") {
+              throw "Scene split contract failed: $contract"
+            }
+          }
+          $native = 'film::tests::native_film_preserves_linear_geometry_across_a_scene_split'
+          $lines = @(cargo test --locked --jobs 2 -p motionwright-native --lib $native -- --exact)
+          $result = $LASTEXITCODE
+          $lines | Write-Output
+          if ($result -ne 0 -or $lines -cnotcontains "test $native ... ok") {
+            throw 'Native projection did not preserve the split geometry.'
+          }
+
           cargo clippy --locked --jobs 2 -p motionwright-domain -- -D warnings
           if ($LASTEXITCODE -ne 0) { throw 'Domain lint failed.' }
 

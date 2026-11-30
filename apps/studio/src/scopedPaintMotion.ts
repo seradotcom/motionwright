@@ -1,3 +1,4 @@
+import { keyframeFitsSceneDuration } from "./canvasMotion";
 import { CANVAS_STYLE_FIELDS, canvasFieldIssue, canvasNumber } from "./canvasWorkspaceDraft";
 import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
 import type { CanvasKeyframe, MotionInterpolation, MotionProperty, NodeStyle, RationalTime } from "./types";
@@ -69,8 +70,8 @@ export function parseScopedMotion(rows: ScopedMotionRow[], duration?: RationalTi
     try {
       const at = parseBeatTime(row.at);
       if (BigInt(at.num) < 0n || (duration &&
-        BigInt(at.num) * BigInt(duration.den) >= BigInt(duration.num) * BigInt(at.den))) {
-        throw new Error("Time must be inside the scene, before its end.");
+        !keyframeFitsSceneDuration({ at, property: row.property, interpolation: row.interpolation }, duration))) {
+        throw new Error("Time must be inside the scene. Only linear geometry can end at the scene boundary.");
       }
       if (!decimal.test(row.value.trim())) throw new Error("Complete the value with a finite decimal number.");
       const value = canvasNumber(row.value);
