@@ -47,7 +47,7 @@ async function setSelection(page: Page, value: AudioQcFixtureSelection) {
   await page.evaluate(value => window.__NATIVE_AV_AUDIO_QC__.setSelection(value), value);
 }
 async function details(page: Page) {
-  await panel(page).getByText("Measurement values, actual interval and custody references", { exact: true }).click();
+  await panel(page).getByText("Measurement details", { exact: true }).click();
 }
 async function expectLoading(page: Page) {
   await expect(panel(page).getByRole("status")).toHaveText("Reading the original audio report\u2026");
@@ -62,8 +62,7 @@ async function expectSafeFailure(page: Page) {
   await expect(reread(page)).toBeEnabled();
 }
 async function expectOutside(page: Page) {
-  await expect(panel(page).getByRole("status")).toContainText("Outside numeric targets");
-  await expect(panel(page).getByRole("status")).toContainText("outside_targets");
+  await expect(panel(page).getByRole("status")).toHaveText("Outside numeric targets");
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
 }
 
@@ -128,6 +127,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", error => errors.push(error.message));
 });
 test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status === "skipped") return;
   const observed = await calls(page);
   await testInfo.attach("audio-qc-synthetic-bridge.json", {
     contentType: "application/json",
@@ -159,7 +159,8 @@ test.afterEach(async ({ page }, testInfo) => {
   }
 });
 
-test("QC component reads once under Strict Mode and displays the exact public milli report", async ({ page }) => {
+test("QC component reads once under Strict Mode and displays the exact public milli report", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await openPanel(page);
   const selected = await selection(page);
   await expectLoading(page);
@@ -168,15 +169,18 @@ test("QC component reads once under Strict Mode and displays the exact public mi
   expect(read.args).toEqual({ request: requestFor(selected) });
   expect((await calls(page)).filter(call => call.command === "review_native_av_master")).toHaveLength(1);
   await resolve(page, read, { kind: "report", report: report(selected.masterSha256) });
-  await expect(panel(page).getByRole("status")).toContainText("Within numeric targets \u00b7 within_targets");
+  await expect(panel(page).getByRole("status")).toHaveText("Within numeric targets");
+  await expect(page.getByText("Published resolution:", { exact: false })).toBeHidden();
+  await panel(page).screenshot({ path: info.outputPath("audio-quality-390.png") });
   await expect(rowValues(targetTable(page), "Integrated loudness")).toHaveText([
-    "-23.001 LUFS", "-23.001 LUFS", "Within numeric targets",
+    "-23.001 LUFS", "-23.001 LUFS", "Within target",
   ]);
   await expect(rowValues(targetTable(page), "True peak ceiling")).toHaveText([
-    "-1.001 dBTP", "-1.001 dBTP", "Within numeric targets",
+    "-1.001 dBTP", "-1.001 dBTP", "Within target",
   ]);
   await details(page);
-  const values = panel(page).getByRole("table", { name: "Public measured values \u00b7 resolution 1/1000", exact: true });
+  const values = panel(page).getByRole("table", { name: "Measured values", exact: true });
+  await expect(panel(page)).toContainText("Published resolution: 1/1000");
   await expect(rowValues(values, "Momentary loudness at input end")).toHaveText(["-23.200", "LUFS"]);
   await expect(rowValues(values, "Short-term loudness at input end")).toHaveText(["Unavailable (null)", "LUFS"]);
   await expect(rowValues(values, "True peak")).toHaveText(["-1.001", "dBTP"]);
@@ -189,9 +193,11 @@ test("QC component reads once under Strict Mode and displays the exact public mi
   await expect(panel(page)).toContainText(selected.masterSha256);
   await expect(panel(page)).toContainText("00000000-0000-4000-8000-000000000001");
   await expect(panel(page)).toContainText("motionwright.delivery-audio-qc-report/2");
-  await expect(panel(page)).toContainText("They do not certify normalization, intelligibility, listening, caption quality or human approval.");
+  await expect(panel(page)).toContainText("Listening and caption review are separate from these measurements.");
   await expect(page.getByRole("region", { name: "Native master playback review", exact: true }))
-    .toContainText("publication blocked");
+    .toContainText("Caption playback needs verification. Export remains blocked.");
+  const reportFits = await panel(page).evaluate(element => element.scrollWidth <= element.clientWidth + 1);
+  expect(reportFits).toBe(true);
   expect(await reads(page)).toHaveLength(1);
 });
 
@@ -251,7 +257,7 @@ test("QC component preserves the received outside outcome instead of calculating
   await resolve(page, (await reads(page))[0], outside());
   await expectOutside(page);
   await expect(rowValues(targetTable(page), "Integrated loudness")).toHaveText([
-    "-23.001 LUFS", "-23.001 LUFS", "Outside numeric targets",
+    "-23.001 LUFS", "-23.001 LUFS", "Outside target",
   ]);
 });
 
@@ -598,7 +604,7 @@ test("Saved MP4 recovery opens the original source and requires a fresh reader a
   await expect.poll(()=>video.evaluate(node=>(node as HTMLVideoElement).duration)).toBeCloseTo(4,1);
   await video.evaluate(async node=>{const v=node as HTMLVideoElement;v.muted=true;await v.play();});
   await expect.poll(()=>video.evaluate(node=>(node as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
-  await expect(historyPanel(page)).toContainText("export permissions from an earlier session are not restored");
+  await expect(historyPanel(page)).toContainText("Export requires fresh permission.");
   expect(await recoveryCalls(page)).toEqual([]);
   expect(await reads(page)).toEqual([]);
   const element=await video.elementHandle();

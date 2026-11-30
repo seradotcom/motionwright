@@ -1,3 +1,4 @@
+import "../../src/styles.css";
 import SavedNativeMasters from "../../src/SavedNativeMasters";
 import { StrictMode } from "react";
 import { flushSync } from "react-dom";

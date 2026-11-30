@@ -5426,7 +5426,45 @@ select:focus {
 }
 .native-av-review-state svg { color: var(--warning); }
 .native-av-review-state span { max-width: 57ch; }
+.native-av-review-footnote {
+  justify-content: flex-start;
+  line-height: 1.45;
+}
 .native-av-review-footnote span { color: var(--dim); }
+.native-av-caption-warning { color: var(--warning); font-weight: 600; }
+.native-audio-qc-report { min-inline-size: 0; overflow-wrap: anywhere; }
+.native-audio-qc-outcome[data-outcome="within_targets"] { color: var(--success); }
+.native-audio-qc-outcome:is([data-outcome="outside_targets"], [data-outcome="unavailable"]) { color: var(--warning); }
+.native-audio-qc-report table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: start;
+  font-size: 12px;
+}
+.native-audio-qc-report :is(caption, th, td) {
+  padding-block: 8px;
+  padding-inline-end: 8px;
+  text-align: start;
+  vertical-align: top;
+}
+.native-audio-qc-report caption { font-weight: 600; }
+.native-audio-qc-report thead { color: var(--muted); }
+.native-audio-qc-report tr { border-block-end: 1px solid var(--border-soft); }
+.native-audio-qc-report td { font-variant-numeric: tabular-nums; }
+.native-audio-qc-report details { border-block-start: 1px solid var(--border-soft); }
+.native-audio-qc-report summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 44px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.native-audio-qc-report summary::-webkit-details-marker { display: none; }
+.native-audio-qc-report details[open] > summary svg { transform: rotate(90deg); }
+.native-audio-qc-report details dd { margin-inline-start: 0; }
 .native-av-review.in-program {
   position: absolute;
   z-index: 7;

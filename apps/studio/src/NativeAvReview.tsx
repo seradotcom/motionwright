@@ -1,4 +1,4 @@
-import { CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shouldMirrorLocalMediaClock, useLocalMediaElement } from "./audioReviewPlayback";
 import type {NativeAvPlayback,SavedHybridTiming} from "./nativeAvMedia";
@@ -177,7 +177,7 @@ export default function NativeAvReview({
       role="region" aria-label="Native master playback review">
       <div className="native-av-review-header">
         <strong>Native H.264/AAC review</strong>
-        <span>Original master from source r{project.revision}.{receiptHint || muxReceiptHint ? " Recovered for local review." : reviewOnly ? " Review only; export unavailable." : ""}</span>
+        <span>Original master from source r{project.revision}.{reviewOnly ? " Review only; export unavailable." : ""}</span>
       </div>
       {playback.kind === "ready" ? (
         <video
@@ -202,8 +202,7 @@ export default function NativeAvReview({
             }
             if (Number.isFinite(video.duration)) {
               setMetadata(
-                video.videoWidth + " × " + video.videoHeight + " · " +
-                video.duration.toFixed(2) + " s decoded metadata",
+                video.videoWidth + " × " + video.videoHeight + ", " + video.duration.toFixed(2) + " s",
               );
             }
           }}
@@ -257,13 +256,13 @@ export default function NativeAvReview({
         </div>
       )}
       <div className="native-av-review-footnote">
-        {metadata ?? "Source-bound MP4; playback availability depends on this WebView decoder."}
-        {reviewOnly && <span> · Installed decoded caption glyph pixels NOT VERIFIED · publication blocked</span>}
+        {metadata && <span>{metadata}</span>}
+        {reviewOnly && <strong className="native-av-caption-warning">Caption playback needs verification. Export remains blocked.</strong>}
         <span>{receiptHint || muxReceiptHint
-          ? "Read-only recovery; export permissions from an earlier session are not restored."
+          ? "Recovered for review. Export requires fresh permission."
           : embedded
-          ? "Native media clock follows source-scoped editorial seeks"
-          : "Independent media review · not timeline-synchronized"}</span>
+          ? "Playback follows the editor when you seek."
+          : "Playback has its own clock."}</span>
       </div>
       {clockIssue&&<p className="delivery-truth-note" role="status"><strong>Review only.</strong> {clockIssue}</p>}
       {!embedded && !muxReceiptHint && <NativeAudioQcReview project={project} selection={receiptHint ? {kind:"receipt",hint:receiptHint} : { kind: "session", exportToken }}
@@ -321,15 +320,14 @@ export function NativeAudioQcReview({ project, selection, deliverableId, masterS
   }, [readKey]);
   const response = state.kind === "ready" ? state.response : null;
   return <section aria-label="Native numeric audio QC" className="caption-export-panel">
-    <header><div><strong>Final decoded audio · numeric QC</strong>
-      <span>Reads the original master and measurement receipts.</span></div></header>
+    <header><div><strong>Final audio quality</strong></div></header>
     {state.kind === "loading" && <p role="status">Reading the original audio report…</p>}
     {state.kind === "unavailable" && <p role="alert">
       Audio QC unavailable. The original report could not be read or its public response was invalid.
       No render, measurement or automatic retry was requested.
     </p>}
     {response?.kind === "unavailable" && <p role="status">
-      Audio QC unavailable · {audioQcUnavailableText[response.reason]}
+      Audio QC unavailable. {audioQcUnavailableText[response.reason]}
     </p>}
     {response?.kind === "not_requested" && <p role="status">
       Audio QC not requested for this master. No numeric report is available.
@@ -339,9 +337,6 @@ export function NativeAudioQcReview({ project, selection, deliverableId, masterS
       onClick={() => setRetry(value => value + 1)}>
       <RefreshCw size={13} aria-hidden="true" /> Read original audio QC again
     </button>
-    <p className="delivery-truth-note">{selection.kind === "session"
-      ? "This is a read of the same master token. It does not render, measure again, normalize audio or grant export permission. An expired app session remains unavailable until an original selector can be recovered and revalidated."
-      : "This revalidates the exact original receipt and master. It does not render, measure again, reconcile uncertain work or restore playback/export permission."}</p>
   </section>;
 }
 
@@ -439,6 +434,12 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
   </section>;
 }
 
+const metricOutcomeLabel = {
+  ...audioQcStatusLabel,
+  within_targets: "Within target",
+  outside_targets: "Outside target",
+};
+
 function AudioQcReport({ report }: { report: DeliveryAudioQcReport }) {
   const { qc, decoded_input: decoded, measurement_windows: windows, measured_levels: levels } = report;
   const metricRows = [
@@ -452,31 +453,30 @@ function AudioQcReport({ report }: { report: DeliveryAudioQcReport }) {
   const target = (value: number | null, unit: string) => value === null
     ? "Not requested (null)" : formatAudioMilli(value) + " " + unit;
   const originalTarget = (value: number | null) => value === null ? "null" : String(value);
-  return <>
-    <p role="status"><strong>{audioQcStatusLabel[qc.status]}</strong> · {qc.status}</p>
-    <div style={{ overflowX: "auto" }}>
-      <table>
-        <caption>Saved targets and final decoded measurements</caption>
-        <thead><tr><th scope="col">Metric</th><th scope="col">Saved target</th>
-          <th scope="col">Final measurement</th><th scope="col">Native numeric outcome</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Integrated loudness</th><td>{target(qc.target_lufs_milli, report.units.target_lufs_milli)}</td>
-            <td>{formatAudioMilli(qc.measured_integrated_lufs_milli)} {report.units.integrated_lufs_milli}</td>
-            <td>{audioQcStatusLabel[qc.lufs_status]}</td></tr>
-          <tr><th scope="row">True peak ceiling</th><td>{target(qc.target_true_peak_millidbtp, report.units.target_true_peak_millidbtp)}</td>
-            <td>{formatAudioMilli(qc.measured_true_peak_millidbtp)} {report.units.true_peak_millidbtp}</td>
-            <td>{audioQcStatusLabel[qc.true_peak_status]}</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p>Loudness difference: {formatAudioMilli(qc.lufs_delta_milli)} {report.units.lufs_delta_milli}.
-      Reported tolerance: ±{formatAudioMilli(qc.lufs_tolerance_milli)} {report.units.lufs_tolerance_milli}.</p>
-    <p className="delivery-truth-note">These are the native numeric outcomes for the final decoded master.
-      They do not certify normalization, intelligibility, listening, caption quality or human approval.</p>
+  return <div className="native-audio-qc-report">
+    <p role="status" className="native-audio-qc-outcome" data-outcome={qc.status}>
+      <strong>{audioQcStatusLabel[qc.status]}</strong>
+    </p>
+    <table>
+      <caption className="sr-only">Saved targets and final decoded measurements</caption>
+      <thead><tr><th scope="col">Metric</th><th scope="col">Saved target</th>
+        <th scope="col">Measured</th><th scope="col">Result</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Integrated loudness</th><td>{target(qc.target_lufs_milli, report.units.target_lufs_milli)}</td>
+          <td>{formatAudioMilli(qc.measured_integrated_lufs_milli)} {report.units.integrated_lufs_milli}</td>
+          <td>{metricOutcomeLabel[qc.lufs_status]}</td></tr>
+        <tr><th scope="row">True peak ceiling</th><td>{target(qc.target_true_peak_millidbtp, report.units.target_true_peak_millidbtp)}</td>
+          <td>{formatAudioMilli(qc.measured_true_peak_millidbtp)} {report.units.true_peak_millidbtp}</td>
+          <td>{metricOutcomeLabel[qc.true_peak_status]}</td></tr>
+      </tbody>
+    </table>
+    <p className="delivery-truth-note">Listening and caption review are separate from these measurements.</p>
     <details>
-      <summary>Measurement values, actual interval and custody references</summary>
+      <summary><ChevronRight size={15} aria-hidden="true" /> Measurement details</summary>
+      <p>Loudness difference: {formatAudioMilli(qc.lufs_delta_milli)} {report.units.lufs_delta_milli}.
+        Reported tolerance: ±{formatAudioMilli(qc.lufs_tolerance_milli)} {report.units.lufs_tolerance_milli}.</p>
       <table>
-        <caption>Public measured values · resolution {report.published_resolution.numerator}/{report.published_resolution.denominator}</caption>
+        <caption>Measured values</caption>
         <thead><tr><th scope="col">Metric</th><th scope="col">Value</th><th scope="col">Unit</th></tr></thead>
         <tbody>{metricRows.map(([label, value, unit]) => <tr key={label}>
           <th scope="row">{label}</th><td>{formatAudioMilli(value)}</td><td>{unit}</td>
@@ -485,9 +485,9 @@ function AudioQcReport({ report }: { report: DeliveryAudioQcReport }) {
       <p>Method: {report.measurement_method.engine} {report.measurement_method.version};
         producer schema {report.measurement_method.producer_schema_version}.
         True peak oversampling: {report.true_peak_oversample}×.</p>
-      <p>Actual decoded interval: [{decoded.sample_interval.start_sample_frame}, {decoded.sample_interval.end_sample_frame_exclusive})
-        sample frames · {decoded.format} · {decoded.sample_rate_hz} Hz · {decoded.channels} channels ({decoded.channel_layout}).
+      <p>Actual decoded interval: [{decoded.sample_interval.start_sample_frame}, {decoded.sample_interval.end_sample_frame_exclusive}) sample frames.
         This includes any codec tail; it is not trimmed to the requested video duration.</p>
+      <p>{decoded.format} at {decoded.sample_rate_hz} Hz, {decoded.channels} channels ({decoded.channel_layout}).</p>
       <p>Momentary window: {windows.momentary_window_ms} ms. Short-term window: {windows.short_term_window_ms} ms.
         Both end at the decoded input end; neither is a maximum over the whole master.
         Integrated loudness and loudness range use the complete decoded input with provider gating.
@@ -495,8 +495,9 @@ function AudioQcReport({ report }: { report: DeliveryAudioQcReport }) {
       <p>Saved target object: {qc.targets === null ? "absent (null)"
         : "LUFS " + originalTarget(qc.targets.target_lufs) + "; true peak dBTP " + originalTarget(qc.targets.target_true_peak_dbtp)}.
         Null values remain unavailable or not requested; they are never converted to zero.</p>
-      <p>Published resolution authority: <code>{report.published_resolution.rounding_authority}</code>.</p>
-      <dl style={{ overflowWrap: "anywhere" }}>
+      <p>Published resolution: {report.published_resolution.numerator}/{report.published_resolution.denominator}.
+        Rounding authority: <code>{report.published_resolution.rounding_authority}</code>.</p>
+      <dl>
         <dt>Master SHA-256</dt><dd><code>{report.master_artifact_sha256}</code></dd>
         <dt>Final decoded WAV SHA-256</dt><dd><code>{decoded.sha256}</code></dd>
         <dt>Measurement receipt reference</dt><dd><code>{qc.measurement_receipt_id}</code></dd>
@@ -506,5 +507,5 @@ function AudioQcReport({ report }: { report: DeliveryAudioQcReport }) {
       </dl>
       <p>Receipt and digest references do not contain the private proof and cannot recreate it.</p>
     </details>
-  </>;
+  </div>;
 }
