@@ -151,10 +151,11 @@ def save_manual_cue(session, tone_path, tone_digest):
             and Path(prepared["path"]).resolve(strict=True) == tone_path,
             "Voice preparation does not refer to the newly generated tone")
     grant = effect_token(session, scope, "import_local", prepared["path"])
+    import_id = str(uuid.uuid4())
     receipt = session.call("import_voice_file", dict(
-        scope, request_id="point-cue-synthetic-voice", path=prepared["path"],
+        scope, request_id=import_id, path=prepared["path"],
         intent=prepared["intent"], effect_grant=grant))
-    require(receipt["replayed"] is False and receipt["request_id"] == "point-cue-synthetic-voice",
+    require(receipt["replayed"] is False and receipt["request_id"] == import_id,
             "Voice import did not produce a new original")
     project = require_revised(project, receipt["project"])
     tracks = project["audio"]["voice_tracks"]
