@@ -134,7 +134,9 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await page.getByRole("button", { name: "Step forward one frame" }).click();
   await expect(timecode).toHaveText("00:00:01");
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
-  await expect(page.locator(".motion-playhead .mono")).toHaveText("0.03s / 7.00s");
+  const canvasPlayhead = page.getByRole("slider", { name: "Motion playhead", exact: true });
+  await expect(canvasPlayhead).toHaveAttribute("aria-valuetext", "0.033 seconds");
+  await expect(page.locator(".motion-playhead")).toContainText("of 7.00 s");
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await addAndReselectFirstFrameMarker(page);
 
@@ -155,7 +157,8 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
-  await expect(page.locator(".motion-playhead .mono")).toHaveText("0.04s / 7.00s");
+  await expect(canvasPlayhead).toHaveAttribute("aria-valuetext", "0.04 seconds");
+  await expect(page.locator(".motion-playhead")).toContainText("of 7.00 s");
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await expect(page.locator(".preview-footer")).toContainText("25 fps NDF (editorial)");
   await expect(page.locator(".preview-footer")).toContainText("No render evidence attached");

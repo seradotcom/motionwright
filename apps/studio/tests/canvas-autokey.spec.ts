@@ -27,7 +27,7 @@ test("explicit Auto-key drag commits X/Y atomically without altering base pose",
   const slider = page.getByRole("slider", { name: "Motion playhead" });
   await slider.focus();
   await slider.press("End");
-  await expect(page.locator(".motion-playhead .mono")).toContainText("/ 7.00s");
+  await expect(page.locator(".motion-playhead")).toContainText("of 7.00 s");
   await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
 
   await checkbox.check();
