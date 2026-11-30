@@ -325,6 +325,7 @@ export function PreviewSurface({
   scene,
   project,
   playhead,
+  playheadMediaClock,
   rate,
   mode,
   profile,
@@ -332,6 +333,7 @@ export function PreviewSurface({
   avEvidence,
   onInspectRender,
   onSeek,
+  onMediaSeek,
   onPauseEditorial,
   editorialPlaying,
   desktopMode = false,
@@ -351,6 +353,7 @@ export function PreviewSurface({
   scene: Scene | null;
   project: Project;
   playhead: number;
+  playheadMediaClock?: symbol | null;
   rate: RationalTime;
   mode: TimecodeMode;
   profile: Project["deliverables"][number] | null;
@@ -358,6 +361,7 @@ export function PreviewSurface({
   avEvidence: ProgramAvEvidence | null;
   onInspectRender: () => void;
   onSeek: (seconds: number) => void;
+  onMediaSeek?: (seconds: number, mediaClock: symbol) => void;
   onPauseEditorial: () => void;
   editorialPlaying: boolean;
   desktopMode?: boolean;
@@ -755,10 +759,14 @@ export function PreviewSurface({
               reviewOnly={nativeAv.reviewOnly}
               editorialPlaying={editorialPlaying}
               seekTimeSeconds={nativeAv.mediaTimeSeconds}
+              playheadMediaClock={playheadMediaClock}
               onMediaPlay={onPauseEditorial}
-              onMediaTime={(mediaTime) => {
+              onMediaTime={(mediaTime, mediaClock) => {
                 const editorial = editorialTimeForMasterMedia(project, nativeAv, mediaTime);
-                if (editorial !== null) onSeek(editorial);
+                if (editorial !== null) {
+                  if (onMediaSeek) onMediaSeek(editorial, mediaClock);
+                  else onSeek(editorial);
+                }
               }}
             />
           )}
@@ -1865,7 +1873,14 @@ export default function App() {
   const [reviewSelection, setReviewSelection] = useState<{ owner: string; resource: string } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
-  const [playhead, setPlayhead] = useState(0);
+  const [{ seconds: playhead, mediaClock: playheadMediaClock }, setPlayheadPosition] =
+    useState<{ seconds: number; mediaClock: symbol | null }>({ seconds: 0, mediaClock: null });
+  const setPlayhead = useCallback((value: number | ((seconds: number) => number)) => {
+    setPlayheadPosition(previous => {
+      const seconds = typeof value === "function" ? value(previous.seconds) : value;
+      return seconds === previous.seconds && previous.mediaClock === null ? previous : { seconds, mediaClock: null };
+    });
+  }, []);
   const [playing, setPlaying] = useState(false);
   const [audioReviewSession,setAudioReviewSession] = useState<{key:string;request:AudioReviewRequest}|null>(null);
   const [nativeRenderReceipt, setNativeRenderReceipt] = useState<MotionCanvasRenderEvidence | null>(null);
@@ -2593,15 +2608,19 @@ export default function App() {
 
   // All visual workspaces seek the same project-global editorial clock.
   // A seek is a view operation, not a creative project mutation.
-  const seekTo = useCallback((requestedSeconds: number, selectCoveringScene = true) => {
+  const seekTo = useCallback((requestedSeconds: number, selectCoveringScene = true, mediaClock: symbol | null = null) => {
     if (!project || !Number.isFinite(requestedSeconds)) return;
     const next = Math.max(0, Math.min(editorialDuration, requestedSeconds));
     setPlaying(false);
-    setPlayhead(next);
+    setPlayheadPosition(previous => next === previous.seconds && mediaClock === previous.mediaClock
+      ? previous : { seconds: next, mediaClock });
     if (!selectCoveringScene) return;
     const scene = sceneAtTimelineTime(project, next, editorialDuration);
     if (scene) setSelectedSceneId(scene.id);
   }, [project, editorialDuration]);
+  const seekFromMedia = useCallback((seconds: number, mediaClock: symbol | undefined) => {
+    seekTo(seconds, true, mediaClock ?? null);
+  }, [seekTo]);
 
   const stepFrame = useCallback((direction: -1 | 1) => {
     if (!project) return;
@@ -3484,7 +3503,8 @@ export default function App() {
           renderEvidence={nativeRenderReceipt}
           avEvidence={nativeRenderReceipt && nativeRenderReceipt.segments.length > 1 ? nativeMultiAvReceipt : nativeAvReceipt}
           onInspectRender={() => setWorkspace("Deliver")}
-          onSeek={seekTo} onPauseEditorial={() => setPlaying(false)}
+          onSeek={seekTo} onMediaSeek={seekFromMedia} playheadMediaClock={playheadMediaClock}
+          onPauseEditorial={() => setPlaying(false)}
           editorialPlaying={playing} desktopMode={boot.native_sdk.mode === "tauri"}
           windowEditors={nativeWindowEditors} onWindowEditors={setNativeWindowEditors}
           onInspectWindow={() => setWorkspace("Jobs")}
@@ -4091,7 +4111,7 @@ export default function App() {
 
       {audioReviewSession&&<AudioReviewTransport key={audioReviewSession.key}
         project={project} request={audioReviewSession.request} playhead={playhead} editorialPlaying={playing}
-        onSeek={seekTo} onClose={()=>setAudioReviewSession(null)}/>}
+        playheadMediaClock={playheadMediaClock} onSeek={seekFromMedia} onClose={()=>setAudioReviewSession(null)}/>}
       <Timeline
         key={timelineSelectionScope(project)}
         hidden={inDelivery && !deliveryTimelineOpen}

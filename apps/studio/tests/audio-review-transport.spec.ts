@@ -82,6 +82,7 @@ test("actual MP4 and original WAV share playback ownership, seeks and unmount cl
   await video.evaluate(async node=>{const el=node as HTMLVideoElement;el.currentTime=1;await el.play();});
   await audio.evaluate(async node=>{const el=node as HTMLAudioElement;el.currentTime=1;await el.play();});
   await expect.poll(()=>video.evaluate(node=>(node as HTMLVideoElement).paused)).toBe(true);
+  await expect.poll(()=>audio.evaluate(node=>(node as HTMLAudioElement).currentTime)).toBeGreaterThan(1.25);
   await expect.poll(()=>audio.evaluate(node=>(node as HTMLAudioElement).paused)).toBe(false);
   // Seeking in paused native controls deliberately takes the timeline back.
   await video.evaluate(node=>{(node as HTMLVideoElement).currentTime=2.25;});
