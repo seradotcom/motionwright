@@ -1,0 +1,99 @@
+"""Read the installed Integrations CLI compatibility indicator through AT-SPI."""
+from __future__ import annotations
+
+import re
+
+import linux_first_use_accessible as ui
+from linux_hybrid_original_receipt import canonical_uuid, require
+from linux_installed_aac31 import same_window, wait_for
+
+PANEL = "Runtime boundaries"
+RUNTIME_ROW = re.compile(r"Semwright production runtime(.*?)(?=Semwright production runtime|Remote Semwright Platform)")
+RUNTIME_BADGE = re.compile(r"\b(READY|INCOMPATIBLE|CHECKING|UNAVAILABLE|WRONG RESOURCE|INVALID|UNCONFIGURED|BROWSER DEMO)\b")
+PROJECT_RESOURCE = re.compile(r"\bproject:([0-9a-f-]{36})(?![0-9a-f-])")
+VERSION = re.compile(r"[0-9]{1,9}(\.[0-9]{1,9}){2}")
+MAX_NODE_TEXT = 4096
+MAX_PANEL_TEXT = 32 * 1024
+
+
+def _panel_visible(view):
+    return ((view.role, view.name) == ("section", PANEL)
+            and "visible" in view.states and "defunct" not in view.states)
+
+
+def _panel_text(bridge, panel):
+    parts = []
+    remaining = MAX_PANEL_TEXT
+    for view in ui.walk(bridge, panel.node):
+        if "visible" not in view.states or "defunct" in view.states:
+            continue
+        part = view.name
+        if not part and "Text" in bridge.call(view.node.get_interfaces):
+            size = bridge.call(bridge.api.Text.get_character_count, view.node)
+            if not 0 < size <= MAX_NODE_TEXT:
+                continue
+            part = bridge.call(bridge.api.Text.get_text, view.node, 0, size) or ""
+            require(len(part) == size, "Runtime accessibility text changed while reading")
+        if part and len(part) <= MAX_NODE_TEXT:
+            remaining -= len(part) + 1
+            require(remaining >= 0, "Runtime panel exceeded the observation limit")
+            parts.append(part)
+    # WebKit can expose all three row fields on one node or expose their children separately.
+    return " ".join(" ".join(parts).replace("\ufffc", " ").split())
+
+
+def observe_runtime_cli(bridge, binding, journal, *, project_id, generation, revision,
+                        sdk_pin, observed_version, expected_version, executable_sha256=None):
+    """Observe a settled project-scoped --version check without activating any control.
+
+    The installed first-use supervisor owns package, connection, and project admission.
+    This panel corroborates the resource and the displayed CLI version, pin and digest prefix.
+    """
+    canonical_uuid(project_id)
+    canonical_uuid(generation)
+    require(type(revision) is int and revision >= 0, "Invalid admitted project revision")
+    require(isinstance(sdk_pin, str) and re.fullmatch(r"[0-9a-f]{40}", sdk_pin) is not None,
+            "Invalid admitted SDK pin")
+    require(all(isinstance(version, str) and VERSION.fullmatch(version)
+                for version in (observed_version, expected_version)), "Invalid expected CLI versions")
+    compatible = observed_version == expected_version
+    require((not compatible and executable_sha256 is None)
+            or (isinstance(executable_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", executable_sha256)),
+            "The READY lane requires the admitted executable digest")
+    digest_prefix = executable_sha256[:12] if compatible else None
+    expected_badge = "READY" if compatible else "INCOMPATIBLE"
+    pin_text = f"Motionwright source pin {sdk_pin[:12]}… is dependency evidence, not a binary source-revision attestation."
+    if compatible:
+        detail = (re.escape(f"Semwright CLI {observed_version} matches supported {expected_version}; "
+                            f"executable {digest_prefix}… and connection ")
+                  + r"[0-9a-f]{12}" + re.escape(f"… were locally validated. {pin_text}"))
+    else:
+        detail = re.escape(f"Semwright CLI {observed_version} is present, but Motionwright currently supports "
+                           f"{expected_version}. {pin_text}")
+    expected_row = re.compile(r"^\s*" + detail + r"\s*" + expected_badge + r"\b")
+
+    def observe():
+        panel = ui.unique([view for view in bridge.tree(binding) if _panel_visible(view)],
+                          "RUNTIME_BOUNDARIES_PANEL")
+        same_window(bridge, binding, panel)
+        panel_text = _panel_text(bridge, panel)
+        rows = RUNTIME_ROW.findall(panel_text)
+        badges = {badge for row in rows for badge in RUNTIME_BADGE.findall(row)}
+        if not badges or badges == {"CHECKING"}:
+            raise ui.NotReady("RUNTIME_CLI_STATUS_PENDING")
+        require(badges == {expected_badge} and any(expected_row.search(row) for row in rows),
+                "The installed CLI status, versions, SDK pin or executable digest disagree")
+        require("Required resource:" in panel_text and set(PROJECT_RESOURCE.findall(panel_text)) == {project_id},
+                "The installed runtime panel belongs to another project")
+        current = bridge.refresh_view(panel.node)
+        require(_panel_visible(current), "The Runtime boundaries panel changed")
+        same_window(bridge, binding, current)
+
+    wait_for(bridge, observe, seconds=30)
+    result = {
+        "project_id": project_id, "generation": generation, "revision": revision, "sdk_pin": sdk_pin,
+        "cli_status": expected_badge.lower(), "observed_version": observed_version, "expected_version": expected_version,
+        "executable_sha256_prefix": digest_prefix, "broker_registry_observed": False, "host_authority_observed": False,
+    }
+    journal.put("runtime-cli-observed", result)
+    return result
