@@ -160,6 +160,12 @@ test(flowTitle, async ({ page }, info) => {
       item.direction === "request" && "command" in item.payload &&
       item.payload.command === "export_portable_otio_media_bundle");
     expect(originalExportCalls).toHaveLength(1);
+    const preExportCommands = service.transcript
+      .slice(0, service.transcript.indexOf(originalExportCalls[0]))
+      .flatMap(item => item.direction === "request" && "command" in item.payload
+        && (item.payload.command === "read_otio_bridge_status" || item.payload.command === "issue_effect_grant")
+        ? [item.payload.command] : []);
+    expect(preExportCommands.slice(-2)).toEqual(["read_otio_bridge_status", "issue_effect_grant"]);
     record.desktopModuleOriginalBundleExportCalls = originalExportCalls.length;
     const sourceSnapshotSha = sha(await readFile(join(exported, "source-project.json")));
     expect(JSON.parse(await readFile(join(exported, "timeline.otio"), "utf8")).OTIO_SCHEMA)

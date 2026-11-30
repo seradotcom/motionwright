@@ -192,6 +192,14 @@ struct ProjectRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct OtioBridgeStatusRequest {
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PatchRequest {
     project_id: Uuid,
     generation: Uuid,
@@ -876,6 +884,17 @@ impl Session {
                 &self.grants,
                 request(args)?,
             )?),
+            "read_otio_bridge_status" => {
+                let request: OtioBridgeStatusRequest = request(args)?;
+                self.checked_project(request.project_id, request.generation, request.revision)?;
+                let attempts = otio_bridge::unsettled_bridge_operations(
+                    &self.service,
+                    request.project_id,
+                    request.generation,
+                )?;
+                self.checked_project(request.project_id, request.generation, request.revision)?;
+                encoded(attempts)
+            }
             "preview_otio_media_cut" => encoded(otio_bridge::preview(
                 &self.service,
                 &self.grants,
