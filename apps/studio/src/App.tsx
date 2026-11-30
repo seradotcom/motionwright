@@ -323,6 +323,15 @@ type UpdateNativeWindowEditors = (update: (current: NativeWindowEditors) => Nati
 
 type SceneFormOrigin = { workspace: "Timeline" | "Storyboard" | "Canvas"; railCollapsed: boolean };
 
+type HybridJobsOrigin = {
+  destination: "Jobs";
+  scope: string;
+  revision: number;
+  profileId: string;
+  position: SourceBoardOrigin;
+  playhead: number;
+};
+
 type ReviewNavigation = { owner: string; reviewId: string } & (
   { destination: "Review" } |
   { destination: "Canvas" | "Timeline"; sceneId: string; previousProfileId: string | null }
@@ -2163,13 +2172,12 @@ export default function App() {
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
   const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigation | null>(null);
   const [jobsNavigation, setJobsNavigation] = useState<({
-    scope: string; revision: number; view: JobsReturnView;
+    scope: string; revision: number; view: JobsReturnView; hybrid?: HybridJobsOrigin;
   } & ({ destination: "Timeline"; sceneId: string } | { destination: "Deliver"; profileId: string })) | null>(null);
-  const [hybridOrigin, setHybridOrigin] = useState<({
+  const [hybridOrigin, setHybridOrigin] = useState<HybridJobsOrigin | {
     scope: string; revision: number; profileId: string;
-  } & ({ destination: "Jobs" } | {
     destination: "Audio"; takeId: string; position: SourceBoardOrigin; playhead: number;
-  })) | null>(null);
+  } | null>(null);
   const [runtimeSetupOrigin, setRuntimeSetupOrigin] = useState<({
     scope: string; revision: number;
   } & ({ workspace: "Workflows" } | { workspace: "Deliver"; profileId: string; section?: DeliveryRenderResume["section"] })) | null>(null);
@@ -2720,9 +2728,19 @@ export default function App() {
     if (jobsNavigation && !activeJobsNavigation) setJobsNavigation(null);
   }, [activeJobsNavigation, jobsNavigation]);
   const returnToJobs = () => {
+    const hybrid = activeJobsNavigation?.hybrid;
+    if (hybrid && project?.deliverables.some(profile => profile.id === hybrid.profileId)) {
+      setHybridOrigin(hybrid);
+    }
     setPlaying(false);
     setWorkspace("Jobs");
   };
+  useLayoutEffect(() => {
+    if (workspace === "Jobs") {
+      editorShellRef.current?.querySelector('.workspace-bar [aria-current="page"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [workspace]);
 
   const activeHybridOrigin = project && hybridOrigin
     && hybridOrigin.scope === deliveryScope && hybridOrigin.revision === project.revision
@@ -3790,7 +3808,8 @@ export default function App() {
             hybridProfileId={activeHybridOrigin?.destination === "Jobs" ? activeHybridOrigin.profileId : undefined}
             onReturnToHybrid={activeHybridOrigin?.destination === "Jobs" ? () => {
               if (sameProjectRevision(bootRef.current?.project ?? null, project)) {
-                setPlaying(false);
+                restoreProductionPosition(activeHybridOrigin.position);
+                setPlayhead(activeHybridOrigin.playhead);
                 setWorkspace("Deliver");
               }
             } : undefined}
@@ -3802,6 +3821,7 @@ export default function App() {
               setJobsNavigation({
                 scope: timelineSelectionScope(current), revision: current.revision,
                 destination: "Deliver", profileId, view: origin,
+                hybrid: activeHybridOrigin?.destination === "Jobs" ? activeHybridOrigin : undefined,
               });
               rememberDeliveryProfile(profileId);
               setPlaying(false);
@@ -3820,6 +3840,7 @@ export default function App() {
               setJobsNavigation({
                 scope: timelineSelectionScope(current), revision: current.revision,
                 destination: "Timeline", sceneId, view: origin,
+                hybrid: activeHybridOrigin?.destination === "Jobs" ? activeHybridOrigin : undefined,
               });
               setNativeRenderReceipt(evidence);
               setPlaying(false);
@@ -3944,7 +3965,8 @@ export default function App() {
                 || !project.deliverables.some(profile => profile.id === profileId)) return;
               setJobsNavigation(null);
               setPlaying(false);
-              setHybridOrigin({ destination: "Jobs", scope: timelineSelectionScope(project), revision: project.revision, profileId });
+              setHybridOrigin({ destination: "Jobs", scope: timelineSelectionScope(project), revision: project.revision,
+                profileId, position: rememberProductionPosition(), playhead });
               setWorkspace("Jobs");
             }}
             onReviewFilmTiming={target => {
