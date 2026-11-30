@@ -1173,6 +1173,27 @@ kbd {
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
+.review-framing {
+  min-inline-size: 0;
+  display: grid;
+  gap: 4px;
+  padding: 8px 11px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.preview-wrap:has(> .review-framing) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.preview-wrap > .review-framing { border-block-end: 1px solid var(--border-soft); }
+.canvas-stage-shell > .review-framing { flex: none; }
+.review-framing-title,
+.review-framing-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; }
+.review-framing-title strong { color: var(--text); }
+.review-framing-meta { font-variant-numeric: tabular-nums; }
+.review-framing p { margin: 0; }
+.review-framing .review-framing-notice { color: var(--warning); }
+
 .preview-toolbar,
 .preview-footer {
   display: flex;

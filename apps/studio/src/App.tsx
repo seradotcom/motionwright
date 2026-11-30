@@ -70,7 +70,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
 import { canvasReviewResource, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
@@ -328,6 +328,53 @@ type ReviewNavigation = { owner: string; reviewId: string } & (
   { destination: "Canvas" | "Timeline"; sceneId: string; previousProfileId: string | null }
 );
 
+const reviewFramingText = {
+  heading: "Review framing",
+  saved: "Saved profile",
+  current: "Current profile",
+  noProfile: "No delivery profile selected",
+  missing: "The saved profile is unavailable on this branch.",
+  different: "The viewer is using a different profile from the saved note.",
+  changedLanguage: (saved: string, current: string) => `The note’s saved output language is ${saved}. The original profile now uses ${current}.`,
+  canvas: "Canvas shows the scene’s source framing.",
+};
+
+function displayReviewLanguage(locale: string): string {
+  try {
+    return new Intl.DisplayNames("en", { type: "language" }).of(locale) ?? locale;
+  } catch (error) {
+    if (error instanceof RangeError) return locale;
+    throw error;
+  }
+}
+
+function ReviewFraming({ review, saved, current, canvas }: {
+  review: CreativeReview;
+  saved: Project["deliverables"][number] | undefined;
+  current: Project["deliverables"][number] | null;
+  canvas: boolean;
+}) {
+  const { profile_id, locale } = review.anchor;
+  const changedLanguage = saved && locale != null && saved.language !== locale;
+  const usesSaved = Boolean(saved && !changedLanguage && current?.id === saved.id);
+  const notice = profile_id && !saved ? reviewFramingText.missing
+    : changedLanguage ? reviewFramingText.changedLanguage(displayReviewLanguage(locale), displayReviewLanguage(saved.language))
+    : saved && current?.id !== saved.id ? reviewFramingText.different : null;
+  return (
+    <div className="review-framing" role="region" aria-label={reviewFramingText.heading}>
+      <div className="review-framing-title">
+        <strong>{usesSaved ? reviewFramingText.saved : reviewFramingText.current}</strong>
+        <span>{current ? <bdi>{current.name}</bdi> : reviewFramingText.noProfile}</span>
+      </div>
+      {current && <div className="review-framing-meta">
+        <span>{current.width} × {current.height}</span><span>{displayReviewLanguage(current.language)}</span>
+      </div>}
+      {notice && <p className="review-framing-notice">{notice}</p>}
+      {canvas && <p>{reviewFramingText.canvas}</p>}
+    </div>
+  );
+}
+
 export function PreviewSurface({
   scene,
   project,
@@ -350,6 +397,7 @@ export function PreviewSurface({
   onWindowEditors,
   onInspectWindow,
   onReturnToReview,
+  reviewFraming,
   onReturnToJobs,
   onReturnToDependencies,
   onOpenNativeSources,
@@ -380,6 +428,7 @@ export function PreviewSurface({
   onWindowEditors?: UpdateNativeWindowEditors;
   onInspectWindow?: () => void;
   onReturnToReview?: () => void;
+  reviewFraming?: ReactNode;
   onReturnToJobs?: () => void;
   onReturnToDependencies?: () => void;
   onOpenNativeSources?: () => void;
@@ -709,6 +758,7 @@ export function PreviewSurface({
           </div>
         </details>}
       </div>
+      {reviewFraming}
       <div className="preview-stage">
         <div className={"safe-frame" + (hasPicture ? "" : " no-picture")}>
           {hasPicture && <div className="frame-meta">
@@ -2646,12 +2696,16 @@ export default function App() {
   const returnToReview = activeReviewNavigation && activeReviewNavigation.destination !== "Review" ? () => {
     setPlaying(false);
     const previousProfileId = activeReviewNavigation.previousProfileId;
-    if (previousProfileId && project?.deliverables.some(profile => profile.id === previousProfileId)) {
-      setTimebaseProfileId(previousProfileId);
-    }
+    setTimebaseProfileId(project?.deliverables.some(profile => profile.id === previousProfileId) ? previousProfileId : null);
     setReviewNavigation({ owner: activeReviewNavigation.owner, reviewId: activeReviewNavigation.reviewId, destination: "Review" });
     setWorkspace("Review");
   } : undefined;
+
+  const activeReviewNote = activeReviewNavigation && activeReviewNavigation.destination !== "Review"
+    ? project?.reviews.find(review => review.id === activeReviewNavigation.reviewId) : undefined;
+  const reviewFraming = activeReviewNote && <ReviewFraming review={activeReviewNote}
+    saved={project?.deliverables.find(profile => profile.id === activeReviewNote.anchor.profile_id)}
+    current={selectedProfile} canvas={activeReviewNavigation?.destination === "Canvas"} />;
 
   const proposalScope = project ? scopedDraftScope(project, selectedScene) : null;
   const externalReviewResource = project && reviewSelection?.owner === reviewOwner(project) ? reviewSelection.resource : null;
@@ -3094,7 +3148,7 @@ export default function App() {
     pendingEditorFocus.current = { scope, workspace, nodeId: node?.id ?? null };
     setReviewNavigation({
       owner: reviewOwner(project), reviewId: review.id, destination: workspace, sceneId: scene.id,
-      previousProfileId: profile && selectedProfile?.id !== profile.id ? selectedProfile?.id ?? null : null,
+      previousProfileId: selectedProfile?.id ?? null,
     });
     setWorkspace(workspace);
   };
@@ -3547,7 +3601,7 @@ export default function App() {
           playhead={playhead} onSeek={seekTo} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
           onAddScene={() => openSceneForm("Canvas")}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
-          onReturnToReview={returnToReview} craftContext={craftContext}
+          onReturnToReview={returnToReview} reviewFraming={reviewFraming} craftContext={craftContext}
           onReturnToCombination={activeCombination ? () => {
             restoreProductionPosition(activeCombination.position);
             setCombinationNavigation({ ...activeCombination, returning: true });
@@ -3635,7 +3689,7 @@ export default function App() {
           editorialPlaying={playing} desktopMode={boot.native_sdk.mode === "tauri"}
           windowEditors={nativeWindowEditors} onWindowEditors={setNativeWindowEditors}
           onInspectWindow={() => setWorkspace("Jobs")}
-          onReturnToReview={returnToReview}
+          onReturnToReview={returnToReview} reviewFraming={reviewFraming}
           onReturnToJobs={activeJobsNavigation?.destination === "Timeline" ? returnToJobs : undefined}
           onReturnToDependencies={activeDependencyReturn ? () => {
             setPlaying(false);

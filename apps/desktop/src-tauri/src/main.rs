@@ -1050,6 +1050,39 @@ async fn observe_scene_trim_receipt(
     .map_err(|error| error.to_string())?
 }
 
+fn scene_split_preview_error(error: motionwright_service::StorageError) -> String {
+    use motionwright_domain::DomainError;
+    use motionwright_service::StorageError;
+
+    match &error {
+        StorageError::Domain(DomainError::Locked(_)) => {
+            "Scene split would change locked timing or content.".into()
+        }
+        StorageError::Domain(DomainError::Invalid(reason)) => match reason.as_str() {
+            "Scene split time is out of bounds."
+            | "Choose a frame strictly inside the selected scene."
+            | "Split requires an editable Motion Canvas scene without an existing approval."
+            | "The split cannot preserve an animated object relation at this cut."
+            | "This scene has a bound source, production decision, or timing dependency. Resolve it before splitting."
+            | "A delivery profile has protected or scene-specific timing intent for this scene."
+            | "Choose a 30 fps frame to preserve sound effect timing."
+            | "The cut crosses a scene-local sound effect. Choose another frame or allow its tail across cuts."
+            | "The cut separates a beat-anchored sound effect from its beat. Choose another frame." => reason.clone(),
+            _ if reason.starts_with("The cut crosses a changing motion curve on ") => {
+                "The cut crosses a changing motion curve. Choose a supported keyframe or a frame where motion holds.".into()
+            }
+            _ if reason.starts_with("The cut crosses the authored beat ") => {
+                "The cut crosses an authored beat. Choose a frame outside the beat.".into()
+            }
+            _ if reason.starts_with("Choose a cut on an output frame of ") => {
+                "Choose a cut on a frame shared by the scene's delivery profiles to preserve motion.".into()
+            }
+            _ => "This cut conflicts with the saved scene timing.".into(),
+        },
+        _ => sanitized(error),
+    }
+}
+
 #[tauri::command]
 async fn preview_scene_split(
     mut owner: desktop_owner::OwnerInvocation,
@@ -1058,7 +1091,9 @@ async fn preview_scene_split(
 ) -> Result<motionwright_service::SceneSplitPreview, String> {
     let service = state.service.clone();
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        service.preview_scene_split(&request).map_err(sanitized)
+        service
+            .preview_scene_split(&request)
+            .map_err(scene_split_preview_error)
     })
     .await
     .map_err(|error| error.to_string())?
