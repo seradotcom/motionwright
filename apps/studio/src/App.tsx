@@ -1976,7 +1976,11 @@ export default function App() {
   const [wideInspectorOpen, setWideInspectorOpen] = useState(true);
   const [deliveryInspectorOpen, setDeliveryInspectorOpen] = useState(false);
   const [deliveryTimelineOpen, setDeliveryTimelineOpen] = useState(false);
+  const [jobsTimelineOpen, setJobsTimelineOpen] = useState(false);
   const inDelivery = workspace === "Deliver";
+  const optionalTimeline = inDelivery || workspace === "Jobs";
+  const optionalTimelineOpen = inDelivery ? deliveryTimelineOpen : jobsTimelineOpen;
+  const setOptionalTimelineOpen = inDelivery ? setDeliveryTimelineOpen : setJobsTimelineOpen;
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const programAssistantToggle = useRef<HTMLButtonElement>(null);
@@ -2376,7 +2380,7 @@ export default function App() {
   const productionDesign = project?.production_design;
   const describedAssets = useMemo(() => savedAssets ? describeProjectAssets(savedAssets, productionDesign) : [],
     [savedAssets, productionDesign]);
-  const workspaceOwnsInspector = workspace === "Production" || workspace === "Media";
+  const workspaceOwnsInspector = workspace === "Production" || workspace === "Media" || workspace === "Jobs";
   const activateInspectorPanel = (target: "inspector" | "assistant") => {
     if (target === "inspector") setInspectorOpen(true);
     else if (!assistantOpen) assistantOrigin.current = "inspector";
@@ -3651,6 +3655,7 @@ export default function App() {
             desktopMode={boot.native_sdk.mode === "tauri"}
             returnView={activeJobsNavigation?.view}
             onReturnViewFocused={() => setJobsNavigation(null)}
+            hybridProfileId={activeHybridOrigin?.destination === "Jobs" ? activeHybridOrigin.profileId : undefined}
             onReturnToHybrid={activeHybridOrigin?.destination === "Jobs" ? () => {
               if (sameProjectRevision(bootRef.current?.project ?? null, project)) {
                 setPlaying(false);
@@ -3970,7 +3975,7 @@ export default function App() {
   ];
 
   return (
-    <main className="app-shell" ref={editorShellRef}>
+    <main className="app-shell" data-workspace={workspace === "Jobs" ? "jobs" : undefined} ref={editorShellRef}>
       <header className="command-bar">
         <div className="command-project">
           <div className="brand">
@@ -4011,11 +4016,11 @@ export default function App() {
             <IconButton label={theme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
               {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
             </IconButton>
-            {inDelivery && <button type="button" className="icon-button"
-              aria-controls="studio-timeline" aria-expanded={deliveryTimelineOpen}
-              aria-label={deliveryTimelineOpen ? "Hide timeline" : "Show timeline"}
-              title={deliveryTimelineOpen ? "Hide timeline" : "Show timeline"}
-              onClick={() => setDeliveryTimelineOpen(open => !open)}>
+            {optionalTimeline && <button type="button" className="icon-button"
+              aria-controls="studio-timeline" aria-expanded={optionalTimelineOpen}
+              aria-label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
+              title={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
+              onClick={() => setOptionalTimelineOpen(open => !open)}>
               <PanelBottom size={16} aria-hidden="true" />
             </button>}
             {!workspaceOwnsInspector && !compactReviewOwnsInspectorSpace && <button type="button" className="icon-button"
@@ -4243,7 +4248,7 @@ export default function App() {
         playheadMediaClock={playheadMediaClock} onSeek={seekFromMedia} onClose={()=>setAudioReviewSession(null)}/>}
       <Timeline
         key={timelineSelectionScope(project)}
-        hidden={inDelivery && !deliveryTimelineOpen}
+        hidden={optionalTimeline && !optionalTimelineOpen}
         project={project}
         selectedSceneId={selectedSceneId}
         selectScene={selectScene}

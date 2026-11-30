@@ -21,7 +21,7 @@ const jobFixture = (boot: typeof fixtureBootstrap) => ({
   last_observation: "outcome_unknown",
 });
 
-test("owner explicitly observes only original native job; no render restart or forged media success", async ({page}) => {
+test("owner explicitly observes only original native job; no render restart or forged media success", async ({page}, testInfo) => {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
   const job = jobFixture(boot);
@@ -42,6 +42,7 @@ test("owner explicitly observes only original native job; no render restart or f
         app.__OWNER_STATUS__.requests.push(request);
         if(request.job_ref!==job.job_ref || request.project_id!==initial.project.id)
           throw Error("Unknown owner job");
+        await new Promise<void>(resolve => { Reflect.set(window, "__FINISH_OWNER_STATUS__", resolve); });
         return {
           schema:"motionwright.v01-owner-native-status/1",
           job_ref:job.job_ref,
@@ -60,12 +61,18 @@ test("owner explicitly observes only original native job; no render restart or f
       throw Error("No mutation or other command in owner status inspection");
     }};
   }, {initial:boot,job});
+  await page.emulateMedia({ colorScheme: "dark" });
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/");
   await page.getByRole("button",{name:"Jobs",exact:true}).click();
   const row=page.getByRole("row").filter({hasText:job.job_ref});
   await expect(row).toContainText("OUTCOME UNKNOWN");
+  const receipt = row.getByRole("button", { name: `Open receipt ${job.job_ref}`, exact: true });
+  await receipt.press("Enter");
+  await expect(row.getByRole("heading", { name: job.job_ref, exact: true })).toBeFocused();
   await expect(row).toContainText("Source profile unavailable");
+  await expect(row.locator(".job-detail")).toHaveCSS("background-color", "rgb(28, 33, 30)");
+  await expect.poll(() => row.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   await expect(row.getByRole("button", { name: "Open source profile" })).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Open original preview" })).toHaveCount(0);
   const button=row.getByRole("button",{name:"Check original native job status"});
@@ -73,9 +80,22 @@ test("owner explicitly observes only original native job; no render restart or f
   const before=await page.locator(".revision-chip").first().innerText();
   const originalStatus=row.getByRole("status",{name:"Original native job status observation"});
   await expect(originalStatus).toHaveCount(0);
-  await button.click();
+  await button.press("Enter");
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute("aria-busy", "true");
+  await button.press("Enter");
+  await page.evaluate(() => Reflect.get(window, "__FINISH_OWNER_STATUS__")());
+  await expect(originalStatus).toBeFocused();
   await expect(originalStatus).toContainText("succeeded unverified");
-  await expect(originalStatus).toContainText("no result, verified pixels");
+  await expect(originalStatus).toContainText("Results and media remain unverified.");
+  await page.screenshot({ path: testInfo.outputPath("expanded-receipt.png") });
+  await originalStatus.press("Tab");
+  const back = row.getByRole("button", { name: "Back to receipts", exact: true });
+  await expect(back).toBeFocused();
+  await back.press("Enter");
+  await expect(receipt).toBeFocused();
+  await receipt.press("Enter");
+  await expect(originalStatus).toContainText("succeeded unverified");
   await expect(row).toContainText("OUTCOME UNKNOWN");
   await expect(page.locator(".revision-chip").first()).toHaveText(before);
   const info=await page.evaluate(()=>(
@@ -87,6 +107,14 @@ test("owner explicitly observes only original native job; no render restart or f
     project_id:boot.project.id,generation:boot.project.generation,
     revision:boot.project.revision,job_ref:job.job_ref,
   }]);
+
+  await button.press("Enter");
+  await expect(button).toHaveAttribute("aria-busy", "true");
+  const search = page.getByRole("searchbox", { name: "Find production jobs", exact: true });
+  await search.focus();
+  await page.evaluate(() => Reflect.get(window, "__FINISH_OWNER_STATUS__")());
+  await expect(page.getByRole("status").filter({ hasText: "Original provider status updated for" })).toHaveCount(1);
+  await expect(search).toBeFocused();
 });
 
 test("foreign response with fake verified media is rejected, never becomes success",async({page})=>{
@@ -114,7 +142,9 @@ test("foreign response with fake verified media is rejected, never becomes succe
   },{initial:boot,job});
   await page.goto("/");
   await page.getByRole("button",{name:"Jobs",exact:true}).click();
-  await page.getByRole("button",{name:"Check original native job status"}).click();
+  await page.getByRole("button", { name: `Open receipt ${job.job_ref}`, exact: true }).press("Enter");
+  await page.getByRole("button",{name:"Check original native job status"}).press("Enter");
+  await expect(page.getByLabel("Original native status read not confirmed")).toBeFocused();
   await expect(page.getByLabel("Original native status read not confirmed")).toContainText(
     "Original read-only status was not confirmed"
   );
@@ -168,15 +198,20 @@ test("MLT closure uses the original saved job and fences an unconfirmed outcome"
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
   const originalRow = page.getByRole("row").filter({ hasText: "render:original" });
   const otherRow = page.getByRole("row").filter({ hasText: "render:other" });
+  const originalReceipt = originalRow.getByRole("button", { name: "Open receipt render:original", exact: true });
+  const otherReceipt = otherRow.getByRole("button", { name: "Open receipt render:other", exact: true });
+  await originalReceipt.press("Enter");
   const close = originalRow.getByRole("button", { name: "Request MLT project closure" });
   await expect(close).toBeEnabled();
   expect(await page.evaluate(() => Reflect.get(window, "__MLT_CLOSE__"))).toEqual([]);
   await close.click();
   await expect(originalRow.getByRole("status").filter({ hasText: "Semwright Broker approval console" })).toBeVisible();
+  await otherReceipt.press("Enter");
   await expect(otherRow.getByRole("button", { name: "Request MLT project closure" })).toBeDisabled();
   await expect(otherRow.getByRole("status")).toHaveCount(0);
   await page.waitForFunction(() => typeof Reflect.get(window, "__FINISH_MLT_CLOSE__") === "function");
   await page.evaluate(() => Reflect.get(window, "__FINISH_MLT_CLOSE__")());
+  await originalReceipt.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: "Closure could not be confirmed" })).toBeVisible();
   await expect(close).toBeDisabled();
   const scope = { project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision };
@@ -187,6 +222,7 @@ test("MLT closure uses the original saved job and fences an unconfirmed outcome"
 
   await page.reload();
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await originalReceipt.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: "Closure could not be confirmed" })).toBeVisible();
   await expect(close).toBeDisabled();
   expect(await page.evaluate(() => Reflect.get(window, "__MLT_CLOSE__"))).toEqual([]);

@@ -89,7 +89,12 @@ Object.assign(window,{__TAURI_INTERNALS__:{invoke:async(command:string,args:{req
       created_at:observedAt,last_observed_at:observedAt,local_observations:1,provider_generation:null,
       progress:null,artifact_available:false,result_available:false,last_observation:"outcome_unknown",
     };
-    return [job];
+    return [
+      { ...job, job_ref: "synthetic-other-profile", source_profile_id: project.deliverables.find(item => item.id !== job.source_profile_id)?.id, state: "succeeded" },
+      { ...job, job_ref: "synthetic-earlier-revision", revision: project.revision - 1, applicability: "stale", state: "succeeded" },
+      { ...job, job_ref: "synthetic-unbound", source_profile_id: undefined, state: "failed" },
+      job,
+    ];
   }
   if(command==="native_hybrid_receipt_needs_review"){
     if(request.project_id!==project.id||request.generation!==project.generation||request.revision!==project.revision

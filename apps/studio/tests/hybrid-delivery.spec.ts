@@ -106,7 +106,7 @@ test("a project revision arriving during the normal grant dialog prevents native
   await expect(panel(page).getByRole("button",{name:"Check hybrid sources",exact:true})).toBeEnabled();
   expect((await commands(page)).filter(call=>call.command==="render_native_hybrid_master")).toHaveLength(0);
 });
-test("UNKNOWN returns from Jobs and survives reopening the original profile without another render",async({page})=>{
+test("UNKNOWN returns from Jobs and survives reopening the original profile without another render",async({page}, testInfo)=>{
   let unresolvedReceipt = false;
   let originalProfileId: unknown;
   await page.exposeFunction("__READ_HYBRID_RECEIPTS__", (request: Record<string, unknown>) =>
@@ -128,7 +128,21 @@ test("UNKNOWN returns from Jobs and survives reopening the original profile with
   await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
   await panel(page).getByRole("button",{name:"Open production jobs",exact:true}).press("Enter");
   const jobs=page.getByRole("region",{name:"Production jobs",exact:true});
+  await expect(jobs.getByRole("heading",{name:"Master 16:9",exact:true})).toBeFocused();
+  await expect(jobs.getByText("Production jobs at r20",{exact:true})).toBeVisible();
+  await expect(jobs.getByRole("button",{name:"Open receipt synthetic-other-profile",exact:true})).toHaveCount(0);
+  await expect(jobs.getByRole("button",{name:"Open receipt synthetic-earlier-revision",exact:true})).toHaveCount(0);
+  await expect(jobs.getByRole("button",{name:"Open receipt synthetic-unbound",exact:true})).toHaveCount(0);
+  const timeline = page.locator("#studio-timeline");
+  await expect(timeline).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("profile-receipts.png") });
+  await page.getByRole("button",{name:"Show timeline",exact:true}).press("Enter");
+  await expect(timeline).toBeVisible();
+  await page.getByRole("button",{name:"Hide timeline",exact:true}).press("Enter");
+  await expect(timeline).toBeHidden();
+  await jobs.getByRole("button",{name:"Show all jobs",exact:true}).press("Enter");
   await expect(jobs.getByRole("heading",{name:"Production jobs",exact:true})).toBeFocused();
+  await expect(jobs.getByRole("table").getByRole("row")).toHaveCount(5);
   await expect(jobs.getByRole("row").filter({hasText:"OUTCOME UNKNOWN"})).toContainText("Master 16:9");
   await page.evaluate(()=>window.__HYBRID_DELIVERY__.reconnectRuntime());
   await jobs.getByRole("button",{name:"Back to hybrid master",exact:true}).press("Enter");
