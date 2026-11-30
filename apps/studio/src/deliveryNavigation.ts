@@ -34,6 +34,7 @@ export interface DeliveryCaptionTranscript {
 }
 
 export type DeliveryCaptionTarget = DeliveryCaptionCue | DeliveryCaptionTranscript;
+export type DeliveryAudioTarget = DeliveryCaptionTarget | { kind: "voice"; profileId: string; takeId: string };
 
 export interface DeliveryCaptionResume {
   target: DeliveryCaptionTarget;

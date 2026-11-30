@@ -129,7 +129,7 @@ import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
 import type { DeliveryRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
-import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryCaptionTarget, type DeliveryCaptionResume,
+import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryAudioTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume,
   type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import { deliveryCaptionCue, jumpToDeliverySection, revealDeliverySection, type DeliveryCaptionCue } from "./deliveryNavigation";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
@@ -1116,7 +1116,7 @@ function DeliverView({
   onImportBundle: (path: string, plan: PortableBundlePlan) => Promise<Project>;
   retainedImportPending: boolean;
   onReviewRetainedImport: () => void;
-  onOpenAudio: (target?: DeliveryCaptionTarget) => void;
+  onOpenAudio: (target?: DeliveryAudioTarget) => void;
   currentProjectState: () => DeliveryProjectState;
   renderEvidence: MotionCanvasRenderEvidence | null;
   onRenderEvidence: (evidence: MotionCanvasRenderEvidence) => void;
@@ -1979,9 +1979,11 @@ export default function App() {
   const [jobsNavigation, setJobsNavigation] = useState<({
     scope: string; revision: number; view: JobsReturnView;
   } & ({ destination: "Timeline"; sceneId: string } | { destination: "Deliver"; profileId: string })) | null>(null);
-  const [hybridJobsOrigin, setHybridJobsOrigin] = useState<{
+  const [hybridOrigin, setHybridOrigin] = useState<({
     scope: string; revision: number; profileId: string;
-  } | null>(null);
+  } & ({ destination: "Jobs" } | {
+    destination: "Audio"; takeId: string; position: SourceBoardOrigin; playhead: number;
+  })) | null>(null);
   const [runtimeSetupOrigin, setRuntimeSetupOrigin] = useState<({
     scope: string; revision: number;
   } & ({ workspace: "Workflows" } | { workspace: "Deliver"; profileId: string; section?: DeliveryRenderResume["section"] })) | null>(null);
@@ -2494,14 +2496,16 @@ export default function App() {
     setWorkspace("Jobs");
   };
 
-  const activeHybridJobsOrigin = project && hybridJobsOrigin
-    && hybridJobsOrigin.scope === deliveryScope && hybridJobsOrigin.revision === project.revision
-    && (workspace === "Jobs" || workspace === "Deliver")
-    && project.deliverables.some(profile => profile.id === hybridJobsOrigin.profileId)
-    ? hybridJobsOrigin : null;
+  const activeHybridOrigin = project && hybridOrigin
+    && hybridOrigin.scope === deliveryScope && hybridOrigin.revision === project.revision
+    && (workspace === hybridOrigin.destination || workspace === "Deliver")
+    && project.deliverables.some(profile => profile.id === hybridOrigin.profileId
+      && (hybridOrigin.destination === "Jobs" || profile.voice_track_id === hybridOrigin.takeId))
+    ? hybridOrigin : null;
+  const activeHybridVoice = workspace === "Audio" && activeHybridOrigin?.destination === "Audio" ? activeHybridOrigin : null;
   useEffect(() => {
-    if (hybridJobsOrigin && !activeHybridJobsOrigin) setHybridJobsOrigin(null);
-  }, [activeHybridJobsOrigin, hybridJobsOrigin]);
+    if (hybridOrigin && !activeHybridOrigin) setHybridOrigin(null);
+  }, [activeHybridOrigin, hybridOrigin]);
 
   const activeRuntimeSetupOrigin = project && runtimeSetupOrigin
     && runtimeSetupOrigin.scope === deliveryScope && runtimeSetupOrigin.revision === project.revision
@@ -3207,6 +3211,7 @@ export default function App() {
             onCraftTargetHandled={consumeCraftAudioRequest}
             timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest}
             captionTranscript={activeCaption?.target.kind === "transcript" ? activeCaption.target : undefined}
+            reviewTakeId={activeHybridVoice?.takeId}
             commitTranscriptCreation={activeCaption?.captureFirstCue ? saveFirstCaptionCue : undefined}
             playhead={playhead}
             onSeek={seekTo}
@@ -3503,7 +3508,7 @@ export default function App() {
             desktopMode={boot.native_sdk.mode === "tauri"}
             returnView={activeJobsNavigation?.view}
             onReturnViewFocused={() => setJobsNavigation(null)}
-            onReturnToHybrid={activeHybridJobsOrigin ? () => {
+            onReturnToHybrid={activeHybridOrigin?.destination === "Jobs" ? () => {
               if (sameProjectRevision(bootRef.current?.project ?? null, project)) {
                 setPlaying(false);
                 setWorkspace("Deliver");
@@ -3513,7 +3518,7 @@ export default function App() {
               const current = bootRef.current?.project;
               if (!current || !sameProjectRevision(current, project)
                 || !current.deliverables.some(profile => profile.id === profileId)) return;
-              setHybridJobsOrigin(null);
+              setHybridOrigin(null);
               setJobsNavigation({
                 scope: timelineSelectionScope(current), revision: current.revision,
                 destination: "Deliver", profileId, view: origin,
@@ -3531,7 +3536,7 @@ export default function App() {
               const sourceScene = current.scenes.find(scene => scene.id === sceneId);
               if (!sourceScene) throw new Error("The original preview scene is no longer saved.");
               pendingEditorFocus.current = { scope: scopedDraftScope(current, sourceScene), workspace: "Timeline", nodeId: null };
-              setHybridJobsOrigin(null);
+              setHybridOrigin(null);
               setJobsNavigation({
                 scope: timelineSelectionScope(current), revision: current.revision,
                 destination: "Timeline", sceneId, view: origin,
@@ -3659,13 +3664,13 @@ export default function App() {
                 || !project.deliverables.some(profile => profile.id === profileId)) return;
               setJobsNavigation(null);
               setPlaying(false);
-              setHybridJobsOrigin({ scope: timelineSelectionScope(project), revision: project.revision, profileId });
+              setHybridOrigin({ destination: "Jobs", scope: timelineSelectionScope(project), revision: project.revision, profileId });
               setWorkspace("Jobs");
             }}
-            renderResume={activeHybridJobsOrigin ? {
-              profileId: activeHybridJobsOrigin.profileId,
+            renderResume={activeHybridOrigin ? {
+              profileId: activeHybridOrigin.profileId,
               section: "hybrid",
-              onResumed: () => setHybridJobsOrigin(null),
+              onResumed: () => setHybridOrigin(null),
             } : activeRuntimeSetupOrigin?.workspace === "Deliver" ? {
               profileId: activeRuntimeSetupOrigin.profileId,
               section: activeRuntimeSetupOrigin.section,
@@ -3704,6 +3709,19 @@ export default function App() {
               target: activeCaption.target, firstCue: activeCaption.firstCue, onResumed: () => setCaptionNavigation(null),
             } : undefined}
             onOpenAudio={target => {
+              if (target?.kind === "voice") {
+                if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+                  || !project.deliverables.some(profile => profile.id === target.profileId && profile.voice_track_id === target.takeId)
+                  || !project.audio.voice_tracks.some(track => track.id === target.takeId)) return;
+                const position = rememberProductionPosition();
+                setHybridOrigin({ destination: "Audio", scope: position.scope, revision: project.revision,
+                  profileId: target.profileId, takeId: target.takeId, position, playhead });
+                setCaptionNavigation(null);
+                setTimelineEditorRequest(null);
+                setPlaying(false);
+                setWorkspace("Audio");
+                return;
+              }
               if (target) {
                 if (!sameProjectRevision(bootRef.current?.project ?? null, project)
                   || !project.deliverables.some(profile => profile.id === target.profileId)) return;
@@ -3941,7 +3959,7 @@ export default function App() {
           collapsed={railCollapsed}
           setCollapsed={setRailCollapsed}
         />
-        <div className={"center-stack" + (activeTimelineOrigin || activeCaption && !activeCaption.returning ? " timeline-context-open" : "")}>
+        <div className={"center-stack" + (activeTimelineOrigin || activeHybridVoice || activeCaption && !activeCaption.returning ? " timeline-context-open" : "")}>
           {activeTimelineOrigin && <div className="timeline-source-return" role="region" aria-label="Timeline selection">
             <button type="button" className="button compact" onClick={returnToTimeline}>
               <ArrowLeft size={14} aria-hidden="true" /> Back to selected item
@@ -3950,6 +3968,16 @@ export default function App() {
               ? <span role="status">The selected item is no longer saved.</span>
               : activeTimelineOrigin.revision !== project.revision
                 ? <span role="status">The project changed since you opened this item.</span> : null}
+          </div>}
+          {activeHybridVoice && <div className="timeline-source-return" role="region" aria-label="Hybrid voice source">
+            <button type="button" className="button compact" onClick={() => {
+              if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+              restoreProductionPosition(activeHybridVoice.position);
+              setPlayhead(activeHybridVoice.playhead);
+              setAudioReviewSession(current => current?.request.kind === "voice"
+                && current.request.sourceId === activeHybridVoice.takeId ? null : current);
+              setWorkspace("Deliver");
+            }}><ArrowLeft size={14} aria-hidden="true" /> Back to hybrid master</button>
           </div>}
           {activeCaption && !activeCaption.returning && <div className="timeline-source-return" role="region" aria-label="Caption source">
             <button type="button" className="button compact" onClick={() => {

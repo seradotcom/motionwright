@@ -5606,6 +5606,25 @@ select:focus {
 }
 .waveform-page-controls .mono { min-width: 88px; text-align: center; }
 .audio-editor-section { border-bottom: 1px solid var(--border); }
+.voice-take-audition,
+.voice-take-audition-options {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  min-inline-size: 0;
+}
+.voice-take-audition { padding: 12px 14px; }
+.voice-take-audition-options { inline-size: 100%; }
+.voice-take-audition-options .production-field { inline-size: min(100%, 26rem); }
+.voice-take-audition-options .production-check { min-block-size: 32px; }
+.voice-take-audition-options .production-check > input {
+  inline-size: 16px;
+  block-size: 16px;
+  min-block-size: 0;
+  flex: none;
+  margin: 0;
+  padding: 0;
+}
 .audio-editor-section > header > div { display: grid; gap: 3px; }
 .audio-playhead-chip {
   flex: 0 0 auto;

@@ -11,13 +11,13 @@ export const hybridMasterSectionId = "delivery-hybrid-master";
 
 export default function HybridNativeDelivery({
   project,deliverableId,canCheck,canRender,checking,attempt,source,
-  runtimeIssue,blocked,currentProjectState,onCheck,onRender,onOpenAudio,onInspectJobs,savedMastersSectionId,
+  runtimeIssue,blocked,currentProjectState,onCheck,onRender,onOpenAudio,onReviewVoice,onInspectJobs,savedMastersSectionId,
   receiptReview,onRecheckReceipts,onConfigureRuntime,
 }:{
   project:Project;deliverableId:string;canCheck:boolean;canRender:boolean;checking:boolean;
   attempt:HybridDeliveryAttempt|null;source:HybridSourcePreflight|null;
   runtimeIssue:string|null;blocked:boolean;currentProjectState:()=>DeliveryProjectState;
-  onCheck:()=>void;onRender:()=>void;onOpenAudio:()=>void;onInspectJobs?:()=>void;
+  onCheck:()=>void;onRender:()=>void;onOpenAudio:()=>void;onReviewVoice?:()=>void;onInspectJobs?:()=>void;
   savedMastersSectionId?:string;
   receiptReview:HybridReceiptReview|null;onRecheckReceipts:()=>void;onConfigureRuntime?:()=>void;
 }){
@@ -47,7 +47,15 @@ export default function HybridNativeDelivery({
       <button type="button" className="button button-primary" disabled={!canRender} onClick={onRender}>
         <Play size={14}/>{attempt?.status==="dispatching"?"Creating hybrid master...":"Create hybrid master"}
       </button>
-      <button type="button" className="button compact" onClick={onOpenAudio}>Review original voice</button>
+      {onReviewVoice ? (
+        <button type="button" className="button compact" disabled={blocked} onClick={onReviewVoice}>
+          Review original voice
+        </button>
+      ) : project.audio.voice_tracks.length > 0 ? (
+        <a className="button compact" href="#delivery-voice-take" onClick={jumpToDeliverySection}>Choose original voice</a>
+      ) : (
+        <button type="button" className="button compact" onClick={onOpenAudio}>Open Audio</button>
+      )}
       {savedMastersSectionId && <a className="button compact" href={"#" + savedMastersSectionId}
         onClick={jumpToDeliverySection}>Saved MP4s</a>}
     </div>

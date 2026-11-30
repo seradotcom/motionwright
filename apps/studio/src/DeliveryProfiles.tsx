@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
+import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { validEditorRate } from "./timecode";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
@@ -335,7 +335,7 @@ export default function DeliveryProfiles({
   commit: Commit;
   commitRecipe: (change: Change) => Promise<Project>;
   desktopMode: boolean;
-  onOpenAudio: (target?: DeliveryCaptionTarget) => void;
+  onOpenAudio: (target?: DeliveryAudioTarget) => void;
   currentProjectState: () => DeliveryProjectState;
   renderEvidence: MotionCanvasRenderEvidence | null;
   onRenderEvidence: (evidence: MotionCanvasRenderEvidence) => void;
@@ -1386,7 +1386,7 @@ export default function DeliveryProfiles({
                 </label>
                 <label>
                   <span className="field-label">Voice take</span>
-                  <select
+                  <select id="delivery-voice-take"
                     value={draft.voice_track_id ?? ""}
                     onChange={(event) => setDraft({ ...draft, voice_track_id: event.target.value || null })}
                   >
@@ -1956,7 +1956,11 @@ export default function DeliveryProfiles({
                 ? () => onConfigureRuntime(selected.id, "hybrid") : undefined}
               blocked={profileDraftBlocked || recipeDraftBlocked || busy!==null}
               currentProjectState={currentProjectState}
-              onCheck={inspectHybridSources} onRender={createHybridMaster} onOpenAudio={onOpenAudio}
+              onCheck={inspectHybridSources} onRender={createHybridMaster}
+              onOpenAudio={() => onOpenAudio()}
+              onReviewVoice={selectedVoice
+                ? () => onOpenAudio({ kind: "voice", profileId: selected.id, takeId: selectedVoice.id })
+                : undefined}
               onInspectJobs={onInspectHybridJobs ? () => onInspectHybridJobs(selected.id) : undefined}
               savedMastersSectionId={desktopMode ? "delivery-saved-masters" : undefined}
             />}
