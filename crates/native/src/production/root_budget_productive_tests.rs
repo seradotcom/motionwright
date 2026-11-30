@@ -152,7 +152,7 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
     ));
 
     println!("live-motion-wait-phase=observe");
-    let observed = ProductionClient::new(connection)
+    let observed = ProductionClient::new(connection.clone())
         .unwrap()
         .observe_original_motion_status(&origin)
         .await
@@ -164,6 +164,56 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
     assert_eq!(
         reopened.production_receipt_watermark(project.id).unwrap(),
         watermark
+    );
+    println!("live-motion-wait-phase=recover-frames");
+    let recovering = ProductionCoordinator::new(reopened.clone(), connection.clone()).unwrap();
+    let capture = tokio::time::timeout(Duration::from_secs(45), async {
+        loop {
+            if let Some(capture) = recovering
+                .verify_completed_motion_wait(
+                    project.id,
+                    &stamp,
+                    &job.root_request_id,
+                    &job.job_ref,
+                )
+                .await
+                .unwrap()
+            {
+                break capture;
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(capture.frame_count, 60);
+    drop(recovering);
+    drop(reopened);
+    let reopened = StudioService::open(Path::new(&database)).unwrap();
+    let recovered = ProductionCoordinator::new(reopened.clone(), connection)
+        .unwrap()
+        .recover_saved_motion_capture(project.id, &stamp, profile, capture.receipt_id)
+        .unwrap();
+    assert_eq!(recovered.evidence().segments[0].job_ref, job.job_ref);
+    assert_eq!(
+        reopened
+            .root_operation_budget(project.id, root_id)
+            .unwrap()
+            .spent
+            .render_frames,
+        60
+    );
+    assert_eq!(
+        reopened
+            .production_receipts(project.id, 64)
+            .unwrap()
+            .iter()
+            .filter(
+                |receipt| receipt.command == "driver.motion-canvas.render.start"
+                    && receipt.stage == "dispatching"
+            )
+            .count(),
+        1
     );
 }
 

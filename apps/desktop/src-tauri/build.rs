@@ -67,6 +67,7 @@ fn main() {
             "render_motion_canvas",
             "saved_motion_capture_inventory",
             "recover_saved_motion_capture",
+            "verify_saved_motion_wait",
             "render_motion_canvas_window",
             "preflight_multi_segment_mlt_readiness",
             "assemble_av_master",

@@ -170,7 +170,7 @@ def verify_live_render_wait(
     if test.returncode != 0 or not any(
         line.startswith("test result: ok. 1 passed; 0 failed;") for line in output
     ):
-        phases = ("setup", "render", "reopen", "observe")
+        phases = ("setup", "render", "reopen", "observe", "recover-frames")
         observed = [
             phase for line in output for phase in phases
             if line.endswith(f"live-motion-wait-phase={phase}")

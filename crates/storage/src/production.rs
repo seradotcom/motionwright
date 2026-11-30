@@ -821,6 +821,88 @@ impl Store {
         Ok(blocker)
     }
 
+    /// Resolve only the exact local wait after Native has verified the retained files.
+    pub fn close_verified_motion_wait(
+        &mut self,
+        wait: &ProductionReceipt,
+        verification_id: Uuid,
+        expected_head: &ProductionReceiptWatermark,
+    ) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = super::load_project_from_row(&tx, wait.project_id)?;
+        if current.generation != wait.generation
+            || current.revision != wait.revision
+            || native_production_admission_blocker(&tx, wait.project_id)?.as_ref() != Some(wait)
+        {
+            return Err(StorageError::ReceiptStreamChanged);
+        }
+        let has_same_head: bool = tx.query_row(
+            "SELECT (SELECT receipt_id FROM production_receipt_order
+                     WHERE project_id=?1 ORDER BY sequence DESC LIMIT 1) IS ?2
+                    AND (SELECT COUNT(*) FROM production_receipts WHERE project_id=?1)=?3",
+            params![
+                wait.project_id.to_string(),
+                expected_head.latest_id.map(|id| id.to_string()),
+                i64::try_from(expected_head.count)
+                    .map_err(|_| StorageError::ReceiptStreamChanged)?,
+            ],
+            |row| row.get(0),
+        )?;
+        if !has_same_head {
+            return Err(StorageError::ReceiptStreamChanged);
+        }
+        let status_prefix = wait
+            .request_id
+            .rsplit_once(":render-status:")
+            .filter(|(_, poll)| {
+                poll.parse::<u32>()
+                    .is_ok_and(|index| index.to_string() == *poll)
+            })
+            .map(|(prefix, _)| prefix)
+            .ok_or(StorageError::RequestReuse)?;
+        if wait.command != "driver.motion-canvas.render.status"
+            || wait.stage != "outcome_unknown"
+            || wait.payload["observation"] != "motionwright.motion-canvas.render.wait"
+        {
+            return Err(StorageError::RequestReuse);
+        }
+        let verification =
+            request_history(&tx, wait.project_id, &format!("{status_prefix}:verify"))?;
+        let verified = verification
+            .last()
+            .filter(|row| {
+                row.id == verification_id
+                    && row.stage == "completed"
+                    && row.generation == wait.generation
+                    && row.revision == wait.revision
+                    && row.command == "driver.motion-canvas.composition.verify"
+                    && row.payload["job_ref"] == wait.payload["job_ref"]
+                    && row.payload["result"]["provenance_checked"] == true
+            })
+            .ok_or(StorageError::RequestReuse)?;
+        if receipt_anchor(&tx, wait.project_id, verified.id)?
+            <= receipt_anchor(&tx, wait.project_id, wait.id)?
+        {
+            return Err(StorageError::RequestReuse);
+        }
+        let input = ProductionReceiptInput {
+            project_id: wait.project_id,
+            generation: wait.generation,
+            revision: wait.revision,
+            request_id: wait.request_id.clone(),
+            request_sha256: wait.request_sha256.clone(),
+            command: wait.command.clone(),
+            stage: "completed".into(),
+            payload: serde_json::json!({"verified_wait":wait.id,"verification_receipt_id":verification_id}),
+        };
+        validate_original_production_binding(&tx, &input)?;
+        append_record(&tx, input, &current, None)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Head of the committed local receipt stream, independent of wall time and
     /// the creative project revision. Both fields come from one read snapshot.
     pub fn production_receipt_watermark(

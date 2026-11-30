@@ -72,6 +72,7 @@
     "allow-render-motion-canvas",
     "allow-saved-motion-capture-inventory",
     "allow-recover-saved-motion-capture",
+    "allow-verify-saved-motion-wait",
     "allow-render-motion-canvas-window",
     "allow-preflight-multi-segment-mlt-readiness",
     "allow-assemble-av-master",
