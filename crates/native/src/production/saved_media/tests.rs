@@ -196,7 +196,7 @@ impl Fixture {
                 provider_version: "synthetic-no-native-execution".into(),
                 capability_version: "1".into(),
                 descriptor_sha256: "a1".repeat(32),
-                untrusted_metadata: false,
+                untrusted_metadata: true,
                 catalog_revision: 1,
                 execution_provider: Some("driver:mlt-video".into()),
                 provider_generation: Some(2),
@@ -397,7 +397,7 @@ fn saved_master_refuses_legacy_missing_contradictory_and_unverified_context() {
                 result["result"]["data"]["artifact"]["path"] = json!("../outside.mp4");
             }
             6 => {
-                result["result"]["execution"]["provenance"]["untrusted_metadata"] = json!(true);
+                result["result"]["execution"]["provenance"]["untrusted_metadata"] = json!(false);
             }
             _ => {
                 intent["connection"] = json!("0".repeat(64));
