@@ -61,7 +61,7 @@ try {
   const assistantBounds = await assistant.boundingBox();
   expect(assistantBounds.y + 1).toBeGreaterThanOrEqual(programBounds.y + programBounds.height);
   await button(assistant, "Go to proposal JSON").press("Enter");
-  const proposal = assistant.getByLabel("Proposal JSON", { exact: true });
+  const proposal = assistant.getByRole("textbox", { name: "Proposal JSON", exact: true });
   await check(proposal).toBeFocused();
   await proposal.fill("{");
   await button(assistant, "Review proposal").press("Enter");
