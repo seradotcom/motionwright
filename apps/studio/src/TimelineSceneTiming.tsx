@@ -11,6 +11,13 @@ import { timelineSelectionScope } from "./timelineSelection";
 import { seconds } from "./types";
 import type { Project, ProjectEvent, RationalTime, SceneTimingChange, SceneTrimReverseChange } from "./types";
 
+export interface SavedSceneTiming {
+  scope: string;
+  revision: number;
+  sceneId: string;
+  cutAt?: RationalTime;
+}
+
 interface Props {
   project: Project;
   sceneId: string | null;
@@ -19,7 +26,7 @@ interface Props {
   mode: TimecodeMode;
   commit: (project: Project, change: SceneTimingChange, requestId: string) => Promise<Project>;
   refresh: (project: Project) => Promise<Project>;
-  onSaved: (id: string, start?: RationalTime) => void;
+  onSaved: (destination: SavedSceneTiming) => void;
 }
 
 type Operation = "split" | "trim" | "history";
@@ -252,11 +259,12 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
         throw new Error("The original " + labelFor(preview.operation) + " response could not be confirmed. Check its saved receipt.");
       }
       finishSceneTiming(window.localStorage, project, attempt);
-      onSaved(selected, preview.operation === "split" ? preview.at : undefined);
       setNotice(preview.operation === "split" ? "Scene split saved."
         : preview.operation === "trim" ? "Scene trim saved."
           : extendsScene ? "Scene trim undone." : "Scene trim redone.");
       dialog.current?.close();
+      onSaved({ scope, revision: next.revision, sceneId: selected,
+        cutAt: preview.operation === "split" ? preview.at : undefined });
     });
   };
 
@@ -273,13 +281,14 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
       if (known) {
         if (!advanced) throw new Error("Refresh the saved project before using the original " + original + " receipt.");
         finishSceneTiming(window.localStorage, project, attempt);
-        const split = attempt.change.type === "split_scene";
-        const selected = saved.scenes.find(item => item.id === (attempt.change.type === "split_scene"
-          ? attempt.change.right_scene_id : attempt.change.scene_id));
-        if (selected) onSaved(selected.id, split ? selected.start : undefined);
+        const change = attempt.change;
+        const sceneId = change.type === "split_scene" ? change.right_scene_id : change.scene_id;
+        const selected = saved.scenes.find(item => item.id === sceneId);
         setNotice("The original " + original + " was confirmed.");
         setPreview(null);
         dialog.current?.close();
+        onSaved({ scope, revision: saved.revision, sceneId,
+          cutAt: change.type === "split_scene" ? selected?.start : undefined });
       } else if (keepOriginal && advanced) {
         finishSceneTiming(window.localStorage, project, attempt, true);
         setPreview(null);

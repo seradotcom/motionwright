@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { Change, MarkerChange, Project, RationalTime, RendererKind, SceneTimingChange } from "./types";
 import TimelineMarkerEditor from "./TimelineMarkerEditor";
 import { pointTimeLabel, TimelinePointGlyph, TimelinePointLane, type TimelinePoint } from "./TimelinePoints";
-import TimelineSceneTiming from "./TimelineSceneTiming";
+import TimelineSceneTiming, { type SavedSceneTiming } from "./TimelineSceneTiming";
 import { seconds } from "./types";
 import { formatEditorTimecode as formatTime, parseEditorSeekTime, rulerTime, supportsDropFrame, timebaseLabel, validEditorRate } from "./timecode";
 import type { TimecodeMode } from "./timecode";
@@ -13,8 +13,22 @@ import type { TimelineReturnPosition, TimelineSelection } from "./timelineSelect
 import { timelineMarkerTime } from "./timelineMarkerTime";
 import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRanges, projectTimelineDuration, readTimelineView, sceneAtTimelineTime, snapTimelineTime,
   timelineExtraTracks, timelineTicks, timelineWindow, zoomTimeline, MAX_TIMELINE_HEIGHT, MIN_TIMELINE_HEIGHT } from "./timelineNavigation";
-import type { TimelineRangeEntry, TimelineSnap } from "./timelineNavigation";
+import type { TimelineRangeEntry, TimelineSnap, TimelineView } from "./timelineNavigation";
 import "./timeline-navigation.css";
+
+const savedSceneUnavailable = "The saved scene is unavailable in this Timeline view.";
+
+function centerTimeline(view: TimelineView, duration: number, time: number): TimelineView {
+  const { span } = timelineWindow(duration, view);
+  return { ...view, start: timelineWindow(duration, { ...view, start: time - span / 2 }).start };
+}
+
+function revealFocusedClip(clip: HTMLButtonElement, shell: HTMLElement) {
+  if (document.activeElement !== clip || !clip.isConnected) return;
+  const bottom = Math.min(window.innerHeight, shell.getBoundingClientRect().bottom);
+  const offset = clip.getBoundingClientRect().bottom + 2 - bottom;
+  if (offset > 0) shell.scrollTop += offset;
+}
 
 type ExactSeek = { at: RationalTime; value: number };
 type TimelineDrag = { start: number; span: number; width: number } & (
@@ -252,8 +266,11 @@ export default function Timeline({
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [restored, setRestored] = useState<TimelineReturnPosition | null>(null);
+  const [savedTiming, setSavedTiming] = useState<SavedSceneTiming | null>(null);
+  const focusedSavedClip = useRef<HTMLButtonElement | null>(null);
   const [returnNotice, setReturnNotice] = useState("");
   const [panelHeight, setPanelHeight] = useState(280);
+  const [usefulPanelHeight, setUsefulPanelHeight] = useState(MIN_TIMELINE_HEIGHT);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [availableHeight, setAvailableHeight] = useState(MAX_TIMELINE_HEIGHT);
   const [scrollShell, setScrollShell] = useState(false);
@@ -279,9 +296,13 @@ export default function Timeline({
       const minimumUsefulHeight = panel.offsetHeight - tracks.clientHeight
         + (ruler?.offsetHeight ?? 0) + (sceneLane?.offsetHeight ?? 0);
       const needsShellScroll = room < minimumUsefulHeight;
+      setUsefulPanelHeight(minimumUsefulHeight);
       setScrollShell(needsShellScroll);
       setAvailableHeight(needsShellScroll ? Math.floor(shellViewport) : room);
       setPanelHeight(panel.offsetHeight);
+      const focusedClip = focusedSavedClip.current;
+      if (focusedClip && document.activeElement !== focusedClip) focusedSavedClip.current = null;
+      else if (focusedClip && needsShellScroll) revealFocusedClip(focusedClip, shell);
     };
     const observer = new ResizeObserver(measure);
     const observeLayout = () => {
@@ -309,7 +330,7 @@ export default function Timeline({
   }, []);
   const compact = viewportWidth <= 800;
   const maxPanelHeight = Math.max(1, Math.min(MAX_TIMELINE_HEIGHT, availableHeight));
-  const minPanelHeight = Math.min(compact ? 240 : MIN_TIMELINE_HEIGHT, maxPanelHeight);
+  const minPanelHeight = Math.min(Math.max(compact ? 240 : MIN_TIMELINE_HEIGHT, usefulPanelHeight), maxPanelHeight);
   const requestedHeight = view.height === undefined ? undefined
     : Math.max(minPanelHeight, Math.min(maxPanelHeight, view.height));
   const [viewWarning, setViewWarning] = useState(initialView.warning);
@@ -368,6 +389,69 @@ export default function Timeline({
   }, [restored]);
   const duration = useMemo(() => projectTimelineDuration(project), [project]);
   const windowRange = timelineWindow(duration, view);
+  useLayoutEffect(() => {
+    if (!savedTiming) return;
+    if (hidden || savedTiming.scope !== timelineSelectionScope(project)) {
+      setSavedTiming(null);
+      return;
+    }
+    if (project.revision < savedTiming.revision) return;
+    const scene = project.revision === savedTiming.revision
+      ? project.scenes.find(item => item.id === savedTiming.sceneId) : undefined;
+    if (!scene) {
+      heading.current?.focus({ preventScroll: true });
+      setReturnNotice(savedSceneUnavailable);
+      setSavedTiming(null);
+      return;
+    }
+
+    const start = seconds(scene.start);
+    const end = start + seconds(scene.duration);
+    let anchor = savedTiming.cutAt;
+    if (!anchor && playhead < start) anchor = scene.start;
+    if (!anchor && playhead >= end) {
+      const last = lastTimelineFrame(end, rate);
+      anchor = seconds(last) >= start ? last : scene.start;
+    }
+    const time = anchor ? seconds(anchor) : playhead;
+    const inView = time >= windowRange.start && time <= windowRange.end;
+    const clipInView = start < windowRange.end && end > windowRange.start;
+    if (!inView || !clipInView) {
+      const centered = centerTimeline(view, duration, time);
+      if (centered.start !== windowRange.start) {
+        setView(centered);
+        return;
+      }
+    }
+
+    const changeScene = selectedSceneId !== scene.id;
+    const changeClock = time !== playhead || Boolean(savedTiming.cutAt && playing);
+    if (anchor) exactSeek.current = { at: anchor, value: time };
+    if (changeScene || changeClock || selectionIdentity) {
+      if (changeScene) selectScene(scene.id, false);
+      if (selectionIdentity) setSelection(null);
+      if (changeClock) setPlayhead(time, false);
+      return;
+    }
+
+    const clip = body.current?.querySelector<HTMLButtonElement>(
+      '.timeline-clip[data-scene-id="' + CSS.escape(scene.id) + '"]',
+    );
+    const tracks = body.current;
+    if (clip && tracks && panelRef.current && panelRef.current.offsetHeight < maxPanelHeight) {
+      const ruler = tracks.querySelector<HTMLElement>(".ruler");
+      const lane = clip.closest<HTMLElement>(".scene-track");
+      if (ruler && lane && tracks.clientHeight < ruler.offsetHeight + lane.offsetHeight) return;
+    }
+    (clip ?? heading.current)?.focus({ preventScroll: true });
+    clip?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    focusedSavedClip.current = clip ?? null;
+    const shell = panelRef.current?.parentElement;
+    if (clip && scrollShell && shell) revealFocusedClip(clip, shell);
+    setReturnNotice(clip ? "" : savedSceneUnavailable);
+    setSavedTiming(null);
+  }, [savedTiming, project, hidden, duration, view, windowRange.start, windowRange.end, playhead, rate, playing,
+    minPanelHeight, maxPanelHeight, panelHeight, scrollShell, selectedSceneId, selectionIdentity, selectScene, setPlayhead]);
   const points = useMemo<TimelinePoint[]>(() => {
     const cuePoints = project.audio.cues.map(cue => ({ kind: "cue" as const, id: cue.id, label: cue.label, at: cue.at, evidence: cue.evidence }));
     const markerPoints = project.markers.map(marker => ({ kind: "marker" as const, id: marker.id, label: marker.label, at: marker.at }));
@@ -384,10 +468,7 @@ export default function Timeline({
     28, 28, packTimelineRanges(extras.camera).height, 28, packTimelineRanges(extras.review).height];
   const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum,height) => sum + height,0) };
   const pan = (amount: number) => setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: timelineWindow(duration,current).start + amount }).start }));
-  const revealPlayhead = () => setView(current => {
-    const { span } = timelineWindow(duration, current);
-    return { ...current, start: timelineWindow(duration, { ...current, start: playhead - span / 2 }).start };
-  });
+  const revealPlayhead = () => setView(current => centerTimeline(current, duration, playhead));
   const zoom = (value: number) => setView(current => zoomTimeline(current, duration, value, Math.max(windowRange.start, Math.min(windowRange.end, playhead))));
   const scrub = (drag: Extract<TimelineDrag, { kind: "seek" }>, clientX: number, commit: boolean) => {
     try {
@@ -658,10 +739,7 @@ export default function Timeline({
           <TimelineMarkerEditor marker={selectedMarker} project={project} rate={rate} mode={mode}
             commit={commitMarker} refresh={refreshMarkerProject} />
           {desktopMode && <TimelineSceneTiming project={project} sceneId={selectedSceneId} playhead={playhead} rate={rate} mode={mode}
-            commit={commitSceneTiming} refresh={refreshMarkerProject} onSaved={(id, start) => {
-              selectScene(id, false);
-              if (start) setPlayhead(seconds(start), false);
-            }} />}
+            commit={commitSceneTiming} refresh={refreshMarkerProject} onSaved={setSavedTiming} />}
         </div>
         {(returnNotice || viewWarning || extras.issues.length > 0) && <span className="timeline-view-warning" role="status">{returnNotice || viewWarning || extras.issues.join(", ")}</span>}
       </div>
@@ -752,6 +830,7 @@ export default function Timeline({
                   className={"timeline-clip clip-" + (index % 4) + (selectedSceneId === scene.id ? " selected" : "")}
                   aria-label={scene.name + " " + rendererLabels[scene.renderer]}
                   aria-pressed={selectedSceneId === scene.id}
+                  data-scene-id={scene.id}
                   title={scene.name + " (" + rendererLabels[scene.renderer] + ")"}
                   style={{
                     left: position(start),

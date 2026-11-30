@@ -763,7 +763,8 @@ test("audio cue seeking and canvas share the same global editorial clock", async
 
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   await expect(page.getByRole("slider", { name: "Motion playhead" })).toHaveValue("2");
-  await expect(page.locator(".motion-playhead .mono")).toHaveText("2.00s / 12.00s");
+  await expect(page.locator(".motion-playhead time")).toHaveText("2.00 s");
+  await expect(page.locator(".motion-playhead")).toContainText("of 12.00 s");
 
   await page.getByRole("button", { name: "Audio", exact: true }).click();
   await page.getByRole("button", { name: "Seek to cue Problem contrast" }).click();
@@ -771,7 +772,8 @@ test("audio cue seeking and canvas share the same global editorial clock", async
 
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   await expect(page.getByRole("slider", { name: "Motion playhead" })).toHaveValue("1");
-  await expect(page.locator(".motion-playhead .mono")).toHaveText("1.00s / 9.00s");
+  await expect(page.locator(".motion-playhead time")).toHaveText("1.00 s");
+  await expect(page.locator(".motion-playhead")).toContainText("of 9.00 s");
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 });
 
