@@ -265,7 +265,10 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
         <p>{scene?.name} at {formatEditorTimecode(seconds(preview.at), rate, mode)}</p>
         {preview.operation === "split" ? <>
           <p>{formatBeatTime(preview.left_duration)} s before and {formatBeatTime(preview.right_duration)} s after.</p>
-          <p>Both scenes keep editable objects. Beats, later scenes and audio keep their existing times.</p>
+          <p>Both scenes keep editable objects. Beats keep their timing.</p>
+          {preview.moved_sound_effects > 0 && <p>{preview.moved_sound_effects === 1
+            ? "1 sound effect moves to the new scene at the same time."
+            : `${preview.moved_sound_effects} sound effects move to the new scene at the same time.`}</p>}
           {preview.animated_objects > 0 && <p>The continuation starts with the pose at the cut. Active motion keeps its timing, and constant portions become static poses.</p>}
         </> : <>
           <p>{formatBeatTime(preview.old_duration)} s → {formatBeatTime(preview.new_duration)} s</p>

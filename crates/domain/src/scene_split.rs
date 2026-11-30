@@ -342,6 +342,8 @@ impl Project {
             }
         }
 
+        let sfx_cues = self.sfx_cues_after_scene_split(scene_id, &right)?;
+
         let ids: BTreeMap<_, _> = scene
             .nodes
             .iter()
@@ -388,6 +390,7 @@ impl Project {
                 }
             }
         }
+        self.audio.sfx_cues = sfx_cues;
         self.scenes.splice(index..=index, [left, right]);
         Ok(())
     }
@@ -418,7 +421,6 @@ impl Project {
             || design.scene_boundaries.iter().any(|item| item.scene_id == scene_id
                 || matches!(&item.input, SceneBoundaryInput::Predecessor { scene_id: Some(source), .. } if *source == scene_id))
             || self.paid_generation.jobs.iter().any(|job| job.spec.scene_id == scene_id)
-            || self.audio.sfx_cues.iter().any(|cue| cue.scene_id == scene_id)
             || self.narrative.editing.as_ref().is_some_and(|editing| editing.bindings.iter().any(|binding| binding.target.scene_id() == scene_id));
         if bound {
             return Err(DomainError::Invalid("This scene has a bound source, production decision, or timing dependency. Resolve it before splitting.".into()));

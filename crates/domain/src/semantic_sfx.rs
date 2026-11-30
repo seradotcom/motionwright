@@ -437,6 +437,47 @@ impl Project {
         exact_cut_frames(crate::delivery::scenes_for_profile(&self.scenes, profile)?)
     }
 
+    pub(crate) fn sfx_cues_after_scene_split(
+        &self,
+        scene_id: Uuid,
+        continuation: &Scene,
+    ) -> Result<Vec<SemanticSfxCue>> {
+        let mut cues = self.audio.sfx_cues.clone();
+        for cue in cues.iter_mut().filter(|cue| cue.scene_id == scene_id) {
+            let cut_frame = exact_frame(continuation.start).map_err(|_| {
+                DomainError::Invalid(
+                    "Choose a 30 fps frame to preserve sound effect timing.".into(),
+                )
+            })?;
+            let schedule = cue.validate_in(self)?;
+            let onset = i128::from(schedule.absolute_start_frame);
+            let moves_to_continuation = onset >= cut_frame;
+            if let SfxAnchor::BeatStart { beat_id } = cue.anchor
+                && continuation.beats.iter().any(|beat| beat.id == beat_id) != moves_to_continuation
+            {
+                return Err(DomainError::Invalid(
+                    "The cut separates a beat-anchored sound effect from its beat. Choose another frame.".into(),
+                ));
+            }
+            if moves_to_continuation {
+                cue.scene_id = continuation.id;
+                if matches!(cue.anchor, SfxAnchor::SceneStart) {
+                    // A scene-start offset only gets shorter when the cue follows the cut.
+                    cue.offset_frames = i16::try_from(onset - cut_frame).map_err(|_| {
+                        DomainError::Invalid("Sound effect offset is out of range.".into())
+                    })?;
+                }
+            } else if cue.tail_policy == SfxTailPolicy::WithinScene
+                && i128::from(schedule.absolute_end_frame) > cut_frame
+            {
+                return Err(DomainError::Invalid(
+                    "The cut crosses a scene-local sound effect. Choose another frame or allow its tail across cuts.".into(),
+                ));
+            }
+        }
+        Ok(cues)
+    }
+
     pub(crate) fn upsert_semantic_sfx(&mut self, cue: &SemanticSfxCue) -> Result<()> {
         self.ensure_unlocked(&self.resource_key(), &[LockKind::Content, LockKind::Timing])?;
         self.ensure_unlocked(
