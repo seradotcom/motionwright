@@ -91,9 +91,8 @@ class InstalledAAC31ProofTests(unittest.TestCase):
                                          local_request_sha256=digest)
             self.assertEqual([c.args[2] for c in stage.call_args_list], [
                 "open-project-play-retained", "navigate-play-retained",
-                "find-saved-play-retained", "select-saved-play-retained", "play-retained",
-                "open-project-reopen", "navigate-reopen",
-                "find-saved-reopen", "select-saved-reopen", "reopen",
+                "find-saved-play-retained", "play-retained",
+                "open-project-reopen", "navigate-reopen", "find-saved-reopen", "reopen",
             ])
             self.assertTrue(all(c.kwargs["local_request_sha256"] == digest for c in stage.call_args_list))
             stage.reset_mock()
@@ -118,7 +117,7 @@ class InstalledAAC31ProofTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "local AAC31 phase"):
                             installed.main()
                 worker.assert_not_called()
-                for phase in ("find-saved-reopen", "select-saved-reopen", "reopen"):
+                for phase in ("find-saved-reopen", "reopen"):
                     with patch.object(sys, "argv", args + ["--worker", phase]), patch("builtins.print"):
                         installed.main()
                     worker.assert_called_once_with(request, phase, {}, 30)
@@ -245,7 +244,7 @@ class InstalledAAC31ProofTests(unittest.TestCase):
         self.assertEqual(report["playback"], ["played"])
         self.assertEqual([call.args[2] for call in stage.call_args_list],
                          ["open-project-play-retained", "navigate-play-retained",
-                          "find-saved-play-retained", "select-saved-play-retained", "play-retained"])
+                          "find-saved-play-retained", "play-retained"])
         await_render.assert_not_called()
 
     def test_retained_find_failure_stops_before_selection_without_retry(self):
@@ -454,7 +453,7 @@ class InstalledAAC31ProofTests(unittest.TestCase):
             footer: item(footer, "section", ""),
         }
         children = {"complete": ["completed-digest"],
-                    "saved": ["find", "row", "player-region", "outside-metadata"],
+                    "saved": ["find", "row", "outside-metadata"],
                     "player-region": ["player", footer],
                     "row": [code, "review"],
                     "unrelated-row": ["unrelated-review"]}
@@ -464,8 +463,12 @@ class InstalledAAC31ProofTests(unittest.TestCase):
 
         def invoke(_, __, target, ___, stage):
             action.append((target.node, stage))
+            if stage == "select-original":
+                children["saved"].append("player-region")
 
         def tree(_, *, buttons_only=False, section_headers_only=False):
+            if ("review", "select-original") in action:
+                raise AssertionError("Traversal escaped the retained panel after Select")
             if section_headers_only:
                 return [views["saved"]]
             known = initial + (["row", "saved-digest", "review"] if ("find", "find-saved") in action else [])
@@ -473,6 +476,7 @@ class InstalledAAC31ProofTests(unittest.TestCase):
 
         bridge = installed.ReviewBridge.__new__(installed.ReviewBridge)
         bridge.tree = tree
+        bridge.pump = Mock()
         views[code] = views["saved-digest"]
         bridge.view = views.__getitem__
         bridge.children = lambda node: children.get(node, ())
@@ -487,7 +491,6 @@ class InstalledAAC31ProofTests(unittest.TestCase):
             installed, "same_window",
         ), patch.object(installed, "player_proof", return_value=["played"]):
             installed.find_saved_original(bridge, {}, Mock())
-            installed.select_saved_original(bridge, {}, Mock(), master)
             result = installed.operate_window(
                 {"evidence": "."}, "play-retained", {}, bridge, Mock(), Mock(), Mock(), Mock(), Mock(),
             )
@@ -500,27 +503,31 @@ class InstalledAAC31ProofTests(unittest.TestCase):
             bridge.api.Text.get_text.side_effect = None
             bridge.api.Text.get_text.return_value = expected_footer.replace("1.03 s", "1.30 s")
             with self.assertRaisesRegex(installed.ui.NotReady, "MISSING_AAC31_VIDEO_METADATA"):
-                installed.saved_review_player(bridge, {})
+                installed.saved_review_player(bridge, {}, views["saved"])
             views[footer] = item(footer, "text", installed.METADATA)
-            self.assertEqual(installed.saved_review_player(bridge, {}).node, "player")
+            self.assertEqual(installed.saved_review_player(bridge, {}, views["saved"]).node, "player")
+            views["saved"] = item("saved", "section", "Different panel")
+            with self.assertRaisesRegex(ValueError, "AAC31 saved review panel changed"):
+                installed.saved_review_player(bridge, {}, views["saved"])
+            views["saved"] = item("saved", "section", installed.SAVED_SECTION)
 
             bridge.api.Text.get_text.return_value = "b" * 64
             with self.assertRaisesRegex(installed.ui.NotReady, "MISSING_EXACT_AAC31_CONTROL"):
-                installed.saved_review_control(bridge, {}, master)
+                installed.saved_review_control(bridge, {}, views["saved"], master)
 
             bridge.api.Text.get_text.reset_mock()
             bridge.api.Text.get_character_count.side_effect = None
             bridge.api.Text.get_character_count.return_value = 65
             with self.assertRaisesRegex(installed.ui.NotReady, "MISSING_EXACT_AAC31_CONTROL"):
-                installed.saved_review_control(bridge, {}, master)
+                installed.saved_review_control(bridge, {}, views["saved"], master)
             bridge.api.Text.get_text.assert_not_called()
 
             views[code] = item(code, "section", digest)
-            self.assertEqual(installed.saved_review_control(bridge, {}, master).node, "review")
+            self.assertEqual(installed.saved_review_control(bridge, {}, views["saved"], master).node, "review")
             views["legacy-digest"] = item("legacy-digest", "text", digest)
             children["row"].append("legacy-digest")
             with self.assertRaisesRegex(installed.ui.ProbeError, "AMBIGUOUS_EXACT_AAC31_CONTROL"):
-                installed.saved_review_control(bridge, {}, master)
+                installed.saved_review_control(bridge, {}, views["saved"], master)
 
     def test_saved_section_discovery_skips_row_contents_and_requires_one_panel(self):
         ready = frozenset({"visible"})

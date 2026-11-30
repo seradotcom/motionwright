@@ -34,10 +34,9 @@ METADATA = "1920 × 1080 · 1.03 s decoded metadata"
 METADATA_FOOTER = METADATA + "Read-only recovery; export permissions from an earlier session are not restored."
 SAVED_SECTION = "Saved original MP4s"
 RETAINED_PHASES = ("play-retained", "reopen")
-SAVED_REVIEW_STEPS = ("find-saved-", "select-saved-")
 RETAINED_WORKER_PHASES = frozenset(
     prefix + phase for phase in RETAINED_PHASES
-    for prefix in ("", "open-project-", "navigate-", *SAVED_REVIEW_STEPS)
+    for prefix in ("", "open-project-", "navigate-", "find-saved-")
 )
 LOCAL_REQUEST_MAX = 64 * 1024
 ACTION_READY = frozenset({"visible", "enabled", "sensitive"})
@@ -248,8 +247,7 @@ def find_saved_original(bridge, binding, journal):
     invoke(bridge, binding, wait_for(bridge, find, seconds=30), journal, "find-saved")
 
 
-def saved_review_control(bridge, binding, master):
-    section = saved_section(bridge, binding)
+def saved_review_control(bridge, binding, section, master):
     label = "Review saved original " + master.id
     matches = []
     for row in ui.walk(bridge, section.node):
@@ -274,14 +272,26 @@ def saved_review_control(bridge, binding, master):
 
 
 def select_saved_original(bridge, binding, journal, master):
-    review = wait_for(bridge, lambda: saved_review_control(bridge, binding, master), seconds=30)
+    def locate():
+        section = saved_section(bridge, binding)
+        return section, saved_review_control(bridge, binding, section, master)
+
+    section, review = wait_for(bridge, locate, seconds=30)
     invoke(bridge, binding, review, journal, "select-original")
+    return section
 
 
-def saved_review_player(bridge, binding):
-    section = saved_section(bridge, binding)
+def saved_review_player(bridge, binding, section):
+    # Selecting mounts the player inside this existing section. Keep the
+    # same accessible object so transient siblings cannot block its readback.
+    bridge.pump()
+    current = bridge.view(section.node)
+    require(current.role == "section" and current.name == SAVED_SECTION
+            and "visible" in current.states and "defunct" not in current.states,
+            "AAC31 saved review panel changed after selection")
+    same_window(bridge, binding, current)
     panel = ui.unique(
-        [view for view in ui.walk(bridge, section.node)
+        [view for view in map(bridge.view, bridge.children(current.node))
          if view.role == "section" and view.name == PLAYER_REGION
          and "visible" in view.states and "defunct" not in view.states],
         "AAC31_VIDEO_REVIEW",
@@ -419,9 +429,6 @@ def worker(request, phase, binding, seconds):
             press(bridge, binding, "Deliver", journal, "open-deliver")
         elif phase.startswith("find-saved-"):
             find_saved_original(bridge, binding, journal)
-        elif phase.startswith("select-saved-"):
-            master = review_master(request, database, source, output)
-            select_saved_original(bridge, binding, journal, master)
         elif phase == "check-source":
             journal.put("before-check-source", {"binding": binding})
             press(bridge, binding, "Check hybrid sources", journal, "check-source")
@@ -481,9 +488,8 @@ def operate_window(request, phase, binding, bridge, journal, gdk, database, outp
         completed = wait_for(bridge, lambda: exact(bridge, binding, "Completed original hybrid master"))
         wait_for(bridge, lambda: exact(bridge, binding, master.sha256, within=completed.node))
         find_saved_original(bridge, binding, journal)
-        select_saved_original(bridge, binding, journal, master)
-
-    player = wait_for(bridge, lambda: saved_review_player(bridge, binding))
+    section = select_saved_original(bridge, binding, journal, master)
+    player = wait_for(bridge, lambda: saved_review_player(bridge, binding, section))
     same_window(bridge, binding, player)
     played = None
     if phase in {"render", "play-retained"}:
@@ -571,11 +577,10 @@ def observe_window(request_path, evidence, phase, binding, deadline, database, s
         observe_stage(request_path, evidence, "create", binding, deadline, limit=90)
         await_original(database, source, output, deadline)
     else:
-        # Each successful gesture may replace part of the WebKit tree. A fresh
-        # observer uses the same window identity and cannot repeat either action.
-        for prefix in SAVED_REVIEW_STEPS:
-            observe_stage(request_path, evidence, prefix + phase, binding, deadline, limit=25,
-                          **stage_options)
+        # Find changes the inventory. The next worker selects once and then
+        # keeps the verified section for its player readback.
+        observe_stage(request_path, evidence, "find-saved-" + phase, binding, deadline,
+                      limit=25, **stage_options)
     return observe_stage(request_path, evidence, phase, binding, deadline, **stage_options)
 
 
