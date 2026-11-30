@@ -17,7 +17,7 @@ import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, static
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
 import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Palette, Scan, Square, Tags, Type, Unlock } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
 import {
@@ -735,6 +735,7 @@ export default function CanvasWorkspace({
   onReturnToComparison,
   timecodeMode = "ndf",
   onReturnToReview,
+  reviewFraming,
   onReturnToCombination,
   onReturnToProcedural,
   onReturnToMeasured,
@@ -764,6 +765,7 @@ export default function CanvasWorkspace({
   onReturnToComparison?: () => void;
   timecodeMode?: TimecodeMode;
   onReturnToReview?: () => void;
+  reviewFraming?: ReactNode;
   onReturnToCombination?: () => void;
   onReturnToProcedural?: () => void;
   onReturnToMeasured?: () => void;
@@ -1484,6 +1486,7 @@ export default function CanvasWorkspace({
         </aside>
 
         <section className="canvas-stage-shell" aria-label="Semantic canvas">
+          {reviewFraming}
           <div className="canvas-stage-header">
             <div className="canvas-stage-meta">
               {editingSceneEndKey ? (

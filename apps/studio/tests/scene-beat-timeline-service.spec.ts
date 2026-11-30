@@ -65,10 +65,14 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Split scene", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Split scene", exact: true });
-    await expect(dialog).toContainText("2 s before");
+    await expect(dialog.getByRole("region", { name: "Cut preview" }).locator("dd")).toHaveText(["00:02:00", "00:04:00"]);
     const address = dialog.getByRole("textbox", { name: "Cut position", exact: true });
     await expect(address).toBeFocused();
     await expect(address).toBeInViewport({ ratio: 1 });
+    for (const control of [address, dialog.getByRole("button", { name: "Preview cut", exact: true }),
+      dialog.getByRole("button", { name: "Save scene split", exact: true })]) {
+      await expect.poll(async () => (await control.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
     await address.fill(String(start + 2.001) + "s");
     await expect(dialog.getByRole("button", { name: "Save scene split", exact: true })).toHaveCount(0);
     await address.press("Enter");
@@ -78,7 +82,7 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
     await expect(dialog.getByRole("alert")).toContainText("strictly inside");
     await address.fill(String(start + 3) + "s");
     await address.press("Enter");
-    await expect(dialog).toContainText("3 s before and 3 s after.");
+    await expect(dialog.getByRole("region", { name: "Cut preview" }).locator("dd")).toHaveText(["00:03:00", "00:03:00"]);
     expect(await service.history(base.id, base.revision, 8)).toEqual([]);
     await dialog.screenshot({ path: info.outputPath("scene-split-preview-390.png") });
     await dialog.getByRole("button", { name: "Save scene split", exact: true }).click();
@@ -142,11 +146,11 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     const unlocked = await service.apply(base, { type: "remove_lock", lock_id: base.locks.at(-1)!.id });
     await page.reload();
     await positionTrim();
-    await expect(dialog).toContainText("6 s → 4 s");
+    await expect(dialog.getByRole("region", { name: "Trim preview" }).locator("dd")).toHaveText(["00:06:00", "00:04:00"]);
     const end = dialog.getByRole("textbox", { name: "New scene end", exact: true });
     await end.fill(String(start + 5) + "s");
     await dialog.getByRole("button", { name: "Preview trim", exact: true }).click();
-    await expect(dialog).toContainText("6 s → 5 s");
+    await expect(dialog.getByRole("region", { name: "Trim preview" }).locator("dd")).toHaveText(["00:06:00", "00:05:00"]);
     await expect(dialog).toContainText("1 following scene moves earlier");
     await expect(dialog).toContainText("Audio and markers keep their absolute positions.");
     expect(await service.history(base.id, unlocked.revision, 8)).toEqual([]);

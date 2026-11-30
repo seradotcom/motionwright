@@ -150,6 +150,76 @@
 }
 .scene-trim-preview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .scene-trim-preview-actions button { margin: 0; }
+
+.scene-timing-dialog {
+  width: min(30rem, calc(100% - 2rem));
+  padding: clamp(14px, 4vw, 24px);
+  border-radius: 12px;
+}
+.scene-timing-dialog h2 {
+  margin-block-end: 14px;
+  font-size: 20px;
+  line-height: 1.2;
+  letter-spacing: -.02em;
+}
+.timeline-marker-dialog.scene-timing-dialog :is(.button, input) { min-block-size: 44px; font-size: 13px; }
+.scene-timing-dialog .scene-timing-address button[aria-disabled="true"] {
+  background: var(--disabled-fill);
+  color: var(--disabled-ink);
+  cursor: default;
+}
+.scene-timing-dialog .scene-timing-address input {
+  min-inline-size: 0;
+  inline-size: 100%;
+  border-color: var(--field-border-state, var(--field-border));
+}
+.scene-timing-dialog p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.scene-timing-dialog .scene-timing-position-fault {
+  color: var(--warning);
+  margin-block: 0 12px;
+}
+.scene-timing-result {
+  display: grid;
+  gap: 10px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--border);
+}
+.scene-timing-result header { display: grid; gap: 4px; }
+.scene-timing-result h3 { font-size: 16px; }
+.scene-timing-result header p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.scene-timing-result header span:last-child,
+.scene-timing-durations dd { font-variant-numeric: tabular-nums; }
+.scene-timing-durations {
+  display: grid;
+  margin: 0;
+  border-block: 1px solid var(--border);
+}
+.scene-timing-durations div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  padding-block: 7px;
+  font-size: 13px;
+}
+.scene-timing-durations div + div { border-block-start: 1px solid var(--border); }
+.scene-timing-durations dt { color: var(--muted); }
+.scene-timing-durations dd { margin: 0; font-weight: 650; }
+.scene-timing-sound { display: grid; gap: 3px; }
+.scene-timing-sound strong { font-size: 13px; }
+.scene-timing-dialog .scene-trim-preview-actions { margin-block-start: 4px; }
+.scene-timing-dialog > .button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.scene-timing-dialog > .button:hover { background: var(--tool-hover); }
+
 .timeline-seek { position: relative; }
 .timeline-seek-trigger {
   min-height: 25px;
