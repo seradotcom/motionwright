@@ -5974,6 +5974,19 @@ select:focus {
 .jobs-inline-error span {
   font-size: 11px;
 }
+.jobs-inline-error[data-local-wait] {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 42%, var(--border));
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface-2));
+}
+.jobs-inline-error[data-local-wait] strong { font-size: 14px; }
+.jobs-inline-error[data-local-wait] span { color: var(--muted); font-size: 12px; }
+.jobs-inline-error .job-review-wait.button {
+  justify-self: start;
+  min-block-size: 44px;
+  margin-block-start: 6px;
+  white-space: normal;
+}
 .jobs-empty {
   flex: 1 1 auto;
   min-height: 130px;
