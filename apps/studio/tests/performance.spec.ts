@@ -46,7 +46,7 @@ test("S-profile scene selection updates the inspector within the interactive bud
         let frames = 0;
         const check = () => {
           const value = document
-            .querySelector<HTMLElement>(".inspector .read-field")
+            .querySelector<HTMLElement>('aside[aria-label="Scene inspector"] .inspector-scene-identity h2')
             ?.textContent?.trim();
           if (value === expected) {
             requestAnimationFrame(() => resolve(performance.now() - started));

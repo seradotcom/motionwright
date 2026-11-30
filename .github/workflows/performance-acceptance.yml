@@ -27,9 +27,9 @@ on:
   workflow_dispatch:
     inputs:
       selection:
-        description: "Historical four-job compatibility, or the reviewed cache consumer only"
+        description: "Historical verification, UI selection latency, or the reviewed cache consumer"
         type: choice
-        options: [historical, cache-consumer]
+        options: [historical, ui-selection, cache-consumer]
         default: historical
       reviewed_source:
         description: "Required for cache-consumer: exact reviewed 40-character SHA of this workflow"
@@ -534,7 +534,7 @@ jobs:
   ui-selection:
     if: >-
       ${{ (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/verify/performance-cache-consumer-')) &&
-          (github.event_name != 'workflow_dispatch' || inputs.selection == 'historical') }}
+          (github.event_name != 'workflow_dispatch' || inputs.selection == 'historical' || inputs.selection == 'ui-selection') }}
     runs-on: ubuntu-24.04
     defaults:
       run:
