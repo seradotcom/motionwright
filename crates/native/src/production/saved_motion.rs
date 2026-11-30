@@ -458,14 +458,15 @@ impl ProductionCoordinator {
         let mut evidence = Vec::with_capacity(segments.len());
         for (index, segment) in segments.into_iter().enumerate() {
             let prefix = format!("{}:motion:{index}", base.request_id);
-            let (_, planned) = original(
+            let film = json!(segment.film);
+            let (plan_row, planned) = original(
                 &rows,
                 &base,
                 project,
                 &format!("{prefix}:plan"),
                 "driver.motion-canvas.composition.plan",
                 json!({
-                    "film": segment.film, "budget": {
+                    "film": film, "budget": {
                         "max_iterations":8, "max_operations":MOTION_PLAN_MAX_OPERATIONS,
                         "max_findings":1024, "max_observations":128, "max_elapsed_ms":120000
                     }
@@ -473,7 +474,15 @@ impl ProductionCoordinator {
                 false,
             )?;
             let plan_ref = reference(planned, "/plan_ref")?;
-            let (_, applied) = original(
+            let cue_plan = MotionCuePlanBinding::from_plan(
+                &plan_row.payload,
+                planned,
+                &segment,
+                &plan_ref,
+                &film,
+            )
+            .map_err(|_| invalid("Saved capture cue Film plan differs from its original source"))?;
+            let (apply_row, applied) = original(
                 &rows,
                 &base,
                 project,
@@ -489,6 +498,13 @@ impl ProductionCoordinator {
                     "Saved capture has no completed original Film application",
                 ));
             }
+            if let Some(cue_plan) = &cue_plan {
+                cue_plan
+                    .require_applied(&apply_row.payload, applied)
+                    .map_err(|_| {
+                        invalid("Saved capture cue Film application differs from its original plan")
+                    })?;
+            }
             let fingerprint = reference(applied, "/fingerprint")?;
             let (start_row, started) = original(
                 &rows,
@@ -503,6 +519,12 @@ impl ProductionCoordinator {
                 }),
                 true,
             )?;
+            if let Some(cue_plan) = &cue_plan {
+                MotionCuePlanBinding::require_started(
+                    start_row.payload.get("result"),
+                    cue_plan.provider_generation,
+                )?;
+            }
             let job_ref = reference(started, "/job_ref")?;
             let original_generation = motion_render_generation(start_row.payload.get("result"))?;
             let (result_row, rendered) = original(

@@ -1921,7 +1921,8 @@ impl MotionCuePlanBinding {
             .and_then(Value::as_str)
             .filter(|value| is_sha256(value))
             .ok_or_else(rejected)?;
-        let provider_generation = Self::provider_generation(planned).ok_or_else(rejected)?;
+        let provider_generation =
+            Self::provider_generation(planned.get("result")).ok_or_else(rejected)?;
         let body = data.pointer("/plan/body").ok_or_else(rejected)?;
         let body_digest =
             semwright_semantic_composition::canonical_digest(body).map_err(|_| rejected())?;
@@ -1938,8 +1939,8 @@ impl MotionCuePlanBinding {
         }))
     }
 
-    fn provider_generation(receipt: &Value) -> Option<u64> {
-        let provenance = receipt.pointer("/result/execution/provenance")?;
+    fn provider_generation(result: Option<&Value>) -> Option<u64> {
+        let provenance = result?.pointer("/execution/provenance")?;
         if provenance.get("provider").and_then(Value::as_str) != Some("driver:motion-canvas")
             || provenance.get("source") != Some(&json!(SourceKind::Driver))
         {
@@ -1951,13 +1952,23 @@ impl MotionCuePlanBinding {
     fn require_applied(&self, applied: &Value, data: &Value) -> NativeResult<()> {
         if data.get("applied").and_then(Value::as_bool) != Some(true)
             || data.get("execution_status").and_then(Value::as_str) != Some("completed")
-            || Self::provider_generation(applied) != Some(self.provider_generation)
+            || Self::provider_generation(applied.get("result")) != Some(self.provider_generation)
             || data.get("plan_ref").and_then(Value::as_str) != Some(self.plan_ref.as_str())
             || data.get("intent_digest").and_then(Value::as_str) != Some(self.film_sha256.as_str())
             || data.get("fingerprint").and_then(Value::as_str)
                 != Some(self.proposed_fingerprint.as_str())
         {
             return Err(backend("Motion Canvas cue Film apply result differs from its plan; no render was dispatched").uncertain());
+        }
+        Ok(())
+    }
+
+    fn require_started(result: Option<&Value>, original_generation: u64) -> NativeResult<()> {
+        if Self::provider_generation(result) != Some(original_generation) {
+            return Err(unconfirmed_started_motion_render(Error::new(
+                ErrorCode::StaleReference,
+                "Motion Canvas cue render start differs from its applied provider generation",
+            )));
         }
         Ok(())
     }
@@ -3923,7 +3934,7 @@ impl ProductionCoordinator {
                 error
             }
         })?;
-        if let Some(cue_plan) = cue_plan {
+        if let Some(cue_plan) = &cue_plan {
             cue_plan.require_applied(&applied, applied_data)?;
         }
         if let Some(admission) = blend {
@@ -3963,11 +3974,11 @@ impl ProductionCoordinator {
         let apply_micros = motion_canvas_window::elapsed_micros(phase_started);
         let phase_started = std::time::Instant::now();
         let started = self
-            .execute(
+            .execute_with_receipt_origin_context(
                 project_id,
                 expected,
                 &format!("{prefix}:render-start"),
-                "driver.motion-canvas.render.start",
+                ("driver.motion-canvas.render.start", true),
                 json!({
                     "expected_fingerprint": fingerprint,
                     "profile": {
@@ -3978,9 +3989,15 @@ impl ProductionCoordinator {
                         "timeout_ms": MOTION_RENDER_TIMEOUT_MS
                     }
                 }),
-                true,
+                cue_plan
+                    .as_ref()
+                    .map(|plan| ReceiptDispatchContext::MotionObservation {
+                        generation: plan.provider_generation,
+                        saved: None,
+                    }),
             )
-            .await?;
+            .await?
+            .into_legacy_value();
         self.revalidate_retained_brand_font_staging()
             .map_err(unconfirmed_started_motion_render)?;
         if let Some(admission) = blend {
@@ -5900,13 +5917,13 @@ impl ProductionCoordinator {
             None => (None, None),
         };
         if motion_generation.is_some()
-            && (mutation
-                || !matches!(
-                    command,
-                    "driver.motion-canvas.render.status"
-                        | "driver.motion-canvas.render.result"
-                        | "driver.motion-canvas.composition.verify"
-                ))
+            && !matches!(
+                (command, mutation),
+                ("driver.motion-canvas.render.start", true)
+                    | ("driver.motion-canvas.render.status", false)
+                    | ("driver.motion-canvas.render.result", false)
+                    | ("driver.motion-canvas.composition.verify", false)
+            )
         {
             return Err(invalid(
                 "Motion Canvas generation requires an original job observation",
@@ -5914,7 +5931,11 @@ impl ProductionCoordinator {
         }
         let check_motion_observation = |result: Option<&Value>| -> NativeResult<()> {
             if let Some(generation) = motion_generation {
-                require_motion_render_generation(result, generation)?;
+                if command == "driver.motion-canvas.render.start" {
+                    MotionCuePlanBinding::require_started(result, generation)?;
+                } else {
+                    require_motion_render_generation(result, generation)?;
+                }
             }
             Ok(())
         };
