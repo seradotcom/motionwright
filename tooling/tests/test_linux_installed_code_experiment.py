@@ -7,7 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -120,6 +120,52 @@ class UninstalledExperimentTests(unittest.TestCase):
         self.assertIsNone(experiment.exact_measurement({exact.replace("0 nodes", "1 nodes")}))
         self.assertIsNone(experiment.exact_measurement({exact, exact.replace("0 nodes", "1 nodes")}))
         self.assertIsNone(experiment.exact_measurement({exact.replace("New scene", "Another scene")}))
+
+
+class ExperimentPreparationTests(unittest.TestCase):
+    def setUp(self):
+        self.bridge = object.__new__(experiment.ExperimentBridge)
+        self.panel = experiment.ui.View(object(), "section", "Saved-scene code experiment",
+                                        frozenset({"visible"}), frozenset())
+        self.bridge.in_main = Mock(return_value=self.panel)
+        self.bridge.check_owner = Mock()
+        self.bridge.bounded_text = Mock()
+        self.ready = experiment.ui.View(object(), "button", "Request experiment run",
+                                        frozenset({"visible", "enabled", "sensitive"}), frozenset())
+        self.pending = experiment.ui.View(self.ready.node, self.ready.role, self.ready.name,
+                                          frozenset({"visible"}), frozenset())
+
+    def observe(self, view, texts):
+        self.bridge.bounded_text.return_value = set(texts)
+        with patch.object(experiment.ui, "walk", return_value=[self.panel, view]):
+            return self.bridge.request_run_control()
+
+    def test_waits_for_exact_preparation_and_an_enabled_button(self):
+        with self.assertRaises(experiment.ui.NotReady):
+            self.observe(self.pending, [])
+        with self.assertRaises(experiment.ui.NotReady):
+            self.observe(self.pending, [experiment.SOURCE_SHA])
+        with self.assertRaises(experiment.ui.NotReady):
+            self.observe(self.ready, [])
+        self.assertIs(self.observe(self.ready, [experiment.SOURCE_SHA]), self.ready)
+        self.bridge.check_owner.assert_called_with(self.ready)
+
+    def test_rejects_foreign_digests_and_known_prepare_refusal(self):
+        with self.assertRaisesRegex(experiment.ui.ProbeError, "CODE_EXPERIMENT_PREPARED_SOURCE_MISMATCH"):
+            self.observe(self.ready, ["a" * 64, experiment.SOURCE_SHA])
+        with self.assertRaisesRegex(experiment.ui.ProbeError, "CODE_EXPERIMENT_PREPARE_STALE_PROJECT"):
+            self.observe(self.pending, ["The saved project changed. Inspect the current source again."])
+        with self.assertRaisesRegex(experiment.ui.ProbeError, "CODE_EXPERIMENT_PREPARE_DESCRIPTOR_MISMATCH"):
+            self.observe(self.pending, ["Error: The inspected experiment does not match the saved scene and source."])
+
+
+    def test_preparation_failure_exports_only_fixed_codes(self):
+        pending = experiment.ui.NotReady("CODE_EXPERIMENT_PREPARATION_PENDING")
+        deadline = experiment.ui.ProbeError("CODE_EXPERIMENT_UI_DEADLINE")
+        deadline.__cause__ = pending
+        self.assertEqual(experiment.preparation_failure(deadline), "CODE_EXPERIMENT_PREPARATION_PENDING")
+        self.assertEqual(experiment.preparation_failure(ValueError("private accessible text")),
+                         "CODE_EXPERIMENT_PREPARATION_UNCONFIRMED")
 
 
 class EvaluatorAdmissionTests(unittest.TestCase):

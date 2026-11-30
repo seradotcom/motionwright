@@ -50,6 +50,15 @@ CANCELLED = "Installation cancelled."
 SCENE = "New scene"
 RUN_TITLE = "Confirm code experiment"
 INSTALL_TITLE = "Confirm versioned code installation"
+PREPARE_REFUSALS = {
+    "The source or its measurement metadata is invalid.": "INVALID_SOURCE",
+    "A code experiment cannot import host capabilities.": "IMPORTS_REFUSED",
+    "The module does not expose a supported measurement.": "INCOMPATIBLE_ABI",
+    "Choose a saved scene in the current project.": "FIXTURE_SCOPE",
+    "Another code experiment is already prepared or running.": "BUSY",
+    "The saved project changed. Inspect the current source again.": "STALE_PROJECT",
+    "The inspected experiment does not match the saved scene and source.": "DESCRIPTOR_MISMATCH",
+}
 
 
 def need(value, message):
@@ -225,10 +234,12 @@ class ExperimentBridge(ui.AtspiBridge):
         self.wait(readback)
         self.journal.put(stage + "-readback", {"sha256": sha256(value.encode()).hexdigest()})
 
-    def bounded_text(self, views):
+    def bounded_text(self, views, *, include_containers=False):
         entries = set()
         for view in views:
-            if view.role != "text" or "visible" not in view.states or "defunct" in view.states:
+            if "visible" not in view.states or "defunct" in view.states:
+                continue
+            if view.role != "text" and not include_containers:
                 continue
             if view.name and len(view.name) <= 512:
                 entries.add(view.name)
@@ -239,6 +250,23 @@ class ExperimentBridge(ui.AtspiBridge):
                     if isinstance(text, str):
                         entries.add(text)
         return entries
+
+    def request_run_control(self):
+        section = self.in_main("Saved-scene code experiment", ("section",))
+        self.check_owner(section)
+        views = ui.walk(self, section.node)
+        texts = self.bounded_text(views, include_containers=True)
+        for text in texts:
+            refusal = PREPARE_REFUSALS.get(text.strip().removeprefix("Error: "))
+            if refusal:
+                raise ui.ProbeError("CODE_EXPERIMENT_PREPARE_" + refusal)
+        digests = {digest for text in texts for digest in re.findall(r"(?<![a-f0-9])[a-f0-9]{64}(?![a-f0-9])", text)}
+        need(not digests or digests == {SOURCE_SHA}, "CODE_EXPERIMENT_PREPARED_SOURCE_MISMATCH")
+        button = self.match(views, CLICKS["request-run"], ("button",), views=True)
+        if not digests or not {"enabled", "sensitive"} <= button.states:
+            raise ui.NotReady("CODE_EXPERIMENT_PREPARATION_PENDING")
+        self.check_owner(button)
+        return button
 
     def experiment_observation(self, stage):
         section_name = ("Saved-scene code experiment" if stage == "observed-fixture-selection"
@@ -300,6 +328,24 @@ DIALOGS = {
 STAGES = (*CLICKS, *INPUTS, *OBSERVATIONS, *DIALOGS, "save-fixture-scene")
 
 
+def preparation_failure(error):
+    known = {
+        "CODE_EXPERIMENT_PREPARED_SOURCE_MISMATCH",
+        "CODE_EXPERIMENT_CONTROL_OWNER_CHANGED",
+        "CODE_EXPERIMENT_CONTROL_CHANGED",
+        "MISSING_CODE_EXPERIMENT_SAVED-SCENE_CODE_EXPERIMENT",
+        "MISSING_CODE_EXPERIMENT_REQUEST_EXPERIMENT_RUN",
+        "CODE_EXPERIMENT_PREPARATION_PENDING",
+        *("CODE_EXPERIMENT_PREPARE_" + code for code in PREPARE_REFUSALS.values()),
+    }
+    # AT-SPI failures or unexpected bridge/context errors do not contribute
+    # strings from the application, input paths, or the accessible tree.
+    for candidate in (error, error.__cause__):
+        if isinstance(candidate, ui.ProbeError) and str(candidate) in known:
+            return str(candidate)
+    return "CODE_EXPERIMENT_PREPARATION_UNCONFIRMED"
+
+
 def stage_worker(evidence, stage, binding, seconds):
     import gi
 
@@ -313,7 +359,11 @@ def stage_worker(evidence, stage, binding, seconds):
     try:
         bridge = ExperimentBridge(Atspi, binding=binding, journal=journal,
                                   deadline=time.monotonic() + seconds, glib=GLib)
-        if stage in CLICKS:
+        if stage == "request-run":
+            view = bridge.wait(bridge.request_run_control)
+            journal.put("prepared-source-observed", {"binding": binding, "source_sha256": SOURCE_SHA})
+            bridge.click(view, stage)
+        elif stage in CLICKS:
             view = bridge.wait(lambda: bridge.in_main(CLICKS[stage], ("button",)))
             bridge.click(view, stage)
         elif stage in INPUTS:
@@ -338,6 +388,10 @@ def stage_worker(evidence, stage, binding, seconds):
         else:
             measurement = bridge.wait(lambda: bridge.experiment_observation(stage))
             journal.put(stage, {"binding": binding, **measurement})
+    except Exception as error:
+        if stage == "request-run":
+            journal.put("request-run-failure", {"binding": binding, "code": preparation_failure(error)})
+        raise
     finally:
         journal.close()
         faulthandler.cancel_dump_traceback_later()
