@@ -476,6 +476,16 @@ pub(super) fn append_record(
     // Initial claims and post-effect observations share one policy. A rejected
     // terminal leaves the already durable claim unresolved; it grants no replay.
     super::ensure_secret_free_bytes(&serde_json::to_vec(&input)?, "production receipt")?;
+    // A second window may have created its root before the first render was
+    // dispatched. Recheck under the same writer transaction as the start debit
+    // so preexisting roots cannot bypass the project admission barrier.
+    if input.stage == "dispatching"
+        && input.command == "driver.motion-canvas.render.start"
+        && input.payload.get("original_motion_reopen").is_some()
+        && native_production_admission_blocker(conn, input.project_id)?.is_some()
+    {
+        return Err(StorageError::RequestReuse);
+    }
     let before = receipt_history_fingerprint(conn, input.project_id, None)?;
     let receipt = ProductionReceipt {
         id: reserved_id.unwrap_or_else(Uuid::now_v7),
