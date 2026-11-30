@@ -1918,7 +1918,7 @@ export default function App() {
       const tab = inspectorOpen ? inspectorTab.current : null;
       (tab ?? assistantToggle.current)?.focus({ preventScroll: true });
     }
-  }, [assistantOpen, inspectorOpen]);
+  }, [assistantOpen, inspectorOpen, proposalReview]);
   const editorShellRef = useRef<HTMLElement>(null);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [productionOutputRequest, setProductionOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
@@ -2496,6 +2496,8 @@ export default function App() {
   const proposalScope = project ? scopedDraftScope(project, selectedScene) : null;
   const externalReviewResource = project && reviewSelection?.owner === reviewOwner(project) ? reviewSelection.resource : null;
   const activeProposalReview = proposalReview?.scope === proposalScope && proposalReview?.workspace === workspace ? proposalReview : null;
+  const compactReviewOwnsInspectorSpace = compactWorkspace && Boolean(activeProposalReview);
+  const showWorkspaceInspector = inspectorOpen && !compactReviewOwnsInspectorSpace;
   const reviewingProposal = Boolean(activeProposalReview);
   useLayoutEffect(() => {
     if (reviewingProposal) proposalReviewHeading.current?.focus();
@@ -3766,7 +3768,7 @@ export default function App() {
               onClick={() => setDeliveryTimelineOpen(open => !open)}>
               <PanelBottom size={16} aria-hidden="true" />
             </button>}
-            {!workspaceOwnsInspector && <button type="button" className="icon-button"
+            {!workspaceOwnsInspector && !compactReviewOwnsInspectorSpace && <button type="button" className="icon-button"
               ref={inspectorToggle} aria-controls="studio-inspector-panel" aria-expanded={inspectorOpen && !assistantOpen}
               aria-label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
               title={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
@@ -3835,7 +3837,7 @@ export default function App() {
       </div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
-        + (assistantOpen ? " assistant-layout" : workspaceOwnsInspector ? " production-layout" : inspectorOpen ? "" : " inspector-collapsed")}>
+        + (assistantOpen ? " assistant-layout" : workspaceOwnsInspector ? " production-layout" : showWorkspaceInspector ? "" : " inspector-collapsed")}>
         <nav className="workspace-bar" aria-label="Workspace tools">
           {toolWorkspaces.map(({ name, icon: Icon }) => (
             <button type="button" key={name} title={name} className={workspace === name ? "active" : ""}
@@ -3888,8 +3890,7 @@ export default function App() {
                   }}><ArrowLeft size={14} aria-hidden="true" /> Back to Assistant</button>
                   <button type="button" className="button compact" onClick={() => {
                     setProposalReview(null);
-                    setAssistantOpen(false);
-                    assistantToggle.current?.focus();
+                    closeAssistantPanel();
                   }}>Return to editor</button>
                 </div>
                 <h2 ref={proposalReviewHeading} tabIndex={-1}>Proposal review</h2>
@@ -3917,7 +3918,7 @@ export default function App() {
             </Suspense>}</div>
         </div>
         <div className={"workspace-inspector" + (workspaceOwnsInspector ? "" : " has-panel-tabs")}
-          hidden={!assistantOpen && (workspaceOwnsInspector || !inspectorOpen)}
+          hidden={!assistantOpen && (workspaceOwnsInspector || !showWorkspaceInspector)}
           onKeyDown={event => {
             if (event.key !== "Escape" || event.defaultPrevented) return;
             if (assistantOpen) {

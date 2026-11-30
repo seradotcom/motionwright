@@ -256,9 +256,34 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await dock.getByRole("button", { name: "Open scoped changes", exact: true }).click();
   await review.getByLabel("Patch rationale").fill("Keep this recovered manual draft.");
   await review.getByRole("button", { name: "Return to editor", exact: true }).click();
-  await assistant.click();
+  await expect(inspectorTab).toBeFocused();
   const rawProposal = JSON.stringify(proposal);
-  await paste.fill(rawProposal);
+  const returnToEditor = review.getByRole("button", { name: "Return to editor", exact: true });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: desktopViewport.height });
+    if (await page.getByRole("button", { name: "Show inspector", exact: true }).isVisible()) {
+      await page.getByRole("button", { name: "Show inspector", exact: true }).click();
+    }
+    await inspectorTab.press("ArrowRight");
+    await paste.fill(rawProposal);
+    await requestReview.press("Enter");
+    await expect(review.getByRole("heading", { name: "Proposal review", exact: true })).toBeFocused();
+    if (width === 390) await expect(inspectorTab).toBeHidden();
+    await returnToEditor.press("Enter");
+    await expect(inspectorTab).toBeFocused();
+    await expect(inspectorTab).toHaveAttribute("aria-selected", "true");
+    await inspectorTab.press("ArrowRight");
+    await expect(paste).toHaveValue(rawProposal);
+    await paste.press("Escape");
+  }
+  await assistant.click();
+  await expect(paste).toHaveValue(rawProposal);
+  await requestReview.press("Enter");
+  await returnToEditor.press("Enter");
+  await expect(assistant).toBeFocused();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(revisionBeforeDismissal);
+  await assistant.press("Enter");
+  await expect(paste).toHaveValue(rawProposal);
   await requestReview.click();
   await expect(review.getByRole("heading", { name: "Proposal review", exact: true })).toBeFocused();
   const reviewSource = review.getByRole("region", { name: "Assistant review source" });
