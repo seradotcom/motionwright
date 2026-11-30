@@ -1,6 +1,6 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Ref } from "react";
-import { Download, MessageSquareText, X } from "lucide-react";
+import { ArrowDown, Download, MessageSquareText, X } from "lucide-react";
 import { createAssistantRequest, readAssistantProposal } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import { seconds, type Project, type Scene } from "./types";
@@ -25,6 +25,7 @@ export default function AssistantDock({ project, panelRef, showHeader = true, sc
   const [rawProposal, setRawProposal] = useState("");
   const [error, setError] = useState<{ field: "instruction" | "proposal"; message: string } | null>(null);
   const errorId = useId();
+  const proposalInput = useRef<HTMLTextAreaElement>(null);
   const nodeId = scope ? scope.nodeId : selectedNodeId;
   const sceneTime = scene ? Math.min(seconds(scene.duration), Math.max(0, playhead - seconds(scene.start))) : 0;
   const scopeAvailable = !!scene?.nodes.length && (nodeId === null || scene.nodes.some(node => node.id === nodeId));
@@ -76,6 +77,10 @@ export default function AssistantDock({ project, panelRef, showHeader = true, sc
             {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
           </select>
         </label>
+        <button type="button" className="button compact assistant-proposal-jump" onClick={() => {
+          proposalInput.current?.focus({ preventScroll: true });
+          proposalInput.current?.scrollIntoView({ block: "center", inline: "nearest" });
+        }}><ArrowDown size={14} aria-hidden="true" /> Go to proposal JSON</button>
         <section className="assistant-exchange-step" aria-label="Prepare context">
         <h3>Prepare context</h3>
         <label className="production-field"><span>Editing instruction</span>
@@ -92,7 +97,7 @@ export default function AssistantDock({ project, panelRef, showHeader = true, sc
         </section>
         <section className="assistant-exchange-step assistant-proposal" aria-label="Review a proposal">
           <label className="production-field"><span>Proposal JSON</span>
-            <textarea rows={3} maxLength={128 * 1024 + 1} spellCheck={false} value={rawProposal} onChange={event => {
+            <textarea ref={proposalInput} rows={3} maxLength={128 * 1024 + 1} spellCheck={false} value={rawProposal} onChange={event => {
               setRawProposal(event.target.value);
               if (error?.field === "proposal") setError(null);
             }} aria-invalid={error?.field === "proposal" || undefined}

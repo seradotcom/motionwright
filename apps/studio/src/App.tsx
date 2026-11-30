@@ -70,7 +70,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
 import { canvasReviewResource, reviewAnchorDestination, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
@@ -346,6 +346,7 @@ export function PreviewSurface({
   onNativeSourcesRestored,
   requestedFrameToken,
   onFrameRequestUsed,
+  assistant,
 }: {
   scene: Scene | null;
   project: Project;
@@ -371,6 +372,7 @@ export function PreviewSurface({
   onNativeSourcesRestored?: () => void;
   requestedFrameToken?: string;
   onFrameRequestUsed?: () => void;
+  assistant?: { buttonRef: Ref<HTMLButtonElement>; expanded: boolean; onToggle: () => void };
 }) {
   const sourceLauncher = useRef<HTMLButtonElement>(null);
   const previewPane = useRef<HTMLElement>(null);
@@ -564,6 +566,11 @@ export function PreviewSurface({
       <div className="preview-toolbar">
         <div className="preview-mode">
           <strong className="preview-title">Program</strong>
+          {assistant && <button type="button" className="button compact program-assistant-toggle"
+            ref={assistant.buttonRef} aria-controls="studio-assistant-panel" aria-label="Assistant for Program"
+            aria-expanded={assistant.expanded} onClick={assistant.onToggle}>
+            <MessageSquareText size={15} aria-hidden="true" /> Assistant
+          </button>}
           <span className="preview-source" role="status" aria-label="Program source">
             <span>{sourceLabel}</span>
             {sourceDetail && <span className="preview-source-detail">{sourceDetail}</span>}
@@ -1876,6 +1883,7 @@ export default function App() {
   const compactRail = useCompactLayout("(max-width: 860px)");
   const compactWorkspace = useCompactLayout("(max-width: 1180px)");
   const compactAssistantReview = useCompactLayout("(max-width: 660px)");
+  const compactProgramAssistant = useCompactLayout("(max-width: 860px)");
   const [wideRailCollapsed, setWideRailCollapsed] = useState(false);
   const [compactRailCollapsed, setCompactRailCollapsed] = useState(true);
   const railCollapsed = compactRail ? compactRailCollapsed : wideRailCollapsed;
@@ -1887,11 +1895,12 @@ export default function App() {
   const inDelivery = workspace === "Deliver";
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
+  const programAssistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
   const inspectorTab = useRef<HTMLButtonElement>(null);
-  const assistantOpenedFromInspector = useRef(false);
+  const assistantOrigin = useRef<"command" | "inspector" | "program">("command");
   const assistantPanel = useRef<HTMLElement>(null);
-  const requestedPanelFocus = useRef<"inspector" | "inspector-tab" | "assistant" | "assistant-review-launcher" | null>(null);
+  const requestedPanelFocus = useRef<"inspector" | "inspector-tab" | "assistant" | "assistant-review-launcher" | "program-assistant" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
   const proposalReviewHeading = useRef<HTMLHeadingElement>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -1917,6 +1926,9 @@ export default function App() {
     if (target === "inspector-tab" && !assistantOpen) {
       const tab = inspectorOpen ? inspectorTab.current : null;
       (tab ?? assistantToggle.current)?.focus({ preventScroll: true });
+    }
+    if (target === "program-assistant" && !assistantOpen) {
+      (programAssistantToggle.current ?? assistantToggle.current)?.focus({ preventScroll: true });
     }
   }, [assistantOpen, inspectorOpen, proposalReview]);
   const editorShellRef = useRef<HTMLElement>(null);
@@ -2276,19 +2288,30 @@ export default function App() {
   const workspaceOwnsInspector = workspace === "Production" || workspace === "Media";
   const activateInspectorPanel = (target: "inspector" | "assistant") => {
     if (target === "inspector") setInspectorOpen(true);
-    else if (!assistantOpen) assistantOpenedFromInspector.current = true;
+    else if (!assistantOpen) assistantOrigin.current = "inspector";
     setAssistantOpen(target === "assistant");
   };
   const closeAssistantPanel = () => {
-    const returnToInspector = assistantOpenedFromInspector.current && !workspaceOwnsInspector;
-    assistantOpenedFromInspector.current = false;
-    if (returnToInspector) {
+    const origin = assistantOrigin.current;
+    assistantOrigin.current = "command";
+    if (origin === "inspector" && !workspaceOwnsInspector) {
       requestedPanelFocus.current = "inspector-tab";
       setInspectorOpen(true);
+    } else if (origin === "program") {
+      requestedPanelFocus.current = "program-assistant";
     } else {
       assistantToggle.current?.focus();
     }
     setAssistantOpen(false);
+  };
+  const toggleAssistantPanel = (origin: "command" | "program") => {
+    if (assistantOpen) {
+      closeAssistantPanel();
+      return;
+    }
+    assistantOrigin.current = origin;
+    requestedPanelFocus.current = "assistant";
+    setAssistantOpen(true);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const activeMediaDependency = mediaDependency && mediaDependency.scope === deliveryScope
@@ -3449,7 +3472,9 @@ export default function App() {
             ? () => openNativeSource() : undefined}
           restoringNativeSources={Boolean(activeNativeSource?.returning)}
           onNativeSourcesRestored={() => setNativeSourceNavigation(null)}
-          requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest} />;
+          requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest}
+          assistant={compactProgramAssistant ? { buttonRef: programAssistantToggle, expanded: assistantOpen,
+            onToggle: () => toggleAssistantPanel("program") } : undefined} />;
       case "Jobs":
         return (
           <ProductionJobsWorkspace
@@ -3783,13 +3808,7 @@ export default function App() {
           </div>
           <button type="button" className={"button compact assistant-toggle" + (assistantOpen ? " active" : "")}
             ref={assistantToggle} aria-controls="studio-assistant-panel" aria-expanded={assistantOpen}
-            aria-label="Assistant" title="Assistant" onClick={() => {
-              if (!assistantOpen) {
-                assistantOpenedFromInspector.current = false;
-                requestedPanelFocus.current = "assistant";
-              }
-              setAssistantOpen(!assistantOpen);
-            }}>
+            aria-label="Assistant" title="Assistant" onClick={() => toggleAssistantPanel("command")}>
             <MessageSquareText size={15} aria-hidden="true" />
             <span>Assistant</span>
           </button>
