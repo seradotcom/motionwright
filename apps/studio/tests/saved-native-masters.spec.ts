@@ -155,8 +155,10 @@ test("a failed private media scheme reads one exact small saved master through b
   const current=await selectCustomStream(page,smallReviewBytes.length);
   await expect.poll(async()=>(await calls(page)).length).toBe(3);
   expect((await calls(page))[2]).toMatchObject({command:"review_native_av_master",args:{request:{
-    project_id:current.projectId,generation:current.generation,revision:current.revision,export_token:token,
+    project_id:current.projectId,generation:current.generation,revision:current.revision,
+    stream_token:stream,expected_master_sha256:smallReviewSha,
   }}});
+  expect((await calls(page))[2].args!.request).not.toHaveProperty("export_token");
   expect((await calls(page))[2].args!.request).not.toHaveProperty("mux_receipt_id");
   await resolve(page,3,smallReviewBytes);
   const blobs=()=>page.evaluate(()=>Object.getOwnPropertyDescriptor(window,"__reviewBlobs")?.value);

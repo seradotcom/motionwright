@@ -3184,12 +3184,16 @@ export async function prepareSavedNativeMuxReview(project:Project,deliverableId:
   });
   if(playback.kind!=="stream"||!playback.url.startsWith("motionwright-media://localhost/")
     ||playback.sizeBytes>MAX_BINARY_REVIEW_BYTES) return playback;
-  // Saved mux discovery has already admitted this opaque review-only token.
-  // Only the small Session IPC may return original binary media.
-  const {export_token:reviewToken}=data as {export_token:string};
+  // The prepared reader already holds the verified original. Keep the fallback
+  // on that reader instead of opening the artifact again by path.
+  const {stream_token:streamToken}=data as {stream_token:string};
   const {sizeBytes,sha256}=playback;
   return {...playback,readSmallSavedMaster:async()=>{
-    const bytes=await readVerifiedNativeAvReview(project,reviewToken);
+    const data=await invoke<unknown>("review_native_av_master",{
+      request:{project_id:project.id,generation:project.generation,revision:project.revision,
+        stream_token:streamToken,expected_master_sha256:sha256},
+    });
+    const bytes=verifiedNativeReviewBytes(data);
     if(bytes.byteLength!==sizeBytes) throw new Error("Native media does not match the selected original length.");
     return bindNativeReviewBytes(bytes,sha256);
   }};
