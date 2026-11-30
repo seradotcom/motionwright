@@ -185,19 +185,32 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   expect(await service.project(saved.id)).toEqual(alternateSource);
 
   await field(page, "New transcript start").fill("0.25");
-  await field(page, "New transcript end").fill("1.75");
+  await field(page, "New transcript end").fill("0.125");
   await field(page, "New transcript text").fill("Alternate caption.");
+  await expect(button(page, "Add manual segment")).toBeDisabled();
+  await button(page, "Back to caption check").press("Enter");
+  await expect(transcript).toBeFocused();
+  expect(await service.project(saved.id)).toEqual(alternateSource);
+  await transcript.press("Enter");
+  await expect(field(page, "New transcript end")).toHaveValue("0.125");
+  await expect(field(page, "New transcript text")).toHaveValue("Alternate caption.");
+  await field(page, "New transcript end").fill("1.75");
   await button(page, "Add manual segment").press("Enter");
   await revision(page, alternateSource.revision + 1);
   const authored = await service.project(saved.id);
   expect(authored.audio.active_voice_track_id).toBe(activeTakeId);
   expect(authored.audio.transcript.find(item => item.id === segmentId)).toEqual(repaired.audio.transcript.find(item => item.id === segmentId));
-  expect(authored.audio.transcript.find(item => item.voice_track_id === alternate.id)).toMatchObject({
+  const firstCue = authored.audio.transcript.find(item => item.voice_track_id === alternate.id);
+  expect(firstCue).toMatchObject({
     text: "Alternate caption.", start: { num: "1", den: "4" }, end: { num: "7", den: "4" },
   });
   await button(page, "Back to caption check").press("Enter");
-  await expect(transcript).toBeFocused();
+  const newCaptionAction = report.locator('[data-caption-cue="' + firstCue!.id + '"]').first();
+  await expect(newCaptionAction).toBeFocused();
+  await expect(newCaptionAction).toBeInViewport();
   await expect(report).toContainText("1 cue");
+  await expect(report).toContainText("Alternate caption.");
+  await report.screenshot({ path: testInfo.outputPath("caption-first-cue-390.png") });
   await expect(page.locator('button[data-profile-id="' + profile.id + '"]')).toHaveAttribute("aria-pressed", "true");
   expect(await service.reopen(authored.id)).toEqual(authored);
 });

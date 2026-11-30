@@ -37,6 +37,7 @@ export type DeliveryCaptionTarget = DeliveryCaptionCue | DeliveryCaptionTranscri
 
 export interface DeliveryCaptionResume {
   target: DeliveryCaptionTarget;
+  firstCue?: DeliveryCaptionCue;
   onResumed: () => void;
 }
 

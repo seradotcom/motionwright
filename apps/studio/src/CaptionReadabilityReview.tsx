@@ -30,10 +30,14 @@ export default function CaptionReadabilityReview({
   onOpenAudio: (target: DeliveryCaptionTarget) => void;
   resume?: DeliveryCaptionResume;
 }) {
-  const [reviewed, setReviewed] = useState(resume?.target.kind === "cue" ? resume.target : undefined);
   const visibleFindings = report?.findings.slice(0, 18) ?? [];
   const segments = useMemo(() => new Map(project.audio.transcript.map(segment => [segment.id, segment])),
     [project.audio.transcript]);
+  const firstCue = resume?.firstCue;
+  const returnTarget = firstCue && firstCue.profileId === profile.id && report?.verdict !== "CAPTIONS_DISABLED"
+    && report?.voiceTrackId === firstCue.takeId && segments.get(firstCue.segmentId)?.voice_track_id === firstCue.takeId
+    ? firstCue : resume?.target;
+  const [reviewed, setReviewed] = useState(returnTarget?.kind === "cue" ? returnTarget : undefined);
   const reviewedProfileMissing = reviewed && !project.deliverables.some(savedProfile => savedProfile.id === reviewed.profileId);
   const reviewedForProfile = reviewed?.profileId === profile.id ? reviewed : undefined;
   const reviewedCue = reviewedForProfile && segments.get(reviewedForProfile.segmentId);
@@ -43,8 +47,8 @@ export default function CaptionReadabilityReview({
   useLayoutEffect(() => {
     const section = sectionRef.current;
     const details = section?.querySelector("details");
-    if (!resume || !section || !details) return;
-    const { target } = resume;
+    const target = returnTarget;
+    if (!resume || !target || !section || !details) return;
     details.open = true;
     let action = null;
     if (target.kind === "cue") {
@@ -60,7 +64,7 @@ export default function CaptionReadabilityReview({
     }
     revealDeliverySection(action ?? section);
     resume.onResumed();
-  }, [resume, sectionRef, profile.id]);
+  }, [resume, returnTarget, sectionRef, profile.id]);
   const openCue = (segment: TranscriptSegment, code: string) => onOpenAudio(deliveryCaptionCue(profile.id, segment, code));
   const dirty=!!saved && JSON.stringify(profile)!==JSON.stringify(saved);
   const verdict = captionReadingVerdict(report);
