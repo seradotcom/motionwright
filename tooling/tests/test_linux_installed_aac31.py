@@ -479,7 +479,12 @@ class InstalledAAC31ProofTests(unittest.TestCase):
         bridge.pump = Mock()
         views[code] = views["saved-digest"]
         bridge.view = views.__getitem__
-        bridge.children = lambda node: children.get(node, ())
+        def panel_children(node, *, count_may_be_pending=False):
+            if count_may_be_pending:
+                self.assertEqual(node, "saved")
+            return children.get(node, ())
+
+        bridge.children = panel_children
         bridge.deadline = time.monotonic() + 5
         bridge.api = SimpleNamespace(Text=SimpleNamespace(
             get_character_count=Mock(side_effect=lambda node: len(expected_footer) if node is footer else 64),
@@ -528,6 +533,24 @@ class InstalledAAC31ProofTests(unittest.TestCase):
             children["row"].append("legacy-digest")
             with self.assertRaisesRegex(installed.ui.ProbeError, "AMBIGUOUS_EXACT_AAC31_CONTROL"):
                 installed.saved_review_control(bridge, {}, views["saved"], master)
+
+    def test_only_the_opted_in_child_count_sentinel_remains_pending(self):
+        child = object()
+        panel = SimpleNamespace(
+            get_child_count=Mock(side_effect=[-1, 1, -1, -2, installed.ui.MAX_NODES + 1]),
+            get_child_at_index=Mock(return_value=child),
+        )
+        bridge = installed.ReviewBridge.__new__(installed.ReviewBridge)
+        bridge.deadline = time.monotonic() + 10
+        self.assertEqual(installed.wait_for(
+            bridge, lambda: bridge.children(panel, count_may_be_pending=True), seconds=2,
+        ), [child])
+        with self.assertRaisesRegex(installed.ui.ProbeError, "ACCESSIBLE_CHILD_LIMIT"):
+            bridge.children(panel)
+        for _ in range(2):
+            with self.assertRaisesRegex(installed.ui.ProbeError, "ACCESSIBLE_CHILD_LIMIT"):
+                bridge.children(panel, count_may_be_pending=True)
+        panel.get_child_at_index.assert_called_once_with(0)
 
     def test_saved_section_discovery_skips_row_contents_and_requires_one_panel(self):
         ready = frozenset({"visible"})
