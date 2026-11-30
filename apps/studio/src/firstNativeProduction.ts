@@ -61,7 +61,7 @@ export function nativeRuntimeObservationIssue(project:Project,runtime:ScopedRunt
       || !DIGEST.test(runtime.value.connection_identity ?? "")
       || !PIN.test(runtime.value.pinned_revision)) {
     return blocked("RUNTIME_NOT_COMPATIBLE",
-      "The selected runtime is missing, stale, invalid or not locally version-compatible.");
+      "Connect a compatible Semwright runtime to render.");
   }
   return null;
 }

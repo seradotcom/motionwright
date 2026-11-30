@@ -6876,7 +6876,9 @@ select:focus {
   gap: 5px;
 }
 
-.integration-runtime-setup strong {
+.integration-runtime-setup :is(strong, h4) {
+  margin: 0;
+  scroll-margin-block-start: 12px;
   font-size: 12px;
   letter-spacing: 0.01em;
 }

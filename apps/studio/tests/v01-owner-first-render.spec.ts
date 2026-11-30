@@ -37,7 +37,7 @@ async function saveFixtureRecipe(page: RecipeFixturePage, group: "film" | "mix" 
 test("v0.1 first owner render requires exact Film and rechecked CLI without faking a provider", async ({ page }) => {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
-  boot.project.deliverables[0].included_scene_ids = boot.project.scenes
+  boot.project.deliverables[1].included_scene_ids = boot.project.scenes
     .filter(scene => scene.renderer === "motion-canvas").map(scene => scene.id);
   await installRecipeAuthoringFixture(page);
   await page.addInitScript(({ initial }) => {
@@ -81,6 +81,15 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
           pinned_revision: "c".repeat(40),
         };
       }
+      if (command === "choose_semwright_connection") {
+        const request = args?.request as { project_id: string; generation: string; revision: number };
+        if (request.project_id !== initial.project.id || request.generation !== initial.project.generation
+            || request.revision !== initial.project.revision) {
+          throw new Error("Unscoped Semwright connection selection denied");
+        }
+        simulated.__OWNER_FIRST_RENDER__.compatible = true;
+        return true;
+      }
       if (command === "motion_canvas_preflight") {
         const request = args?.request as {project_id: string; generation: string; revision: number; deliverable_id: string};
         return {
@@ -100,7 +109,14 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
     }};
   }, { initial: boot });
   await page.goto("/");
+  const clock = page.locator(".timeline-seek-trigger");
+  await clock.click();
+  await page.getByLabel("Go to timecode").fill("2.5s");
+  await page.getByLabel("Go to timecode").press("Enter");
+  const savedClock = await clock.innerText();
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  const profile = page.getByRole("button", { name: /^Vertical 9:16/ });
+  await profile.click();
   const render = page.getByRole("button", { name: "Render native segments" });
   await expect(render).toBeDisabled();
   for (const [scene, role, archetype] of [
@@ -111,8 +127,9 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
     await page.getByLabel(scene.name + " motion archetype").selectOption(archetype);
   }
   await expect(render).toBeDisabled();
-  await saveFixtureRecipe(page);
-  await page.getByRole("button", { name: "Check Film projection" }).click();
+  const revision = await saveFixtureRecipe(page);
+  const checkFilm = page.getByRole("button", { name: "Check Film projection" });
+  await checkFilm.click();
   const gate = page.getByLabel("First native production readiness");
   await expect(gate).toContainText("Ready to request source rendering.");
   await expect(gate).toContainText("Studio will ask for permission.");
@@ -124,10 +141,34 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
       .__OWNER_FIRST_RENDER__.compatible = false;
   });
   await render.click();
-  await expect(gate).toContainText("The selected runtime is missing, stale, invalid or not locally version-compatible.");
+  await expect(gate).toContainText("Connect a compatible Semwright runtime to render.");
   const renderPanel = page.getByRole("region", { name: "Native Motion Canvas production" });
   await expect(renderPanel.getByRole("alert")).toContainText("Native runtime or Film preparation changed");
   await expect(render).toBeDisabled();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Configure Semwright runtime", exact: true }).press("Enter");
+  const setup = page.getByLabel("Configure Semwright runtime", { exact: true });
+  const setupHeading = setup.getByRole("heading", { name: "Connect a Semwright runtime" });
+  await expect(setupHeading).toBeFocused();
+  await expect(setupHeading).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(setup.getByText("Connection requirements", { exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(setup.getByRole("button", { name: "Choose Semwright connection" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(setup.getByRole("status")).toContainText("Owner-selected runtime saved for this project.");
+  await setup.getByRole("button", { name: "Back to Render" }).press("Enter");
+  await expect(renderPanel).toBeFocused();
+  await expect(renderPanel.getByRole("heading", { name: "Render the cut" })).toBeInViewport();
+  await expect(profile).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + revision);
+  await expect(clock).toHaveText(savedClock);
+  await expect(render).toBeDisabled();
+  await checkFilm.click();
+  await expect(render).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Configure Semwright runtime", exact: true })).toHaveCount(0);
+
   const calls = await page.evaluate(() => (
     window as unknown as { __OWNER_FIRST_RENDER__: {attempts: number; effects: number} }
   ).__OWNER_FIRST_RENDER__);
@@ -141,4 +182,5 @@ test("browser demo explicitly rejects owner-native dispatch without any grants",
   await expect(page.getByLabel("First native production readiness")).toContainText("Install Motionwright to use the trusted Semwright native runtime.");
   await expect(page.getByRole("button", { name: "Render native segments" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Recheck Semwright CLI" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Configure Semwright runtime", exact: true })).toHaveCount(0);
 });
