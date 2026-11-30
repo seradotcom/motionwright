@@ -173,7 +173,7 @@ test("delivery Hero text reflows into visible original lines without rewriting t
   expect(saved.deliverables.find(row=>row.id===profile.id)!.text_overrides[heading.id]).toBe("Original ideas for everyone");
 });
 
-test("an explicit library update preserves the authored Canvas override", async ({ page }) => {
+test("an explicit library update preserves the authored Canvas override", async ({ page }, info) => {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await button("Add scene").click();
@@ -190,6 +190,36 @@ test("an explicit library update preserves the authored Canvas override", async 
   await expect(page.getByText("Saved component v1")).toBeVisible();
   await button("Edit objects").click();
   await button("Canvas object ProductHeroReveal / body").click();
+  const x = page.getByRole("spinbutton", { name: "Canvas X", exact: true });
+  const y = page.getByRole("spinbutton", { name: "Canvas Y", exact: true });
+  const height = page.getByRole("spinbutton", { name: "Canvas H", exact: true });
+  const revision = page.locator(".command-bar .revision-chip");
+  const originalRevision = await revision.innerText();
+  const originalViewport = page.viewportSize()!;
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: originalViewport.height });
+    for (const [field, compact, exact] of [
+      [x, "172.8", "172.79999999999998"],
+      [height, "183.6", "183.60000000000002"],
+    ] as const) {
+      const readout = field.locator("..").locator(".canvas-transform-readout");
+      await expect(readout).toBeVisible();
+      await expect(readout).toHaveText(compact);
+      await expect(field).toHaveAttribute("aria-valuenow", exact);
+      await expect(field).toHaveAttribute("aria-valuetext", compact);
+      await expect(field).toHaveCSS("font-variant-numeric", "tabular-nums");
+      await field.focus();
+      await expect(readout).toBeHidden();
+      await expect(field).toHaveValue(exact);
+      await field.blur();
+      await expect(readout).toBeVisible();
+    }
+    await expect(button("Commit transform")).toBeDisabled();
+    await expect(revision).toHaveText(originalRevision);
+    const transform = page.getByRole("region", { name: "Canvas object draft", exact: true }).locator(".canvas-field-grid").first();
+    await transform.screenshot({ path: info.outputPath("canvas-transform-" + width + ".png") });
+  }
+  await page.setViewportSize(originalViewport);
   await page.getByLabel("Canvas text").fill("A human-owned body override.");
   await button("Commit text").click();
   await expect(button("Commit text")).toBeDisabled();
@@ -204,4 +234,15 @@ test("an explicit library update preserves the authored Canvas override", async 
   await button("Edit objects").click();
   await button("Canvas object ProductHeroReveal / body").click();
   await expect(page.getByLabel("Canvas text")).toHaveValue("A human-owned body override.");
+  const beforePrecisionSave = Number((await revision.innerText()).slice(1));
+  await x.fill("0.000123456789");
+  await y.fill("-0.000123456789");
+  await button("Commit transform").click();
+  await expect(revision).toHaveText("r" + (beforePrecisionSave + 1));
+  await expect(button("Commit transform")).toBeDisabled();
+  await open();
+  await button("Edit objects").click();
+  await button("Canvas object ProductHeroReveal / body").click();
+  await expect(x).toHaveValue("0.000123456789");
+  await expect(y).toHaveValue("-0.000123456789");
 });
