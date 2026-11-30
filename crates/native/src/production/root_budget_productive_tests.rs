@@ -40,7 +40,12 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
     let stamp = project.stamp();
     let connection = ProductionConnection::load(Path::new(&connection_path)).unwrap();
     let mut coordinator = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
-    coordinator.expire_motion_wait_after_first_status = true;
+    let before_first_poll = match std::env::var("MOTIONWRIGHT_LIVE_WAIT_CUTOFF").as_deref() {
+        Ok("acknowledged") => true,
+        Ok("polled") => false,
+        _ => panic!("Expected an explicit render-wait cutoff"),
+    };
+    coordinator.motion_wait_test_poll_limit = Some(if before_first_poll { 0 } else { 1 });
 
     println!("live-motion-wait-phase=render");
     let error = coordinator
@@ -78,8 +83,20 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
         panic!("expected the one original render job");
     };
     assert_eq!(job.source_profile_id, Some(profile));
-    assert_eq!(job.state, ProductionJobState::OutcomeUnknown);
-    assert_eq!(job.last_command, MOTION_RENDER_WAIT_RECEIPT);
+    if before_first_poll {
+        assert!(matches!(
+            job.state,
+            ProductionJobState::Queued | ProductionJobState::Running
+        ));
+        assert_eq!(job.last_command, "driver.motion-canvas.render.start");
+    } else {
+        assert_eq!(job.state, ProductionJobState::OutcomeUnknown);
+        assert_eq!(job.last_command, MOTION_RENDER_WAIT_RECEIPT);
+    }
+    assert_eq!(
+        serde_json::to_value(job).unwrap()["full_motion_render"],
+        "final_segment"
+    );
     assert!(!job.artifact_available && !job.result_available);
     let admission = reopened
         .native_production_admission(motionwright_service::NativeProductionAdmissionScope {
@@ -129,27 +146,44 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
             .count(),
         1
     );
-    let wait = receipts
-        .iter()
-        .find(|receipt| receipt.payload["observation"] == MOTION_RENDER_WAIT_RECEIPT)
-        .unwrap();
-    let status = receipts
-        .iter()
-        .find(|receipt| wait.payload["status_receipt_id"] == json!(receipt.id))
-        .unwrap();
-    assert_eq!(wait.payload["start_receipt_id"], json!(pair[1].id));
-    assert_eq!(wait.request_id, status.request_id);
-    assert_eq!(wait.request_sha256, status.request_sha256);
-    assert_eq!(status.command, "driver.motion-canvas.render.status");
-    assert_eq!(status.stage, "completed");
-    assert_eq!(
-        status.payload["result"]["data"]["job_ref"],
-        job.job_ref.as_str()
-    );
-    assert!(matches!(
-        status.payload["result"]["data"]["state"].as_str(),
-        Some("queued" | "starting" | "rendering")
-    ));
+    if before_first_poll {
+        assert!(
+            receipts
+                .iter()
+                .all(|receipt| receipt.command != "driver.motion-canvas.render.status")
+        );
+        let pending = reopened
+            .pending_native_receipt(motionwright_service::NativeProductionAdmissionScope {
+                project_id: project.id,
+                generation: project.generation,
+                branch_id: project.active_branch,
+                revision: project.revision,
+            })
+            .unwrap();
+        assert_eq!(pending.as_ref(), pair.get(1));
+    } else {
+        let wait = receipts
+            .iter()
+            .find(|receipt| receipt.payload["observation"] == MOTION_RENDER_WAIT_RECEIPT)
+            .unwrap();
+        let status = receipts
+            .iter()
+            .find(|receipt| wait.payload["status_receipt_id"] == json!(receipt.id))
+            .unwrap();
+        assert_eq!(wait.payload["start_receipt_id"], json!(pair[1].id));
+        assert_eq!(wait.request_id, status.request_id);
+        assert_eq!(wait.request_sha256, status.request_sha256);
+        assert_eq!(status.command, "driver.motion-canvas.render.status");
+        assert_eq!(status.stage, "completed");
+        assert_eq!(
+            status.payload["result"]["data"]["job_ref"],
+            job.job_ref.as_str()
+        );
+        assert!(matches!(
+            status.payload["result"]["data"]["state"].as_str(),
+            Some("queued" | "starting" | "rendering")
+        ));
+    }
 
     println!("live-motion-wait-phase=observe");
     let observed = ProductionClient::new(connection.clone())
@@ -190,6 +224,18 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
     drop(recovering);
     drop(reopened);
     let reopened = StudioService::open(Path::new(&database)).unwrap();
+    assert_eq!(
+        reopened
+            .native_production_admission(motionwright_service::NativeProductionAdmissionScope {
+                project_id: project.id,
+                generation: project.generation,
+                branch_id: project.active_branch,
+                revision: project.revision,
+            })
+            .unwrap()
+            .blocked,
+        None
+    );
     let recovered = ProductionCoordinator::new(reopened.clone(), connection)
         .unwrap()
         .recover_saved_motion_capture(project.id, &stamp, profile, capture.receipt_id)

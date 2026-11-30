@@ -180,6 +180,8 @@ jobs:
             | tee verification/native-av-master-e2e/job-integrity-test.log
           cargo test --locked -p motionwright-storage --test production_operation_budget preexisting_unresolved_dispatch_blocks_new_root_in_same_project -- --exact \
             | tee -a verification/native-av-master-e2e/job-integrity-test.log
+          cargo test --locked -p motionwright-storage --test production_operation_budget acknowledged_full_motion_start_blocks_until_its_own_terminal_receipt -- --exact \
+            | tee -a verification/native-av-master-e2e/job-integrity-test.log
           cargo test --locked -p motionwright-native --lib productive_shared_custody_retains_only_original_store_and_connection -- --nocapture \
             | tee -a verification/native-av-master-e2e/job-integrity-test.log
           cargo test --locked -p motionwright-service --lib foreign_motion_status_or_result_is_unknown_in_studio_and_sdk_job_projection -- --nocapture \
@@ -197,6 +199,7 @@ jobs:
           assert src.is_file() and log.stat().st_size > 0
           contents = log.read_text(encoding="utf-8")
           assert "test result: ok." in contents
+          assert "test acknowledged_full_motion_start_blocks_until_its_own_terminal_receipt ... ok" in contents
           assert "forged_status_or_result_must_never_become_native_render_evidence" in contents
           assert "foreign_motion_status_or_result_is_unknown_in_studio_and_sdk_job_projection" in contents
           assert "orphan_motion_result_cannot_prove_success_without_acknowledged_start" in contents
@@ -349,7 +352,10 @@ jobs:
           test_bin="$(cargo test --locked -p motionwright-native --lib --no-run --message-format=json \
             | jq -er 'select(.reason == "compiler-artifact" and .target.name == "motionwright_native" and .profile.test and .executable != null) | .executable')"
           test -x "$test_bin"
-          MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN="$test_bin" python3 tooling/native_av_master_e2e.py
+          for cutoff in acknowledged polled; do
+            MOTIONWRIGHT_LIVE_WAIT_CUTOFF="$cutoff" MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN="$test_bin" \
+              python3 tooling/native_av_master_e2e.py
+          done
 
       - name: Publish only bounded verified native AV files, never raw Broker receipts
         if: always()

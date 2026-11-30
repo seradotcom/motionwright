@@ -191,21 +191,61 @@ pub(super) fn native_production_admission_blocker(
     project_id: Uuid,
 ) -> Result<Option<ProductionReceipt>> {
     super::validate_production_receipt_order_integrity(conn, Some(project_id))?;
+    // The start acknowledgement closes its transport request. For full Motion
+    // Canvas it also retains the asynchronous job until the original terminal
+    // observation is committed, including when Studio exits before its first poll.
     Ok(query_receipts(
         conn,
         "SELECT r.receipt_id,r.project_id,r.generation,r.revision,r.request_id,
                 r.request_sha256,r.command,r.stage,r.payload_json,r.created_at
          FROM production_receipts AS r
          JOIN production_receipt_order AS o ON o.receipt_id=r.receipt_id
-         WHERE r.project_id=?1 AND r.stage IN ('dispatching','outcome_unknown')
-           AND NOT EXISTS(
+         WHERE r.project_id=?1 AND (
+           (r.stage IN ('dispatching','outcome_unknown') AND NOT EXISTS(
              SELECT 1 FROM production_receipts AS terminal
              JOIN production_receipt_order AS later ON later.receipt_id=terminal.receipt_id
              WHERE terminal.project_id=r.project_id
                AND terminal.request_id=r.request_id
                AND later.sequence>o.sequence
                AND terminal.stage IN ('completed','failed_known')
+           ))
+           OR (r.stage='completed'
+             AND r.command='driver.motion-canvas.render.start'
+             AND substr(r.request_id,-13)=':render-start'
+             AND json_type(r.payload_json,'$.full_motion_start')='true'
+             AND json_extract(r.payload_json,'$.result.provenance_checked')=1
+             AND json_type(r.payload_json,'$.job_ref')='text'
+             AND json_extract(r.payload_json,'$.job_ref')
+                 =json_extract(r.payload_json,'$.result.data.job_ref')
+             AND json_type(r.payload_json,'$.result.execution.provenance.provider_generation')='integer'
+             AND NOT EXISTS(
+               SELECT 1 FROM production_receipts AS terminal
+               JOIN production_receipt_order AS later ON later.receipt_id=terminal.receipt_id
+               WHERE terminal.project_id=r.project_id
+                 AND terminal.generation=r.generation AND terminal.revision=r.revision
+                 AND later.sequence>o.sequence
+                 AND terminal.stage='completed'
+                 AND json_extract(terminal.payload_json,'$.result.provenance_checked')=1
+                 AND json_extract(terminal.payload_json,'$.job_ref')=json_extract(r.payload_json,'$.job_ref')
+                 AND json_extract(terminal.payload_json,'$.result.execution.provenance.provider_generation')
+                     =json_extract(r.payload_json,'$.result.execution.provenance.provider_generation')
+                 AND (
+                   (terminal.command='driver.motion-canvas.composition.verify'
+                     AND terminal.request_id=substr(r.request_id,1,length(r.request_id)-13)||':verify'
+                     AND json_extract(terminal.payload_json,'$.original_motion_reopen')
+                         =json_extract(r.payload_json,'$.original_motion_reopen')
+                     AND json_extract(terminal.payload_json,'$.result.data.report.execution_status')='completed'
+                     AND json_extract(terminal.payload_json,'$.result.data.report.support_level')='native')
+                   OR (terminal.command='driver.motion-canvas.render.status'
+                     AND substr(terminal.request_id,1,length(r.request_id)+2)
+                         =substr(r.request_id,1,length(r.request_id)-13)||':render-status:'
+                     AND json_extract(terminal.payload_json,'$.result.data.job_ref')
+                         =json_extract(r.payload_json,'$.job_ref')
+                     AND json_extract(terminal.payload_json,'$.result.data.state') IN ('failed','cancelled'))
+                 )
+             )
            )
+         )
          ORDER BY o.sequence DESC LIMIT 1",
         [project_id.to_string()],
     )?

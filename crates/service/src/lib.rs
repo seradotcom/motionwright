@@ -38,9 +38,10 @@ pub use code_experiment::{
 };
 pub use import_limits::ImportLimits;
 pub use jobs::{
-    MOTION_RENDER_WAIT_RECEIPT, NativeProductionAdmission, NativeProductionAdmissionScope,
-    NativeProductionBlocker, OriginalMotionRenderScope, ProductionJobApplicability,
-    ProductionJobProgress, ProductionJobProjection, ProductionJobState, ProductionObservationState,
+    FullMotionRenderJob, MOTION_RENDER_WAIT_RECEIPT, NativeProductionAdmission,
+    NativeProductionAdmissionScope, NativeProductionBlocker, OriginalMotionRenderScope,
+    ProductionJobApplicability, ProductionJobProgress, ProductionJobProjection, ProductionJobState,
+    ProductionObservationState,
 };
 pub use mlt_cleanup::{
     MltCleanupInventory, MltCloseDisposition, MltClosureProjection, OriginalMltTimeline,

@@ -103,6 +103,12 @@ const mltCloseLabels: Record<MltCloseDisposition, string> = {
   outcome_unknown: "Closure could not be confirmed. Reconcile the original request with the Broker before any further action.",
 };
 
+function canCheckOriginalStatus(job: ProductionJobProjection): boolean {
+  return job.applicability === "current" && job.provider === "driver:motion-canvas"
+    && (job.state === "outcome_unknown" || job.state === "cancel_requested"
+      || (!!job.full_motion_render && (job.state === "queued" || job.state === "running")));
+}
+
 function canOpenOriginalPreview(job: ProductionJobProjection): boolean {
   return job.provider === "driver:motion-canvas" && job.applicability === "current"
     && job.state === "succeeded" && job.artifact_available && job.result_available
@@ -184,12 +190,12 @@ function JobRow({
   }, [originalRead]);
   const progress = job.progress && (job.progress.total == null
     ? String(job.progress.completed) : job.progress.completed + " / " + job.progress.total);
-  const checkOriginal = desktopMode && job.applicability === "current" && job.provider === "driver:motion-canvas"
-    && (job.state === "outcome_unknown" || job.state === "cancel_requested");
+  const checkOriginal = desktopMode && canCheckOriginalStatus(job);
   const profile = sourceProfile ?? (job.source_profile_id ? "Profile " + shortRef(job.source_profile_id) : "Source profile unavailable");
   const observation = originalRead?.observation;
   const localWait = localMotionWaitEnded(job);
-  const canVerifyWait = checkOriginal && localWait && job.source_profile_id !== null
+  const canVerifyWait = checkOriginal && !!job.source_profile_id
+    && (job.full_motion_render === "final_segment" || (localWait && !job.full_motion_render))
     && observation?.broker_observed === true && observation.provider_state === "succeeded_unverified";
   const closeReceipt = () => {
     onSelect(false);
@@ -573,10 +579,8 @@ export default function ProductionJobsWorkspace({
   // for a locally acknowledged original job. It does not update durable
   // receipt projections or retry a native mutation.
   async function readOwnerOriginal(job: ProductionJobProjection, source: HTMLButtonElement) {
-    if (!desktopMode || activeOwnerRead.current || job.applicability !== "current"
-      || job.provider !== "driver:motion-canvas"
-      || job.generation !== project.generation || job.revision !== project.revision
-      || !["outcome_unknown", "cancel_requested"].includes(job.state)) return;
+    if (!desktopMode || activeOwnerRead.current || !canCheckOriginalStatus(job)
+      || job.generation !== project.generation || job.revision !== project.revision) return;
     const ticket = { scope: historyKey, jobKey: productionJobKey(project.id, job) };
     activeOwnerRead.current = ticket;
     setOwnerReadBusy(ticket.jobKey);

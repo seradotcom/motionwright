@@ -743,6 +743,92 @@ fn another_database_cannot_adopt_copied_root_id_as_new_authority() {
 }
 
 #[test]
+fn acknowledged_full_motion_start_blocks_until_its_own_terminal_receipt() {
+    let (_tmp, path, mut store, project) = setup();
+    let root = start_root(&mut store, &project, "native-render", ceilings(8));
+    let prefix = format!("{}:motion:0", Uuid::new_v4());
+    let mut start = dispatch(&project, root, &format!("{prefix}:render-start"), one());
+    let source = json!({"index":0,"source":{"root_id":root}});
+    start.receipt.payload["original_motion_reopen"] = source.clone();
+    store.admit_root_operation_dispatch(start.clone()).unwrap();
+    let acknowledged = store
+        .append_production_receipt(ProductionReceiptInput {
+            stage: "completed".into(),
+            payload: json!({
+                "full_motion_start": true,
+                "job_ref": "mc:original",
+                "original_motion_reopen": source,
+                "result": {
+                    "provenance_checked": true,
+                    "data":{"job_ref":"mc:original"},
+                    "execution":{"provenance":{"provider_generation":7}}
+                }
+            }),
+            ..start.receipt
+        })
+        .unwrap();
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    let visible_blocker = |store: &Store| {
+        store
+            .native_production_admission_blocker(
+                project.id,
+                project.generation,
+                project.active_branch,
+                project.revision,
+            )
+            .unwrap()
+            .map(|(receipt, _)| receipt)
+    };
+    assert_eq!(visible_blocker(&store).as_ref(), Some(&acknowledged));
+    let next_root = || RootOperationBudgetInput {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision,
+        operation_key: "different-profile".into(),
+        limits: ceilings(2),
+    };
+    assert!(store.create_root_operation_budget(next_root()).is_err());
+
+    // A different job's terminal status under the same source cannot clear it.
+    for (poll, observed_job) in ["mc:foreign", "mc:original"].into_iter().enumerate() {
+        let mut status = dispatch(
+            &project,
+            root,
+            &format!("{prefix}:render-status:{poll}"),
+            RootBudgetUnits {
+                attempts: 1,
+                model_calls: 0,
+                render_frames: 0,
+                output_bytes: 0,
+            },
+        );
+        status.receipt.command = "driver.motion-canvas.render.status".into();
+        status.receipt.payload = json!({"mutation":false,"job_ref":"mc:original"});
+        store.admit_root_operation_dispatch(status.clone()).unwrap();
+        store
+            .append_production_receipt(ProductionReceiptInput {
+                stage: "completed".into(),
+                payload: json!({
+                    "job_ref":"mc:original",
+                    "result":{
+                        "provenance_checked": true,
+                        "execution":{"provenance":{"provider_generation":7}},
+                        "data":{"job_ref":observed_job,"state":"failed"}
+                    }
+                }),
+                ..status.receipt
+            })
+            .unwrap();
+        if poll == 0 {
+            assert_eq!(visible_blocker(&store).as_ref(), Some(&acknowledged));
+        }
+    }
+    assert_eq!(visible_blocker(&store), None);
+    store.create_root_operation_budget(next_root()).unwrap();
+}
+
+#[test]
 fn preexisting_unresolved_dispatch_blocks_new_root_in_same_project() {
     let (_tmp, _path, mut store, project) = setup();
     let original = dispatch(&project, Uuid::nil(), "original-legacy", one()).receipt;

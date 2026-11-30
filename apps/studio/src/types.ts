@@ -428,6 +428,7 @@ export interface ProductionJobProjection {
   provider: string;
   root_request_id: string;
   source_profile_id?: string;
+  full_motion_render?: "segment" | "final_segment";
   generation: string;
   revision: number;
   state: ProductionJobState;

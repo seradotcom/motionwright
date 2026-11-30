@@ -62,15 +62,21 @@ pub fn authorize_original_motion_status(
     {
         return Err(deny("Owner native job observation is not source-bound"));
     }
+    let acknowledged_full_render = acknowledged_start.payload["full_motion_start"] == true
+        && matches!(
+            job.state,
+            ProductionJobState::Queued | ProductionJobState::Running
+        );
     if job.job_ref != requested_ref
         || job.provider != "driver:motion-canvas"
         || job.generation != project.generation
         || job.revision != project.revision
         || job.applicability != ProductionJobApplicability::Current
-        || !matches!(
-            job.state,
-            ProductionJobState::OutcomeUnknown | ProductionJobState::CancelRequested
-        )
+        || (!acknowledged_full_render
+            && !matches!(
+                job.state,
+                ProductionJobState::OutcomeUnknown | ProductionJobState::CancelRequested
+            ))
         || job.root_request_id != acknowledged_start.request_id
         || dispatch.request_id != acknowledged_start.request_id
         || dispatch.request_sha256 != acknowledged_start.request_sha256
@@ -305,6 +311,7 @@ mod tests {
             provider: "driver:motion-canvas".into(),
             root_request_id: start.request_id.clone(),
             source_profile_id: None,
+            full_motion_render: None,
             generation: project.generation,
             revision: project.revision,
             state: ProductionJobState::OutcomeUnknown,

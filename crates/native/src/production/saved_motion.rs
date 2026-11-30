@@ -227,7 +227,7 @@ impl SavedMotionReceiptContext {
         mutation: bool,
     ) -> NativeResult<()> {
         let stage = match (command, mutation) {
-            ("driver.motion-canvas.render.start", true) if self.index == 0 => "render-start",
+            ("driver.motion-canvas.render.start", true) => "render-start",
             (VERIFY, false) => "verify",
             _ => {
                 return Err(invalid(
@@ -718,17 +718,22 @@ impl ProductionCoordinator {
                 .map(|inventory| inventory.capture);
         };
         let status_prefix = format!("{prefix}:render-status:");
-        if wait.command != "driver.motion-canvas.render.status"
-            || wait.stage != "outcome_unknown"
-            || wait.payload["observation"] != MOTION_RENDER_WAIT_RECEIPT
-            || wait.payload["job_ref"].as_str() != Some(requested_job)
-            || !wait
+        let local_wait = wait.command == "driver.motion-canvas.render.status"
+            && wait.stage == "outcome_unknown"
+            && wait.payload["observation"] == MOTION_RENDER_WAIT_RECEIPT
+            && wait
                 .request_id
                 .strip_prefix(&status_prefix)
                 .is_some_and(|poll| {
                     poll.parse::<u32>()
                         .is_ok_and(|value| value.to_string() == poll)
-                })
+                });
+        let acknowledged_start = wait.command == "driver.motion-canvas.render.start"
+            && wait.stage == "completed"
+            && wait.payload["full_motion_start"] == true
+            && wait.request_id == start_request_id;
+        if (!local_wait && !acknowledged_start)
+            || wait.payload["job_ref"].as_str() != Some(requested_job)
         {
             return Err(invalid(
                 "The saved wait does not belong to this original job",
@@ -821,11 +826,16 @@ impl ProductionCoordinator {
         )?;
         let provider_generation = motion_render_generation(start.payload.get("result"))?;
         require_acknowledged_motion_job(job, requested_job, "recovery start")?;
-        if wait.payload["start_receipt_id"] != json!(start.id)
-            || wait.payload["provider_generation"].as_u64() != Some(provider_generation)
-            || wait.request_sha256
-                != request_digest(&wait.command, &json!({"job_ref":requested_job}))?
-        {
+        let status_command = "driver.motion-canvas.render.status";
+        let matches_wait = if local_wait {
+            wait.payload["start_receipt_id"] == json!(start.id)
+                && wait.payload["provider_generation"].as_u64() == Some(provider_generation)
+                && wait.request_sha256
+                    == request_digest(status_command, &json!({"job_ref":requested_job}))?
+        } else {
+            wait == *start
+        };
+        if !matches_wait {
             return Err(invalid(
                 "The saved wait has different original render provenance",
             ));
@@ -885,7 +895,7 @@ impl ProductionCoordinator {
 
         let status = scoped
             .client
-            .execute(&wait.command, json!({"job_ref":requested_job}), false)
+            .execute(status_command, json!({"job_ref":requested_job}), false)
             .await?
             .value;
         require_motion_render_generation(Some(&status), provider_generation)?;
@@ -968,9 +978,11 @@ impl ProductionCoordinator {
             &saved.evidence,
         )?;
         self.check_saved_motion_snapshot(&project, expected, &watermark)?;
-        self.service
-            .close_verified_motion_wait(&wait, proof.id, &watermark)
-            .map_err(storage_error)?;
+        if local_wait {
+            self.service
+                .close_verified_motion_wait(&wait, proof.id, &watermark)
+                .map_err(storage_error)?;
+        }
         saved.hint().map(Some)
     }
 

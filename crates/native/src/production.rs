@@ -3160,7 +3160,7 @@ pub struct ProductionCoordinator {
     #[cfg(test)]
     before_dispatch_admission: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     #[cfg(all(test, unix))]
-    expire_motion_wait_after_first_status: bool,
+    motion_wait_test_poll_limit: Option<u32>,
 }
 
 impl ProductionCoordinator {
@@ -3191,7 +3191,7 @@ impl ProductionCoordinator {
             #[cfg(test)]
             before_dispatch_admission: None,
             #[cfg(all(test, unix))]
-            expire_motion_wait_after_first_status: false,
+            motion_wait_test_poll_limit: None,
         })
     }
 
@@ -4007,17 +4007,13 @@ impl ProductionCoordinator {
 
         let apply_micros = motion_canvas_window::elapsed_micros(phase_started);
         let phase_started = std::time::Instant::now();
-        // Commit the complete source with the first start. A wait can end before
-        // any segment is verified, and later segments share this same Film.
-        let original_source = self
-            .saved_motion_capture
-            .as_ref()
-            .filter(|_| index == 0)
-            .map(|source| {
-                ReceiptDispatchContext::MotionStart(saved_motion::SavedMotionReceiptContext::new(
-                    source, index,
-                ))
-            });
+        // Retain each acknowledged full-render job with the source needed to
+        // bind a later status or verification to its original segment.
+        let original_source = self.saved_motion_capture.as_ref().map(|source| {
+            ReceiptDispatchContext::MotionStart(saved_motion::SavedMotionReceiptContext::new(
+                source, index,
+            ))
+        });
         let started = self
             .execute_with_receipt_origin_context(
                 project_id,
@@ -4071,8 +4067,7 @@ impl ProductionCoordinator {
         let terminal = loop {
             let wait_elapsed = Instant::now() >= deadline;
             #[cfg(all(test, unix))]
-            let wait_elapsed = wait_elapsed
-                || (self.expire_motion_wait_after_first_status && last_status.is_some());
+            let wait_elapsed = wait_elapsed || self.motion_wait_test_poll_limit == Some(poll);
             if wait_elapsed {
                 if let (Some(start_receipt_id), Some(status)) =
                     (start_receipt_id, last_status.as_ref())
@@ -5993,7 +5988,24 @@ impl ProductionCoordinator {
                 "Motion Canvas generation requires an original job observation",
             ));
         }
+        let full_motion_start =
+            command == "driver.motion-canvas.render.start" && motion_context.is_some();
         let check_motion_observation = |result: Option<&Value>| -> NativeResult<()> {
+            if full_motion_start {
+                motion_render_generation(result)?;
+                if !result.is_some_and(|value| {
+                    value["provenance_checked"] == true
+                        && value["data"]["job_ref"].as_str().is_some_and(|job| {
+                            !job.is_empty()
+                                && job.len() <= 512
+                                && job.bytes().all(|b| b.is_ascii_graphic())
+                        })
+                }) {
+                    return Err(unconfirmed_started_motion_render(backend(
+                        "Motion Canvas start did not acknowledge an original render job",
+                    )));
+                }
+            }
             if let Some(generation) = motion_generation {
                 require_motion_render_generation(result, generation)?;
             }
@@ -6311,6 +6323,11 @@ impl ProductionCoordinator {
                     "broker_request_id": result.request_id,
                     "job_ref": job_ref
                 }));
+                if full_motion_start && stage == "completed" {
+                    original_payload["full_motion_start"] = json!(true);
+                    original_payload["job_ref"] =
+                        original_payload["result"]["data"]["job_ref"].clone();
+                }
                 if let Some(binding) = media_binding {
                     original_payload["mutation"] = json!(mutation);
                     let historical = bound_error.as_ref().is_some_and(|error| {
