@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ChevronRight,
   CircleCheck,
   CircleDashed,
   Clock3,
@@ -7,7 +8,7 @@ import {
   Search,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import {
   closeOriginalMltProject, inspectMltCleanupInventory, productionJobs, productionJobsHistory,
   readOriginalNativeJobStatus, readSavedMotionJobCapture, recoverSavedMotionCapture,
@@ -107,11 +108,16 @@ function canOpenOriginalPreview(job: ProductionJobProjection): boolean {
     && /:motion:(0|[1-9]\d?):render-start$/.test(job.root_request_id);
 }
 
+type OriginalReadResult =
+  | { observation: OwnerMotionStatusObservation; error?: never }
+  | { error: string; observation?: never };
+
 export interface JobsReturnView {
   jobKey: string;
   launcher: "preview" | "profile";
   query: string;
   recent: { jobs: ProductionJobProjection[]; readAt: string | null; error: string | null };
+  originalReads: Record<string, OriginalReadResult>;
   history: {
     jobs: ProductionJobProjection[];
     cursor: ProductionJobsHistoryCursor | null;
@@ -123,19 +129,22 @@ export interface JobsReturnView {
 }
 
 function JobRow({
-  job, desktopMode, ownerReadBusy, ownerObservation, onReadOriginalStatus,
+  job, open, onSelect, desktopMode, readingOriginal, originalReadUnavailable, originalRead, onReadOriginalStatus,
   onCloseMlt, closeBusy, closePending, closure,
   onOpenPreview, previewBusy, previewPending, previewError, previewButtonRef,
   sourceProfile, onOpenProfile, profileButtonRef,
 }: {
   job: ProductionJobProjection;
+  open: boolean;
+  onSelect: (open: boolean) => void;
   sourceProfile?: string;
   onOpenProfile?: () => void;
   profileButtonRef?: Ref<HTMLButtonElement>;
   desktopMode: boolean;
-  ownerReadBusy: boolean;
-  ownerObservation: OwnerMotionStatusObservation | undefined;
-  onReadOriginalStatus: (job: ProductionJobProjection) => void;
+  readingOriginal: boolean;
+  originalReadUnavailable: boolean;
+  originalRead?: OriginalReadResult;
+  onReadOriginalStatus: (job: ProductionJobProjection, source: HTMLButtonElement) => void;
   onCloseMlt?: (job: ProductionJobProjection) => void;
   closeBusy: boolean;
   closePending: boolean;
@@ -146,107 +155,117 @@ function JobRow({
   previewError?: string;
   previewButtonRef?: Ref<HTMLButtonElement>;
 }) {
-  const progress = job.progress
-    ? job.progress.total == null
-      ? String(job.progress.completed)
-      : job.progress.completed + " / " + job.progress.total
-    : null;
+  const detailId = useId();
+  const rowButton = useRef<HTMLButtonElement>(null);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const statusButton = useRef<HTMLButtonElement>(null);
+  const statusResult = useRef<HTMLDivElement>(null);
+  const opening = useRef(false);
+  useEffect(() => {
+    if (open && opening.current) {
+      opening.current = false;
+      detailHeading.current?.focus();
+    }
+  }, [open]);
+  useEffect(() => {
+    if (originalRead && statusButton.current && document.activeElement === statusButton.current) {
+      statusResult.current?.focus();
+    }
+  }, [originalRead]);
+  const progress = job.progress && (job.progress.total == null
+    ? String(job.progress.completed) : job.progress.completed + " / " + job.progress.total);
+  const checkOriginal = desktopMode && job.applicability === "current" && job.provider === "driver:motion-canvas"
+    && (job.state === "outcome_unknown" || job.state === "cancel_requested");
+  const profile = sourceProfile ?? (job.source_profile_id ? "Profile " + shortRef(job.source_profile_id) : "Source profile unavailable");
+  const observation = originalRead?.observation;
+  const closeReceipt = () => {
+    onSelect(false);
+    rowButton.current?.focus();
+  };
 
   return (
-    <div className="jobs-ledger-row" role="row">
-      <div className="job-ref-cell" role="cell" data-column="Job">
-        <strong className="mono" title={job.job_ref}>{shortRef(job.job_ref)}</strong>
-        <span>
-          {job.local_observations} observation{job.local_observations === 1 ? "" : "s"}
-        </span>
-        {job.provider_generation != null && <span>Provider generation {job.provider_generation}</span>}
+    <div className="jobs-ledger-row" role="row" data-open={open || undefined}>
+      <div className="job-summary" role="cell">
+        <button type="button" ref={rowButton} className="job-open-receipt" aria-label={`Open receipt ${job.job_ref}`}
+          aria-expanded={open} aria-controls={open ? detailId : undefined}
+          onClick={() => { opening.current = !open; onSelect(!open); }}>
+          <ChevronRight size={15} aria-hidden="true" />
+          <span><strong title={job.job_ref}>{job.job_ref}</strong><small>{providerLabel(job.provider)}</small></span>
+        </button>
       </div>
-      <div role="cell" data-column="Provider">
-        <strong>{providerLabel(job.provider)}</strong>
-        <span className="mono">{job.provider}</span>
+      <div role="cell" className="job-row-state">
+        <span className={"job-state job-state-" + job.state}><StateMark state={job.state} />{stateLabels[job.state]}</span>
+        {job.applicability === "stale" && <small>STALE</small>}
+        {progress != null && <small>Progress {progress}</small>}
       </div>
-      <div role="cell" data-column="Execution">
-        <span className={"job-state job-state-" + job.state}>
-          <StateMark state={job.state} />
-          {stateLabels[job.state]}
-        </span>
-        {job.cancellation_requested && job.state !== "cancelled" && (
-          <span className="job-secondary-state">Cancellation is not confirmed</span>
-        )}
-        {desktopMode && job.applicability === "current"
-          && job.provider === "driver:motion-canvas"
-          && (job.state === "outcome_unknown" || job.state === "cancel_requested") && (
-            <button type="button" className="button compact"
-              aria-label="Check original native job status"
-              disabled={ownerReadBusy}
-              onClick={() => onReadOriginalStatus(job)}>
-              {ownerReadBusy ? "Reading original status…" : "Check original status"}
-            </button>
-          )}
-        {desktopMode && onCloseMlt && canCloseMlt(job) && (
-          <button type="button" className="button compact"
-            disabled={closeBusy || (closure !== undefined && closure !== "confirmation_unavailable")}
-            onClick={() => onCloseMlt(job)}>
-            {closePending ? "Waiting for Broker…" : "Request MLT project closure"}
-          </button>
-        )}
-        {closePending ? (
-          <span role="status" className="job-secondary-state">
+      <div role="cell" className="job-row-source" title={profile}>
+        <span className="job-revision">r{job.revision}</span><span>{profile}</span>
+      </div>
+      {open && <div role="cell" className="job-detail-cell">
+        <section id={detailId} className="job-detail" aria-labelledby={detailId + "-title"}>
+          <header className="job-detail-header">
+            <h3 id={detailId + "-title"} ref={detailHeading} tabIndex={-1}>{job.job_ref}</h3>
+            <span className={"job-state job-state-" + job.state}><StateMark state={job.state} />{stateLabels[job.state]}</span>
+            <p>r{job.revision} <span>{profile}</span></p>
+          </header>
+          {job.cancellation_requested && job.state !== "cancelled" && <p>Cancellation is not confirmed.</p>}
+          <dl className="job-detail-facts">
+            <div><dt>Provider</dt><dd>{providerLabel(job.provider)}</dd></div>
+            <div><dt>Applicability</dt><dd>{job.applicability === "current" ? "Applies to open revision" : "Historical result"}</dd></div>
+            <div><dt>{observationLabel(job)}</dt><dd>{observedAt(job.last_observed_at)}</dd></div>
+            {progress != null && <div><dt>Progress</dt><dd>{progress}</dd></div>}
+            <div><dt>Output</dt><dd>{job.result_available ? "Original result recorded. " : ""}
+              {job.artifact_available ? "Artifact recorded. Bytes unchecked in this view."
+                : job.result_available ? "No artifact recorded." : "No output recorded"}</dd></div>
+            <div><dt>Local observations</dt><dd>{job.local_observations}</dd></div>
+            {job.provider_generation != null && <div><dt>Provider generation</dt><dd>{job.provider_generation}</dd></div>}
+          </dl>
+          <details className="job-identities"><summary>Technical references</summary>
+            <dl className="job-detail-facts">
+              <div><dt>Provider ID</dt><dd className="mono">{job.provider}</dd></div>
+              <div><dt>Project generation</dt><dd className="mono">{job.generation}</dd></div>
+              {job.source_profile_id && <div><dt>Source profile ID</dt><dd className="mono">{job.source_profile_id}</dd></div>}
+            </dl>
+          </details>
+          {checkOriginal && <button type="button" className="button button-primary job-check-original" ref={statusButton}
+            aria-label="Check original native job status" aria-busy={readingOriginal} aria-disabled={originalReadUnavailable}
+            onClick={event => onReadOriginalStatus(job, event.currentTarget)}>
+            {readingOriginal ? "Reading original status…" : "Check original status"}
+          </button>}
+          {originalRead && <div ref={statusResult} tabIndex={-1} className="job-original-result"
+            role={originalRead.error ? "alert" : "status"}
+            aria-label={originalRead.error ? "Original native status read not confirmed" : "Original native job status observation"}>
+            {originalRead.error ? <><strong>Original status unavailable</strong><p>{originalRead.error}</p></> : observation && <>
+              <strong>{observation.broker_observed ? "Original provider status" : "Original status unavailable"}</strong>
+              <p>{observation.broker_observed
+                ? `Broker observation: ${observation.provider_state.replaceAll("_", " ")}. Original provider generation and job identity matched.`
+                : observation.diagnostic === "original_connection_changed"
+                  ? "Select the original Semwright connection to check this job."
+                  : "Original provider state was not confirmed."}</p>
+              <p>Read-only status. Results and media remain unverified. This check grants no retry permission.</p>
+            </>}
+          </div>}
+          <div className="job-detail-actions">
+            <button type="button" className="button compact" onClick={closeReceipt}><ArrowLeft size={14} aria-hidden="true" /> Back to receipts</button>
+            {onOpenProfile && <button type="button" className="button compact" ref={profileButtonRef}
+              onClick={onOpenProfile}>Open source profile</button>}
+            {desktopMode && canOpenOriginalPreview(job) && <button type="button" className="button compact"
+              ref={previewButtonRef} disabled={previewBusy} onClick={() => onOpenPreview(job)}>
+              {previewPending ? "Verifying original preview…" : "Open original preview"}
+            </button>}
+            {desktopMode && onCloseMlt && canCloseMlt(job) && <button type="button" className="button compact"
+              disabled={closeBusy || (closure !== undefined && closure !== "confirmation_unavailable")}
+              onClick={() => onCloseMlt(job)}>{closePending ? "Waiting for Broker…" : "Request MLT project closure"}</button>}
+          </div>
+          {previewError && <p className="job-secondary-state" role="alert">{previewError}</p>}
+          {closePending ? <p role="status" className="job-secondary-state">
             When prompted, answer in the original Semwright Broker approval console.
-          </span>
-        ) : closure && <span role="status" className="job-secondary-state">{mltCloseLabels[closure]}</span>}
-        {ownerObservation && (
-          <span role="status" aria-label="Original native job status observation"
-            className="job-secondary-state">
-            Broker observation: {ownerObservation.provider_state.replaceAll("_", " ")}.
-            {ownerObservation.broker_observed
-              ? " Original provider generation and job identity matched."
-              : ownerObservation.diagnostic === "original_connection_changed"
-                ? " Select the original Semwright connection to check this job."
-                : " Original provider state was not confirmed."}
-            {" "}This is read-only status only; no result, verified pixels,
-            mastered audio or automatic retry has been authorized.
-          </span>
-        )}
-      </div>
-      <div role="cell" data-column="Source">
-        <strong className="mono">r{job.revision}</strong>
-        <span className="mono" title={job.generation}>{job.generation.slice(0, 8)}…</span>
-        {job.source_profile_id ? <span title={sourceProfile ?? job.source_profile_id}>
-          {sourceProfile ?? "Profile " + shortRef(job.source_profile_id)}
-        </span> : <small className="job-source-unavailable">Source profile unavailable</small>}
-        {onOpenProfile && <button type="button" className="button compact job-profile-button" ref={profileButtonRef}
-          onClick={onOpenProfile}>Open source profile</button>}
-      </div>
-      <div role="cell" data-column="Applicability">
-        <span className={"job-applicability job-applicability-" + job.applicability}>
-          {job.applicability.toUpperCase()}
-        </span>
-        <span>{job.applicability === "current" ? "Applies to open revision" : "Historical result"}</span>
-      </div>
-      <div className="job-observation-cell" role="cell" data-column="Last observation">
-        <strong>{observationLabel(job)}</strong>
-        <span>{observedAt(job.last_observed_at)}</span>
-        <span>
-          {progress == null ? "No canonical progress reported" : "Progress " + progress}
-        </span>
-        {job.result_available && <span>Original result recorded</span>}
-        {job.artifact_available && <>
-          <span>Artifact recorded</span>
-          <span>Bytes unchecked in this view</span>
-        </>}
-        {desktopMode && canOpenOriginalPreview(job) && <>
-          <button type="button" className="button compact job-preview-button"
-            ref={previewButtonRef} disabled={previewBusy} onClick={() => onOpenPreview(job)}>
-            {previewPending ? "Verifying original preview…" : "Open original preview"}
-          </button>
-          {previewError && <span className="job-secondary-state" role="alert">{previewError}</span>}
-        </>}
-      </div>
+          </p> : closure && <p role="status" className="job-secondary-state">{mltCloseLabels[closure]}</p>}
+        </section>
+      </div>}
     </div>
   );
 }
-
 export default function ProductionJobsWorkspace({
   project,
   desktopMode,
@@ -255,6 +274,7 @@ export default function ProductionJobsWorkspace({
   returnView,
   onReturnViewFocused,
   onReturnToHybrid,
+  hybridProfileId,
 }: {
   project: Project;
   desktopMode: boolean;
@@ -263,11 +283,17 @@ export default function ProductionJobsWorkspace({
   returnView?: JobsReturnView;
   onReturnViewFocused?: () => void;
   onReturnToHybrid?: () => void;
+  hybridProfileId?: string;
 }) {
   const historyKey = [project.id, project.generation, project.active_branch, project.revision].join(":");
   const initialView = useRef({ historyKey, returnView });
   const restoredView = initialView.current.historyKey === historyKey ? initialView.current.returnView : undefined;
   const [query, setQuery] = useState(restoredView?.query ?? "");
+  const [selectedJobKey, setSelectedJobKey] = useState(restoredView?.jobKey ?? null);
+  const hybridProfile = project.deliverables.find(profile => profile.id === hybridProfileId);
+  const hybridScope = hybridProfile && `${historyKey}:${hybridProfile.id}`;
+  const [unfilteredScope, setUnfilteredScope] = useState<string>();
+  const filterByProfile = hybridProfile !== undefined && unfilteredScope !== hybridScope;
   const heading = useRef<HTMLHeadingElement>(null);
   const restoredButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -292,12 +318,10 @@ export default function ProductionJobsWorkspace({
   const [closingJobKey, setClosingJobKey] = useState<string | null>(null);
   const [closeError, setCloseError] = useState<string | null>(null);
   const [closures, setClosures] = useState<Record<string, MltCloseDisposition>>({});
+  const activeOwnerRead = useRef<{ scope: string; jobKey: string } | null>(null);
   const [ownerReadBusy, setOwnerReadBusy] = useState<string | null>(null);
-  const [ownerReadError, setOwnerReadError] = useState<string | null>(null);
-  const [ownerStatusByJob, setOwnerStatusByJob] = useState<Record<string, {
-    scope: string;
-    observation: OwnerMotionStatusObservation;
-  }>>({});
+  const [ownerReadResults, setOwnerReadResults] = useState(restoredView?.originalReads ?? {});
+  const [ownerReadAnnouncement, setOwnerReadAnnouncement] = useState("");
   const refreshRef = useRef<() => void>(() => {});
   const [historyOpen, setHistoryOpen] = useState(Boolean(restoredView?.history));
   const [historicalJobs, setHistoricalJobs] = useState<ProductionJobProjection[]>(restoredView?.history?.jobs ?? []);
@@ -419,9 +443,11 @@ export default function ProductionJobsWorkspace({
     setMltInventory(null);
     setMltInventoryBusy(false);
     setMltInventoryError(null);
+    activeOwnerRead.current = null;
     setOwnerReadBusy(null);
-    setOwnerReadError(null);
-    setOwnerStatusByJob({});
+    setOwnerReadResults(restoredView?.originalReads ?? {});
+    setOwnerReadAnnouncement("");
+    if (!restoredView) setSelectedJobKey(null);
     setLoading(desktopMode && !restoredView?.recent.readAt && !restoredView?.recent.error);
     setRefreshing(false);
     refreshRef.current = () => { void readReceipts(false); };
@@ -433,6 +459,7 @@ export default function ProductionJobsWorkspace({
 
     return () => {
       disposed = true;
+      activeOwnerRead.current = null;
       clearTimer();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       refreshRef.current = () => {};
@@ -509,18 +536,18 @@ export default function ProductionJobsWorkspace({
   // An explicit owner gesture issues one read-only Broker status request
   // for a locally acknowledged original job. It does not update durable
   // receipt projections or retry a native mutation.
-  async function readOwnerOriginal(job: ProductionJobProjection) {
-    if (!desktopMode || ownerReadBusy || job.applicability !== "current"
+  async function readOwnerOriginal(job: ProductionJobProjection, source: HTMLButtonElement) {
+    if (!desktopMode || activeOwnerRead.current || job.applicability !== "current"
       || job.provider !== "driver:motion-canvas"
       || job.generation !== project.generation || job.revision !== project.revision
       || !["outcome_unknown", "cancel_requested"].includes(job.state)) return;
-    const currentKey = historyKey;
-    const selectedJobKey = productionJobKey(project.id, job);
-    setOwnerReadBusy(selectedJobKey);
-    setOwnerReadError(null);
+    const ticket = { scope: historyKey, jobKey: productionJobKey(project.id, job) };
+    activeOwnerRead.current = ticket;
+    setOwnerReadBusy(ticket.jobKey);
+    setOwnerReadAnnouncement("");
+    let result: OriginalReadResult;
     try {
       const observation = await readOriginalNativeJobStatus(project, job.job_ref);
-      if (historyKeyRef.current !== currentKey) return;
       if (observation.job_ref !== job.job_ref
         || observation.schema !== "motionwright.v01-owner-native-status/1"
         || observation.source_authority_checked !== true
@@ -530,19 +557,19 @@ export default function ProductionJobsWorkspace({
         || observation.automatic_retry_permitted !== false) {
         throw new Error("Original source status returned untrusted evidence.");
       }
-      setOwnerStatusByJob((prior) => ({
-        ...prior,
-        [selectedJobKey]: { scope: currentKey, observation },
-      }));
+      result = { observation };
     } catch {
-      if (historyKeyRef.current === currentKey) {
-        setOwnerReadError("Original read-only status was not confirmed. The local job stays UNKNOWN or cancellation pending. Do not retry the render automatically.");
-      }
-    } finally {
-      if (historyKeyRef.current === currentKey) setOwnerReadBusy(null);
+      result = { error: "Original read-only status was not confirmed. Reconnect to the original provider. The saved job status still applies." };
+    }
+    if (activeOwnerRead.current !== ticket || historyKeyRef.current !== ticket.scope) return;
+    activeOwnerRead.current = null;
+    setOwnerReadBusy(null);
+    setOwnerReadResults(previous => ({ ...previous, [ticket.jobKey]: result }));
+    if (document.activeElement !== source) {
+      const status = result.observation?.broker_observed ? "Original provider status updated" : "Original status unavailable";
+      setOwnerReadAnnouncement(`${status} for ${shortRef(job.job_ref)}.`);
     }
   }
-
   function closureFor(job: ProductionJobProjection): MltCloseDisposition | undefined {
     const local = closures[productionJobKey(project.id, job)];
     const retained = job.mlt_closure?.disposition ?? undefined;
@@ -600,7 +627,7 @@ export default function ProductionJobsWorkspace({
 
   function rememberJobView(jobKey: string, launcher: JobsReturnView["launcher"]): JobsReturnView {
     return {
-      jobKey, launcher, query, recent: { jobs, readAt: lastReadAt, error },
+      jobKey, launcher, query, originalReads: ownerReadResults, recent: { jobs, readAt: lastReadAt, error },
       history: historyOpen ? {
         jobs: historicalJobs, cursor: historicalCursor, complete: historicalComplete,
         total: historicalTotal, readAt: historicalReadAt, error: historicalError,
@@ -650,30 +677,28 @@ export default function ProductionJobsWorkspace({
     }
   }
 
-  function originalStatusFor(job: ProductionJobProjection) {
-    const stored = ownerStatusByJob[productionJobKey(project.id, job)];
-    return stored?.scope === historyKey ? stored.observation : undefined;
-  }
-
   const sourceProfileFor = (job: ProductionJobProjection) => {
     if (job.applicability !== "current" || job.generation !== project.generation || job.revision !== project.revision) return;
     return project.deliverables.find(profile => profile.id === job.source_profile_id);
   };
   const receipts = historyOpen ? historicalJobs : jobs;
+  const profileReceipts = filterByProfile ? receipts.filter(job => job.source_profile_id === hybridProfile.id
+    && job.generation === project.generation && job.revision === project.revision && job.applicability === "current") : receipts;
   const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
-  const visibleJobs = terms.length === 0 ? receipts : receipts.filter(job => {
+  const visibleJobs = terms.length === 0 ? profileReceipts : profileReceipts.filter(job => {
     const text = normalizeEditorSearch([job.job_ref, providerLabel(job.provider), job.provider,
       stateLabels[job.state], "r" + job.revision, job.applicability, sourceProfileFor(job)?.name ?? ""].join(" "));
     return terms.every(term => text.includes(term));
   });
-  const recovery = nativeRecoveryWarning(project, receipts);
+  const recovery = nativeRecoveryWarning(project, profileReceipts);
   const waitingForFirstPage = historyOpen ? historicalLoading && historicalJobs.length === 0 : loading;
 
   return (
     <section className="jobs-workspace" aria-label="Production jobs">
       <header className="workspace-heading jobs-heading">
         <div>
-          <h2 ref={heading} tabIndex={-1}>Production jobs</h2>
+          <h2 ref={heading} tabIndex={-1}>{filterByProfile ? hybridProfile.name : "Production jobs"}</h2>
+          {filterByProfile && <p className="jobs-profile-context">Production jobs at r{project.revision}</p>}
         </div>
         <div className="jobs-heading-actions">
           {onReturnToHybrid && (
@@ -681,12 +706,16 @@ export default function ProductionJobsWorkspace({
               <ArrowLeft size={13} aria-hidden="true" /> Back to hybrid master
             </button>
           )}
+          {filterByProfile && <button type="button" className="button compact" onClick={() => {
+            setUnfilteredScope(hybridScope);
+            heading.current?.focus();
+          }}>Show all jobs</button>}
           <span className="count-label" aria-live="polite">
             {historyOpen
               ? historicalLoading && historicalJobs.length === 0
                 ? "Reading history…"
-                : historicalJobs.length + " / " + historicalTotal + " historical jobs"
-              : loading ? "Reading receipts…" : jobs.length + (jobs.length === 1 ? " job" : " jobs")}
+                : filterByProfile ? `${profileReceipts.length} matching jobs in loaded history` : historicalJobs.length + " / " + historicalTotal + " historical jobs"
+              : loading ? "Reading receipts…" : profileReceipts.length + (profileReceipts.length === 1 ? " job" : " jobs")}
           </span>
           {lastReadAt && <span className="jobs-read-at">Last refresh {observedAt(lastReadAt)}</span>}
           <button
@@ -753,12 +782,7 @@ export default function ProductionJobsWorkspace({
         </div>
       )}
       {closeError && <div className="jobs-inline-error" role="alert">{closeError}</div>}
-      {ownerReadError && (
-        <div className="jobs-inline-error" role="alert" aria-label="Original native status read not confirmed">
-          <TriangleAlert size={15} aria-hidden="true" />
-          <span>{ownerReadError}</span>
-        </div>
-      )}
+      <div className="sr-only" role="status" aria-live="polite">{ownerReadAnnouncement}</div>
       {historyOpen && (
         <div className="jobs-history-banner" role="region" aria-label="Historical production snapshot">
           <div>
@@ -799,7 +823,12 @@ export default function ProductionJobsWorkspace({
             onChange={event => setQuery(event.target.value)} />
         </label>
       </div>}
-      {!waitingForFirstPage && receipts.length > 0 && visibleJobs.length === 0 ? (
+      {!waitingForFirstPage && filterByProfile && profileReceipts.length === 0 ? (
+        <div className="jobs-empty" role="status">
+          <strong>{historyOpen ? "No matching receipts in the loaded history." : "No matching receipts in recent jobs."}</strong>
+          {historyOpen && historicalCursor && <span>Load older jobs to search more receipts.</span>}
+        </div>
+      ) : !waitingForFirstPage && receipts.length > 0 && visibleJobs.length === 0 ? (
         <div className="jobs-empty" role="status">
           <strong>No matching jobs in the loaded receipts.</strong>
           {historyOpen && historicalCursor && <span>Load older jobs to search more receipts.</span>}
@@ -825,25 +854,24 @@ export default function ProductionJobsWorkspace({
             aria-label={historyOpen ? "Historical production job receipts" : "Canonical production job receipts"}>
             <div className="jobs-ledger-row jobs-ledger-head" role="row">
               <span role="columnheader">Job</span>
-              <span role="columnheader">Provider</span>
-              <span role="columnheader">Execution</span>
-              <span role="columnheader">Source</span>
-              <span role="columnheader">Applicability</span>
-              <span role="columnheader">Last observation</span>
+              <span role="columnheader">Status</span>
+              <span role="columnheader" className="job-row-source">Source</span>
+              <span role="columnheader" className="sr-only">Receipt details</span>
             </div>
             {visibleJobs.map(job => {
               const jobKey = productionJobKey(project.id, job);
               const profile = sourceProfileFor(job);
               const restoredLauncher = restoredView?.jobKey === jobKey ? restoredView.launcher : null;
               const preview = currentPreviewRead?.jobKey === jobKey ? currentPreviewRead : null;
-              return <JobRow key={jobKey} job={job}
-                desktopMode={desktopMode} ownerReadBusy={ownerReadBusy !== null}
-                ownerObservation={originalStatusFor(job)}
+              return <JobRow key={jobKey} job={job} open={selectedJobKey === jobKey}
+                onSelect={open => setSelectedJobKey(open ? jobKey : null)}
+                desktopMode={desktopMode} readingOriginal={ownerReadBusy === jobKey}
+                originalReadUnavailable={ownerReadBusy !== null} originalRead={ownerReadResults[jobKey]}
                 onCloseMlt={historyOpen ? undefined : entry => { void requestMltClosure(entry); }}
                 closeBusy={closingJobKey !== null}
                 closePending={!historyOpen && closingJobKey === jobKey}
                 closure={closureFor(job)}
-                onReadOriginalStatus={entry => { void readOwnerOriginal(entry); }}
+                onReadOriginalStatus={(entry, source) => { void readOwnerOriginal(entry, source); }}
                 onOpenPreview={entry => { void openOriginalPreview(entry); }}
                 previewButtonRef={restoredLauncher === "preview" ? restoredButton : undefined}
                 previewBusy={currentPreviewRead?.busy === true}

@@ -431,6 +431,7 @@ test("an original Motion Canvas observation never decorates another provider or 
     const recent = page.getByRole("table", { name: "Canonical production job receipts" });
     await expect(recent.getByRole("row")).toHaveCount(5);
     const revision = await page.locator(".revision-chip").first().innerText();
+    await recent.getByRole("row").nth(1).getByRole("button", { name: /^Open receipt/ }).press("Enter");
     await expect(recent.getByRole("button", { name: "Check original native job status" })).toHaveCount(1);
     await recent.getByRole("button", { name: "Check original native job status" }).click();
     const evidenceName = "Original native job status observation";
@@ -447,7 +448,7 @@ test("an original Motion Canvas observation never decorates another provider or 
     const history = page.getByRole("table", { name: "Historical production job receipts" });
     await expect(history.getByRole("row")).toHaveCount(5);
     await expect(history.getByRole("row").nth(1).getByRole("status", { name: evidenceName }))
-      .toContainText("no result, verified pixels");
+      .toContainText("Results and media remain unverified.");
     for (let index = 2; index <= 4; index++) {
       await expect(history.getByRole("row").nth(index).getByRole("status", { name: evidenceName }))
         .toHaveCount(0);
