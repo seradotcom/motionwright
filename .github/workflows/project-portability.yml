@@ -212,7 +212,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'project_projection'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
       - name: Always verify selected export source and fast contracts
         if: github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'otio_export'
         shell: python

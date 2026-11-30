@@ -1255,7 +1255,7 @@ jobs:
             --source-evidence "$RUNNER_TEMP/linux-first-use-source-admitted"
       - name: Install Linux desktop bundling and system Python AT-SPI prerequisites
         timeout-minutes: 12
-        run: bash tooling/ci_linux_candidate_apt.sh libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg python3-gi gir1.2-atspi-2.0 at-spi2-core python3-venv bubblewrap libpipewire-0.3-dev pkg-config clang gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+        run: bash tooling/ci_linux_candidate_apt.sh libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg python3-gi gir1.2-atspi-2.0 at-spi2-core python3-venv bubblewrap libpipewire-0.3-dev pkg-config clang gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gtk3
       - name: Complete installed source controls on the pristine checkout
         id: installed_native_controls
         timeout-minutes: 6
@@ -1732,7 +1732,7 @@ jobs:
           save-if: ${{ github.event_name != 'workflow_dispatch' || inputs.verification_scope != 'linux_bundle' }}
       - name: Install Linux desktop bundling prerequisites
         timeout-minutes: 12
-        run: bash tooling/ci_linux_candidate_apt.sh libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+        run: bash tooling/ci_linux_candidate_apt.sh libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb x11-utils dbus-x11 python3 ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gtk3
       - name: Install locked Studio and Tauri CLI dependencies
         run: npm --prefix apps/studio ci --no-audit --no-fund
       - name: Build unsigned Linux candidate bundles
@@ -4667,7 +4667,7 @@ jobs:
             ffmpeg libpipewire-0.3-dev pkg-config clang fontconfig libcairo2-dev libpango1.0-dev \
             python3-dev python3-venv python3-gi python3-pip libwebkit2gtk-4.1-0 libfuse2 \
             gir1.2-atspi-2.0 gir1.2-gtk-3.0 at-spi2-core xvfb xauth x11-utils dbus-x11 \
-            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gtk3
           umask 077
           /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/aac31-venv"
           "$RUNNER_TEMP/aac31-venv/bin/python" -m pip install --disable-pip-version-check \

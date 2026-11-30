@@ -267,7 +267,7 @@ jobs:
       - name: Desktop build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
       - name: Execute exactly 74 selected source contracts
         run: |
           python3 -B -E -s tooling/ci_saved_original_mix.py --repo "$GITHUB_WORKSPACE" \
@@ -348,7 +348,7 @@ jobs:
           # Use signed Ubuntu packages; bounds apply to downloads, not
           # acceptance, authority, or release policy.
           timeout --signal=TERM --kill-after=30s 240s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-          timeout --signal=TERM --kill-after=30s 1080s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev python3-gi python3-cryptography gir1.2-atspi-2.0 gir1.2-gtk-3.0 at-spi2-core xvfb x11-utils dbus-x11 openbox gstreamer1.0-plugins-bad gstreamer1.0-tools
+          timeout --signal=TERM --kill-after=30s 1080s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev python3-gi python3-cryptography gir1.2-atspi-2.0 gir1.2-gtk-3.0 at-spi2-core xvfb x11-utils dbus-x11 openbox gstreamer1.0-plugins-bad gstreamer1.0-tools
       - name: Admit exact source and public recipient before Native
         id: admission
         shell: bash

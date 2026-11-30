@@ -1,10 +1,10 @@
 import { CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useLocalMediaElement } from "./audioReviewPlayback";
+import { pauseLocalMedia, useLocalMediaElement } from "./audioReviewPlayback";
 import type {NativeAvPlayback,SavedHybridTiming} from "./nativeAvMedia";
 import {streamClockIssue,type HybridMasterStreamClock} from "./hybridNative";
 import type {SavedMasterHint} from "./savedNativeMedia";
-import { readNativeAvAudioQc, prepareVerifiedNativeAvReview, prepareSavedNativeAvReview, prepareSavedNativeMuxReview, readNativeAudioQcReceiptInventory, readNativeAudioQcReceipt } from "./api";
+import { closeNativeAvPlayback, openNativeAvPlayback, readNativeAvAudioQc, prepareVerifiedNativeAvReview, prepareSavedNativeAvReview, prepareSavedNativeMuxReview, readNativeAudioQcReceiptInventory, readNativeAudioQcReceipt } from "./api";
 import {
   audioQcStatusLabel, audioQcUnavailableText, createNativeAvReadGuard,
   formatAudioMilli, nativeAvReadScope,
@@ -19,6 +19,7 @@ type NativeAvSource =
 type PlaybackState =
   | { kind: "loading" }
   | { kind: "ready"; url: string; recoverUnsupportedStream?: () => void }
+  | { kind: "native"; open: () => void; error?: string }
   | { kind: "unavailable"; message: string };
 
 const RECOVERED_DECODE_ERROR = "This WebView could not decode the recovered original MP4.";
@@ -97,6 +98,7 @@ export default function NativeAvReview({
     const ticket = guard.current.begin(readKey);
     let objectUrl: string | null = null;
     let fallbackStarted = false;
+    let nativeWindowRequested: string | undefined;
     const isCurrent = () => guard.current.isCurrent(ticket, visibleKey.current);
     function playBytes(bytes: Uint8Array) {
       const media = Uint8Array.from(bytes);
@@ -131,10 +133,32 @@ export default function NativeAvReview({
             storeTiming({ identity: timingKey, readKey, timing: source.savedHybridTiming });
           }
           const readSmallSavedMaster = source.readSmallSavedMaster;
+          const { nativeWindow, sha256: originalSha } = source;
+          function chooseNativeWindow(error?: string) {
+            if (!nativeWindow || !isCurrent()) return;
+            setPlayback({ kind: "native", error, open: () => {
+              if (!isCurrent() || nativeWindowRequested !== undefined) return;
+              pauseLocalMedia();
+              onMediaPlay?.();
+              nativeWindowRequested = nativeWindow.streamToken;
+              setPlayback({ kind: "loading" });
+              void openNativeAvPlayback(project, nativeWindow.streamToken, originalSha).then(() => {
+                nativeWindowRequested = undefined;
+                chooseNativeWindow();
+              }, () => {
+                nativeWindowRequested = undefined;
+                chooseNativeWindow("The original MP4 could not be played in the native window.");
+              });
+            } });
+          }
           setPlayback({ kind: "ready", url: source.url,
-            recoverUnsupportedStream: readSmallSavedMaster && (() => {
+            recoverUnsupportedStream: (readSmallSavedMaster || nativeWindow) && (() => {
               if (fallbackStarted || !isCurrent()) return;
               fallbackStarted = true;
+              if (!readSmallSavedMaster) {
+                chooseNativeWindow();
+                return;
+              }
               setPlayback({ kind: "loading" });
               void readSmallSavedMaster().then(bytes => {
                 if (isCurrent()) playBytes(bytes);
@@ -158,6 +182,8 @@ export default function NativeAvReview({
     return () => {
       guard.current.cancel(ticket);
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
+      if (nativeWindowRequested !== undefined)
+        void closeNativeAvPlayback(nativeWindowRequested).catch(() => {});
     };
   }, [readKey]);
 
@@ -268,6 +294,11 @@ export default function NativeAvReview({
             });
           }}
         />
+      ) : playback.kind === "native" ? (
+        <div className="native-av-review-state">
+          {playback.error && <span role="alert">{playback.error}</span>}
+          <button className="button compact" type="button" onClick={playback.open}>Open original in native player</button>
+        </div>
       ) : playback.kind === "loading" ? (
         <div className="native-av-review-state" role="status">
           <CircleDashed size={19} aria-hidden="true" />

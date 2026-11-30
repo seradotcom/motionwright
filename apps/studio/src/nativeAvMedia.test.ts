@@ -16,6 +16,14 @@ describe("original Native media playback",()=>{
       sizeBytes:32*1024*1024,sha256:scope.masterSha256});
     expect(parseNativeAvPlayback({...descriptor(),url:"motionwright-media://localhost/"+token},scope).kind).toBe("stream");
   });
+  it("admits a native window only for a bounded large original on the private Linux URI",()=>{
+    const native={...descriptor(),url:"motionwright-media://localhost/"+token,native_window:true};
+    expect(parseNativeAvPlayback(native,scope)).toMatchObject({kind:"stream",nativeWindow:{streamToken:token}});
+    for(const invalid of [
+      {...native,url:descriptor().url},{...native,size_bytes:16*1024*1024},
+      {...native,native_window:false},{...native,revision:8},{...native,path:"/private/master.mp4"},
+    ]) expect(()=>parseNativeAvPlayback(invalid,scope)).toThrow();
+  });
   it("rejects foreign project, revision, delivery and master without a source fallback",()=>{
     for(const patch of [{project_id:"other"},{generation:"other"},{revision:8},{export_token:"other"},
       {deliverable_id:"other"},{sha256:"b".repeat(64)}]){

@@ -11,6 +11,9 @@ function release(element: HTMLMediaElement | null): void {
   element.pause();
   if (owner === element) owner = null;
 }
+export function pauseLocalMedia(): void {
+  release(owner);
+}
 export function useLocalMediaElement<T extends HTMLMediaElement>() {
   const element = useRef<T | null>(null);
   const bind = useCallback((next: T | null) => {

@@ -1,0 +1,374 @@
+//! Linux playback on the already verified and retained original descriptor.
+use super::{
+    MAX_BROWSER_REVIEW_BYTES, MAX_RANGE_BYTES, NativeMasterDeliveryRegistry,
+    PreparedPlaybackRequest, ReadPermit, ReviewStream, ReviewStreams, UNAVAILABLE,
+};
+use crate::desktop_owner::{DesktopOwner, OwnerPhase};
+use gstreamer::{self as gst, prelude::*};
+use gstreamer_app as gst_app;
+use gtk::{glib, prelude::*};
+use motionwright_service::StudioService;
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use tauri::{AppHandle, Manager, async_runtime};
+use uuid::Uuid;
+
+const OWNER_WINDOW: &str = "main";
+const PLAYBACK_ERROR: &str = "The original MP4 could not be played in the native window.";
+const PLAYER_BUSY: &str = "Close the current native playback window before opening another.";
+const PIPELINE: &str = concat!(
+    "appsrc name=source format=bytes stream-type=random-access block=true max-bytes=4194304 ",
+    "! qtdemux name=demux ",
+    "demux.video_0 ! queue max-size-bytes=4194304 ! h264parse ! avdec_h264 ",
+    "! videoconvert ! gtksink name=picture ",
+    "demux.audio_0 ! queue max-size-bytes=4194304 ! aacparse ! avdec_aac ",
+    "! audioconvert ! audioresample ! autoaudiosink",
+);
+
+struct PlaybackSource {
+    owner: DesktopOwner,
+    service: StudioService,
+    deliveries: NativeMasterDeliveryRegistry,
+    streams: ReviewStreams,
+    stream: Arc<ReviewStream>,
+    stopped: AtomicBool,
+}
+
+impl PlaybackSource {
+    fn check_scope(&self) -> Result<OwnerPhase, String> {
+        let phase = self.owner.phase()?;
+        if self.stopped.load(Ordering::Acquire) {
+            return Err(UNAVAILABLE.into());
+        }
+        let project = self
+            .service
+            .project(self.stream.selection.project_id)
+            .map_err(|_| UNAVAILABLE)?;
+        let current = self
+            .streams
+            .resolve_stream(self.stream.token, &project, &self.deliveries)
+            .map_err(|_| UNAVAILABLE)?;
+        if !Arc::ptr_eq(&current, &self.stream) {
+            return Err(UNAVAILABLE.into());
+        }
+        Ok(phase)
+    }
+
+    fn read(&self, start: u64, requested: u32) -> Result<Vec<u8>, String> {
+        let _phase = self.check_scope()?;
+        let _read = self.streams.admit_read().ok_or(UNAVAILABLE)?;
+        if start > self.stream.size || requested == 0 || u64::from(requested) > MAX_RANGE_BYTES {
+            return Err(UNAVAILABLE.into());
+        }
+        if start == self.stream.size {
+            return Ok(Vec::new());
+        }
+        let end = start + u64::from(requested).min(self.stream.size - start) - 1;
+        let bytes = self
+            .stream
+            .read_range(start, end)
+            .map_err(|_| UNAVAILABLE)?;
+        let _published = self.check_scope()?;
+        Ok(bytes)
+    }
+}
+
+/// Cancel this prepared large-original stream. Normal player closure keeps the
+/// stream available for an explicit reopen while the review is still current.
+pub(crate) fn revoke(streams: &ReviewStreams, token: Uuid) -> Result<(), String> {
+    streams
+        .streams
+        .lock()
+        .map_err(|_| UNAVAILABLE)?
+        .retain(|entry| entry.token != token || entry.size <= MAX_BROWSER_REVIEW_BYTES);
+    Ok(())
+}
+
+pub(crate) async fn open(
+    owner: DesktopOwner,
+    app: AppHandle,
+    service: StudioService,
+    streams: ReviewStreams,
+    deliveries: NativeMasterDeliveryRegistry,
+    request: PreparedPlaybackRequest,
+) -> Result<(), String> {
+    let window = streams
+        .active_native_window
+        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+        .map(|_| ReadPermit(streams.active_native_window.clone()))
+        .map_err(|_| PLAYER_BUSY)?;
+    let source = crate::desktop_owner::spawn_blocking(owner.clone(), move || {
+        let project = service
+            .project(request.project_id)
+            .map_err(|_| UNAVAILABLE)?;
+        let stream = streams
+            .resolve_stream(request.stream_token, &project, &deliveries)
+            .map_err(|_| UNAVAILABLE)?;
+        if project.generation != request.generation
+            || project.revision != request.revision
+            || stream.sha256 != request.expected_master_sha256
+            || stream.size <= MAX_BROWSER_REVIEW_BYTES
+        {
+            return Err(UNAVAILABLE);
+        }
+        Ok(Arc::new(PlaybackSource {
+            owner,
+            service,
+            deliveries,
+            streams,
+            stream,
+            stopped: AtomicBool::new(false),
+        }))
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)??;
+
+    let app_on_main = app.clone();
+    let (completion, mut result) = async_runtime::channel(1);
+    app.run_on_main_thread(move || {
+        if let Err(error) = show(&app_on_main, source, window, completion.clone()) {
+            let _ = completion.try_send(Err(error));
+        }
+    })
+    .map_err(|_| PLAYBACK_ERROR)?;
+    result.recv().await.ok_or(PLAYBACK_ERROR)?
+}
+
+fn show(
+    app: &AppHandle,
+    source: Arc<PlaybackSource>,
+    window: ReadPermit,
+    completion: async_runtime::Sender<Result<(), String>>,
+) -> Result<(), String> {
+    source.owner.authorize_protocol(app, OWNER_WINDOW)?;
+    let _phase = source.check_scope()?;
+    let parent = app
+        .get_webview_window(OWNER_WINDOW)
+        .ok_or(PLAYBACK_ERROR)?
+        .gtk_window()
+        .map_err(|_| PLAYBACK_ERROR)?;
+    gst::init().map_err(|_| PLAYBACK_ERROR)?;
+    let pipeline = gst::parse::launch(PIPELINE)
+        .map_err(|_| PLAYBACK_ERROR)?
+        .downcast::<gst::Pipeline>()
+        .map_err(|_| PLAYBACK_ERROR)?;
+    let bus = pipeline.bus().ok_or(PLAYBACK_ERROR)?;
+    let input = pipeline
+        .by_name("source")
+        .and_then(|element| element.downcast::<gst_app::AppSrc>().ok())
+        .ok_or(PLAYBACK_ERROR)?;
+    let picture = pipeline
+        .by_name("picture")
+        .ok_or(PLAYBACK_ERROR)?
+        .property::<Option<gtk::Widget>>("widget")
+        .ok_or(PLAYBACK_ERROR)?;
+    let failed = Arc::new(AtomicBool::new(false));
+    connect_source(&input, source.clone(), failed.clone());
+
+    if pipeline.set_state(gst::State::Paused).is_err() {
+        let _ = pipeline.set_state(gst::State::Null);
+        return Err(PLAYBACK_ERROR.into());
+    }
+
+    let dialog = gtk::Dialog::builder()
+        .title("Original MP4 playback")
+        .transient_for(&parent)
+        .modal(true)
+        .destroy_with_parent(true)
+        .default_width(720)
+        .default_height(480)
+        .build();
+    let box_content = dialog.content_area();
+    box_content.pack_start(&picture, true, true, 0);
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let play = gtk::Button::with_label("Play");
+    let close = gtk::Button::with_label("Close");
+    let seek = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.01);
+    seek.set_draw_value(false);
+    if let Some(accessible) = seek.accessible() {
+        accessible.set_name("Playback position");
+    }
+    play.set_sensitive(false);
+    seek.set_sensitive(false);
+    controls.pack_start(&play, false, false, 0);
+    controls.pack_start(&seek, true, true, 0);
+    controls.pack_start(&close, false, false, 0);
+    box_content.pack_start(&controls, false, false, 8);
+
+    let playing = Rc::new(Cell::new(false));
+    let updating_position = Rc::new(Cell::new(false));
+    let closed = Rc::new(Cell::new(false));
+    let error = Rc::new(Cell::new(false));
+    let dialog_for_close = dialog.downgrade();
+    close.connect_clicked(move |_| {
+        if let Some(dialog) = dialog_for_close.upgrade() {
+            dialog.close();
+        }
+    });
+
+    {
+        let pipeline = pipeline.clone();
+        let playing = playing.clone();
+        let failed = failed.clone();
+        let source = source.clone();
+        play.connect_clicked(move |_| {
+            let Ok(_phase) = source.check_scope() else {
+                return;
+            };
+            let next = !playing.get();
+            let state = if next {
+                gst::State::Playing
+            } else {
+                gst::State::Paused
+            };
+            if pipeline.set_state(state).is_ok() {
+                playing.set(next);
+            } else {
+                failed.store(true, Ordering::Release);
+            }
+        });
+    }
+    {
+        let pipeline = pipeline.clone();
+        let updating_position = updating_position.clone();
+        let source = source.clone();
+        seek.connect_value_changed(move |seek| {
+            if !updating_position.get()
+                && let Ok(_phase) = source.check_scope()
+            {
+                let time = gst::ClockTime::from_mseconds((seek.value() * 1_000.0).round() as u64);
+                let _ =
+                    pipeline.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, time);
+            }
+        });
+    }
+    {
+        let pipeline = pipeline.clone();
+        let closed = closed.clone();
+        let error = error.clone();
+        let source = source.clone();
+        let window = Cell::new(Some(window));
+        dialog.connect_destroy(move |_| {
+            closed.set(true);
+            source.stopped.store(true, Ordering::Release);
+            let _ = pipeline.set_state(gst::State::Null);
+            let disposition = if error.get() {
+                Err(PLAYBACK_ERROR.into())
+            } else {
+                Ok(())
+            };
+            drop(window.take());
+            let _ = completion.try_send(disposition);
+        });
+    }
+
+    let app = app.clone();
+    let dialog_for_tick = dialog.downgrade();
+    let preroll_started = Instant::now();
+    glib::timeout_add_local(Duration::from_millis(200), move || {
+        let Some(dialog) = dialog_for_tick.upgrade().filter(|_| !closed.get()) else {
+            return glib::ControlFlow::Break;
+        };
+        if source.owner.authorize_protocol(&app, OWNER_WINDOW).is_err()
+            || source.check_scope().is_err()
+        {
+            dialog.close();
+            return glib::ControlFlow::Break;
+        }
+        let mut ended = false;
+        while let Some(message) = bus.pop() {
+            match message.view() {
+                gst::MessageView::Error(_) => failed.store(true, Ordering::Release),
+                gst::MessageView::Eos(_) => ended = true,
+                _ => {}
+            }
+        }
+        if failed.load(Ordering::Acquire)
+            || (!play.is_sensitive() && preroll_started.elapsed() >= Duration::from_secs(15))
+        {
+            error.set(true);
+            dialog.close();
+            return glib::ControlFlow::Break;
+        }
+        if ended {
+            playing.set(false);
+            let _ = pipeline.set_state(gst::State::Paused);
+            let _ = pipeline.seek_simple(gst::SeekFlags::FLUSH, gst::ClockTime::ZERO);
+        }
+        if let (Some(duration), Some(position)) = (
+            pipeline.query_duration::<gst::ClockTime>(),
+            pipeline.query_position::<gst::ClockTime>(),
+        ) {
+            let duration_secs = duration.mseconds() as f64 / 1_000.0;
+            if duration_secs > 0.0 {
+                play.set_sensitive(true);
+                seek.set_sensitive(true);
+                updating_position.set(true);
+                seek.set_range(0.0, duration_secs);
+                seek.set_value(position.mseconds() as f64 / 1_000.0);
+                updating_position.set(false);
+            }
+        }
+        play.set_label(if playing.get() { "Pause" } else { "Play" });
+        glib::ControlFlow::Continue
+    });
+    dialog.show_all();
+    Ok(())
+}
+
+fn connect_source(input: &gst_app::AppSrc, source: Arc<PlaybackSource>, failed: Arc<AtomicBool>) {
+    input.set_size(source.stream.size as i64);
+    let size = source.stream.size;
+    let position = Arc::new(AtomicU64::new(0));
+    let seek_position = position.clone();
+    input.set_callbacks(
+        gst_app::AppSrcCallbacks::builder()
+            .seek_data(move |_, offset| {
+                if offset > size {
+                    return false;
+                }
+                seek_position.store(offset, Ordering::Release);
+                true
+            })
+            .need_data(move |input, requested| {
+                let start = position.load(Ordering::Acquire);
+                match source.read(start, requested) {
+                    Ok(bytes) if !bytes.is_empty() => {
+                        let end = start + bytes.len() as u64;
+                        if position
+                            .compare_exchange(start, end, Ordering::AcqRel, Ordering::Acquire)
+                            .is_err()
+                        {
+                            return;
+                        }
+                        let mut buffer = gst::Buffer::from_mut_slice(bytes);
+                        if let Some(buffer) = buffer.get_mut() {
+                            buffer.set_offset(start);
+                            buffer.set_offset_end(end);
+                        }
+                        if input
+                            .push_buffer(buffer)
+                            .is_err_and(|error| error != gst::FlowError::Flushing)
+                        {
+                            failed.store(true, Ordering::Release);
+                        }
+                    }
+                    Ok(_) => {
+                        let _ = input.end_of_stream();
+                    }
+                    Err(_) => {
+                        failed.store(true, Ordering::Release);
+                        let _ = input.end_of_stream();
+                    }
+                }
+            })
+            .build(),
+    );
+}
