@@ -123,4 +123,5 @@ class InstalledRuntimeCompatibilityTests(unittest.TestCase):
         self.assertIn("inputs.verification_scope == 'installed-cli-compatibility'", workflow)
         self.assertEqual(workflow.count("inputs.verification_scope != 'installed-cli-compatibility'"), 2)
         self.assertIn("source_sha || github.sha", workflow)
+        self.assertIn(f"ref: {inputs.PRODUCT}\n", workflow.split("  linux-runtime-compatibility:\n")[1])
         self.assertIn("tooling/linux_installed_runtime_compatibility_ci.py observe --product-checkout ../p", workflow)
