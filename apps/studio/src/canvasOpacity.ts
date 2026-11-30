@@ -1,4 +1,5 @@
 import type { CanvasKeyframe, CanvasNode, RationalTime, Scene } from "./types";
+import { keyframeFitsSceneDuration } from "./canvasMotion";
 
 export const MAX_NATIVE_OPACITY_KEYS = 8;
 export type CanvasOpacitySpan = {
@@ -13,9 +14,9 @@ export function exactCanvasOpacitySpans(node: CanvasNode, scene: Pick<Scene, "du
   const alpha = node.keyframes.filter(key => key.property === "opacity");
   if (!alpha.length) return null;
   const fail = (): never => {
-    throw new Error("Use 2 to 8 frame-aligned opacity keys with values 0 or 1; partial alpha and held jumps are unsupported.");
+    throw new Error("Use up to 8 frame-aligned opacity keys with values 0 or 1; partial alpha and held jumps are unsupported.");
   };
-  if (alpha.length < 2 || alpha.length > MAX_NATIVE_OPACITY_KEYS || node.opacity !== 1) return fail();
+  if (alpha.length > MAX_NATIVE_OPACITY_KEYS || node.opacity !== 1) return fail();
   const rational = (at: RationalTime): [bigint, bigint] => {
     if (!/^(0|[1-9][0-9]{0,18})$/.test(at.num) || !/^[1-9][0-9]{0,18}$/.test(at.den)) return fail();
     const num = BigInt(at.num), den = BigInt(at.den), limit = 9223372036854775807n;
@@ -31,7 +32,7 @@ export function exactCanvasOpacitySpans(node: CanvasNode, scene: Pick<Scene, "du
   };
   let keys: CanvasKeyframe[];
   try {
-    const [num, den] = rational(fps), [durationNum, durationDen] = rational(scene.duration);
+    const [num, den] = rational(fps), [durationNum] = rational(scene.duration);
     if (num <= 0n || durationNum <= 0n) return fail();
     for (const key of alpha) rational(key.at);
     keys = [...alpha].sort(compare);
@@ -40,7 +41,7 @@ export function exactCanvasOpacitySpans(node: CanvasNode, scene: Pick<Scene, "du
       const key = keys[index], [atNum, atDen] = rational(key.at);
       const numerator = atNum * num, denominator = atDen * den;
       if (numerator % denominator !== 0n || numerator / denominator > 36000n ||
-          atNum * durationDen >= durationNum * atDen || ![0, 1].includes(key.value) ||
+          !keyframeFitsSceneDuration(key, scene.duration) || ![0, 1].includes(key.value) ||
           !["linear", "ease_out_cubic", "ease_in_out", "hold"].includes(key.interpolation) ||
           (index > 0 && compare(keys[index - 1], key) >= 0)) return fail();
     }

@@ -308,7 +308,8 @@ fn sampled_motion_extra_spans(scene: &Scene, fps: RationalTime) -> NativeResult<
             let intervals = native_opacity_spans(opacity, scene, fps)?.unwrap_or_default();
             if opacity_track_needs_frame_samples(&intervals) {
                 let frames = intervals.iter().try_fold(0, |total, span| {
-                    easing_interval_frames(span.start, span.end, fps).map(|frames| total + frames)
+                    easing_interval_frames(span.start, span.end, fps)
+                        .map(|frames| total + frames - usize::from(span.end == scene.duration))
                 })?;
                 extra += frames.saturating_sub(keys.len().saturating_sub(1));
             }
@@ -781,12 +782,13 @@ fn native_exact_opacity_fade(
         let quarter = RationalTime::new(frame.num, 4 * frame.den).map_err(|_| fail())?;
         for interval in intervals {
             let count = easing_interval_frames(interval.start, interval.end, fps)?;
-            if fades.len() + count > MAX_TEMPORAL_SPANS {
+            let visible_samples = count - usize::from(interval.end == scene.duration);
+            if fades.len() + visible_samples > MAX_TEMPORAL_SPANS {
                 return Err(unsupported(
                     "Opacity samples exceed the canonical Film span budget",
                 ));
             }
-            for index in 1..=count {
+            for index in 1..=visible_samples {
                 let at = add(
                     interval.start,
                     output_frame_offset(frame, index)?,
@@ -7406,6 +7408,77 @@ mod tests {
     }
 
     #[test]
+    fn native_film_preserves_binary_opacity_at_a_scene_split() {
+        use semwright_motion_authoring::{Channel, NativeOp};
+
+        for (opacity, interpolation, samples) in [
+            (1.0, MotionInterpolation::Linear, 1),
+            (0.0, MotionInterpolation::EaseOutCubic, 1),
+            (0.0, MotionInterpolation::EaseInOut, 29),
+        ] {
+            let mut project = fixture_project();
+            let scene_id = project.scenes[0].id;
+            let at = RationalTime::new(1, 1).unwrap();
+            let node = &mut project.scenes[0].nodes[0];
+            let left_id = subject_id(node.id, None);
+            set_exact_linear_opacity_keys(node);
+            node.keyframes[0].value = 1.0 - opacity;
+            node.keyframes[1].value = opacity;
+            node.keyframes[1].interpolation = interpolation;
+            project
+                .apply_change(&Change::SplitScene {
+                    scene_id,
+                    right_scene_id: Uuid::now_v7(),
+                    at,
+                })
+                .unwrap();
+
+            let segment = &build_motion_canvas_segments(
+                &project,
+                project.deliverables[0].id,
+                &fixture_options(&project),
+            )
+            .unwrap()[0];
+            assert_eq!(segment.frame_count, 90);
+            let right_id = subject_id(project.scenes[1].nodes[0].id, None);
+            let subjects: Vec<_> = segment
+                .film
+                .shots()
+                .flat_map(|shot| &shot.subjects)
+                .collect();
+            assert_eq!(
+                subjects
+                    .iter()
+                    .find(|subject| subject.id == left_id)
+                    .unwrap()
+                    .initially_visible,
+                opacity == 0.0
+            );
+            assert_eq!(
+                subjects
+                    .iter()
+                    .find(|subject| subject.id == right_id)
+                    .unwrap()
+                    .initially_visible,
+                opacity == 1.0
+            );
+            let plan = realize(&segment.film).unwrap();
+            let opacity_writes: Vec<_> = plan.instructions.iter().filter(|instruction| {
+                matches!(&instruction.operation, NativeOp::Tween { target, channel: Channel::Opacity, .. }
+                    if target == &left_id || target == &right_id)
+            }).collect();
+            assert_eq!(opacity_writes.len(), samples);
+            for instruction in opacity_writes {
+                assert!(instruction.start < at);
+                assert!(instruction.start.checked_add(instruction.duration).unwrap() <= at);
+                assert!(
+                    matches!(&instruction.operation, NativeOp::Tween { target, .. } if target == &left_id)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn noncanonical_linear_opacity_keys_fail_without_approximation() {
         let mut baseline = fixture_project();
         set_exact_linear_opacity_keys(&mut baseline.scenes[0].nodes[0]);
@@ -7470,7 +7543,7 @@ mod tests {
         let mut parented = baseline.clone();
         parented.scenes[0].nodes[0].parent_id = Some(Uuid::now_v7());
         let mut exceeded_scene = baseline.clone();
-        exceeded_scene.scenes[0].nodes[0].keyframes[1].at = exceeded_scene.scenes[0].duration;
+        exceeded_scene.scenes[0].nodes[0].keyframes[1].at = RationalTime::new(3, 1).unwrap();
 
         for variant in [
             off_frame,

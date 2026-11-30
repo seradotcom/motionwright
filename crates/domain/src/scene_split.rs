@@ -63,37 +63,45 @@ fn split_node_motion(
         let previous = channel[..middle].last();
         let start = previous.map_or(RationalTime::ZERO, |key| key.at);
         let value = previous.map_or(*left.motion_value_mut(property), |key| key.value);
+        let can_end_at_cut = channel.get(middle).is_some_and(|next| {
+            next.interpolation != MotionInterpolation::Hold
+                && if property == MotionProperty::Opacity {
+                    cut == next.at
+                        && next.fits_scene_duration(cut)
+                        && (value == 0.0 || value == 1.0)
+                        && left.opacity == 1.0
+                } else {
+                    cut == next.at || next.interpolation == MotionInterpolation::Linear
+                }
+        });
         if let Some(next) = channel.get(middle)
             && next.value != value
+            && next.interpolation != MotionInterpolation::Hold
         {
-            match next.interpolation {
-                MotionInterpolation::Hold => {}
-                curve
-                    if property != MotionProperty::Opacity
-                        && (curve == MotionInterpolation::Linear || cut == next.at) =>
-                {
-                    cut_intervals.insert((start, next.at));
-                }
-                _ => {
-                    return Err(DomainError::Invalid(format!(
-                        "The cut crosses a changing motion curve on “{}”. Choose a frame where that property holds.",
-                        left.name
-                    )));
-                }
+            if !can_end_at_cut {
+                return Err(DomainError::Invalid(format!(
+                    "The cut crosses a changing motion curve on “{}”. Choose a cut at a supported keyframe or where that property holds.",
+                    left.name
+                )));
+            }
+            if property != MotionProperty::Opacity {
+                cut_intervals.insert((start, next.at));
             }
         }
-        channels.push((property, channel, middle, start, value));
+        channels.push((property, channel, middle, start, value, can_end_at_cut));
     }
 
-    for (property, channel, middle, start, value) in channels {
+    for (property, channel, middle, start, value, can_end_at_cut) in channels {
         let next = channel.get(middle).copied();
         let mut seam_value = value;
         // Keep constant channels with matching times, such as Y in an X/Y move.
         if let Some(next) = next
-            && property != MotionProperty::Opacity
-            && next.interpolation != MotionInterpolation::Hold
-            && (next.interpolation == MotionInterpolation::Linear || cut == next.at)
-            && cut_intervals.contains(&(start, next.at))
+            && can_end_at_cut
+            && if property == MotionProperty::Opacity {
+                next.value != value
+            } else {
+                cut_intervals.contains(&(start, next.at))
+            }
         {
             if cut == next.at {
                 seam_value = next.value;
@@ -178,10 +186,25 @@ fn normalize_split_pose(node: &mut CanvasNode) {
             }
         }
         if all_static {
-            for (property, value) in static_values {
-                *node.motion_value_mut(property) = value;
-            }
             keys.retain(|key| !group.contains(&key.property));
+            for (property, value) in static_values {
+                if property == MotionProperty::Opacity && value == 0.0 && node.opacity == 1.0 {
+                    // Native has a binary initial-visibility flag. Keep the
+                    // hidden pose at time zero without inventing another fade.
+                    let index = keys.partition_point(|key| key.at == RationalTime::ZERO);
+                    keys.insert(
+                        index,
+                        CanvasKeyframe {
+                            at: RationalTime::ZERO,
+                            property,
+                            value,
+                            interpolation: MotionInterpolation::Linear,
+                        },
+                    );
+                } else {
+                    *node.motion_value_mut(property) = value;
+                }
+            }
         }
     }
     node.keyframes = keys;

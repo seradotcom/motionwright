@@ -582,7 +582,7 @@ fn scene_split_rebases_held_motion_without_changing_its_poses_or_sampling_clock(
         at,
     };
     for (request, at, reason) in [
-        ("reject-interpolation-cut", time(1, 1), "crosses a changing"),
+        ("reject-interpolation-cut", time(1, 2), "crosses a changing"),
         ("reject-off-grid-cut", time(201, 100), "output frame"),
     ] {
         let result = service.apply(original.id, &original.stamp(), request, &split(at));
@@ -614,6 +614,83 @@ fn scene_split_rebases_held_motion_without_changing_its_poses_or_sampling_clock(
     assert_eq!(b.opacity, 1.0);
     assert_eq!(saved.scenes[1].start, time(2, 1));
     assert_eq!(&saved.scenes[2..], &original.scenes[1..]);
+    assert_eq!(
+        service
+            .history(original.id, original.revision, 4)
+            .unwrap()
+            .len(),
+        1
+    );
+    drop(service);
+    let reopened = StudioService::open(&database).unwrap();
+    assert_eq!(reopened.project(saved.id).unwrap(), saved);
+}
+
+#[test]
+fn scene_split_persists_binary_opacity_at_the_cut() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("opacity-split.sqlite3");
+    let service = StudioService::open(&database).unwrap();
+    let initial = project(&service);
+    let source_id = initial.scenes[0].id;
+    let continuation_id = uuid::Uuid::new_v4();
+    let node_id = uuid::Uuid::new_v4();
+    let cut = time(1, 1);
+    let pose = |at, value, interpolation| CanvasKeyframe {
+        at,
+        property: MotionProperty::Opacity,
+        value,
+        interpolation,
+    };
+    let linear = MotionInterpolation::Linear;
+    let ease = MotionInterpolation::EaseOutCubic;
+    let original = apply(
+        &service,
+        &initial,
+        "author-fade",
+        Change::AddCanvasNode {
+            scene_id: source_id,
+            node: CanvasNode {
+                id: node_id,
+                name: "Fading callout".into(),
+                kind: "rectangle".into(),
+                parent_id: None,
+                x: 90.0,
+                y: 20.0,
+                width: 300.0,
+                height: 80.0,
+                rotation_deg: 0.0,
+                opacity: 1.0,
+                text: None,
+                coordinate_space: CoordinateSpace::ProjectPixels,
+                z_index: 0,
+                style: NodeStyle::default(),
+                relations: vec![],
+                property_locks: Default::default(),
+                keyframes: vec![pose(RationalTime::ZERO, 1.0, linear), pose(cut, 0.0, ease)],
+            },
+        },
+    );
+    let saved = apply(
+        &service,
+        &original,
+        "split-at-fade-end",
+        Change::SplitScene {
+            scene_id: source_id,
+            right_scene_id: continuation_id,
+            at: cut,
+        },
+    );
+    let left = &saved.scenes[0];
+    let right = &saved.scenes[1];
+    assert_eq!(left.duration, cut);
+    assert_eq!(right.start, cut);
+    assert_eq!(left.nodes[0], original.scenes[0].nodes[0]);
+    assert_eq!(right.nodes[0].opacity, 1.0);
+    assert_eq!(
+        right.nodes[0].keyframes,
+        vec![pose(RationalTime::ZERO, 0.0, linear)]
+    );
     assert_eq!(
         service
             .history(original.id, original.revision, 4)

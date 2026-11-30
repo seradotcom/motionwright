@@ -38,6 +38,16 @@ describe("exact Native visibility intervals", () => {
     expect(previewTransform(node,1001/12000).opacity).toBeCloseTo(.15625, 12);
     expect(previewTransform(node,.5).opacity).toBe(1);
   });
+  it("accepts a terminal binary fade and a hidden continuation on the same output clock", () => {
+    const {node, fps} = source();
+    const duration = node.keyframes[3].at;
+    expect(exactCanvasOpacitySpans(node, {duration}, fps)?.at(-1))
+      .toMatchObject({end: duration, to: 0, curve: "linear"});
+    node.keyframes = [{...node.keyframes[0]}];
+    expect(exactCanvasOpacitySpans(node, {duration}, fps)).toEqual([]);
+    expect(previewTransform(node, 0).opacity).toBe(0);
+    expect(previewTransform(node, 0.9).opacity).toBe(0);
+  });
   it("rejects partial alpha, held jumps, duplicates, bad curves, off-frame and excess source keys", () => {
     const edits = [
       (n:ReturnType<typeof source>["node"])=>{n.keyframes[1].value=.6;},
@@ -45,7 +55,7 @@ describe("exact Native visibility intervals", () => {
       (n:ReturnType<typeof source>["node"])=>{n.keyframes.push(structuredClone(n.keyframes[1]));},
       (n:ReturnType<typeof source>["node"])=>{n.keyframes[0].interpolation="ease_in_out";},
       (n:ReturnType<typeof source>["node"])=>{n.keyframes[1].at={num:"1",den:"7"};},
-      (n:ReturnType<typeof source>["node"])=>{n.keyframes[3].at={num:"2",den:"1"};},
+      (n:ReturnType<typeof source>["node"])=>{n.keyframes[3].at={num:"3003",den:"1000"};},
       (n:ReturnType<typeof source>["node"])=>{n.keyframes.push(...Array(5).fill(n.keyframes[0]));},
     ];
     for (const edit of edits) {

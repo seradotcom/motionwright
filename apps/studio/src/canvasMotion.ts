@@ -18,14 +18,15 @@ export function nativeStaticShapeRotation(node: CanvasNode): boolean {
 }
 
 export function keyframeFitsSceneDuration(
-  key: Pick<CanvasKeyframe, "at" | "property" | "interpolation">,
+  key: Pick<CanvasKeyframe, "at" | "property" | "interpolation" | "value">,
   duration: RationalTime,
 ): boolean {
   const numerator = BigInt(key.at.num);
   const denominator = BigInt(key.at.den);
   if (numerator < 0n || denominator <= 0n) return false;
   const delta = numerator * BigInt(duration.den) - BigInt(duration.num) * denominator;
-  return delta < 0n || (delta === 0n && key.interpolation !== "hold" && key.property !== "opacity");
+  return delta < 0n || (delta === 0n && key.interpolation !== "hold"
+    && (key.property !== "opacity" || key.value === 0 || key.value === 1));
 }
 
 export const motionProperties: MotionProperty[] = ["x", "y", "width", "height", "rotation_deg", "opacity"];

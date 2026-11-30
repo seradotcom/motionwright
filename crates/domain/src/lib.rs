@@ -226,6 +226,7 @@ impl CanvasNode {
         // A zero key owns the initial pose. Keep the base geometry aligned
         // with the terminal key so the same motion can still project to Film.
         if key.at == duration
+            && key.property != MotionProperty::Opacity
             && self.keyframes.iter().any(|previous| {
                 previous.at == RationalTime::ZERO && previous.property == key.property
             })

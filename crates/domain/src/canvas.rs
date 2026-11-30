@@ -274,13 +274,15 @@ pub struct CanvasKeyframe {
 }
 
 impl CanvasKeyframe {
-    /// A terminal geometry tween key defines the interpolation endpoint.
+    /// A terminal tween key defines the endpoint for geometry or binary opacity.
     /// The scene's presentation interval remains half-open.
     pub fn fits_scene_duration(&self, duration: RationalTime) -> bool {
         self.at < duration
             || self.at == duration
                 && self.interpolation != MotionInterpolation::Hold
-                && self.property != MotionProperty::Opacity
+                && (self.property != MotionProperty::Opacity
+                    || self.value == 0.0
+                    || self.value == 1.0)
     }
 
     pub fn validate(&self) -> Result<()> {
