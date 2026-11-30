@@ -452,6 +452,10 @@ def main() -> None:
             ("ffprobe-root", ffprobe, False),
             ("ffmpeg-root", ffmpeg, False),
         ]
+        allowed = ["driver:motion-canvas", "driver:mlt-video"]
+        if WAIT_TEST_BIN and WAIT_CUTOFF == "font-prepared":
+            # The bound transport and its nested driver command are authorized separately.
+            allowed.append("providers.execute_bound")
         config_lines = [
             "drivers = [" + ", ".join(
                 json.dumps(str(path)) for path in [manifest_path, mlt_manifest_path]
@@ -460,7 +464,7 @@ def main() -> None:
             "",
             "[policy]",
             'profile = "observe"',
-            'allow = ["driver:motion-canvas", "driver:mlt-video"]',
+            "allow = " + json.dumps(allowed),
         ]
         for name, path, write in grants:
             config_lines.extend(

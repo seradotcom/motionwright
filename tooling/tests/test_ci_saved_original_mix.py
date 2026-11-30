@@ -682,10 +682,15 @@ commands.deny = ["bootstrap"]
                                          {"test": "original Git inventory; no Native effects"})
 
     def test_source_roster_and_independent_provider_byte_expectations(self):
-        # Exact 121-command local owner surface. The separate
-        # registration/capability test compares every command identity.
-        self.assertEqual(len(self.policy), 121)
-        self.assertEqual(sum(map(len, self.policy.values())), 54684)
+        # The registration/capability test compares every command identity.
+        self.assertEqual(len(self.policy), 123)
+        self.assertEqual(sum(map(len, self.policy.values())), 55590)
+        self.assertEqual(hashlib.sha256(
+            self.policy[gate.GENERATED_PERMISSION_ROOT + "native_production_admission.toml"]).hexdigest(),
+            "02c313949a8140c43da52445960e664b426a4bc646f6ec7ec59e40cab35019b2")
+        self.assertEqual(hashlib.sha256(
+            self.policy[gate.GENERATED_PERMISSION_ROOT + "verify_saved_motion_wait.toml"]).hexdigest(),
+            "b975cd9bcb5d346ffaf8a30eacfaba3f11055df5ecad3659b1e05725695e8161")
         self.assertEqual(self.policy[gate.GENERATED_PERMISSION_ROOT + "bootstrap.toml"], self.BOOTSTRAP)
         self.assertEqual(hashlib.sha256(self.BOOTSTRAP).hexdigest(),
                          "e249330f5e035d21dbf7ed00caa59fd1795c8f9500d4e5c5da7d8f989eb21c3e")
