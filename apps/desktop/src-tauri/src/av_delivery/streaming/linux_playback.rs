@@ -154,23 +154,8 @@ fn show(
         .ok_or(PLAYBACK_ERROR)?
         .gtk_window()
         .map_err(|_| PLAYBACK_ERROR)?;
-    gst::init().map_err(|_| PLAYBACK_ERROR)?;
-    let pipeline = gst::parse::launch(PIPELINE)
-        .map_err(|_| PLAYBACK_ERROR)?
-        .downcast::<gst::Pipeline>()
-        .map_err(|_| PLAYBACK_ERROR)?;
+    let (pipeline, picture, failed) = create_pipeline(source.clone())?;
     let bus = pipeline.bus().ok_or(PLAYBACK_ERROR)?;
-    let input = pipeline
-        .by_name("source")
-        .and_then(|element| element.downcast::<gst_app::AppSrc>().ok())
-        .ok_or(PLAYBACK_ERROR)?;
-    let picture = pipeline
-        .by_name("picture")
-        .ok_or(PLAYBACK_ERROR)?
-        .property::<Option<gtk::Widget>>("widget")
-        .ok_or(PLAYBACK_ERROR)?;
-    let failed = Arc::new(AtomicBool::new(false));
-    connect_source(&input, source.clone(), failed.clone());
 
     if pipeline.set_state(gst::State::Paused).is_err() {
         let _ = pipeline.set_state(gst::State::Null);
@@ -323,6 +308,28 @@ fn show(
     Ok(())
 }
 
+fn create_pipeline(
+    source: Arc<PlaybackSource>,
+) -> Result<(gst::Pipeline, gtk::Widget, Arc<AtomicBool>), String> {
+    gst::init().map_err(|_| PLAYBACK_ERROR)?;
+    let pipeline = gst::parse::launch(PIPELINE)
+        .map_err(|_| PLAYBACK_ERROR)?
+        .downcast::<gst::Pipeline>()
+        .map_err(|_| PLAYBACK_ERROR)?;
+    let input = pipeline
+        .by_name("source")
+        .and_then(|element| element.downcast::<gst_app::AppSrc>().ok())
+        .ok_or(PLAYBACK_ERROR)?;
+    let picture = pipeline
+        .by_name("picture")
+        .ok_or(PLAYBACK_ERROR)?
+        .property::<Option<gtk::Widget>>("widget")
+        .ok_or(PLAYBACK_ERROR)?;
+    let failed = Arc::new(AtomicBool::new(false));
+    connect_source(&input, source, failed.clone());
+    Ok((pipeline, picture, failed))
+}
+
 fn connect_source(input: &gst_app::AppSrc, source: Arc<PlaybackSource>, failed: Arc<AtomicBool>) {
     input.set_size(source.stream.size as i64);
     let size = source.stream.size;
@@ -371,4 +378,128 @@ fn connect_source(input: &gst_app::AppSrc, source: Arc<PlaybackSource>, failed: 
             })
             .build(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::av_delivery::{DeliveryHandle, DeliverySource};
+    use sha2::{Digest, Sha256};
+    use std::{fs, thread};
+
+    #[test]
+    #[ignore = "requires an X11 display and a large synthetic H.264/AAC fixture"]
+    fn large_original_uses_retained_ranges_in_the_gtk_player() {
+        gtk::init().unwrap();
+        let path = std::env::var_os("MOTIONWRIGHT_GTK_TEST_MP4").expect("synthetic test MP4");
+        let bytes = fs::read(path).unwrap();
+        assert!(bytes.len() as u64 > MAX_BROWSER_REVIEW_BYTES);
+        assert!(bytes.len() <= 24 * 1024 * 1024);
+        let root = tempfile::tempdir().unwrap();
+        let service = StudioService::open(root.path().join("project.sqlite")).unwrap();
+        let project = service.create_project("GTK media fixture").unwrap();
+        let profile = project.deliverables[0].id;
+        let sha256 = hex::encode(Sha256::digest(&bytes));
+        let original = DeliverySource {
+            owner_root: root.path().to_path_buf(),
+            relative_path: "fixture.mp4".into(),
+            sha256: sha256.clone(),
+            revision: project.revision,
+            deliverable_id: profile,
+            project_id: project.id,
+            generation: project.generation,
+            frame_rate_num: 30,
+            frame_rate_den: 1,
+            frame_count: 30,
+            review_only: true,
+            audio_analysis: None,
+        };
+        fs::write(root.path().join(&original.relative_path), &bytes).unwrap();
+        drop(bytes);
+        let token = Uuid::new_v4();
+        let deliveries = NativeMasterDeliveryRegistry::default();
+        deliveries
+            .entries
+            .lock()
+            .unwrap()
+            .push_back(DeliveryHandle {
+                token,
+                project_id: original.project_id,
+                generation: original.generation,
+                revision: original.revision,
+                deliverable_id: original.deliverable_id,
+                frame_rate_num: original.frame_rate_num,
+                frame_rate_den: original.frame_rate_den,
+                frame_count: original.frame_count,
+                owner_root: original.owner_root.clone(),
+                relative_path: original.relative_path.clone(),
+                sha256,
+                review_only: true,
+                audio_analysis: None,
+            });
+        let streams = ReviewStreams::default();
+        let descriptor = streams.prepare(&original, token).unwrap();
+        let stream = streams
+            .resolve_stream(descriptor.stream_token, &project, &deliveries)
+            .unwrap();
+        let source = Arc::new(PlaybackSource {
+            owner: crate::desktop_owner::source_test_owner(),
+            service,
+            deliveries,
+            streams,
+            stream,
+            stopped: AtomicBool::new(false),
+        });
+        let (pipeline, picture, failed) = create_pipeline(source.clone()).unwrap();
+        let view = gtk::Window::builder()
+            .default_width(360)
+            .default_height(240)
+            .build();
+        view.add(&picture);
+        view.show_all();
+
+        let seek_time = gst::ClockTime::from_mseconds(350);
+        let playback_completed = (|| {
+            pipeline.set_state(gst::State::Paused).ok()?;
+            wait_until(&failed, || {
+                pipeline.state(gst::ClockTime::ZERO).1 == gst::State::Paused
+            })?;
+            pipeline
+                .seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, seek_time)
+                .ok()?;
+            wait_until(&failed, || {
+                pipeline
+                    .query_position::<gst::ClockTime>()
+                    .is_some_and(|position| (315..=385).contains(&position.mseconds()))
+            })?;
+            pipeline.set_state(gst::State::Playing).ok()?;
+            wait_until(&failed, || {
+                pipeline
+                    .query_position::<gst::ClockTime>()
+                    .is_some_and(|position| position >= gst::ClockTime::from_mseconds(500))
+            })?;
+            Some(())
+        })();
+        pipeline.set_state(gst::State::Null).unwrap();
+        view.close();
+        assert!(
+            playback_completed.is_some(),
+            "GTK reader did not preroll, seek and advance"
+        );
+        revoke(&source.streams, descriptor.stream_token).unwrap();
+        assert!(source.read(0, 16).is_err());
+    }
+
+    fn wait_until(failed: &AtomicBool, mut condition: impl FnMut() -> bool) -> Option<()> {
+        let context = glib::MainContext::default();
+        let started = Instant::now();
+        while !failed.load(Ordering::Acquire) && started.elapsed() < Duration::from_secs(12) {
+            context.iteration(false);
+            if condition() {
+                return Some(());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        None
+    }
 }
