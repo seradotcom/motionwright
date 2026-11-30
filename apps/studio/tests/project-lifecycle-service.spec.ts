@@ -50,9 +50,11 @@ test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN, "Build studio_review_sessi
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Project library", exact: true });
 async function openLibrary(page: Page) {
-  await page.locator(".app-shell, dialog[open]").first().waitFor();
-  if (!await dialog(page).isVisible()) await button(page, "Open project library").click();
-  await expect(dialog(page)).toBeVisible();
+  const library = dialog(page);
+  const open = button(page, "Open project library");
+  await expect(library.or(open).first()).toBeVisible();
+  if (!await library.isVisible()) await open.click();
+  await expect(library).toBeVisible();
 }
 async function createFromUi(page: Page, title: string) {
   await openLibrary(page); await dialog(page).getByLabel("Project title", { exact: true }).fill(title);
@@ -265,9 +267,16 @@ test("a missing remembered identity keeps the library available and never opens 
   await page.goto("/"); await openLibrary(page);
   await expect(dialog(page).getByRole("button", { name: "Open " + first.title, exact: true })).toBeVisible();
   await expect(dialog(page).getByRole("button", { name: "Open " + second.title, exact: true })).toBeVisible();
-  const bootstrap = calls(service, "bootstrap").at(-1)!.payload;
-  if (!("command" in bootstrap)) throw new Error("Expected an observed bootstrap request");
-  expect(bootstrap.args?.request).toEqual({ project_id: missing });
+  const projections = calls(service, "project_projection_head");
+  expect(projections.length).toBeGreaterThan(0);
+  for (const { payload } of projections) {
+    if (!("command" in payload)) throw new Error("Expected an observed project read");
+    expect(payload.args?.request).toEqual({ project_id: missing });
+  }
+  for (const { payload } of calls(service, "bootstrap")) {
+    if (!("command" in payload)) throw new Error("Expected an observed shell bootstrap");
+    expect(payload.args?.request).toEqual({ project_id: null });
+  }
   expect(calls(service, "open_project")).toHaveLength(0);
   expect(calls(service, "create_project")).toHaveLength(2);
   await dialog(page).getByRole("button", { name: "Open " + first.title, exact: true }).click();
