@@ -2248,6 +2248,32 @@ fn unconfirmed_started_motion_render(mut error: Error) -> Error {
         .recipe_progress(1, "driver.motion-canvas.render.start")
 }
 
+fn motion_wait_deadline_receipt(
+    start_receipt_id: Uuid,
+    status: &ProductionReceipt,
+    job_ref: &str,
+    provider_generation: u64,
+) -> ProductionReceiptInput {
+    // The local observation follows a retained status read. It preserves that
+    // read's immutable request binding and leaves the original start pair intact.
+    ProductionReceiptInput {
+        project_id: status.project_id,
+        generation: status.generation,
+        revision: status.revision,
+        request_id: status.request_id.clone(),
+        request_sha256: status.request_sha256.clone(),
+        command: status.command.clone(),
+        stage: "outcome_unknown".into(),
+        payload: json!({
+            "observation": MOTION_RENDER_WAIT_RECEIPT,
+            "job_ref": job_ref,
+            "start_receipt_id": start_receipt_id,
+            "status_receipt_id": status.id,
+            "provider_generation": provider_generation,
+        }),
+    }
+}
+
 /// A provider status/result is evidence only for the *same* render job
 /// previously acknowledged by the Broker. The pinned Semwright Motion Canvas
 /// JobView always carries job_ref; missing/foreign references are not allowed
@@ -3982,34 +4008,26 @@ impl ProductionCoordinator {
         )?;
 
         let original_generation = motion_render_generation(started.get("result"))?;
+        let start_receipt_id = started
+            .pointer("/receipt/id")
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::parse_str(id).ok());
+        let mut last_status = None;
         let deadline = Instant::now() + Duration::from_secs(MOTION_RENDER_POLL_DEADLINE_SECS);
         let mut poll = 0_u32;
         let terminal = loop {
             if Instant::now() >= deadline {
-                if let Some(start_receipt_id) =
-                    started.pointer("/receipt/id").and_then(Value::as_str)
+                if let (Some(start_receipt_id), Some(status)) =
+                    (start_receipt_id, last_status.as_ref())
                 {
-                    let payload = json!({
-                        "job_ref": job_ref,
-                        "start_receipt_id": start_receipt_id,
-                        "provider_generation": original_generation,
-                    });
-                    if let Ok(request_sha256) = request_digest(MOTION_RENDER_WAIT_RECEIPT, &payload)
-                    {
-                        // Recording the local deadline cannot settle the provider job.
-                        let _ = self
-                            .service
-                            .append_production_receipt(ProductionReceiptInput {
-                                project_id,
-                                generation: expected.generation,
-                                revision: expected.revision,
-                                request_id: format!("{prefix}:render-wait"),
-                                request_sha256,
-                                command: MOTION_RENDER_WAIT_RECEIPT.into(),
-                                stage: "outcome_unknown".into(),
-                                payload,
-                            });
-                    }
+                    let _ = self
+                        .service
+                        .append_production_receipt(motion_wait_deadline_receipt(
+                            start_receipt_id,
+                            status,
+                            &job_ref,
+                            original_generation,
+                        ));
                 }
                 return Err(unconfirmed_started_motion_render(Error::new(
                     ErrorCode::Timeout,
@@ -4078,6 +4096,11 @@ impl ProductionCoordinator {
                         "Motion Canvas render status returned no canonical state",
                     )));
                 }
+            }
+            if let Some(receipt) = status.get("receipt")
+                && let Ok(receipt) = serde_json::from_value::<ProductionReceipt>(receipt.clone())
+            {
+                last_status = Some(receipt);
             }
             poll = poll
                 .checked_add(1)

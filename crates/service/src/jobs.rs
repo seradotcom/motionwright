@@ -308,7 +308,11 @@ pub(crate) fn derive_production_jobs_all(
     type JobScope = (String, String, Uuid, u64);
     type Acknowledgement<'a> = (usize, Option<u64>, &'a ProductionReceipt);
     let mut acknowledged_starts: BTreeMap<JobScope, Vec<Acknowledgement<'_>>> = BTreeMap::new();
+    let mut motion_statuses = BTreeMap::new();
     for (position, receipt) in receipts_in_commit_order.iter().enumerate() {
+        if receipt.command == "driver.motion-canvas.render.status" && receipt.stage == "completed" {
+            motion_statuses.insert(receipt.id, (position, receipt));
+        }
         let Some((provider, RenderCommand::Start)) = classify(&receipt.command) else {
             continue;
         };
@@ -359,6 +363,15 @@ pub(crate) fn derive_production_jobs_all(
         if receipt.stage == "dispatching" {
             continue;
         }
+        let kind = if provider == "driver:motion-canvas"
+            && kind == RenderCommand::Status
+            && receipt.payload.get("observation").and_then(Value::as_str)
+                == Some(MOTION_RENDER_WAIT_RECEIPT)
+        {
+            RenderCommand::WaitDeadline
+        } else {
+            kind
+        };
         let Some(job_ref) = job_ref_from_receipt(receipt).map(str::to_owned) else {
             continue;
         };
@@ -410,7 +423,50 @@ pub(crate) fn derive_production_jobs_all(
                         .request_id
                         .strip_suffix(":render-start")
                         .is_some_and(|prefix| {
-                            receipt.request_id.strip_suffix(":render-wait") == Some(prefix)
+                            if receipt.command == MOTION_RENDER_WAIT_RECEIPT {
+                                return receipt.request_id.strip_suffix(":render-wait")
+                                    == Some(prefix);
+                            }
+                            let is_status_request = receipt
+                                .request_id
+                                .strip_prefix(prefix)
+                                .and_then(|suffix| suffix.strip_prefix(":render-status:"))
+                                .is_some_and(|index| {
+                                    index
+                                        .parse::<u32>()
+                                        .is_ok_and(|value| value.to_string() == index)
+                                });
+                            is_status_request
+                                && receipt
+                                    .payload
+                                    .get("status_receipt_id")
+                                    .and_then(Value::as_str)
+                                    .and_then(|id| Uuid::parse_str(id).ok())
+                                    .and_then(|id| motion_statuses.get(&id))
+                                    .is_some_and(|(status_position, status)| {
+                                        *status_position > *ack_position
+                                            && *status_position < position
+                                            && status.project_id == receipt.project_id
+                                            && status.generation == receipt.generation
+                                            && status.revision == receipt.revision
+                                            && status.request_id == receipt.request_id
+                                            && status.request_sha256 == receipt.request_sha256
+                                            && status.payload.get("job_ref").and_then(Value::as_str)
+                                                == Some(job_ref.as_str())
+                                            && completed_wrapper(status).is_some_and(|wrapper| {
+                                                let data = driver_data(wrapper);
+                                                data.get("job_ref").and_then(Value::as_str)
+                                                    == Some(job_ref.as_str())
+                                                    && provider_generation(wrapper) == *generation
+                                                    && matches!(
+                                                        state_from_data(data),
+                                                        Some(
+                                                            ProductionJobState::Queued
+                                                                | ProductionJobState::Running
+                                                        )
+                                                    )
+                                            })
+                                    })
                         })
             });
             if receipt.stage != "outcome_unknown" || !bound_to_start {
@@ -474,6 +530,11 @@ pub(crate) fn derive_production_jobs_all(
             observed_starts.insert(start.id);
         }
 
+        let last_command = if kind == RenderCommand::WaitDeadline {
+            MOTION_RENDER_WAIT_RECEIPT
+        } else {
+            &receipt.command
+        };
         let (last_position, entry) = jobs
             .entry((
                 provider.to_owned(),
@@ -498,7 +559,7 @@ pub(crate) fn derive_production_jobs_all(
                         state: initial_state,
                         cancellation_requested,
                         applicability: ProductionJobApplicability::Current,
-                        last_command: receipt.command.clone(),
+                        last_command: last_command.to_owned(),
                         created_at: root_receipt.created_at.clone(),
                         last_observed_at: receipt.created_at.clone(),
                         local_observations: 0,
@@ -515,7 +576,7 @@ pub(crate) fn derive_production_jobs_all(
         // Rank by the same accepted observation that updates metadata below,
         // including observations deliberately recorded as uncertain.
         *last_position = position;
-        entry.last_command = receipt.command.clone();
+        entry.last_command = last_command.to_owned();
         entry.last_observed_at = receipt.created_at.clone();
         entry.local_observations = entry.local_observations.saturating_add(1);
         if unbound_observation {
@@ -868,6 +929,33 @@ mod tests {
         );
         assert!(!observed[0].artifact_available);
         assert!(!observed[0].result_available);
+
+        let status = receipt(
+            generation,
+            7,
+            "original:motion:0:render-status:4",
+            "driver.motion-canvas.render.status",
+            "completed",
+            json!({"job_ref":"mc:original","result":{"data":{"job_ref":"mc:original","state":"rendering"},
+                "execution":{"provenance":{"provider_generation":3}}}}),
+            "2026-10-09T01:00:16Z",
+        );
+        let bound_deadline = ProductionReceipt {
+            request_id: status.request_id.clone(),
+            request_sha256: status.request_sha256.clone(),
+            command: status.command.clone(),
+            payload: json!({"observation":MOTION_RENDER_WAIT_RECEIPT,"job_ref":"mc:original",
+                "start_receipt_id":start.id,"status_receipt_id":status.id,"provider_generation":3}),
+            ..deadline.clone()
+        };
+        let budgeted = project_jobs(&[start.clone(), status.clone(), bound_deadline.clone()]);
+        assert_eq!(budgeted.len(), 1);
+        assert_eq!(budgeted[0].state, ProductionJobState::OutcomeUnknown);
+        assert_eq!(budgeted[0].last_command, MOTION_RENDER_WAIT_RECEIPT);
+        assert_eq!(
+            project_jobs(&[start.clone(), bound_deadline, status])[0].state,
+            ProductionJobState::Running
+        );
 
         let mut foreign = deadline.clone();
         foreign.payload["start_receipt_id"] = json!(Uuid::now_v7());

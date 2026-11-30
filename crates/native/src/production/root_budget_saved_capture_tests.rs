@@ -239,19 +239,84 @@ async fn saved_capture_reopens_closed_store_without_redispatch_or_new_budget() {
     assert_eq!(reopened.project(project.id).unwrap(), project);
 
     // Distinct newer receipts displace the saved capture from the recent list.
+    let newer_renders = reopened
+        .create_root_operation_budget(RootOperationBudgetInput {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            operation_key: "recent-render-fixture".into(),
+            limits: RootBudgetUnits {
+                attempts: 34,
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    // A local wait after a completed status read uses that read's debit.
+    let provider_generation = motion_render_generation(render_start.payload.get("result")).unwrap();
+    let job_ref = &evidence.segments[0].job_ref;
+    let status = ProductionReceiptInput {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision,
+        request_id: format!("{SAVED_CAPTURE_REQUEST_ID}:motion:0:render-status:99"),
+        request_sha256: "b".repeat(64),
+        command: "driver.motion-canvas.render.status".into(),
+        stage: "completed".into(),
+        payload: json!({"job_ref":job_ref,"result":{"data":{"job_ref":job_ref,"state":"rendering"},
+            "execution":{"provenance":{"provider_generation":provider_generation}}}}),
+    };
+    reopened
+        .admit_root_operation_dispatch(RootDispatchBudgetInput {
+            root_id: newer_renders.root_id,
+            receipt: ProductionReceiptInput {
+                stage: "dispatching".into(),
+                payload: json!({"mutation":false,"job_ref":job_ref}),
+                ..status.clone()
+            },
+            units: RootBudgetUnits { attempts: 1, ..Default::default() },
+        })
+        .unwrap();
+    let status = reopened.append_production_receipt(status).unwrap();
+    let wait = reopened
+        .append_production_receipt(motion_wait_deadline_receipt(
+            render_start.id, &status, job_ref, provider_generation,
+        ))
+        .unwrap();
+    assert_eq!(wait.request_id, status.request_id);
+    assert_eq!(
+        reopened.root_operation_budget(project.id, newer_renders.root_id).unwrap().spent.attempts,
+        1
+    );
+    assert_eq!(
+        reopened.original_production_receipt_pair(project.id, &render_start.request_id).unwrap().len(),
+        2
+    );
     for index in 0..33 {
+        let completed = ProductionReceiptInput {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            request_id: format!("other-render-{index}"),
+            request_sha256: "a".repeat(64),
+            command: "driver.mlt-video.render.start".into(),
+            stage: "completed".into(),
+            payload: json!({"result":{"data":{"job_ref":format!("mlt:{index}"),"state":"succeeded"}}}),
+        };
         reopened
-            .append_production_receipt(ProductionReceiptInput {
-                project_id: project.id,
-                generation: project.generation,
-                revision: project.revision,
-                request_id: format!("other-render-{index}"),
-                request_sha256: "a".repeat(64),
-                command: "driver.mlt-video.render.start".into(),
-                stage: "completed".into(),
-                payload: json!({"result":{"data":{"job_ref":format!("mlt:{index}"),"state":"succeeded"}}}),
+            .admit_root_operation_dispatch(RootDispatchBudgetInput {
+                root_id: newer_renders.root_id,
+                receipt: ProductionReceiptInput {
+                    stage: "dispatching".into(),
+                    payload: json!({"mutation":true}),
+                    ..completed.clone()
+                },
+                units: RootBudgetUnits {
+                    attempts: 1,
+                    ..Default::default()
+                },
             })
             .unwrap();
+        reopened.append_production_receipt(completed).unwrap();
     }
     let before_lookup = reopened.production_receipt_watermark(project.id).unwrap();
     let recent = reopened.production_jobs(project.id, 32).unwrap();
@@ -270,6 +335,8 @@ async fn saved_capture_reopens_closed_store_without_redispatch_or_new_budget() {
     assert_eq!(matching.len(), 1);
     assert_eq!(matching[0].job_ref, evidence.segments[0].job_ref);
     assert_eq!(matching[0].root_request_id, render_start.request_id);
+    assert_eq!(matching[0].last_command, MOTION_RENDER_WAIT_RECEIPT);
+    assert_eq!(matching[0].state, motionwright_service::ProductionJobState::Succeeded);
     assert!(reopened
         .production_jobs_for_motion_render(project.id,
             motionwright_service::OriginalMotionRenderScope { request_id: Uuid::nil(), ..scope })
