@@ -49,6 +49,7 @@
   --field-fill: #2b323b;
   --field-hover: #303944;
   --field-edge: #607086;
+  --field-border: #868a8e;
   --disabled-fill: #282d35;
   --disabled-ink: #a1aab6;
   --tool-hover: #323b46;
@@ -81,6 +82,7 @@
   --field-fill: #e9ecf1;
   --field-hover: #e1e7ef;
   --field-edge: #8a9bb3;
+  --field-border: #767063;
   --disabled-fill: #ebedf1;
   --disabled-ink: #59677b;
   --tool-hover: #e3e8ef;
@@ -726,8 +728,7 @@ textarea:focus-visible {
 .assistant-exchange-step h3 { margin: 2px 0 0; font-size: 13px; }
 .assistant-exchange-step p { margin: 0; }
 .assistant-exchange-step > button { justify-self: start; }
-.assistant-exchange-step :is(select, textarea) { background: var(--field-fill); border-color: transparent; }
-.assistant-exchange-step :is(select, textarea):hover { border-color: var(--field-edge); }
+.assistant-exchange-step :is(select, textarea) { border-color: var(--field-border-state, var(--field-border)); }
 .assistant-exchange-step textarea[aria-invalid="true"] { border-color: var(--danger); }
 
 .assistant-proposal { padding-top: 12px; border-top: 1px solid var(--border-soft); }
@@ -817,7 +818,7 @@ textarea:focus-visible {
   align-items: center;
   gap: 7px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 7px;
   color: var(--dim);
   background: var(--surface-2);
@@ -1605,13 +1606,22 @@ select,
   transition: border-color 160ms ease-out, background-color 160ms ease-out;
 }
 
-:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), textarea, select, .read-field) {
+:is(input, textarea, select):not(:where([type="checkbox"], [type="radio"], [type="range"], [type="color"])) {
+  border-color: var(--field-border-state, var(--field-border));
+  background-color: var(--field-fill);
+}
+
+.read-field {
   border-color: transparent;
   background-color: var(--field-fill);
 }
 
+:where(input, textarea, select):focus { --field-border-state: var(--focus); }
+:where(input, textarea, select)[aria-invalid="true"] { --field-border-state: var(--danger); }
+:where(input, textarea, select):disabled { --field-border-state: transparent; }
+
 :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), textarea, select):hover:not(:disabled) {
-  border-color: var(--field-edge);
+  border-color: var(--field-border-state, var(--field-border));
   background-color: var(--field-hover);
 }
 
@@ -1682,7 +1692,7 @@ select:hover {
 input:focus,
 textarea:focus,
 select:focus {
-  border-color: var(--focus);
+  border-color: var(--field-border-state, var(--field-border));
   background: var(--surface-1);
 }
 
@@ -2031,6 +2041,7 @@ select:focus {
   gap: 8px;
   min-inline-size: 0;
   padding-inline: 9px;
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--field-fill);
   color: var(--muted);
@@ -4612,7 +4623,7 @@ select:focus {
   inline-size: 100%;
   min-block-size: 34px;
   padding: 7px 10px;
-  border: 1px solid transparent;
+  border: 1px solid var(--field-border-state, var(--field-border));
   border-radius: var(--control-radius);
   background-color: var(--field-fill);
   color: var(--text);
@@ -4927,13 +4938,13 @@ select:focus {
   width: 100%;
   min-height: 36px;
   padding: 7px 10px;
-  border: 1px solid transparent;
+  border: 1px solid var(--field-border-state, var(--field-border));
   border-radius: 6px;
   color: var(--text);
   background: var(--field-fill);
 }
 .delivery-profile-workbench :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover:not(:disabled) {
-  border-color: var(--field-edge);
+  border-color: var(--field-border-state, var(--field-border));
   background-color: var(--field-hover);
 }
 .delivery-profile-workbench :is(input, select, textarea):disabled {
@@ -5047,7 +5058,7 @@ select:focus {
 }
 .delivery-render-settings label { display: grid; gap: 3px; color: var(--muted); }
 .delivery-render-settings input { inline-size: 100%; min-inline-size: 0; padding: 5px 7px;
-  color: var(--text); background: var(--field-fill); border: 1px solid transparent; border-radius: 6px; }
+  color: var(--text); background: var(--field-fill); border: 1px solid var(--field-border-state, var(--field-border)); border-radius: 6px; }
 .delivery-render-actions > .secondary {
   margin-inline-start: auto;
 }
@@ -6575,7 +6586,7 @@ select:focus {
 .workflow-candidate-actions input,
 .workflow-candidate-actions textarea {
   width: 100%;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border-state, var(--field-border));
   border-radius: 6px;
   padding: 7px 8px;
   background: var(--surface-1);
@@ -7398,7 +7409,7 @@ select:focus {
 .otio-cut-review .otio-cut-approval input[type="text"],
 .otio-cut-review .otio-cut-approval input:not([type]) {
   width: 100%; min-width: 0; color: var(--text); background: var(--field-fill);
-  border: 1px solid transparent; border-radius: var(--control-radius);
+  border: 1px solid var(--field-border-state, var(--field-border)); border-radius: var(--control-radius);
   padding: 9px 11px; font-size: 12px; line-height: 1.5; resize: vertical;
 }
 .otio-cut-review textarea::placeholder { color: var(--muted); }

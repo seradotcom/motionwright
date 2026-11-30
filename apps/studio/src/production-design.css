@@ -6,11 +6,10 @@
 .production-workspace-header h1 { margin: 0; font-size: 1.625rem; font-weight: 650; letter-spacing: -.025em; }
 .production-scene-select { display: grid; gap: 6px; min-width: 0; width: min(16rem, 55%); font-size: 12px; color: var(--muted); }
 .production-workspace select, .production-workspace input:not([type="checkbox"]):not([type="range"]), .production-workspace textarea {
-  width: 100%; min-width: 0; min-height: 34px; border: 1px solid transparent; border-radius: 6px;
+  width: 100%; min-width: 0; min-height: 34px; border: 1px solid var(--field-border-state, var(--field-border)); border-radius: 6px;
   padding: 7px 10px; background-color: var(--field-fill); color: var(--text); font-size: 13px; line-height: 1.5;
 }
 .production-workspace :is(select, textarea, input:not([type="checkbox"]):not([type="range"])):hover:not(:disabled) {
-  border-color: var(--field-edge);
   background-color: var(--field-hover);
 }
 .production-workspace :is(select, textarea, input:not([type="checkbox"]):not([type="range"])):disabled {
