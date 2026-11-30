@@ -1,55 +1,125 @@
 .font-copy-editor {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
   gap: 16px;
   min-width: 0;
-  padding: 18px 0;
-  border-bottom: 1px solid var(--border-soft);
+  padding-block: 20px;
+  border-block-end: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
 }
-.font-copy-editor > *,
-.font-copy-editor .production-plan-grid > * { min-width: 0; }
-.font-copy-editor input:not([type="checkbox"]),
-.font-copy-editor select,
-.font-copy-editor textarea {
+
+.font-copy-editor h3,
+.font-copy-editor h4,
+.font-copy-editor p { margin: 0; }
+
+.font-copy-heading { display: grid; gap: 4px; }
+.font-copy-heading h3 { font-size: 16px; font-weight: 650; }
+.font-copy-heading p,
+.font-copy-records > p,
+.font-copy-details p { color: var(--muted); font-size: 13px; }
+
+.font-copy-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.font-copy-fields > * { min-width: 0; }
+.font-copy-wide { grid-column: 1 / -1; }
+
+.deliver-view .portable-project .font-copy-editor .font-copy-fields :is(input, select, textarea) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 9px 11px;
-  background: var(--surface-2);
+  min-block-size: 44px;
+  border: 1px solid var(--field-edge);
+  border-radius: 7px;
+  padding: 10px 12px;
+  background-color: var(--field-fill);
   color: var(--text);
   font: inherit;
 }
-.font-copy-editor textarea { resize: vertical; }
-.font-copy-editor .font-copy-confirmation {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  font-size: 12px;
+.deliver-view .portable-project .font-copy-editor .font-copy-fields :is(input, select, textarea):hover:not(:disabled) {
+  background-color: var(--field-hover);
 }
-.font-copy-confirmation input { flex-shrink: 0; width: auto; }
+.deliver-view .portable-project .font-copy-editor .font-copy-fields :is(input, select, textarea):disabled {
+  border-color: transparent;
+  background-color: var(--disabled-fill);
+  color: var(--disabled-ink);
+  opacity: 1;
+}
+.font-copy-fields textarea { resize: vertical; }
+
+.font-copy-submit,
 .font-copy-records,
 .font-copy-record {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.font-copy-confirmation {
+  display: flex;
+  align-items: center;
   gap: 10px;
-  min-width: 0;
+  min-block-size: 44px;
+  font-size: 13px;
 }
+.font-copy-confirmation input[type="checkbox"] {
+  flex: 0 0 16px;
+  inline-size: 16px;
+  block-size: 16px;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.font-copy-validation { color: var(--warning); font-size: 13px; }
+
+.font-copy-records > header,
+.font-copy-record > header,
+.font-copy-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+.font-copy-records > header { justify-content: space-between; }
+.font-copy-records h4 { font-size: 14px; }
+.font-copy-records > header span { color: var(--muted); font-size: 12px; }
 .font-copy-record {
-  padding: 14px;
-  border: 1px solid var(--border-soft);
-  border-radius: 5px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--border-soft);
 }
-.font-copy-record p { margin: 0; font-size: 12px; }
-.font-copy-editor > .button,
-.font-copy-record > .button { justify-self: start; }
-.font-copy-editor code {
-  display: block;
+.font-copy-record > header strong { font-size: 14px; font-weight: 650; }
+.font-copy-record > header span { font-size: 12px; font-weight: 600; }
+.copy-allowed { color: var(--success); }
+.copy-prohibited { color: var(--warning); }
+
+.deliver-view .portable-project .font-copy-editor .button {
+  min-block-size: 44px;
   max-width: 100%;
-  overflow-wrap: anywhere;
-  word-break: break-all;
-  font-size: 10px;
+  white-space: normal;
 }
-.font-copy-editor .portable-runtime-note { display: block; padding: 0; margin: 0; }
+.font-copy-submit > .button { justify-self: start; }
+
+.font-copy-details summary,
+.brand-draft-recovery-compact summary {
+  box-sizing: border-box;
+  min-block-size: 44px;
+  padding-block: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.brand-draft-recovery-compact pre { max-inline-size: 100%; overflow: auto; }
+.brand-draft-recovery-compact .button { margin: 4px 8px 4px 0; }
+.font-copy-details dl { display: grid; gap: 8px; margin: 0; }
+.font-copy-details dt { color: var(--muted); font-size: 12px; }
+.font-copy-details dd { margin: 2px 0 0; font-size: 13px; }
+.font-copy-details code { overflow-wrap: anywhere; font-size: 12px; }
+.font-copy-requirements p + p { margin-block-start: 8px; }
+.font-copy-editor .portable-runtime-note { display: block; padding: 0; }
+
+@container (max-width: 560px) {
+  .font-copy-fields { grid-template-columns: minmax(0, 1fr); }
+}
