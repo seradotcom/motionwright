@@ -29,17 +29,6 @@ const MOTION_PROPERTIES: [MotionProperty; 6] = [
     MotionProperty::Opacity,
 ];
 
-fn motion_value(node: &mut CanvasNode, property: MotionProperty) -> &mut f64 {
-    match property {
-        MotionProperty::X => &mut node.x,
-        MotionProperty::Y => &mut node.y,
-        MotionProperty::Width => &mut node.width,
-        MotionProperty::Height => &mut node.height,
-        MotionProperty::RotationDeg => &mut node.rotation_deg,
-        MotionProperty::Opacity => &mut node.opacity,
-    }
-}
-
 fn split_node_motion(
     left: &mut CanvasNode,
     right: &mut CanvasNode,
@@ -73,7 +62,7 @@ fn split_node_motion(
         let middle = channel.partition_point(|key| key.at < cut);
         let previous = channel[..middle].last();
         let start = previous.map_or(RationalTime::ZERO, |key| key.at);
-        let value = previous.map_or(*motion_value(left, property), |key| key.value);
+        let value = previous.map_or(*left.motion_value_mut(property), |key| key.value);
         if let Some(next) = channel.get(middle)
             && next.value != value
         {
@@ -164,7 +153,7 @@ fn normalize_split_pose(node: &mut CanvasNode) {
             let Some(first) = channel.next() else {
                 continue;
             };
-            let value = motion_value(node, property);
+            let value = node.motion_value_mut(property);
             let start = if first.at == RationalTime::ZERO {
                 first.value
             } else {
@@ -186,7 +175,7 @@ fn normalize_split_pose(node: &mut CanvasNode) {
         }
         if all_static {
             for (property, value) in static_values {
-                *motion_value(node, property) = value;
+                *node.motion_value_mut(property) = value;
             }
             keys.retain(|key| !group.contains(&key.property));
         }
