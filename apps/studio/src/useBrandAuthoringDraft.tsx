@@ -359,26 +359,31 @@ export function useBrandAuthoringDraft(
   };
 }
 export type BrandEditor = ReturnType<typeof useBrandAuthoringDraft>;
-export function BrandDraftFeedback({ editor, project }: { editor: BrandEditor; project: Project }) {
+export function BrandDraftFeedback({ editor, project, compactRecovery = false }: {
+  editor: BrandEditor; project: Project; compactRecovery?: boolean;
+}) {
   const { draft, session, working, conflict, unknown, outcome } = editor, label = brandLabel(draft.target);
   const copies = session.copies.filter(copy => copy.writerId !== session.custody.writerId);
-  return <section aria-label={label + " draft recovery"}>
+  const secondaryAction = compactRecovery ? "button compact" : "secondary-button";
+  const textAction = compactRecovery ? "button compact" : "text-button";
+  const download = <button type="button" className={textAction} onClick={() => editor.download()}>Download {label} input</button>;
+  return <section aria-label={label + " draft recovery"} className={compactRecovery ? "brand-draft-recovery-compact" : undefined}>
     {session.notice && <p className="production-notice" role="status">{session.notice}</p>}
     {session.error && <p className="production-error" role="alert">{session.error}</p>}
     {session.storageError && <div className="production-notice" role="alert" aria-label={label + " recovery warning"}>
       <strong>Local recovery needs attention.</strong><p>{session.storageError}</p>
-      <button type="button" className="secondary-button" disabled={working} onClick={editor.retry}>Retry {label} recovery copy</button>
-      <button type="button" className="secondary-button" disabled={working || !!session.recoveryProblem} onClick={editor.freshCopy}>Keep current {label} input in a separate copy</button>
+      <button type="button" className={secondaryAction} disabled={working} onClick={editor.retry}>Retry {label} recovery copy</button>
+      <button type="button" className={secondaryAction} disabled={working || !!session.recoveryProblem} onClick={editor.freshCopy}>Keep current {label} input in a separate copy</button>
     </div>}
     {draft.pending?.outcome === "NOT_SENT" && <p role="status">NOT_SENT: this preparation was not dispatched. Confirm its recovery copy before a separate explicit save.</p>}
     {unknown && draft.pending && <section className="production-notice" aria-label={label + " uncertain outcome"}>
       <h4>Review the original {label} attempt</h4>
       <p>UNKNOWN: the original service response is unconfirmed. Submitted parameters, the exact proposal and later input are retained. Matching saved values do not acknowledge or repeat this request.</p>
-      <button type="button" className="secondary-button" disabled={working || editor.reviewing} onClick={() => window.location.reload()}>Reload saved {label}</button>
-      <button type="button" className="secondary-button" disabled={working || editor.reviewing} onClick={() => void editor.inspect()}>Read saved {label} and history</button>
+      <button type="button" className={secondaryAction} disabled={working || editor.reviewing} onClick={() => window.location.reload()}>Reload saved {label}</button>
+      <button type="button" className={secondaryAction} disabled={working || editor.reviewing} onClick={() => void editor.inspect()}>Read saved {label} and history</button>
       {outcome && <section aria-label={label + " outcome inspection"}>
         <p>Read saved r{outcome.project.revision} and {outcome.events.length} consecutive history records. {outcome.matchingRevisions.length} contain matching parameters. The original attempt remains UNKNOWN.</p>
-        <button type="button" className="secondary-button"
+        <button type="button" className={secondaryAction}
           disabled={working || editor.reviewing || !brandOutcomeMatches(draft, project, outcome) || project.revision <= draft.pending.revision}
           onClick={editor.separate}>Keep original {label} attempt and start a separate edit</button>
       </section>}
@@ -389,24 +394,30 @@ export function BrandDraftFeedback({ editor, project }: { editor: BrandEditor; p
       <details><summary>Compare saved values and raw input</summary>
         <pre>{JSON.stringify({ saved: brandSavedRaw(project, draft.target), input: draft.raw }, null, 2)}</pre>
       </details>
-      <button type="button" className="secondary-button" disabled={working || !!session.storageError} onClick={() => editor.choose("draft")}>Keep my {label} input on this saved revision</button>
-      <button type="button" className="secondary-button" disabled={working || !!session.storageError} onClick={() => editor.choose("saved")}>Use saved {label} values</button>
+      <button type="button" className={secondaryAction} disabled={working || !!session.storageError} onClick={() => editor.choose("draft")}>Keep my {label} input on this saved revision</button>
+      <button type="button" className={secondaryAction} disabled={working || !!session.storageError} onClick={() => editor.choose("saved")}>Use saved {label} values</button>
     </section>}
-    <button type="button" className="text-button" onClick={() => editor.download()}>Download {label} input</button>
-    {(copies.length > 0 || session.limited) && <details aria-label={label + " recovery copies"}>
-      <summary>Local {label} recovery copies</summary>
-      <p>Copies retain their original project, generation, branch and editor. Restoring a copy does not write the Project.</p>
-      {session.limited && <p>The bounded scan is incomplete. No copy was removed.</p>}
-      <button type="button" className="text-button" disabled={working} onClick={editor.refresh}>Refresh {label} copies</button>
+    {!compactRecovery && download}
+    {(compactRecovery || copies.length > 0 || session.limited) && <details aria-label={label + " recovery copies"}>
+      <summary>{compactRecovery ? "Draft recovery" : "Local " + label + " recovery copies"}</summary>
+      {compactRecovery && download}
+      {(copies.length > 0 || session.limited) && <>
+        <p>Copies retain their original project, generation, branch and editor. Restoring a copy does not write the Project.</p>
+        {session.limited && <p>The bounded scan is incomplete. No copy was removed.</p>}
+        <button type="button" className={textAction} disabled={working} onClick={editor.refresh}>Refresh {label} copies</button>
+      </>}
       {copies.map((copy, index) => <div role="group" aria-label={label + " recovery copy " + (index + 1)} key={copy.key}>
-        <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (copy.value.draft.pending ? " · UNKNOWN attempt" : " · Retained input")
-          : "Unreadable copy; original bytes remain retained."}</p>
+        {copy.value && compactRecovery ? <>
+          <p>{new Date(copy.value.updatedAt).toLocaleString("en")}</p>
+          <p>{copy.value.draft.pending ? "Unconfirmed attempt" : "Retained input"}</p>
+        </> : <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (copy.value.draft.pending ? " · UNKNOWN attempt" : " · Retained input")
+          : "Unreadable copy; original bytes remain retained."}</p>}
         {copy.value && <details><summary>Inspect retained input and proposal</summary>
           <pre>{JSON.stringify({ input: copy.value.draft.raw, proposal: copy.value.draft.proposal }, null, 2)}</pre>
         </details>}
-        {copy.value && <button type="button" className="secondary-button" disabled={working || !!draft.pending || !!session.recoveryProblem}
+        {copy.value && <button type="button" className={secondaryAction} disabled={working || !!draft.pending || !!session.recoveryProblem}
           onClick={() => editor.restore(copy)}>Restore {label} copy {index + 1}</button>}
-        <button type="button" className="text-button" onClick={() => editor.download(copy.raw)}>Download original {label} copy {index + 1}</button>
+        <button type="button" className={textAction} onClick={() => editor.download(copy.raw)}>Download original {label} copy {index + 1}</button>
       </div>)}
     </details>}
   </section>;
