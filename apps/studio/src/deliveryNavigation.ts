@@ -60,7 +60,7 @@ export function lastFramingTime(duration: number): number {
   return Math.max(0, Math.floor((duration - .001) * 1000) / 1000);
 }
 
-export function revealDeliverySection(target: HTMLElement): boolean {
+export function revealDeliverySection(target: HTMLElement, focusTarget: HTMLElement = target): boolean {
   const viewport = target.closest<HTMLElement>(".workspace-scroll");
   if (!viewport) return false;
   const stickyNav = viewport.querySelector(".delivery-section-nav");
@@ -68,7 +68,7 @@ export function revealDeliverySection(target: HTMLElement): boolean {
     stickyNav ? stickyNav.getBoundingClientRect().height + 8 : 0);
   viewport.scrollTo({ top: viewport.scrollTop + target.getBoundingClientRect().top
     - viewport.getBoundingClientRect().top - inset, behavior: "auto" });
-  target.focus({ preventScroll: true });
+  focusTarget.focus({ preventScroll: true });
   return true;
 }
 

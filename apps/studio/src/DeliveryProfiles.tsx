@@ -72,6 +72,13 @@ type CutReviewReturn = {
   bound: { savedFrames: number; frameLimit: number } | null;
 };
 
+function exactSceneFrames(scene: Project["scenes"][number], fpsNum: bigint, fpsDen: bigint): bigint | null {
+  if (scene.renderer !== "motion-canvas") return null;
+  const numerator = BigInt(scene.duration.num) * fpsNum;
+  const denominator = BigInt(scene.duration.den) * fpsDen;
+  return numerator > 0n && denominator > 0n && numerator % denominator === 0n ? numerator / denominator : null;
+}
+
 function exactDraftCutFrames(project: Project, profile: DeliverableProfile, custom: boolean): number | null {
   const included = new Set(profile.included_scene_ids);
   const scenes = custom ? project.scenes.filter(scene => included.has(scene.id)) : project.scenes;
@@ -81,18 +88,78 @@ function exactDraftCutFrames(project: Project, profile: DeliverableProfile, cust
   const fpsDen = BigInt(profile.frame_rate.den);
   let frames = 0n;
   for (const scene of scenes) {
-    if (scene.renderer !== "motion-canvas") return null;
-    const numerator = BigInt(scene.duration.num) * fpsNum;
-    const denominator = BigInt(scene.duration.den) * fpsDen;
-    if (numerator <= 0n || denominator <= 0n || numerator % denominator !== 0n) return null;
-    frames += numerator / denominator;
+    const length = exactSceneFrames(scene, fpsNum, fpsDen);
+    if (length === null) return null;
+    frames += length;
   }
   return frames <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(frames) : null;
 }
 
+type FilmLimitStage = CutReviewReturn["stage"];
+type FilmPreflightSnapshot = { key: string; report: MotionCanvasProjectionPreflight };
+
+export type DeliveryFilmTimingTarget = {
+  stage: FilmLimitStage;
+  sceneId: string;
+  profileId: string;
+  preflight: FilmPreflightSnapshot;
+};
+
 export type OpenDeliveryCanvas = (target: DeliveryCanvasTarget) => void;
 
-export type DeliveryRenderResume = { profileId: string; section?: "hybrid"; onResumed: () => void };
+export type DeliveryRenderResume = {
+  profileId: string;
+  section?: "hybrid";
+  filmTiming?: { stage: FilmLimitStage; preflight: FilmPreflightSnapshot | null };
+  onResumed: () => void;
+};
+
+const filmTimingText = {
+  heading: "Native master exceeds the verification limit",
+  cut: "Saved cut",
+  limit: "Verified limit",
+  resolution: "Output resolution",
+  frames: (frames: number) => frames.toLocaleString("en-US") + " frames",
+  fullScenesTooLong: "Every whole scene exceeds this limit.",
+  shortest: "Shortest eligible scene",
+  action: "Review scene timing",
+  stale: "This cut changed. Check Film again for the saved revision.",
+};
+
+function filmTimingCandidate(
+  project: Project, scenes: Project["scenes"], profile: DeliverableProfile, totalFrames: number, frameLimit: number,
+) {
+  if (!scenes.length || profile.timing_locked || !validEditorRate(profile.frame_rate)
+    || !Number.isSafeInteger(totalFrames) || !Number.isSafeInteger(frameLimit) || frameLimit <= 0) return null;
+  const fpsNum = BigInt(profile.frame_rate.num);
+  const fpsDen = BigInt(profile.frame_rate.den);
+  const bound = BigInt(frameLimit);
+  if (profile.protected_scene_ids.length > 0) return null;
+  const timingLocks = new Set(project.locks.filter(lock => lock.kind === "timing").map(lock => lock.resource));
+  if (timingLocks.has("project:" + project.id)) return null;
+  // Trimming can move every following scene, including scenes outside this output.
+  const editableSceneIds = new Set<string>();
+  for (const scene of project.scenes) {
+    const protectedTiming = scene.status === "approved" || timingLocks.has("scene:" + scene.id)
+      || project.deliverables.some(output => output.protected_scene_ids.includes(scene.id)
+        || (output.timing_locked && (output.included_scene_ids.length === 0 || output.included_scene_ids.includes(scene.id))));
+    if (protectedTiming) editableSceneIds.clear();
+    else editableSceneIds.add(scene.id);
+  }
+  let total = 0n;
+  let shortest: { scene: Project["scenes"][number]; frames: bigint } | null = null;
+  for (const scene of scenes) {
+    const frames = exactSceneFrames(scene, fpsNum, fpsDen);
+    if (frames === null || frames <= bound) return null;
+    total += frames;
+    if (editableSceneIds.has(scene.id) && (!shortest || frames < shortest.frames)) {
+      shortest = { scene, frames };
+    }
+  }
+  if (total !== BigInt(totalFrames) || !shortest || shortest.frames < 2n) return null;
+  return { scene: shortest.scene, frames: Number(shortest.frames) };
+}
+
 export type OpenDeliveryRuntimeSetup = (profileId: string, section?: DeliveryRenderResume["section"]) => void;
 
 function retainOriginalMasterSelection(project: Project, profileId: string,
@@ -296,6 +363,7 @@ export default function DeliveryProfiles({
   scene,
   playhead,
   onOpenCanvas,
+  onReviewFilmTiming,
   renderResume,
   onConfigureRuntime,
   onReturnToNativeInspection,
@@ -323,6 +391,7 @@ export default function DeliveryProfiles({
   scene: Project["scenes"][number] | null;
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
+  onReviewFilmTiming?: (target: DeliveryFilmTimingTarget) => void;
   renderResume?: DeliveryRenderResume;
   onConfigureRuntime?: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
@@ -409,10 +478,10 @@ export default function DeliveryProfiles({
     && renderEvidence.deliverable_id === selected?.id ? renderEvidence : null;
   const [busy, setBusy] = useState<"save" | "remove" | "caption" | "otio" | "render" | "preflight" | "multi-source" | "master" | "multi-master" | "export-master" | "verify-media" | "recover-capture" | "hybrid-preflight" | "hybrid-render" | "new" | null>(null);
   const projectionDetailId = useId();
-  const [preflight, setPreflight] = useState<{
-    key: string;
-    report: MotionCanvasProjectionPreflight;
-  } | null>(null);
+  const filmCheckButton = useRef<HTMLButtonElement>(null);
+  const [preflight, setPreflight] = useState<FilmPreflightSnapshot | null>(renderResume?.filmTiming?.preflight ?? null);
+  const [filmTimingRecheck, setFilmTimingRecheck] = useState(() => renderResume?.filmTiming?.preflight === null
+    ? { stage: renderResume.filmTiming.stage, profileId: renderResume.profileId, revision: project.revision } : null);
   const [multiSource, setMultiSource] = useState<{
     key: string;
     report: MultiSegmentReadinessReport;
@@ -672,6 +741,9 @@ export default function DeliveryProfiles({
   const renderError = error?.action === "render" && error.key === preflightKey ? error.message : null;
   const verifyMediaError = error?.action === "verify-media" ? error.message : null;
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
+  const filmTimingRecheckStage = !currentPreflight && filmTimingRecheck
+    && filmTimingRecheck.profileId === selected?.id && filmTimingRecheck.revision === project.revision
+    ? filmTimingRecheck.stage : null;
   const repairTarget = currentPreflight?.verdict === "unsupported" ? currentPreflight.repair_target : null;
   const repairScene = repairTarget && motionScenes.find(scene => scene.id === repairTarget.scene_id
     && scene.nodes.some(node => node.id === repairTarget.node_id));
@@ -686,6 +758,12 @@ export default function DeliveryProfiles({
     ? "This cut needs " + mltReport.total_frames.toLocaleString("en-US")
       + " frames. Native mastering can verify up to " + mltFrameLimit.toLocaleString("en-US") + " at this resolution."
     : "This cut exceeds the native MLT verification limit at this resolution.";
+  const timingCandidate = selected && preflight?.key === preflightKey
+    && currentPreflight?.verdict === "projection_ready" && currentPreflight.within_mlt_observation_budget === false
+    && mltObservationBlocked && mltReport && mltReport.total_frames === currentPreflight.total_frames
+    && typeof mltFrameLimit === "number" && mltFrameLimit === currentPreflight.mlt_observation_frame_limit
+    && !profileDraftBlocked && !filmDraftBlocked
+    ? filmTimingCandidate(project, motionScenes, selected, mltReport.total_frames, mltFrameLimit) : null;
   const [cutReview, setCutReview] = useState<CutReviewReturn | null>(null);
   const activeCutReview = cutReview?.scope === preflightKey ? cutReview : null;
   const cutBound = activeCutReview?.bound;
@@ -714,6 +792,31 @@ export default function DeliveryProfiles({
           ? { savedFrames, frameLimit: mltFrameLimit } : null;
         setCutReview({ scope: preflightKey, stage, launcher: event.currentTarget, bound });
       }}>Review variant cut</a>
+  );
+  const reviewFilmTiming = (stage: FilmLimitStage) => (
+    timingCandidate && selected && preflight && onReviewFilmTiming
+      ? <button id={stage + "-review-timing"} type="button" className="button compact"
+          onClick={() => onReviewFilmTiming({ stage, sceneId: timingCandidate.scene.id, profileId: selected.id, preflight })}>
+          {filmTimingText.action}
+        </button>
+      : reviewCutLink(stage)
+  );
+  const filmLimitNotice = (stage: FilmLimitStage) => (
+    <div className="film-limit-notice" id={stage + "-limit"} tabIndex={-1} aria-labelledby={stage + "-limit-title"}>
+      <h3 id={stage + "-limit-title"}>{filmTimingText.heading}</h3>
+      {selected && mltReport && typeof mltFrameLimit === "number" && Number.isSafeInteger(mltFrameLimit) && mltFrameLimit > 0
+        ? <dl className="film-limit-metrics">
+            <div><dt>{filmTimingText.cut}</dt><dd>{filmTimingText.frames(mltReport.total_frames)}</dd></div>
+            <div><dt>{filmTimingText.limit}</dt><dd>{filmTimingText.frames(mltFrameLimit)}</dd></div>
+            <div><dt>{filmTimingText.resolution}</dt><dd>{selected.width} × {selected.height}</dd></div>
+          </dl>
+        : <p>{mltLimitMessage}</p>}
+      {timingCandidate && <>
+        <p>{filmTimingText.fullScenesTooLong}</p>
+        <dl><div><dt>{filmTimingText.shortest}</dt><dd><bdi>{timingCandidate.scene.name}</bdi> {filmTimingText.frames(timingCandidate.frames)}</dd></div></dl>
+      </>}
+      {reviewFilmTiming(stage)}
+    </div>
   );
   const returnFromCutReview = () => {
     if (!activeCutReview) return;
@@ -956,6 +1059,7 @@ export default function DeliveryProfiles({
         throw new Error("The Film projection belongs to a different saved output. Check the current output again.");
       }
       setPreflight({ key, report });
+      setFilmTimingRecheck(current => current?.profileId === selected.id ? null : current);
     });
   };
 
@@ -1142,9 +1246,15 @@ export default function DeliveryProfiles({
   };
 
   const sectionNav = useRef<HTMLElement>(null);
-  const [activeSection, setActiveSection] = useState(renderResume?.section === "hybrid" ? hybridMasterSectionId
-    : renderResume ? "delivery-render" : "delivery-profile-settings");
+  const [activeSection, setActiveSection] = useState(renderResume?.filmTiming?.stage
+    ?? (renderResume?.section === "hybrid" ? hybridMasterSectionId
+      : renderResume ? "delivery-render" : "delivery-profile-settings"));
   const renderSection = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!currentPreflight || !mltObservationBlocked || document.activeElement !== filmCheckButton.current) return;
+    const result = renderSection.current?.querySelector<HTMLElement>("#delivery-render-limit");
+    if (result) revealDeliverySection(result);
+  }, [currentPreflight, mltObservationBlocked]);
   const profileHeading = useRef<HTMLHeadingElement>(null);
   const fromJobs = Boolean(onReturnToJobs);
   useLayoutEffect(() => {
@@ -1162,8 +1272,11 @@ export default function DeliveryProfiles({
   };
   useLayoutEffect(() => {
     if (!renderResume) return;
-    const target = renderResume.section === "hybrid" ? document.getElementById(hybridMasterSectionId) : renderSection.current;
-    if (target && revealDeliverySection(target)) renderResume.onResumed();
+    const stage = renderResume.filmTiming?.stage;
+    const timingAction = stage ? document.getElementById(stage + "-review-timing") : null;
+    const target = stage ? document.getElementById(stage + "-limit") ?? document.getElementById(stage)
+      : renderResume.section === "hybrid" ? document.getElementById(hybridMasterSectionId) : renderSection.current;
+    if (target && revealDeliverySection(target, timingAction ?? target)) renderResume.onResumed();
   }, [renderResume]);
   const masterSection = mixedRendererCut ? hybridMasterSectionId : "delivery-master";
 
@@ -1668,9 +1781,11 @@ export default function DeliveryProfiles({
               <div className="delivery-render-controls">
                 <div className="delivery-editor-actions delivery-render-actions">
                   <button
+                    ref={filmCheckButton}
                     type="button"
                     className="button"
-                    disabled={!renderReady || busy !== null}
+                    disabled={!renderReady}
+                    aria-disabled={busy !== null}
                     onClick={inspectNativeProjection}
                   >
                     <CircleDashed size={14} /> {busy === "preflight" ? "Checking Film…" : "Check Film projection"}
@@ -1733,8 +1848,7 @@ export default function DeliveryProfiles({
                               {currentPreflight.segment_count === 1 ? " segment" : " segments"} and
                               {" "}{currentPreflight.total_frames} planned frames at r{currentPreflight.revision}.
                             </strong>
-                            {projectionDetail && <span id={projectionDetailId}>{projectionDetail}</span>}
-                            {mltObservationBlocked && reviewCutLink("delivery-render")}
+                            {projectionDetail && <span id={projectionDetailId} className={mltObservationBlocked ? "sr-only" : undefined}>{projectionDetail}</span>}
                           </>
                         )}
                       </p>
@@ -1751,6 +1865,8 @@ export default function DeliveryProfiles({
                     </div>
                   )}
                 </div>
+                {mltObservationBlocked && currentPreflight && !projectionBlocked && filmLimitNotice("delivery-render")}
+                {filmTimingRecheckStage === "delivery-render" && <p className="delivery-truth-note" role="status">{filmTimingText.stale}</p>}
                 {renderError && (
                   <div className="portable-message error delivery-render-error" role="alert">
                     <TriangleAlert size={16} aria-hidden="true" />
@@ -1992,9 +2108,10 @@ export default function DeliveryProfiles({
                   </button>
                 )}
               </div>
-              {mltObservationBlocked && <div className="delivery-truth-note delivery-master-limit warning">
-                <span role="status">{mltLimitMessage}</span>
-                {reviewCutLink("delivery-master")}
+              {mltObservationBlocked && filmLimitNotice("delivery-master")}
+              {filmTimingRecheckStage === "delivery-master" && <div className="delivery-truth-note">
+                <span role="status">{filmTimingText.stale}</span>
+                <a className="delivery-cut-link" href="#delivery-render" onClick={jumpToDeliverySection}>Go to Film check</a>
               </div>}
               {!mixedRendererCut && !masterPreviewToken && !multiSourceToken && (
                 <div className="delivery-truth-note">

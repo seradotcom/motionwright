@@ -289,13 +289,13 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
   };
 
   return <>
-    {attempts.length > 0 ? <button type="button" className="button compact" onClick={() => open(operationFor(attempts[0].change))}>
+    {attempts.length > 0 ? <button data-film-timing-entry type="button" className="button compact" onClick={() => open(operationFor(attempts[0].change))}>
       Check scene {labelFor(operationFor(attempts[0].change))}
     </button> : scene && <>
       <button type="button" className="button compact" onClick={() => open("split")}>
         <Scissors size={13} aria-hidden="true" /> Split scene
       </button>
-      <button type="button" className="button compact" onClick={() => open("trim")}>Trim scene end</button>
+      <button data-film-timing-entry type="button" className="button compact" onClick={() => open("trim")}>Trim scene end</button>
       <button type="button" className="button compact" onClick={() => open("history")}>Scene trim history</button>
     </>}
     {notice && <span className="timeline-view-warning" role="status">{notice}</span>}
