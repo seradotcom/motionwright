@@ -223,6 +223,15 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
             output_bytes_verified: false, automatic_retry_permitted: false,
           };
         }
+        if (command === "verify_saved_motion_wait") {
+          const request = args?.request as { job: { job_ref: string; start_request_id: string } };
+          if (request.job.job_ref !== "mc:original" || request.job.start_request_id !== renderRequest + ":motion:1:render-start") {
+            throw Error("Verification changed the original job.");
+          }
+          sessionStorage.setItem("test-original-verification", request.job.job_ref);
+          await new Promise(resolve => setTimeout(resolve, 250));
+          return null;
+        }
         if (command === "preflight_multi_segment_mlt_readiness") {
           const request = args?.request as Record<string, unknown>;
           shim.__MULTI_AV__.sources.push(request);
@@ -303,6 +312,12 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     const observation = page.getByRole("status", { name: "Original native job status observation" });
     await expect(observation).toBeFocused();
     await expect(observation).toContainText("Results and media remain unverified.");
+    const verify = page.getByRole("button", { name: "Verify original output", exact: true });
+    await expect(verify).toBeVisible();
+    await verify.press("Enter");
+    await expect(page.getByRole("alert").filter({ hasText: "The original job has no complete saved preview yet." })).toBeVisible();
+    await expect(verify).toBeFocused();
+    expect(await page.evaluate(() => sessionStorage.getItem("test-original-verification"))).toBe("mc:original");
     await page.screenshot({ path: info.outputPath("original-render-receipt.png") });
     await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
     await expect(start).toBeFocused();
