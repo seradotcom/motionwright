@@ -16,8 +16,9 @@ interface RecipeFixtureRequest {
 async function installRecipeAuthoringFixture(page: RecipeFixturePage) {
   await page.exposeFunction("__MW_RECIPE_FIXTURE_APPLY__", async (source: RecipeFixtureProject, request: RecipeFixtureRequest) => {
     if (request.project_id !== source.id || request.generation !== source.generation || request.revision !== source.revision
-        || request.effect_grant !== "synthetic-recipe-only" || request.change?.type !== "set_delivery_recipe") {
-      throw new Error("Synthetic recipe fixture rejected a stale or unsupported authoring request.");
+        || request.effect_grant !== "synthetic-project-edit"
+        || (request.change?.type !== "set_delivery_recipe" && request.change?.type !== "upsert_deliverable")) {
+      throw new Error("Synthetic authoring fixture rejected a stale or unsupported project edit.");
     }
     return applySyntheticFixtureChange(source, request.change);
   });
@@ -74,20 +75,23 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
     const shim = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
       __SOURCE_READS__: Array<Record<string, unknown>>;
+      __FILM_READS__: number[];
       __FINISH_SOURCE_RECHECK__?: () => void;
     };
     shim.__SOURCE_READS__ = [];
+    shim.__FILM_READS__ = [];
     shim.__TAURI_INTERNALS__ = {
       invoke: async (command, args) => {
         // Authoring is counted separately from the native-only operations below.
         const recipeRequest = args?.request as RecipeFixtureRequest | undefined;
         if (command === "issue_effect_grant" && recipeRequest?.effect === "project_edit"
             && recipeRequest.project_id === initial.project.id && recipeRequest.generation === initial.project.generation
-            && recipeRequest.revision === initial.project.revision) return { token: "synthetic-recipe-only" };
-        if (command === "apply_change" && recipeRequest?.change?.type === "set_delivery_recipe") {
+            && recipeRequest.revision === initial.project.revision) return { token: "synthetic-project-edit" };
+        if (command === "apply_change" && (recipeRequest?.change?.type === "set_delivery_recipe"
+            || recipeRequest?.change?.type === "upsert_deliverable")) {
           const apply = (window as unknown as { __MW_RECIPE_FIXTURE_APPLY__: (source: RecipeFixtureProject, request: RecipeFixtureRequest) => Promise<RecipeFixtureProject> }).__MW_RECIPE_FIXTURE_APPLY__;
           initial.project = await apply(initial.project, recipeRequest);
-          evidence.revision = initial.project.revision; // Future synthetic native reply uses the saved source.
+          if (recipeRequest.change.type === "set_delivery_recipe") evidence.revision = initial.project.revision;
           return structuredClone(initial.project);
         }
 
@@ -102,14 +106,19 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
           const scope = args?.request as {
             project_id: string; generation: string; revision: number; deliverable_id: string;
           };
+          shim.__FILM_READS__.push(scope.revision);
+          const selected = initial.project.deliverables.find(profile => profile.id === scope.deliverable_id)!;
+          const segments = evidence.segments
+            .filter(segment => selected.included_scene_ids.includes(segment.scene_ids[0]))
+            .map(({ segment_id, scene_ids, frame_count }) => ({ segment_id, scene_ids, frame_count }));
+          const total = segments.reduce((sum, segment) => sum + segment.frame_count, 0);
           return {
             project_resource: "project:" + scope.project_id,
             generation: scope.generation, revision: scope.revision,
             deliverable_id: scope.deliverable_id,
-            verdict: "projection_ready", reason: null, segment_count: 2, total_frames: 480,
-            within_mlt_observation_budget: false,
-            mlt_observation_frame_limit: 204,
-            segments: evidence.segments.map(({ segment_id, scene_ids, frame_count }) => ({ segment_id, scene_ids, frame_count })),
+            verdict: "projection_ready", reason: null, segment_count: segments.length, total_frames: total,
+            within_mlt_observation_budget: total <= 204,
+            mlt_observation_frame_limit: 204, segments,
           };
         }
 
@@ -171,9 +180,10 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   const capacity = cut.getByRole("group", { name: "Mastering frame limit" });
   await expect(capacity).toContainText("Saved cut480");
   await expect(capacity).toContainText("Frame limit204");
+  await expect(cut.getByRole("group", { name: scenes[0].name, exact: true })).toContainText("180 frames");
+  await expect(cut.getByRole("group", { name: scenes[1].name, exact: true })).toContainText("300 frames");
   await expect(region).toHaveCount(0);
-  const backToDeliver = cut.getByRole("button", { name: "Back to Deliver" });
-  await backToDeliver.press("Enter");
+  await cut.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
   await expect(filmCutLink).toBeFocused();
   await expect(filmCutLink).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Render native segments" }).click();
@@ -232,12 +242,16 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await expect.poll(() => capacity.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
   await expect(capacity).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("mastering-frame-limit-390.png") });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect.poll(() => cut.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel("Frame rate", { exact: true }).selectOption("24/1");
   await expect(capacity.getByRole("status")).toContainText("Use the saved dimensions and frame rate");
   await expect(capacity).not.toContainText("Draft cut180");
+  await expect(cut.getByText("180 frames", { exact: true })).toHaveCount(0);
   await page.getByLabel("Frame rate", { exact: true }).selectOption("30/1");
   await expect(capacity).toContainText("Draft cut180");
-  await backToDeliver.press("Enter");
+  await cut.getByRole("button", { name: "Back to Master", exact: true }).press("Enter");
   await expect(masterCutLink).toBeFocused();
   await expect(masterCutLink).toBeInViewport({ ratio: 1 });
   await expect(master.locator("#delivery-master-limit")).toContainText("480 frames");
@@ -256,6 +270,22 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
     preview_token: previewToken,
   });
   expect(JSON.stringify(requests[0])).not.toMatch(/manifest|output_root|source_options|path|sha256|render_evidence/);
+
+  await masterCutLink.press("Enter");
+  await page.getByRole("button", { name: "Save profile", exact: true }).click();
+  await expect(revision).toHaveText("r" + (boot.project.revision + 2));
+  const savedCheck = cut.getByRole("group", { name: "Saved cut verification" });
+  await expect(savedCheck.getByRole("status")).toContainText("Check Film again");
+  await expect(master.locator("#delivery-master-limit")).toHaveCount(0);
+  const filmCheck = page.getByRole("button", { name: "Check Film projection", exact: true });
+  await savedCheck.getByRole("link", { name: "Go to Film check" }).press("Enter");
+  await expect(filmCheck).toBeFocused();
+  await expect(filmCheck).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => Reflect.get(window, "__FILM_READS__"))).toEqual([boot.project.revision + 1]);
+  await filmCheck.press("Enter");
+  await expect(filmResult).toContainText("180 planned frames at r" + (boot.project.revision + 2));
+  await expect(savedCheck).toHaveCount(0);
+  expect(await page.evaluate(() => Reflect.get(window, "__FILM_READS__"))).toEqual([boot.project.revision + 1, boot.project.revision + 2]);
 
   const alternateProfile = page.getByRole("list", { name: "Delivery profile index" }).getByRole("button").nth(1);
   await alternateProfile.press("Space");
