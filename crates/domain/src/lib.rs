@@ -211,6 +211,29 @@ pub struct CanvasNode {
 }
 
 impl CanvasNode {
+    pub(crate) fn motion_value_mut(&mut self, property: MotionProperty) -> &mut f64 {
+        match property {
+            MotionProperty::X => &mut self.x,
+            MotionProperty::Y => &mut self.y,
+            MotionProperty::Width => &mut self.width,
+            MotionProperty::Height => &mut self.height,
+            MotionProperty::RotationDeg => &mut self.rotation_deg,
+            MotionProperty::Opacity => &mut self.opacity,
+        }
+    }
+
+    fn sync_linear_end_pose(&mut self, key: &CanvasKeyframe, duration: RationalTime) {
+        // A zero key owns the initial pose. Keep the base geometry aligned
+        // with the terminal key so the same motion can still project to Film.
+        if key.at == duration
+            && self.keyframes.iter().any(|previous| {
+                previous.at == RationalTime::ZERO && previous.property == key.property
+            })
+        {
+            *self.motion_value_mut(key.property) = key.value;
+        }
+    }
+
     /// Share exact field and property-lock validation between standalone moves
     /// and a scoped transform + complete track replacement.
     fn apply_transform(&mut self, transform: &CanvasTransform) -> Result<()> {
@@ -1191,7 +1214,10 @@ impl Project {
             .iter_mut()
             .find(|scene| scene.id == scene_id)
             .ok_or(DomainError::NotFound(resource))?;
-        if keyframes.iter().any(|key| !key.fits_scene_duration(scene.duration)) {
+        if keyframes
+            .iter()
+            .any(|key| !key.fits_scene_duration(scene.duration))
+        {
             return Err(DomainError::Invalid(
                 "motion edit keyframes must fit the scene duration".into(),
             ));
@@ -1227,6 +1253,11 @@ impl Project {
             node.apply_transform(transform)?;
         }
         node.keyframes = keyframes.to_vec();
+        if transform.is_none() {
+            for key in keyframes {
+                node.sync_linear_end_pose(key, scene.duration);
+            }
+        }
         node.keyframes.sort_by(|left, right| {
             left.at
                 .cmp(&right.at)
@@ -2114,6 +2145,7 @@ impl Project {
                     }
                     node.keyframes.push(keyframe.clone());
                 }
+                node.sync_linear_end_pose(keyframe, scene.duration);
                 node.keyframes.sort_by(|left, right| {
                     left.at
                         .cmp(&right.at)
@@ -2159,7 +2191,10 @@ impl Project {
                     .iter_mut()
                     .find(|scene| scene.id == *scene_id)
                     .ok_or(DomainError::NotFound(resource))?;
-                if keys.iter().any(|key| !key.fits_scene_duration(scene.duration)) {
+                if keys
+                    .iter()
+                    .any(|key| !key.fits_scene_duration(scene.duration))
+                {
                     return Err(DomainError::Invalid(
                         "atomic position keys must fit the scene duration".into(),
                     ));
@@ -2191,6 +2226,7 @@ impl Project {
                 // this remains one committed Change/undo/revision, never two
                 // independently interleaved X/Y edits from a drag gesture.
                 for key in keys {
+                    node.sync_linear_end_pose(&key, scene.duration);
                     if let Some(previous) = node
                         .keyframes
                         .iter_mut()

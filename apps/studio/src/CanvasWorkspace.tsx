@@ -1237,7 +1237,7 @@ export default function CanvasWorkspace({
   };
 
   const commitKeyframe = () => {
-    if (!selectedNode || busy || (editingSceneEndKey && motionProperty === "opacity")) return;
+    if (!selectedNode || busy || (editingSceneEndKey && !savedMotionKey)) return;
     void commit({
       type: "set_canvas_keyframe",
       scene_id: scene.id,
@@ -1608,7 +1608,8 @@ export default function CanvasWorkspace({
                       value={motionProperty}
                       onChange={(event) => setMotionProperty(event.target.value as MotionProperty)}
                     >
-                      {MOTION_PROPERTIES.filter(property => !editingSceneEndKey || property !== "opacity").map((property) =>
+                      {MOTION_PROPERTIES.filter(property => !editingSceneEndKey || selectedNode.keyframes.some(key =>
+                        key.property === property && key.at.num === scene.duration.num && key.at.den === scene.duration.den)).map((property) =>
                         <option value={property} key={property}>{property.replace("_deg", "")}</option>)}
                     </select>
                   </label>
@@ -1643,7 +1644,8 @@ export default function CanvasWorkspace({
                 <button
                   className="button full"
                   type="button"
-                  disabled={busy || scenePositionLocked || selectedNode.property_locks.includes(propertyLock(motionProperty))}
+                  disabled={busy || scenePositionLocked || (editingSceneEndKey && !savedMotionKey)
+                    || selectedNode.property_locks.includes(propertyLock(motionProperty))}
                   onClick={commitKeyframe}
                 >
                   {editingSceneEndKey ? "Save scene-end keyframe" : "Add or replace keyframe at playhead"}

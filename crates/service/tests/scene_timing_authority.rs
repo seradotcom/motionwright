@@ -751,6 +751,20 @@ fn scene_split_persists_linear_geometry_through_the_cut() {
         .import_project_bundle(&bundle)
         .unwrap();
     assert_eq!(restored.scenes, saved.scenes);
+
+    let edited = apply(
+        &reopened,
+        &saved,
+        "edit-linear-scene-end",
+        Change::SetCanvasKeyframe {
+            scene_id: source_id,
+            node_id,
+            keyframe: pose(cut, 48.0)[0].clone(),
+        },
+    );
+    assert_eq!(edited.scenes[0].nodes[0].x, 48.0);
+    assert_eq!(edited.scenes[0].nodes[0].keyframes[2].value, 48.0);
+    assert_eq!(edited.scenes[1], saved.scenes[1]);
 }
 
 #[test]
