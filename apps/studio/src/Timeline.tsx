@@ -590,7 +590,7 @@ export default function Timeline({
       <div className="timeline-header">
         <h2 className="timeline-title" ref={heading} tabIndex={-1}>
           <Film size={15} aria-hidden="true" />
-          Timeline
+          <span className="timeline-title-label">Timeline</span>
         </h2>
         <div className="timeline-selection-context" aria-live="polite">
           {selection && <span>{selection.kind}</span>}

@@ -99,6 +99,13 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   const timeBeforeShortResize = await timecode.innerText();
   for (const [width, height] of [[320, 568], [390, 480]]) {
     await page.setViewportSize({ width, height });
+    const timelineTitle = timeline.getByRole("heading", { name: "Timeline", exact: true });
+    await expect(timelineTitle).toBeVisible();
+    if (width === 320) {
+      const selectedLabel = timeline.locator(".timeline-selection-context strong");
+      await expect.poll(() => selectedLabel.evaluate(node => node.scrollWidth - node.clientWidth))
+        .toBeLessThanOrEqual(1);
+    }
     await expandTimeline.press("Enter");
     const ruler = tracks.locator(".ruler");
     const sceneLane = tracks.locator(".scene-track");
