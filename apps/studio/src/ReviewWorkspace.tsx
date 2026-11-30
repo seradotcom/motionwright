@@ -7,7 +7,7 @@ import { reviewHasWork, reviewProfileAnchor, reviewTimes, useReviewDraft } from 
 import type { Change, CreativeReview, Project, RationalTime, ReviewKind, ReviewStatus, Scene } from "./types";
 import { seconds } from "./types";
 import { graphReviewAnchor, isGraphReviewResource } from "./semanticGraph";
-import { canvasReviewResource, isCanvasReviewResource, reviewAnchorDestination, reviewResourceScene } from "./reviewResource";
+import { canvasReviewResource, isCanvasReviewResource, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 
 const reviewLabel: Record<ReviewStatus, string> = {
   open: "OPEN", resolved: "RESOLVED", dismissed: "DISMISSED", needs_recheck: "NEEDS RECHECK",
@@ -20,6 +20,7 @@ export default function ReviewWorkspace({
   playhead,
   onSeek,
   onOpenAnchor,
+  onSeekAnchor,
   focusReview,
   combinationNavigation,
   externalResource = null,
@@ -33,6 +34,7 @@ export default function ReviewWorkspace({
   playhead: number;
   onSeek: (absoluteSeconds: number) => void;
   onOpenAnchor: (review: CreativeReview) => void;
+  onSeekAnchor: (review: CreativeReview) => void;
   focusReview?: { reviewId: string };
   combinationNavigation?: CombinationNavigation;
 }) {
@@ -260,6 +262,7 @@ export default function ReviewWorkspace({
             const sameBranch = review.anchor.branch_id === project.active_branch;
             const isHistorical = review.status === "needs_recheck" || !sameBranch;
             const destination = reviewAnchorDestination(project, review);
+            const profile = reviewAnchorProfile(project, review);
             return (
               <article className="critique-copy" key={review.id} data-review-id={review.id} tabIndex={-1}>
                 <div className="section-title-row">
@@ -272,7 +275,11 @@ export default function ReviewWorkspace({
                 <div className="story-meta review-anchor-meta">
                   <span>{branch?.name ?? review.anchor.branch_id.slice(0, 8)}</span>
                   <span>r{review.anchor.revision}</span>
+                  {profile && <span>{profile.name}</span>}
                 </div>
+                {sameBranch && review.anchor.profile_id && !profile && (
+                  <p className="review-history-note">The original deliverable or language is unavailable on this branch.</p>
+                )}
                 <details className="review-anchor-details">
                   <summary>Anchor details</summary>
                   <p className="mono">{review.anchor.resource}</p>
@@ -305,7 +312,7 @@ export default function ReviewWorkspace({
                         title={sameBranch
                           ? "Seek to stored project timestamp. This does not revalidate the historical content."
                           : "Select the review's original branch before seeking."}
-                        onClick={() => onSeek(seconds(review.anchor.start!))}
+                        onClick={() => onSeekAnchor(review)}
                       >
                         <Clock3 size={13} aria-hidden="true" /> Jump to time
                       </button>

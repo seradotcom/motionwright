@@ -364,21 +364,18 @@ test("an actual saved alternative retains raw rationale and records only an open
 
 
 test("selected review deliverable, language and rational range persist through actual App reload and SQLite restart", async ({ page }, info) => {
-  await withReview(page, info, async ({ service, baseline, sceneName, applyCount, observe, restart }) => {
-    const profile = baseline.deliverables[0];
-    if (!profile) throw new Error("The real service fixture must provide a deliverable for review.");
-    await page.getByLabel("Review resource scope", { exact: true }).selectOption("project");
+  await withReview(page, info, async ({ service, baseline, sceneId, sceneName, applyCount, observe, restart }) => {
+    const [previousProfile, profile] = baseline.deliverables;
+    if (!profile || !previousProfile) throw new Error("The real service fixture must provide two deliverables for review.");
     const selection = page.getByLabel("Review deliverable", { exact: true });
     await expect(selection).toHaveValue("");
     await selection.selectOption(profile.id); await comment(page).fill("  Review a particular delivered variant  ");
     await page.getByLabel("Review time anchor", { exact: true }).selectOption("range");
-    await page.getByLabel("Review range start", { exact: true }).fill("1001/30000");
-    await page.getByLabel("Review range end", { exact: true }).fill("1/2");
+    await page.getByLabel("Review range start", { exact: true }).fill("301001/30000");
+    await page.getByLabel("Review range end", { exact: true }).fill("21/2");
     await button(page, "Brief").click(); await openReview(page, sceneName);
-    await page.getByLabel("Review resource scope", { exact: true }).selectOption("project");
     await expect(selection).toHaveValue(profile.id);
     await page.reload(); await openReview(page, sceneName);
-    await page.getByLabel("Review resource scope", { exact: true }).selectOption("project");
     await expect(selection).toHaveValue(profile.id);
     await expect(comment(page)).toHaveValue("  Review a particular delivered variant  ");
     expect(await observe("selected profile draft has no saved effect")).toEqual(baseline);
@@ -388,19 +385,40 @@ test("selected review deliverable, language and rational range persist through a
     const added = saved.reviews.filter(item => !baseline.reviews.some(prior => prior.id === item.id));
     expect(added).toHaveLength(1);
     expect(added[0]).toMatchObject({ body: "Review a particular delivered variant", status: "open", anchor: {
-      resource: "project:" + baseline.id, branch_id: baseline.active_branch, revision: baseline.revision,
+      resource: "scene:" + sceneId, branch_id: baseline.active_branch, revision: baseline.revision,
       profile_id: profile.id, locale: profile.language,
-      start: { num: "1001", den: "30000" }, end: { num: "1", den: "2" },
+      start: { num: "301001", den: "30000" }, end: { num: "21", den: "2" },
     } });
     expect((await service.history(baseline.id, baseline.revision)).map(event => event.change)).toEqual([
-      { type: "add_review", kind: "creative", resource: "project:" + baseline.id,
+      { type: "add_review", kind: "creative", resource: "scene:" + sceneId,
         body: "Review a particular delivered variant", profile_id: profile.id, locale: profile.language,
-        start: { num: "1001", den: "30000" }, end: { num: "1", den: "2" } },
+        start: { num: "301001", den: "30000" }, end: { num: "21", den: "2" } },
     ]);
     await restart(saved); expect(applies(service)).toHaveLength(applyCount + 1);
     const row = page.locator('.critique-copy[data-review-id="' + added[0].id + '"]');
     await expect(row.getByLabel("Stored review deliverable and language", { exact: true })).toContainText(profile.id);
     await expect(row.getByLabel("Stored review deliverable and language", { exact: true })).toContainText("stored language: " + profile.language);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(row.getByText(profile.name, { exact: true })).toBeVisible();
+    const timebase = page.getByLabel("Editor preview timebase", { exact: true });
+    await expect(timebase).toHaveValue(previousProfile.id);
+    const openAnchor = button(row, "Open scene " + sceneName);
+    await openAnchor.press("Enter");
+    const program = page.getByRole("region", { name: "Program preview", exact: true });
+    await expect(program).toBeFocused();
+    await expect(timebase).toHaveValue(profile.id);
+    await expect(program).toContainText(profile.width + " × " + profile.height);
+    await page.screenshot({ path: info.outputPath("anchored-review-profile-390.png") });
+    await button(page, "Back to review").press("Enter");
+    await expect(openAnchor).toBeFocused();
+    await expect(timebase).toHaveValue(previousProfile.id);
+
+    await button(row, "Seek to review time: " + added[0].body).press("Enter");
+    await expect(timebase).toHaveValue(profile.id);
+    await expect(page.locator(".timeline-seek-trigger")).toHaveText("00:10:01");
+    expect(await observe("opening and seeking the saved profile do not write to the project")).toEqual(saved);
+    expect(applies(service)).toHaveLength(applyCount + 1);
   });
 });
 test("later explicit empty review profile survives a held original reply and saves separately to SQLite", async ({ page }, info) => {

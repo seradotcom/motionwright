@@ -396,6 +396,11 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const comment = page.getByLabel("Review comment", { exact: true });
   await expect(comment).toBeFocused();
   await comment.fill("Check this body copy at its saved object anchor.");
+  const timebase = page.getByLabel("Editor preview timebase", { exact: true });
+  const priorProfile = await timebase.inputValue();
+  const reviewProfile = page.getByLabel("Review deliverable", { exact: true });
+  const savedProfile = (await reviewProfile.selectOption({ label: "Vertical 9:16 (en)" }))[0];
+  expect(savedProfile).not.toBe(priorProfile);
   await page.getByLabel("Review time anchor", { exact: true }).selectOption("playhead");
   await page.getByRole("button", { name: "Add anchored review", exact: true }).click();
   const note = page.locator("[data-review-id]").filter({ hasText: "Check this body copy at its saved object anchor." });
@@ -409,9 +414,11 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await openObject.press("Enter");
   await expect(page.locator(".canvas-tree-row.selected .canvas-tree-name")).toHaveText("ProductHeroReveal / body");
   await expect(page.getByLabel("Motion playhead", { exact: true })).toHaveValue("1.5");
+  await expect(timebase).toHaveValue(savedProfile);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Back to review", exact: true }).press("Enter");
   await expect(openObject).toBeFocused();
   await expect(openObject).toBeInViewport();
+  await expect(timebase).toHaveValue(priorProfile);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(currentRevision);
 });

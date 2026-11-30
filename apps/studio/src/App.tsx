@@ -72,7 +72,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
-import { canvasReviewResource, reviewAnchorDestination, reviewResourceScene } from "./reviewResource";
+import { canvasReviewResource, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
 import { ProjectLibraryDialog } from "./ProjectLibraryDialog";
 import ProjectProjectionWorkspace from "./ProjectProjectionWorkspace";
@@ -318,7 +318,8 @@ type NativeWindowEditors = Record<string, NativeWindowEditorState>;
 type UpdateNativeWindowEditors = (update: (current: NativeWindowEditors) => NativeWindowEditors) => void;
 
 type ReviewNavigation = { owner: string; reviewId: string } & (
-  { destination: "Review" } | { destination: "Canvas" | "Timeline"; sceneId: string }
+  { destination: "Review" } |
+  { destination: "Canvas" | "Timeline"; sceneId: string; previousProfileId: string | null }
 );
 
 export function PreviewSurface({
@@ -773,7 +774,7 @@ export function PreviewSurface({
         </div>
       </div>
       <footer className="preview-footer">
-        <span>{profile ? profile.width + " × " + profile.height : "No output profile selected"}</span>
+        <span>{profile ? "Profile " + profile.width + " × " + profile.height : "No output profile selected"}</span>
         <span>{timebaseLabel(rate, mode)} (editorial)</span>
         {!noPicture && <>
           <span className={"preview-evidence receipt-" + (displayReceipt?.kind ?? "none")} aria-label="Scene native render receipt">
@@ -2579,6 +2580,10 @@ export default function App() {
 
   const returnToReview = activeReviewNavigation && activeReviewNavigation.destination !== "Review" ? () => {
     setPlaying(false);
+    const previousProfileId = activeReviewNavigation.previousProfileId;
+    if (previousProfileId && project?.deliverables.some(profile => profile.id === previousProfileId)) {
+      setTimebaseProfileId(previousProfileId);
+    }
     setReviewNavigation({ owner: activeReviewNavigation.owner, reviewId: activeReviewNavigation.reviewId, destination: "Review" });
     setWorkspace("Review");
   } : undefined;
@@ -3012,6 +3017,8 @@ export default function App() {
       return;
     }
     const { scene, node, time } = destination;
+    const profile = reviewAnchorProfile(project, review);
+    if (profile) setTimebaseProfileId(profile.id);
     setPlaying(false);
     selectScene(scene.id, false);
     setPlayhead(time);
@@ -3020,8 +3027,19 @@ export default function App() {
     const workspace = node ? "Canvas" : "Timeline";
     if (node) selectAssistantObject(scope, node.id);
     pendingEditorFocus.current = { scope, workspace, nodeId: node?.id ?? null };
-    setReviewNavigation({ owner: reviewOwner(project), reviewId: review.id, destination: workspace, sceneId: scene.id });
+    setReviewNavigation({
+      owner: reviewOwner(project), reviewId: review.id, destination: workspace, sceneId: scene.id,
+      previousProfileId: profile && selectedProfile?.id !== profile.id ? selectedProfile?.id ?? null : null,
+    });
     setWorkspace(workspace);
+  };
+
+  const seekToReviewAnchor = (review: CreativeReview) => {
+    if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+      || review.anchor.branch_id !== project.active_branch || !review.anchor.start) return;
+    const profile = reviewAnchorProfile(project, review);
+    if (profile) setTimebaseProfileId(profile.id);
+    seekTo(seconds(review.anchor.start));
   };
 
   const openTimelineEditor = (position: TimelineReturnPosition) => {
@@ -3656,7 +3674,7 @@ export default function App() {
           combinationCapability={combinationCapability}
           key={externalReviewResource ?? "selected-resource"} externalResource={externalReviewResource}
           focusReview={activeReviewNavigation?.destination === "Review" ? activeReviewNavigation : undefined}
-          onOpenAnchor={openReviewAnchor}
+          onOpenAnchor={openReviewAnchor} onSeekAnchor={seekToReviewAnchor}
           combinationNavigation={combinationRoute("Review")} />;
       case "Deliver":
         return (
