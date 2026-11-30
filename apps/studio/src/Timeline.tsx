@@ -17,6 +17,8 @@ import type { TimelineRangeEntry, TimelineSnap, TimelineView } from "./timelineN
 import "./timeline-navigation.css";
 
 const savedSceneUnavailable = "The saved scene is unavailable in this Timeline view.";
+const compactTimelineWidth = 800;
+const minCompactTimelineHeight = 240;
 
 function centerTimeline(view: TimelineView, duration: number, time: number): TimelineView {
   const { span } = timelineWindow(duration, view);
@@ -40,6 +42,15 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
   return <button type="button" className="icon-button" aria-label={label} title={label} onClick={onClick}>{children}</button>;
 }
 type PlayheadEdge = "left" | "right";
+const timelineLayoutText = {
+  fit: "Fit project",
+  fitShort: "Fit",
+  expand: "Expand timeline",
+  expandShort: "Expand",
+  compact: "Compact timeline",
+  compactShort: "Compact",
+} as const;
+
 const playheadLocationText = {
   left: (time: string) => "Locate playhead to the left at " + time,
   right: (time: string) => "Locate playhead to the right at " + time,
@@ -293,8 +304,9 @@ export default function Timeline({
       // Measure the fixed content in shell coordinates so scrolling cannot change the limit.
       const fixedHeight = panel.getBoundingClientRect().top - shellRect.top + shell.scrollTop - editorHeight;
       const room = Math.floor(shellViewport - fixedHeight - minimumEditorHeight);
-      const minimumUsefulHeight = panel.offsetHeight - tracks.clientHeight
-        + (ruler?.offsetHeight ?? 0) + (sceneLane?.offsetHeight ?? 0);
+      const minimumHeight = window.innerWidth <= compactTimelineWidth ? minCompactTimelineHeight : MIN_TIMELINE_HEIGHT;
+      const minimumUsefulHeight = Math.max(minimumHeight, panel.offsetHeight - tracks.clientHeight
+        + (ruler?.offsetHeight ?? 0) + (sceneLane?.offsetHeight ?? 0));
       const needsShellScroll = room < minimumUsefulHeight;
       setUsefulPanelHeight(minimumUsefulHeight);
       setScrollShell(needsShellScroll);
@@ -328,9 +340,9 @@ export default function Timeline({
       window.removeEventListener("resize", readViewport);
     };
   }, []);
-  const compact = viewportWidth <= 800;
+  const compact = viewportWidth <= compactTimelineWidth;
   const maxPanelHeight = Math.max(1, Math.min(MAX_TIMELINE_HEIGHT, availableHeight));
-  const minPanelHeight = Math.min(Math.max(compact ? 240 : MIN_TIMELINE_HEIGHT, usefulPanelHeight), maxPanelHeight);
+  const minPanelHeight = Math.min(usefulPanelHeight, maxPanelHeight);
   const requestedHeight = view.height === undefined ? undefined
     : Math.max(minPanelHeight, Math.min(maxPanelHeight, view.height));
   const [viewWarning, setViewWarning] = useState(initialView.warning);
@@ -565,6 +577,10 @@ export default function Timeline({
     if (pointListOrigin) setPointsOpen(false);
   };
 
+  const contextLabel = selection?.label ?? project.scenes.find(scene => scene.id === selectedSceneId)?.name ?? "project";
+  const sizeLabel = view.expanded ? timelineLayoutText.compact : timelineLayoutText.expand;
+  const shortSizeLabel = view.expanded ? timelineLayoutText.compactShort : timelineLayoutText.expandShort;
+
   return (
     <section id="studio-timeline" hidden={hidden} ref={panelRef} className={"timeline-panel timeline-with-navigation"
       + (view.expanded ? " timeline-expanded" : "") + (scrollShell ? " timeline-shell-scroll" : "")}
@@ -577,16 +593,8 @@ export default function Timeline({
           Timeline
         </h2>
         <div className="timeline-selection-context" aria-live="polite">
-          {selection ? (
-            <>
-              <span>{selection.kind}</span>
-              <strong>{selection.label}</strong>
-            </>
-          ) : (
-            <>
-              <strong>{project.scenes.find((scene) => scene.id === selectedSceneId)?.name ?? "project"}</strong>
-            </>
-          )}
+          {selection && <span>{selection.kind}</span>}
+          <strong title={contextLabel}>{contextLabel}</strong>
         </div>
         <div className="timeline-timebase" aria-label="Editor timebase controls">
           <label htmlFor="editor-timebase">Preview profile</label>
@@ -644,10 +652,15 @@ export default function Timeline({
       </div>
       <div className="timeline-navigation" aria-label="Timeline view controls">
         <div className="timeline-tool-group timeline-view-primary" role="group" aria-label="Timeline layout">
-          <button type="button" className="button compact" onClick={() => setView(current => ({ ...current, zoom: 1, start: 0 }))}>Fit project</button>
-          <button type="button" className="button compact" aria-expanded={view.expanded} onClick={() =>
+          <button type="button" className="button compact" aria-label={timelineLayoutText.fit}
+            onClick={() => setView(current => ({ ...current, zoom: 1, start: 0 }))}>
+            <span className="timeline-layout-full">{timelineLayoutText.fit}</span>
+            <span className="timeline-layout-short" aria-hidden="true">{timelineLayoutText.fitShort}</span>
+          </button>
+          <button type="button" className="button compact" aria-label={sizeLabel} aria-expanded={view.expanded} onClick={() =>
             setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
-            {view.expanded ? "Compact timeline" : "Expand timeline"}
+            <span className="timeline-layout-full">{sizeLabel}</span>
+            <span className="timeline-layout-short" aria-hidden="true">{shortSizeLabel}</span>
           </button>
         </div>
         <div className="timeline-view-disclosure" onKeyDown={event => {
