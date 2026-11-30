@@ -192,7 +192,7 @@ jobs:
               throw 'Studio did not complete its project store bootstrap in the embedded frontend.'
             }
             if ($env:MOTIONWRIGHT_WINDOWS_EMBEDDED_JOURNEYS -eq '1') {
-              node apps/studio/tests/windows-embedded-journeys.mjs
+              node apps/studio/tests/windows-embedded-journeys.mjs $binary
               if ($LASTEXITCODE -ne 0) { throw 'The embedded Studio walkthrough failed.' }
             }
           } finally {
