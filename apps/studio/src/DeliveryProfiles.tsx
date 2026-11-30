@@ -8,7 +8,7 @@ import HybridNativeDelivery, { hybridMasterSectionId } from "./HybridNativeDeliv
 import { hybridDeliveryAttemptKey, hybridDeliveryAttempts, HybridNativeOperationError,
   type HybridReceiptReview, type HybridSourcePreflight } from "./hybridNative";
 import SavedMotionCapturePanel from "./SavedMotionCapturePanel";
-import type {SavedMotionCaptureHint} from "./savedMotionCapture";
+import type {SavedMotionCaptureHint, SavedMotionContinuationHint} from "./savedMotionCapture";
 import DeliveryAudioTargets from "./DeliveryAudioTargets";
 import { hasTerminalMotionObservation, isOriginalMotionJob, motionRenderWaits } from "./motionRenderWait";
 import { createNativeAvReadGuard, nativeAvSelectionFromEvidence, retainedNativeAvReviewSelections } from "./nativeAvAudioQc";
@@ -496,7 +496,7 @@ export default function DeliveryProfiles({
   const dissolveCut = useMemo(() => selected ? mltDissolveCut(project, selected) : [], [project, selected]);
   const visibleEvidence = renderEvidence?.generation === project.generation
     && renderEvidence.deliverable_id === selected?.id ? renderEvidence : null;
-  const [busy, setBusy] = useState<"save" | "remove" | "caption" | "otio" | "render" | "preflight" | "multi-source" | "recheck-render" | "master" | "multi-master" | "export-master" | "verify-media" | "recover-capture" | "hybrid-preflight" | "hybrid-render" | "new" | null>(null);
+  const [busy, setBusy] = useState<"save" | "remove" | "caption" | "otio" | "render" | "preflight" | "multi-source" | "recheck-render" | "master" | "multi-master" | "export-master" | "verify-media" | "recover-capture" | "continue-capture" | "hybrid-preflight" | "hybrid-render" | "new" | null>(null);
   const projectionDetailId = useId();
   const filmCheckButton = useRef<HTMLButtonElement>(null);
   const [preflight, setPreflight] = useState<FilmPreflightSnapshot | null>(renderResume?.filmTiming?.preflight ?? null);
@@ -785,7 +785,7 @@ export default function DeliveryProfiles({
   const nativeRenderButton = useRef<HTMLButtonElement>(null);
   const openOriginalRender = useRef<HTMLButtonElement>(null);
   const recheckOriginal = useRef<HTMLButtonElement>(null);
-  const restoreSavedAttemptFocus = useRef<{ origin: "recheck" | "render"; key: string } | null>(null);
+  const restoreSavedAttemptFocus = useRef<{ origin: "recheck" | "render"; key: string; launcher?: Element | null } | null>(null);
   useEffect(() => {
     if (!checkSavedAttempt) return;
     let current = true;
@@ -805,7 +805,7 @@ export default function DeliveryProfiles({
     if (savedAttempt === undefined && !originalRender) return;
     const { origin } = focusRequest;
     restoreSavedAttemptFocus.current = null;
-    const launcher = origin === "render" ? nativeRenderButton.current : savedAttemptRetry.current;
+    const launcher = focusRequest.launcher ?? (origin === "render" ? nativeRenderButton.current : savedAttemptRetry.current);
     if (document.activeElement !== document.body && document.activeElement !== launcher) return;
     const recovery = origin === "render" ? openOriginalRender.current ?? recheckOriginal.current : null;
     const destination = recovery ?? (admissionReady
@@ -1353,9 +1353,25 @@ export default function DeliveryProfiles({
     });
   };
 
-  const startNativeRender = () => {
-    if (!selected || !renderReady || !firstRenderReady || !admissionReady || motionRenderWaits.read(motionWaitKey)) return;
-    void run("render", async () => {
+  const completedContinuationFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!completedContinuationFocus.current) return;
+    if (completedContinuationFocus.current !== motionWaitKey) {
+      completedContinuationFocus.current = null;
+      return;
+    }
+    if (busy || !currentMotion) return;
+    completedContinuationFocus.current = null;
+    if (document.activeElement !== document.body) return;
+    const check = multiSourceCheck.current;
+    const destination = check && !check.disabled ? check : renderSection.current;
+    if (destination) revealDeliverySection(destination);
+  }, [busy, currentMotion, motionWaitKey]);
+  const startNativeRender = (continuation?: SavedMotionContinuationHint) => {
+    if (!selected || !renderReady || !admissionReady || motionRenderWaits.read(motionWaitKey)
+      || (!continuation && !firstRenderReady)) return;
+    const launcher = document.activeElement;
+    void run(continuation ? "continue-capture" : "render", async () => {
       setMotionWaitFeedback(null);
       const gesture = prepareNativeDispatch("render");
       const options = filmOptions();
@@ -1375,12 +1391,13 @@ export default function DeliveryProfiles({
         preflight: currentPreflight,
         runtime: { scope, value: latest },
       });
-      if (!gate.may_request_native_render) {
-        throw new Error("Native runtime or Film preparation changed. " + gate.explanation);
+      const runtimeIssue = continuation ? nativeRuntimeObservationIssue(project, { scope, value: latest }) : null;
+      if (runtimeIssue || (!continuation && !gate.may_request_native_render)) {
+        throw new Error(runtimeIssue?.explanation ?? "Native runtime or Film preparation changed. " + gate.explanation);
       }
       const focusRecoveryFromRender = () => {
-        if (document.activeElement === nativeRenderButton.current) {
-          restoreSavedAttemptFocus.current = { origin: "render", key: motionWaitKey };
+        if (launcher && document.activeElement === launcher) {
+          restoreSavedAttemptFocus.current = { origin: "render", key: motionWaitKey, launcher };
         }
       };
       const observeAdmission = async () => {
@@ -1392,7 +1409,7 @@ export default function DeliveryProfiles({
       };
       const admission = await observeAdmission();
       if (!admission || admission.blocked || motionRenderWaits.read(motionWaitKey)) return;
-      const result = await renderMotionCanvas(project, selected.id, options, gesture.beforeDispatch)
+      const result = await renderMotionCanvas(project, selected.id, options, gesture.beforeDispatch, continuation)
         .catch(async (error: unknown) => {
           if (!(error instanceof MotionCanvasRenderUnconfirmed)) {
             if (gesture.stillCurrent() && (await observeAdmission())?.blocked) return null;
@@ -1411,6 +1428,14 @@ export default function DeliveryProfiles({
         });
       if (!result) return;
       if (!gesture.stillCurrent()) { notePreviousNativeResult(); return; }
+      if (continuation) {
+        if (result.project_resource !== "project:" + project.id || result.generation !== project.generation
+          || result.revision !== project.revision || result.deliverable_id !== selected.id
+          || result.segments.length !== continuation.segment_count) {
+          throw new Error("The completed capture differs from the saved cut.");
+        }
+        if (launcher === document.activeElement) completedContinuationFocus.current = motionWaitKey;
+      }
       onRenderEvidence(result);
       const frames = result.segments.reduce((sum, segment) => sum + segment.frame_count, 0);
       setMessage(
@@ -1975,7 +2000,7 @@ export default function DeliveryProfiles({
                       || busy !== null || runtimeProbeBusy || Boolean(originalRender))}
                     aria-disabled={busy === "render"}
                     aria-busy={busy === "render"}
-                    onClick={startNativeRender}
+                    onClick={() => startNativeRender()}
                     aria-describedby={[useProjectionReason ? projectionDetailId : null,
                       checkSavedAttempt && !originalRender && !admissionReady ? "delivery-saved-attempt" : null]
                       .filter(Boolean).join(" ") || undefined}
@@ -2123,7 +2148,9 @@ export default function DeliveryProfiles({
                 <div className="delivery-truth-note warning"><CircleDashed size={14} /> This revision has no scenes assigned to Motion Canvas.</div>
               )}
               {desktopMode && <SavedMotionCapturePanel project={project} deliverableId={selected.id}
-                blocked={!renderReady||busy!==null} onRecover={reopenSavedCapture} />}
+                blocked={!renderReady || (busy !== null && busy !== "continue-capture")}
+                continuing={busy === "continue-capture"} canContinue={admissionReady && !originalRender}
+                hasCurrentCapture={!!currentMotion} onRecover={reopenSavedCapture} onContinue={startNativeRender} />}
               {busy==="recover-capture"&&<p role="status">Verifying the saved capture and its original frames...</p>}
               {currentMotion && currentMotion.segments.length > 1 && (
                 <div className="delivery-multi-source" role="region"

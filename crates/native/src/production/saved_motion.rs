@@ -264,6 +264,14 @@ pub struct SavedMotionCaptureHint {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct SavedMotionContinuationHint {
+    pub receipt_id: Uuid,
+    pub request_id: Uuid,
+    pub completed_segments: usize,
+    pub segment_count: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct SavedMotionCaptureInventory {
     pub schema: &'static str,
     pub project_id: Uuid,
@@ -271,6 +279,8 @@ pub struct SavedMotionCaptureInventory {
     pub revision: u64,
     pub deliverable_id: Uuid,
     pub capture: Option<SavedMotionCaptureHint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<SavedMotionContinuationHint>,
 }
 
 /// Backend-only proof. Caller JSON cannot construct it or supply root/limits.
@@ -423,7 +433,7 @@ impl ProductionCoordinator {
         deliverable_id: Uuid,
         selected_id: Option<Uuid>,
     ) -> NativeResult<Option<CaptureSource>> {
-        self.read_saved_motion_source_with_wait(project, deliverable_id, selected_id, None)
+        self.read_saved_motion_source_with_wait(project, deliverable_id, selected_id, None, false)
     }
 
     fn read_saved_motion_source_with_wait(
@@ -432,6 +442,7 @@ impl ProductionCoordinator {
         deliverable_id: Uuid,
         selected_id: Option<Uuid>,
         verifying_wait: Option<&ProductionReceipt>,
+        allow_partial: bool,
     ) -> NativeResult<Option<CaptureSource>> {
         let mut selected: Option<(Uuid, SavedMotionReceiptContext)> = None;
         audio_analysis::receipt_history::visit_history(&self.service, project.id, true, |row| {
@@ -524,7 +535,24 @@ impl ProductionCoordinator {
                 );
             }
         }
+        let mut last_touched = 0;
+        let run_prefix = format!("{}:motion:", base.request_id);
         audio_analysis::receipt_history::visit_history(&self.service, project.id, false, |row| {
+            if allow_partial
+                && SceneRequestFamily::Motion.contains(&base.request_id, &row.request_id)
+                && let Some((index, _)) = row
+                    .request_id
+                    .strip_prefix(&run_prefix)
+                    .and_then(|rest| rest.split_once(':'))
+                && let Ok(index) = index.parse::<usize>()
+            {
+                if index >= segments.len() {
+                    return Err(invalid(
+                        "Saved render history extends beyond its original Film",
+                    ));
+                }
+                last_touched = last_touched.max(index);
+            }
             if let Some(pair) = rows.get_mut(&row.request_id) {
                 if pair.len() >= 3 {
                     return Err(invalid("Saved capture atomic history is ambiguous"));
@@ -535,6 +563,9 @@ impl ProductionCoordinator {
         })?;
         let mut evidence = Vec::with_capacity(segments.len());
         for (index, segment) in segments.into_iter().enumerate() {
+            if allow_partial && index > last_touched {
+                break;
+            }
             let prefix = format!("{}:motion:{index}", base.request_id);
             let (_, planned) = original(
                 &rows,
@@ -857,41 +888,7 @@ impl ProductionCoordinator {
             .iter()
             .flat_map(|segment| segment.scene_ids.iter().copied())
             .collect::<Vec<_>>();
-        let mut isolated = self.clone();
-        isolated.motion_budget_roots = Default::default();
-        isolated
-            .motion_budget_roots
-            .lock()
-            .map_err(|_| backend("Original accounting custody is unavailable"))?
-            .insert(
-                key,
-                RetainedMotionRoot {
-                    root,
-                    store_session: store_session_identity(&self.service),
-                    connection_identity: base.connection_identity.clone(),
-                    source_digest: request_digest(
-                        "motion-canvas.original-film-options",
-                        &json!(base.options),
-                    )?,
-                    scope: MotionRootBudgetScope {
-                        root_id: base.root_id,
-                        max_render_frames: 0,
-                        max_frame_bytes: 0,
-                        mlt_route: None,
-                        mlt: None,
-                        audio_analysis: false,
-                    },
-                    render_digest: None,
-                    direct_mlt_scene_scope: None,
-                },
-            );
-        let scoped = isolated.with_motion_scene_boundary_plan(
-            &project,
-            base.deliverable_id,
-            &base.options,
-            &scene_ids,
-            saved_segment_planning(&base.schema),
-        )?;
+        let scoped = self.scope_saved_motion_root(&project, &base, root, &scene_ids)?;
 
         let status = scoped
             .client
@@ -966,7 +963,13 @@ impl ProductionCoordinator {
             .production_receipt_watermark(project_id)
             .map_err(storage_error)?;
         let saved = self
-            .read_saved_motion_source_with_wait(&project, base.deliverable_id, None, Some(&wait))?
+            .read_saved_motion_source_with_wait(
+                &project,
+                base.deliverable_id,
+                None,
+                Some(&wait),
+                false,
+            )?
             .ok_or_else(|| invalid("The original Film capture is incomplete"))?;
         let proof = self
             .service
@@ -1062,6 +1065,7 @@ impl ProductionCoordinator {
             revision: project.revision,
             deliverable_id,
             capture: Some(capture),
+            continuation: None,
         })
     }
 
@@ -1079,10 +1083,29 @@ impl ProductionCoordinator {
             .service
             .production_receipt_watermark(project_id)
             .map_err(storage_error)?;
-        let capture = self
-            .read_saved_motion_source(&project, deliverable_id, None)?
-            .map(|source| source.hint())
-            .transpose()?;
+        let source =
+            self.read_saved_motion_source_with_wait(&project, deliverable_id, None, None, true)?;
+        let (capture, continuation) = match source {
+            Some(source) if source.evidence.segments.len() == source.base.segment_count => {
+                (Some(source.hint()?), None)
+            }
+            Some(source) if source.base.schema == SCHEMA => {
+                self.saved_motion_continuation_root(&project, &source)?;
+                let request_id = Uuid::parse_str(&source.base.request_id)
+                    .ok()
+                    .filter(|id| !id.is_nil() && id.to_string() == source.base.request_id);
+                (
+                    None,
+                    request_id.map(|request_id| SavedMotionContinuationHint {
+                        receipt_id: source.receipt_id,
+                        request_id,
+                        completed_segments: source.evidence.segments.len(),
+                        segment_count: source.base.segment_count,
+                    }),
+                )
+            }
+            _ => (None, None),
+        };
         self.check_saved_motion_snapshot(&project, expected, &watermark)?;
         Ok(SavedMotionCaptureInventory {
             schema: "motionwright.saved-motion-inventory/1",
@@ -1091,7 +1114,190 @@ impl ProductionCoordinator {
             revision: project.revision,
             deliverable_id,
             capture,
+            continuation,
         })
+    }
+
+    fn saved_motion_continuation_root(
+        &self,
+        project: &Project,
+        source: &CaptureSource,
+    ) -> NativeResult<motionwright_storage::RootOperationBudget> {
+        let root = self
+            .service
+            .root_operation_budget(project.id, source.base.root_id)
+            .map_err(storage_error)?;
+        let completed_frames = source
+            .evidence
+            .segments
+            .iter()
+            .map(|segment| segment.frame_count)
+            .sum::<u64>();
+        if root.operation_key != operation_key(project, source.base.deliverable_id)
+            || root.generation != project.generation
+            || root.revision != project.revision
+            || root.spent.render_frames != completed_frames
+        {
+            return Err(invalid(
+                "The original render budget differs from its verified segments",
+            ));
+        }
+        Ok(root)
+    }
+
+    /// Continue a saved cut from the first segment with no original dispatch.
+    /// The Desktop command admits a new render grant before calling this method.
+    pub async fn continue_saved_motion_capture(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        deliverable_id: Uuid,
+        request_id: &str,
+        receipt_id: Uuid,
+    ) -> NativeResult<RecoveredMotionCapture> {
+        let _lease = FullMotionRenderLease::claim(&self.active_motion_projects, project_id)?;
+        let project = require_current(self, project_id, expected)?;
+        let watermark = self
+            .service
+            .production_receipt_watermark(project_id)
+            .map_err(storage_error)?;
+        let source = self
+            .read_saved_motion_source_with_wait(
+                &project,
+                deliverable_id,
+                Some(receipt_id),
+                None,
+                true,
+            )?
+            .ok_or_else(|| invalid("The selected render has no saved segment to continue"))?;
+        if source.base.schema != SCHEMA
+            || source.base.request_id != request_id
+            || source.evidence.segments.len() >= source.base.segment_count
+        {
+            return Err(invalid(
+                "The selected original render has no unstarted segments",
+            ));
+        }
+        let root = self.saved_motion_continuation_root(&project, &source)?;
+        let admission = motionwright_service::NativeProductionAdmissionScope {
+            project_id,
+            generation: project.generation,
+            revision: project.revision,
+            branch_id: project.active_branch,
+        };
+        if self
+            .service
+            .pending_native_receipt(admission)
+            .map_err(storage_error)?
+            .is_some()
+        {
+            return Err(unresolved_production_receipt());
+        }
+        recovery::validate_saved_motion_proof(
+            &self.client.connection().output_root,
+            &source.evidence,
+        )?;
+        let base = &source.base;
+        let segments = plan_motion_canvas_segments_with(
+            &project,
+            deliverable_id,
+            &base.options,
+            saved_segment_planning(&base.schema),
+        )?;
+        let scene_ids = segments
+            .iter()
+            .flat_map(|segment| segment.scene_ids.iter().copied())
+            .collect::<Vec<_>>();
+        let first_unstarted = source.evidence.segments.len();
+        let blend = if segments[first_unstarted..].iter().any(|segment| {
+            segment.film.version == semwright_motion_authoring::AUTHORING_BLEND_VERSION
+        }) {
+            Some(self.negotiate_motion_blend(project_id, expected).await?)
+        } else {
+            None
+        };
+
+        let mut scoped = self.scope_saved_motion_root(&project, base, root, &scene_ids)?;
+        scoped.saved_motion_capture = Some(std::sync::Arc::new(base.clone()));
+        self.check_saved_motion_snapshot(&project, expected, &watermark)?;
+        let captions = project
+            .deliverables
+            .iter()
+            .any(|profile| profile.id == deliverable_id && profile.burn_in_captions);
+        let mut work = self.accept_retained_font_render(
+            project_id,
+            expected,
+            request_id,
+            ProductionFontInvocationKind::Full,
+        )?;
+        if let Some(work) = work.as_mut() {
+            work.start_native()?;
+        }
+        let result = async {
+            for (index, segment) in segments.into_iter().enumerate().skip(first_unstarted) {
+                scoped
+                    .capture_motion_segment_for_cut(
+                        expected,
+                        request_id,
+                        index,
+                        segment,
+                        blend.as_ref(),
+                        captions,
+                        project_id,
+                    )
+                    .await?;
+            }
+            self.recover_saved_motion_capture(project_id, expected, deliverable_id, receipt_id)
+        }
+        .await;
+        if let Some(work) = work {
+            work.finish_native(&result);
+        }
+        result
+    }
+
+    fn scope_saved_motion_root(
+        &self,
+        project: &Project,
+        base: &SavedMotionBase,
+        root: motionwright_storage::RootOperationBudget,
+        scene_ids: &[Uuid],
+    ) -> NativeResult<Self> {
+        let mut isolated = self.clone();
+        isolated.motion_budget_roots = Default::default();
+        isolated
+            .motion_budget_roots
+            .lock()
+            .map_err(|_| backend("Original accounting custody is unavailable"))?
+            .insert(
+                operation_key(project, base.deliverable_id),
+                RetainedMotionRoot {
+                    root,
+                    store_session: store_session_identity(&self.service),
+                    connection_identity: base.connection_identity.clone(),
+                    source_digest: request_digest(
+                        "motion-canvas.original-film-options",
+                        &json!(base.options),
+                    )?,
+                    scope: MotionRootBudgetScope {
+                        root_id: base.root_id,
+                        max_render_frames: 0,
+                        max_frame_bytes: 0,
+                        mlt_route: None,
+                        mlt: None,
+                        audio_analysis: false,
+                    },
+                    render_digest: None,
+                    direct_mlt_scene_scope: None,
+                },
+            );
+        isolated.with_motion_scene_boundary_plan(
+            project,
+            base.deliverable_id,
+            &base.options,
+            scene_ids,
+            saved_segment_planning(&base.schema),
+        )
     }
 
     fn check_saved_motion_snapshot(

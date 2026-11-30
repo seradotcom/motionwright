@@ -8,6 +8,13 @@ export interface SavedMotionCaptureHint {
   fps_num:number;
   fps_den:number;
 }
+export interface SavedMotionContinuationHint {
+  receipt_id: string;
+  request_id: string;
+  completed_segments: number;
+  segment_count: number;
+}
+
 export interface SavedMotionCaptureInventory {
   schema:"motionwright.saved-motion-inventory/1";
   project_id:string;
@@ -15,6 +22,7 @@ export interface SavedMotionCaptureInventory {
   revision:number;
   deliverable_id:string;
   capture:SavedMotionCaptureHint|null;
+  continuation?: SavedMotionContinuationHint;
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const sha=/^[0-9a-f]{64}$/;
@@ -49,12 +57,24 @@ export function parseSavedMotionCaptureHint(value:unknown,project:Project,delive
   return item as unknown as SavedMotionCaptureHint;
 }
 export function parseSavedMotionCaptureInventory(value:unknown,project:Project,deliverableId:string):SavedMotionCaptureInventory{
-  const data=closed(value,["schema","project_id","generation","revision","deliverable_id","capture"]);
+  const fields = ["schema", "project_id", "generation", "revision", "deliverable_id", "capture"];
+  if (Object.hasOwn(object(value), "continuation")) fields.push("continuation");
+  const data = closed(value, fields);
   if(data.schema!=="motionwright.saved-motion-inventory/1"||data.project_id!==project.id
     ||data.generation!==project.generation||data.revision!==project.revision
     ||data.deliverable_id!==deliverableId||!project.deliverables.some(profile=>profile.id===deliverableId))
     throw new Error("Saved capture inventory belongs to a different project or revision.");
-  return {...data,capture:data.capture===null?null:parseSavedMotionCaptureHint(data.capture,project,deliverableId)} as unknown as SavedMotionCaptureInventory;
+  const capture = data.capture === null ? null : parseSavedMotionCaptureHint(data.capture, project, deliverableId);
+  if (Object.hasOwn(data, "continuation")) {
+    const hint = closed(data.continuation, ["receipt_id", "request_id", "completed_segments", "segment_count"]);
+    if (capture || typeof hint.receipt_id !== "string" || !uuid.test(hint.receipt_id)
+      || typeof hint.request_id !== "string" || !uuid.test(hint.request_id)
+      || !positive(hint.completed_segments, 63) || !positive(hint.segment_count, 64)
+      || hint.completed_segments >= hint.segment_count) {
+      throw new Error("Saved render continuation differs from the current profile.");
+    }
+  }
+  return { ...data, capture } as unknown as SavedMotionCaptureInventory;
 }
 export function parseRecoveredMotionCapture(value:unknown,project:Project,deliverableId:string,hint:SavedMotionCaptureHint):MotionCanvasRenderEvidence{
   parseSavedMotionCaptureHint(hint,project,deliverableId);

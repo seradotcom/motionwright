@@ -263,6 +263,156 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
     );
 }
 
+#[tokio::test]
+#[ignore = "requires a disposable project and a live Motion Canvas provider"]
+async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
+    use motionwright_domain::{Change, RendererKind};
+
+    println!("live-motion-wait-phase=setup");
+    let database = std::env::var_os("MOTIONWRIGHT_LIVE_WAIT_DATABASE").unwrap();
+    let path = Path::new(&database);
+    let service = StudioService::open(path).unwrap();
+    let initial = service.projects(2).unwrap().remove(0);
+    let with_spacer = service
+        .apply(
+            initial.id,
+            &initial.stamp(),
+            "add-divider",
+            &Change::AddScene {
+                name: "Separate renderer".into(),
+                objective: "Separate the Motion Canvas runs".into(),
+                duration_seconds: 1,
+            },
+        )
+        .unwrap()
+        .project;
+    let with_spacer = service
+        .apply(
+            with_spacer.id,
+            &with_spacer.stamp(),
+            "select-divider-renderer",
+            &Change::SetSceneRenderer {
+                scene_id: with_spacer.scenes[1].id,
+                renderer: RendererKind::ManimCommunity,
+            },
+        )
+        .unwrap()
+        .project;
+    let project = service
+        .apply(
+            with_spacer.id,
+            &with_spacer.stamp(),
+            "second-render-segment",
+            &Change::AddScene {
+                name: "Second native segment".into(),
+                objective: "Show the next part of the cut".into(),
+                duration_seconds: 2,
+            },
+        )
+        .unwrap()
+        .project;
+    let profile = project.deliverables[0].id;
+    let stamp = project.stamp();
+    let mut options = original_options(&project);
+    options.scene_intents.push(crate::film::SceneFilmIntent {
+        scene_id: project.scenes[2].id,
+        role: NarrativeRole::Mechanism,
+        archetype: Archetype::Statement,
+    });
+    let plan = plan_motion_canvas_segments(&project, profile, &options).unwrap();
+    assert_eq!(plan.len(), 2);
+    let connection_path = std::env::var_os("MOTIONWRIGHT_LIVE_WAIT_CONNECTION").unwrap();
+    let connection = ProductionConnection::load(Path::new(&connection_path)).unwrap();
+    let request = Uuid::new_v4().to_string();
+
+    println!("live-motion-wait-phase=render");
+    let mut coordinator = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
+    coordinator.motion_test_stop_before_segment = Some(1);
+    assert!(
+        coordinator
+            .render_motion_canvas_segments(project.id, &stamp, &request, profile, &options)
+            .await
+            .is_err()
+    );
+    drop(coordinator);
+    drop(service);
+
+    println!("live-motion-wait-phase=reopen");
+    let reopened = StudioService::open(path).unwrap();
+    let coordinator = ProductionCoordinator::new(reopened.clone(), connection.clone()).unwrap();
+    let inventory = coordinator
+        .saved_motion_capture_inventory(project.id, &stamp, profile)
+        .unwrap();
+    assert!(inventory.capture.is_none());
+    let partial = inventory.continuation.unwrap();
+    assert_eq!(partial.request_id.to_string(), request);
+    assert_eq!((partial.completed_segments, partial.segment_count), (1, 2));
+    let original_key = format!("{request}:motion:0:render-start");
+    let original_pair = reopened
+        .original_production_receipt_pair(project.id, &original_key)
+        .unwrap();
+    let root_id = serde_json::from_value(
+        original_pair[0].payload["original_motion_reopen"]["source"]["root_id"].clone(),
+    )
+    .unwrap();
+    assert_eq!(
+        reopened
+            .root_operation_budget(project.id, root_id)
+            .unwrap()
+            .spent
+            .render_frames,
+        60
+    );
+
+    println!("live-motion-wait-phase=recover-frames");
+    let capture = coordinator
+        .continue_saved_motion_capture(project.id, &stamp, profile, &request, partial.receipt_id)
+        .await
+        .unwrap();
+    assert_eq!(capture.evidence().segments.len(), 2);
+    assert_eq!(
+        capture.evidence().segments[0].job_ref,
+        original_pair[1].payload["result"]["data"]["job_ref"]
+            .as_str()
+            .unwrap()
+    );
+    assert_eq!(
+        reopened
+            .root_operation_budget(project.id, root_id)
+            .unwrap()
+            .spent
+            .render_frames,
+        120
+    );
+    assert_eq!(
+        reopened
+            .original_production_receipt_pair(project.id, &original_key)
+            .unwrap(),
+        original_pair
+    );
+    assert_eq!(
+        reopened
+            .original_production_receipt_pair(
+                project.id,
+                &format!("{request}:motion:1:render-start")
+            )
+            .unwrap()
+            .len(),
+        2
+    );
+    drop(coordinator);
+    drop(reopened);
+    let coordinator =
+        ProductionCoordinator::new(StudioService::open(path).unwrap(), connection).unwrap();
+    assert!(
+        coordinator
+            .saved_motion_capture_inventory(project.id, &stamp, profile)
+            .unwrap()
+            .capture
+            .is_some()
+    );
+}
+
 fn original_render_request() -> Value {
     json!({
         "expected_fingerprint": "a".repeat(64),

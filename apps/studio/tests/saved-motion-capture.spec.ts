@@ -66,3 +66,45 @@ test("leaving and returning to a source cannot revive its pending inventory",asy
   await expect(page.getByRole("button",{name:"Reopen saved capture",exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>window.__SAVED_MOTION__.adopted())).toEqual([]);
 });
+
+
+test("Continuing a saved cut uses a fresh grant for its original request", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/tests/fixtures/saved-motion-capture.html");
+  const original = await source(page);
+  const requestId = "44444444-4444-4444-8444-444444444444";
+  await page.getByRole("button", { name: "Find saved capture", exact: true }).press("Enter");
+  const inventory = await last(page, "saved_motion_capture_inventory");
+  await page.evaluate(({ id, value }) => window.__SAVED_MOTION__.resolve(id, value), {
+    id: inventory.id,
+    value: {
+      ...original.inventory, capture: null,
+      continuation: { receipt_id: receipt, request_id: requestId, completed_segments: 1, segment_count: 2 },
+    },
+  });
+  const panel = page.getByRole("region", { name: "Saved Motion Canvas capture" });
+  await expect(panel.getByRole("status")).toHaveText("1 of 2 segments verified.");
+  const resume = panel.getByRole("button", { name: "Continue render", exact: true });
+  await expect(resume).toBeEnabled();
+  expect(await page.evaluate(() => window.__SAVED_MOTION__.calls().some(call => call.command === "issue_effect_grant"))).toBe(false);
+  await resume.press("Enter");
+  const grant = await last(page, "issue_effect_grant");
+  expect(grant.args?.request).toMatchObject({ effect: "render_local", subject: "continue-motion:" + receipt + ":" + requestId });
+  const running = panel.getByRole("button", { name: "Continuing render…" });
+  await expect(running).toBeFocused();
+  await expect(running).toHaveAttribute("aria-busy", "true");
+  await page.evaluate(id => window.__SAVED_MOTION__.resolve(id, { token: "55555555-5555-4555-8555-555555555555" }), grant.id);
+  const run = await last(page, "render_motion_canvas");
+  expect(run.args?.request).toMatchObject({
+    project_id: original.inventory.project_id, generation: original.inventory.generation, revision: original.inventory.revision,
+    deliverable_id: original.inventory.deliverable_id, request_id: requestId, resume_receipt_id: receipt,
+    effect_grant: "55555555-5555-4555-8555-555555555555",
+  });
+  const { receipt_id, capture_sha256, ...native } = original.result;
+  native.segments.push({ ...native.segments[0], segment_id: "second-segment", job_ref: "second-job" });
+  native.preview.push({ ...native.preview[0], segment_id: "second-segment", token: "66666666-6666-4666-8666-666666666666" });
+  await page.evaluate(({ id, value }) => window.__SAVED_MOTION__.resolve(id, value), { id: run.id, value: native });
+  await expect.poll(() => page.evaluate(() => window.__SAVED_MOTION__.adopted()[0]?.segments.length)).toBe(2);
+  await expect(resume).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check native multi-segment sources" })).toBeFocused();
+});

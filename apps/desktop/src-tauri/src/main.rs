@@ -237,6 +237,7 @@ struct MotionCanvasRenderRequest {
     effect_grant: Uuid,
     deliverable_id: Uuid,
     options: FilmBuildOptions,
+    resume_receipt_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize)]
@@ -2779,11 +2780,15 @@ async fn render_motion_canvas(
     if admission.blocked.is_some() {
         return Err("Review the saved native attempt before starting another render.".into());
     }
+    let subject = match request.resume_receipt_id {
+        Some(receipt_id) => format!("continue-motion:{receipt_id}:{}", request.request_id),
+        None => request.request_id.trim().to_owned(),
+    };
     state.effect_grants.consume(
         request.effect_grant,
         EffectKind::RenderLocal,
         EffectScope::project(request.project_id, request.generation, request.revision),
-        request.request_id.trim(),
+        &subject,
     )?;
     let expected = RevisionStamp {
         resource: project.resource_key(),
@@ -2808,31 +2813,44 @@ async fn render_motion_canvas(
         .map(ProductionFontStagingOwner::accept_full_preview)
         .transpose()
         .map_err(|_| "Retained font preview admission was rejected".to_string())?;
-    let evidence = coordinator
-        .render_motion_canvas_segments(
-            request.project_id,
-            &expected,
-            &request.request_id,
-            request.deliverable_id,
-            &request.options,
-        )
-        .await
-        .map_err(|error| {
-            if error.outcome_known {
-                tauri::ipc::InvokeError::from(format!(
-                    "Canonical Motion Canvas production was blocked: {}",
-                    error.message
-                ))
-            } else {
-                tauri::ipc::InvokeError::from(serde_json::json!({
-                    "schema": "motionwright.motion-render-unconfirmed/1",
-                    "request_id": request.request_id,
-                }))
-            }
-        })?;
+    let rendered = if let Some(receipt_id) = request.resume_receipt_id {
+        coordinator
+            .continue_saved_motion_capture(
+                request.project_id,
+                &expected,
+                request.deliverable_id,
+                &request.request_id,
+                receipt_id,
+            )
+            .await
+            .map(|capture| (capture.evidence().clone(), capture.options().clone()))
+    } else {
+        coordinator
+            .render_motion_canvas_segments(
+                request.project_id,
+                &expected,
+                &request.request_id,
+                request.deliverable_id,
+                &request.options,
+            )
+            .await
+            .map(|evidence| (evidence, request.options))
+    };
+    let (evidence, source_options) = rendered.map_err(|error| {
+        if error.outcome_known {
+            tauri::ipc::InvokeError::from(format!(
+                "Canonical Motion Canvas production was blocked: {}",
+                error.message
+            ))
+        } else {
+            tauri::ipc::InvokeError::from(serde_json::json!({
+                "schema": "motionwright.motion-render-unconfirmed/1",
+                "request_id": request.request_id,
+            }))
+        }
+    })?;
     let registry = state.preview.clone();
     let for_grants = evidence.clone();
-    let source_options = request.options.clone();
     let preview = match desktop_owner::spawn_blocking(owner.worker_owner(), move || {
         let register = || {
             registry.register_with_options(
