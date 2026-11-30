@@ -155,6 +155,7 @@ test("explicit loss confirmation does not permit a tampered OTIO scene extension
 });
 
 test("runtime checks and folder choices preserve the scoped OTIO inspection rules", async ({page}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const boot = {...structuredClone(fixtureBootstrap), project: structuredClone(project)};
   boot.native_sdk.mode = "tauri";
   await page.addInitScript(({boot}) => {
@@ -204,6 +205,7 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
         const request = args?.request as {project_id: string; generation: string; revision: number};
         if (request.project_id !== boot.project.id || request.generation !== boot.project.generation ||
             request.revision !== boot.project.revision) throw new Error("Status read used another saved project");
+        if (sessionStorage.getItem("synthetic-otio-read-unavailable")) throw new Error("Status read unavailable");
         return JSON.parse(sessionStorage.getItem("synthetic-pending-otio") ?? "[]");
       }
       if (name === "preview_otio_media_cut") {
@@ -254,7 +256,35 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
   await expect(folder).toHaveValue("E:/Original cuts/Edición final");
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(0);
   const inspect = page.getByRole("button", {name: "Preview edited OTIO with verified media"});
+  const selectedFolder = await folder.inputValue();
   const error = page.locator(".otio-cut-review [role=alert]");
+  const readAttempts = page.getByRole("button", { name: "Read retained OTIO attempts", exact: true });
+  const lateAttempt = {
+    schema: "motionwright.otio-bridge-unsettled/1", certainty: "outcome_unknown",
+    operation: "preview", project_id: boot.project.id, generation: boot.project.generation,
+    revision: boot.project.revision, attempt_id: "22222222-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    workspace_name: ".motionwright-otio-preview-retained", message: "The original process closure is unconfirmed.",
+  };
+  await expect(inspect).toBeEnabled();
+  await page.evaluate(attempt => sessionStorage.setItem("synthetic-pending-otio", JSON.stringify([attempt])), lateAttempt);
+  await inspect.press("Enter");
+  await expect(error).toContainText("OTIO preview is paused");
+  await expect(readAttempts).toBeFocused();
+  await expect(folder).toHaveValue(selectedFolder);
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(0);
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(0);
+
+  await page.evaluate(() => {
+    sessionStorage.removeItem("synthetic-pending-otio");
+    sessionStorage.setItem("synthetic-otio-read-unavailable", "1");
+  });
+  await readAttempts.press("Enter");
+  await expect(page.getByText("Saved OTIO attempts could not be checked.", { exact: true })).toBeVisible();
+  await expect(inspect).toBeDisabled();
+  await page.evaluate(() => sessionStorage.removeItem("synthetic-otio-read-unavailable"));
+  await readAttempts.press("Enter");
+  await expect(inspect).toBeEnabled();
+
   await inspect.click();
   await expect(error).toContainText("Python 3 or ffprobe is missing.");
   await expect(inspect).toBeEnabled();
@@ -264,15 +294,26 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(2);
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(2);
   await inspect.click();
-  await expect(error).toContainText(".motionwright-otio-preview-original");
+  await expect(error).toContainText("OTIO preview is paused");
+  await expect(readAttempts).toBeFocused();
+  const diagnosticFolder = error.getByText(".motionwright-otio-preview-original", { exact: true });
+  await expect(diagnosticFolder).toBeHidden();
+  await error.getByText("Attempt details", { exact: true }).press("Enter");
+  await expect(diagnosticFolder).toBeVisible();
   await expect(inspect).toBeDisabled();
   await folder.fill("/owner/another-bundle");
   await expect(inspect).toBeDisabled();
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(3);
 
+  await page.setViewportSize({ width: 320, height: 568 });
   await openStation(page);
-  await page.getByRole("button", {name: "Read retained OTIO attempts", exact: true}).click();
-  await expect(error).toContainText("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+  const heading = page.getByRole("region", { name: "OTIO owner cut review" }).locator(".portable-heading").first();
+  expect(await heading.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(
+    await heading.evaluate(element => element.clientWidth));
+  await expect(error).toContainText("OTIO preview is paused");
+  await error.getByText("Attempt details", { exact: true }).press("Enter");
+  await expect(error.getByText("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", { exact: true })).toBeVisible();
+  await expect(error).toBeInViewport();
   await folder.fill("/owner/another-bundle");
   await expect(inspect).toBeDisabled();
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(0);

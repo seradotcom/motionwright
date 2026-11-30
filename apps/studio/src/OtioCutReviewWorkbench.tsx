@@ -15,6 +15,25 @@ import {
 } from "./otioCutReview";
 
 type ProposalOrigin = "json" | "file" | "bundle";
+type BridgeReadState = "reading" | "ready" | "unavailable";
+
+const bridgeStatusCopy = {
+  reading: "Checking saved OTIO attempts…",
+  ready: "Saved OTIO attempts checked.",
+  unavailable: "Saved OTIO attempts could not be checked.",
+  refresh: "Read retained OTIO attempts",
+  blocked: "A saved OTIO attempt needs review.",
+  previewPaused: "OTIO preview is paused",
+  exportPaused: "OTIO export is paused",
+  closure: "The original process closure is unconfirmed.",
+  revision: "Saved revision",
+  details: "Attempt details",
+  ownerReview: "Owner review required",
+  motionwrightCut: "Motionwright metadata",
+  kdenliveCut: "Kdenlive cut pair",
+  attemptId: "Attempt ID",
+  diagnosticFolder: "Diagnostic folder",
+} as const;
 
 const discardedMessage = "Proposal discarded.";
 const exactDuration = ({num,den}:RationalTime) => den==="1" ? num+" s" : num+"/"+den+" s";
@@ -75,22 +94,62 @@ export default function OtioCutReviewWorkbench({
   const [status,setStatus]=useState<string|null>(null);
   const [checkingRuntime,setCheckingRuntime]=useState(false);
   const [runtimeCheck,setRuntimeCheck]=useState<{ok:boolean;message:string}|null>(null);
-  const [checkingBridgeStatus,setCheckingBridgeStatus]=useState(false);
+  const bridgeReadSerial=useRef(0);
+  const bridgeLauncher=useRef<HTMLButtonElement|null>(null);
+  const bridgeNotice=useRef<HTMLDivElement>(null);
+  const bridgeRefresh=useRef<HTMLButtonElement>(null);
+  const [bridgeRead,setBridgeRead]=useState<{scope:string;state:BridgeReadState}|null>(null);
+  const bridgeState=bridgeRead?.scope===scope?bridgeRead.state:"reading";
   const [retainedBridge,setRetainedBridge]=useState<OtioBridgeUnsettled[]>([]);
   const pendingBridge=retainedBridge.filter(item=>item.project_id===project.id&&item.generation===project.generation);
   const exportBlocked=pendingBridge.some(item=>item.operation==="export");
   const previewBlocked=pendingBridge.some(item=>item.operation==="preview");
-  const retainBridge=(original:OtioBridgeUnsettled)=>{
+  const retainBridge=(original:OtioBridgeUnsettled,launcher:HTMLButtonElement)=>{
+    if(document.activeElement===launcher)bridgeLauncher.current=launcher;
     setRetainedBridge(current=>[...current.filter(item=>item.project_id===original.project_id
       &&item.generation===original.generation&&item.operation!==original.operation),original]);
   };
+  const readBridge=useCallback(async()=>{
+    const serial=++bridgeReadSerial.current;
+    const current=()=>bridgeReadSerial.current===serial&&latest.current===scope;
+    setBridgeRead({scope,state:"reading"});
+    try{
+      const attempts=await readOtioBridgeStatus(project);
+      if(!current())return null;
+      setRetainedBridge(attempts);
+      setBridgeRead({scope,state:"ready"});
+      return attempts;
+    }catch{
+      if(current())setBridgeRead({scope,state:"unavailable"});
+      return null;
+    }
+  },[project,scope]);
+  useEffect(()=>{
+    if(!desktopMode)return;
+    void readBridge();
+    return()=>{bridgeReadSerial.current++};
+  },[desktopMode,readBridge]);
+  useLayoutEffect(()=>{
+    const launcher=bridgeLauncher.current;
+    if(!launcher||exportingBundle||bridgeInspecting||bridgeState==="reading")return;
+    bridgeLauncher.current=null;
+    if(document.activeElement!==launcher&&document.activeElement!==document.body)return;
+    if(bridgeNotice.current&&bridgeRefresh.current)revealDeliverySection(bridgeNotice.current,bridgeRefresh.current);
+  },[bridgeState,exportingBundle,bridgeInspecting]);
+  const checkBridgeBeforeOperation=async(operation:OtioBridgeUnsettled["operation"],attempt:number,launcher:HTMLButtonElement)=>{
+    const saved=await readBridge();
+    if(latest.current!==scope||fileAttempt.current!==attempt)return false;
+    if(saved&&!saved.some(item=>item.operation===operation))return true;
+    if(document.activeElement===launcher)bridgeLauncher.current=launcher;
+    return false;
+  };
   const absolute=otioHasAbsoluteAnchors(project);
-  const operationBusy=busy||working||fileLoading||bridgeInspecting||exportingBundle||pickingBundle||checkingRuntime||checkingBridgeStatus;
+  const operationBusy=busy||working||fileLoading||bridgeInspecting||exportingBundle||pickingBundle||checkingRuntime;
   useEffect(()=>{
     fileAttempt.current++;
     setSelected(null);resetApproval();
     setStatus(null);setError(null);setWorking(false);setFileLoading(false);
-    setBridgeInspecting(false);setPickingBundle(false);setCheckingBridgeStatus(false);
+    setBridgeInspecting(false);setPickingBundle(false);bridgeLauncher.current=null;
     setExportingBundle(false);
     setExportAttempted(false);setExportRights(false);
   },[scope,resetApproval]);
@@ -104,17 +163,18 @@ export default function OtioCutReviewWorkbench({
     setExportBindings(previous=>previous.map((binding,position)=>
       position===index?{...binding,...change}:binding));
   };
-  const exportOriginalMediaBundle=async()=>{
-    if(!desktopMode||operationBusy
+  const exportOriginalMediaBundle=async(launcher:HTMLButtonElement)=>{
+    if(!desktopMode||operationBusy||bridgeState!=="ready"
       ||exportAttempted||exportBlocked||!exportDestination.trim()||!exportReviewer.trim()
       ||!mediaOwner.trim()||!mediaLicense.trim()||!exportRights
       ||!exportBindings.length)return;
     const selectedScope=scope;
     const attempt=++fileAttempt.current;
-    setExportingBundle(true);setExportAttempted(true);
-    setError(null);setStatus(null);setSelected(null);
-    resetApproval();
+    setExportingBundle(true);
+    setError(null);setStatus(null);
     try{
+      if(!(await checkBridgeBeforeOperation("export",attempt,launcher)))return;
+      setExportAttempted(true);setSelected(null);resetApproval();
       const receipt=await exportPortableOtioMediaBundle(project,{
         destination:exportDestination,reviewer_declaration:exportReviewer,
         media_owner:mediaOwner,media_license:mediaLicense,
@@ -129,7 +189,7 @@ export default function OtioCutReviewWorkbench({
     }catch(reason){
       if(latest.current===selectedScope&&fileAttempt.current===attempt){
         if(reason instanceof OtioBridgeUnsettledError){
-          retainBridge(reason.original);
+          retainBridge(reason.original,launcher);
         }else if(reason instanceof OtioBridgePreflightError){
           setExportAttempted(false);
           setError(reason.message);
@@ -159,22 +219,9 @@ export default function OtioCutReviewWorkbench({
       setCheckingRuntime(false);
     }
   };
-  const checkRetainedBridge=async()=>{
-    if(!desktopMode||operationBusy)return;
-    const attempt=++fileAttempt.current;
-    const selectedScope=scope;
-    setCheckingBridgeStatus(true);setError(null);setStatus(null);
-    try{
-      const original=await readOtioBridgeStatus(project);
-      if(fileAttempt.current!==attempt||latest.current!==selectedScope)return;
-      setRetainedBridge(original);
-      if(original.length===0)setStatus("There are no unsettled OTIO attempts for this project.");
-    }catch(reason){
-      if(fileAttempt.current===attempt&&latest.current===selectedScope)
-        setError(reason instanceof Error?reason.message:String(reason));
-    }finally{
-      if(fileAttempt.current===attempt&&latest.current===selectedScope)setCheckingBridgeStatus(false);
-    }
+  const checkRetainedBridge=()=>{
+    if(!desktopMode||operationBusy||bridgeState==="reading")return;
+    void readBridge();
   };
   const changeExportDestination=(path:string)=>{
     setExportDestination(path);setExportAttempted(false);setSelected(null);
@@ -199,16 +246,17 @@ export default function OtioCutReviewWorkbench({
       if(latest.current===selectedScope&&fileAttempt.current===attempt)setPickingBundle(false);
     }
   };
-  const previewOwnerMediaCut=async()=>{
-    if(!desktopMode||operationBusy
+  const previewOwnerMediaCut=async(launcher:HTMLButtonElement)=>{
+    if(!desktopMode||operationBusy||bridgeState!=="ready"
        ||!bundlePath.trim()||!editedCut.trim()
        ||(cutOrigin==="kdenlive"&&!receivedCut.trim())||inspectionAttempted||previewBlocked)return;
     const selectedScope=scope;
     const attempt=++fileAttempt.current;
-    setSelected(null);setRaw("");resetApproval();
-    inspectedSelections.current.add(inspectionKey);
     setError(null);setStatus(null);setBridgeInspecting(true);
     try{
+      if(!(await checkBridgeBeforeOperation("preview",attempt,launcher)))return;
+      setSelected(null);setRaw("");resetApproval();
+      inspectedSelections.current.add(inspectionKey);
       const returned=await previewInstalledOtioMediaCut(project,bundlePath,editedCut,
         cutOrigin==="kdenlive"?receivedCut:undefined);
       if(latest.current!==selectedScope||fileAttempt.current!==attempt)return;
@@ -223,7 +271,7 @@ export default function OtioCutReviewWorkbench({
     }catch(reason){
       if(latest.current===selectedScope&&fileAttempt.current===attempt){
         if(reason instanceof OtioBridgePreflightError)inspectedSelections.current.delete(inspectionKey);
-        if(reason instanceof OtioBridgeUnsettledError)retainBridge(reason.original);
+        if(reason instanceof OtioBridgeUnsettledError)retainBridge(reason.original,launcher);
         else setError(reason instanceof Error?reason.message:String(reason));
       }
     }finally{
@@ -311,7 +359,7 @@ export default function OtioCutReviewWorkbench({
         <h2><ArrowRightLeft size={16} aria-hidden="true"/> OTIO cut review</h2>
         <span>Accept an exact cut proposal without losing native objects or media provenance.</span>
       </div>
-      <span className="status-pill">OWNER REVIEW REQUIRED</span>
+      <span className="status-pill">{bridgeStatusCopy.ownerReview}</span>
     </header>
     <div className="portable-operation">
     {desktopMode&&<>
@@ -319,15 +367,30 @@ export default function OtioCutReviewWorkbench({
         onClick={()=>void checkRuntime()}>
         {checkingRuntime?"Checking OTIO runtime files…":"Check OTIO runtime files"}
       </button>
-      <button type="button" className="button" disabled={operationBusy}
-        onClick={()=>void checkRetainedBridge()}>
-        {checkingBridgeStatus?"Reading retained OTIO attempts…":"Read retained OTIO attempts"}
-      </button>
-      {pendingBridge.map(item=><p key={item.attempt_id} role="alert" className="portable-error">
-        {item.operation==="preview"?"OTIO preview":"OTIO export"} is paused. The original process closure is unconfirmed.
-        {" "}Attempt <code>{item.attempt_id}</code> from saved r{item.revision}.
-        {" "}Its diagnostic folder is <code>{item.workspace_name}</code> in the original working location.
-      </p>)}
+      <div ref={bridgeNotice} className="otio-bridge-status">
+        <p id="otio-bridge-readiness" role="status" className={bridgeState==="ready"&&pendingBridge.length?"sr-only":undefined}>
+          {bridgeStatusCopy[bridgeState==="ready"&&pendingBridge.length?"blocked":bridgeState]}
+        </p>
+        {pendingBridge.map(item=><div key={item.attempt_id} role="alert" className="otio-bridge-attempt">
+          <strong id={"otio-paused-"+item.operation}>
+            {bridgeStatusCopy[item.operation==="preview"?"previewPaused":"exportPaused"]}
+          </strong>
+          <p>{bridgeStatusCopy.closure}</p>
+          <p>{bridgeStatusCopy.revision} r{item.revision}</p>
+          <details className="otio-bridge-details">
+            <summary>{bridgeStatusCopy.details}</summary>
+            <dl>
+              <div><dt>{bridgeStatusCopy.attemptId}</dt><dd><code>{item.attempt_id}</code></dd></div>
+              <div><dt>{bridgeStatusCopy.diagnosticFolder}</dt><dd><code>{item.workspace_name}</code></dd></div>
+            </dl>
+          </details>
+        </div>)}
+        <button ref={bridgeRefresh} type="button" className="button" disabled={operationBusy}
+          aria-disabled={bridgeState==="reading"} aria-busy={bridgeState==="reading"}
+          onClick={checkRetainedBridge}>
+          {bridgeStatusCopy.refresh}
+        </button>
+      </div>
       {runtimeCheck&&(runtimeCheck.ok
         ? <p role="status">{runtimeCheck.message}</p>
         : <p role="alert" className="portable-error">{runtimeCheck.message}</p>)}
@@ -449,14 +512,16 @@ export default function OtioCutReviewWorkbench({
         Explicitly permit synthetic or test-origin video inputs.
       </label>
       <button type="button" className="button button-primary"
-        disabled={!desktopMode||operationBusy||exportAttempted||exportBlocked||!exportRights
+        disabled={!exportingBundle&&(!desktopMode||operationBusy||bridgeState!=="ready"||exportAttempted||exportBlocked||!exportRights
           ||!exportDestination.trim()||!exportReviewer.trim()
           ||!mediaOwner.trim()||!mediaLicense.trim()||videoAssets.length===0
           ||exportBindings.length===0||exportBindings.some(binding=>
             !project.scenes.some(scene=>scene.id===binding.scene_id)
             ||!videoAssets.some(asset=>asset.id===binding.asset_id)
-            ||(binding.source_kind==="project_cas" ? binding.source_path!==undefined : !binding.source_path?.trim()))}
-        onClick={()=>void exportOriginalMediaBundle()}>
+            ||(binding.source_kind==="project_cas" ? binding.source_path!==undefined : !binding.source_path?.trim())))}
+        aria-disabled={exportingBundle} aria-busy={exportingBundle}
+        aria-describedby={exportBlocked?"otio-paused-export":bridgeState!=="ready"?"otio-bridge-readiness":undefined}
+        onClick={event=>void exportOriginalMediaBundle(event.currentTarget)}>
         {exportingBundle?"Verifying and exporting original media…":"Export original media-bound OTIO bundle"}
       </button>
       {exportAttempted&&!exportingBundle&&<p className="portable-runtime-note">
@@ -497,8 +562,8 @@ export default function OtioCutReviewWorkbench({
             setRaw("");setSelected(null);resetApproval();
             setError(null);setStatus(null);
           }}>
-          <option value="motionwright">OTIO preserving Motionwright metadata</option>
-          <option value="kdenlive">Original and edited Kdenlive OTIO exports</option>
+          <option value="motionwright">{bridgeStatusCopy.motionwrightCut}</option>
+          <option value="kdenlive">{bridgeStatusCopy.kdenliveCut}</option>
         </select>
       </label>
       {cutOrigin==="kdenlive"&&<>
@@ -533,10 +598,12 @@ export default function OtioCutReviewWorkbench({
       {discarded?.scope===scope&&discarded.origin==="bundle"&&
         <p role="status" className="portable-runtime-note">{discardedMessage}</p>}
       <button type="button" className="button"
-        disabled={!desktopMode||operationBusy
+        disabled={!bridgeInspecting&&(!desktopMode||operationBusy||bridgeState!=="ready"
           ||!bundlePath.trim()||!editedCut.trim()
-          ||(cutOrigin==="kdenlive"&&!receivedCut.trim())||inspectionAttempted||previewBlocked}
-        onClick={()=>void previewOwnerMediaCut()}>
+          ||(cutOrigin==="kdenlive"&&!receivedCut.trim())||inspectionAttempted||previewBlocked)}
+        aria-disabled={bridgeInspecting} aria-busy={bridgeInspecting}
+        aria-describedby={previewBlocked?"otio-paused-preview":bridgeState!=="ready"?"otio-bridge-readiness":undefined}
+        onClick={event=>void previewOwnerMediaCut(event.currentTarget)}>
         <FileCheck2 size={14} aria-hidden="true"/>
         {bridgeInspecting?"Verifying original OTIO media…":"Preview edited OTIO with verified media"}
       </button>

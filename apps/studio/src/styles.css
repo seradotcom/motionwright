@@ -7669,6 +7669,14 @@ select:focus {
 
 /* OTIO acceptance is a restrained editorial change ledger, not a card dashboard. */
 .otio-cut-review .portable-heading h2 { display: flex; align-items: center; gap: 8px; }
+.otio-cut-review .portable-heading { flex-wrap: wrap; gap: 8px 14px; }
+.otio-cut-review .portable-heading > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.otio-cut-review .portable-heading h2 svg { flex: none; }
+.otio-cut-review .portable-heading .status-pill {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .otio-cut-review h3 { margin: 0; font-size: 16px; scroll-margin-block-start: 12px; }
 .otio-cut-review h3:focus-visible, .otio-commit-result:focus-visible {
   outline: 2px solid var(--focus);
@@ -7684,6 +7692,27 @@ select:focus {
   scroll-margin-block-start: 12px;
 }
 .otio-cut-review .portable-operation { align-items: start; }
+.otio-bridge-status {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.otio-bridge-status p { margin: 0; }
+.otio-bridge-status .button { min-block-size: 44px; }
+.otio-bridge-attempt { display: grid; gap: 5px; min-inline-size: 0; font-size: 12px; }
+.otio-bridge-attempt > strong { color: var(--warning); font-size: 13px; }
+.otio-bridge-details summary { min-block-size: 44px; align-content: center; cursor: pointer; color: var(--text); }
+.otio-bridge-details dl { display: grid; gap: 6px; margin: 0 0 4px; }
+.otio-bridge-details dd { margin: 0; }
+.otio-cut-review .button[aria-disabled="true"] { color: var(--disabled-ink); background: var(--disabled-fill); cursor: default; }
 .otio-cut-review .portable-operation > .button { align-self: end; }
 
 .otio-bundle-folder { display: grid; gap: 8px; min-width: 0; }
