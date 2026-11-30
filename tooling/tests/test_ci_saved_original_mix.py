@@ -684,10 +684,9 @@ commands.deny = ["bootstrap"]
                                          {"test": "original Git inventory; no Native effects"})
 
     def test_source_roster_and_independent_provider_byte_expectations(self):
-        # Exact 121-command local owner surface. The separate
-        # registration/capability test compares every command identity.
-        self.assertEqual(len(self.policy), 121)
-        self.assertEqual(sum(map(len, self.policy.values())), 54528)
+        # The registration and capability test checks each command identity.
+        self.assertEqual(len(self.policy), 123)
+        self.assertEqual(sum(map(len, self.policy.values())), 55410)
         self.assertEqual(self.policy[gate.GENERATED_PERMISSION_ROOT + "bootstrap.toml"], self.BOOTSTRAP)
         self.assertEqual(hashlib.sha256(self.BOOTSTRAP).hexdigest(),
                          "e249330f5e035d21dbf7ed00caa59fd1795c8f9500d4e5c5da7d8f989eb21c3e")
@@ -722,7 +721,8 @@ commands.deny = ["bootstrap"]
                         "check_otio_media_runtime", "choose_otio_media_bundle_folder",
                         "preview_otio_media_cut", "choose_portable_project_source", "verify_project_bundle_export",
                         "hyperframes_render_history", "native_hybrid_preflight",
-                        "render_native_hybrid_master", "prepare_code_experiment",
+                        "render_native_hybrid_master", "open_native_av_playback",
+                        "close_native_av_playback", "prepare_code_experiment",
                         "run_code_experiment", "discard_code_experiment",
                         "prepare_installed_code_experiment", "install_code_experiment",
                         "read_code_installation", "revoke_code_installation"):

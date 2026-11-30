@@ -105,6 +105,8 @@ REAL_COMMANDS = (
     "commit_private_delivery",
     "verify_local_media_integrity",
     "review_native_av_master",
+    "open_native_av_playback",
+    "close_native_av_playback",
     "read_native_av_audio_qc",
     "native_av_audio_qc_receipt_inventory",
     "native_av_saved_master_inventory",
