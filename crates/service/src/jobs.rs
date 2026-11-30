@@ -48,6 +48,13 @@ pub struct ProductionJobProgress {
     pub message: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FullMotionRenderJob {
+    Segment,
+    FinalSegment,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionJobProjection {
@@ -56,6 +63,8 @@ pub struct ProductionJobProjection {
     pub root_request_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_profile_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_motion_render: Option<FullMotionRenderJob>,
     pub generation: Uuid,
     pub revision: u64,
     pub state: ProductionJobState,
@@ -585,6 +594,20 @@ pub(crate) fn derive_production_jobs_all(
                             .filter(|starts| starts.len() == 1)
                             .and_then(|starts| starts.first())
                             .and_then(|(_, _, start)| source_profile(start, dispatch_roots)),
+                        full_motion_render: original_start
+                            .filter(|start| start.payload["full_motion_start"] == true)
+                            .and_then(|start| {
+                                let source = &start.payload["original_motion_reopen"];
+                                let index = source["index"].as_u64()?;
+                                let count = source["source"]["segment_count"].as_u64()?;
+                                if index.checked_add(1)? == count {
+                                    Some(FullMotionRenderJob::FinalSegment)
+                                } else if index < count {
+                                    Some(FullMotionRenderJob::Segment)
+                                } else {
+                                    None
+                                }
+                            }),
                         generation: receipt.generation,
                         revision: source_revision,
                         state: initial_state,

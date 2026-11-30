@@ -38,8 +38,9 @@ RUNTIME = SEMWRIGHT / "integrations" / "motion-canvas" / "runtime"
 GITHUB_SHA = os.environ.get("GITHUB_SHA", "unknown")
 FIXTURE = os.environ.get("MOTIONWRIGHT_E2E_FIXTURE", "baseline")
 WAIT_TEST_BIN = os.environ.get("MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN")
-if WAIT_TEST_BIN and FIXTURE != "baseline":
-    raise SystemExit("live render wait requires the baseline fixture")
+WAIT_CUTOFF = os.environ.get("MOTIONWRIGHT_LIVE_WAIT_CUTOFF", "polled")
+if WAIT_TEST_BIN and (FIXTURE != "baseline" or WAIT_CUTOFF not in {"acknowledged", "polled"}):
+    raise SystemExit("live render wait requires the baseline fixture and a known cutoff")
 HERO_ASPECTS = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080),
                 "split-landscape": (1920, 1080), "split-portrait": (1080, 1920),
                 "split-square": (1080, 1080),
@@ -75,7 +76,9 @@ EVIDENCE = ROOT / "verification" / (
     "procedural-field-e2e" if IS_PROCEDURAL else
     "product-hero-e2e" if IS_HERO else "native-av-master-e2e"
 ) / GITHUB_SHA
-if IS_HERO or IS_STAGE or IS_MEASURED or IS_PROCEDURAL or IS_CAMERA or IS_COMPOSITION:
+if WAIT_TEST_BIN:
+    EVIDENCE = EVIDENCE / WAIT_CUTOFF
+elif IS_HERO or IS_STAGE or IS_MEASURED or IS_PROCEDURAL or IS_CAMERA or IS_COMPOSITION:
     EVIDENCE = EVIDENCE / FIXTURE
 
 
@@ -153,6 +156,7 @@ def verify_live_render_wait(
             [str(test_bin.resolve(strict=True)), "--ignored", "--exact", "--nocapture", name],
             env={
                 **env,
+                "MOTIONWRIGHT_LIVE_WAIT_CUTOFF": WAIT_CUTOFF,
                 "MOTIONWRIGHT_LIVE_WAIT_DATABASE": str(database),
                 "MOTIONWRIGHT_LIVE_WAIT_CONNECTION": str(connection),
             },
@@ -177,7 +181,7 @@ def verify_live_render_wait(
         ]
         phase = observed[-1] if observed else "test-start"
         raise SystemExit(f"live render wait test failed in phase {phase}")
-    print("native-motion-render-wait=PASS")
+    print(f"native-motion-render-wait-{WAIT_CUTOFF}=PASS")
 
 
 def main() -> None:
