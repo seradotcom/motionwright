@@ -111,8 +111,19 @@ test("Timeline zoom, keyboard pan, recovery and exact frame markers share one so
       const options=button(page,"View options");
       await expect(options).toBeVisible();
       await expect(zoom).toBeHidden();
-      await expect(button(page,"Fit project")).toBeVisible();
-      await expect(button(page,"Expand timeline")).toBeVisible();
+      const fit=button(page,"Fit project"),expand=button(page,"Expand timeline");
+      await expect(fit).toBeVisible();
+      await expect(expand).toBeVisible();
+      const context=timeline.locator(".timeline-selection-context strong");
+      await expect(context).toBeVisible();
+      await expect(context).toHaveAttribute("title",await context.innerText());
+      if(width <= 430){
+        await expect(fit.locator(".timeline-layout-short")).toHaveText("Fit");
+        await expect(expand.locator(".timeline-layout-short")).toHaveText("Expand");
+        const cues=button(page,"Cues and markers");
+        const firstRow=await Promise.all([fit,expand,options,cues].map(control=>control.boundingBox()));
+        expect(firstRow.every(rect=>rect && Math.abs(rect.y-firstRow[0]!.y)<=1)).toBe(true);
+      }
       await body.evaluate(element=>{element.scrollTop=0;});
       const bodyBox=(await body.boundingBox())!;
       const objects=(await timeline.locator(".track-labels").getByText("Objects",{exact:true}).boundingBox())!;
