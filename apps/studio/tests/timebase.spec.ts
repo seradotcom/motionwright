@@ -48,6 +48,39 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await expect(tracks.getByText("Reviews", { exact: true })).toBeInViewport();
   await expect(tracks.locator(".ruler")).toBeInViewport();
   await page.screenshot({ path: info.outputPath("expanded-timeline-320.png") });
+  for (const [width, height] of [[320, 720], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => Number(await resize.getAttribute("aria-valuemax")))
+      .toBeGreaterThanOrEqual(width === 320 ? 300 : 420);
+    await resize.press("End");
+    const max = await resize.getAttribute("aria-valuemax");
+    await expect(resize).toHaveAttribute("aria-valuenow", max!);
+    await expect.poll(() => timeline.evaluate(node => node.getBoundingClientRect().bottom - window.innerHeight))
+      .toBeLessThanOrEqual(1);
+    await resize.press("Home");
+    await expect(resize).toHaveAttribute("aria-valuenow", (await resize.getAttribute("aria-valuemin"))!);
+    const divider = (await resize.boundingBox())!;
+    const x = divider.x + divider.width / 2;
+    await page.mouse.move(x, divider.y + divider.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, 0, { steps: 4 });
+    await page.mouse.up();
+    await expect(resize).toHaveAttribute("aria-valuenow", max!);
+    await expect.poll(() => timeline.evaluate(node => node.getBoundingClientRect().bottom - window.innerHeight))
+      .toBeLessThanOrEqual(1);
+    await tracks.evaluate(node => { node.scrollTop = 0; });
+    await timeline.getByRole("group", { name: "Timeline navigation surface", exact: true }).focus();
+    for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowDown");
+    await expect(tracks.getByText("Reviews", { exact: true })).toBeInViewport();
+    await expect(tracks.locator(".ruler")).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("manual-timeline-" + width + ".png") });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(resize).toHaveAttribute("aria-valuemax", "520");
+  await resize.press("End");
+  await expect(resize).toHaveAttribute("aria-valuenow", "520");
+  await expect.poll(() => timeline.evaluate(node => node.getBoundingClientRect().bottom - window.innerHeight))
+    .toBeLessThanOrEqual(1);
   await timeline.getByRole("button", { name: "Compact timeline", exact: true }).press("Enter");
   await page.setViewportSize({ width: 390, height: 850 });
   await expect(timebase).toBeInViewport({ ratio: 1 });
