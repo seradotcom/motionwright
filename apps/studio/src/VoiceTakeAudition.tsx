@@ -1,5 +1,5 @@
-import {useEffect,useRef,useState} from "react";
-import {AudioLines} from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AudioLines, ChevronRight } from "lucide-react";
 import {readOriginalVoiceAudition} from "./api";
 import {voiceAuditionSource} from "./voiceAudition";
 import {audioReviewScope, buildAudioReviewClock, type AudioReviewActions} from "./audioReviewClock";
@@ -8,14 +8,25 @@ import type {Project} from "./types";
 
 /** Review any retained measured take without selecting it for the project,
  * changing its transcript, or claiming native mix / mastering evidence. */
-export default function VoiceTakeAudition({project,desktopMode,audioReview}:{project:Project;desktopMode:boolean;audioReview?:AudioReviewActions}){
+export default function VoiceTakeAudition({ project, desktopMode, audioReview, reviewTakeId }: {
+  project: Project;
+  desktopMode: boolean;
+  audioReview?: AudioReviewActions;
+  reviewTakeId?: string;
+}) {
   const player=useLocalAudioElement();
-  const [trackId,setTrackId]=useState(()=>project.audio.active_voice_track_id??project.audio.voice_tracks[0]?.id??"");
+  const [trackId,setTrackId]=useState(()=>reviewTakeId??project.audio.active_voice_track_id??project.audio.voice_tracks[0]?.id??"");
   const [attested,setAttested]=useState<string|null>(null);
   const [preview,setPreview]=useState<{scope:string;url:string;wav:Blob}|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState<string|null>(null);
-  const [expanded,setExpanded]=useState(false);
+  const [expanded,setExpanded]=useState(Boolean(reviewTakeId));
+  const toggle = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!reviewTakeId) return;
+    toggle.current?.scrollIntoView({ block: "start", inline: "nearest" });
+    toggle.current?.focus({ preventScroll: true });
+  }, [reviewTakeId]);
   const running=useRef(false),mounted=useRef(true),serial=useRef(0);
   const track=project.audio.voice_tracks.find(item=>item.id===trackId);
   const scope=JSON.stringify([project.id,project.generation,project.active_branch,project.revision,
@@ -51,13 +62,12 @@ export default function VoiceTakeAudition({project,desktopMode,audioReview}:{pro
   let reviewProblem:string|null=null;
   try{buildAudioReviewClock(project,{kind:"voice",sourceId:trackId});}
   catch(reason){reviewProblem=reason instanceof Error?reason.message:String(reason);}
-  return <section className="audio-editor-section" aria-label="Original voice take listening">
-    <button type="button" className="button button-secondary" aria-expanded={expanded}
+  return <section className="audio-editor-section voice-take-audition" aria-label="Original voice take listening">
+    <button ref={toggle} type="button" className="button button-secondary" aria-expanded={expanded}
       onClick={()=>{invalidateReview();serial.current++;setExpanded(v=>!v);setPreview(null);setAttested(null);}}>
       <AudioLines size={15} aria-hidden="true"/> Listen to an original voice take
     </button>
-    {expanded&&<div>
-      <p className="production-help">Compare retained measured takes locally without making a take active. The original WAV is checked against its saved digest and measured clock. Playback does not change the project, certify timing, or approve a mix.</p>
+    {expanded&&<div className="voice-take-audition-options">
       <label className="production-field"><span>Take to listen to</span>
         <select aria-label="Take to listen to" value={track?.id??""} onChange={event=>{
           invalidateReview();serial.current++;setTrackId(event.target.value);setAttested(null);setPreview(null);setError(null);
@@ -68,13 +78,17 @@ export default function VoiceTakeAudition({project,desktopMode,audioReview}:{pro
           </option>)}
         </select>
       </label>
-      {track&&<p className="production-help">Selected: {track.label}. {track.sample_rate_hz} Hz, {track.channels} channel{track.channels===1?"":"s"}. SHA-256 {track.source_sha256.slice(0,16)}…</p>}
-      <p className="production-help">Supported local playback: original PCM16 WAV, mono or stereo, 8–96 kHz, up to 180 seconds and 16 MiB. Other source formats remain retained.</p>
+      <details className="detail-disclosure">
+        <summary><ChevronRight size={14} aria-hidden="true" /> Source details</summary>
+        {track && <p className="production-help">{track.sample_rate_hz.toLocaleString("en-US")} Hz,
+          {" "}{track.channels} {track.channels === 1 ? "channel" : "channels"}. SHA-256 {track.source_sha256.slice(0,16)}…</p>}
+        <p className="production-help">Local playback supports PCM16 WAV, mono or stereo, 8–96 kHz, up to 180 seconds and 16 MiB.</p>
+      </details>
       {blocker&&<p role="status" className="production-help">{blocker}</p>}
       <label className="production-check"><input type="checkbox" aria-label="Confirm original take listening rights"
         checked={confirmed} disabled={!!blocker||busy}
         onChange={event=>{invalidateReview();serial.current++;setPreview(null);setError(null);setAttested(event.target.checked?scope:null);}}/>
-        I have permission to listen to this exact original take locally.
+        I have permission to listen to this take locally.
       </label>
       <button type="button" className="button button-primary" disabled={!!blocker||!confirmed||busy}
         onClick={()=>void load()}>{busy?"Reading verified take…":"Load original take for playback"}</button>

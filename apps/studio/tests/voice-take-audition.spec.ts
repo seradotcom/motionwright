@@ -28,6 +28,8 @@ test("review either retained original voice take, verify its bytes and never cha
       measured_duration:{num:"1",den:"1"},loudness_lufs:null,true_peak_dbfs:null};
   });
   p.audio.active_voice_track_id=ids[0];p.audio.transcript=[];p.audio.cues=[];
+  p.scenes[0].renderer="manim-community";
+  p.deliverables[1].voice_track_id=ids[1];
   await page.addInitScript(({boot,waves,ids})=>{
     const runtime=window as unknown as {__TAURI_INTERNALS__:{invoke:(command:string,args?:Record<string,unknown>)=>Promise<unknown>};
       __VOICE_TAKE_CALLS__:unknown[];__VOICE_TAKE_TAMPER__:boolean};
@@ -47,7 +49,30 @@ test("review either retained original voice take, verify its bytes and never cha
         const bytes=waves[index].slice();if(runtime.__VOICE_TAKE_TAMPER__)bytes[bytes.length-1]^=1;
         return bytes;
       }
-      if(command==="waveform_page")throw new Error("Synthetic fixture has no native waveform evidence");
+      if(command==="native_hybrid_receipt_needs_review"){
+        const request=args?.request as Record<string,unknown>;
+        if(request.project_id!==boot.project.id||request.generation!==boot.project.generation
+          ||request.revision!==boot.project.revision||!boot.project.deliverables.some(profile=>profile.id===request.deliverable_id))
+          throw new Error("Wrong synthetic hybrid receipt scope");
+        return false;
+      }
+      if(command==="waveform_page"){
+        const request=args?.request as Record<string,unknown>;
+        const index=ids.indexOf(request.track_id as string);
+        if(index<0||request.project_id!==boot.project.id)throw new Error("Wrong synthetic waveform source");
+        const take=boot.project.audio.voice_tracks[index], framesPerPeak=64;
+        const data=new DataView(Uint8Array.from(waves[index]).buffer);
+        const peaks=Array.from({length:Math.ceil(take.sample_rate_hz/framesPerPeak)},(_,peak)=>{
+          let highest=0;
+          const begin=peak*framesPerPeak*take.channels;
+          const end=Math.min(begin+framesPerPeak*take.channels,take.sample_rate_hz*take.channels);
+          for(let at=begin;at<end;at++) highest=Math.max(highest,Math.abs(data.getInt16(44+at*2,true)));
+          return highest/32768;
+        });
+        return {algorithm:"sample-peak-max-abs-v1",source_sha256:take.source_sha256,sample_rate_hz:take.sample_rate_hz,
+          channels:take.channels,frames_per_peak:framesPerPeak,total_frames:take.sample_rate_hz,peak_count:peaks.length,
+          page_index:0,page_size:256,start_peak:0,peaks:peaks.slice(0,256),has_previous:false,has_next:peaks.length>256};
+      }
       throw new Error("Unexpected command in original take fixture: "+command);
     }};
   },{boot,waves,ids});
@@ -86,11 +111,46 @@ test("review either retained original voice take, verify its bytes and never cha
   await audio.evaluate(node=>{const el=node as HTMLAudioElement;el.preload="metadata";el.load();});
   await expect.poll(()=>audio.evaluate(node=>(node as HTMLAudioElement).duration)).toBe(1);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
-  await expect(page.getByRole("region",{name:"Audio measurements"})).toContainText("Original active mono");
+  await expect(page.getByLabel("Audio measurements",{exact:true})).toContainText("Original active mono");
   await page.evaluate(()=>{(window as unknown as {__VOICE_TAKE_TAMPER__:boolean}).__VOICE_TAKE_TAMPER__=true;});
   await load.click();
   await expect(panel.getByRole("alert")).toContainText("digest differs");
   await expect(audio).toHaveCount(0);
   expect(await page.evaluate(()=>(window as unknown as {__VOICE_TAKE_CALLS__:unknown[]}).__VOICE_TAKE_CALLS__.length)).toBe(3);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
+
+  await page.setViewportSize({width:390,height:844});
+  const clock=page.locator(".timeline-seek-trigger");
+  await clock.click();
+  await page.getByLabel("Go to timecode").fill("2.5s");
+  await page.getByLabel("Go to timecode").press("Enter");
+  const savedClock=await clock.innerText();
+  await page.getByRole("button",{name:"Deliver",exact:true}).press("Enter");
+  const master=page.getByRole("region",{name:"Native hybrid master",exact:true});
+  await master.getByRole("link",{name:"Choose original voice",exact:true}).press("Enter");
+  await expect(page.getByRole("combobox",{name:"Voice take",exact:true})).toBeFocused();
+  const profile=page.getByRole("button",{name:/^Vertical 9:16/});
+  await profile.click();
+  await master.getByRole("button",{name:"Review original voice",exact:true}).press("Enter");
+  const audition=panel.getByRole("button",{name:"Listen to an original voice take"});
+  await expect(audition).toBeFocused();
+  await expect(audition).toBeInViewport();
+  await expect(select).toHaveValue(ids[1]);
+  await expect(rights).not.toBeChecked();
+  await expect(load).toBeDisabled();
+  expect(await page.evaluate(()=>(window as unknown as {__VOICE_TAKE_CALLS__:unknown[]}).__VOICE_TAKE_CALLS__.length)).toBe(3);
+  await page.evaluate(()=>{(window as unknown as {__VOICE_TAKE_TAMPER__:boolean}).__VOICE_TAKE_TAMPER__=false;});
+  await rights.check();
+  await load.click();
+  await expect(audio).toHaveAttribute("src",/^blob:/);
+  expect(await page.evaluate(()=>(window as unknown as {
+    __VOICE_TAKE_CALLS__:Record<string,unknown>[];
+  }).__VOICE_TAKE_CALLS__.at(-1)?.track_id)).toBe(ids[1]);
+  await page.getByRole("button",{name:"Back to hybrid master",exact:true}).press("Enter");
+  await expect(master).toBeFocused();
+  await expect(master.getByText("Native hybrid master",{exact:true})).toBeInViewport();
+  await expect(profile).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
+  await expect(clock).toHaveText(savedClock);
+  await expect(audio).toHaveCount(0);
 });

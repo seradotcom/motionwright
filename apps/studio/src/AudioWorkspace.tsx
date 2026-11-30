@@ -346,6 +346,7 @@ type AudioWorkspaceProps = {
   craftContext?: CraftSourceContext;
   timelineRequest?: TimelineEditorRequest | null;
   captionTranscript?: DeliveryCaptionTranscript;
+  reviewTakeId?: string;
   onTimelineRequestHandled?: (nonce: number) => void;
   audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void; project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
 
@@ -434,6 +435,7 @@ function AudioWorkspaceEditor({
   timelineRequest,
   onTimelineRequestHandled,
   captionTranscript,
+  reviewTakeId,
   commitTranscriptCreation,
 }: AudioWorkspaceProps) {
   const workspace = useRef<HTMLElement>(null);
@@ -644,8 +646,8 @@ function AudioWorkspaceEditor({
               <div><dt>Transcript</dt><dd>{activeSegments.length ? activeSegments.length + " segments" : "Not aligned"}</dd></div>
             </dl>}
 
-            <VoiceTakeAudition key={JSON.stringify([project.id,project.generation,project.active_branch])}
-              project={project} desktopMode={desktopMode} audioReview={audioReview} />
+            <VoiceTakeAudition key={JSON.stringify([project.id, project.generation, project.active_branch, reviewTakeId])}
+              project={project} desktopMode={desktopMode} audioReview={audioReview} reviewTakeId={reviewTakeId} />
             <section className="waveform-proxy-section" aria-label="Measured sample peak waveform">
               <header>
                 <div>
