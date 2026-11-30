@@ -41,6 +41,7 @@ import {
   savedNativeFilmFontFamily,
   preflightMultiSegmentReadiness,
   renderMotionCanvas,
+  MotionCanvasRenderUnconfirmed,
   preflightNativeHybrid,
   readOriginalHybridReceipt,
   renderNativeHybridMaster,
@@ -110,6 +111,7 @@ export type OpenDeliveryCanvas = (target: DeliveryCanvasTarget) => void;
 export type DeliveryRenderResume = {
   profileId: string;
   section?: "hybrid";
+  motionRequestId?: string;
   filmTiming?: { stage: FilmLimitStage; preflight: FilmPreflightSnapshot | null };
   onResumed: () => void;
 };
@@ -369,7 +371,7 @@ export default function DeliveryProfiles({
   onConfigureRuntime,
   onReturnToNativeInspection,
   onReturnToJobs,
-  onInspectHybridJobs,
+  onInspectDeliveryJobs,
   framingResume,
   captionResume,
   rememberedProfileId,
@@ -397,7 +399,7 @@ export default function DeliveryProfiles({
   onConfigureRuntime?: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
-  onInspectHybridJobs?: (profileId: string) => void;
+  onInspectDeliveryJobs?: (profileId: string, motionRequestId?: string) => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   rememberedProfileId?: string;
@@ -739,6 +741,13 @@ export default function DeliveryProfiles({
     fontError,
     monoFontFamily,
   ]);
+  const renderScope = JSON.stringify([firstRenderRuntimeScope(project), project.active_branch]);
+  const [unconfirmedRender, setUnconfirmedRender] = useState(() => renderResume?.motionRequestId
+    ? { requestId: renderResume.motionRequestId, profileId: renderResume.profileId, scope: renderScope }
+    : null);
+  const originalRender = unconfirmedRender?.scope === renderScope
+      && unconfirmedRender.profileId === selected?.id ? unconfirmedRender : null;
+  const openOriginalRender = useRef<HTMLButtonElement>(null);
   const renderError = error?.action === "render" && error.key === preflightKey ? error.message : null;
   const verifyMediaError = error?.action === "verify-media" ? error.message : null;
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
@@ -1235,7 +1244,14 @@ export default function DeliveryProfiles({
       if (!gate.may_request_native_render) {
         throw new Error("Native runtime or Film preparation changed. " + gate.explanation);
       }
-      const result = await renderMotionCanvas(project, selected.id, options, gesture.beforeDispatch);
+      const result = await renderMotionCanvas(project, selected.id, options, gesture.beforeDispatch)
+        .catch((error: unknown) => {
+          if (!(error instanceof MotionCanvasRenderUnconfirmed)) throw error;
+          setUnconfirmedRender({ requestId: error.requestId, profileId: selected.id, scope: renderScope });
+          return null;
+        });
+      if (!result) return;
+      setUnconfirmedRender(previous => previous?.scope === renderScope && previous.profileId === selected.id ? null : previous);
       if (!gesture.stillCurrent()) { notePreviousNativeResult(); return; }
       onRenderEvidence(result);
       const frames = result.segments.reduce((sum, segment) => sum + segment.frame_count, 0);
@@ -1277,7 +1293,9 @@ export default function DeliveryProfiles({
     const timingAction = stage ? document.getElementById(stage + "-review-timing") : null;
     const target = stage ? document.getElementById(stage + "-limit") ?? document.getElementById(stage)
       : renderResume.section === "hybrid" ? document.getElementById(hybridMasterSectionId) : renderSection.current;
-    if (target && revealDeliverySection(target, timingAction ?? target)) renderResume.onResumed();
+    const originalAction = renderResume.motionRequestId ? openOriginalRender.current : null;
+    const destination = originalAction?.closest<HTMLElement>(".delivery-render-unconfirmed") ?? target;
+    if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? destination)) renderResume.onResumed();
   }, [renderResume]);
   const masterSection = mixedRendererCut ? hybridMasterSectionId : "delivery-master";
 
@@ -1814,7 +1832,7 @@ export default function DeliveryProfiles({
                   </button>
                 </div>
                 <div className="delivery-render-status" role="status" aria-atomic="true">
-                  {!useProjectionReason && (!firstRenderReady || (!renderError && !currentMotion)) && (
+                  {!useProjectionReason && (!firstRenderReady || (!renderError && !originalRender && !currentMotion)) && (
                     <div className={"delivery-truth-note " + (firstRenderReady ? "" : "warning")}
                       role="group" aria-label="First native production readiness">
                       {firstRenderReady
@@ -1868,6 +1886,19 @@ export default function DeliveryProfiles({
                 </div>
                 {mltObservationBlocked && currentPreflight && !projectionBlocked && filmLimitNotice("delivery-render")}
                 {filmTimingRecheckStage === "delivery-render" && <p className="delivery-truth-note" role="status">{filmTimingText.stale}</p>}
+                {originalRender && (
+                  <div className="portable-message delivery-render-error delivery-render-unconfirmed" role="status">
+                    <TriangleAlert size={16} aria-hidden="true" />
+                    <div>
+                      <strong>Render outcome unconfirmed</strong>
+                      <p>Check the saved job for this render.</p>
+                      {onInspectDeliveryJobs && <button ref={openOriginalRender} type="button" className="button compact"
+                        onClick={() => onInspectDeliveryJobs(originalRender.profileId, originalRender.requestId)}>
+                        Open original render jobs
+                      </button>}
+                    </div>
+                  </div>
+                )}
                 {renderError && (
                   <div className="portable-message error delivery-render-error" role="alert">
                     <TriangleAlert size={16} aria-hidden="true" />
@@ -2078,7 +2109,7 @@ export default function DeliveryProfiles({
               onReviewVoice={selectedVoice
                 ? () => onOpenAudio({ kind: "voice", profileId: selected.id, takeId: selectedVoice.id })
                 : undefined}
-              onInspectJobs={onInspectHybridJobs ? () => onInspectHybridJobs(selected.id) : undefined}
+              onInspectJobs={onInspectDeliveryJobs ? () => onInspectDeliveryJobs(selected.id) : undefined}
               savedMastersSectionId={desktopMode ? "delivery-saved-masters" : undefined}
             />}
 

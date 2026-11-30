@@ -138,7 +138,7 @@ function JobRow({
   job, open, onSelect, desktopMode, readingOriginal, originalReadUnavailable, originalRead, onReadOriginalStatus,
   onCloseMlt, closeBusy, closePending, closure,
   onOpenPreview, previewBusy, previewPending, previewError, previewButtonRef,
-  sourceProfile, onOpenProfile, profileButtonRef,
+  sourceProfile, onOpenProfile, profileButtonRef, focusOnOpen,
 }: {
   job: ProductionJobProjection;
   open: boolean;
@@ -147,6 +147,7 @@ function JobRow({
   onOpenProfile?: () => void;
   profileButtonRef?: Ref<HTMLButtonElement>;
   desktopMode: boolean;
+  focusOnOpen: boolean;
   readingOriginal: boolean;
   originalReadUnavailable: boolean;
   originalRead?: OriginalReadResult;
@@ -168,11 +169,11 @@ function JobRow({
   const statusResult = useRef<HTMLDivElement>(null);
   const opening = useRef(false);
   useEffect(() => {
-    if (open && opening.current) {
+    if (open && (opening.current || focusOnOpen)) {
       opening.current = false;
       detailHeading.current?.focus();
     }
-  }, [open]);
+  }, [open, focusOnOpen]);
   useEffect(() => {
     if (originalRead && statusButton.current && document.activeElement === statusButton.current) {
       statusResult.current?.focus();
@@ -279,8 +280,9 @@ export default function ProductionJobsWorkspace({
   onOpenProfile,
   returnView,
   onReturnViewFocused,
-  onReturnToHybrid,
-  hybridProfileId,
+  onReturnToDelivery,
+  sourceProfileId,
+  originalMotionRequestId,
 }: {
   project: Project;
   desktopMode: boolean;
@@ -288,20 +290,23 @@ export default function ProductionJobsWorkspace({
   onOpenProfile: (profileId: string, origin: JobsReturnView) => void;
   returnView?: JobsReturnView;
   onReturnViewFocused?: () => void;
-  onReturnToHybrid?: () => void;
-  hybridProfileId?: string;
+  onReturnToDelivery?: () => void;
+  sourceProfileId?: string;
+  originalMotionRequestId?: string;
 }) {
   const historyKey = [project.id, project.generation, project.active_branch, project.revision].join(":");
   const initialView = useRef({ historyKey, returnView });
   const restoredView = initialView.current.historyKey === historyKey ? initialView.current.returnView : undefined;
   const [query, setQuery] = useState(restoredView?.query ?? "");
   const [selectedJobKey, setSelectedJobKey] = useState(restoredView?.jobKey ?? null);
-  const hybridProfile = project.deliverables.find(profile => profile.id === hybridProfileId);
-  const hybridScope = hybridProfile && `${historyKey}:${hybridProfile.id}`;
-  const [unfilteredScope, setUnfilteredScope] = useState(restoredView?.hybridShowsAll ? hybridScope : undefined);
-  const filterByProfile = hybridProfile !== undefined && unfilteredScope !== hybridScope;
+  const sourceProfile = project.deliverables.find(profile => profile.id === sourceProfileId);
+  const sourceScope = sourceProfile && JSON.stringify([historyKey, sourceProfile.id, originalMotionRequestId]);
+  const [unfilteredScope, setUnfilteredScope] = useState(restoredView?.hybridShowsAll ? sourceScope : undefined);
+  const filterByProfile = sourceProfile !== undefined && unfilteredScope !== sourceScope;
   const heading = useRef<HTMLHeadingElement>(null);
   const restoredButton = useRef<HTMLButtonElement>(null);
+  const originalOpened = useRef(false);
+  const originalFocusKey = useRef<string | null>(null);
   useEffect(() => {
     const launcher = restoredButton.current;
     if (launcher) {
@@ -635,7 +640,7 @@ export default function ProductionJobsWorkspace({
 
   function rememberJobView(jobKey: string, launcher: JobsReturnView["launcher"]): JobsReturnView {
     return {
-      jobKey, launcher, query, hybridShowsAll: Boolean(hybridScope && !filterByProfile),
+      jobKey, launcher, query, hybridShowsAll: Boolean(sourceScope && !filterByProfile),
       originalReads: ownerReadResults, recent: { jobs, readAt: lastReadAt, error },
       history: historyOpen ? {
         jobs: historicalJobs, cursor: historicalCursor, complete: historicalComplete,
@@ -691,8 +696,25 @@ export default function ProductionJobsWorkspace({
     return project.deliverables.find(profile => profile.id === job.source_profile_id);
   };
   const receipts = historyOpen ? historicalJobs : jobs;
-  const profileReceipts = filterByProfile ? receipts.filter(job => job.source_profile_id === hybridProfile.id
-    && job.generation === project.generation && job.revision === project.revision && job.applicability === "current") : receipts;
+  const motionPrefix = originalMotionRequestId ? originalMotionRequestId + ":motion:" : null;
+  const profileReceipts = filterByProfile ? receipts.filter(job => {
+    if (job.generation !== project.generation || job.revision !== project.revision || job.applicability !== "current") return false;
+    if (!motionPrefix) return job.source_profile_id === sourceProfile.id;
+    return job.provider === "driver:motion-canvas"
+      && (!job.source_profile_id || job.source_profile_id === sourceProfile.id)
+      && job.root_request_id.startsWith(motionPrefix)
+      && /^(0|[1-9][0-9]*):render-start$/.test(job.root_request_id.slice(motionPrefix.length));
+  }) : receipts;
+  useEffect(() => {
+    if (!motionPrefix || !filterByProfile || originalOpened.current || restoredView || selectedJobKey) return;
+    const reconcilable = profileReceipts.filter(job => job.state === "outcome_unknown" || job.state === "cancel_requested");
+    const original = reconcilable.length === 1 ? reconcilable[0] : profileReceipts.length === 1 ? profileReceipts[0] : null;
+    if (!original) return;
+    originalOpened.current = true;
+    const key = productionJobKey(project.id, original);
+    if (document.activeElement === heading.current) originalFocusKey.current = key;
+    setSelectedJobKey(key);
+  }, [filterByProfile, motionPrefix, profileReceipts, project.id, restoredView, selectedJobKey]);
   const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
   const visibleJobs = terms.length === 0 ? profileReceipts : profileReceipts.filter(job => {
     const text = normalizeEditorSearch([job.job_ref, providerLabel(job.provider), job.provider,
@@ -706,19 +728,21 @@ export default function ProductionJobsWorkspace({
     <section className="jobs-workspace" aria-label="Production jobs">
       <header className="workspace-heading jobs-heading">
         <div>
-          <h2 ref={heading} tabIndex={-1}>{filterByProfile ? hybridProfile.name : "Production jobs"}</h2>
-          {filterByProfile && <p className="jobs-profile-context">Production jobs at r{project.revision}</p>}
+          <h2 ref={heading} tabIndex={-1}>{filterByProfile
+            ? motionPrefix ? "Original render jobs" : sourceProfile.name : "Production jobs"}</h2>
+          {filterByProfile && <p className="jobs-profile-context">{motionPrefix
+            ? sourceProfile.name + " at r" + project.revision : "Production jobs at r" + project.revision}</p>}
         </div>
         <div className="jobs-heading-actions">
-          {onReturnToHybrid && (
-            <button type="button" className="button compact" onClick={onReturnToHybrid}>
-              <ArrowLeft size={13} aria-hidden="true" /> Back to hybrid master
+          {onReturnToDelivery && (
+            <button type="button" className="button compact" onClick={onReturnToDelivery}>
+              <ArrowLeft size={13} aria-hidden="true" /> {motionPrefix ? "Back to Render" : "Back to hybrid master"}
             </button>
           )}
-          {hybridProfile && <button type="button" className="button compact" onClick={() => {
-            setUnfilteredScope(filterByProfile ? hybridScope : undefined);
+          {sourceProfile && <button type="button" className="button compact" onClick={() => {
+            setUnfilteredScope(filterByProfile ? sourceScope : undefined);
             heading.current?.focus();
-          }}>{filterByProfile ? jobsScopeText.all : jobsScopeText.profile}</button>}
+          }}>{filterByProfile ? jobsScopeText.all : motionPrefix ? "Show original render jobs" : jobsScopeText.profile}</button>}
           <span className="count-label" aria-live="polite">
             {historyOpen
               ? historicalLoading && historicalJobs.length === 0
@@ -784,9 +808,13 @@ export default function ProductionJobsWorkspace({
             <strong>{recovery.code === "ORIGINAL_JOB_OUTCOME_UNKNOWN"
               ? "Original native render outcome is unknown"
               : "Native cancellation has not been confirmed"}</strong>
-            <span>{recovery.affectedJobs} current-revision native job
-              {recovery.affectedJobs === 1 ? "" : "s"} need owner reconciliation.</span>
-            <span>Do not automatically start a replacement render. Verify the original result and its media. If the original provider is unavailable, leave the original result UNKNOWN.</span>
+            {filterByProfile && motionPrefix ? (
+              <span>Check the original job before starting another render.</span>
+            ) : <>
+              <span>{recovery.affectedJobs} current-revision native job
+                {recovery.affectedJobs === 1 ? "" : "s"} need owner reconciliation.</span>
+              <span>Do not automatically start a replacement render. Verify the original result and its media. If the original provider is unavailable, leave the original result UNKNOWN.</span>
+            </>}
           </div>
         </div>
       )}
@@ -834,7 +862,8 @@ export default function ProductionJobsWorkspace({
       </div>}
       {!waitingForFirstPage && filterByProfile && profileReceipts.length === 0 ? (
         <div className="jobs-empty" role="status">
-          <strong>{historyOpen ? "No matching receipts in the loaded history." : "No matching receipts in recent jobs."}</strong>
+          <strong>{motionPrefix ? "No jobs for this render in the loaded receipts."
+            : historyOpen ? "No matching receipts in the loaded history." : "No matching receipts in recent jobs."}</strong>
           {historyOpen && historicalCursor && <span>Load older jobs to search more receipts.</span>}
         </div>
       ) : !waitingForFirstPage && receipts.length > 0 && visibleJobs.length === 0 ? (
@@ -873,7 +902,12 @@ export default function ProductionJobsWorkspace({
               const restoredLauncher = restoredView?.jobKey === jobKey ? restoredView.launcher : null;
               const preview = currentPreviewRead?.jobKey === jobKey ? currentPreviewRead : null;
               return <JobRow key={jobKey} job={job} open={selectedJobKey === jobKey}
-                onSelect={open => setSelectedJobKey(open ? jobKey : null)}
+                onSelect={open => {
+                  originalOpened.current = true;
+                  originalFocusKey.current = null;
+                  setSelectedJobKey(open ? jobKey : null);
+                }}
+                focusOnOpen={originalFocusKey.current === jobKey}
                 desktopMode={desktopMode} readingOriginal={ownerReadBusy === jobKey}
                 originalReadUnavailable={ownerReadBusy !== null} originalRead={ownerReadResults[jobKey]}
                 onCloseMlt={historyOpen ? undefined : entry => { void requestMltClosure(entry); }}

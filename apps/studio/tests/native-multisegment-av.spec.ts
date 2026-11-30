@@ -34,8 +34,11 @@ async function saveFixtureRecipe(page: RecipeFixturePage, group: "film" | "mix" 
 }
 
 
-for (const captioned of [false, true]) {
-test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" : "final AV is source-token-bound, measured and export-authorized"), async ({ page }) => {
+for (const scenario of ["master", "captioned", "unconfirmed"] as const) {
+const captioned = scenario === "captioned";
+const unconfirmed = scenario === "unconfirmed";
+test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its original job and returns to Render"
+  : captioned ? "captioned MP4 remains review-only" : "final AV is source-token-bound, measured and export-authorized"), async ({ page }, info) => {
   // Synthetic IPC contract only. Real FFV1/AV mux and decoded audio gates are
   // independently executed in exact-SHA Semwright Broker CI, never faked here.
   const boot = structuredClone(fixtureBootstrap);
@@ -97,15 +100,16 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
       : "native-multisegment-av-verified-technical-output-not-human-approved",
   };
   await installRecipeAuthoringFixture(page);
-  await page.addInitScript(({ initial, original, previewToken, av }) => {
+  await page.addInitScript(({ initial, original, previewToken, av, unconfirmed }) => {
     const shim = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
       __MULTI_AV__: { sources: Array<Record<string, unknown>>;
         assemblies: Array<Record<string, unknown>>;
         exports: Array<Record<string, unknown>>;
-        reviews: Array<Record<string, unknown>>; effects: number; renders: number };
+        reviews: Array<Record<string, unknown>>; statusReads: string[]; effects: number; renders: number };
     };
-    shim.__MULTI_AV__ = { sources: [], assemblies: [], exports: [], reviews: [], effects: 0, renders: 0 };
+    shim.__MULTI_AV__ = { sources: [], assemblies: [], exports: [], reviews: [], statusReads: [], effects: 0, renders: 0 };
+    let renderRequest: string | undefined;
     shim.__TAURI_INTERNALS__ = {
       invoke: async (command, args) => {
         // Authoring is counted separately from the native-only operations below.
@@ -147,7 +151,39 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
           shim.__MULTI_AV__.effects++;
           return { token: "synthetic-effect-" + shim.__MULTI_AV__.effects };
         }
-        if (command === "render_motion_canvas") { shim.__MULTI_AV__.renders++; return structuredClone(original); }
+        if (command === "render_motion_canvas") {
+          shim.__MULTI_AV__.renders++;
+          if (unconfirmed) {
+            const request = args?.request as { request_id: string };
+            renderRequest = request.request_id;
+            throw { schema: "motionwright.motion-render-unconfirmed/1", request_id: renderRequest };
+          }
+          return structuredClone(original);
+        }
+        if (command === "production_jobs" && renderRequest) {
+          const job = {
+            job_ref: "mc:original", provider: "driver:motion-canvas",
+            root_request_id: renderRequest + ":motion:1:render-start",
+            source_profile_id: original.deliverable_id, generation: original.generation,
+            revision: original.revision, state: "outcome_unknown", applicability: "current",
+            cancellation_requested: false, provider_generation: 3, last_command: "motionwright.motion-canvas.render.wait",
+            created_at: "2026-10-09T01:00:00Z", last_observed_at: "2026-10-09T01:05:30Z",
+            local_observations: 2, artifact_available: false, result_available: false,
+            last_observation: "outcome_unknown",
+          };
+          return [{ ...job, job_ref: "mc:other", root_request_id: renderRequest + "0:motion:1:render-start" }, job];
+        }
+        if (command === "read_original_native_job_status" && renderRequest) {
+          const request = args?.request as { job_ref: string };
+          shim.__MULTI_AV__.statusReads.push(request.job_ref);
+          return {
+            schema: "motionwright.v01-owner-native-status/1", job_ref: request.job_ref,
+            provider_state: "succeeded_unverified", diagnostic: "original_native_job_status_read_only",
+            provider_generation_matches_original_start: true, source_authority_checked: true,
+            broker_observed: true, read_only: true, native_result_verified: false,
+            output_bytes_verified: false, automatic_retry_permitted: false,
+          };
+        }
         if (command === "preflight_multi_segment_mlt_readiness") {
           const request = args?.request as Record<string, unknown>;
           shim.__MULTI_AV__.sources.push(request);
@@ -194,8 +230,9 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
         throw Error("Unexpected synthetic desktop operation " + command);
       },
     };
-  }, { initial: boot, original: native, previewToken: token, av: master });
+  }, { initial: boot, original: native, previewToken: token, av: master, unconfirmed });
 
+  if (unconfirmed) await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   const panel = page.getByRole("region", { name: "Canonical audiovisual mastering" });
@@ -211,6 +248,32 @@ test("desktop multisegment " + (captioned ? "captioned MP4 remains review-only" 
   await page.getByRole("button", { name: "Check Film projection" }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button", { name: "Render native segments" }).click();
+  if (unconfirmed) {
+    const start = page.getByRole("button", { name: "Open original render jobs", exact: true });
+    const revision = await page.locator(".command-bar .revision-chip").innerText();
+    await expect(start).toBeVisible();
+    await start.press("Enter");
+    await expect(page.getByRole("heading", { name: "mc:original", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Open receipt mc:other", exact: true })).toHaveCount(0);
+    const check = page.getByRole("button", { name: "Check original native job status", exact: true });
+    await expect(check).toBeEnabled();
+    expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").statusReads)).toEqual([]);
+    await check.press("Enter");
+    const observation = page.getByRole("status", { name: "Original native job status observation" });
+    await expect(observation).toBeFocused();
+    await expect(observation).toContainText("Results and media remain unverified.");
+    await page.screenshot({ path: info.outputPath("original-render-receipt.png") });
+    await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
+    await expect(start).toBeFocused();
+    await expect(start).toBeInViewport();
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
+    const operation = await page.evaluate(() => Reflect.get(window, "__MULTI_AV__"));
+    expect(operation.renders).toBe(1);
+    expect(operation.effects).toBe(1);
+    expect(operation.statusReads).toEqual(["mc:original"]);
+    await page.screenshot({ path: info.outputPath("unconfirmed-render-return.png") });
+    return;
+  }
   await expect(assemble).toBeVisible();
   await expect(panel.getByRole("button", { name: "Assemble native AV master" })).toHaveCount(0);
   await expect(assemble).toBeDisabled();

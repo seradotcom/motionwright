@@ -2733,7 +2733,7 @@ async fn render_motion_canvas(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: MotionCanvasRenderRequest,
-) -> Result<NativePreviewRenderResponse, String> {
+) -> Result<NativePreviewRenderResponse, tauri::ipc::InvokeError> {
     let connection_path = selected_connection_path(&state, request.project_id)?
         .ok_or_else(|| "Canonical Semwright production is not configured.".to_string())?;
     let project = state
@@ -2782,10 +2782,17 @@ async fn render_motion_canvas(
         )
         .await
         .map_err(|error| {
-            format!(
-                "Canonical Motion Canvas production was blocked: {}",
-                error.message
-            )
+            if error.outcome_known {
+                tauri::ipc::InvokeError::from(format!(
+                    "Canonical Motion Canvas production was blocked: {}",
+                    error.message
+                ))
+            } else {
+                tauri::ipc::InvokeError::from(serde_json::json!({
+                    "schema": "motionwright.motion-render-unconfirmed/1",
+                    "request_id": request.request_id,
+                }))
+            }
         })?;
     let registry = state.preview.clone();
     let for_grants = evidence.clone();

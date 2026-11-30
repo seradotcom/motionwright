@@ -1327,6 +1327,12 @@ export async function renderNativeHybridMaster(
   }catch(error){throw new HybridNativeOperationError(error,true);}
 }
 
+export class MotionCanvasRenderUnconfirmed extends Error {
+  constructor(readonly requestId: string) {
+    super("The original render outcome is unconfirmed.");
+  }
+}
+
 export async function renderMotionCanvas(
   project: Project,
   deliverableId: string,
@@ -1341,17 +1347,28 @@ export async function renderMotionCanvas(
   beforeDispatch?.();
   const grant = await issueEffectGrant("render_local", project, requestId);
   beforeDispatch?.();
-  return invoke<MotionCanvasRenderEvidence>("render_motion_canvas", {
-    request: {
-      project_id: project.id,
-      generation: project.generation,
-      revision: project.revision,
-      request_id: requestId,
-      effect_grant: grant.token,
-      deliverable_id: deliverableId,
-      options: savedOptions,
-    },
-  });
+  try {
+    return await invoke<MotionCanvasRenderEvidence>("render_motion_canvas", {
+      request: {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision,
+        request_id: requestId,
+        effect_grant: grant.token,
+        deliverable_id: deliverableId,
+        options: savedOptions,
+      },
+    });
+  } catch (error) {
+    if (error && typeof error === "object" && "schema" in error
+        && error.schema === "motionwright.motion-render-unconfirmed/1") {
+      if ("request_id" in error && error.request_id === requestId) {
+        throw new MotionCanvasRenderUnconfirmed(requestId);
+      }
+      throw new Error("The render reply did not match its original request.");
+    }
+    throw error;
+  }
 }
 
 export async function readSavedMotionCaptureInventory(project:Project,deliverableId:string):Promise<SavedMotionCaptureInventory>{
