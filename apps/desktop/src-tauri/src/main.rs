@@ -4263,6 +4263,50 @@ async fn review_native_av_master(
     Ok(response)
 }
 
+#[tauri::command]
+async fn open_native_av_playback(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    request: av_delivery::streaming::PreparedPlaybackRequest,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        av_delivery::streaming::linux_playback::open(
+            owner.worker_owner(),
+            app,
+            state.service.clone(),
+            state.av_review.clone(),
+            state.av_delivery.clone(),
+            request,
+        )
+        .await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        owner.finish_phase();
+        let _ = (state, app, request);
+        Err("Native MP4 playback is unavailable on this platform.".into())
+    }
+}
+
+#[tauri::command]
+fn close_native_av_playback(
+    _owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    stream_token: Uuid,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        av_delivery::streaming::linux_playback::revoke(&state.av_review, stream_token)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (state, stream_token);
+        Err("Native MP4 playback is unavailable on this platform.".into())
+    }
+}
+
 /// Read current QC for an existing session-authorized master. This command
 /// never consumes a render grant, starts native work, writes receipts, or
 /// accepts private request/lane/connection selectors from the WebView.
@@ -5936,6 +5980,8 @@ fn main() {
             commit_private_delivery,
             verify_local_media_integrity,
             review_native_av_master,
+            open_native_av_playback,
+            close_native_av_playback,
             read_native_av_audio_qc,
             native_av_audio_qc_receipt_inventory,
             native_av_saved_master_inventory,

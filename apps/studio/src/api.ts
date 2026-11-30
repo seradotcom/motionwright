@@ -3172,6 +3172,17 @@ export async function readSavedNativeMasterInventory(project:Project,deliverable
     request:{project_id:project.id,generation:project.generation,revision:project.revision,deliverable_id:deliverableId},
   }),project,deliverableId);
 }
+export function openNativeAvPlayback(project: Pick<Project, "id" | "generation" | "revision">, streamToken: string, sha256: string): Promise<void> {
+  return invoke<void>("open_native_av_playback", {
+    request: { project_id: project.id, generation: project.generation, revision: project.revision,
+      stream_token: streamToken, expected_master_sha256: sha256 },
+  });
+}
+
+export function closeNativeAvPlayback(streamToken: string): Promise<void> {
+  return invoke<void>("close_native_av_playback", { streamToken });
+}
+
 export async function prepareSavedNativeMuxReview(project:Project,deliverableId:string,hint:SavedMasterHint):Promise<NativeAvPlayback>{
   if(!isTauri())throw new Error("Saved original media requires the desktop runtime.");
   const data=await invoke<unknown>("review_native_av_master",{

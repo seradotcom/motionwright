@@ -60,6 +60,29 @@ test("a saved original is discovered and decoded without an audio measurement or
   await expect(page.locator("video")).toHaveCount(0);
 });
 
+test("a large original requires an explicit native playback gesture and closes on revision change",async({page})=>{
+  await open(page);const current=await selection(page), sha="1".repeat(64);
+  await find(page).click();await expect.poll(async()=>(await calls(page)).length).toBe(1);
+  await resolve(page,1,inventory(current,sha));await choose(page).click();
+  await expect.poll(async()=>(await calls(page)).length).toBe(2);
+  await resolve(page,2,{...descriptor(current,sha,16*1024*1024+1),
+    url:"motionwright-media://localhost/"+stream,native_window:true});
+  const launch=page.getByRole("button",{name:"Open original in native player"});
+  await expect(launch).toBeVisible();
+  expect(await calls(page)).toHaveLength(2);
+  await launch.click();
+  await expect.poll(async()=>(await calls(page)).length).toBe(3);
+  expect((await calls(page))[2]).toMatchObject({command:"open_native_av_playback",args:{
+    request:{project_id:current.projectId,generation:current.generation,revision:current.revision,
+      stream_token:stream,expected_master_sha256:sha}}});
+  await page.evaluate(value=>window.__NATIVE_AV_AUDIO_QC__.setSelection(value),{...current,revision:current.revision+1});
+  await expect.poll(async()=>(await calls(page)).length).toBe(4);
+  expect((await calls(page))[3]).toMatchObject({command:"close_native_av_playback",args:{streamToken:stream}});
+  await resolve(page,3,null);await resolve(page,4,null);
+  await expect(launch).toHaveCount(0);
+  expect(await calls(page)).toHaveLength(4);
+});
+
 test("late and foreign saved-media discovery cannot populate a changed source",async({page})=>{
   await open(page);const current=await selection(page);
   await find(page).click();await expect.poll(async()=>(await calls(page)).length).toBe(1);

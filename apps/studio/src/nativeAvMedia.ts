@@ -26,7 +26,7 @@ export type SavedHybridTiming =
 export type NativeAvPlayback =
   | {kind:"bytes";bytes:Uint8Array}
   | {kind:"stream";url:string;sizeBytes:number;sha256:string;savedHybridTiming?:SavedHybridTiming;
-      readSmallSavedMaster?:()=>Promise<Uint8Array>};
+      readSmallSavedMaster?:()=>Promise<Uint8Array>;nativeWindow?:{streamToken:string}};
 
 export interface NativeAvPlaybackScope {
   project:Pick<Project,"id"|"generation"|"revision">;
@@ -76,6 +76,8 @@ export function parseNativeAvPlayback(data:unknown,scope:NativeAvPlaybackScope):
   const allowed=new Set(["schema","project_id","generation","revision","deliverable_id","export_token",
     "stream_token","url","sha256","size_bytes","max_range_bytes","media_type"]);
   if(version2) allowed.add("saved_hybrid_timing");
+  const nativeWindow=Object.hasOwn(value,"native_window");
+  if(nativeWindow) allowed.add("native_window");
   if(Object.keys(value).some(key=>!allowed.has(key))||Object.keys(value).length!==allowed.size||
     (!version2&&value.schema!=="motionwright.native-av-review/1")||
     (version2&&(scope.exportToken!==null||frameCount===undefined||!Number.isSafeInteger(frameCount)||frameCount<30||frameCount>180))||
@@ -91,10 +93,13 @@ export function parseNativeAvPlayback(data:unknown,scope:NativeAvPlaybackScope):
     !Number.isSafeInteger(value.size_bytes)||(value.size_bytes as number)<12||
     (value.size_bytes as number)>1024*1024*1024||value.max_range_bytes!==4*1024*1024||
     value.media_type!=="video/mp4"||
+    (nativeWindow&&(value.native_window!==true||(value.size_bytes as number)<=MAX_BINARY_REVIEW_BYTES
+      ||value.url!=="motionwright-media://localhost/"+value.stream_token))||
     (value.url!=="motionwright-media://localhost/"+value.stream_token&&
       value.url!=="http://motionwright-media.localhost/"+value.stream_token))
     throw new Error("Native media playback does not match the selected original source.");
   return {kind:"stream",url:value.url as string,sizeBytes:value.size_bytes as number,sha256:value.sha256,
+    ...(nativeWindow ? {nativeWindow:{streamToken:value.stream_token as string}} : {}),
     ...(version2&&frameCount!==undefined
       ? {savedHybridTiming:parseSavedHybridTiming(value.saved_hybrid_timing,frameCount)} : {})};
 }

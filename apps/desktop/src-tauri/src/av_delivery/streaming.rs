@@ -21,6 +21,9 @@ use tauri::{
 };
 use uuid::Uuid;
 
+#[cfg(target_os = "linux")]
+pub(crate) mod linux_playback;
+
 pub(crate) const SCHEME: &str = "motionwright-media";
 const BLOCK_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_RANGE_BYTES: u64 = 4 * 1024 * 1024;
@@ -97,6 +100,8 @@ pub(crate) struct ReviewDescriptor {
     media_type: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     saved_hybrid_timing: Option<motionwright_native::production::SavedHybridTiming>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    native_window: Option<bool>,
 }
 
 impl ReviewDescriptor {
@@ -129,6 +134,8 @@ pub(crate) struct ReviewStreams {
     preparing: Arc<Mutex<()>>,
     active_reads: Arc<AtomicUsize>,
     active_preparations: Arc<AtomicUsize>,
+    #[cfg(target_os = "linux")]
+    active_native_window: Arc<AtomicUsize>,
 }
 
 // Acquired before a request can enter the blocking pool, so queued reads and
@@ -165,6 +172,8 @@ impl ReviewStream {
             max_range_bytes: MAX_RANGE_BYTES,
             media_type: "video/mp4",
             saved_hybrid_timing: None,
+            native_window: (cfg!(target_os = "linux") && self.size > MAX_BROWSER_REVIEW_BYTES)
+                .then_some(true),
         }
     }
 

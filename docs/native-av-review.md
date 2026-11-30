@@ -26,7 +26,7 @@ Preparation validates the owner path and original SHA-256, retains the opened fi
 
 Every protocol request checks the actual registered Tauri owner window, its private resource identity, trusted entry URL and live project scope before and after reading. Only the media CSP admits this local scheme. No filesystem scope, network listener or general fetch authority is exposed.
 
-The binary IPC reader accepts original files up to 16 MiB. Saved mux review uses it once if the WebView rejects the exact private media URI as unsupported. The owner command checks the prepared stream, current project and original digest, then reads the same open descriptor and verifies its retained blocks again. Studio verifies the returned size and SHA-256 before creating a temporary Blob and retains the saved timing report. Larger masters require the bounded range reader and a WebView that supports the private media URI. Browser decoders may prefetch or revisit ranges, so the response limit applies to each range.
+The binary IPC reader accepts original files up to 16 MiB. Saved mux review uses it once if the WebView rejects the exact private media URI as unsupported. The owner command checks the prepared stream, current project and original digest, then reads the same open descriptor and verifies its retained blocks again. Studio verifies the returned size and SHA-256 before creating a temporary Blob and retains the saved timing report. Larger masters use bounded ranges through the private media URI or the Linux native player. Browser decoders may prefetch or revisit ranges, so the response limit applies to each range.
 
 ## Reopen an original master after restarting
 
@@ -54,7 +54,9 @@ This qualification produces no reusable UI export token. The owner, current proj
 
 The video element plays the encoded sound and supports ordinary playback and seeking. The [Program monitor](program-av-monitor.md) can follow a current-session original against the editorial playhead. Sample-exact or frame-exact seeking, caption glyph quality and independent human acceptance remain separate checks.
 
-Linux Debian candidates declare the GStreamer Good, Bad and libav plugin packages for MP4/H.264/AAC playback. AppImage configuration includes Tauri's media framework, and both Linux packaging paths install those plugins before bundling. The system-plugin check decodes a small synthetic H.264/AAC clip. The installed AppImage/WebView still requires its own candidate check; configuration or a synthetic decoder result alone does not establish installed playback.
+If Linux WebKit rejects the private media scheme for a master larger than 16 MiB, the review offers a native player in a separate window. The player starts paused and provides its own playback and seek controls. It reads verified ranges of the same original through its retained descriptor. The window closes when the source changes or the owner closes the review.
+
+Linux Debian candidates declare the GStreamer Good, Bad, libav and GTK 3 plugin packages for MP4/H.264/AAC playback. AppImage configuration includes Tauri's media framework, and both Linux packaging paths install those plugins before bundling. The system-plugin check decodes a small synthetic H.264/AAC clip. The installed AppImage/WebView still requires its own candidate check; configuration or a synthetic decoder result alone does not establish installed playback.
 
 If the WebView cannot decode the original, the UI reports the playback error. A separately authorized, current-session verified export remains available where its source qualifies for delivery. Review itself does not grant export or publication authority.
 

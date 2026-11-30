@@ -294,16 +294,16 @@ jobs:
             fi
           done
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libpipewire-0.3-dev pkg-config clang
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libpipewire-0.3-dev pkg-config clang
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - name: Install declared Linux MP4 playback dependencies
         if: inputs.verification_scope == 'desktop-playback' && runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends ffmpeg gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+        run: sudo apt-get install -y --no-install-recommends ffmpeg gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gtk3
       - name: Decode synthetic H264 and AAC with the declared system plugins
         if: inputs.verification_scope == 'desktop-playback' && runner.os == 'Linux'
         run: |
           set -euo pipefail
-          for element in qtdemux h264parse avdec_h264 aacparse avdec_aac; do
+          for element in qtdemux h264parse avdec_h264 aacparse avdec_aac gtksink; do
             gst-inspect-1.0 "$element" >/dev/null
           done
           fixture="$RUNNER_TEMP/synthetic-playback-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.mp4"
@@ -1875,7 +1875,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - name: Compile only the selected owner-export source regressions on desktop
         shell: bash
@@ -2341,7 +2341,7 @@ jobs:
           fi
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+            libwebkit2gtk-4.1-dev libgstreamer-plugins-base1.0-dev libappindicator3-dev librsvg2-dev \
             patchelf libssl-dev ffmpeg python3
           if [ "$MW_INTERCHANGE_CASE" = otio ] || [ "$MW_INTERCHANGE_CASE" = otio-kdenlive ]; then
           test -x /usr/bin/python3

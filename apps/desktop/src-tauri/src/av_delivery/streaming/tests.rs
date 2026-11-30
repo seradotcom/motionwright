@@ -86,6 +86,10 @@ fn master_above_ipc_limit_plays_exact_bounded_ranges_and_seeks() {
     let streams = ReviewStreams::default();
     let descriptor = streams.prepare(&fixture.source, fixture.token).unwrap();
     assert_eq!(descriptor.size_bytes, fixture.bytes.len() as u64);
+    assert_eq!(
+        descriptor.native_window,
+        cfg!(target_os = "linux").then_some(true)
+    );
     assert_ne!(descriptor.stream_token, fixture.token);
     assert!(
         streams
