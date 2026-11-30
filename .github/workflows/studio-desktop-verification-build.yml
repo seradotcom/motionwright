@@ -162,12 +162,14 @@ jobs:
           }
           git diff --exit-code
           if ($LASTEXITCODE -ne 0) { throw 'The Windows build modified tracked sources.' }
-      - name: Observe local project store startup from the embedded frontend
+      - name: Verify project startup and compact Studio journeys in the embedded frontend
         run: |
           $binary = (Resolve-Path -LiteralPath 'target/debug/motionwright-desktop.exe').Path
           $trace = Join-Path $env:RUNNER_TEMP 'studio-windows-startup.log'
           $stdout = Join-Path $env:RUNNER_TEMP 'studio-windows-stdout.log'
           $env:MOTIONWRIGHT_WINDOWS_STARTUP_DIAGNOSTICS = '1'
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=19384 --remote-debugging-address=127.0.0.1'
+          $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP 'studio-webview-profile'
           $process = Start-Process -FilePath $binary -WorkingDirectory (Split-Path $binary) -RedirectStandardError $trace -RedirectStandardOutput $stdout -WindowStyle Hidden -PassThru
           try {
             $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -179,6 +181,8 @@ jobs:
             if ($process.HasExited -or -not (Select-String -LiteralPath $trace -Pattern $ready -SimpleMatch -Quiet)) {
               throw 'Studio did not complete its project store bootstrap in the embedded frontend.'
             }
+            node apps/studio/tests/windows-embedded-journeys.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'The embedded Studio walkthrough failed.' }
           } finally {
             if (-not $process.HasExited) {
               $null = $process.CloseMainWindow()
@@ -218,6 +222,7 @@ jobs:
             architecture = $env:RUNNER_ARCH
             distribution = 'development-executable-only'
             startup = 'embedded-frontend-project-store-bootstrap'
+            journeys = 'embedded-library-assistant-original-media'
             files = $files
           } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage.FullName 'receipt.json') -Encoding utf8NoBOM
           $paths = @($members + 'receipt.json' | ForEach-Object { Join-Path $stage.FullName $_ })

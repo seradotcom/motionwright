@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Ref } from "react";
 import { ArrowDown, Download, MessageSquareText, X } from "lucide-react";
 import { createAssistantRequest, readAssistantProposal } from "./assistantExchange";
@@ -25,7 +25,14 @@ export default function AssistantDock({ project, panelRef, showHeader = true, sc
   const [rawProposal, setRawProposal] = useState("");
   const [error, setError] = useState<{ field: "instruction" | "proposal"; message: string } | null>(null);
   const errorId = useId();
+  const instructionInput = useRef<HTMLTextAreaElement>(null);
   const proposalInput = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (!error) return;
+    const input = error.field === "proposal" ? proposalInput.current : instructionInput.current;
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [error]);
   const nodeId = scope ? scope.nodeId : selectedNodeId;
   const sceneTime = scene ? Math.min(seconds(scene.duration), Math.max(0, playhead - seconds(scene.start))) : 0;
   const scopeAvailable = !!scene?.nodes.length && (nodeId === null || scene.nodes.some(node => node.id === nodeId));
@@ -84,7 +91,7 @@ export default function AssistantDock({ project, panelRef, showHeader = true, sc
         <section className="assistant-exchange-step" aria-label="Prepare context">
         <h3>Prepare context</h3>
         <label className="production-field"><span>Editing instruction</span>
-          <textarea rows={3} maxLength={4000} value={intention} onChange={event => {
+          <textarea ref={instructionInput} rows={3} maxLength={4000} value={intention} onChange={event => {
             setIntention(event.target.value);
             if (error?.field === "instruction") setError(null);
           }} aria-invalid={error?.field === "instruction" || undefined}

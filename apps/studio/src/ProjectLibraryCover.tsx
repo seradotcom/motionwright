@@ -64,9 +64,9 @@ export default function ProjectLibraryCover({ project, candidates }: { project: 
     };
   }, [scene, sample]);
 
-  return <figure className="project-library-cover" aria-hidden="true">
-    <div className="project-library-cover-stage">
-      {!sample.ready && <Folder size={28} />}
+  return <figure className="project-library-cover" data-cover-ready={sample.ready || undefined} aria-hidden={!sample.ready}>
+    <div className="project-library-cover-stage" aria-hidden="true">
+      {!sample.ready && <Folder size={20} />}
       {scene && <div className="project-library-cover-sample" ref={frame} data-pending={!sample.ready}>
         <SceneCompositionStudy scene={scene} time={time}
           background={canvasBackground(project.visual_language.palette)}
@@ -75,6 +75,6 @@ export default function ProjectLibraryCover({ project, candidates }: { project: 
           label="Saved scene cover" thumbnail />
       </div>}
     </div>
-    <figcaption>{sample.ready && scene && <><span>{scene.name}</span><span>{time.toFixed(2)} s</span></>}</figcaption>
+    {sample.ready && scene && <figcaption><span>{scene.name}</span><span>{time.toFixed(2)} s</span></figcaption>}
   </figure>;
 }

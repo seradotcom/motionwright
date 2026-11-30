@@ -2117,7 +2117,14 @@ export default function App() {
   useLayoutEffect(() => {
     const target = requestedPanelFocus.current;
     requestedPanelFocus.current = null;
-    if (target === "assistant" && assistantOpen) assistantPanel.current?.focus({ preventScroll: true });
+    if (target === "assistant" && assistantOpen) {
+      const panel = assistantPanel.current;
+      panel?.focus({ preventScroll: true });
+      if (compactProgramAssistant && workspace === "Timeline") {
+        panel?.querySelector(".assistant-source, .inspector-empty")
+          ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
     if (target === "assistant-review-launcher" && assistantOpen) {
       const launcher = assistantReviewLauncher.current;
       if (launcher?.isConnected && !launcher.disabled) launcher.focus();
@@ -2131,7 +2138,7 @@ export default function App() {
     if (target === "program-assistant" && !assistantOpen) {
       (programAssistantToggle.current ?? assistantToggle.current)?.focus({ preventScroll: true });
     }
-  }, [assistantOpen, inspectorOpen, proposalReview]);
+  }, [assistantOpen, inspectorOpen, proposalReview, compactProgramAssistant, workspace]);
   const editorShellRef = useRef<HTMLElement>(null);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [productionOutputRequest, setProductionOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
@@ -4215,8 +4222,8 @@ export default function App() {
           <button type="button" className={"button compact assistant-toggle" + (assistantOpen ? " active" : "")}
             ref={assistantToggle} aria-controls="studio-assistant-panel" aria-expanded={assistantOpen}
             aria-label="Assistant" title="Assistant" onClick={() => toggleAssistantPanel("command")}>
-            <MessageSquareText size={15} aria-hidden="true" />
-            <span>Assistant</span>
+            <AssistantEntryIcon />
+            <span className="assistant-label">Assistant</span>
           </button>
           <button type="button" className={"button button-primary workspace-deliver" + (workspace === "Deliver" ? " active" : "")}
             aria-current={workspace === "Deliver" ? "page" : undefined} aria-label="Deliver"
@@ -4262,7 +4269,8 @@ export default function App() {
       </div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
-        + (assistantOpen ? " assistant-layout" : workspaceOwnsInspector ? " production-layout" : showWorkspaceInspector ? "" : " inspector-collapsed")}>
+        + (assistantOpen ? " assistant-layout" : workspaceOwnsInspector ? " production-layout" : showWorkspaceInspector ? "" : " inspector-collapsed")
+        + (assistantOpen && workspace === "Timeline" && compactProgramAssistant ? " assistant-after-program" : "")}>
         <nav className="workspace-bar" aria-label="Workspace tools">
           {toolWorkspaces.map(({ name, icon: Icon }) => (
             <button type="button" key={name} title={name} className={workspace === name ? "active" : ""}

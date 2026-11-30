@@ -11,7 +11,8 @@ export default function OriginalAssetPreviewButton({project,asset,displayName=as
   const [open,setOpen]=useState(false);
   if(!assetPreviewSupported(asset))return null;
   return <>
-    <button type="button" ref={launcherRef} className={showLabel ? "button" : "plain-icon"} aria-label={"Preview original "+displayName}
+    <button type="button" ref={launcherRef} className={showLabel ? "button button-primary media-preview-launcher" : "plain-icon"}
+      aria-haspopup="dialog" aria-label={"Preview original "+displayName}
       title={"Preview original "+displayName} disabled={disabled} onClick={()=>setOpen(true)}>
       {asset.media_type.startsWith("image/")?<ImageIcon size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}
       {showLabel && "Preview original"}

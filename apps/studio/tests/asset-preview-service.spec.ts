@@ -84,15 +84,19 @@ test("Assets decodes original PNG and JPEG from reopened CAS with exact bytes an
   // Genuine static fixtures encoded by Chromium before import. No image response
   // is fabricated; the displayed bytes subsequently come from the Rust CAS reader.
   const encoded=await page.evaluate(()=>{
-    const canvas=document.createElement("canvas");canvas.width=32;canvas.height=16;
+    const canvas=document.createElement("canvas");canvas.width=16;canvas.height=32;
     const context=canvas.getContext("2d")!;
     context.fillStyle="#ed4b30";context.fillRect(0,0,16,16);
+    context.fillStyle="#196fd6";context.fillRect(0,16,16,16);
+    const portrait = canvas.toDataURL("image/png").split(",")[1];
+    canvas.width=32;canvas.height=16;
+    context.fillStyle="#ed4b30";context.fillRect(0,0,16,16);
     context.fillStyle="#196fd6";context.fillRect(16,0,16,16);
-    return [canvas.toDataURL("image/png").split(",")[1],canvas.toDataURL("image/jpeg",.9).split(",")[1]];
+    return [portrait,canvas.toDataURL("image/jpeg",.9).split(",")[1]];
   });
   const originals=[
-    {name:"Brand original.png",mime:"image/png",bytes:Buffer.from(encoded[0],"base64")},
-    {name:"Product original.jpg",mime:"image/jpeg",bytes:Buffer.from(encoded[1],"base64")},
+    {name:"Brand original.png",mime:"image/png",width:16,height:32,bytes:Buffer.from(encoded[0],"base64")},
+    {name:"Product original.jpg",mime:"image/jpeg",width:32,height:16,bytes:Buffer.from(encoded[1],"base64")},
   ];
   const service=await ScopedChangeService.create({databasePath:info.outputPath("service","images.sqlite3"),desktopInvokeFixture:true});
   let finalized=false;
@@ -141,16 +145,28 @@ test("Assets decodes original PNG and JPEG from reopened CAS with exact bytes an
       const dialog=page.getByRole("dialog",{name:"Original imported media",exact:true});
       const image=dialog.getByRole("img",{name:"Original image "+item.name,exact:true});
       await expect(image).toBeVisible();
-      await expect.poll(()=>image.evaluate((node:HTMLImageElement)=>node.complete&&node.naturalWidth===32&&node.naturalHeight===16)).toBe(true);
-      await expect(dialog.getByText("32 \u00d7 16 pixels",{exact:true})).toBeVisible();
+      await expect.poll(()=>image.evaluate(
+        (node:HTMLImageElement)=>[node.naturalWidth,node.naturalHeight]
+      )).toEqual([item.width,item.height]);
+      await expect(dialog.getByText(item.width + " \u00d7 " + item.height + " pixels",{exact:true})).toBeVisible();
       await expect(dialog.locator("audio,video")).toHaveCount(0);
       const token=new URL((await image.getAttribute("src"))!).pathname.slice(1);
       const actual=await service.invoke<{status:number;media_type:string;body:number[]}>("asset_preview_test_range",
         {request:{stream_token:token,method:"GET",range:null}});
       expect(actual.status).toBe(200);expect(actual.media_type).toBe(item.mime);
       expect(sha(Buffer.from(actual.body))).toBe(sha(item.bytes));
-      await dialog.getByRole("button",{name:"Close preview",exact:true}).click();
+      const close = dialog.getByRole("button",{name:"Close preview",exact:true});
+      if (item.mime === "image/png") {
+        await page.setViewportSize({ width: 320, height: 420 });
+        await dialog.getByText("Source details", { exact: true }).press("Enter");
+        await dialog.getByText("SHA-256", { exact: true }).scrollIntoViewIfNeeded();
+        await expect.poll(() => dialog.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+        await expect(close).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: info.outputPath("original-portrait-details-320.png") });
+      }
+      await close.click();
       await expect(dialog).toHaveCount(0);
+      await page.setViewportSize({ width: 390, height: 850 });
       await expect(preview).toBeFocused();
       await expect.poll(async()=> (await service.invoke<{status:number}>("asset_preview_test_range",
         {request:{stream_token:token,method:"HEAD",range:null}})).status).toBe(410);

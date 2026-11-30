@@ -725,12 +725,17 @@ textarea:focus-visible {
   padding: 12px;
 }
 
+.assistant-fields .button { min-block-size: 44px; }
 .assistant-fields .production-field textarea { resize: vertical; }
 .assistant-proposal-jump { justify-self: start; }
 
 .assistant-source {
   display: grid;
-  gap: 3px;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -1246,12 +1251,16 @@ kbd {
 
 .preview-mode .program-assistant-toggle {
   margin-inline-start: auto;
-  border-color: transparent;
-  background: transparent;
-  padding-inline: 0 6px;
-  font-size: 11px;
+  gap: 6px;
+  border-color: var(--border-soft);
+  background: var(--surface-1);
+  padding-inline: 5px 9px;
+  font-size: 12px;
 }
-.preview-mode .program-assistant-toggle:is(:hover, [aria-expanded="true"]) { background: var(--tool-hover); }
+.preview-mode .program-assistant-toggle:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
 
 .preview-source-detail {
   color: var(--dim);
@@ -3350,7 +3359,7 @@ select:focus {
 @media (max-width: 860px) {
   .editor-grid { --tool-rail-width: 44px; }
   .editor-grid:not(.rail-collapsed) { --project-rail-width: 44px; }
-  .assistant-toggle span { display: none; }
+  .assistant-toggle > .assistant-label { display: none; }
 
   .workspace-bar button { width: 32px; flex-basis: 34px; }
 
@@ -7745,3 +7754,48 @@ select:focus {
 }
 
 .program-design-disclosure button { pointer-events: auto; }
+
+.command-bar .assistant-toggle { gap: 6px; padding-inline: 3px 7px; }
+.command-bar .assistant-toggle[aria-expanded="true"] .assistant-entry-icon {
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+@media (forced-colors: active) {
+  .command-bar .assistant-toggle[aria-expanded="true"] .assistant-entry-icon {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    color: HighlightText;
+    background: Highlight;
+  }
+}
+@media (max-width: 860px) {
+  .preview-mode .program-assistant-toggle.button { min-block-size: 44px; }
+  .command-bar .assistant-toggle { padding-inline: 3px; }
+  .editor-grid.assistant-after-program {
+    grid-template-rows: max-content max-content;
+    align-content: start;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+  .assistant-after-program > :is(.workspace-bar, .project-rail) { grid-row: 1 / 3; }
+  .assistant-after-program > .center-stack,
+  .assistant-after-program .workspace-stage {
+    height: auto;
+    overflow: visible;
+  }
+  .assistant-after-program .preview-wrap {
+    height: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .assistant-after-program .safe-frame { max-height: none; }
+  .assistant-after-program .workspace-inspector:not([hidden]) {
+    position: static;
+    grid-area: 2 / 3;
+    width: auto;
+    box-shadow: none;
+    border-block-start: 1px solid var(--border);
+  }
+  .assistant-after-program .assistant-dock { overflow: visible; }
+  .assistant-after-program .assistant-source { scroll-margin-block: 8px; }
+}
