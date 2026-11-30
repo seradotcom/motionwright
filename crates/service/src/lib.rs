@@ -1430,6 +1430,10 @@ impl StudioService {
                 }
             }
         }
+        let dispatch_roots = match expected.latest_id {
+            Some(head) => store.production_render_dispatch_roots(project_id, head)?,
+            None => Default::default(),
+        };
         if receipts.len() as u64 != expected.count
             || store.production_receipt_watermark(project_id)? != *expected
         {
@@ -1442,6 +1446,7 @@ impl StudioService {
             &receipts,
             project.generation,
             project.revision,
+            &dispatch_roots,
         ))
     }
 

@@ -14,7 +14,7 @@ import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
 import { resolveTimelineSelection, timelineSelectionScope, type TimelineReturnPosition, type TimelineEditorRequest } from "./timelineSelection";
 import Timeline from "./Timeline";
-import type { JobsPreviewOrigin } from "./ProductionJobs";
+import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
 import { projectTimelineDuration } from "./timelineNavigation";
 import HyperframesSourceWorkbench from "./HyperframesSourceWorkbench";
@@ -1048,6 +1048,7 @@ function DeliverView({
   onOpenCanvas,
   renderResume,
   onReturnToNativeInspection,
+  onReturnToJobs,
   framingResume,
   captionResume,
   onRevealBackup,
@@ -1076,6 +1077,7 @@ function DeliverView({
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
   onReturnToNativeInspection?: () => void;
+  onReturnToJobs?: () => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   onRevealBackup?: () => void;
@@ -1265,6 +1267,7 @@ function DeliverView({
       <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
         renderResume={renderResume} onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
         captionResume={captionResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
+        onReturnToJobs={onReturnToJobs}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
@@ -1930,9 +1933,9 @@ export default function App() {
   const [distillationResume, setDistillationResume] = useState<{ scope: string; instanceId: string } | null>(null);
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
   const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigation | null>(null);
-  const [jobsPreviewReturn, setJobsPreviewReturn] = useState<{
-    scope: string; revision: number; sceneId: string; view: JobsPreviewOrigin;
-  } | null>(null);
+  const [jobsNavigation, setJobsNavigation] = useState<({
+    scope: string; revision: number; view: JobsReturnView;
+  } & ({ destination: "Timeline"; sceneId: string } | { destination: "Deliver"; profileId: string })) | null>(null);
   const [workflowRuntimeReturn, setWorkflowRuntimeReturn] = useState<{ scope: string; revision: number } | null>(null);
   const [dependencyReturn, setDependencyReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: DependencyReferenceOrigin;
@@ -2378,13 +2381,20 @@ export default function App() {
     if (framingReturn && !activeFramingReturn) setFramingReturn(null);
   }, [framingReturn, activeFramingReturn]);
 
-  const activeJobsPreviewReturn = project && jobsPreviewReturn
-    && jobsPreviewReturn.scope === timelineSelectionScope(project) && jobsPreviewReturn.revision === project.revision
-    && (workspace === "Jobs" || (workspace === "Timeline" && jobsPreviewReturn.sceneId === selectedScene?.id))
-    ? jobsPreviewReturn : null;
+  const activeJobsNavigation = project && jobsNavigation
+    && jobsNavigation.scope === timelineSelectionScope(project) && jobsNavigation.revision === project.revision
+    && (workspace === "Jobs"
+      || (workspace === "Timeline" && jobsNavigation.destination === "Timeline" && jobsNavigation.sceneId === selectedScene?.id)
+      || (workspace === "Deliver" && jobsNavigation.destination === "Deliver"
+        && project.deliverables.some(profile => profile.id === jobsNavigation.profileId)))
+    ? jobsNavigation : null;
   useEffect(() => {
-    if (jobsPreviewReturn && !activeJobsPreviewReturn) setJobsPreviewReturn(null);
-  }, [activeJobsPreviewReturn, jobsPreviewReturn]);
+    if (jobsNavigation && !activeJobsNavigation) setJobsNavigation(null);
+  }, [activeJobsNavigation, jobsNavigation]);
+  const returnToJobs = () => {
+    setPlaying(false);
+    setWorkspace("Jobs");
+  };
 
   const activeWorkflowRuntimeReturn = project && workflowRuntimeReturn
     && workflowRuntimeReturn.scope === deliveryScope && workflowRuntimeReturn.revision === project.revision
@@ -3321,10 +3331,7 @@ export default function App() {
           windowEditors={nativeWindowEditors} onWindowEditors={setNativeWindowEditors}
           onInspectWindow={() => setWorkspace("Jobs")}
           onReturnToReview={returnToReview}
-          onReturnToJobs={activeJobsPreviewReturn ? () => {
-            setPlaying(false);
-            setWorkspace("Jobs");
-          } : undefined}
+          onReturnToJobs={activeJobsNavigation?.destination === "Timeline" ? returnToJobs : undefined}
           onReturnToDependencies={activeDependencyReturn ? () => {
             setPlaying(false);
             setWorkspace("Dependencies");
@@ -3339,8 +3346,20 @@ export default function App() {
           <ProductionJobsWorkspace
             project={project}
             desktopMode={boot.native_sdk.mode === "tauri"}
-            returnView={activeJobsPreviewReturn?.view}
-            onReturnViewFocused={() => setJobsPreviewReturn(null)}
+            returnView={activeJobsNavigation?.view}
+            onReturnViewFocused={() => setJobsNavigation(null)}
+            onOpenProfile={(profileId, origin) => {
+              const current = bootRef.current?.project;
+              if (!current || !sameProjectRevision(current, project)
+                || !current.deliverables.some(profile => profile.id === profileId)) return;
+              setJobsNavigation({
+                scope: timelineSelectionScope(current), revision: current.revision,
+                destination: "Deliver", profileId, view: origin,
+              });
+              rememberDeliveryProfile(profileId);
+              setPlaying(false);
+              setWorkspace("Deliver");
+            }}
             onOpenPreview={(evidence, sceneId, token, origin) => {
               const current = bootRef.current?.project;
               if (!current || timelineSelectionScope(current) !== timelineSelectionScope(project)
@@ -3350,7 +3369,10 @@ export default function App() {
               const sourceScene = current.scenes.find(scene => scene.id === sceneId);
               if (!sourceScene) throw new Error("The original preview scene is no longer saved.");
               pendingEditorFocus.current = { scope: scopedDraftScope(current, sourceScene), workspace: "Timeline", nodeId: null };
-              setJobsPreviewReturn({ scope: timelineSelectionScope(current), revision: current.revision, sceneId, view: origin });
+              setJobsNavigation({
+                scope: timelineSelectionScope(current), revision: current.revision,
+                destination: "Timeline", sceneId, view: origin,
+              });
               setNativeRenderReceipt(evidence);
               setPlaying(false);
               setTimebaseProfileId(evidence.deliverable_id);
@@ -3462,6 +3484,7 @@ export default function App() {
               setInspectionReturnScope(origin.scope);
               setWorkspace("Production");
             } : undefined}
+            onReturnToJobs={activeJobsNavigation?.destination === "Deliver" ? returnToJobs : undefined}
             onRevealBackup={backupExportScope && backupExportScope === deliveryScope
               ? () => setBackupExportScope(null) : undefined}
             rememberedProfileId={rememberedDeliveryProfile?.scope === deliveryScope

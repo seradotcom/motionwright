@@ -427,6 +427,7 @@ export interface ProductionJobProjection {
   job_ref: string;
   provider: string;
   root_request_id: string;
+  source_profile_id?: string;
   generation: string;
   revision: number;
   state: ProductionJobState;

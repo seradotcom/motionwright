@@ -822,6 +822,7 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
     job_ref: "job-test-42",
     provider: "driver:motion-canvas",
     root_request_id: "request-test-42:motion:0:render-start",
+    source_profile_id: fixtureBootstrap.project.deliverables[1].id,
     generation: fixtureBootstrap.project.generation,
     revision: fixtureBootstrap.project.revision,
     state: "running",
@@ -865,7 +866,8 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
           const offset = cursor?.offset ?? 0;
           mock.__TEST_RECEIPTS__.historyReads.push(offset);
           const historical = [
-            { ...initialJob, job_ref: "earlier-result", state: "failed" },
+            { ...initialJob, job_ref: "earlier-result", state: "failed",
+              applicability: "stale", revision: initialJob.revision - 1 },
             mock.__TEST_RECEIPTS__.jobs[0],
             { ...initialJob, job_ref: "another-result", state: "failed" },
           ];
@@ -873,7 +875,7 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
             next: offset + 1 < historical.length ? { latest_id: "history-watermark", receipt_count: 3, offset: offset + 1 } : null,
             complete: offset + 1 === historical.length };
         }
-        const profile = initialBoot.project.deliverables[0];
+        const profile = initialBoot.project.deliverables[1];
         const hint = {
           receipt_id: "11111111-1111-4111-8111-111111111111", capture_sha256: "a".repeat(64),
           segment_count: 1, frame_count: 60,
@@ -911,6 +913,7 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   const ledger = page.getByRole("table", { name: "Canonical production job receipts" });
   await expect(ledger).toContainText("RUNNING");
   await expect(ledger).toContainText("Progress 12 / 60");
+  await expect(ledger).toContainText(boot.project.deliverables[1].name);
   await expect.poll(async () => page.evaluate(() => (
     window as unknown as { __TEST_RECEIPTS__: { calls: number } }
   ).__TEST_RECEIPTS__.calls)).toBe(1);
@@ -982,6 +985,11 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   const historicalLedger = page.getByRole("table", { name: "Historical production job receipts", exact: true });
   const older = page.getByRole("button", { name: "Load older production jobs", exact: true });
   await expect(history).toBeVisible();
+  await filter.clear();
+  const staleRow = historicalLedger.getByRole("row").filter({ hasText: "earlier-result" });
+  await expect(staleRow).toContainText("STALE");
+  await expect(staleRow.getByRole("button", { name: "Open source profile", exact: true })).toHaveCount(0);
+  await filter.fill(job.job_ref);
   await expect(older).toBeEnabled();
   await older.click();
   await historicalLedger.getByRole("button", { name: "Open original preview", exact: true }).press("Enter");
@@ -996,6 +1004,20 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
     window as unknown as { __TEST_RECEIPTS__: { historyReads: number[] } }
   ).__TEST_RECEIPTS__.historyReads);
   expect(await historyReads()).toEqual([0, 1]);
+
+  const sourceProfile = historicalLedger.getByRole("button", { name: "Open source profile", exact: true });
+  await sourceProfile.press("Enter");
+  const profileHeading = page.getByRole("heading", { name: boot.project.deliverables[1].name, exact: true });
+  await expect(profileHeading).toBeFocused();
+  await expect(profileHeading).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Tab");
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(sourceProfile).toBeFocused();
+  await expect(sourceProfile).toBeInViewport({ ratio: 1 });
+  await expect(filter).toHaveValue(job.job_ref);
+  expect(await historyReads()).toEqual([0, 1]);
+
   await older.click();
   await expect(page.getByText("Verified snapshot complete", { exact: true })).toBeVisible();
   expect(await historyReads()).toEqual([0, 1, 2]);

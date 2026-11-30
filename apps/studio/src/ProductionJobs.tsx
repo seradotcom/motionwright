@@ -106,8 +106,9 @@ function canOpenOriginalPreview(job: ProductionJobProjection): boolean {
     && /:motion:(0|[1-9]\d?):render-start$/.test(job.root_request_id);
 }
 
-export interface JobsPreviewOrigin {
+export interface JobsReturnView {
   jobKey: string;
+  launcher: "preview" | "profile";
   query: string;
   recent: { jobs: ProductionJobProjection[]; readAt: string | null; error: string | null };
   history: {
@@ -124,8 +125,12 @@ function JobRow({
   job, desktopMode, ownerReadBusy, ownerObservation, onReadOriginalStatus,
   onCloseMlt, closeBusy, closePending, closure,
   onOpenPreview, previewBusy, previewPending, previewError, previewButtonRef,
+  sourceProfile, onOpenProfile, profileButtonRef,
 }: {
   job: ProductionJobProjection;
+  sourceProfile?: string;
+  onOpenProfile?: () => void;
+  profileButtonRef?: Ref<HTMLButtonElement>;
   desktopMode: boolean;
   ownerReadBusy: boolean;
   ownerObservation: OwnerMotionStatusObservation | undefined;
@@ -203,9 +208,14 @@ function JobRow({
           </span>
         )}
       </div>
-      <div role="cell" data-column="Base revision">
+      <div role="cell" data-column="Source">
         <strong className="mono">r{job.revision}</strong>
         <span className="mono" title={job.generation}>{job.generation.slice(0, 8)}…</span>
+        {job.source_profile_id && <span title={sourceProfile ?? job.source_profile_id}>
+          {sourceProfile ?? "Profile " + shortRef(job.source_profile_id)}
+        </span>}
+        {onOpenProfile && <button type="button" className="button compact job-profile-button" ref={profileButtonRef}
+          onClick={onOpenProfile}>Open source profile</button>}
       </div>
       <div role="cell" data-column="Applicability">
         <span className={"job-applicability job-applicability-" + job.applicability}>
@@ -220,7 +230,10 @@ function JobRow({
           {progress == null ? "No canonical progress reported" : "Progress " + progress}
         </span>
         {job.result_available && <span>Original result recorded</span>}
-        {job.artifact_available && <span>Artifact recorded</span>}
+        {job.artifact_available && <>
+          <span>Artifact recorded</span>
+          <span>Bytes unchecked in this view</span>
+        </>}
         {desktopMode && canOpenOriginalPreview(job) && <>
           <button type="button" className="button compact job-preview-button"
             ref={previewButtonRef} disabled={previewBusy} onClick={() => onOpenPreview(job)}>
@@ -237,13 +250,15 @@ export default function ProductionJobsWorkspace({
   project,
   desktopMode,
   onOpenPreview,
+  onOpenProfile,
   returnView,
   onReturnViewFocused,
 }: {
   project: Project;
   desktopMode: boolean;
-  onOpenPreview: (evidence: MotionCanvasRenderEvidence, sceneId: string, token: string, origin: JobsPreviewOrigin) => void;
-  returnView?: JobsPreviewOrigin;
+  onOpenPreview: (evidence: MotionCanvasRenderEvidence, sceneId: string, token: string, origin: JobsReturnView) => void;
+  onOpenProfile: (profileId: string, origin: JobsReturnView) => void;
+  returnView?: JobsReturnView;
   onReturnViewFocused?: () => void;
 }) {
   const historyKey = [project.id, project.generation, project.active_branch, project.revision].join(":");
@@ -574,17 +589,21 @@ export default function ProductionJobsWorkspace({
     }
   }
 
-  async function openOriginalPreview(job: ProductionJobProjection) {
-    if (!desktopMode || activePreview.current || !canOpenOriginalPreview(job)
-        || job.generation !== project.generation || job.revision !== project.revision) return;
-    const jobKey = productionJobKey(project.id, job);
-    const origin: JobsPreviewOrigin = {
-      jobKey, query, recent: { jobs, readAt: lastReadAt, error },
+  function rememberJobView(jobKey: string, launcher: JobsReturnView["launcher"]): JobsReturnView {
+    return {
+      jobKey, launcher, query, recent: { jobs, readAt: lastReadAt, error },
       history: historyOpen ? {
         jobs: historicalJobs, cursor: historicalCursor, complete: historicalComplete,
         total: historicalTotal, readAt: historicalReadAt, error: historicalError,
       } : null,
     };
+  }
+
+  async function openOriginalPreview(job: ProductionJobProjection) {
+    if (!desktopMode || activePreview.current || !canOpenOriginalPreview(job)
+        || job.generation !== project.generation || job.revision !== project.revision) return;
+    const jobKey = productionJobKey(project.id, job);
+    const origin = rememberJobView(jobKey, "preview");
     const ticket = previewGuard.current.begin(previewScope);
     activePreview.current = ticket;
     const stillCurrent = () => previewGuard.current.isCurrent(ticket, previewScopeRef.current);
@@ -593,6 +612,9 @@ export default function ProductionJobsWorkspace({
       const inventory = await readSavedMotionJobCapture(project, job);
       if (!stillCurrent()) return;
       if (!inventory.capture) throw new Error("The original job has no complete saved preview.");
+      if (job.source_profile_id && inventory.deliverable_id !== job.source_profile_id) {
+        throw new Error("The original preview has a different saved profile.");
+      }
       const evidence = await recoverSavedMotionCapture(project, inventory.deliverable_id, inventory.capture, () => {
         if (!stillCurrent()) throw new Error("The preview source changed.");
       });
@@ -624,11 +646,15 @@ export default function ProductionJobsWorkspace({
     return stored?.scope === historyKey ? stored.observation : undefined;
   }
 
+  const sourceProfileFor = (job: ProductionJobProjection) => {
+    if (job.applicability !== "current" || job.generation !== project.generation || job.revision !== project.revision) return;
+    return project.deliverables.find(profile => profile.id === job.source_profile_id);
+  };
   const receipts = historyOpen ? historicalJobs : jobs;
   const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
   const visibleJobs = terms.length === 0 ? receipts : receipts.filter(job => {
     const text = normalizeEditorSearch([job.job_ref, providerLabel(job.provider), job.provider,
-      stateLabels[job.state], "r" + job.revision, job.applicability].join(" "));
+      stateLabels[job.state], "r" + job.revision, job.applicability, sourceProfileFor(job)?.name ?? ""].join(" "));
     return terms.every(term => text.includes(term));
   });
   const recovery = nativeRecoveryWarning(project, receipts);
@@ -787,24 +813,33 @@ export default function ProductionJobsWorkspace({
               <span role="columnheader">Job</span>
               <span role="columnheader">Provider</span>
               <span role="columnheader">Execution</span>
-              <span role="columnheader">Base</span>
+              <span role="columnheader">Source</span>
               <span role="columnheader">Applicability</span>
               <span role="columnheader">Last observation</span>
             </div>
-            {visibleJobs.map((job) => <JobRow key={productionJobKey(project.id, job)} job={job}
-              desktopMode={desktopMode} ownerReadBusy={ownerReadBusy !== null}
-              ownerObservation={originalStatusFor(job)}
-              onCloseMlt={historyOpen ? undefined : (entry) => { void requestMltClosure(entry); }}
-              closeBusy={closingJobKey !== null}
-              closePending={!historyOpen && closingJobKey === productionJobKey(project.id, job)}
-              closure={closureFor(job)}
-              onReadOriginalStatus={(entry) => { void readOwnerOriginal(entry); }}
-              onOpenPreview={(entry) => { void openOriginalPreview(entry); }}
-              previewButtonRef={restoredView?.jobKey === productionJobKey(project.id, job) ? restoredButton : undefined}
-              previewBusy={currentPreviewRead?.busy === true}
-              previewPending={currentPreviewRead?.busy === true && currentPreviewRead.jobKey === productionJobKey(project.id, job)}
-              previewError={currentPreviewRead?.jobKey === productionJobKey(project.id, job) ? currentPreviewRead.error : undefined}
-            />)}
+            {visibleJobs.map(job => {
+              const jobKey = productionJobKey(project.id, job);
+              const profile = sourceProfileFor(job);
+              const restoredLauncher = restoredView?.jobKey === jobKey ? restoredView.launcher : null;
+              const preview = currentPreviewRead?.jobKey === jobKey ? currentPreviewRead : null;
+              return <JobRow key={jobKey} job={job}
+                desktopMode={desktopMode} ownerReadBusy={ownerReadBusy !== null}
+                ownerObservation={originalStatusFor(job)}
+                onCloseMlt={historyOpen ? undefined : entry => { void requestMltClosure(entry); }}
+                closeBusy={closingJobKey !== null}
+                closePending={!historyOpen && closingJobKey === jobKey}
+                closure={closureFor(job)}
+                onReadOriginalStatus={entry => { void readOwnerOriginal(entry); }}
+                onOpenPreview={entry => { void openOriginalPreview(entry); }}
+                previewButtonRef={restoredLauncher === "preview" ? restoredButton : undefined}
+                previewBusy={currentPreviewRead?.busy === true}
+                previewPending={preview?.busy === true}
+                previewError={preview?.error}
+                sourceProfile={profile?.name}
+                onOpenProfile={profile ? () => onOpenProfile(profile.id, rememberJobView(jobKey, "profile")) : undefined}
+                profileButtonRef={restoredLauncher === "profile" ? restoredButton : undefined}
+              />;
+            })}
           </div>
         </div>
       )}

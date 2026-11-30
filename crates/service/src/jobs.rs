@@ -54,6 +54,8 @@ pub struct ProductionJobProjection {
     pub job_ref: String,
     pub provider: String,
     pub root_request_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_profile_id: Option<Uuid>,
     pub generation: Uuid,
     pub revision: u64,
     pub state: ProductionJobState,
@@ -211,6 +213,20 @@ fn apply_observed_state(
     }
 }
 
+fn source_profile(
+    start: &ProductionReceipt,
+    dispatch_roots: &BTreeMap<String, String>,
+) -> Option<Uuid> {
+    let key = dispatch_roots.get(&start.request_id)?;
+    let prefix = format!(
+        "motion-canvas/{}/{}/{}/",
+        start.project_id, start.generation, start.revision
+    );
+    let profile = key.strip_prefix(&prefix)?;
+    let id = Uuid::parse_str(profile).ok()?;
+    (!id.is_nil() && id.to_string() == profile).then_some(id)
+}
+
 #[cfg(test)]
 pub(crate) fn derive_production_jobs(
     receipts: &[ProductionReceipt],
@@ -218,7 +234,12 @@ pub(crate) fn derive_production_jobs(
     current_revision: u64,
     limit: usize,
 ) -> Vec<ProductionJobProjection> {
-    let mut jobs = derive_production_jobs_all(receipts, current_generation, current_revision);
+    let mut jobs = derive_production_jobs_all(
+        receipts,
+        current_generation,
+        current_revision,
+        &BTreeMap::new(),
+    );
     jobs.truncate(limit.clamp(1, 64));
     jobs
 }
@@ -231,6 +252,7 @@ pub(crate) fn derive_production_jobs_all(
     receipts_in_commit_order: &[ProductionReceipt],
     current_generation: Uuid,
     current_revision: u64,
+    dispatch_roots: &BTreeMap<String, String>,
 ) -> Vec<ProductionJobProjection> {
     // The original acknowledged start is an authority boundary. Each
     // provider/stamp/reference gets one original; a second start makes that
@@ -242,22 +264,16 @@ pub(crate) fn derive_production_jobs_all(
         let Some((provider, RenderCommand::Start)) = classify(&receipt.command) else {
             continue;
         };
-        if receipt.stage != "completed"
-            || !matches!(
-                provider,
-                "driver:motion-canvas" | "driver:manim-community" | "driver:hyperframes"
-            )
-        {
-            continue;
-        }
         let Some(wrapper) = completed_wrapper(receipt) else {
             continue;
         };
-        let Some(job_ref) = driver_data(wrapper)
-            .get("job_ref")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-        else {
+        let data = driver_data(wrapper);
+        let job_ref = if provider == "driver:mlt-video" {
+            job_ref_from_data(data)
+        } else {
+            data.get("job_ref").and_then(Value::as_str)
+        };
+        let Some(job_ref) = job_ref.filter(|value| !value.is_empty()) else {
             continue;
         };
         // Manim and HyperFrames admissions carry SDK provenance on the original
@@ -312,12 +328,13 @@ pub(crate) fn derive_production_jobs_all(
             provider,
             "driver:motion-canvas" | "driver:manim-community" | "driver:hyperframes"
         );
-        let original = acknowledged_starts.get(&(
+        let recorded_starts = acknowledged_starts.get(&(
             provider.to_owned(),
             job_ref.clone(),
             receipt.generation,
             source_revision,
         ));
+        let original = recorded_starts.filter(|_| guarded_provider);
         let ambiguous_original = original.is_none_or(|roots| roots.len() != 1);
         let original_start = original
             .filter(|roots| roots.len() == 1)
@@ -395,6 +412,10 @@ pub(crate) fn derive_production_jobs_all(
                         job_ref: job_ref.clone(),
                         provider: provider.to_owned(),
                         root_request_id: root_receipt.request_id.clone(),
+                        source_profile_id: recorded_starts
+                            .filter(|starts| starts.len() == 1)
+                            .and_then(|starts| starts.first())
+                            .and_then(|(_, start)| source_profile(start, dispatch_roots)),
                         generation: receipt.generation,
                         revision: source_revision,
                         state: initial_state,
@@ -668,13 +689,17 @@ mod tests {
             }},
         });
 
-        let incomplete =
-            derive_production_jobs_all(&[start.clone(), result.clone()], generation, revision);
+        let incomplete = derive_production_jobs_all(
+            &[start.clone(), result.clone()],
+            generation,
+            revision,
+            &BTreeMap::new(),
+        );
         assert!(incomplete[0].mlt_closure.is_none());
         let prefix = [start_intent, start, result_intent, result];
         let status = |tail: &[ProductionReceipt]| {
             let log = prefix.iter().chain(tail).cloned().collect::<Vec<_>>();
-            derive_production_jobs_all(&log, generation, revision)[0]
+            derive_production_jobs_all(&log, generation, revision, &BTreeMap::new())[0]
                 .mlt_closure
                 .unwrap()
                 .disposition
