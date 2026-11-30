@@ -112,10 +112,16 @@ type OriginalReadResult =
   | { observation: OwnerMotionStatusObservation; error?: never }
   | { error: string; observation?: never };
 
+const jobsScopeText = {
+  all: "Show all jobs",
+  profile: "Show profile jobs",
+};
+
 export interface JobsReturnView {
   jobKey: string;
   launcher: "preview" | "profile";
   query: string;
+  hybridShowsAll?: boolean;
   recent: { jobs: ProductionJobProjection[]; readAt: string | null; error: string | null };
   originalReads: Record<string, OriginalReadResult>;
   history: {
@@ -292,7 +298,7 @@ export default function ProductionJobsWorkspace({
   const [selectedJobKey, setSelectedJobKey] = useState(restoredView?.jobKey ?? null);
   const hybridProfile = project.deliverables.find(profile => profile.id === hybridProfileId);
   const hybridScope = hybridProfile && `${historyKey}:${hybridProfile.id}`;
-  const [unfilteredScope, setUnfilteredScope] = useState<string>();
+  const [unfilteredScope, setUnfilteredScope] = useState(restoredView?.hybridShowsAll ? hybridScope : undefined);
   const filterByProfile = hybridProfile !== undefined && unfilteredScope !== hybridScope;
   const heading = useRef<HTMLHeadingElement>(null);
   const restoredButton = useRef<HTMLButtonElement>(null);
@@ -333,7 +339,9 @@ export default function ProductionJobsWorkspace({
   const [historicalError, setHistoricalError] = useState<string | null>(restoredView?.history?.error ?? null);
   const historyEpochRef = useRef(0);
   const previewGuard = useRef(createNativeAvReadGuard());
-  const previewScope = previewGuard.current.viewKey(JSON.stringify([historyKey, desktopMode]));
+  const previewScope = previewGuard.current.viewKey(JSON.stringify([
+    historyKey, desktopMode, selectedJobKey, query, filterByProfile, historyOpen,
+  ]));
   const previewScopeRef = useRef(previewScope);
   previewScopeRef.current = previewScope;
   const activePreview = useRef<{ scope: string } | null>(null);
@@ -627,7 +635,8 @@ export default function ProductionJobsWorkspace({
 
   function rememberJobView(jobKey: string, launcher: JobsReturnView["launcher"]): JobsReturnView {
     return {
-      jobKey, launcher, query, originalReads: ownerReadResults, recent: { jobs, readAt: lastReadAt, error },
+      jobKey, launcher, query, hybridShowsAll: Boolean(hybridScope && !filterByProfile),
+      originalReads: ownerReadResults, recent: { jobs, readAt: lastReadAt, error },
       history: historyOpen ? {
         jobs: historicalJobs, cursor: historicalCursor, complete: historicalComplete,
         total: historicalTotal, readAt: historicalReadAt, error: historicalError,
@@ -706,10 +715,10 @@ export default function ProductionJobsWorkspace({
               <ArrowLeft size={13} aria-hidden="true" /> Back to hybrid master
             </button>
           )}
-          {filterByProfile && <button type="button" className="button compact" onClick={() => {
-            setUnfilteredScope(hybridScope);
+          {hybridProfile && <button type="button" className="button compact" onClick={() => {
+            setUnfilteredScope(filterByProfile ? hybridScope : undefined);
             heading.current?.focus();
-          }}>Show all jobs</button>}
+          }}>{filterByProfile ? jobsScopeText.all : jobsScopeText.profile}</button>}
           <span className="count-label" aria-live="polite">
             {historyOpen
               ? historicalLoading && historicalJobs.length === 0

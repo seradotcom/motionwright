@@ -5840,31 +5840,31 @@ select:focus {
   background-color: var(--bg);
 }
 :root[data-theme="light"] .app-shell[data-workspace="jobs"] > :is(.command-bar, .editor-grid, .timeline-panel) {
-  --bg: #d4ddd7;
-  --surface-1: #e1e8e3;
-  --surface-2: #eaf0ec;
-  --surface-3: #cbd7cf;
-  --surface-4: #c4d0c8;
-  --border: #788b80;
-  --border-soft: #a7b7ad;
-  --text: #202d26;
-  --muted: #45594e;
-  --dim: #45594e;
+  --bg: #ddded9;
+  --surface-1: #e7e8e3;
+  --surface-2: #eeefea;
+  --surface-3: #dadcd6;
+  --surface-4: #d0d2cc;
+  --border: #757d73;
+  --border-soft: #adb1a9;
+  --text: #252a26;
+  --muted: #48534b;
+  --dim: #48534b;
   --accent: #315744;
   --accent-strong: #284c3a;
   --accent-foreground: #f2f7f4;
-  --accent-wash: #c4d8cb;
+  --accent-wash: #d3dfd4;
   --focus: #315744;
   --success: #296345;
   --warning: #694718;
-  --field-fill: #eaf0ec;
-  --field-hover: #e1e8e3;
-  --field-border: #60746a;
-  --field-edge: #788b80;
-  --disabled-fill: #d6dfd9;
-  --disabled-ink: #45594e;
-  --tool-hover: #cbd7cf;
-  --button-fill: #e1e8e3;
+  --field-fill: #eeefea;
+  --field-hover: #e7e8e3;
+  --field-border: #626c61;
+  --field-edge: #757d73;
+  --disabled-fill: #dcded8;
+  --disabled-ink: #48534b;
+  --tool-hover: #d4d7d1;
+  --button-fill: #e7e8e3;
 }
 .jobs-workspace {
   container-type: inline-size;
@@ -6071,6 +6071,30 @@ select:focus {
   .jobs-ledger-row > .job-row-source { display: none; }
   .jobs-heading-actions { gap: 6px 8px; }
 }
+@media (max-width: 640px) {
+  .app-shell[data-workspace="jobs"] .editor-grid:not(.assistant-layout) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .app-shell[data-workspace="jobs"] .editor-grid:not(.assistant-layout) > .project-rail { display: none; }
+  .app-shell[data-workspace="jobs"] .editor-grid:not(.assistant-layout) > .center-stack { grid-area: 2 / 1; }
+  .app-shell[data-workspace="jobs"] .editor-grid:not(.assistant-layout) > .workspace-bar {
+    flex-direction: row;
+    min-width: 0;
+    padding: 3px 8px;
+    overflow: auto hidden;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--border-soft);
+  }
+  .app-shell[data-workspace="jobs"] .editor-grid:not(.assistant-layout) > .workspace-bar button {
+    flex: 0 0 44px;
+    min-block-size: 44px;
+    scroll-margin-inline: 8px;
+  }
+  .jobs-workspace :is(.jobs-heading-actions .button, .job-detail-actions .button, .job-open-receipt) {
+    min-block-size: 44px;
+  }
+}
 @media (forced-colors: active) {
   .jobs-ledger-row[data-open]::before { border-color: Highlight; }
   .job-detail { border-color: CanvasText; }
@@ -6095,10 +6119,10 @@ select:focus {
 .job-state-succeeded {
   color: var(--success);
 }
-.job-state-failed,
-.job-state-outcome_unknown {
+.job-state-failed {
   color: var(--danger);
 }
+.job-state-outcome_unknown,
 .job-state-cancel_requested {
   color: var(--warning);
 }
