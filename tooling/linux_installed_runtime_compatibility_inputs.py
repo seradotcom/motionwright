@@ -12,7 +12,7 @@ from source_checkout_observation import regular_file
 
 
 REPO = "seradotcom/motionwright"
-PRODUCT = "7eae18f8ef84334a57a30175086b78cf8357ad06"
+PRODUCT = "0786afcd684f88b64a4a71d4ad06fb2b45ddb966"
 SDK = "79b26b4164408356a53d1257765c2c2c0b344b25"
 ZIP_CAP = 256 * 1024 * 1024
 IMAGE_MEMBER = (
@@ -34,8 +34,8 @@ class Original:
 
 
 PACKAGE = Original(
-    15348711291, 46354581649, PRODUCT, "motionwright-linux-candidate",
-    215665254, "14912883eed4aba779366ffadff15f085c77fe6bd10433254217f1e19c3a1a6f",
+    15353206286, 46365121114, PRODUCT, "motionwright-linux-candidate",
+    215519733, "150943be00c8c910379edf90d3658f722e609e7c8a64c5b0acab44b9bf790276",
 )
 CLI = Original(
     15335772864, 46325583784, "f8a0917ceef52a7ae4e2aeda2911f237438ff496",
@@ -117,10 +117,10 @@ def extract_inputs(directory):
     cli = directory / "semwright"
     with zipfile.ZipFile(package_path) as package:
         copy_member(package, IMAGE_MEMBER, image,
-                    "536f12f1ce14ef82e1ff2b1e4c330a4674b3e0eec2a335db1930ac4d405c908c",
-                    ZIP_CAP, expected_bytes=187197944)
+                    "e9af700acd610dcf9a1d1a00aa593c21dec10e8006b6c1a387486f6b47892da1",
+                    ZIP_CAP, expected_bytes=187124216)
         copy_member(package, RECEIPT_MEMBER, receipt,
-                    "ed3d5e7043cf95f569e26566d40ed4b775e40202acd1e1c2281cfc56476a920b",
+                    "a48c30be849a4ecfbd3494e7af70a5178357fb0dd3a614c0fc06a5a2235d3604",
                     4096, expected_bytes=1668)
     with zipfile.ZipFile(cli_path) as commands:
         require(sorted(commands.namelist()) == ["SHA256SUMS", "semwright", "semwright-revision", "semwrightd"],

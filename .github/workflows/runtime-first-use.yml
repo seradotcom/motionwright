@@ -671,11 +671,11 @@ jobs:
           PYTHONPATH=tooling python3 -B -c 'import os; from linux_installed_runtime_compatibility_ci import admitted_run; admitted_run(os.environ)'
           python3 -B tooling/source_policy.py
           python3 -B tooling/public_surface_policy.py
-          python3 -B -m unittest tooling.tests.test_linux_installed_runtime_compatibility
+          python3 -B -m unittest tooling.tests.test_linux_installed_runtime_compatibility tooling.tests.test_linux_installed_runtime_cli
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           path: p
-          ref: 7eae18f8ef84334a57a30175086b78cf8357ad06
+          ref: 0786afcd684f88b64a4a71d4ad06fb2b45ddb966
           persist-credentials: false
       - name: Authenticate the original AppImage and Semwright CLI archives
         env:
