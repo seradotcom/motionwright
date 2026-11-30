@@ -230,22 +230,49 @@ export default function Timeline({
   const [restored, setRestored] = useState<TimelineReturnPosition | null>(null);
   const [returnNotice, setReturnNotice] = useState("");
   const [panelHeight, setPanelHeight] = useState(280);
-  const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  useEffect(() => {
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const [availableHeight, setAvailableHeight] = useState(MAX_TIMELINE_HEIGHT);
+  useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!panel) return;
-    const observer = new ResizeObserver(() => setPanelHeight(panel.offsetHeight));
-    observer.observe(panel);
-    const readViewport = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    const shell = panel?.parentElement;
+    if (!panel || !shell) return;
+
+    const measure = () => {
+      const editor = shell.querySelector<HTMLElement>(":scope > .editor-grid");
+      if (!editor || !panel.getClientRects().length) return;
+
+      const editorHeight = editor.getBoundingClientRect().height;
+      const minimumEditorHeight = Number.parseFloat(getComputedStyle(editor).minHeight) || 0;
+      const shellBottom = Math.min(window.innerHeight, shell.getBoundingClientRect().bottom);
+      // Keep the editor's minimum height and account for everything above the timeline.
+      const fixedBottom = panel.getBoundingClientRect().top - editorHeight;
+      setAvailableHeight(Math.floor(shellBottom - fixedBottom - minimumEditorHeight));
+      setPanelHeight(panel.offsetHeight);
+    };
+    const observer = new ResizeObserver(measure);
+    const observeLayout = () => {
+      observer.disconnect();
+      observer.observe(shell);
+      for (const child of shell.children) observer.observe(child);
+      measure();
+    };
+    const layoutChanges = new MutationObserver(observeLayout);
+    layoutChanges.observe(shell, { childList: true });
+    const readViewport = () => {
+      setViewportWidth(window.innerWidth);
+      measure();
+    };
     window.addEventListener("resize", readViewport);
+    observeLayout();
     return () => {
       observer.disconnect();
+      layoutChanges.disconnect();
       window.removeEventListener("resize", readViewport);
     };
   }, []);
-  const compact = viewport.width <= 800;
-  const minPanelHeight = compact ? 240 : MIN_TIMELINE_HEIGHT;
-  const maxPanelHeight = Math.max(minPanelHeight, Math.min(MAX_TIMELINE_HEIGHT, viewport.height - 320));
+  const compact = viewportWidth <= 800;
+  const maxPanelHeight = Math.max(1, Math.min(MAX_TIMELINE_HEIGHT, availableHeight));
+  const minPanelHeight = Math.min(compact ? 240 : MIN_TIMELINE_HEIGHT, maxPanelHeight);
   const requestedHeight = view.height === undefined ? undefined
     : Math.max(minPanelHeight, Math.min(maxPanelHeight, view.height));
   const [viewWarning, setViewWarning] = useState(initialView.warning);
@@ -417,7 +444,8 @@ export default function Timeline({
 
   return (
     <section id="studio-timeline" hidden={hidden} ref={panelRef} className={"timeline-panel timeline-with-navigation" + (view.expanded ? " timeline-expanded" : "")}
-      aria-label="Timeline" style={requestedHeight === undefined ? undefined : { height: requestedHeight, flexBasis: requestedHeight }}>
+      aria-label="Timeline" style={{ minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight,
+        flexShrink: requestedHeight === undefined ? undefined : 0 }}>
       <TimelineResizeHandle controls={timelineBodyId} height={panelHeight} min={minPanelHeight} max={maxPanelHeight}
         onResize={height => setView(current => ({ ...current, height }))} />
       <div className="timeline-header">
