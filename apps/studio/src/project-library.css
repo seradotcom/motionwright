@@ -14,6 +14,7 @@
   scroll-padding-block-start: 68px;
 }
 .project-library-dialog::backdrop { background: var(--surface-1); }
+:root[data-theme="light"] .project-library-dialog { --field-border: #626e64; }
 :root[data-theme="light"] .project-library-dialog,
 :root[data-theme="light"] .project-library-dialog::backdrop { background: var(--bg); }
 
