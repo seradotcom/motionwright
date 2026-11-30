@@ -919,9 +919,10 @@ const sourceRelinkCopy = {
   effects: "Both files stay in the project. Replacement clears editable parameters and property reviews. Review fidelity again for the new source.",
 } as const;
 
-function NativeSourceRelinkEditor({ project, target, commit, busy, onOpenMedia }: {
+function NativeSourceRelinkEditor({ project, target, commit, busy, onOpenMedia, currentSourceRef }: {
   project: Project; target: Extract<ProductionTarget, { kind: "relink" }>; commit: ProductionCommit; busy: boolean;
   onOpenMedia?: OpenSourceReplacementMedia;
+  currentSourceRef: Ref<HTMLParagraphElement>;
 }) {
   const editor = useProductionEditor(project, target, commit, busy);
   const input = editor.draft.input as ProductionRelinkInput;
@@ -939,7 +940,8 @@ function NativeSourceRelinkEditor({ project, target, commit, busy, onOpenMedia }
     (lock.resource === "project:" + project.id || lock.resource === "scene:" + target.sceneId));
   return <section aria-label="Relink saved source" className="production-diff-details source-relink">
     {!capsule && target.capsuleId && <p role="alert" className="production-error">The earlier capsule is unavailable. Its recovery copy remains scoped to the original identity.</p>}
-    {capsule && <p className="source-relink-current">{sourceRelinkCopy.current} <strong>{current?.name ?? sourceRelinkCopy.unavailable}</strong></p>}
+    {capsule && <p ref={current ? currentSourceRef : undefined} tabIndex={current ? -1 : undefined}
+      className="source-relink-current">{sourceRelinkCopy.current} <strong>{current?.name ?? sourceRelinkCopy.unavailable}</strong></p>}
     {capsule && !candidates.length && <div className="source-relink-empty">
       <div role="status"><strong>{sourceRelinkCopy.noReplacement}</strong>
         {onOpenMedia && <p>{sourceRelinkCopy.importFromMedia}</p>}
@@ -980,10 +982,12 @@ function NativeSourceRelinkWorkbench({ project, scene, commit, busy, preferredCa
   const capsules = project.production_design?.capsules.filter(c => c.scene_id === scene?.id) ?? [];
   const [id, setId] = useState(resume?.capsuleId ?? preferredCapsuleId ?? capsules[0]?.id ?? "");
   const [returnNotice, setReturnNotice] = useState(resume?.problem);
-  const [returnedCapsuleId] = useState(resume?.problem ? undefined : resume?.capsuleId);
+  const [returnedCapsuleId] = useState(resume?.capsuleId);
   const selected = capsules.find(c => c.id === id);
   const heading = useRef<HTMLHeadingElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
+  const currentSource = useRef<HTMLParagraphElement>(null);
+  const revealCurrentSource = useRef(false);
   const returnFocused = useRef(false);
   useLayoutEffect(() => {
     if (!resume || returnFocused.current) return;
@@ -993,6 +997,13 @@ function NativeSourceRelinkWorkbench({ project, scene, commit, busy, preferredCa
     destination?.scrollIntoView({ block: "nearest", inline: "nearest" });
     resume.onRevealed();
   }, [resume]);
+  useLayoutEffect(() => {
+    if (returnNotice || !revealCurrentSource.current) return;
+    revealCurrentSource.current = false;
+    const destination = currentSource.current ?? heading.current;
+    destination?.focus({ preventScroll: true });
+    destination?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [returnNotice]);
   useEffect(() => { if (!id && capsules[0]) setId(capsules[0].id); }, [id, capsules]);
   // Preserve a disappeared selection so its retained draft is still visible.
   const target = {kind:"relink" as const, sceneId:scene?.id ?? null, capsuleId:id || null};
@@ -1006,9 +1017,9 @@ function NativeSourceRelinkWorkbench({ project, scene, commit, busy, preferredCa
       {capsules.map(c => <option value={c.id} key={c.id}>{c.label}</option>)}
     </select></label>
     {returnNotice && selected ? <button type="button" className="secondary-button" disabled={busy}
-      onClick={() => setReturnNotice(undefined)}>{sourceRelinkCopy.reviewCurrent}</button>
+      onClick={() => { revealCurrentSource.current = true; setReturnNotice(undefined); }}>{sourceRelinkCopy.reviewCurrent}</button>
       : <NativeSourceRelinkEditor key={productionScope(project,target)} project={project} target={target}
-        commit={commit} busy={busy} onOpenMedia={returnNotice ? undefined : onOpenMedia}/>}
+        commit={commit} busy={busy} onOpenMedia={returnNotice ? undefined : onOpenMedia} currentSourceRef={currentSource}/>}
   </section>;
 }
 
