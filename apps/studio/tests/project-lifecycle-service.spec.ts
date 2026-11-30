@@ -528,6 +528,12 @@ test("editable bundled example is created from the empty library, edited and reo
     if (width === 320) {
       await expect(featured.getByRole("button", { name: "Continue editing", exact: true }))
         .toBeInViewport({ ratio: 1 });
+      const details = featured.getByText("Project details", { exact: true });
+      const updated = featured.locator(".project-library-compact-updated");
+      await details.press("Enter");
+      const englishTime = await updated.evaluate(time => new Date((time as HTMLTimeElement).dateTime).toLocaleString("en"));
+      await expect(updated).toHaveText("Updated " + englishTime);
+      await details.press("Enter");
     }
     if (width === 320 || width === 1024) {
       await page.screenshot({ path: testInfo.outputPath("current-project-cover-" + width + ".png") });

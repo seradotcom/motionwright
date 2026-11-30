@@ -54,9 +54,17 @@ function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
+const projectLibraryCopy = {
+  locale: "en",
+  details: "Project details",
+  projectId: "Project ID",
+  updated: (date: string) => "Updated " + date,
+} as const;
+
 function updatedLabel(value: string): string {
   const at = Date.parse(value);
-  return Number.isFinite(at) ? new Date(at).toLocaleString() : value;
+  const date = Number.isFinite(at) ? new Date(at).toLocaleString(projectLibraryCopy.locale) : value;
+  return projectLibraryCopy.updated(date);
 }
 
 /**
@@ -469,13 +477,13 @@ export function ProjectLibraryDialog({
                     </div>
                     <p className="project-library-row-details">
                       <span>Revision {item.revision}</span>
-                      <time dateTime={item.updated_at}>Updated {updated}</time>
+                      <time dateTime={item.updated_at}>{updated}</time>
                     </p>
                     <details className="project-library-identity">
-                      <summary>{selected ? "Project details" : "Project ID"}</summary>
+                      <summary>{selected ? projectLibraryCopy.details : projectLibraryCopy.projectId}</summary>
                       <code className="project-library-id">{item.id}</code>
                       {selected && <time className="project-library-compact-updated" dateTime={item.updated_at}>
-                        Updated {updated}
+                        {updated}
                       </time>}
                     </details>
                   </div>
