@@ -744,7 +744,7 @@ export default function ProductionJobsWorkspace({
       && job.revision === project.revision && job.applicability === "current") : receipts;
   useEffect(() => {
     if (!originalMotionRequestId || !filterByProfile || originalOpened.current || restoredView || selectedJobKey) return;
-    const reconcilable = profileReceipts.filter(job => job.state === "outcome_unknown" || job.state === "cancel_requested");
+    const reconcilable = profileReceipts.filter(canCheckOriginalStatus);
     const original = reconcilable.length === 1 ? reconcilable[0] : profileReceipts.length === 1 ? profileReceipts[0] : null;
     if (!original) return;
     originalOpened.current = true;
