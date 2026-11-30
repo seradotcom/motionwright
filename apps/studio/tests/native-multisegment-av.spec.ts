@@ -366,7 +366,8 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     await expect(alternateProfile).toHaveAttribute("aria-pressed", "true");
     await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "terminal"; });
     await recheckAttempt.press("Enter");
-    await expect(page.getByRole("button", { name: "Check Film projection", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Check Film projection", exact: true })).toBeDisabled();
+    await expect(page.getByRole("region", { name: "Native Motion Canvas production", exact: true })).toBeFocused();
     await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
     return;
   }
