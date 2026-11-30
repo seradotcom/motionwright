@@ -2996,7 +2996,7 @@ async fn verify_saved_motion_wait(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: SavedMotionInventoryRequest,
-) -> Result<Option<motionwright_native::production::SavedMotionCaptureHint>, String> {
+) -> Result<Option<motionwright_native::production::SavedMotionWaitResult>, String> {
     let job = request.job.ok_or("Choose the original render job.")?;
     if request.deliverable_id.is_some() {
         return Err("Choose one original render job.".into());

@@ -1,6 +1,6 @@
 import { keyframeFitsSceneDuration } from "./canvasMotion";
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
-import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory,type SavedMotionContinuationHint} from "./savedMotionCapture";
+import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseSavedMotionContinuationHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory,type SavedMotionContinuationHint} from "./savedMotionCapture";
 import {parseSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
 import { parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
 import { applyDeliverySettingPropagation } from "./deliveryFamily";
@@ -1440,14 +1440,25 @@ export async function readSavedMotionJobCapture(
 
 export async function verifySavedMotionWait(
   project: Project, job: Pick<ProductionJobProjection, "job_ref" | "root_request_id" | "source_profile_id">,
-): Promise<SavedMotionCaptureHint | null> {
+): Promise<SavedMotionCaptureHint | SavedMotionContinuationHint | null> {
   const profile = project.deliverables.find(item => item.id === job.source_profile_id);
   if (!isTauri() || !profile) throw new Error("The original capture profile is unavailable.");
   const value = await invoke<unknown>("verify_saved_motion_wait", { request: {
     project_id: project.id, generation: project.generation, revision: project.revision,
     job: { job_ref: job.job_ref, start_request_id: job.root_request_id },
   } });
-  return value === null ? null : parseSavedMotionCaptureHint(value, project, profile.id);
+  if (value === null) return null;
+  if (typeof value === "object" && "completed_segments" in value) {
+    const hint = parseSavedMotionContinuationHint(value);
+    const first = hint.request_id + ":motion:";
+    const index = job.root_request_id.startsWith(first)
+      ? /^(0|[1-9]\d*):render-start$/.exec(job.root_request_id.slice(first.length))?.[1] : undefined;
+    if (index === undefined || Number(index) >= hint.completed_segments) {
+      throw new Error("The verified segment does not match its original render.");
+    }
+    return hint;
+  }
+  return parseSavedMotionCaptureHint(value, project, profile.id);
 }
 
 export async function recoverSavedMotionCapture(project:Project,deliverableId:string,hint:SavedMotionCaptureHint,

@@ -109,7 +109,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
         assemblies: Array<Record<string, unknown>>;
         exports: Array<Record<string, unknown>>;
         reviews: Array<Record<string, unknown>>; statusReads: string[]; effects: number; renders: number;
-        receiptState?: "full" | "acknowledged" | "missing" | "terminal" | "read_error"; raceBeforeStart?: boolean };
+        receiptState?: "full" | "acknowledged" | "segment" | "segment_verified" | "missing" | "terminal" | "read_error"; raceBeforeStart?: boolean };
     };
     shim.__MULTI_AV__ = { sources: [], assemblies: [], exports: [], reviews: [], statusReads: [], effects: 0, renders: 0 };
     const saved = unconfirmed ? sessionStorage.getItem("synthetic-render-project") : null;
@@ -144,7 +144,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
           }
           const state = shim.__MULTI_AV__.receiptState;
           if (state === "read_error") throw Error("The saved attempt could not be read.");
-          const blocked = unconfirmed && renderRequest && state !== "terminal" ? {
+          const blocked = unconfirmed && renderRequest && state !== "terminal" && state !== "segment_verified" ? {
             deliverable_id: original.deliverable_id,
             original_motion_request_id: state === "missing" ? null : renderRequest,
           } : null;
@@ -179,7 +179,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
         if (command === "render_motion_canvas") {
           if (shim.__MULTI_AV__.raceBeforeStart) {
             shim.__MULTI_AV__.raceBeforeStart = false;
-            shim.__MULTI_AV__.receiptState = "acknowledged";
+            shim.__MULTI_AV__.receiptState = "segment";
             renderRequest = "99999999-9999-4999-8999-999999999999";
             throw Error("The original render was admitted in another window.");
           }
@@ -217,6 +217,13 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
             return [other, completed, { ...job, full_motion_render: "final_segment", state: "running",
               last_command: "driver.motion-canvas.render.start", last_observation: "observed" }];
           }
+          if (shim.__MULTI_AV__.receiptState === "segment" || shim.__MULTI_AV__.receiptState === "segment_verified") {
+            const verified = shim.__MULTI_AV__.receiptState === "segment_verified";
+            return [{ ...job, root_request_id: renderRequest + ":motion:0:render-start", full_motion_render: "segment",
+              state: verified ? "succeeded" : "running", last_observation: "observed",
+              last_command: verified ? "driver.motion-canvas.render.result" : "driver.motion-canvas.render.start",
+              artifact_available: verified, result_available: verified }];
+          }
           if (shim.__MULTI_AV__.receiptState === "terminal") {
             return [other, completed, { ...job, state: "failed", last_observation: "observed" }];
           }
@@ -235,11 +242,20 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
         }
         if (command === "verify_saved_motion_wait") {
           const request = args?.request as { job: { job_ref: string; start_request_id: string } };
-          if (request.job.job_ref !== "mc:original" || request.job.start_request_id !== renderRequest + ":motion:1:render-start") {
+          const segment = shim.__MULTI_AV__.receiptState === "segment";
+          const prefix = renderRequest + ":motion:" + (segment ? "0" : "1");
+          if (request.job.job_ref !== "mc:original" || request.job.start_request_id !== prefix + ":render-start") {
             throw Error("Verification changed the original job.");
           }
           sessionStorage.setItem("test-original-verification", request.job.job_ref);
           await new Promise(resolve => setTimeout(resolve, 250));
+          if (segment) {
+            shim.__MULTI_AV__.receiptState = "segment_verified";
+            return {
+              receipt_id: "11111111-1111-4111-8111-111111111111", request_id: renderRequest,
+              completed_segments: 1, segment_count: 2,
+            };
+          }
           return null;
         }
         if (command === "preflight_multi_segment_mlt_readiness") {
@@ -417,6 +433,13 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").renders)).toBe(0);
     await start.press("Enter");
     await expect(check).toBeFocused();
+    await check.press("Enter");
+    await expect(observation).toBeFocused();
+    const verifySegment = page.getByRole("button", { name: "Verify finished segment", exact: true });
+    await verifySegment.press("Enter");
+    const saved = page.getByRole("status").filter({ hasText: "1 of 2 segments verified." });
+    await expect(saved).toBeFocused();
+    await expect(verifySegment).toHaveCount(0);
     await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
     return;
   }

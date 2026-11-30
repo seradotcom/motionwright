@@ -88,7 +88,7 @@ pub use saved_media::{
 };
 pub use saved_motion::{
     RecoveredMotionCapture, SavedMotionCaptureHint, SavedMotionCaptureInventory,
-    SavedMotionContinuationHint,
+    SavedMotionContinuationHint, SavedMotionWaitResult,
 };
 mod native_runtime_versions;
 #[cfg(test)]

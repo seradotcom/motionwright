@@ -56,6 +56,17 @@ export function parseSavedMotionCaptureHint(value:unknown,project:Project,delive
     throw new Error("Saved capture reference differs from the current profile.");
   return item as unknown as SavedMotionCaptureHint;
 }
+export function parseSavedMotionContinuationHint(value: unknown): SavedMotionContinuationHint {
+  const hint = closed(value, ["receipt_id", "request_id", "completed_segments", "segment_count"]);
+  if (typeof hint.receipt_id !== "string" || !uuid.test(hint.receipt_id)
+    || typeof hint.request_id !== "string" || !uuid.test(hint.request_id)
+    || !positive(hint.completed_segments, 63) || !positive(hint.segment_count, 64)
+    || hint.completed_segments >= hint.segment_count) {
+    throw new Error("Saved render continuation differs from the current source.");
+  }
+  return hint as unknown as SavedMotionContinuationHint;
+}
+
 export function parseSavedMotionCaptureInventory(value:unknown,project:Project,deliverableId:string):SavedMotionCaptureInventory{
   const fields = ["schema", "project_id", "generation", "revision", "deliverable_id", "capture"];
   if (Object.hasOwn(object(value), "continuation")) fields.push("continuation");
@@ -66,13 +77,8 @@ export function parseSavedMotionCaptureInventory(value:unknown,project:Project,d
     throw new Error("Saved capture inventory belongs to a different project or revision.");
   const capture = data.capture === null ? null : parseSavedMotionCaptureHint(data.capture, project, deliverableId);
   if (Object.hasOwn(data, "continuation")) {
-    const hint = closed(data.continuation, ["receipt_id", "request_id", "completed_segments", "segment_count"]);
-    if (capture || typeof hint.receipt_id !== "string" || !uuid.test(hint.receipt_id)
-      || typeof hint.request_id !== "string" || !uuid.test(hint.request_id)
-      || !positive(hint.completed_segments, 63) || !positive(hint.segment_count, 64)
-      || hint.completed_segments >= hint.segment_count) {
-      throw new Error("Saved render continuation differs from the current profile.");
-    }
+    if (capture) throw new Error("Saved render returned both complete and incomplete results.");
+    return { ...data, capture, continuation: parseSavedMotionContinuationHint(data.continuation) } as unknown as SavedMotionCaptureInventory;
   }
   return { ...data, capture } as unknown as SavedMotionCaptureInventory;
 }
