@@ -121,7 +121,7 @@ const filmTimingText = {
   resolution: "Output resolution",
   frames: (frames: number) => frames.toLocaleString("en-US") + " frames",
   fullScenesTooLong: "Every whole scene exceeds this limit.",
-  shortest: "Shortest eligible scene",
+  shortest: "Scene to review",
   action: "Review scene timing",
   stale: "This cut changed. Check Film again for the saved revision.",
 };
@@ -146,6 +146,7 @@ function filmTimingCandidate(
     if (protectedTiming) editableSceneIds.clear();
     else editableSceneIds.add(scene.id);
   }
+  for (const capsule of project.production_design?.capsules ?? []) editableSceneIds.delete(capsule.scene_id);
   let total = 0n;
   let shortest: { scene: Project["scenes"][number]; frames: bigint } | null = null;
   for (const scene of scenes) {
