@@ -1,4 +1,4 @@
-import {expect,test,type Page} from "@playwright/test";
+import {expect,test,type Page} from "./support/selectedSyntheticProject";
 import type {} from "./fixtures/hybrid-delivery";
 
 // Real DeliveryProfiles + API + draft barriers, synthetic IPC responses.
@@ -25,7 +25,12 @@ test("five saved hybrid scenes route through three sources and preserve the orig
   await ready(page);
   await expect(panel(page).getByRole("status")).toContainText("3 sources checked for 5.00 s");
   expect((await commands(page)).filter(call=>call.command==="issue_effect_grant")).toHaveLength(0);
+  await page.evaluate(()=>window.__HYBRID_DELIVERY__.holdMaster());
   await panel(page).getByRole("button",{name:"Create hybrid master",exact:true}).click();
+  await expect(panel(page).getByRole("status").filter({hasText:"The original operation is in progress"})).toBeVisible();
+  await page.evaluate(()=>window.__HYBRID_DELIVERY__.remount());
+  await expect(panel(page).getByRole("status").filter({hasText:"The original operation is in progress"})).toBeVisible();
+  await page.evaluate(()=>window.__HYBRID_DELIVERY__.resolveMaster());
   await expect(panel(page).getByLabel("Completed original hybrid master")).toContainText("c".repeat(64));
   await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
   await panel(page).getByRole("button",{name:"Review completed hybrid original",exact:true}).click();
@@ -74,7 +79,10 @@ test("a project revision arriving during the normal grant dialog prevents native
   await expect(panel(page).getByRole("button",{name:"Check hybrid sources",exact:true})).toBeEnabled();
   expect((await commands(page)).filter(call=>call.command==="render_native_hybrid_master")).toHaveLength(0);
 });
-test("UNKNOWN remains blocked after a new read-only source check and never requests another render",async({page})=>{
+test("UNKNOWN returns from Jobs to the original profile and never requests another render",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/tests/fixtures/hybrid-delivery.html?workspace=studio");
+  await page.getByRole("button",{name:"Deliver",exact:true}).press("Enter");
   await ready(page);
   await page.evaluate(()=>window.__HYBRID_DELIVERY__.unknownMaster());
   await panel(page).getByRole("button",{name:"Create hybrid master",exact:true}).click();
@@ -87,7 +95,30 @@ test("UNKNOWN remains blocked after a new read-only source check and never reque
   await panel(page).getByRole("button",{name:"Check hybrid sources",exact:true}).click();
   await expect(panel(page).getByRole("button",{name:"Check hybrid sources",exact:true})).toBeEnabled();
   await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
-  expect((await commands(page)).filter(call=>call.command==="render_native_hybrid_master")).toHaveLength(1);
+  await panel(page).getByRole("button",{name:"Open production jobs",exact:true}).press("Enter");
+  const jobs=page.getByRole("region",{name:"Production jobs",exact:true});
+  await expect(jobs.getByRole("heading",{name:"Production jobs",exact:true})).toBeFocused();
+  await expect(jobs.getByRole("row").filter({hasText:"OUTCOME UNKNOWN"})).toContainText("Master 16:9");
+  await page.evaluate(()=>window.__HYBRID_DELIVERY__.reconnectRuntime());
+  await jobs.getByRole("button",{name:"Back to hybrid master",exact:true}).press("Enter");
+  await expect(panel(page)).toBeFocused();
+  await expect(panel(page).getByText("Native hybrid master",{exact:true})).toBeInViewport();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r20");
+  await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
+  await panel(page).getByRole("button",{name:"Check hybrid sources",exact:true}).click();
+  await expect(panel(page).getByRole("status")).toContainText("sources checked");
+  await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
+  await panel(page).getByRole("link",{name:"Saved MP4s",exact:true}).press("Enter");
+  const saved=page.getByRole("region",{name:"Saved original MP4s",exact:true});
+  await expect(saved).toBeFocused();
+  await expect(saved.getByText("Saved original MP4s",{exact:true})).toBeInViewport();
+  await saved.getByRole("button",{name:"Find saved MP4s",exact:true}).press("Enter");
+  await expect(saved.getByRole("status")).toContainText("No saved MP4 with recovery information");
+  const observed=await commands(page);
+  expect(observed.find(call=>call.command==="native_av_saved_master_inventory")?.request).toMatchObject({
+    revision:20,deliverable_id:observed.find(call=>call.command==="render_native_hybrid_master")?.request.deliverable_id,
+  });
+  expect(observed.filter(call=>call.command==="render_native_hybrid_master")).toHaveLength(1);
   expect((await commands(page)).filter(call=>call.command==="issue_effect_grant")).toHaveLength(1);
 });
 test("late completion remains with its original revision and is not adopted by the new view",async({page})=>{

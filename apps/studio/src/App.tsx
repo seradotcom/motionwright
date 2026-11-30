@@ -1073,6 +1073,7 @@ function DeliverView({
   onConfigureRuntime,
   onReturnToNativeInspection,
   onReturnToJobs,
+  onInspectHybridJobs,
   framingResume,
   captionResume,
   onRevealBackup,
@@ -1103,6 +1104,7 @@ function DeliverView({
   onConfigureRuntime: (profileId: string) => void;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
+  onInspectHybridJobs: (profileId: string) => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   onRevealBackup?: () => void;
@@ -1293,7 +1295,7 @@ function DeliverView({
         renderResume={renderResume} onConfigureRuntime={onConfigureRuntime}
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
         captionResume={captionResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
-        onReturnToJobs={onReturnToJobs}
+        onReturnToJobs={onReturnToJobs} onInspectHybridJobs={onInspectHybridJobs}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
@@ -1977,6 +1979,9 @@ export default function App() {
   const [jobsNavigation, setJobsNavigation] = useState<({
     scope: string; revision: number; view: JobsReturnView;
   } & ({ destination: "Timeline"; sceneId: string } | { destination: "Deliver"; profileId: string })) | null>(null);
+  const [hybridJobsOrigin, setHybridJobsOrigin] = useState<{
+    scope: string; revision: number; profileId: string;
+  } | null>(null);
   const [runtimeSetupOrigin, setRuntimeSetupOrigin] = useState<({
     scope: string; revision: number;
   } & ({ workspace: "Workflows" } | { workspace: "Deliver"; profileId: string })) | null>(null);
@@ -2488,6 +2493,15 @@ export default function App() {
     setPlaying(false);
     setWorkspace("Jobs");
   };
+
+  const activeHybridJobsOrigin = project && hybridJobsOrigin
+    && hybridJobsOrigin.scope === deliveryScope && hybridJobsOrigin.revision === project.revision
+    && (workspace === "Jobs" || workspace === "Deliver")
+    && project.deliverables.some(profile => profile.id === hybridJobsOrigin.profileId)
+    ? hybridJobsOrigin : null;
+  useEffect(() => {
+    if (hybridJobsOrigin && !activeHybridJobsOrigin) setHybridJobsOrigin(null);
+  }, [activeHybridJobsOrigin, hybridJobsOrigin]);
 
   const activeRuntimeSetupOrigin = project && runtimeSetupOrigin
     && runtimeSetupOrigin.scope === deliveryScope && runtimeSetupOrigin.revision === project.revision
@@ -3489,10 +3503,17 @@ export default function App() {
             desktopMode={boot.native_sdk.mode === "tauri"}
             returnView={activeJobsNavigation?.view}
             onReturnViewFocused={() => setJobsNavigation(null)}
+            onReturnToHybrid={activeHybridJobsOrigin ? () => {
+              if (sameProjectRevision(bootRef.current?.project ?? null, project)) {
+                setPlaying(false);
+                setWorkspace("Deliver");
+              }
+            } : undefined}
             onOpenProfile={(profileId, origin) => {
               const current = bootRef.current?.project;
               if (!current || !sameProjectRevision(current, project)
                 || !current.deliverables.some(profile => profile.id === profileId)) return;
+              setHybridJobsOrigin(null);
               setJobsNavigation({
                 scope: timelineSelectionScope(current), revision: current.revision,
                 destination: "Deliver", profileId, view: origin,
@@ -3510,6 +3531,7 @@ export default function App() {
               const sourceScene = current.scenes.find(scene => scene.id === sceneId);
               if (!sourceScene) throw new Error("The original preview scene is no longer saved.");
               pendingEditorFocus.current = { scope: scopedDraftScope(current, sourceScene), workspace: "Timeline", nodeId: null };
+              setHybridJobsOrigin(null);
               setJobsNavigation({
                 scope: timelineSelectionScope(current), revision: current.revision,
                 destination: "Timeline", sceneId, view: origin,
@@ -3629,7 +3651,19 @@ export default function App() {
                 revision: project.revision, profileId });
               setWorkspace("Integrations");
             }}
-            renderResume={activeRuntimeSetupOrigin?.workspace === "Deliver" ? {
+            onInspectHybridJobs={profileId => {
+              if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+                || !project.deliverables.some(profile => profile.id === profileId)) return;
+              setJobsNavigation(null);
+              setPlaying(false);
+              setHybridJobsOrigin({ scope: timelineSelectionScope(project), revision: project.revision, profileId });
+              setWorkspace("Jobs");
+            }}
+            renderResume={activeHybridJobsOrigin ? {
+              profileId: activeHybridJobsOrigin.profileId,
+              section: "hybrid",
+              onResumed: () => setHybridJobsOrigin(null),
+            } : activeRuntimeSetupOrigin?.workspace === "Deliver" ? {
               profileId: activeRuntimeSetupOrigin.profileId,
               onResumed: () => setRuntimeSetupOrigin(null),
             } : activeFilmRepairReturn ? {

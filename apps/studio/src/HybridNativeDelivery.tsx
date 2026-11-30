@@ -1,26 +1,23 @@
 import {useState} from "react";
-import {CircleCheck,Play} from "lucide-react";
+import { ChevronRight, CircleCheck, Play } from "lucide-react";
 import NativeAvReview from "./NativeAvReview";
 import SavedMasterDelivery from "./SavedMasterDelivery";
 import type {DeliveryProjectState} from "./deliveryProfileDraft";
-import {streamClockIssue,type HybridFailure,type HybridMasterResult,type HybridSourcePreflight} from "./hybridNative";
+import { jumpToDeliverySection } from "./deliveryNavigation";
+import {streamClockIssue,type HybridDeliveryAttempt,type HybridSourcePreflight} from "./hybridNative";
 import type {Project} from "./types";
 
 export const hybridMasterSectionId = "delivery-hybrid-master";
 
-export type HybridDeliveryAttempt=
-  |{status:"dispatching"}
-  |{status:"completed";result:HybridMasterResult}
-  |{status:"stopped";failure:HybridFailure};
-
 export default function HybridNativeDelivery({
   project,deliverableId,canCheck,canRender,checking,attempt,source,
-  runtimeIssue,blocked,currentProjectState,onCheck,onRender,onOpenAudio,
+  runtimeIssue,blocked,currentProjectState,onCheck,onRender,onOpenAudio,onInspectJobs,savedMastersSectionId,
 }:{
   project:Project;deliverableId:string;canCheck:boolean;canRender:boolean;checking:boolean;
   attempt:HybridDeliveryAttempt|null;source:HybridSourcePreflight|null;
   runtimeIssue:string|null;blocked:boolean;currentProjectState:()=>DeliveryProjectState;
-  onCheck:()=>void;onRender:()=>void;onOpenAudio:()=>void;
+  onCheck:()=>void;onRender:()=>void;onOpenAudio:()=>void;onInspectJobs?:()=>void;
+  savedMastersSectionId?:string;
 }){
   const [reviewKey,setReviewKey]=useState<string|null>(null);
   const result=attempt?.status==="completed"?attempt.result:null;
@@ -32,12 +29,12 @@ export default function HybridNativeDelivery({
   return <section className="caption-export-panel" id={hybridMasterSectionId} tabIndex={-1} aria-label="Native hybrid master">
     <header><div><strong>Native hybrid master</strong>
       <span>Combine Motion Canvas and Manim with the original voice track in one MP4.</span></div></header>
-    <p className="delivery-truth-note">
-      Use one static or editable Manim scene with adjacent Motion Canvas scenes before it, after it, or both.
-      Use contiguous, frame-aligned scenes totaling one to six seconds at 1920 × 1080 and 30 fps.
-      The original stereo 48 kHz WAV must match the cut length.
-      Save the scene intent and output profile before checking sources.
-    </p>
+    <details className="delivery-recovery">
+      <summary><ChevronRight size={14} aria-hidden="true" /> Hybrid output requirements</summary>
+      <p>Use one Manim scene next to one or more Motion Canvas scenes. Keep the scenes contiguous and
+        frame-aligned, with a total duration of 1–6 seconds at 1920 × 1080 and 30 fps. The original stereo
+        48 kHz WAV must match the cut length. Save the scene intent and profile before checking sources.</p>
+    </details>
     <div className="delivery-editor-actions">
       <button type="button" className="button compact" disabled={!canCheck} onClick={onCheck}>
         {checking?"Checking hybrid sources...":"Check hybrid sources"}
@@ -46,6 +43,8 @@ export default function HybridNativeDelivery({
         <Play size={14}/>{attempt?.status==="dispatching"?"Creating hybrid master...":"Create hybrid master"}
       </button>
       <button type="button" className="button compact" onClick={onOpenAudio}>Review original voice</button>
+      {savedMastersSectionId && <a className="button compact" href={"#" + savedMastersSectionId}
+        onClick={jumpToDeliverySection}>Saved MP4s</a>}
     </div>
     {source&&<p role="status"><CircleCheck size={14} aria-hidden="true"/>
       {" "}{source.source_count} sources checked for {(source.frame_count/source.fps_num).toFixed(2)} s of video. Creating the master requires your render permission.
@@ -54,10 +53,20 @@ export default function HybridNativeDelivery({
     {attempt?.status==="dispatching"&&<p role="status">
       The original operation is in progress. Its result will remain in Jobs and saved masters.
     </p>}
-    {attempt?.status==="stopped"&&<p role="alert">
-      {attempt.failure.status==="unknown"?"Original outcome is unknown. ":"The original operation stopped. "}
-      {attempt.failure.message} Rendering this selection again is blocked; inspect the original operation in Jobs.
-    </p>}
+    {attempt?.status === "stopped" && <>
+      <div className="portable-message error" role="alert">
+        <strong>{attempt.failure.status === "unknown" ? "Original outcome is unknown." : "The original operation stopped."}</strong>
+      </div>
+      <details className="delivery-recovery">
+        <summary><ChevronRight size={14} aria-hidden="true" /> Operation details</summary>
+        <p>{attempt.failure.message}</p>
+      </details>
+    </>}
+    {onInspectJobs && (attempt?.status === "dispatching" || attempt?.status === "stopped") && (
+      <div className="delivery-editor-actions">
+        <button type="button" className="button compact" onClick={onInspectJobs}>Open production jobs</button>
+      </div>
+    )}
     {result&&<>
       <div className="portable-plan" aria-label="Completed original hybrid master" role="status">
         <div><span>Saved source</span><strong>r{result.revision}</strong></div>
@@ -69,7 +78,7 @@ export default function HybridNativeDelivery({
       {hint&&<button type="button" className="button compact" onClick={()=>setReviewKey(reviewing?null:key)}>
         {reviewing?"Close hybrid original review":"Review completed hybrid original"}
       </button>}
-      {!hint&&<p>Use “Find saved MP4s” below to reopen this original.</p>}
+
       {clockIssue
         ? !reviewing && <p className="delivery-truth-note" role="status"><strong>Review only.</strong> {clockIssue}</p>
         : <p className="delivery-truth-note">Review the picture and sound before delivery. Export requires a separate destination permission.</p>}
