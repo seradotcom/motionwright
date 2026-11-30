@@ -28,6 +28,15 @@ test("Source relink never substitutes an incompatible browser-demo asset",async(
   await expect(panel.getByRole("button",{name:"Relink saved source",exact:true})).toHaveCount(0);
   const capsule=saved.production_design!.capsules.find(item=>
     saved.assets.some(asset=>asset.id===item.source_asset_id && asset.name==="native-demo.glb"))!;
+  const capsuleCard=page.getByRole("article",{name:capsule.label,exact:true});
+  await page.setViewportSize({width:390,height:844});
+  await expect(capsuleCard.getByText("native-demo.glb",{exact:true})).toBeVisible();
+  const cardDigest=capsuleCard.getByText(capsule.source_sha256,{exact:true});
+  await expect(cardDigest).toBeHidden();
+  await capsuleCard.getByText("File identity",{exact:true}).press("Enter");
+  await expect(cardDigest).toBeVisible();
+  await expect.poll(()=>capsuleCard.evaluate(card=>card.scrollWidth-card.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({width:1440,height:940});
   const exactButton=(name:string)=>page.getByRole("button",{name,exact:true});
   const clock=page.getByTitle("Go to timecode");
   const time=await clock.innerText();
