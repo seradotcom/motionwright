@@ -994,10 +994,10 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   await older.click();
   await historicalLedger.getByRole("button", { name: "Open original preview", exact: true }).press("Enter");
   await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 720 });
   await back.press("Enter");
   await expect(historicalLedger.getByRole("button", { name: "Open original preview", exact: true })).toBeFocused();
-  await expect(historicalLedger.getByRole("button", { name: "Open original preview", exact: true })).toBeInViewport();
+  await expect(historicalLedger.getByRole("button", { name: "Open original preview", exact: true })).toBeInViewport({ ratio: 1 });
   await expect(filter).toHaveValue(job.job_ref);
   await expect(page.getByText("2 of 3 persisted jobs", { exact: true })).toBeVisible();
   const historyReads = () => page.evaluate(() => (
