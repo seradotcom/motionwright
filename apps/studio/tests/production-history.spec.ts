@@ -436,7 +436,7 @@ test("an original Motion Canvas observation never decorates another provider or 
     await recent.getByRole("button", { name: "Check original native job status" }).click();
     const evidenceName = "Original native job status observation";
     await expect(recent.getByRole("row").nth(1).getByRole("status", { name: evidenceName }))
-      .toContainText("succeeded unverified");
+      .toContainText("Provider reports render complete");
     for (let index = 2; index <= 4; index++) {
       await expect(recent.getByRole("row").nth(index).getByRole("status", { name: evidenceName }))
         .toHaveCount(0);

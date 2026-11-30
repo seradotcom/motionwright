@@ -97,7 +97,7 @@ test("owner explicitly observes only original native job; no render restart or f
   await button.press("Enter");
   await page.evaluate(() => Reflect.get(window, "__FINISH_OWNER_STATUS__")());
   await expect(originalStatus).toBeFocused();
-  await expect(originalStatus).toContainText("succeeded unverified");
+  await expect(originalStatus).toContainText("Provider reports render complete");
   await expect(originalStatus).toContainText("Results and media remain unverified.");
   await page.screenshot({ path: testInfo.outputPath("expanded-receipt.png") });
   await originalStatus.press("Tab");
@@ -106,7 +106,7 @@ test("owner explicitly observes only original native job; no render restart or f
   await back.press("Enter");
   await expect(receipt).toBeFocused();
   await receipt.press("Enter");
-  await expect(originalStatus).toContainText("succeeded unverified");
+  await expect(originalStatus).toContainText("Provider reports render complete");
   await expect(row).toContainText("OUTCOME UNKNOWN");
   await expect(page.locator(".revision-chip").first()).toHaveText(before);
   const info=await page.evaluate(()=>(
