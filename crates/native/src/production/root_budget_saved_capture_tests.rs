@@ -303,9 +303,7 @@ async fn check_cue_render_generation(historically_completed: bool) {
     let reader = ProductionCoordinator::new(store, connection).unwrap();
     let inventory = reader.saved_motion_capture_inventory(project.id, &stamp, profile);
     if historically_completed {
-        let rejected = inventory
-            .err()
-            .expect("legacy completion must not conceal the foreign start");
+        let rejected = inventory.expect_err("legacy completion must not conceal the foreign start");
         assert_eq!(rejected.code, ErrorCode::StaleReference);
         assert!(!rejected.outcome_known);
         let progress = rejected
