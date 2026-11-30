@@ -74,6 +74,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
     const shim = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
       __SOURCE_READS__: Array<Record<string, unknown>>;
+      __FINISH_SOURCE_RECHECK__?: () => void;
     };
     shim.__SOURCE_READS__ = [];
     shim.__TAURI_INTERNALS__ = {
@@ -121,6 +122,10 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
           const request = args?.request as Record<string, unknown>;
           shim.__SOURCE_READS__.push(request);
           if (request.preview_token !== token) throw Error("Owner token is required");
+          const wrongSegment = shim.__SOURCE_READS__.length === 2;
+          if (wrongSegment) {
+            await new Promise<void>(finish => { shim.__FINISH_SOURCE_RECHECK__ = finish; });
+          }
           return {
             project_resource: evidence.project_resource,
             generation: evidence.generation,
@@ -133,7 +138,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
             total_frames: 480,
             segments: [
               { segment_id: "segment-0", scene_ids: [evidence.segments[0].scene_ids[0]], start_frame: 0, frame_count: 180 },
-              { segment_id: "segment-1", scene_ids: [evidence.segments[1].scene_ids[0]], start_frame: 180, frame_count: 300 },
+              { segment_id: wrongSegment ? "unrelated-segment" : "segment-1", scene_ids: [evidence.segments[1].scene_ids[0]], start_frame: 180, frame_count: 300 },
             ],
             evidence_scope: "manifest-digest-verified-not-composited-mp4",
           };
@@ -183,12 +188,31 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   const master = page.getByRole("region", { name: "Canonical audiovisual mastering" });
   const assemble = master.getByRole("button", { name: "Assemble multi-segment MP4" });
   await expect(assemble).toBeDisabled();
+  await expect(report).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await check.press("Enter");
+  await expect(check).toBeFocused();
+  await expect(check).toHaveAttribute("aria-busy", "true");
+  await expect(report).toHaveCount(0);
+  await expect(assemble).toBeDisabled();
+  await page.evaluate(() => Reflect.get(window, "__FINISH_SOURCE_RECHECK__")());
+  const sourceError = region.getByRole("alert");
+  await expect(sourceError).toContainText("The verification belongs to a different saved cut.");
+  await expect(sourceError).toBeFocused();
+  await expect(sourceError).toBeInViewport();
+  const checkFromMaster = master.getByRole("link", { name: "Check native sources", exact: true });
+  await checkFromMaster.press("Enter");
+  await expect(check).toBeFocused();
+  await check.press("Enter");
+  await expect(report).toBeFocused();
+  await expect(report).toContainText("480 exact frames");
+  await expect(sourceError).toHaveCount(0);
+  await expect(assemble).toBeDisabled();
   const profileIndex = page.getByRole("list", { name: "Delivery profile index" });
   const activeProfile = profileIndex.locator('button[data-profile-id="' + profile.id + '"]');
   const revision = page.locator(".command-bar .revision-chip");
   await expect(revision).toHaveText("r" + (boot.project.revision + 1));
 
-  await page.setViewportSize({ width: 390, height: 844 });
   const masterCutLink = master.getByRole("link", { name: "Review variant cut", exact: true });
   await masterCutLink.press("Enter");
   await expect(cut).toBeFocused();
@@ -222,7 +246,8 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   const requests = await page.evaluate(() => (
     window as unknown as { __SOURCE_READS__: Array<Record<string, unknown>> }
   ).__SOURCE_READS__);
-  expect(requests).toHaveLength(1);
+  expect(requests).toHaveLength(3);
+  expect(requests.every(request => JSON.stringify(request) === JSON.stringify(requests[0]))).toBe(true);
   expect(requests[0]).toEqual({
     project_id: boot.project.id,
     generation: boot.project.generation,

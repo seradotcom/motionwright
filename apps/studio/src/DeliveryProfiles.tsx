@@ -11,7 +11,7 @@ import SavedMotionCapturePanel from "./SavedMotionCapturePanel";
 import type {SavedMotionCaptureHint} from "./savedMotionCapture";
 import DeliveryAudioTargets from "./DeliveryAudioTargets";
 import { hasTerminalMotionObservation, isOriginalMotionJob, motionRenderWaits } from "./motionRenderWait";
-import { nativeAvSelectionFromEvidence, retainedNativeAvReviewSelections } from "./nativeAvAudioQc";
+import { createNativeAvReadGuard, nativeAvSelectionFromEvidence, retainedNativeAvReviewSelections } from "./nativeAvAudioQc";
 import {
   evaluateFirstNativeRenderGate, filmPreflightMatchesProject, firstRenderRuntimeScope, nativeRuntimeObservationIssue,
   type ScopedRuntimeObservation,
@@ -100,6 +100,19 @@ function exactDraftCutFrames(project: Project, profile: DeliverableProfile, cust
   return frames <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(frames) : null;
 }
 
+const multiSourceCopy = {
+  invalid: "The verification belongs to a different saved cut.",
+  unavailable: "Source manifests could not be verified.",
+  savedFrames: "Recorded frame verification",
+  retry: "Check the original capture and try again.",
+  check: "Check native sources",
+  checking: "Checking source manifests…",
+  openMaster: "Go to Master",
+} as const;
+
+type SourceManifestResult =
+  | { kind: "ready"; report: MultiSegmentReadinessReport }
+  | { kind: "error"; message: string };
 type FilmLimitStage = CutReviewReturn["stage"];
 type FilmPreflightSnapshot = { key: string; report: MotionCanvasProjectionPreflight };
 
@@ -489,10 +502,10 @@ export default function DeliveryProfiles({
   const [preflight, setPreflight] = useState<FilmPreflightSnapshot | null>(renderResume?.filmTiming?.preflight ?? null);
   const [filmTimingRecheck, setFilmTimingRecheck] = useState(() => renderResume?.filmTiming?.preflight === null
     ? { stage: renderResume.filmTiming.stage, profileId: renderResume.profileId, revision: project.revision } : null);
-  const [multiSource, setMultiSource] = useState<{
-    key: string;
-    report: MultiSegmentReadinessReport;
-  } | null>(null);
+  const [multiSource, setMultiSource] = useState<{ key: string; result: SourceManifestResult } | null>(null);
+  const multiSourceGuard = useRef(createNativeAvReadGuard());
+  const multiSourceCheck = useRef<HTMLButtonElement>(null);
+  const multiSourceFeedback = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<{ action: NonNullable<typeof busy>; key: string; message: string } | null>(null);
   const [runtimeObservation, setRuntimeObservation] = useState<ScopedRuntimeObservation | null>(null);
@@ -637,10 +650,20 @@ export default function DeliveryProfiles({
       grant.segment_id === currentMotion.segments[0].segment_id
     ))?.token ?? null
     : null;
-  const multiSourceKey = [
-    project.id, project.generation, project.revision, selected?.id, multiSourceToken,
-  ].join(":");
-  const currentMultiSource = multiSource?.key === multiSourceKey ? multiSource.report : null;
+  const multiSourceKey = multiSourceGuard.current.viewKey(JSON.stringify([
+    project.id, project.generation, project.active_branch, project.revision, selected?.id,
+    multiSourceToken, profileDraftBlocked, desktopMode,
+  ]));
+  const latestMultiSourceKey = useRef(multiSourceKey);
+  latestMultiSourceKey.current = multiSourceKey;
+  const currentMultiSourceResult = multiSource?.key === multiSourceKey ? multiSource.result : null;
+  const currentMultiSource = currentMultiSourceResult?.kind === "ready" ? currentMultiSourceResult.report : null;
+  useLayoutEffect(() => {
+    if (currentMultiSourceResult && document.activeElement === multiSourceCheck.current && multiSourceFeedback.current) {
+      const feedback = multiSourceFeedback.current;
+      revealDeliverySection(feedback.closest<HTMLElement>(".delivery-multi-source") ?? feedback, feedback);
+    }
+  }, [currentMultiSourceResult]);
   const masterPreviewToken = currentMotion?.segments.length === 1
     ? currentMotion.preview?.find((handle) =>
       handle.segment_id === currentMotion.segments[0].segment_id)?.token ?? null
@@ -1113,15 +1136,43 @@ export default function DeliveryProfiles({
   };
 
   const checkMultiSegmentSources = () => {
-    if (!selected || !multiSourceToken || profileDraftBlocked || !desktopMode) return;
+    if (!selected || !currentMotion || !multiSourceToken || profileDraftBlocked || !desktopMode) return;
     const key = multiSourceKey;
     void run("multi-source", async () => {
-      const report = await preflightMultiSegmentReadiness(
-        project, selected.id, multiSourceToken
-      );
-      setMultiSource({ key, report });
-      setMessage("Verified " + report.segments.length + " native source manifests and "
-        + report.total_frames + " exact timeline frames. No final MP4 was rendered.");
+      const ticket = multiSourceGuard.current.begin(key);
+      const stillCurrent = () => liveFilm.current.mounted
+        && multiSourceGuard.current.isCurrent(ticket, latestMultiSourceKey.current);
+      setMultiSource(null);
+      try {
+        const report = await preflightMultiSegmentReadiness(project, selected.id, multiSourceToken);
+        if (!stillCurrent()) return;
+        let startFrame = 0;
+        const segmentsMatch = Array.isArray(report?.segments) && report.segments.length === currentMotion.segments.length
+          && currentMotion.segments.every((source, index) => {
+            const segment = report.segments[index];
+            const matches = segment?.segment_id === source.segment_id && segment.start_frame === startFrame
+              && segment.frame_count === source.frame_count && Array.isArray(segment.scene_ids)
+              && segment.scene_ids.length === source.scene_ids.length
+              && source.scene_ids.every((scene, i) => segment.scene_ids[i] === scene);
+            startFrame += source.frame_count;
+            return matches;
+          });
+        if (!report || report.project_resource !== "project:" + project.id || report.generation !== project.generation
+          || report.revision !== project.revision || report.deliverable_id !== selected.id
+          || report.verdict !== "source_manifest_ready" || report.evidence_scope !== "manifest-digest-verified-not-composited-mp4"
+          || report.total_frames !== multiSourceFrames || !segmentsMatch
+          || typeof report.within_mlt_observation_budget !== "boolean") {
+          throw new Error(multiSourceCopy.invalid);
+        }
+        setMultiSource({ key, result: { kind: "ready", report } });
+      } catch (reason) {
+        if (stillCurrent()) setMultiSource({ key, result: {
+          kind: "error",
+          message: reason instanceof Error ? reason.message : typeof reason === "string" ? reason : multiSourceCopy.retry,
+        } });
+      } finally {
+        multiSourceGuard.current.cancel(ticket);
+      }
     });
   };
 
@@ -2052,13 +2103,22 @@ export default function DeliveryProfiles({
                     <strong>Rendered sources</strong>
                     <span>Verify the rendered segments before assembling the MP4.</span>
                   </div>
-                  <button type="button" className="button compact"
+                  <button id="delivery-check-native-sources" ref={multiSourceCheck} type="button" className="button compact"
                     aria-label="Check native multi-segment sources"
-                    disabled={!multiSourceToken || profileDraftBlocked || !desktopMode || busy !== null}
+                    disabled={!multiSourceToken || profileDraftBlocked || !desktopMode || (busy !== null && busy !== "multi-source")}
+                    aria-disabled={busy === "multi-source"} aria-busy={busy === "multi-source"}
+                    aria-describedby={currentMultiSourceResult?.kind === "error" ? "delivery-native-source-error" : undefined}
                     onClick={checkMultiSegmentSources}>
-                    <CircleDashed size={14} />
-                    {busy === "multi-source" ? "Checking source manifests…" : "Check native sources"}
+                    <CircleDashed size={14} aria-hidden="true" />
+                    {busy === "multi-source" ? multiSourceCopy.checking : multiSourceCopy.check}
                   </button>
+                  {currentMultiSourceResult?.kind === "error" && (
+                    <div id="delivery-native-source-error" ref={multiSourceFeedback} tabIndex={-1}
+                      className="delivery-native-source-error" role="alert">
+                      <strong>{multiSourceCopy.unavailable}</strong>
+                      <p>{currentMultiSourceResult.message}</p>
+                    </div>
+                  )}
                   {!multiSourceToken && (
                     <span className="delivery-truth-note warning">
                       Native source handles are not available in this desktop session. Find and reopen the saved capture above to recover its original source identity.
@@ -2066,7 +2126,7 @@ export default function DeliveryProfiles({
                   )}
                   {currentMultiSource && (
                     <div className={"delivery-truth-note" + (mltObservationBlocked ? " warning" : "")}
-                      role="status" aria-label="Multi-segment source preflight result">
+                      ref={multiSourceFeedback} tabIndex={-1} role="status" aria-label="Multi-segment source preflight result">
                       <CircleCheck size={14} aria-hidden="true" />
                       Manifest-ready at r{currentMultiSource.revision}:
                       {" "}{currentMultiSource.segments.length} segments,
@@ -2077,6 +2137,9 @@ export default function DeliveryProfiles({
                           : "Native MLT capacity is unavailable for this result."}
                     </div>
                   )}
+                  {currentMultiSource?.within_mlt_observation_budget && (
+                    <a className="delivery-cut-link" href="#delivery-master" onClick={jumpToDeliverySection}>{multiSourceCopy.openMaster}</a>
+                  )}
                 </div>
               )}
               {visibleEvidence && (
@@ -2084,7 +2147,8 @@ export default function DeliveryProfiles({
                   <div><span>Revision</span><strong className="mono">r{visibleEvidence.revision}</strong></div>
                   <div><span>Segments</span><strong>{visibleEvidence.segments.length}</strong></div>
                   <div><span>Frames</span><strong>{visibleEvidence.segments.reduce((sum, segment) => sum + segment.frame_count, 0)}</strong></div>
-                  <div><span>Verification</span><strong>{visibleEvidence.revision === project.revision ? "Frames verified" : "Earlier revision"}</strong></div>
+                  <div><span>Verification</span><strong>{visibleEvidence.revision !== project.revision ? "Earlier revision"
+                    : multiSourceToken && !currentMultiSource ? multiSourceCopy.savedFrames : "Frames verified"}</strong></div>
                 </div>
               )}
               <details className="delivery-recovery">
@@ -2281,7 +2345,10 @@ export default function DeliveryProfiles({
               )}
               {!mixedRendererCut && multiSourceToken && !currentMultiSource && (
                 <div className="delivery-truth-note">
-                  <CircleDashed size={14} /> Verify the rendered sources before assembling the MP4.
+                  <CircleDashed size={14} aria-hidden="true" />
+                  <span>Verify the rendered sources before assembling the MP4.{" "}
+                    <a className="delivery-cut-link" href="#delivery-check-native-sources" onClick={jumpToDeliverySection}>{multiSourceCopy.check}</a>
+                  </span>
                 </div>
               )}
               {multiSourceToken && verifiedWavIntent && !multiVoiceAligned && (
