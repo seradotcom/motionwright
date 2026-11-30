@@ -19,7 +19,7 @@ import sys
 import time
 
 import linux_first_use_accessible as ui
-from linux_gui_probe import run_probe
+from linux_gui_probe import _run_probe, run_probe
 from linux_hybrid_clock_proof import observe_clock
 from linux_hybrid_original_receipt import Source, original_master, require, rows
 from linux_hybrid_playback_frames import PlaybackFrame, observe_playback
@@ -31,6 +31,10 @@ from source_checkout_observation import regular_file
 PLAYER = "Verified native MP4 review player"
 METADATA = "1920 × 1080 · 1.03 s decoded metadata"
 RETAINED_PHASES = ("play-retained", "reopen")
+RETAINED_WORKER_PHASES = frozenset(
+    prefix + phase for phase in RETAINED_PHASES for prefix in ("", "open-project-", "navigate-")
+)
+LOCAL_REQUEST_MAX = 64 * 1024
 ACTION_READY = frozenset({"visible", "enabled", "sensitive"})
 
 
@@ -290,8 +294,7 @@ def capture_delivery_window(evidence, binding, deadline, gdk, gdk_x11):
 
 def worker(request, phase, binding, seconds):
     if "retained_master" in request:
-        require(any(phase in {step, "open-project-" + step, "navigate-" + step}
-                    for step in RETAINED_PHASES), "retained AAC31 may only read the saved master")
+        require(phase in RETAINED_WORKER_PHASES, "retained AAC31 may only read the saved master")
     import gi
     gi.require_version("Atspi", "2.0")
     gi.require_version("Gdk", "3.0")
@@ -414,7 +417,9 @@ def admitted_owner_connection(request, source, output):
     return connection
 
 
-def observe_stage(request_path, evidence, phase, binding, deadline, *, limit=None):
+def observe_stage(request_path, evidence, phase, binding, deadline, *, limit=None, local_request_sha256=None):
+    if local_request_sha256 is not None:
+        require(phase in RETAINED_WORKER_PHASES, "local AAC31 phase cannot dispatch Native")
     remaining = int(deadline - time.monotonic())
     if limit is not None:
         remaining = min(remaining, limit)
@@ -423,6 +428,8 @@ def observe_stage(request_path, evidence, phase, binding, deadline, *, limit=Non
     argv = [sys.executable, "-B", "-E", "-s", __file__, "--worker", phase,
             "--request", str(request_path), "--binding", json.dumps(binding),
             "--seconds", str(remaining)]
+    if local_request_sha256 is not None:
+        argv.extend(("--local-readback-request-sha256", local_request_sha256))
     result_path = evidence / (phase + "-ui.stdout")
     # Each bounded process keeps its originals even when an IPC call never returns.
     with result_path.open("xb") as stdout, (evidence / (phase + "-ui.stderr")).open("xb") as stderr:
@@ -437,10 +444,17 @@ def observe_stage(request_path, evidence, phase, binding, deadline, *, limit=Non
 
 
 def observe_window(request_path, evidence, phase, binding, deadline, database, source, output,
-                   *, inspect_delivery=False):
+                   *, inspect_delivery=False, local_request_sha256=None):
+    stage_options = {}
+    if local_request_sha256 is not None:
+        require(phase in RETAINED_PHASES and not inspect_delivery,
+                "local AAC31 phase cannot dispatch or inspect delivery")
+        stage_options["local_request_sha256"] = local_request_sha256
     try:
-        observe_stage(request_path, evidence, "open-project-" + phase, binding, deadline, limit=25)
-        observe_stage(request_path, evidence, "navigate-" + phase, binding, deadline, limit=25)
+        observe_stage(request_path, evidence, "open-project-" + phase, binding, deadline, limit=25,
+                      **stage_options)
+        observe_stage(request_path, evidence, "navigate-" + phase, binding, deadline, limit=25,
+                      **stage_options)
         if inspect_delivery:
             return observe_stage(request_path, evidence, "inspect-delivery", binding, deadline, limit=25)
     except Exception as error:
@@ -454,7 +468,7 @@ def observe_window(request_path, evidence, phase, binding, deadline, database, s
         observe_stage(request_path, evidence, "check-source", binding, deadline, limit=30)
         observe_stage(request_path, evidence, "create", binding, deadline, limit=90)
         await_original(database, source, output, deadline)
-    return observe_stage(request_path, evidence, phase, binding, deadline)
+    return observe_stage(request_path, evidence, phase, binding, deadline, **stage_options)
 
 
 
@@ -475,8 +489,46 @@ def admit_retained_master(retained, database, source, output):
 
 
 def run_installed(request_path: Path, *, inspect_delivery=False, verify_retained_original=False) -> dict:
-    """Observe one saved master in two owned AppRun instances."""
+    """Observe the existing Actions scenario inside its exact admitted workflow."""
     request = json.loads(request_path.read_bytes())
+    require(sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+            and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
+            and os.environ.get("GITHUB_SHA") == request["source_sha"],
+            "expected the admitted original Linux Actions execution")
+    return _observe_installed(request_path, request, inspect_delivery=inspect_delivery,
+                              verify_retained_original=verify_retained_original)
+
+
+def _read_local_request(request_path, request_sha256):
+    require(sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") != "true",
+            "expected an admitted local Linux AAC31 readback")
+    require(isinstance(request_sha256, str) and re.fullmatch(r"[a-f0-9]{64}", request_sha256) is not None
+            and request_path.is_absolute() and request_path == request_path.resolve(strict=True),
+            "invalid local AAC31 request identity")
+    identity = regular_file(request_path, LOCAL_REQUEST_MAX)
+    require(identity["sha256"] == request_sha256, "local AAC31 request digest differs")
+    with request_path.open("rb") as stream:
+        raw = stream.read(LOCAL_REQUEST_MAX + 1)
+    require(len(raw) == identity["bytes"] and sha256(raw).hexdigest() == request_sha256
+            and regular_file(request_path, LOCAL_REQUEST_MAX) == identity,
+            "local AAC31 request digest differs during read")
+    request = json.loads(raw)
+    require(type(request) is dict and type(request.get("retained_master")) is dict
+            and isinstance(request.get("connection"), str),
+            "local readback requires a retained AAC31 master and owner connection")
+    return request
+
+
+def run_local_readback(request_path: Path, *, request_sha256: str) -> dict:
+    """Observe only an original already admitted by the private local launcher."""
+    request = _read_local_request(request_path, request_sha256)
+    return _observe_installed(request_path, request, verify_retained_original=True,
+                              local_request_sha256=request_sha256)
+
+
+def _observe_installed(request_path, request, *, inspect_delivery=False, verify_retained_original=False,
+                       local_request_sha256=None):
     source = Source(**request["source"])
     evidence = Path(request["evidence"])
     database = Path(request["database"])
@@ -485,11 +537,9 @@ def run_installed(request_path: Path, *, inspect_delivery=False, verify_retained
     profile = Path(request["profile"])
     app_run = Path(request["app_run"])
     seconds = request["seconds"]
-    require(sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true"
-            and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
-            and os.environ.get("GITHUB_SHA") == request["source_sha"],
-            "expected the admitted original Linux Actions execution")
+    if local_request_sha256 is not None:
+        require(verify_retained_original and not inspect_delivery, "local AAC31 phase cannot render")
+    launch = _run_probe if local_request_sha256 is not None else run_probe
     lock_path = Path(__file__).resolve().parents[1] / "SOURCE_LOCK.json"
     semwright = json.loads(lock_path.read_text(encoding="utf-8"))["dependencies"]["semwright"]
     require(re.fullmatch(r"[a-f0-9]{40}", request["source_sha"]) is not None
@@ -533,15 +583,16 @@ def run_installed(request_path: Path, *, inspect_delivery=False, verify_retained
             observation["executing_binary"] = observed
             publish(evidence / (phase + "-window-intent.json"), observation)
             screens[phase] = observe_window(request_path, evidence, phase, binding, deadline,
-                                            database, source, output, inspect_delivery=inspect_delivery)
+                                            database, source, output, inspect_delivery=inspect_delivery,
+                                            local_request_sha256=local_request_sha256)
             return True
 
         owner_connection = admitted_owner_connection(request, source, output)
         try:
             with supervise_own_processes(), owned_process_scope(
                     evidence / (phase + "-process-closure.json")):
-                run_probe(app_run, profile, seconds=int(deadline - started),
-                          window_interaction=interaction, owner_connection=owner_connection)
+                launch(app_run, profile, seconds=int(deadline - started),
+                       window_interaction=interaction, owner_connection=owner_connection)
         finally:
             if (profile / "app-run.log").is_file():
                 log = profile / "app-run.log"
@@ -577,6 +628,8 @@ def run_installed(request_path: Path, *, inspect_delivery=False, verify_retained
               "mux_receipt_id": master.id, "screens": screens, "verified_clock": proof}
     if retained is not None:
         report.update(retained_render_run_id=retained["render_run_id"], render_dispatch_limit=0)
+    if local_request_sha256 is not None:
+        report.update(observation_context="local-retained-readback", request_sha256=local_request_sha256)
     publish(evidence / "installed-aac31.json", report)
     return report
 
@@ -594,8 +647,15 @@ def main() -> None:
                                              "render", *RETAINED_PHASES))
     parser.add_argument("--binding")
     parser.add_argument("--seconds", type=int)
+    parser.add_argument("--local-readback-request-sha256", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.worker:
+    if args.local_readback_request_sha256 is not None:
+        require(args.worker in RETAINED_WORKER_PHASES
+                and not (args.inspect_delivery or args.verify_retained_original),
+                "local AAC31 phase cannot dispatch or inspect delivery")
+        request = _read_local_request(args.request, args.local_readback_request_sha256)
+        result = worker(request, args.worker, json.loads(args.binding), args.seconds)
+    elif args.worker:
         require(sys.platform == "linux" and os.environ.get("GITHUB_ACTIONS") == "true",
                 "expected an owned Linux Actions window")
         result = worker(json.loads(args.request.read_bytes()), args.worker,

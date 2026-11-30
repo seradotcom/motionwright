@@ -165,6 +165,23 @@ def run_probe(
     loader_observer: Callable[[int, Path], dict] | None = None,
     owner_connection: Path | None = None,
 ) -> dict:
+    if owner_connection is not None and (
+        os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+    ):
+        raise RuntimeError("Expected the explicit original CI owner connection")
+    return _run_probe(app_run, scratch, seconds=seconds, ready_check=ready_check,
+                      window_interaction=window_interaction, loader_observer=loader_observer,
+                      owner_connection=owner_connection)
+
+
+def _run_probe(
+    app_run: Path, scratch: Path, *, seconds: int,
+    ready_check: Callable[[Path], bool] | None = None,
+    window_interaction: Callable[[Path], bool] | None = None,
+    loader_observer: Callable[[int, Path], dict] | None = None,
+    owner_connection: Path | None = None,
+) -> dict:
+    # The caller must admit its owner connection before entering the shared launch loop.
     app_dir = app_run.parent.resolve(strict=True)
     resolved = app_run.resolve(strict=True)
     if not resolved.is_relative_to(app_dir) or not resolved.is_file():
@@ -185,12 +202,10 @@ def run_probe(
     # disposable GUI smoke process, even if the runner inherited one.
     env.pop("MOTIONWRIGHT_SEMWRIGHT_CONNECTION", None)
     if owner_connection is not None:
-        if (os.environ.get("GITHUB_ACTIONS") != "true"
-                or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
-                or not owner_connection.is_absolute()
+        if (not owner_connection.is_absolute()
                 or owner_connection != owner_connection.resolve(strict=True)
                 or not owner_connection.is_file()):
-            raise RuntimeError("Expected the explicit original CI owner connection")
+            raise RuntimeError("Expected a canonical owner connection file")
         env["MOTIONWRIGHT_SEMWRIGHT_CONNECTION"] = str(owner_connection)
     env["APPDIR"] = str(app_dir)
     env["GDK_BACKEND"] = "x11"
