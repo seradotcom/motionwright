@@ -109,7 +109,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
         assemblies: Array<Record<string, unknown>>;
         exports: Array<Record<string, unknown>>;
         reviews: Array<Record<string, unknown>>; statusReads: string[]; effects: number; renders: number;
-        receiptState?: "full" | "missing" | "terminal" | "read_error" };
+        receiptState?: "full" | "acknowledged" | "missing" | "terminal" | "read_error" };
     };
     shim.__MULTI_AV__ = { sources: [], assemblies: [], exports: [], reviews: [], statusReads: [], effects: 0, renders: 0 };
     const saved = unconfirmed ? sessionStorage.getItem("synthetic-render-project") : null;
@@ -207,6 +207,10 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
           const completed = { ...job, job_ref: "mc:completed", root_request_id: renderRequest + ":motion:0:render-start",
             state: "succeeded", last_command: "driver.motion-canvas.render.result", last_observation: "observed" };
           if (shim.__MULTI_AV__.receiptState === "missing") return [other, completed];
+          if (shim.__MULTI_AV__.receiptState === "acknowledged") {
+            return [other, completed, { ...job, full_motion_render: "final_segment", state: "running",
+              last_command: "driver.motion-canvas.render.start", last_observation: "observed" }];
+          }
           if (shim.__MULTI_AV__.receiptState === "terminal") {
             return [other, completed, { ...job, state: "failed", last_observation: "observed" }];
           }
@@ -364,7 +368,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     await recheckAttempt.press("Enter");
     await expect(page.getByText("Saved native attempts could not be checked", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
-    await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "full"; });
+    await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "acknowledged"; });
     await recheckAttempt.press("Enter");
     const alternateProfile = page.getByRole("button", { name: new RegExp(alternate.name) });
     await alternateProfile.click();
@@ -376,6 +380,14 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     expect(afterColdOpen.renders).toBe(0);
     expect(afterColdOpen.effects).toBe(0);
     expect(afterColdOpen.statusReads).toEqual([]);
+    await expect(page.getByText("Local wait ended", { exact: true })).toHaveCount(0);
+    await expect(check).toBeFocused();
+    await check.press("Enter");
+    await expect(observation).toBeFocused();
+    await expect(verify).toBeVisible();
+    await verify.press("Enter");
+    await expect(verify).toBeFocused();
+    expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").statusReads)).toEqual(["mc:original"]);
     await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
     await expect(start).toBeFocused();
     await expect(alternateProfile).toHaveAttribute("aria-pressed", "true");
