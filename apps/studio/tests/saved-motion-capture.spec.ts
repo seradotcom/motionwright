@@ -75,6 +75,10 @@ test("Continuing a prepared first segment uses a fresh grant for its original re
   await page.goto("/tests/fixtures/saved-motion-capture.html");
   const original = await source(page);
   const requestId = "44444444-4444-4444-8444-444444444444";
+  const otherRequestId = "77777777-7777-4777-8777-777777777777";
+  await page.evaluate(id => window.__SAVED_MOTION__.setWait(id), otherRequestId);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.__SAVED_MOTION__.readWait())).toBe(otherRequestId);
   await page.getByRole("button", { name: "Find saved capture", exact: true }).press("Enter");
   const inventory = await last(page, "saved_motion_capture_inventory");
   await page.evaluate(({ id, value }) => window.__SAVED_MOTION__.resolve(id, value), {
@@ -85,8 +89,11 @@ test("Continuing a prepared first segment uses a fresh grant for its original re
     },
   });
   const panel = page.getByRole("region", { name: "Saved Motion Canvas capture" });
-  await expect(panel.getByRole("status")).toHaveText("Ready to continue the first segment.");
+  await expect(panel.getByRole("status")).toHaveText("Check the other unconfirmed render before continuing this one.");
   const resume = panel.getByRole("button", { name: "Continue render", exact: true });
+  await expect(resume).toBeDisabled();
+  await page.evaluate(id => window.__SAVED_MOTION__.setWait(id), requestId);
+  await expect(panel.getByRole("status")).toHaveText("Ready to continue the first segment.");
   await expect(resume).toBeEnabled();
   expect(await page.evaluate(() => window.__SAVED_MOTION__.calls().some(call => call.command === "issue_effect_grant"))).toBe(false);
   await resume.press("Enter");
@@ -107,6 +114,7 @@ test("Continuing a prepared first segment uses a fresh grant for its original re
   native.preview.push({ ...native.preview[0], segment_id: "second-segment", token: "66666666-6666-4666-8666-666666666666" });
   await page.evaluate(({ id, value }) => window.__SAVED_MOTION__.resolve(id, value), { id: run.id, value: native });
   await expect.poll(() => page.evaluate(() => window.__SAVED_MOTION__.adopted()[0]?.segments.length)).toBe(2);
+  expect(await page.evaluate(() => window.__SAVED_MOTION__.readWait())).toBeNull();
   await expect(resume).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check native multi-segment sources" })).toBeFocused();
 });

@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -186,7 +187,13 @@ def verify_live_render_wait(
             if line.endswith(f"live-motion-wait-phase={phase}")
         ]
         phase = observed[-1] if observed else "test-start"
-        raise SystemExit(f"live render wait test failed in phase {phase}")
+        codes = [
+            code for line in output
+            if (code := line.removeprefix("live-motion-wait-code=")) != line
+            and re.fullmatch(r"[A-Z][A-Za-z0-9]{0,31}", code)
+        ]
+        detail = f" ({codes[-1]})" if codes else ""
+        raise SystemExit(f"live render wait test failed in phase {phase}{detail}")
     print(f"native-motion-render-wait-{WAIT_CUTOFF}=PASS")
 
 

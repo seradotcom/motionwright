@@ -5,12 +5,15 @@ import DeliveryProfiles from "../../src/DeliveryProfiles";
 import {applyChange} from "../../src/api";
 import {fixtureBootstrap} from "../../src/fixture";
 import {defaultOriginalMix} from "../../src/deliveryRecipe";
+import {motionRenderWaits} from "../../src/motionRenderWait";
 import type {MotionCanvasRenderEvidence,Project} from "../../src/types";
 
 type Call={id:number;command:string;args:Record<string,unknown>|null};
 export interface SavedMotionHarness {
   project():Project;calls():Call[];adopted():MotionCanvasRenderEvidence[];
   resolve(id:number,value:unknown):Promise<void>;
+  setWait(requestId: string): void;
+  readWait(): string | null;
   scope(patch:Partial<Pick<Project,"generation"|"revision"|"active_branch">>):Promise<void>;
   unmount():Promise<void>;
 }
@@ -27,6 +30,8 @@ for(const profile of project.deliverables.slice(0,2)){
         scene_id:scene.id,role:"hook",archetype:"statement",
       }))}});
 }
+const waitKey = () => JSON.stringify([project.id, project.generation, project.active_branch,
+  project.revision, project.deliverables[0].id]);
 const root=createRoot(document.getElementById("saved-motion-root")!);
 const calls:Call[]=[],adopted:MotionCanvasRenderEvidence[]=[];
 const replies=new Map<number,(value:unknown)=>void>();
@@ -66,6 +71,8 @@ window.__SAVED_MOTION__={
   project:()=>structuredClone(project),calls:()=>structuredClone(calls),adopted:()=>structuredClone(adopted),
   async resolve(id,value){const reply=replies.get(id);if(!reply)throw new Error("No pending saved capture read");
     replies.delete(id);reply(value);await paint();},
+  setWait(requestId) { motionRenderWaits.save(waitKey(), { requestId, jobRefs: [] }); },
+  readWait() { return motionRenderWaits.read(waitKey())?.requestId ?? null; },
   async scope(patch){project={...project,...patch};render();await paint();},
   async unmount(){mounted=false;render();await paint();},
 };

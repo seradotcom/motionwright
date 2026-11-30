@@ -604,19 +604,10 @@ async fn live_motion_resumes_after_managed_font_import() {
         FONT,
     );
 
-    let open_coordinator = |service: StudioService, custody: &ProductionFontStagingCustody| {
-        let root = semwright_platform_services::filesystem()
-            .open_root(&media, false, true)
-            .unwrap();
+    let open_coordinator = |service: StudioService| {
         ProductionCoordinator::new(service, connection.clone())
             .unwrap()
-            .with_retained_brand_font_media_root(
-                ProductionFontStagingScope::new(project.id, stamp.clone(), &request).unwrap(),
-                media.clone(),
-                root,
-                custody,
-                ProductionFontInvocationKind::Full,
-            )
+            .with_brand_font_media_root(media.clone())
             .unwrap()
     };
     let prefix = format!("{request}:motion:0");
@@ -626,13 +617,15 @@ async fn live_motion_resumes_after_managed_font_import() {
     let plan_key = format!("{prefix}:plan");
     println!("live-motion-wait-phase=font-import");
     {
-        let custody = ProductionFontStagingCustody::default();
-        let (mut coordinator, _owner) = open_coordinator(service, &custody);
+        let mut coordinator = open_coordinator(service);
         coordinator.motion_test_stop_after_fonts = true;
         let stopped = coordinator
             .render_motion_canvas_segments(project.id, &stamp, &request, profile, &options)
             .await
             .unwrap_err();
+        if stopped.code != ErrorCode::Timeout {
+            println!("live-motion-wait-code={:?}", stopped.code);
+        }
         assert_eq!(stopped.code, ErrorCode::Timeout);
     }
 
@@ -674,8 +667,7 @@ async fn live_motion_resumes_after_managed_font_import() {
 
     println!("live-motion-wait-phase=recover-frames");
     {
-        let custody = ProductionFontStagingCustody::default();
-        let (coordinator, _owner) = open_coordinator(reopened.clone(), &custody);
+        let coordinator = open_coordinator(reopened.clone());
         let inventory = coordinator
             .saved_motion_capture_inventory(project.id, &stamp, profile)
             .unwrap();
@@ -686,6 +678,7 @@ async fn live_motion_resumes_after_managed_font_import() {
         let capture = coordinator
             .continue_saved_motion_capture(project.id, &stamp, profile, &request, saved.receipt_id)
             .await
+            .inspect_err(|error| println!("live-motion-wait-code={:?}", error.code))
             .unwrap();
         assert_eq!(capture.evidence().segments[0].frame_count, 60);
         assert_eq!(
