@@ -1,10 +1,10 @@
-import {useState} from "react";
+import { useRef, useState } from "react";
 import { ChevronRight, CircleCheck, Play } from "lucide-react";
 import NativeAvReview from "./NativeAvReview";
 import SavedMasterDelivery from "./SavedMasterDelivery";
 import type {DeliveryProjectState} from "./deliveryProfileDraft";
-import { jumpToDeliverySection } from "./deliveryNavigation";
-import {streamClockIssue,type HybridDeliveryAttempt,type HybridSourcePreflight} from "./hybridNative";
+import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
+import { streamClockIssue, type HybridDeliveryAttempt, type HybridReceiptReview, type HybridSourcePreflight } from "./hybridNative";
 import type {Project} from "./types";
 
 export const hybridMasterSectionId = "delivery-hybrid-master";
@@ -12,21 +12,26 @@ export const hybridMasterSectionId = "delivery-hybrid-master";
 export default function HybridNativeDelivery({
   project,deliverableId,canCheck,canRender,checking,attempt,source,
   runtimeIssue,blocked,currentProjectState,onCheck,onRender,onOpenAudio,onInspectJobs,savedMastersSectionId,
+  receiptReview,onRecheckReceipts,
 }:{
   project:Project;deliverableId:string;canCheck:boolean;canRender:boolean;checking:boolean;
   attempt:HybridDeliveryAttempt|null;source:HybridSourcePreflight|null;
   runtimeIssue:string|null;blocked:boolean;currentProjectState:()=>DeliveryProjectState;
   onCheck:()=>void;onRender:()=>void;onOpenAudio:()=>void;onInspectJobs?:()=>void;
   savedMastersSectionId?:string;
+  receiptReview:HybridReceiptReview|null;onRecheckReceipts:()=>void;
 }){
   const [reviewKey,setReviewKey]=useState<string|null>(null);
+  const section = useRef<HTMLElement>(null);
   const result=attempt?.status==="completed"?attempt.result:null;
+  const unresolvedReceipt = receiptReview === "unresolved" && !attempt;
+  const unavailableReceipt = receiptReview === "unavailable" && !attempt;
   const hint=result?.saved_master??null;
   const clockIssue=streamClockIssue(result?.stream_clock);
   const key=hint?JSON.stringify([project.id,project.generation,project.revision,deliverableId,
     hint.mux_receipt_id,hint.master_sha256]):null;
   const reviewing=Boolean(key&&reviewKey===key);
-  return <section className="caption-export-panel" id={hybridMasterSectionId} tabIndex={-1} aria-label="Native hybrid master">
+  return <section ref={section} className="caption-export-panel" id={hybridMasterSectionId} tabIndex={-1} aria-label="Native hybrid master">
     <header><div><strong>Native hybrid master</strong>
       <span>Combine Motion Canvas and Manim with the original voice track in one MP4.</span></div></header>
     <details className="delivery-recovery">
@@ -53,6 +58,11 @@ export default function HybridNativeDelivery({
     {attempt?.status==="dispatching"&&<p role="status">
       The original operation is in progress. Its result will remain in Jobs and saved masters.
     </p>}
+    {receiptReview === "checking" && !attempt && <p role="status">Checking original receipts…</p>}
+    {unresolvedReceipt && <div className="portable-message error" role="alert">
+      <strong>Original outcome is unknown.</strong>
+    </div>}
+    {unavailableReceipt && <p className="delivery-truth-note warning" role="alert">Studio could not read the local production receipts.</p>}
     {attempt?.status === "stopped" && <>
       <div className="portable-message error" role="alert">
         <strong>{attempt.failure.status === "unknown" ? "Original outcome is unknown." : "The original operation stopped."}</strong>
@@ -62,9 +72,15 @@ export default function HybridNativeDelivery({
         <p>{attempt.failure.message}</p>
       </details>
     </>}
-    {onInspectJobs && (attempt?.status === "dispatching" || attempt?.status === "stopped") && (
+    {(unresolvedReceipt || unavailableReceipt || (onInspectJobs && (attempt?.status === "dispatching" || attempt?.status === "stopped"))) && (
       <div className="delivery-editor-actions">
-        <button type="button" className="button compact" onClick={onInspectJobs}>Open production jobs</button>
+        {onInspectJobs && !unavailableReceipt && <button type="button" className="button compact"
+          onClick={onInspectJobs}>Open production jobs</button>}
+        {(unresolvedReceipt || unavailableReceipt) && <button type="button" className="button compact"
+          onClick={() => {
+            if (section.current) revealDeliverySection(section.current);
+            onRecheckReceipts();
+          }}>Recheck original receipts</button>}
       </div>
     )}
     {result&&<>

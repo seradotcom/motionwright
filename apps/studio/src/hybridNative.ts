@@ -23,6 +23,8 @@ export interface HybridFailure {
   status:"blocked"|"stopped"|"unknown";stage:string;outcome_known:boolean;
   may_have_native_effects:boolean;automatic_retry:false;message:string;
 }
+export type HybridReceiptReview = "checking" | "clear" | "unavailable" | "unresolved";
+
 export type HybridDeliveryAttempt =
   | { status: "dispatching" }
   | { status: "completed"; result: HybridMasterResult }

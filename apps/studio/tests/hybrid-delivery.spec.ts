@@ -79,7 +79,11 @@ test("a project revision arriving during the normal grant dialog prevents native
   await expect(panel(page).getByRole("button",{name:"Check hybrid sources",exact:true})).toBeEnabled();
   expect((await commands(page)).filter(call=>call.command==="render_native_hybrid_master")).toHaveLength(0);
 });
-test("UNKNOWN returns from Jobs to the original profile and never requests another render",async({page})=>{
+test("UNKNOWN returns from Jobs and survives reopening the original profile without another render",async({page})=>{
+  let unresolvedReceipt = false;
+  let originalProfileId: unknown;
+  await page.exposeFunction("__READ_HYBRID_RECEIPTS__", (request: Record<string, unknown>) =>
+    unresolvedReceipt && request.deliverable_id === originalProfileId);
   await page.setViewportSize({width:390,height:844});
   await page.goto("/tests/fixtures/hybrid-delivery.html?workspace=studio");
   await page.getByRole("button",{name:"Deliver",exact:true}).press("Enter");
@@ -120,6 +124,30 @@ test("UNKNOWN returns from Jobs to the original profile and never requests anoth
   });
   expect(observed.filter(call=>call.command==="render_native_hybrid_master")).toHaveLength(1);
   expect((await commands(page)).filter(call=>call.command==="issue_effect_grant")).toHaveLength(1);
+
+  originalProfileId = observed.find(call=>call.command==="render_native_hybrid_master")?.request.deliverable_id;
+  unresolvedReceipt = true;
+  await page.reload();
+  await page.getByRole("button",{name:"Deliver",exact:true}).waitFor();
+  await page.evaluate(()=>window.__HYBRID_DELIVERY__.disconnectRuntime());
+  await page.getByRole("button",{name:"Deliver",exact:true}).press("Enter");
+  await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
+  await expect(panel(page).getByRole("button",{name:"Open production jobs",exact:true})).toBeVisible();
+  await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
+  await page.getByRole("button",{name:/^Vertical 9:16/}).click();
+  await expect(panel(page).getByRole("alert")).toHaveCount(0);
+  await page.getByRole("button",{name:/^Master 16:9/}).click();
+  await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
+  await expect(panel(page)).toContainText("Connect a compatible Semwright runtime to render.");
+  await panel(page).getByRole("button",{name:"Open production jobs",exact:true}).press("Enter");
+  await expect(jobs.getByRole("row").filter({hasText:"OUTCOME UNKNOWN"})).toContainText("Master 16:9");
+  await jobs.getByRole("button",{name:"Back to hybrid master",exact:true}).press("Enter");
+  await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
+  unresolvedReceipt = false;
+  await panel(page).getByRole("button",{name:"Recheck original receipts",exact:true}).press("Enter");
+  await expect(panel(page)).toBeFocused();
+  await expect(panel(page).getByRole("alert")).toHaveCount(0);
+  expect((await commands(page)).filter(call=>["issue_effect_grant","render_native_hybrid_master"].includes(call.command))).toHaveLength(0);
 });
 test("late completion remains with its original revision and is not adopted by the new view",async({page})=>{
   await ready(page);

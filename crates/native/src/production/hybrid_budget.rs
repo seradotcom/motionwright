@@ -790,6 +790,60 @@ pub(super) fn project_digest(project: &Project) -> NativeResult<String> {
     bytes.push(b'\n');
     Ok(hex::encode(Sha256::digest(bytes)))
 }
+fn hybrid_request_prefix(project_sha256: &str, deliverable_id: Uuid) -> NativeResult<String> {
+    Ok(format!(
+        "hybrid180-{}",
+        request_digest(
+            "native.hybrid.original",
+            &json!({"project_sha256":project_sha256,"deliverable_id":deliverable_id})
+        )?
+    ))
+}
+
+fn has_unresolved_hybrid_receipts(
+    service: &StudioService,
+    project_id: Uuid,
+    request_prefix: &str,
+) -> NativeResult<bool> {
+    let motion = format!("{request_prefix}-mc");
+    let manim = format!("{request_prefix}-manim");
+    let mlt = format!("{request_prefix}:mlt:");
+    let watermark = service
+        .production_receipt_watermark(project_id)
+        .map_err(scene_receipt_snapshot_error)?;
+    has_unresolved_production_history(
+        |receipt| {
+            SceneRequestFamily::Motion.contains(&motion, &receipt.request_id)
+                || SceneRequestFamily::Manim.contains(&manim, &receipt.request_id)
+                || receipt.request_id.starts_with(&mlt)
+        },
+        &watermark,
+        |before| service.production_receipts_snapshot_page(project_id, &watermark, before, 256),
+        || service.production_receipt_watermark(project_id),
+    )
+}
+
+/// Read whether the exact saved hybrid original has an unsettled local receipt.
+pub fn original_hybrid_receipt_needs_review(
+    service: &StudioService,
+    project_id: Uuid,
+    expected: &RevisionStamp,
+    deliverable_id: Uuid,
+) -> NativeResult<bool> {
+    let project = service.project(project_id).map_err(storage_error)?;
+    require(
+        &project.stamp() == expected && project.deliverables.iter().any(|p| p.id == deliverable_id),
+        "Hybrid receipt review belongs to a different saved project or output profile",
+    )?;
+    let request_prefix = hybrid_request_prefix(&project_digest(&project)?, deliverable_id)?;
+    let pending = has_unresolved_hybrid_receipts(service, project_id, &request_prefix)?;
+    require(
+        &service.project(project_id).map_err(storage_error)?.stamp() == expected,
+        "The saved hybrid project changed during receipt review",
+    )?;
+    Ok(pending)
+}
+
 fn exact_frames(num: i64, den: i64, rate: Rate) -> NativeResult<u64> {
     require(
         num >= 0 && den > 0 && rate.num > 0 && rate.den > 0,
@@ -1486,13 +1540,7 @@ impl HybridBudgetPlan {
         // The full saved Project digest includes generation/revision. Distinct
         // saved profiles also receive distinct IDs. Same source reuses exactly
         // these IDs; neither caller labels nor process identity participate.
-        let request_prefix = format!(
-            "hybrid180-{}",
-            request_digest(
-                "native.hybrid.original",
-                &json!({"project_sha256":project_sha256,"deliverable_id":deliverable_id})
-            )?
-        );
+        let request_prefix = hybrid_request_prefix(&project_sha256, deliverable_id)?;
         let mut contributions = Vec::with_capacity(segment_ranges.len());
         let mut mc = motion.iter();
         for (ordinal, range) in segment_ranges.iter().enumerate() {
@@ -2528,16 +2576,10 @@ impl ProductionCoordinator {
     }
 
     fn require_hybrid_requests_settled(&self, plan: &HybridBudgetPlan) -> NativeResult<()> {
-        self.require_no_unresolved_scene_requests(
-            plan.project.id,
-            &format!("{}-mc", plan.request_prefix),
-            SceneRequestFamily::Motion,
-        )?;
-        self.require_no_unresolved_scene_requests(
-            plan.project.id,
-            &format!("{}-manim", plan.request_prefix),
-            SceneRequestFamily::Manim,
-        )
+        if has_unresolved_hybrid_receipts(&self.service, plan.project.id, &plan.request_prefix)? {
+            return Err(unresolved_production_receipt());
+        }
+        Ok(())
     }
 
     fn require_hybrid_preparation_current(&self, plan: &HybridBudgetPlan) -> NativeResult<()> {

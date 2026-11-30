@@ -53,7 +53,10 @@ mod hybrid_budget;
 mod hybrid_mlt;
 mod hybrid_owner;
 mod hyperframes;
-pub use hybrid_budget::{HybridNativeSources, HybridSourcePreflight, PreparedHybridNativeSources};
+pub use hybrid_budget::{
+    HybridNativeSources, HybridSourcePreflight, PreparedHybridNativeSources,
+    original_hybrid_receipt_needs_review,
+};
 pub use hybrid_mlt::{HybridMasterStreamClock, HybridNativeMaster, HybridNativeTimeline};
 mod manim_graph;
 mod manim_graph_profile;
@@ -2650,7 +2653,7 @@ fn require_no_unresolved_scene_history(
     request_id: &str,
     family: SceneRequestFamily,
     watermark: &motionwright_service::ProductionReceiptWatermark,
-    mut read_page: impl FnMut(
+    read_page: impl FnMut(
         Option<Uuid>,
     ) -> std::result::Result<
         Vec<motionwright_service::ProductionReceipt>,
@@ -2661,6 +2664,39 @@ fn require_no_unresolved_scene_history(
         motionwright_storage::StorageError,
     >,
 ) -> NativeResult<()> {
+    if has_unresolved_production_history(
+        |receipt| family.contains(request_id, &receipt.request_id),
+        watermark,
+        read_page,
+        final_watermark,
+    )? {
+        return Err(unresolved_production_receipt());
+    }
+    Ok(())
+}
+
+fn unresolved_production_receipt() -> Error {
+    Error::new(
+        ErrorCode::Conflict,
+        "Production scene request has an unresolved original receipt; inspect before retrying",
+    )
+    .uncertain()
+}
+
+fn has_unresolved_production_history(
+    matches: impl Fn(&motionwright_service::ProductionReceipt) -> bool,
+    watermark: &motionwright_service::ProductionReceiptWatermark,
+    mut read_page: impl FnMut(
+        Option<Uuid>,
+    ) -> std::result::Result<
+        Vec<motionwright_service::ProductionReceipt>,
+        motionwright_storage::StorageError,
+    >,
+    final_watermark: impl FnOnce() -> std::result::Result<
+        motionwright_service::ProductionReceiptWatermark,
+        motionwright_storage::StorageError,
+    >,
+) -> NativeResult<bool> {
     // The reader supplies pages authenticated against the captured watermark.
     // A positive unresolved head is sufficient to refuse without admitting an
     // effect. Complete history and a stable final watermark are required for Ok.
@@ -2693,7 +2729,7 @@ fn require_no_unresolved_scene_history(
         for prior in batch {
             // Head selection precedes classification: a newer known terminal
             // suppresses its older UNKNOWN. Never filter by today's plan/stamp.
-            if family.contains(request_id, &prior.request_id)
+            if matches(&prior)
                 && heads.insert(prior.request_id.clone())
                 && (prior.stage == "outcome_unknown"
                     || (prior.stage == "dispatching"
@@ -2701,10 +2737,7 @@ fn require_no_unresolved_scene_history(
             {
                 // Do not let a later unrelated append or read failure replace
                 // this positively observed original uncertainty with known error.
-                return Err(Error::new(
-                    ErrorCode::Conflict,
-                    "Production scene request has an unresolved original receipt; inspect before retrying",
-                ).uncertain());
+                return Ok(true);
             }
         }
         before = next;
@@ -2717,7 +2750,7 @@ fn require_no_unresolved_scene_history(
             motionwright_storage::StorageError::ReceiptStreamChanged,
         ));
     }
-    Ok(())
+    Ok(false)
 }
 
 // Closed continuation chosen from the committed Film before its first effect.

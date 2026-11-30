@@ -694,6 +694,64 @@ async fn hybrid_unknown_keeps_spent_capacity_and_original_receipts_after_process
     assert_eq!(fresh.client.execute_calls.load(Ordering::SeqCst), 0);
 }
 
+#[test]
+fn hybrid_receipt_review_recovers_the_original_mux_after_reopen() {
+    let f = fixture();
+    let expected = f.project.stamp();
+    let prefix =
+        hybrid_request_prefix(&project_digest(&f.project).unwrap(), f.deliverable).unwrap();
+    let command = "driver.mlt-video.av.mux";
+    let append = |service: &StudioService, request_id: &str, stage: &str| {
+        service
+            .append_production_receipt(ProductionReceiptInput {
+                project_id: f.project.id,
+                generation: f.project.generation,
+                revision: f.project.revision,
+                request_id: request_id.to_owned(),
+                request_sha256: request_digest(command, &json!({})).unwrap(),
+                command: command.into(),
+                stage: stage.into(),
+                payload: json!({"mutation":true}),
+            })
+            .unwrap();
+    };
+    let review = |service: &StudioService| {
+        original_hybrid_receipt_needs_review(service, f.project.id, &expected, f.deliverable)
+            .unwrap()
+    };
+    let unrelated = format!("{prefix}-other:mlt:mux");
+    append(&f.service, &unrelated, "dispatching");
+    append(&f.service, &unrelated, "outcome_unknown");
+    assert!(!review(&f.service));
+
+    let original = format!("{prefix}:mlt:mux");
+    append(&f.service, &original, "dispatching");
+    append(&f.service, &original, "outcome_unknown");
+    let receipts = f.service.production_receipts(f.project.id, 16).unwrap();
+    drop(f.service);
+    let reopened = StudioService::open(f.directory.path().join("hybrid.sqlite3")).unwrap();
+    assert!(review(&reopened));
+    assert!(
+        original_hybrid_receipt_needs_review(
+            &reopened,
+            f.project.id,
+            &RevisionStamp {
+                revision: expected.revision + 1,
+                ..expected.clone()
+            },
+            f.deliverable,
+        )
+        .is_err()
+    );
+    assert_eq!(
+        reopened.production_receipts(f.project.id, 16).unwrap(),
+        receipts
+    );
+
+    append(&reopened, &original, "completed");
+    assert!(!review(&reopened));
+}
+
 #[tokio::test]
 async fn hybrid_dispatch_rechecks_a_peer_commit_before_the_durable_debit() {
     let f = fixture();

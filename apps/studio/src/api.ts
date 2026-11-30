@@ -1267,6 +1267,21 @@ export async function preflightMotionCanvas(
   });
 }
 
+/** Read the original receipt state directly from the local production ledger. */
+export async function readOriginalHybridReceipt(project: Project, deliverableId: string): Promise<boolean> {
+  if (!isTauri()) throw new Error("Hybrid receipt review requires the Motionwright desktop runtime.");
+  const pending = await invoke<unknown>("native_hybrid_receipt_needs_review", {
+    request: {
+      project_id: project.id,
+      generation: project.generation,
+      revision: project.revision,
+      deliverable_id: deliverableId,
+    },
+  });
+  if (typeof pending !== "boolean") throw new Error("Studio received an invalid hybrid receipt response.");
+  return pending;
+}
+
 /** Read-only source and local owner preflight; this creates no render permission. */
 export async function preflightNativeHybrid(
   project:Project,deliverableId:string,options:MotionCanvasFilmOptions,

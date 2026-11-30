@@ -5,7 +5,8 @@ import { validEditorRate } from "./timecode";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
 import HybridNativeDelivery, { hybridMasterSectionId } from "./HybridNativeDelivery";
-import { hybridDeliveryAttemptKey, hybridDeliveryAttempts, HybridNativeOperationError, type HybridSourcePreflight } from "./hybridNative";
+import { hybridDeliveryAttemptKey, hybridDeliveryAttempts, HybridNativeOperationError,
+  type HybridReceiptReview, type HybridSourcePreflight } from "./hybridNative";
 import SavedMotionCapturePanel from "./SavedMotionCapturePanel";
 import type {SavedMotionCaptureHint} from "./savedMotionCapture";
 import DeliveryAudioTargets from "./DeliveryAudioTargets";
@@ -41,6 +42,7 @@ import {
   preflightMultiSegmentReadiness,
   renderMotionCanvas,
   preflightNativeHybrid,
+  readOriginalHybridReceipt,
   renderNativeHybridMaster,
   recoverSavedMotionCapture,
   productionRuntimeCompatibility,
@@ -725,6 +727,25 @@ export default function DeliveryProfiles({
   const hybridAttemptKey = mixedRendererCut && selected ? hybridDeliveryAttemptKey(project, selected.id) : null;
   const currentHybridAttempt = useSyncExternalStore(hybridDeliveryAttempts.subscribe,
     () => hybridDeliveryAttempts.read(hybridAttemptKey));
+  const [receiptReview, setReceiptReview] = useState<{ key: string; status: HybridReceiptReview }>();
+  const [receiptReviewRequest, setReceiptReviewRequest] = useState(0);
+  const hybridReceiptReview = desktopMode && hybridAttemptKey
+    ? receiptReview?.key === hybridAttemptKey ? receiptReview.status : "checking"
+    : null;
+  useEffect(() => {
+    if (!desktopMode || !hybridAttemptKey || !selected) return;
+    let active = true;
+    setReceiptReview({ key: hybridAttemptKey, status: "checking" });
+    void readOriginalHybridReceipt(project, selected.id).then(
+      pending => {
+        if (active) setReceiptReview({ key: hybridAttemptKey, status: pending ? "unresolved" : "clear" });
+      },
+      () => {
+        if (active) setReceiptReview({ key: hybridAttemptKey, status: "unavailable" });
+      },
+    );
+    return () => { active = false; };
+  }, [desktopMode, hybridAttemptKey, receiptReviewRequest]);
   const deliveryError = error?.action === "render" || error?.action === "verify-media"
     || (error?.action === "hybrid-render" && currentHybridAttempt?.status === "stopped") ? null : error?.message;
   const runtimeIssue = nativeRuntimeObservationIssue(project, runtimeObservation);
@@ -745,7 +766,8 @@ export default function DeliveryProfiles({
   };
   const nativeReadiness: Record<NativeAction, boolean> = {
     render: renderReady,
-    hybrid: renderReady && mixedRendererCut && Boolean(currentHybridSource) && !runtimeIssue,
+    hybrid: renderReady && mixedRendererCut && Boolean(currentHybridSource) && !runtimeIssue
+      && hybridReceiptReview === "clear",
     master: masterReady, "multi-master": multiMasterReady, export: exportReady,
   };
   const liveNative = useRef({
@@ -1920,9 +1942,11 @@ export default function DeliveryProfiles({
 
             {mixedRendererCut && selected && <HybridNativeDelivery
               project={project} deliverableId={selected.id}
-              canCheck={renderReady && busy===null}
+              canCheck={renderReady && busy===null && hybridReceiptReview === "clear"}
               canRender={nativeReadiness.hybrid && !currentHybridAttempt && busy===null}
               checking={busy==="hybrid-preflight"} attempt={currentHybridAttempt}
+              receiptReview={hybridReceiptReview}
+              onRecheckReceipts={() => setReceiptReviewRequest(previous => previous + 1)}
               source={currentHybridSource} runtimeIssue={runtimeIssue?.explanation ?? null}
               blocked={profileDraftBlocked || recipeDraftBlocked || busy!==null}
               currentProjectState={currentProjectState}
