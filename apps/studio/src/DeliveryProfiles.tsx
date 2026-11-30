@@ -8,7 +8,7 @@ import HybridNativeDelivery, { hybridMasterSectionId } from "./HybridNativeDeliv
 import { hybridDeliveryAttemptKey, hybridDeliveryAttempts, HybridNativeOperationError,
   type HybridReceiptReview, type HybridSourcePreflight } from "./hybridNative";
 import SavedMotionCapturePanel from "./SavedMotionCapturePanel";
-import type {SavedMotionCaptureHint, SavedMotionContinuationHint} from "./savedMotionCapture";
+import type {SavedMotionCaptureHandoff, SavedMotionCaptureHint, SavedMotionContinuationHint} from "./savedMotionCapture";
 import DeliveryAudioTargets from "./DeliveryAudioTargets";
 import { hasTerminalMotionObservation, isOriginalMotionJob, motionRenderWaits } from "./motionRenderWait";
 import { createNativeAvReadGuard, nativeAvSelectionFromEvidence, retainedNativeAvReviewSelections } from "./nativeAvAudioQc";
@@ -124,6 +124,11 @@ export type DeliveryFilmTimingTarget = {
 };
 
 export type OpenDeliveryCanvas = (target: DeliveryCanvasTarget) => void;
+
+export type DeliverySavedRenderResume = {
+  profileId: string;
+  handoff: SavedMotionCaptureHandoff;
+};
 
 export type DeliveryRenderResume = {
   profileId: string;
@@ -385,6 +390,7 @@ export default function DeliveryProfiles({
   onOpenCanvas,
   onReviewFilmTiming,
   renderResume,
+  savedRenderResume,
   onConfigureRuntime,
   onReturnToNativeInspection,
   onReturnToJobs,
@@ -413,6 +419,7 @@ export default function DeliveryProfiles({
   onOpenCanvas: OpenDeliveryCanvas;
   onReviewFilmTiming?: (target: DeliveryFilmTimingTarget) => void;
   renderResume?: DeliveryRenderResume;
+  savedRenderResume?: DeliverySavedRenderResume;
   onConfigureRuntime?: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
@@ -442,7 +449,7 @@ export default function DeliveryProfiles({
     setNativeInputSerial(next);
   }, []);
   const [selectedId, setSelectedIdValue] = useState(() =>
-    project.deliverables.find(profile => profile.id === (renderResume?.profileId ?? framingResume?.selection.profileId ?? captionResume?.target.profileId))?.id
+    project.deliverables.find(profile => profile.id === (savedRenderResume?.profileId ?? renderResume?.profileId ?? framingResume?.selection.profileId ?? captionResume?.target.profileId))?.id
       ?? project.deliverables.find(profile => profile.id === rememberedProfileId)?.id
       ?? project.deliverables.find(profile => profile.id === renderEvidence?.deliverable_id)?.id
       ?? project.deliverables[0]?.id ?? "");
@@ -824,6 +831,7 @@ export default function DeliveryProfiles({
   }, [motionWaitFeedback, motionWaitKey]);
   const renderError = error?.action === "render" && error.key === preflightKey ? error.message : null;
   const verifyMediaError = error?.action === "verify-media" ? error.message : null;
+  const continuationError = error?.action === "continue-capture" && error.key === preflightKey ? error.message : null;
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
   const filmTimingRecheckStage = !currentPreflight && filmTimingRecheck
     && filmTimingRecheck.profileId === selected?.id && filmTimingRecheck.revision === project.revision
@@ -934,7 +942,7 @@ export default function DeliveryProfiles({
     );
     return () => { active = false; };
   }, [desktopMode, hybridAttemptKey, receiptReviewRequest]);
-  const deliveryError = error?.action === "render" || error?.action === "verify-media"
+  const deliveryError = error?.action === "render" || error?.action === "verify-media" || error?.action === "continue-capture"
     || (error?.action === "hybrid-render" && currentHybridAttempt?.status === "stopped") ? null : error?.message;
   const runtimeIssue = nativeRuntimeObservationIssue(project, runtimeObservation);
   const canCheckHybridSources = renderReady && mixedRendererCut && hybridReceiptReview === "clear"
@@ -1363,6 +1371,7 @@ export default function DeliveryProfiles({
   };
 
   const completedContinuationFocus = useRef<string | null>(null);
+  const renderEvidenceResult = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!completedContinuationFocus.current) return;
     if (completedContinuationFocus.current !== motionWaitKey) {
@@ -1373,7 +1382,7 @@ export default function DeliveryProfiles({
     completedContinuationFocus.current = null;
     if (document.activeElement !== document.body) return;
     const check = multiSourceCheck.current;
-    const destination = check && !check.disabled ? check : renderSection.current;
+    const destination = check && !check.disabled ? check : renderEvidenceResult.current ?? renderSection.current;
     if (destination) revealDeliverySection(destination);
   }, [busy, currentMotion, motionWaitKey]);
   const startNativeRender = (continuation?: SavedMotionContinuationHint) => {
@@ -1470,7 +1479,7 @@ export default function DeliveryProfiles({
   const sectionNav = useRef<HTMLElement>(null);
   const [activeSection, setActiveSection] = useState(renderResume?.filmTiming?.stage
     ?? (renderResume?.section === "hybrid" ? hybridMasterSectionId
-      : renderResume ? "delivery-render" : "delivery-profile-settings"));
+      : renderResume || savedRenderResume ? "delivery-render" : "delivery-profile-settings"));
   useLayoutEffect(() => {
     if (!currentPreflight || !mltObservationBlocked || document.activeElement !== filmCheckButton.current) return;
     const result = renderSection.current?.querySelector<HTMLElement>("#delivery-render-limit");
@@ -1479,8 +1488,8 @@ export default function DeliveryProfiles({
   const profileHeading = useRef<HTMLHeadingElement>(null);
   const fromJobs = Boolean(onReturnToJobs);
   useLayoutEffect(() => {
-    if (fromJobs && profileHeading.current) revealDeliverySection(profileHeading.current);
-  }, [fromJobs]);
+    if (fromJobs && !savedRenderResume && profileHeading.current) revealDeliverySection(profileHeading.current);
+  }, [fromJobs, savedRenderResume]);
   const audioTargetsSection = useRef<HTMLElement>(null);
   const captionReviewSection = useRef<HTMLElement>(null);
   const openCaptionReview = () => {
@@ -2172,7 +2181,8 @@ export default function DeliveryProfiles({
               {desktopMode && <SavedMotionCapturePanel project={project} deliverableId={selected.id}
                 blocked={!renderReady} busy={busy !== null}
                 continuing={busy === "continue-capture"} admissionReady={admissionReady}
-                waitingRequestId={originalRender?.requestId} hasCurrentCapture={!!currentMotion}
+                waitingRequestId={originalRender?.requestId} hasCurrentCapture={!!currentMotion} continuationError={continuationError}
+                requestedRender={savedRenderResume?.profileId === selected.id ? savedRenderResume.handoff : undefined}
                 onRecover={reopenSavedCapture} onContinue={startNativeRender} />}
               {currentMotion && currentMotion.segments.length > 1 && (
                 <div className="delivery-multi-source" role="region"
@@ -2221,7 +2231,8 @@ export default function DeliveryProfiles({
                 </div>
               )}
               {visibleEvidence && (
-                <div className="portable-plan" aria-label="Native render evidence">
+                <div className="portable-plan delivery-native-render-evidence" ref={renderEvidenceResult}
+                  tabIndex={-1} role="region" aria-label="Native render evidence">
                   <div><span>Revision</span><strong className="mono">r{visibleEvidence.revision}</strong></div>
                   <div><span>Segments</span><strong>{visibleEvidence.segments.length}</strong></div>
                   <div><span>Frames</span><strong>{visibleEvidence.segments.reduce((sum, segment) => sum + segment.frame_count, 0)}</strong></div>

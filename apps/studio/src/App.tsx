@@ -128,7 +128,7 @@ import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
-import type { DeliveryFilmTimingTarget, DeliveryRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
+import type { DeliveryFilmTimingTarget, DeliveryRenderResume, DeliverySavedRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
 import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryAudioTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume,
   type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import { deliveryCaptionCue, jumpToDeliverySection, revealDeliverySection, type DeliveryCaptionCue } from "./deliveryNavigation";
@@ -1198,6 +1198,7 @@ function DeliverView({
   onOpenCanvas,
   onReviewFilmTiming,
   renderResume,
+  savedRenderResume,
   onConfigureRuntime,
   onReturnToNativeInspection,
   onReturnToJobs,
@@ -1230,6 +1231,7 @@ function DeliverView({
   onOpenCanvas: OpenDeliveryCanvas;
   onReviewFilmTiming: (target: DeliveryFilmTimingTarget) => void;
   renderResume?: DeliveryRenderResume;
+  savedRenderResume?: DeliverySavedRenderResume;
   onConfigureRuntime: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
@@ -1439,7 +1441,7 @@ function DeliverView({
 
       <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
         onReviewFilmTiming={onReviewFilmTiming}
-        renderResume={renderResume} onConfigureRuntime={onConfigureRuntime}
+        renderResume={renderResume} savedRenderResume={savedRenderResume} onConfigureRuntime={onConfigureRuntime}
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
         captionResume={captionResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
         onReturnToJobs={onReturnToJobs} onInspectDeliveryJobs={onInspectDeliveryJobs}
@@ -4083,6 +4085,8 @@ export default function App() {
               setWorkspace("Production");
             } : undefined}
             onReturnToJobs={activeJobsNavigation?.destination === "Deliver" ? returnToJobs : undefined}
+            savedRenderResume={activeJobsNavigation?.destination === "Deliver" && activeJobsNavigation.view.continuation
+              ? { profileId: activeJobsNavigation.profileId, handoff: activeJobsNavigation.view.continuation } : undefined}
             onRevealBackup={backupExportScope && backupExportScope === deliveryScope
               ? () => setBackupExportScope(null) : undefined}
             rememberedProfileId={rememberedDeliveryProfile?.scope === deliveryScope
