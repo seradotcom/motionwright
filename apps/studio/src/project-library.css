@@ -535,10 +535,9 @@ figure.project-library-cover {
 .project-library-creations article p { overflow-wrap: anywhere; }
 
 .project-library-dialog input:not([type="checkbox"]):not(:disabled) {
-  border-color: transparent;
+  border-color: var(--field-border-state, var(--field-border));
   background-color: var(--field-fill);
 }
 .project-library-dialog input:not([type="checkbox"]):hover:not(:disabled) {
-  border-color: var(--field-edge);
   background-color: var(--field-hover);
 }

@@ -3,7 +3,7 @@
 .scene-beat-timeline p { line-height:1.5; }
 .beat-timing-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px; margin:18px 0 10px; }
 .beat-timing-fields label,.beat-timing-rationale { display:grid; gap:5px; font-size:12px; font-weight:600; min-width:0; }
-.beat-timing-fields input,.beat-timing-fields select,.beat-timing-rationale textarea { width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--line,#ccc); border-radius:6px; padding:8px; background:var(--panel,#fff); color:inherit; font:inherit; }
+.beat-timing-fields input,.beat-timing-fields select,.beat-timing-rationale textarea { width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--field-border-state, var(--field-border)); border-radius:6px; padding:8px; background:var(--field-fill); color:inherit; font:inherit; }
 .beat-timing-rationale { margin:15px 0; }
 .beat-timing-explanation { padding:10px 12px; border-left:3px solid #a66f00; background:#f5f0e6; }
 .beat-timing-actions { display:flex; flex-wrap:wrap; gap:8px; margin:15px 0; }

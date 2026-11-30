@@ -144,11 +144,7 @@
   width: 100%;
   min-width: 0;
   background: var(--field-fill);
-  border-color: transparent;
-}
-.branch-combination-controls select:hover:not(:disabled),
-.branch-combination-candidate-inputs :is(input, textarea):hover:not(:disabled) {
-  border-color: var(--field-edge);
+  border-color: var(--field-border-state, var(--field-border));
 }
 .branch-combination .field-label {
   font-size: 12px;

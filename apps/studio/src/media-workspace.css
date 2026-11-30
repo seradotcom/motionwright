@@ -16,6 +16,7 @@
   align-items: center;
   gap: 8px;
   padding-inline: 10px;
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--field-fill);
   color: var(--muted);
