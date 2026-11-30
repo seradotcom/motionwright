@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import uuid
 import wave
 from unittest.mock import Mock
 
@@ -98,6 +99,9 @@ class PointCueSeedTests(unittest.TestCase):
                                 token="55bd1bad-a368-4539-b4c8-9eb442093433")
                 project["revision"] += 1
                 if command == "import_voice_file":
+                    request_id = uuid.UUID(request["request_id"])
+                    self.assertEqual(request["request_id"], str(request_id))
+                    self.assertNotEqual(request_id.int, 0)
                     project["audio"]["voice_tracks"].append({
                         "id": "track", "source_sha256": tone_sha, "sample_rate_hz": 48000,
                         "channels": 2, "measured_duration": {"num": "2", "den": "1"}})
