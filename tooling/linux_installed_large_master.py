@@ -110,8 +110,10 @@ def _press_native(bridge, studio, window, control, journal):
              "LARGE_MASTER_GTK_PLAY_TARGET_CHANGED")
     _check_modal(bridge, studio, window, control)
     journal.put("large-master-play-intent", {"xid": window, "automatic_retry": False})
+    sent = time.monotonic()
     _require(bridge.invoke(control, actions[0]) is True, "LARGE_MASTER_GTK_PLAY_UNCONFIRMED")
     journal.put("large-master-play-acknowledged", {"xid": window})
+    return sent
 
 
 def _require_seek(target, observed):
@@ -119,9 +121,17 @@ def _require_seek(target, observed):
         raise ui.NotReady("SEEK_NOT_OBSERVED")
 
 
-def _require_advance(started, observed, duration):
-    if not (started + MIN_ADVANCE < observed < duration):
+def _require_advance(before_seek, sought, observed, duration, elapsed):
+    if not (sought + MIN_ADVANCE < observed < duration):
         raise ui.NotReady("PLAYBACK_POSITION_HAS_NOT_ADVANCED")
+    # Exclude normal forward playback from the old paused position. The
+    # elapsed bound includes dispatch and observation latency.
+    if sought > before_seek:
+        proves_seek = observed > before_seek + elapsed + SEEK_TOLERANCE
+    else:
+        proves_seek = observed < before_seek - SEEK_TOLERANCE
+    if not proves_seek:
+        raise ui.NotReady("PLAYBACK_DOES_NOT_ATTEST_SEEK")
 
 
 def observe_large_saved_master(bridge, studio, master, journal, *, seek_seconds):
@@ -174,23 +184,24 @@ def observe_large_saved_master(bridge, studio, master, journal, *, seek_seconds)
 
     sought = aac.wait_for(bridge, seek_readback, seconds=8)
     play = _control(bridge, studio, window, dialog, "Play", "button")
-    _press_native(bridge, studio, window, play, journal)
+    play_sent = _press_native(bridge, studio, window, play, journal)
 
     def advance_readback():
         _control(bridge, studio, window, dialog, "Pause", "button")
         _, current, span = _position(bridge, studio, window, dialog)
+        elapsed = time.monotonic() - play_sent
         _require(span == duration, "LARGE_MASTER_GTK_DURATION_CHANGED")
-        _require_advance(sought, current, duration)
-        return current
+        _require_advance(before_seek, sought, current, duration, elapsed)
+        return current, elapsed
 
-    advanced = aac.wait_for(bridge, advance_readback, seconds=8)
+    advanced, elapsed = aac.wait_for(bridge, advance_readback, seconds=8)
     proof = {
         "schema": "motionwright.installed-large-master-ui/1",
         "studio": studio, "native_xid": window,
         "receipt_id": master.id, "master_sha256": master.sha256, "master_bytes": master.size,
         "duration_seconds": duration, "before_seek_seconds": before_seek,
         "seek_target_seconds": seek_seconds, "seek_observed_seconds": sought,
-        "advance_observed_seconds": advanced,
+        "advance_observed_seconds": advanced, "play_elapsed_seconds": elapsed,
     }
     journal.put("large-master-playback-observed", proof)
     return proof

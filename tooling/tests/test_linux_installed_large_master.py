@@ -53,8 +53,8 @@ class InstalledLargeMasterObserverTests(unittest.TestCase):
         ), patch.object(probe, "_position", side_effect=[
             (slider, 0.0, 5.0), (slider, 1.01, 5.0), (slider, 1.27, 5.0)
         ]), patch.object(probe, "_control", side_effect=[play, play, pause]), patch.object(
-            probe, "_press_native"
-        ) as press, patch.object(probe.time, "monotonic", side_effect=[10.0, 10.75]):
+            probe, "_press_native", return_value=11.0,
+        ) as press, patch.object(probe.time, "monotonic", side_effect=[10.0, 10.75, 11.3]):
             bridge.call.return_value = True
             result = probe.observe_large_saved_master(bridge, STUDIO, LARGE, journal, seek_seconds=1.0)
         select.assert_called_once_with(bridge, STUDIO, journal, LARGE)
@@ -65,6 +65,7 @@ class InstalledLargeMasterObserverTests(unittest.TestCase):
         self.assertEqual(result["master_sha256"], LARGE.sha256)
         self.assertEqual(result["native_xid"], DIALOG)
         self.assertEqual((result["seek_observed_seconds"], result["advance_observed_seconds"]), (1.01, 1.27))
+        self.assertAlmostEqual(result["play_elapsed_seconds"], 0.3)
 
     def test_small_original_and_existing_dialog_fail_before_any_effect(self):
         bridge, journal = Mock(), Mock()
@@ -95,9 +96,18 @@ class InstalledLargeMasterObserverTests(unittest.TestCase):
 
     def test_stationary_playback_and_unobserved_seek_are_pending(self):
         with self.assertRaisesRegex(probe.ui.NotReady, "PLAYBACK_POSITION_HAS_NOT_ADVANCED"):
-            probe._require_advance(1.00, 1.01, 3.0)
+            probe._require_advance(0.00, 1.00, 1.01, 3.0, 0.3)
         with self.assertRaisesRegex(probe.ui.NotReady, "SEEK_NOT_OBSERVED"):
             probe._require_seek(1.00, 0.0)
+
+    def test_linear_playback_from_old_position_does_not_prove_a_seek(self):
+        for origin, observed, elapsed in ((0.0, 1.27, 1.4), (2.0, 2.27, 0.27)):
+            with self.subTest(origin=origin), self.assertRaisesRegex(
+                probe.ui.NotReady, "PLAYBACK_DOES_NOT_ATTEST_SEEK",
+            ):
+                probe._require_advance(origin, 1.0, observed, 5.0, elapsed)
+        probe._require_advance(0.0, 1.0, 1.27, 5.0, 0.3)
+        probe._require_advance(2.0, 1.0, 1.27, 5.0, 0.3)
 
 
 class RetainedLargeMasterReceiptTests(unittest.TestCase):
