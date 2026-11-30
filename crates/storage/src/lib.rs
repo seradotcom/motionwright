@@ -896,6 +896,15 @@ impl Store {
         // Earlier binaries have no such per-connection function, including
         // when their SQLite connection was opened prior to this migration.
         root_operation_budget::register_writer_fence(&conn)?;
+        use rusqlite::functions::FunctionFlags;
+        conn.create_scalar_function(
+            "mw_fold_project_title",
+            1,
+            FunctionFlags::SQLITE_UTF8
+                | FunctionFlags::SQLITE_DETERMINISTIC
+                | FunctionFlags::SQLITE_INNOCUOUS,
+            |context| Ok(context.get::<String>(0)?.to_lowercase()),
+        )?;
         conn.busy_timeout(Duration::from_secs(5))?;
         // Keep the pre-WAL source check on one read snapshot: a concurrent
         // migration must not pair an old version with newly committed objects.
@@ -1346,6 +1355,25 @@ impl Store {
         cursor: Option<&ProjectCursor>,
         limit: usize,
     ) -> Result<ProjectPage> {
+        self.project_summary_page(cursor, limit, None)
+    }
+
+    pub fn search_project_summaries(
+        &self,
+        query: &str,
+        cursor: Option<&ProjectCursor>,
+        limit: usize,
+    ) -> Result<ProjectPage> {
+        let query = query.trim().to_lowercase();
+        self.project_summary_page(cursor, limit, Some(query.as_str()))
+    }
+
+    fn project_summary_page(
+        &self,
+        cursor: Option<&ProjectCursor>,
+        limit: usize,
+        title_query: Option<&str>,
+    ) -> Result<ProjectPage> {
         let limit = limit.clamp(1, 100);
         let fetch_limit = limit.saturating_add(1);
         let mut rows = Vec::new();
@@ -1354,7 +1382,8 @@ impl Store {
             let mut stmt = self.conn.prepare(
                 "SELECT id,generation,revision,title,updated_at
                  FROM projects
-                 WHERE updated_at < ?1 OR (updated_at = ?1 AND id > ?2)
+                 WHERE (updated_at < ?1 OR (updated_at = ?1 AND id > ?2))
+                   AND (?4 IS NULL OR instr(mw_fold_project_title(title), ?4) > 0)
                  ORDER BY updated_at DESC,id ASC
                  LIMIT ?3",
             )?;
@@ -1362,7 +1391,8 @@ impl Store {
                 params![
                     &cursor.updated_at,
                     cursor.id.to_string(),
-                    fetch_limit as i64
+                    fetch_limit as i64,
+                    title_query
                 ],
                 |row| {
                     Ok((
@@ -1381,10 +1411,11 @@ impl Store {
             let mut stmt = self.conn.prepare(
                 "SELECT id,generation,revision,title,updated_at
                  FROM projects
+                 WHERE ?2 IS NULL OR instr(mw_fold_project_title(title), ?2) > 0
                  ORDER BY updated_at DESC,id ASC
                  LIMIT ?1",
             )?;
-            let mapped = stmt.query_map([fetch_limit as i64], |row| {
+            let mapped = stmt.query_map(params![fetch_limit as i64, title_query], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,

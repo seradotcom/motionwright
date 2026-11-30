@@ -20,6 +20,7 @@ use uuid::Uuid;
 pub const DEFAULT_PROJECT_PAGE_SIZE: usize = 20;
 pub const MAX_PROJECT_PAGE_SIZE: usize = 100;
 const MAX_CURSOR_TIMESTAMP_BYTES: usize = 128;
+const MAX_PROJECT_QUERY_CHARS: usize = 160;
 
 fn default_page_size() -> usize {
     DEFAULT_PROJECT_PAGE_SIZE
@@ -32,6 +33,8 @@ pub struct ListProjectsRequest {
     pub cursor: Option<ProjectCursor>,
     #[serde(default = "default_page_size")]
     pub limit: usize,
+    #[serde(default)]
+    pub query: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -188,13 +191,27 @@ pub fn list_projects(
     {
         return Err("The project page cursor is invalid; refresh the library.".into());
     }
+    let query = request
+        .query
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if query.is_some_and(|value| {
+        value.chars().count() > MAX_PROJECT_QUERY_CHARS || value.chars().any(char::is_control)
+    }) {
+        return Err("Project searches must contain at most 160 visible characters.".into());
+    }
     // The existing index reads metadata columns, not document_json. A damaged
     // document therefore remains listed alongside healthy records. Corrupt
     // index columns can still make Store reject a page; do not hide that error
     // or attempt a second SQL implementation here.
-    let page = service
-        .project_summaries(request.cursor.as_ref(), request.limit)
-        .map_err(|error| format!("The project index could not be read: {error}"))?;
+    let page = match query {
+        Some(value) => {
+            service.search_project_summaries(value, request.cursor.as_ref(), request.limit)
+        }
+        None => service.project_summaries(request.cursor.as_ref(), request.limit),
+    }
+    .map_err(|error| format!("The project index could not be read: {error}"))?;
     Ok(ProjectLibraryPage {
         items: page.items.into_iter().map(Into::into).collect(),
         next_cursor: page.next_cursor,
@@ -235,6 +252,7 @@ mod tests {
             ListProjectsRequest {
                 cursor: None,
                 limit,
+                query: None,
             },
         )
         .unwrap()
@@ -313,7 +331,15 @@ mod tests {
             .collect::<BTreeSet<_>>();
         let mut cursor = first.next_cursor;
         while cursor.is_some() {
-            let page = list_projects(&reopened, ListProjectsRequest { cursor, limit: 2 }).unwrap();
+            let page = list_projects(
+                &reopened,
+                ListProjectsRequest {
+                    cursor,
+                    limit: 2,
+                    query: None,
+                },
+            )
+            .unwrap();
             assert_eq!(page.truncated, page.next_cursor.is_some());
             for item in page.items {
                 assert!(found.insert(item.id));
@@ -352,13 +378,15 @@ mod tests {
         let default: ListProjectsRequest = serde_json::from_str("{}").unwrap();
         assert_eq!(default.limit, DEFAULT_PROJECT_PAGE_SIZE);
         assert!(default.cursor.is_none());
+        assert!(default.query.is_none());
         for limit in [0, MAX_PROJECT_PAGE_SIZE + 1] {
             assert!(
                 list_projects(
                     &service,
                     ListProjectsRequest {
                         cursor: None,
-                        limit
+                        limit,
+                        query: None,
                     }
                 )
                 .is_err()
@@ -373,6 +401,7 @@ mod tests {
                         id: Uuid::new_v4()
                     }),
                     limit: 20,
+                    query: None,
                 }
             )
             .is_err()

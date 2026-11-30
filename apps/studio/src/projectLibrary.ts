@@ -32,6 +32,7 @@ export interface ProjectLibraryPage {
 export interface ListProjectsRequest {
   cursor: ProjectLibraryCursor | null;
   limit: number;
+  query?: string;
 }
 
 export interface OpenProjectRequest {
@@ -114,7 +115,10 @@ export async function listProjectLibrary(
     throw new Error("Project pages must contain between 1 and 100 entries.");
   }
   const after = request.cursor == null ? null : cursor(request.cursor);
-  const page = parseProjectLibraryPage(await call("list_projects", { request: { cursor: after, limit } }));
+  const query = request.query?.trim();
+  const page = parseProjectLibraryPage(await call("list_projects", {
+    request: { cursor: after, limit, ...(query ? { query } : {}) },
+  }));
   if (page.items.length > limit || (after && page.next_cursor &&
       page.next_cursor.id === after.id && page.next_cursor.updated_at === after.updated_at)) {
     throw new Error("The project page did not advance; refresh the library.");

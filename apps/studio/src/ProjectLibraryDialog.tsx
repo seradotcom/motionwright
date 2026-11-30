@@ -1,4 +1,4 @@
-import { Folder, FolderOpen, MoveRight, Play, Plus, X } from "lucide-react";
+import { Folder, FolderOpen, MoveRight, Play, Plus, Search, X } from "lucide-react";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -93,8 +93,14 @@ export function ProjectLibraryDialog({
   const operationRequest = useRef(0);
   const operationRef = useRef<Opening | null>(null);
   const [items, setItems] = useState<ProjectLibrarySummary[]>([]);
-  const currentItem = items.find(item => item.id === currentProjectId?.toLowerCase());
-  const orderedItems = currentItem ? [currentItem, ...items.filter(item => item !== currentItem)] : items;
+  const [search, setSearch] = useState("");
+  const [resultQuery, setResultQuery] = useState("");
+  const [hasSavedProjects, setHasSavedProjects] = useState(false);
+  const searchTerm = search.trim();
+  const visibleItems = resultQuery === searchTerm ? items : [];
+  const currentItem = visibleItems.find(item => item.id === currentProjectId?.toLowerCase());
+  const orderedItems = currentItem
+    ? [currentItem, ...visibleItems.filter(item => item !== currentItem)] : visibleItems;
   const coverCandidates = useMemo(() => {
     if (!open || !currentProject || currentItem?.id !== currentProject.id.toLowerCase()
       || currentItem.generation !== currentProject.generation.toLowerCase()
@@ -125,7 +131,7 @@ export function ProjectLibraryDialog({
   const unresolvedCreation = creationLimited || Boolean(creationError)
     || creationCopies.some(copy => !copy.value || copy.value.phase === "unconfirmed");
 
-  const readPage = useCallback(async (after: ProjectLibraryCursor | null, append: boolean) => {
+  const readPage = useCallback(async (after: ProjectLibraryCursor | null, append: boolean, query: string) => {
     const startedSession = session.current;
     const request = ++pageRequest.current;
     setLoading(append ? "more" : "refresh");
@@ -133,9 +139,13 @@ export function ProjectLibraryDialog({
     const current = () => visibleRef.current && session.current === startedSession
       && pageRequest.current === request;
     try {
-      const page = await callbacks.current.onList({ cursor: after, limit: DEFAULT_PROJECT_PAGE_SIZE });
+      const page = await callbacks.current.onList({
+        cursor: after, limit: DEFAULT_PROJECT_PAGE_SIZE, ...(query ? { query } : {}),
+      });
       if (!current()) return;
       setItems(previous => append ? appendProjectLibraryItems(previous, page.items) : page.items);
+      if (!query && !append) setHasSavedProjects(page.items.length > 0);
+      setResultQuery(query);
       setNextCursor(page.next_cursor);
       setLoaded(true);
     } catch (reason) {
@@ -163,7 +173,6 @@ export function ProjectLibraryDialog({
     setOperationError(null);
     if (!dialog.open) dialog.showModal();
     headingRef.current?.focus();
-    void readPage(null, false);
     return () => {
       session.current++;
       pageRequest.current++;
@@ -172,7 +181,13 @@ export function ProjectLibraryDialog({
       const previous = returnFocusRef.current;
       if (previous?.isConnected && !dialog.contains(previous)) previous.focus();
     };
-  }, [open, readPage]);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => void readPage(null, false, searchTerm), searchTerm ? 180 : 0);
+    return () => window.clearTimeout(timer);
+  }, [open, readPage, searchTerm]);
 
   useEffect(() => {
     if (open && focusRetainedImports) retainedImportsRef.current?.focus();
@@ -327,7 +342,9 @@ export function ProjectLibraryDialog({
     catch (reason) { setOperationError(errorMessage(reason)); }
   }
 
-  const emptyLibrary = loaded && items.length === 0 && !loading && !pageFailure;
+  const pageReady = loaded && resultQuery === searchTerm;
+  const emptyLibrary = pageReady && !searchTerm && !visibleItems.length && !loading && !pageFailure;
+  const emptySearch = pageReady && Boolean(searchTerm) && !visibleItems.length && !loading && !pageFailure;
   const createExample = onCreate && <button type="button" className="project-library-button project-library-example"
     disabled={busy || unresolvedCreation} onClick={() => void createProject(undefined, true)}>
     <Play size={14} aria-hidden="true" /> Create editable motion example
@@ -391,14 +408,30 @@ export function ProjectLibraryDialog({
         {notice && <p className="project-library-notice" role="status">{notice}</p>}
         <div className="project-library-list-heading">
           <h3>Saved projects</h3>
-          <button type="button" className="project-library-button" onClick={() => void readPage(null, false)}
+          <button type="button" className="project-library-button" onClick={() => void readPage(null, false, searchTerm)}
             disabled={busy || loading !== null}>Refresh</button>
         </div>
+        {hasSavedProjects && <label className="project-library-search">
+          <Search size={15} aria-hidden="true" />
+          <input type="search" aria-label="Search saved projects" placeholder="Search saved projects"
+            maxLength={160} autoComplete="off" value={search} disabled={busy} onChange={event => {
+              const value = event.target.value;
+              if (value.trim() !== searchTerm) {
+                pageRequest.current++;
+                setLoading("refresh");
+                setPageFailure(null);
+              }
+              setSearch(value);
+            }} />
+        </label>}
         <p className="project-library-list-status" role="status" aria-live="polite">
-          {loading === "refresh" ? "Refreshing saved projects…"
+          {loading === "refresh" ? searchTerm ? "Searching saved projects…" : "Refreshing saved projects…"
             : loading === "more" ? "Loading more projects…"
-              : loaded ? items.length ? `${items.length} ${items.length === 1 ? "project" : "projects"} shown${nextCursor ? ", more available" : ""}.` : null
-                : pageFailure ? "The project index could not be loaded." : "Loading saved projects…"}
+              : pageFailure ? "The project index could not be loaded."
+                : emptySearch ? "No projects match your search."
+                  : pageReady ? visibleItems.length
+                    ? `${visibleItems.length} ${visibleItems.length === 1 ? "project" : "projects"} shown${nextCursor ? ", more available" : ""}.` : null
+                    : "Loading saved projects…"}
         </p>
         {pageFailure && (
           <section className="project-library-error" role="alert">
@@ -406,7 +439,7 @@ export function ProjectLibraryDialog({
             <p>{pageFailure.message}</p>
             <button type="button" className="project-library-button"
               disabled={busy || loading !== null}
-              onClick={() => void readPage(pageFailure.cursor, pageFailure.append)}>Retry loading projects</button>
+              onClick={() => void readPage(pageFailure.cursor, pageFailure.append, searchTerm)}>Retry loading projects</button>
           </section>
         )}
         {emptyLibrary && (
@@ -416,7 +449,7 @@ export function ProjectLibraryDialog({
             {createExample}
           </div>
         )}
-        {items.length > 0 && (
+        {visibleItems.length > 0 && (
           <ul className="project-library-list" aria-label="Saved projects" aria-busy={loading !== null}>
             {orderedItems.map(item => {
               const selected = item.id === currentProjectId?.toLowerCase();
@@ -460,9 +493,9 @@ export function ProjectLibraryDialog({
             })}
           </ul>
         )}
-        {nextCursor && !pageFailure && (
+        {pageReady && nextCursor && !pageFailure && (
           <button type="button" className="project-library-button project-library-more"
-            disabled={busy || loading !== null} onClick={() => void readPage(nextCursor, true)}>
+            disabled={busy || loading !== null} onClick={() => void readPage(nextCursor, true, searchTerm)}>
             {loading === "more" ? "Loading…" : "Load more projects"}
           </button>
         )}
