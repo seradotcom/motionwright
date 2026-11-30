@@ -36,6 +36,96 @@ def frame(scene):
 
 
 class InstalledAAC31ProofTests(unittest.TestCase):
+
+    def test_local_readback_binds_the_complete_request_before_observation(self):
+        run_local = getattr(installed, "run_local_readback", None)
+        self.assertIsNotNone(run_local, "explicit local readback entry point is missing")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "request.json"
+            request = {"retained_master": {"render_run_id": "123"}, "connection": "/owner/connection.json"}
+            raw = json.dumps(request).encode()
+            path.write_bytes(raw)
+            digest = sha256(raw).hexdigest()
+            with (patch.object(installed.sys, "platform", "linux"), patch.dict(os.environ, {}, clear=True),
+                  patch.object(installed, "_observe_installed", return_value={"readback": True}) as observe):
+                self.assertEqual(run_local(path, request_sha256=digest), {"readback": True})
+                self.assertTrue(observe.call_args.kwargs["verify_retained_original"])
+                self.assertEqual(observe.call_args.kwargs["local_request_sha256"], digest)
+                self.assertEqual(observe.call_args.args[:2], (path, request))
+                observe.reset_mock()
+                with self.assertRaisesRegex(ValueError, "local AAC31 request digest differs"):
+                    run_local(path, request_sha256="0" * 64)
+                with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+                    with self.assertRaisesRegex(ValueError, "local Linux"):
+                        run_local(path, request_sha256=digest)
+                path.write_bytes(b"{}")
+                with self.assertRaisesRegex(ValueError, "retained AAC31"):
+                    run_local(path, request_sha256=sha256(b"{}").hexdigest())
+                observe.assert_not_called()
+
+    def test_local_readback_does_not_admit_the_actions_entry_point(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "request.json"
+            source_sha = "a" * 40
+            path.write_bytes(json.dumps({"source_sha": source_sha}).encode())
+            with (patch.object(installed.sys, "platform", "linux"),
+                  patch.dict(os.environ, {}, clear=True),
+                  patch.object(installed, "_observe_installed", return_value={"actions": True}) as observe):
+                with self.assertRaisesRegex(ValueError, "original Linux Actions execution"):
+                    installed.run_installed(path, verify_retained_original=True)
+                observe.assert_not_called()
+                with patch.dict(os.environ, {
+                    "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": source_sha,
+                }):
+                    self.assertEqual(installed.run_installed(path, verify_retained_original=True), {"actions": True})
+                self.assertNotIn("local_request_sha256", observe.call_args.kwargs)
+
+    def test_local_phase_selection_cannot_dispatch_or_inspect_delivery(self):
+        binding = {"pid": 9001, "window": "0x42", "start_time": "100"}
+        digest = "a" * 64
+        arguments = (binding, time.monotonic() + 90, Mock(), Mock(), Mock())
+        with patch.object(installed, "observe_stage", return_value={}) as stage:
+            for phase in ("play-retained", "reopen"):
+                installed.observe_window(Path("request"), Path("evidence"), phase, *arguments,
+                                         local_request_sha256=digest)
+            self.assertEqual([c.args[2] for c in stage.call_args_list], [
+                "open-project-play-retained", "navigate-play-retained", "play-retained",
+                "open-project-reopen", "navigate-reopen", "reopen",
+            ])
+            self.assertTrue(all(c.kwargs["local_request_sha256"] == digest for c in stage.call_args_list))
+            stage.reset_mock()
+            for phase, inspect in (("render", False), ("reopen", True)):
+                with self.assertRaisesRegex(ValueError, "local AAC31 phase"):
+                    installed.observe_window(Path("request"), Path("evidence"), phase, *arguments,
+                                             inspect_delivery=inspect, local_request_sha256=digest)
+            stage.assert_not_called()
+
+    def test_local_worker_checks_digest_and_phase_before_any_ui(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "request.json"
+            request = {"retained_master": {"render_run_id": "123"}, "connection": "/owner/connection.json"}
+            raw = json.dumps(request).encode()
+            path.write_bytes(raw)
+            args = ["aac31", "--request", str(path), "--binding", "{}", "--seconds", "30",
+                    "--local-readback-request-sha256", sha256(raw).hexdigest()]
+            with (patch.object(installed.sys, "platform", "linux"), patch.dict(os.environ, {}, clear=True),
+                  patch.object(installed, "worker", return_value={}) as worker):
+                for phase in ("create", "render", "check-source", "inspect-delivery", "navigate-render"):
+                    with patch.object(sys, "argv", args + ["--worker", phase]):
+                        with self.assertRaisesRegex(ValueError, "local AAC31 phase"):
+                            installed.main()
+                worker.assert_not_called()
+                with patch.object(sys, "argv", args + ["--worker", "reopen"]), patch("builtins.print"):
+                    installed.main()
+                worker.assert_called_once_with(request, "reopen", {}, 30)
+                worker.reset_mock()
+                path.write_bytes(raw + b" ")
+                with patch.object(sys, "argv", args + ["--worker", "reopen"]):
+                    with self.assertRaisesRegex(ValueError, "local AAC31 request digest differs"):
+                        installed.main()
+                worker.assert_not_called()
+
     def test_readback_admits_only_the_current_package_or_the_exact_retained_origin(self):
         # Exercise source admission on Windows as well as Linux. No resource
         # limits, runner calls, CLI processes or installed binary are invoked.

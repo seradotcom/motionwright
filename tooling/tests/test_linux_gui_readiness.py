@@ -172,6 +172,17 @@ class NativeWindowAndBootstrapTests(unittest.TestCase):
                     str(connection) if enabled else None,
                 )
 
+    def test_public_launcher_keeps_the_actions_guard_for_explicit_connection(self):
+        connection = self.root / "motionwright-connection.json"
+        connection.write_text("{}", encoding="utf-8")
+        for context in ({}, {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ATTEMPT": "2"}):
+            with self.subTest(context=context), patch.dict(os.environ, context, clear=True), patch.object(
+                gui, "_run_probe",
+            ) as launch:
+                with self.assertRaisesRegex(RuntimeError, "original CI owner connection"):
+                    gui.run_probe(self.app, self.root / "isolated", seconds=2, owner_connection=connection)
+                launch.assert_not_called()
+
     def test_loader_observation_is_sampled_once_at_window_readiness(self):
         contexts = self.mock_launch(
             clock=[0.0, 0.1, 0.2],
