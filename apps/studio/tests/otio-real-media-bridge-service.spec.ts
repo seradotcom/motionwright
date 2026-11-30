@@ -260,6 +260,21 @@ test(flowTitle, async ({ page }, info) => {
     await expect(station).toBeVisible();
     await expect(station).toContainText(expectedMediaRefs + " bridge-declared verified source");
     await expect(page.getByLabel("Exact supported OTIO edits")).toContainText("End-trim");
+    const edits = station.getByLabel("Exact supported OTIO edits");
+    await expect(edits).toContainText("Current duration");
+    await expect(edits).toContainText("6 s");
+    await expect(edits).toContainText("Proposed duration");
+    await expect(edits).toContainText("5 s");
+    await page.getByLabel("OTIO review rationale").fill("This reason belongs to the discarded review");
+    await station.getByRole("button", { name: "Discard proposal" }).press("Enter");
+    await expect(page.getByLabel("Edited OTIO filename in bundle")).toBeFocused();
+    await expect(page.getByLabel("Edited OTIO filename in bundle")).toHaveValue("edited.otio");
+    await expect(page.getByRole("button", { name: "Preview edited OTIO with verified media" })).toBeDisabled();
+    await expect(page.getByLabel("OTIO imported cut preview JSON")).toHaveValue(rawProposal);
+    expect(await service.project(current.id)).toEqual(current);
+    await page.getByRole("button", { name: "Review bounded changes" }).click();
+    await expect(station.getByRole("heading", { name: "Proposed cut", exact: true })).toBeFocused();
+    await expect(page.getByLabel("OTIO review rationale")).toHaveValue("");
     const commit = page.getByRole("button", { name: /Commit reviewed OTIO cut/ });
     await expect(commit).toBeDisabled();
 

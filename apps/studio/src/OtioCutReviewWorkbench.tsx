@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightLeft, FileCheck2 } from "lucide-react";
 import { revealDeliverySection } from "./deliveryNavigation";
 import { sameProjectRevision } from "./projectMutation";
-import type { Change, Project } from "./types";
+import type { Change, Project, RationalTime } from "./types";
 import {
   checkOtioMediaRuntime, chooseBundleExportDestination, chooseOtioMediaBundleFolder, exportPortableOtioMediaBundle,
   OtioBridgePreflightError, OtioBridgeUnsettledError, previewInstalledOtioMediaCut, readOtioBridgeStatus,
@@ -14,6 +14,11 @@ import {
   type OtioEditPreview, type OtioOwnerCutReview,
 } from "./otioCutReview";
 
+type ProposalOrigin = "json" | "file" | "bundle";
+
+const discardedMessage = "Proposal discarded.";
+const exactDuration = ({num,den}:RationalTime) => den==="1" ? num+" s" : num+"/"+den+" s";
+
 /** A review station inside the existing Deliver work surface, not an NLE or
  * an external-file executor. A source-verified Python bridge precedes it. */
 export default function OtioCutReviewWorkbench({
@@ -22,17 +27,26 @@ export default function OtioCutReviewWorkbench({
   project:Project;commit:(change:Change)=>Promise<Project>;
   busy:boolean;desktopMode:boolean;
 }){
-  const scope=[project.id,project.generation,project.revision].join(":");
+  const branchScope=JSON.stringify([project.id,project.generation,project.active_branch]);
+  const scope=JSON.stringify([branchScope,project.revision]);
   const latest=useRef(scope);latest.current=scope;
   const [raw,setRaw]=useState("");
-  const [selected,setSelected]=useState<{scope:string;preview:OtioEditPreview}|null>(null);
-  const [committedRevision,setCommittedRevision]=useState<number|null>(null);
+  const [selected,setSelected]=useState<{scope:string;preview:OtioEditPreview;origin:ProposalOrigin}|null>(null);
+  const [committedCut,setCommittedCut]=useState<{branchScope:string;revision:number}|null>(null);
   const proposalHeading=useRef<HTMLHeadingElement>(null);
   const commitReceipt=useRef<HTMLParagraphElement>(null);
+  const jsonTrigger=useRef<HTMLButtonElement>(null);
+  const proposalFile=useRef<HTMLInputElement>(null);
+  const bundleFilename=useRef<HTMLInputElement>(null);
+  const [discarded,setDiscarded]=useState<{scope:string;origin:ProposalOrigin}|null>(null);
   const [reviewer,setReviewer]=useState("");
+  useEffect(()=>setReviewer(""),[branchScope]);
   const [rationale,setRationale]=useState("");
   const [losses,setLosses]=useState(false);
   const [anchors,setAnchors]=useState(false);
+  const resetApproval=useCallback(()=>{
+    setRationale("");setLosses(false);setAnchors(false);setDiscarded(null);
+  },[]);
   const [working,setWorking]=useState(false);
   const [fileLoading,setFileLoading]=useState(false);
   const [bridgeInspecting,setBridgeInspecting]=useState(false);
@@ -74,12 +88,12 @@ export default function OtioCutReviewWorkbench({
   const operationBusy=busy||working||fileLoading||bridgeInspecting||exportingBundle||pickingBundle||checkingRuntime||checkingBridgeStatus;
   useEffect(()=>{
     fileAttempt.current++;
-    setSelected(null);setLosses(false);setAnchors(false);
+    setSelected(null);resetApproval();
     setStatus(null);setError(null);setWorking(false);setFileLoading(false);
     setBridgeInspecting(false);setPickingBundle(false);setCheckingBridgeStatus(false);
     setExportingBundle(false);
     setExportAttempted(false);setExportRights(false);
-  },[scope]);
+  },[scope,resetApproval]);
   const videoAssets=useMemo(()=>project.assets.filter(asset=>
     asset.media_type==="video/mp4"&&/^[0-9a-f]{64}$/.test(asset.content_sha256??"")),[project.assets]);
   useEffect(()=>{
@@ -99,7 +113,7 @@ export default function OtioCutReviewWorkbench({
     const attempt=++fileAttempt.current;
     setExportingBundle(true);setExportAttempted(true);
     setError(null);setStatus(null);setSelected(null);
-    setLosses(false);setAnchors(false);
+    resetApproval();
     try{
       const receipt=await exportPortableOtioMediaBundle(project,{
         destination:exportDestination,reviewer_declaration:exportReviewer,
@@ -131,7 +145,7 @@ export default function OtioCutReviewWorkbench({
   };
   const changeBundlePath=(path:string)=>{
     setBundlePath(path);setRaw("");setSelected(null);
-    setLosses(false);setAnchors(false);setError(null);setStatus(null);
+    resetApproval();setError(null);setStatus(null);
   };
   const checkRuntime=async()=>{
     if(!desktopMode||operationBusy)return;
@@ -163,7 +177,8 @@ export default function OtioCutReviewWorkbench({
     }
   };
   const changeExportDestination=(path:string)=>{
-    setExportDestination(path);setExportAttempted(false);setSelected(null);setStatus(null);setError(null);
+    setExportDestination(path);setExportAttempted(false);setSelected(null);
+    resetApproval();setStatus(null);setError(null);
   };
   const chooseBundlePath=async(kind:"source"|"destination")=>{
     if(!desktopMode||operationBusy)return;
@@ -190,7 +205,7 @@ export default function OtioCutReviewWorkbench({
        ||(cutOrigin==="kdenlive"&&!receivedCut.trim())||inspectionAttempted||previewBlocked)return;
     const selectedScope=scope;
     const attempt=++fileAttempt.current;
-    setSelected(null);setRaw("");setLosses(false);setAnchors(false);
+    setSelected(null);setRaw("");resetApproval();
     inspectedSelections.current.add(inspectionKey);
     setError(null);setStatus(null);setBridgeInspecting(true);
     try{
@@ -199,8 +214,8 @@ export default function OtioCutReviewWorkbench({
       if(latest.current!==selectedScope||fileAttempt.current!==attempt)return;
       const preview=inspectOtioCutPreview(project,JSON.stringify(returned.preview));
       setRaw(JSON.stringify(preview));
-      setCommittedRevision(null);
-      setSelected({scope:selectedScope,preview});
+      setCommittedCut(null);
+      setSelected({scope:selectedScope,preview,origin:"bundle"});
       setStatus("The installed bridge verified "+returned.media_refs_verified+
         " original media reference(s) against this saved source. Review the proposed cut and every property loss before your one explicit Save. No media or editor was imported."+
         (returned.input_profile==="kdenlive-otio-pair"
@@ -219,14 +234,14 @@ export default function OtioCutReviewWorkbench({
     if(operationBusy)return;
     const selectedScope=scope;
     const attempt=++fileAttempt.current;
-    setRaw("");setSelected(null);setLosses(false);setAnchors(false);
+    setRaw("");setSelected(null);resetApproval();
     setError(null);setStatus(null);setFileLoading(true);
     try{
       const result=await readOtioCutProposalFile(project,file);
       if(latest.current!==selectedScope||fileAttempt.current!==attempt)return;
       setRaw(result.text);
-      setCommittedRevision(null);
-      setSelected({scope:selectedScope,preview:result.preview});
+      setCommittedCut(null);
+      setSelected({scope:selectedScope,preview:result.preview,origin:"file"});
       setStatus("Loaded "+file.name+" as a bounded review proposal. Confirm losses and the requested cut before committing. No source media, editor or effect was imported.");
     }catch(reason){
       if(latest.current===selectedScope&&fileAttempt.current===attempt)
@@ -239,19 +254,31 @@ export default function OtioCutReviewWorkbench({
     if(operationBusy)return;
     fileAttempt.current++;
     setError(null);setStatus(null);setSelected(null);
+    resetApproval();
     try {
       const preview=inspectOtioCutPreview(project,raw);
-      setCommittedRevision(null);
-      setSelected({scope,preview});
-      setLosses(false);setAnchors(false);
+      setCommittedCut(null);
+      setSelected({scope,preview,origin:"json"});
     }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
   };
   const current=selected?.scope===scope;
-  const cutSaved=committedRevision===project.revision;
+  const cutSaved=committedCut?.branchScope===branchScope&&committedCut.revision===project.revision;
   useLayoutEffect(()=>{
     const target=current?proposalHeading.current:cutSaved?commitReceipt.current:null;
     if(target)revealDeliverySection(target);
-  },[current,selected,cutSaved]);
+    if(discarded?.scope!==scope)return;
+    const source=discarded.origin==="json"?jsonTrigger.current
+      :discarded.origin==="file"?proposalFile.current:bundleFilename.current;
+    if(source)revealDeliverySection(source);
+  },[current,selected,cutSaved,discarded,scope]);
+  const discard=()=>{
+    if(!selected||!current||operationBusy)return;
+    setSelected(null);
+    resetApproval();
+    setDiscarded({scope,origin:selected.origin});
+    setError(null);
+    setStatus(null);
+  };
   const approved=!!(current&&losses&&(!absolute||anchors)&&
     reviewer.trim()&&rationale.trim()&&desktopMode&&!operationBusy);
   const apply=async()=>{
@@ -269,15 +296,15 @@ export default function OtioCutReviewWorkbench({
       if(!sameProjectRevision(saved,{
         id:project.id,generation:project.generation,active_branch:project.active_branch,revision:project.revision+1,
       }))throw new Error("The cut save returned a different revision. Read the project journal before using this proposal again.");
-      setCommittedRevision(saved.revision);
-      if(latest.current===scope)setSelected(null);
+      setCommittedCut({branchScope,revision:saved.revision});
+      if(latest.current===scope){setSelected(null);resetApproval();}
     }catch(reason){
       if(latest.current===scope)setError(reason instanceof Error?reason.message:String(reason));
     }finally{
       if(latest.current===scope)setWorking(false);
     }
   };
-  const names=new Map(project.scenes.map(scene=>[scene.id,scene.name]));
+  const originalScenes=new Map(project.scenes.map((scene,index)=>[scene.id,{scene,index}]));
   return <section id="delivery-otio-cut-review" className="portable-project otio-cut-review" tabIndex={-1} aria-label="OTIO owner cut review">
     <header className="portable-heading">
       <div>
@@ -467,7 +494,7 @@ export default function OtioCutReviewWorkbench({
           onChange={event=>{
             fileAttempt.current++;
             setCutOrigin(event.target.value==="kdenlive"?"kdenlive":"motionwright");
-            setRaw("");setSelected(null);setLosses(false);setAnchors(false);
+            setRaw("");setSelected(null);resetApproval();
             setError(null);setStatus(null);
           }}>
           <option value="motionwright">OTIO preserving Motionwright metadata</option>
@@ -489,20 +516,22 @@ export default function OtioCutReviewWorkbench({
             disabled={operationBusy}
             onChange={event=>{
               fileAttempt.current++;setReceivedCut(event.target.value);setRaw("");setSelected(null);
-              setLosses(false);setAnchors(false);setError(null);setStatus(null);
+              resetApproval();setError(null);setStatus(null);
             }}/>
         </label>
       </>}
       <label>
         <span className="field-label">Edited OTIO file inside that bundle</span>
-        <input type="text" aria-label="Edited OTIO filename in bundle" value={editedCut}
+        <input ref={bundleFilename} type="text" aria-label="Edited OTIO filename in bundle" value={editedCut}
           maxLength={160} autoComplete="off" spellCheck={false}
           placeholder="edited.otio" disabled={operationBusy}
           onChange={event=>{
             fileAttempt.current++;setEditedCut(event.target.value);setSelected(null);
-            setLosses(false);setAnchors(false);setError(null);setStatus(null);
+            resetApproval();setError(null);setStatus(null);
           }}/>
       </label>
+      {discarded?.scope===scope&&discarded.origin==="bundle"&&
+        <p role="status" className="portable-runtime-note">{discardedMessage}</p>}
       <button type="button" className="button"
         disabled={!desktopMode||operationBusy
           ||!bundlePath.trim()||!editedCut.trim()
@@ -523,7 +552,7 @@ export default function OtioCutReviewWorkbench({
       </div>
       <label>
         <span className="field-label">Select the generated OTIO bridge proposal</span>
-        <input type="file" accept=".json,application/json"
+        <input ref={proposalFile} type="file" accept=".json,application/json"
           aria-label="OTIO bridge proposal JSON file"
           disabled={operationBusy}
           onChange={event=>{
@@ -532,6 +561,8 @@ export default function OtioCutReviewWorkbench({
             if(file)void loadProposalFile(file);
           }}/>
       </label>
+      {discarded?.scope===scope&&discarded.origin==="file"&&
+        <p role="status" className="portable-runtime-note">{discardedMessage}</p>}
       <label>
         <span className="field-label">Source-bound OTIO preview JSON (manual alternative)</span>
         <textarea aria-label="OTIO imported cut preview JSON" rows={5} spellCheck={false}
@@ -540,17 +571,19 @@ export default function OtioCutReviewWorkbench({
           disabled={operationBusy} onChange={event=>{
             fileAttempt.current++;
             setRaw(event.target.value);setSelected(null);
-            setLosses(false);setAnchors(false);setError(null);setStatus(null);
+            resetApproval();setError(null);setStatus(null);
           }}/>
       </label>
-      <button type="button" className="button" disabled={!raw.trim()||operationBusy}
+      <button ref={jsonTrigger} type="button" className="button" disabled={!raw.trim()||operationBusy}
         onClick={inspect}><FileCheck2 size={14} aria-hidden="true"/> {fileLoading?"Reading original proposal…":"Review bounded changes"}</button>
+      {discarded?.scope===scope&&discarded.origin==="json"&&
+        <p role="status" className="portable-runtime-note">{discardedMessage}</p>}
     </div>
     {!desktopMode&&<p className="portable-runtime-note" role="status">
       Browser demo: proposals can be inspected, never committed.
     </p>}
     {cutSaved&&<p role="status" tabIndex={-1} ref={commitReceipt} className="otio-commit-result">
-      Reviewed cut saved as r{committedRevision}.
+      Reviewed cut saved as r{committedCut?.revision}.
     </p>}
     {current&&selected&&<section aria-label="OTIO proposed revision" className="portable-plan">
       <div className="portable-operation-copy">
@@ -567,18 +600,28 @@ export default function OtioCutReviewWorkbench({
         </details>
       </div>
       <ol className="otio-cut-order" aria-label="Proposed final scene order">
-        {selected.preview.proposed_scene_order.map((id,index)=><li key={id}>
-          <span className="mono">{String(index+1).padStart(2,"0")}</span>
-          <span>{names.get(id)??"Unknown original scene"}</span>
-          <span className="field-label">was {project.scenes.findIndex(scene=>scene.id===id)+1}</span>
-        </li>)}
+        {selected.preview.proposed_scene_order.map((id,index)=>{
+          const original=originalScenes.get(id)!;
+          return <li key={id}>
+            <span className="otio-cut-position">{index+1}</span>
+            <span>{original.scene.name}</span>
+            {original.index!==index&&<span>Was {original.index+1}</span>}
+          </li>;
+        })}
       </ol>
       <ul aria-label="Exact supported OTIO edits" className="otio-cut-edits">
-        {selected.preview.native_change_proposals.map((operation,index)=><li key={index}>
-          {operation.type==="move_scene"
-            ? `Move ${names.get(operation.scene_id)} to position ${operation.to_index+1}`
-            : `End-trim ${names.get(operation.scene_id)} to ${operation.duration.num}/${operation.duration.den} seconds`}
-        </li>)}
+        {selected.preview.native_change_proposals.map(operation=>{
+          const {scene}=originalScenes.get(operation.scene_id)!;
+          return operation.type==="move_scene"
+            ? <li key={`move-${scene.id}`}>Move {scene.name} to position {operation.to_index+1}</li>
+            : <li key={`trim-${scene.id}`}>
+                End-trim {scene.name}
+                <dl className="otio-cut-durations">
+                  <div><dt>Current duration</dt><dd>{exactDuration(scene.duration)}</dd></div>
+                  <div><dt>Proposed duration</dt><dd>{exactDuration(operation.duration)}</dd></div>
+                </dl>
+              </li>;
+        })}
       </ul>
       <details open className="otio-import-limits">
         <summary>Import limits</summary>
@@ -605,8 +648,8 @@ export default function OtioCutReviewWorkbench({
         <div className="portable-actions">
           <button className="button button-primary" type="button" disabled={!approved}
             onClick={()=>void apply()}>{working?"Committing…":"Commit reviewed OTIO cut"}</button>
-          <button className="button" type="button" disabled={busy||working}
-            onClick={()=>{setSelected(null);setLosses(false);setAnchors(false);}}>Discard proposal</button>
+          <button className="button" type="button" disabled={operationBusy}
+            onClick={discard}>Discard proposal</button>
         </div>
       </div>
     </section>}
