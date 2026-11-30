@@ -33,14 +33,16 @@ async function discover(page:Page){
 }
 test("Deliver recovers original preview handles without rendering or requesting an effect grant",async({page})=>{
   const original=await discover(page);
-  await expect(page.getByRole("region",{name:"Saved Motion Canvas capture"})).toContainText("60 frames");
+  const panel = page.getByRole("region", { name: "Saved Motion Canvas capture" });
+  const found = panel.getByRole("status").filter({ hasText: "60 frames" });
+  await expect(found).toBeFocused();
   await page.getByRole("button",{name:"Reopen saved capture",exact:true}).click();
   const request=await last(page,"recover_saved_motion_capture");
   expect(request.args).toEqual({request:{project_id:original.inventory.project_id,generation:original.inventory.generation,
     revision:original.inventory.revision,deliverable_id:original.inventory.deliverable_id,receipt_id:receipt}});
   await page.evaluate(({id,value})=>window.__SAVED_MOTION__.resolve(id,value),{id:request.id,value:original.result});
   await expect.poll(()=>page.evaluate(()=>window.__SAVED_MOTION__.adopted().length)).toBe(1);
-  await expect(page.getByText("Saved native capture reopened:",{exact:false})).toBeVisible();
+  await expect(panel.getByRole("status").filter({ hasText: "Saved native capture reopened:" })).toBeFocused();
   const commands=await page.evaluate(()=>window.__SAVED_MOTION__.calls().map(call=>call.command));
   expect(commands).not.toContain("issue_effect_grant");
   expect(commands).not.toContain("render_motion_canvas");

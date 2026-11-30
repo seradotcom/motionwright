@@ -314,6 +314,26 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
         )
         .unwrap()
         .project;
+    let mut node = project.scenes[0]
+        .nodes
+        .iter()
+        .find(|node| node.kind == "rectangle")
+        .expect("seeded canvas shape")
+        .clone();
+    node.id = Uuid::new_v4();
+    node.parent_id = None;
+    let project = service
+        .apply(
+            project.id,
+            &project.stamp(),
+            "second-segment-shape",
+            &Change::AddCanvasNode {
+                scene_id: project.scenes[2].id,
+                node,
+            },
+        )
+        .unwrap()
+        .project;
     let profile = project.deliverables[0].id;
     let stamp = project.stamp();
     let mut options = original_options(&project);

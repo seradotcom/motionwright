@@ -1255,15 +1255,24 @@ export default function DeliveryProfiles({
     });
   };
 
-  const reopenSavedCapture = (hint:SavedMotionCaptureHint) => {
-    if(!selected||!renderReady)return;
-    void run("recover-capture",async()=>{
-      const gesture=prepareNativeDispatch("render");
-      const result=await recoverSavedMotionCapture(project,selected.id,hint,gesture.beforeDispatch);
-      if(!gesture.stillCurrent()){notePreviousNativeResult();return;}
-      onRenderEvidence(result);
-      setMessage("Saved native capture reopened: "+hint.frame_count+" original frames are ready for preview and MP4 preparation.");
+  const reopenSavedCapture = async (hint: SavedMotionCaptureHint): Promise<"reopened" | "unavailable" | "stale"> => {
+    if (!selected || !renderReady || deliveryOperationPending.current) return "stale";
+    let outcome: "reopened" | "unavailable" | "stale" = "unavailable";
+    await run("recover-capture", async () => {
+      const gesture = prepareNativeDispatch("render");
+      try {
+        const result = await recoverSavedMotionCapture(project, selected.id, hint, gesture.beforeDispatch);
+        if (!gesture.stillCurrent()) {
+          outcome = "stale";
+          return;
+        }
+        onRenderEvidence(result);
+        outcome = "reopened";
+      } catch {
+        if (!gesture.stillCurrent()) outcome = "stale";
+      }
     });
+    return outcome;
   };
 
   const inspectHybridSources = () => {
@@ -2148,10 +2157,9 @@ export default function DeliveryProfiles({
                 <div className="delivery-truth-note warning"><CircleDashed size={14} /> This revision has no scenes assigned to Motion Canvas.</div>
               )}
               {desktopMode && <SavedMotionCapturePanel project={project} deliverableId={selected.id}
-                blocked={!renderReady || (busy !== null && busy !== "continue-capture")}
+                blocked={!renderReady} busy={busy !== null}
                 continuing={busy === "continue-capture"} canContinue={admissionReady && !originalRender}
                 hasCurrentCapture={!!currentMotion} onRecover={reopenSavedCapture} onContinue={startNativeRender} />}
-              {busy==="recover-capture"&&<p role="status">Verifying the saved capture and its original frames...</p>}
               {currentMotion && currentMotion.segments.length > 1 && (
                 <div className="delivery-multi-source" role="region"
                   aria-label="Multi-segment native MLT source readiness">
