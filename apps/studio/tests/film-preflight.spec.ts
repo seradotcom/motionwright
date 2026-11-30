@@ -66,6 +66,7 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
         if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
           return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial));
         }
+        if (command === "native_production_admission") return { ...args?.request, blocked: null };
         if (command === "motion_canvas_preflight") {
           const request = args?.request as {
             project_id: string; generation: string; revision: number;
@@ -157,6 +158,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
         if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
           return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial));
         }
+        if (command === "native_production_admission") return { ...args?.request, blocked: null };
         if (command === "motion_canvas_preflight") {
           const request = args?.request as {
             project_id: string; generation: string; revision: number; deliverable_id: string;

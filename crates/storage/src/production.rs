@@ -184,6 +184,34 @@ fn query_receipts(
     Ok(result)
 }
 
+/// A new accounting root and a read-only admission check use the same
+/// committed-order predicate. A newer nonterminal row cannot settle an attempt.
+pub(super) fn native_production_admission_blocker(
+    conn: &rusqlite::Connection,
+    project_id: Uuid,
+) -> Result<Option<ProductionReceipt>> {
+    super::validate_production_receipt_order_integrity(conn, Some(project_id))?;
+    Ok(query_receipts(
+        conn,
+        "SELECT r.receipt_id,r.project_id,r.generation,r.revision,r.request_id,
+                r.request_sha256,r.command,r.stage,r.payload_json,r.created_at
+         FROM production_receipts AS r
+         JOIN production_receipt_order AS o ON o.receipt_id=r.receipt_id
+         WHERE r.project_id=?1 AND r.stage IN ('dispatching','outcome_unknown')
+           AND NOT EXISTS(
+             SELECT 1 FROM production_receipts AS terminal
+             JOIN production_receipt_order AS later ON later.receipt_id=terminal.receipt_id
+             WHERE terminal.project_id=r.project_id
+               AND terminal.request_id=r.request_id
+               AND later.sequence>o.sequence
+               AND terminal.stage IN ('completed','failed_known')
+           )
+         ORDER BY o.sequence DESC LIMIT 1",
+        [project_id.to_string()],
+    )?
+    .pop())
+}
+
 fn latest_otio_bridge_record(
     conn: &rusqlite::Connection,
     project_id: Uuid,
@@ -736,6 +764,61 @@ impl Store {
         };
         tx.commit()?;
         Ok(latest)
+    }
+
+    /// Read the gate for a new native accounting root at the requested project stamp.
+    pub fn native_production_admission_blocker(
+        &self,
+        project_id: Uuid,
+        generation: Uuid,
+        branch_id: Uuid,
+        revision: u64,
+    ) -> Result<Option<(ProductionReceipt, Option<String>)>> {
+        let tx = self.conn.unchecked_transaction()?;
+        let project = super::load_project_from_row(&tx, project_id)?;
+        if project.generation != generation {
+            return Err(StorageError::GenerationConflict);
+        }
+        if project.revision != revision {
+            return Err(StorageError::Conflict {
+                expected: revision,
+                actual: project.revision,
+            });
+        }
+        if project.active_branch != branch_id {
+            return Err(StorageError::Domain(DomainError::Invalid(
+                "Production admission branch is no longer current".into(),
+            )));
+        }
+        let blocker = native_production_admission_blocker(&tx, project_id)?;
+        let blocker = blocker
+            .map(|receipt| {
+                let operation_key = tx
+                    .query_row(
+                        "SELECT root.operation_key
+                 FROM production_operation_debits AS d
+                 JOIN production_operation_roots AS root
+                   ON root.project_id=d.project_id AND root.root_id=d.root_id
+                  AND root.generation=d.generation AND root.revision=d.revision
+                 WHERE d.project_id=?1 AND d.request_id=?2 AND d.generation=?3
+                   AND d.revision=?4 AND d.command=?5 AND d.request_sha256=?6",
+                        params![
+                            receipt.project_id.to_string(),
+                            receipt.request_id,
+                            receipt.generation.to_string(),
+                            i64::try_from(receipt.revision)
+                                .map_err(|_| StorageError::RequestReuse)?,
+                            receipt.command,
+                            receipt.request_sha256,
+                        ],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()?;
+                Ok::<_, StorageError>((receipt, operation_key))
+            })
+            .transpose()?;
+        tx.commit()?;
+        Ok(blocker)
     }
 
     /// Head of the committed local receipt stream, independent of wall time and

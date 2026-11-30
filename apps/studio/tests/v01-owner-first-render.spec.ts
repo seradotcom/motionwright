@@ -61,6 +61,7 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
         return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial));
       }
+      if (command === "native_production_admission") return { ...args?.request, blocked: null };
       if (command === "production_runtime_status") {
         const request = args?.request as {
           project_id: string; expected_generation: string; expected_revision: number;

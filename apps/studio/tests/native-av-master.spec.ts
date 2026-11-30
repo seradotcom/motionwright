@@ -129,6 +129,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
           return structuredClone(project);
         }
 
+        if (command === "native_production_admission") return { ...args?.request, blocked: null };
         if (command === "production_runtime_status") return {
           status: "ready", reason: null, expected_version: "1.0.0",
           observed_version: "1.0.0", version_compatible: true,
@@ -344,6 +345,7 @@ test("UI refuses to offer native mastering for incompatible measured voice durat
           return structuredClone(initial.project);
         }
 
+        if (cmd === "native_production_admission") return { ...args?.request, blocked: null };
         if (cmd === "production_runtime_status") return {
           status: "ready", reason: null, expected_version: "1.0.0",
           observed_version: "1.0.0", version_compatible: true,

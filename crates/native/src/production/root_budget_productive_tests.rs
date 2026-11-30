@@ -81,6 +81,21 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
     assert_eq!(job.state, ProductionJobState::OutcomeUnknown);
     assert_eq!(job.last_command, MOTION_RENDER_WAIT_RECEIPT);
     assert!(!job.artifact_available && !job.result_available);
+    let admission = reopened
+        .native_production_admission(motionwright_service::NativeProductionAdmissionScope {
+            project_id: project.id,
+            generation: project.generation,
+            branch_id: project.active_branch,
+            revision: project.revision,
+        })
+        .unwrap();
+    assert_eq!(
+        admission.blocked,
+        Some(motionwright_service::NativeProductionBlocker {
+            deliverable_id: Some(profile),
+            original_motion_request_id: Some(request_id),
+        })
+    );
 
     let pair = reopened
         .original_production_receipt_pair(project.id, &job.root_request_id)
@@ -88,9 +103,15 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
     let start_context = &pair[0].payload["original_motion_reopen"];
     assert_eq!(&pair[1].payload["original_motion_reopen"], start_context);
     assert_eq!(start_context["index"], 0);
-    assert_eq!(start_context["source"]["request_id"], request_id.to_string());
+    assert_eq!(
+        start_context["source"]["request_id"],
+        request_id.to_string()
+    );
     assert_eq!(start_context["source"]["deliverable_id"], json!(profile));
-    assert_eq!(start_context["source"]["options"], json!(original_options(project)));
+    assert_eq!(
+        start_context["source"]["options"],
+        json!(original_options(project))
+    );
     assert_eq!(start_context["source"]["total_frames"], 60);
     let root_id = serde_json::from_value(start_context["source"]["root_id"].clone()).unwrap();
     let root = reopened.root_operation_budget(project.id, root_id).unwrap();
@@ -1362,6 +1383,30 @@ async fn productive_shared_custody_retains_only_original_store_and_connection() 
             .unwrap();
     // Synthetic CLI transport, real dispatch receipts and SQLite debits.
     // This is not a physical renderer or pixel-acceptance test.
+    let second_window =
+        ProductionCoordinator::with_receipt_custody(service.clone(), connection.clone(), &custody)
+            .unwrap();
+    let claimed =
+        FullMotionRenderLease::claim(&renderer.active_motion_projects, project.id).unwrap();
+    let denied = second_window
+        .render_motion_canvas_segments(
+            project.id,
+            &project.stamp(),
+            "second-window",
+            deliverable,
+            &options,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(denied.code, ErrorCode::Conflict);
+    assert!(
+        service
+            .production_receipts(project.id, 10)
+            .unwrap()
+            .is_empty()
+    );
+    drop(claimed);
+
     let rendered = renderer
         .render_motion_canvas_segments(
             project.id,

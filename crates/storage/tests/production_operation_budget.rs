@@ -748,13 +748,33 @@ fn preexisting_unresolved_dispatch_blocks_new_root_in_same_project() {
     let original = dispatch(&project, Uuid::nil(), "original-legacy", one()).receipt;
     // Prior to creating a budget root, the historical receipt remains intact.
     store.append_production_receipt(original.clone()).unwrap();
-    store
+    let unknown = store
         .append_production_receipt(ProductionReceiptInput {
             stage: "outcome_unknown".into(),
             payload: json!({"outcome_known":false}),
             ..original.clone()
         })
         .unwrap();
+    let visible = store
+        .native_production_admission_blocker(
+            project.id,
+            project.generation,
+            project.active_branch,
+            project.revision,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(visible, (unknown, None));
+    assert!(
+        store
+            .native_production_admission_blocker(
+                project.id,
+                project.generation,
+                Uuid::nil(),
+                project.revision,
+            )
+            .is_err()
+    );
     assert!(
         store
             .create_root_operation_budget(RootOperationBudgetInput {
@@ -775,6 +795,17 @@ fn preexisting_unresolved_dispatch_blocks_new_root_in_same_project() {
             ..original
         })
         .unwrap();
+    assert!(
+        store
+            .native_production_admission_blocker(
+                project.id,
+                project.generation,
+                project.active_branch,
+                project.revision,
+            )
+            .unwrap()
+            .is_none()
+    );
     start_root(&mut store, &project, "new-after-known", ceilings(2));
 }
 #[test]

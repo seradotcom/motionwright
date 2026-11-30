@@ -75,6 +75,7 @@ async function installSyntheticSource(page:Page,invalidHeader=false){
         }
 
       calls.push(name);
+      if (name === "native_production_admission") return { ...args?.request, blocked: null };
       if(name==="production_runtime_status")return{
         status:"ready",reason:null,expected_version:"1.0.0",
         observed_version:"1.0.0",version_compatible:true,

@@ -48,6 +48,8 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
   expect(scenes.length).toBeGreaterThanOrEqual(2);
   // The ordinary master fixture explicitly selects its two MC contributions.
   profile.included_scene_ids = scenes.map(scene => scene.id);
+  const alternate = boot.project.deliverables[1];
+  if (unconfirmed) alternate.included_scene_ids = [...profile.included_scene_ids];
   const wavAsset = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const wavTrack = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
   const wavDigest = "a".repeat(64);
@@ -107,7 +109,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
         assemblies: Array<Record<string, unknown>>;
         exports: Array<Record<string, unknown>>;
         reviews: Array<Record<string, unknown>>; statusReads: string[]; effects: number; renders: number;
-        receiptState?: "missing" | "terminal" };
+        receiptState?: "full" | "missing" | "terminal" | "read_error" };
     };
     shim.__MULTI_AV__ = { sources: [], assemblies: [], exports: [], reviews: [], statusReads: [], effects: 0, renders: 0 };
     const saved = unconfirmed ? sessionStorage.getItem("synthetic-render-project") : null;
@@ -132,6 +134,22 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
           return structuredClone(initial.project);
         }
 
+        if (command === "native_production_admission") {
+          const scope = args?.request as {
+            project_id: string; generation: string; branch_id: string; revision: number;
+          };
+          if (scope.project_id !== initial.project.id || scope.generation !== initial.project.generation
+              || scope.branch_id !== initial.project.active_branch || scope.revision !== initial.project.revision) {
+            throw Error("The admission read was not bound to the selected revision.");
+          }
+          const state = shim.__MULTI_AV__.receiptState;
+          if (state === "read_error") throw Error("The saved attempt could not be read.");
+          const blocked = unconfirmed && renderRequest && state !== "terminal" ? {
+            deliverable_id: original.deliverable_id,
+            original_motion_request_id: state === "missing" ? null : renderRequest,
+          } : null;
+          return { ...scope, blocked };
+        }
         if (command === "production_runtime_status") return {
           status: "ready", reason: null, expected_version: "1.0.0",
           observed_version: "1.0.0", version_compatible: true,
@@ -313,6 +331,43 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     expect(afterReload.renders).toBe(0);
     expect(afterReload.effects).toBe(0);
     expect(afterReload.statusReads).toEqual([]);
+
+    // The next editor session has no browser wait record; the persisted
+    // admission fixture still describes the same original receipt.
+    await page.reload();
+    await page.getByRole("button", { name: "Deliver", exact: true }).click();
+    await expect(page.getByText("Saved native attempt needs review", { exact: true })).toBeVisible();
+    await expect(start).toBeVisible();
+    await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
+    const recheckAttempt = page.getByRole("button", { name: "Recheck saved attempt", exact: true });
+    await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "missing"; });
+    await recheckAttempt.press("Enter");
+    await expect(start).toHaveCount(0);
+    await expect(recheckAttempt).toBeFocused();
+    await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
+    await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "read_error"; });
+    await recheckAttempt.press("Enter");
+    await expect(page.getByText("Saved native attempts could not be checked", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
+    await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "full"; });
+    await recheckAttempt.press("Enter");
+    const alternateProfile = page.getByRole("button", { name: new RegExp(alternate.name) });
+    await alternateProfile.click();
+    await expect(page.getByText("Original profile: " + profile.name, { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
+    await start.press("Enter");
+    await expect(page.getByRole("heading", { name: "mc:original", exact: true })).toBeVisible();
+    const afterColdOpen = await page.evaluate(() => Reflect.get(window, "__MULTI_AV__"));
+    expect(afterColdOpen.renders).toBe(0);
+    expect(afterColdOpen.effects).toBe(0);
+    expect(afterColdOpen.statusReads).toEqual([]);
+    await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
+    await expect(start).toBeFocused();
+    await expect(alternateProfile).toHaveAttribute("aria-pressed", "true");
+    await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "terminal"; });
+    await recheckAttempt.press("Enter");
+    await expect(page.getByRole("button", { name: "Check Film projection", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
     return;
   }
   await expect(assemble).toBeVisible();

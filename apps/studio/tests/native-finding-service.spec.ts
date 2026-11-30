@@ -30,7 +30,7 @@ function installSyntheticNativeIpc(service:ScopedChangeService,projectId:string)
   const previews=new Map<string,{project:Project;profileId:string;frameCount:number;png:Buffer;sha256:string}>();
   service.invoke=async<T=unknown>(command:string,args:Record<string,unknown>={}):Promise<T>=>{
     const request=(args.request??{}) as Request;
-    const synthetic=command==="production_runtime_status"||command==="motion_canvas_preflight"||command==="render_motion_canvas"
+    const synthetic=command==="native_production_admission"||command==="production_runtime_status"||command==="motion_canvas_preflight"||command==="render_motion_canvas"
       ||command==="preview_native_frame"||command==="issue_effect_grant"&&request.effect==="render_local";
     if(!synthetic)return original<T>(command,args);
     calls.push({command,request:structuredClone(request)});
@@ -40,6 +40,10 @@ function installSyntheticNativeIpc(service:ScopedChangeService,projectId:string)
     const project=await original<Project>("get_project",{request:{project_id:projectId}});
     if(request.project_id!==project.id||request.generation!==project.generation||request.revision!==project.revision)
       throw new Error("Synthetic native IPC refused a stale source; real Project state was not changed.");
+    if(command==="native_production_admission"){
+      if(request.branch_id!==project.active_branch)throw new Error("Synthetic native IPC refused a stale branch.");
+      return { ...request, blocked:null } as T;
+    }
     if(command==="issue_effect_grant"){
       if(!request.subject)throw new Error("Synthetic native grant requires an explicit request subject.");
       const token="synthetic-render-only:"+randomUUID();issued.set(token,{project,subject:request.subject});return {token} as T;

@@ -80,6 +80,7 @@ test("synthetic native receipt remains scene/revision scoped across Deliver and 
           return structuredClone(savedProject);
         }
 
+        if (cmd === "native_production_admission") return { ...args?.request, blocked: null };
         if (cmd === "production_runtime_status") return {
           status: "ready", reason: null, expected_version: "1.0.0",
           observed_version: "1.0.0", version_compatible: true,

@@ -51,6 +51,7 @@
     "allow-asset-preview-open",
     "allow-asset-preview-close",
     "allow-production-jobs",
+    "allow-native-production-admission",
     "allow-mlt-cleanup-inventory",
     "allow-read-original-native-job-status",
     "allow-close-original-mlt-project",

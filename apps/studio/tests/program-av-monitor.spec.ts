@@ -224,6 +224,7 @@ test("Program AV monitor reads exact source token only for matching scene, profi
           return structuredClone(project);
         }
 
+        if (command === "native_production_admission") return { ...args?.request, blocked: null };
         if (command === "production_runtime_status") return {
           status: "ready", reason: null, expected_version: "1.0.0",
           observed_version: "1.0.0", version_compatible: true,

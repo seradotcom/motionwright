@@ -1125,6 +1125,30 @@ export async function inspectMltCleanupInventory(project: Project): Promise<MltC
   });
 }
 
+export type NativeProductionAdmission = {
+  project_id: string;
+  generation: string;
+  branch_id: string;
+  revision: number;
+  blocked: { deliverable_id: string | null; original_motion_request_id: string | null } | null;
+};
+
+export async function readNativeProductionAdmission(project: Project): Promise<NativeProductionAdmission> {
+  if (!isTauri()) throw new Error("Installed desktop runtime is required.");
+  const request = { project_id: project.id, generation: project.generation, branch_id: project.active_branch, revision: project.revision };
+  const report = await invoke<NativeProductionAdmission>("native_production_admission", { request });
+  const blocked = report?.blocked;
+  const optionalId = (value: unknown) => value === null || (typeof value === "string" && value.length > 0);
+  if (!report || report.project_id !== request.project_id || report.generation !== request.generation
+      || report.branch_id !== request.branch_id || report.revision !== request.revision
+      || (blocked !== null && (!blocked || !optionalId(blocked.deliverable_id)
+        || !optionalId(blocked.original_motion_request_id)
+        || (blocked.original_motion_request_id !== null && blocked.deliverable_id === null)))) {
+    throw new Error("Saved native attempts did not match this project revision.");
+  }
+  return report;
+}
+
 export async function productionJobs(
   project: Project,
   limit = 32,

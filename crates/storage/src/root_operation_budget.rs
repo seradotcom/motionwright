@@ -2,8 +2,8 @@
 //! an authorization grant or permission to run a native provider.
 //! The producer must retain the admitted root across all child requests.
 use crate::production::{
-    ProductionReceipt, ProductionReceiptInput, append_record, request_history,
-    validate_original_production_binding,
+    ProductionReceipt, ProductionReceiptInput, append_record, native_production_admission_blocker,
+    request_history, validate_original_production_binding,
 };
 use crate::{Result, StorageError, Store};
 use motionwright_domain::DomainError;
@@ -622,25 +622,7 @@ impl Store {
         }
         // Migration must not reset uncertain earlier effects under a new key.
         // Inspect committed order, not UUID magnitude or unreliable timestamps.
-        let unresolved: bool = tx.query_row(
-            "SELECT EXISTS(
-               SELECT 1 FROM production_receipts AS r
-               JOIN production_receipt_order AS o ON o.receipt_id=r.receipt_id
-               WHERE r.project_id=?1 AND r.stage IN ('dispatching','outcome_unknown')
-                 AND NOT EXISTS(
-                   SELECT 1 FROM production_receipts AS terminal
-                   JOIN production_receipt_order AS later
-                     ON later.receipt_id=terminal.receipt_id
-                   WHERE terminal.project_id=r.project_id
-                     AND terminal.request_id=r.request_id
-                     AND later.sequence>o.sequence
-                     AND terminal.stage IN ('completed','failed_known')
-                 )
-             )",
-            [input.project_id.to_string()],
-            |row| row.get(0),
-        )?;
-        if unresolved {
+        if native_production_admission_blocker(&tx, input.project_id)?.is_some() {
             return Err(invalid("unresolved historical effect blocks new root"));
         }
         if tx.query_row(
