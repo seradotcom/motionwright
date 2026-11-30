@@ -326,8 +326,11 @@ class BoundReportControls(unittest.TestCase):
         jobs = re.findall(r"^  ([a-z][a-z0-9-]+):\n", workflow.split("\njobs:\n", 1)[1], re.MULTILINE)
         self.assertEqual(set(jobs), {"revision-ten", "waveform-lazy", "responsiveness-service",
                                    "ui-selection", "cache-source-g0", "cache-consumer"})
-        self.assertIn("options: [historical, cache-consumer]\n        default: historical", workflow)
+        self.assertIn("options: [historical, ui-selection, cache-consumer]\n        default: historical", workflow)
         self.assertEqual(workflow.count("inputs.selection == 'historical'"), 4)
+        ui_job = workflow.split("  ui-selection:\n", 1)[1].split("  cache-source-g0:\n", 1)[0]
+        self.assertIn("inputs.selection == 'ui-selection'", ui_job)
+        self.assertEqual(workflow.count("inputs.selection == 'ui-selection'"), 1)
         self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.selection == 'cache-consumer'", workflow)
         self.assertIn("needs: cache-source-g0", workflow)
         self.assertIn('expected == state["source_sha"]', workflow)
