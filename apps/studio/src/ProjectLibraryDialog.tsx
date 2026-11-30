@@ -1,4 +1,4 @@
-import { Folder, FolderOpen, MoveRight, Plus, X } from "lucide-react";
+import { Folder, FolderOpen, MoveRight, Play, Plus, X } from "lucide-react";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -21,7 +21,7 @@ export interface ProjectLibraryDialogProps {
   open: boolean;
   currentProjectId: string | null;
   currentProject?: Project | null;
-  onClose: () => void;
+  onClose: (createdProjectId?: string) => void;
   onList: (request: ListProjectsRequest) => Promise<ProjectLibraryPage>;
   /** Resolve only after the existing App coordinator has admitted this identity. */
   onOpen: (projectId: string) => Promise<Pick<Project, "id">>;
@@ -240,14 +240,14 @@ export function ProjectLibraryDialog({
     setCloseNotice(null);
     const current = () => visibleRef.current && session.current === startedSession
       && operationRequest.current === request;
-    let accepted = false;
+    let createdProjectId: string | null = null;
     try {
       const project = await create(submittedTitle, example ? "motion-study-v1" : undefined);
       if (!current()) return;
       if (!project.id) {
         throw new Error("The accepted project has no identity. Recover the original request; no automatic retry was made.");
       }
-      accepted = true;
+      createdProjectId = project.id;
       if (titleInputVersion.current === submittedInputVersion) setNewTitle(value => value === submittedTitle ? "" : value);
     } catch (reason) {
       if (current()) setOperationError(`Couldn’t create the project. ${errorMessage(reason)}`);
@@ -258,7 +258,7 @@ export function ProjectLibraryDialog({
         setCloseNotice(null);
       }
     }
-    if (accepted && current()) callbacks.current.onClose();
+    if (createdProjectId && current()) callbacks.current.onClose(createdProjectId);
   }
 
   async function recoverCreation(copy: ProjectCreationCopy) {
@@ -326,6 +326,12 @@ export function ProjectLibraryDialog({
     try { onDiscardCreation(copy); setOperationError(null); }
     catch (reason) { setOperationError(errorMessage(reason)); }
   }
+
+  const emptyLibrary = loaded && items.length === 0 && !loading && !pageFailure;
+  const createExample = onCreate && <button type="button" className="project-library-button project-library-example"
+    disabled={busy || unresolvedCreation} onClick={() => void createProject(undefined, true)}>
+    <Play size={14} aria-hidden="true" /> Create editable motion example
+  </button>;
 
   return (
     <dialog
@@ -403,10 +409,11 @@ export function ProjectLibraryDialog({
               onClick={() => void readPage(pageFailure.cursor, pageFailure.append)}>Retry loading projects</button>
           </section>
         )}
-        {loaded && items.length === 0 && !loading && !pageFailure && (
+        {emptyLibrary && (
           <div className="project-library-empty">
             <strong>No saved projects</strong>
-            <p>{onCreate ? "Create a project to begin." : "Refresh to check for saved projects."}</p>
+            <p>{onCreate ? "Try a six-second motion study with two editable scenes." : "Refresh to check for saved projects."}</p>
+            {createExample}
           </div>
         )}
         {items.length > 0 && (
@@ -526,10 +533,7 @@ export function ProjectLibraryDialog({
             <p id={createHintId}>Choose a short name you can recognize later.</p>
             <button type="submit" className="project-library-button project-library-primary"
               disabled={busy || unresolvedCreation || !newTitle.trim()}>{opening?.kind === "create" ? "Creating…" : "Create project"}</button>
-            <button type="button" className="project-library-button"
-              disabled={busy || unresolvedCreation} onClick={() => void createProject(undefined, true)}>
-              Create editable motion example</button>
-            <p>Explore six seconds of editable shapes, color and motion across two scenes.</p>
+            {!emptyLibrary && createExample}
             {unresolvedCreation && <p role="status">Review the retained creation request below before creating another project. You can still open and edit saved projects.</p>}
           </form>
         )}
