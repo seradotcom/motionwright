@@ -4635,6 +4635,33 @@ select:focus {
   opacity: 1;
 }
 .deliver-view .portable-project .button { text-decoration: none; }
+.portable-export-feedback .portable-message {
+  border-block-end: 0;
+  padding-block: 12px 0;
+  font-size: 12px;
+}
+.portable-export-feedback .portable-message svg {
+  flex: none;
+  margin-block-start: 2px;
+}
+.portable-export-feedback .portable-message > div {
+  min-inline-size: 0;
+  display: grid;
+  gap: 2px;
+}
+.portable-export-feedback .portable-message strong {
+  font-size: 13px;
+}
+.portable-export-destination {
+  padding: 4px 0 12px 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.portable-export-destination summary { cursor: pointer; }
+.portable-export-destination p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
 .deliver-view .portable-project .portable-operation > .button { justify-self: start; }
 .deliver-view .portable-project .portable-actions {
   flex-wrap: wrap;

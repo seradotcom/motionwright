@@ -1647,9 +1647,9 @@ test.describe("real service imports and portable restore", () => {
       await field(page, "Portable export path").fill(bundlePath);
       await expect(button(page, "Export bundle")).toBeEnabled();
       await button(page, "Export bundle").click();
-      await expect(page.locator(".portable-project .portable-message")).toContainText("Portable bundle written to");
+      await expect(page.locator(".portable-project .portable-message")).toContainText("Bundle exported");
       await expect(page.locator(".portable-project .portable-message")).toContainText(
-        "Saved r" + donor.revision + " with " + sourceCount + " original CAS blobs",
+        "Saved r" + donor.revision + " with " + sourceCount + " original file",
       );
       const manifestBytes = await readFile(join(bundlePath, "manifest.json"));
       const manifest = JSON.parse(manifestBytes.toString()) as {

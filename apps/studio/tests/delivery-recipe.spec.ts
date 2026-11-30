@@ -847,7 +847,7 @@ test("portable export and verified import preserve both recipes and CAS while is
   await film(page, a);
   await field(page, "Portable export path").fill(bundlePath);
   await button(page, "Export bundle").click();
-  await expect(page.locator(".portable-project .portable-message")).toContainText("Portable bundle written to");
+  await expect(page.locator(".portable-project .portable-message")).toContainText("Bundle exported");
   const manifest = JSON.parse(await readFile(join(bundlePath, "manifest.json"), "utf8")) as {
     backup: { project: Project }; blobs: { relative_path: string; sha256: string; size_bytes: number }[];
   };
