@@ -1,6 +1,7 @@
-import { ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
+import { validEditorRate } from "./timecode";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
 import HybridNativeDelivery,{hybridMasterSectionId,type HybridDeliveryAttempt} from "./HybridNativeDelivery";
@@ -61,6 +62,31 @@ import type {
 } from "./types";
 
 type Commit = (change: Change) => Promise<void>;
+
+type CutReviewReturn = {
+  scope: string;
+  stage: "delivery-render" | "delivery-master";
+  launcher: HTMLAnchorElement;
+  bound: { savedFrames: number; frameLimit: number } | null;
+};
+
+function exactDraftCutFrames(project: Project, profile: DeliverableProfile, custom: boolean): number | null {
+  const included = new Set(profile.included_scene_ids);
+  const scenes = custom ? project.scenes.filter(scene => included.has(scene.id)) : project.scenes;
+  if (!scenes.length || (custom && scenes.length !== profile.included_scene_ids.length)
+    || !validEditorRate(profile.frame_rate)) return null;
+  const fpsNum = BigInt(profile.frame_rate.num);
+  const fpsDen = BigInt(profile.frame_rate.den);
+  let frames = 0n;
+  for (const scene of scenes) {
+    if (scene.renderer !== "motion-canvas") return null;
+    const numerator = BigInt(scene.duration.num) * fpsNum;
+    const denominator = BigInt(scene.duration.den) * fpsDen;
+    if (numerator <= 0n || denominator <= 0n || numerator % denominator !== 0n) return null;
+    frames += numerator / denominator;
+  }
+  return frames <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(frames) : null;
+}
 
 export type OpenDeliveryCanvas = (target: DeliveryCanvasTarget) => void;
 
@@ -655,8 +681,43 @@ export default function DeliveryProfiles({
     ? "This cut needs " + mltReport.total_frames.toLocaleString("en-US")
       + " frames. Native mastering can verify up to " + mltFrameLimit.toLocaleString("en-US") + " at this resolution."
     : "This cut exceeds the native MLT verification limit at this resolution.";
-  const reviewCutLink = <a className="delivery-cut-link" href="#delivery-variant-content"
-    onClick={jumpToDeliverySection}>Review variant cut</a>;
+  const [cutReview, setCutReview] = useState<CutReviewReturn | null>(null);
+  const activeCutReview = cutReview?.scope === preflightKey ? cutReview : null;
+  const cutBound = activeCutReview?.bound;
+  const matchesSavedFrameSettings = Boolean(selected &&
+    profileDraft.values.width === String(selected.width) &&
+    profileDraft.values.height === String(selected.height) &&
+    profileDraft.values.frame_rate === selected.frame_rate.num + "/" + selected.frame_rate.den);
+  const draftCutChanged = Boolean(profileDraft.edits.cut_mode || profileDraft.edits.included_scene_ids);
+  const draftCutFrames = cutBound && draft && matchesSavedFrameSettings && draftCutChanged
+    ? exactDraftCutFrames(project, draft, customCut) : null;
+  const draftCutStatus = !matchesSavedFrameSettings
+    ? "Use the saved dimensions and frame rate to compare with this limit."
+    : !draftCutChanged ? "Change the scene selection to preview its frame count."
+    : draftCutFrames === null ? "Choose Motion Canvas scenes with durations on exact frame boundaries."
+    : cutBound && draftCutFrames > cutBound.frameLimit ? "Draft exceeds the recorded frame limit."
+    : "Draft is within the recorded frame limit. Save and recheck Film.";
+  const reviewCutLink = (stage: CutReviewReturn["stage"]) => (
+    <a className="delivery-cut-link" href="#delivery-variant-content"
+      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+        jumpToDeliverySection(event);
+        if (!event.defaultPrevented) return;
+        const savedFrames = mltReport?.total_frames;
+        const bound = typeof savedFrames === "number" && Number.isSafeInteger(savedFrames)
+          && typeof mltFrameLimit === "number" && Number.isSafeInteger(mltFrameLimit)
+          && mltFrameLimit > 0 && savedFrames > mltFrameLimit
+          ? { savedFrames, frameLimit: mltFrameLimit } : null;
+        setCutReview({ scope: preflightKey, stage, launcher: event.currentTarget, bound });
+      }}>Review variant cut</a>
+  );
+  const returnFromCutReview = () => {
+    if (!activeCutReview) return;
+    const { launcher, stage } = activeCutReview;
+    const target = launcher.isConnected ? launcher : document.getElementById(stage);
+    if (target && revealDeliverySection(target)) {
+      window.history.replaceState(window.history.state, "", "#" + stage);
+    }
+  };
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
     && hybridSource?.key === preflightKey ? hybridSource.report : null;
   const currentHybridAttempt = hybridAttempt?.key === preflightKey ? hybridAttempt.attempt : null;
@@ -1353,6 +1414,29 @@ export default function DeliveryProfiles({
                   {customCut ? "Use full sequence" : "Customize cut"}
                 </button>
               </header>
+              {activeCutReview && (
+                <div className="delivery-cut-capacity" role="group" aria-label="Mastering frame limit">
+                  {cutBound && (
+                    <>
+                      <strong>Mastering frames</strong>
+                      <dl className="delivery-cut-metrics">
+                        <div><dt>Saved cut</dt><dd>{cutBound.savedFrames.toLocaleString("en-US")}</dd></div>
+                        <div><dt>Frame limit</dt><dd>{cutBound.frameLimit.toLocaleString("en-US")}</dd></div>
+                        {draftCutFrames !== null && (
+                          <div><dt>Draft cut</dt><dd>{draftCutFrames.toLocaleString("en-US")}</dd></div>
+                        )}
+                      </dl>
+                      <p className="delivery-truth-note" role="status">
+                        {draftCutFrames !== null && <span className="sr-only">{draftCutFrames.toLocaleString("en-US")} draft frames. </span>}
+                        {draftCutStatus}
+                      </p>
+                    </>
+                  )}
+                  <button className="button compact" type="button" onClick={returnFromCutReview}>
+                    <ArrowLeft size={14} aria-hidden="true" /> Back to Deliver
+                  </button>
+                </div>
+              )}
               <div className="variant-scene-ledger">
                 {project.scenes.map((scene) => {
                   const included = !customCut || draft.included_scene_ids.includes(scene.id);
@@ -1604,7 +1688,7 @@ export default function DeliveryProfiles({
                               {" "}{currentPreflight.total_frames} planned frames at r{currentPreflight.revision}.
                             </strong>
                             {projectionDetail && <span id={projectionDetailId}>{projectionDetail}</span>}
-                            {mltObservationBlocked && reviewCutLink}
+                            {mltObservationBlocked && reviewCutLink("delivery-render")}
                           </>
                         )}
                       </p>
@@ -1854,7 +1938,7 @@ export default function DeliveryProfiles({
               </div>
               {mltObservationBlocked && <div className="delivery-truth-note delivery-master-limit warning">
                 <span role="status">{mltLimitMessage}</span>
-                {reviewCutLink}
+                {reviewCutLink("delivery-master")}
               </div>}
               {!mixedRendererCut && !masterPreviewToken && !multiSourceToken && (
                 <div className="delivery-truth-note">
