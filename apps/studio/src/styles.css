@@ -4021,6 +4021,12 @@ select:focus {
   padding: 9px 0;
 }
 
+.motion-fields :is(input, select) {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .motion-fields .motion-curve-field {
   grid-column: 1 / -1;
 }

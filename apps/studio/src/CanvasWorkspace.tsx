@@ -791,6 +791,8 @@ export default function CanvasWorkspace({
   const [frameChoice, setFrameChoice] = useState<(KeyframeSelection & { profileId: string }) | null>(null);
   const retainMotionInput = useRef(false);
   const motionValueInput = useRef<HTMLInputElement>(null);
+  const terminalOpacityInput = useRef<HTMLSelectElement>(null);
+  const focusTerminalValue = useRef(false);
   // Explicit opt-in: dragging writes one pair of motion keys instead of
   // silently altering the base layout when editing a later animation time.
   const [autoKeyPosition, setAutoKeyPosition] = useState(false);
@@ -896,6 +898,15 @@ export default function CanvasWorkspace({
     key.property === motionProperty && key.at.num === exactKeyTime.num && key.at.den === exactKeyTime.den);
   const selectedMotionValue = savedMotionKey ? savedMotionKey.value : selectedNode?.[motionProperty];
   const selectedMotionCurve = savedMotionKey ? savedMotionKey.interpolation : "linear";
+  useLayoutEffect(() => {
+    if (!focusTerminalValue.current) return;
+    focusTerminalValue.current = false;
+    if (!editingSceneEndKey) return;
+    const field = motionProperty === "opacity" ? terminalOpacityInput.current : motionValueInput.current;
+    field?.scrollIntoView({ block: "center", inline: "nearest" });
+    field?.focus({ preventScroll: true });
+  }, [editingSceneEndKey, keyframeSelection, motionProperty]);
+
   useEffect(() => {
     if (keyframeSelection && !exactKeyTime) setKeyframeSelection(null);
   }, [keyframeSelection, exactKeyTime]);
@@ -1219,6 +1230,7 @@ export default function CanvasWorkspace({
     if (!selectedNode) return;
     const terminal = keyframe.at.num === scene.duration.num && keyframe.at.den === scene.duration.den;
     const targetPlayhead = terminal ? playhead : sceneStartSeconds + seconds(keyframe.at);
+    focusTerminalValue.current = terminal;
     setFrameChoice(null);
     setKeyframeSelection({ scope: creationScope, nodeId: selectedNode.id, at: keyframe.at, playhead: targetPlayhead });
     setMotionProperty(keyframe.property);
@@ -1616,7 +1628,7 @@ export default function CanvasWorkspace({
                   <label>
                     <span>Value</span>
                     {editingSceneEndKey && motionProperty === "opacity" ? (
-                      <select aria-label="Motion keyframe value" value={motionValue}
+                      <select ref={terminalOpacityInput} aria-label="Motion keyframe value" value={motionValue}
                         onChange={(event) => setMotionValue(Number(event.target.value))}>
                         <option value={0}>Hidden</option>
                         <option value={1}>Visible</option>
