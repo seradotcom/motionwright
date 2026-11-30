@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy,
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { validEditorRate } from "./timecode";
+import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
 import HybridNativeDelivery, { hybridMasterSectionId } from "./HybridNativeDelivery";
@@ -115,6 +116,7 @@ type SourceManifestResult =
   | { kind: "error"; message: string };
 type FilmLimitStage = CutReviewReturn["stage"];
 type FilmPreflightSnapshot = { key: string; report: MotionCanvasProjectionPreflight };
+type FilmRecheck = { stage: FilmLimitStage; profileId: string; source: ProjectRevision; afterVariantSave?: true };
 
 export type DeliveryFilmTimingTarget = {
   stage: FilmLimitStage;
@@ -507,8 +509,8 @@ export default function DeliveryProfiles({
   const projectionDetailId = useId();
   const filmCheckButton = useRef<HTMLButtonElement>(null);
   const [preflight, setPreflight] = useState<FilmPreflightSnapshot | null>(renderResume?.filmTiming?.preflight ?? null);
-  const [filmTimingRecheck, setFilmTimingRecheck] = useState(() => renderResume?.filmTiming?.preflight === null
-    ? { stage: renderResume.filmTiming.stage, profileId: renderResume.profileId, revision: project.revision } : null);
+  const [filmTimingRecheck, setFilmTimingRecheck] = useState<FilmRecheck | null>(() => renderResume?.filmTiming?.preflight === null
+    ? { stage: renderResume.filmTiming.stage, profileId: renderResume.profileId, source: project } : null);
   const [multiSource, setMultiSource] = useState<{ key: string; result: SourceManifestResult } | null>(null);
   const multiSourceGuard = useRef(createNativeAvReadGuard());
   const multiSourceCheck = useRef<HTMLButtonElement>(null);
@@ -834,8 +836,9 @@ export default function DeliveryProfiles({
   const continuationError = error?.action === "continue-capture" && error.key === preflightKey ? error.message : null;
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
   const filmTimingRecheckStage = !currentPreflight && filmTimingRecheck
-    && filmTimingRecheck.profileId === selected?.id && filmTimingRecheck.revision === project.revision
+    && filmTimingRecheck.profileId === selected?.id && sameProjectRevision(project, filmTimingRecheck.source)
     ? filmTimingRecheck.stage : null;
+  const variantFilmRecheck = filmTimingRecheckStage && filmTimingRecheck?.afterVariantSave;
   const repairTarget = currentPreflight?.verdict === "unsupported" ? currentPreflight.repair_target : null;
   const repairScene = repairTarget && motionScenes.find(scene => scene.id === repairTarget.scene_id
     && scene.nodes.some(node => node.id === repairTarget.node_id));
@@ -863,6 +866,8 @@ export default function DeliveryProfiles({
     profileDraft.values.width === String(selected.width) &&
     profileDraft.values.height === String(selected.height) &&
     profileDraft.values.frame_rate === selected.frame_rate.num + "/" + selected.frame_rate.den);
+  const reviewRate = cutBound && matchesSavedFrameSettings && selected && validEditorRate(selected.frame_rate)
+    ? { num: BigInt(selected.frame_rate.num), den: BigInt(selected.frame_rate.den) } : null;
   const draftCutChanged = Boolean(profileDraft.edits.cut_mode || profileDraft.edits.included_scene_ids);
   const draftCutFrames = cutBound && draft && matchesSavedFrameSettings && draftCutChanged
     ? exactDraftCutFrames(project, draft, customCut) : null;
@@ -916,6 +921,12 @@ export default function DeliveryProfiles({
     const target = launcher.isConnected ? launcher : document.getElementById(stage);
     if (target && revealDeliverySection(target)) {
       window.history.replaceState(window.history.state, "", "#" + stage);
+    }
+  };
+  const goToFilmCheck = (event: MouseEvent<HTMLAnchorElement>) => {
+    jumpToDeliverySection(event);
+    if (event.defaultPrevented && filmCheckButton.current && !filmCheckButton.current.disabled) {
+      revealDeliverySection(filmCheckButton.current);
     }
   };
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
@@ -1099,9 +1110,16 @@ export default function DeliveryProfiles({
 
   const saveProfile = () => {
     noteNativeInput();
+    const inputSerial = nativeInputSerialRef.current;
+    const reviewedStage = draftCutFrames !== null ? activeCutReview?.stage : null;
+    const profileId = selected?.id;
     void run("save", async () => {
-      if(protectedCopyConflict)throw new Error(protectedCopyConflict);
-      await profileDraft.save();
+      if (protectedCopyConflict) throw new Error(protectedCopyConflict);
+      const receipt = await profileDraft.save();
+      if (receipt && reviewedStage && profileId && liveFilm.current.mounted
+        && nativeInputSerialRef.current === inputSerial && sameProjectRevision(currentProjectState().project, receipt)) {
+        setFilmTimingRecheck({ stage: reviewedStage, profileId, source: receipt, afterVariantSave: true });
+      }
     });
   };
 
@@ -1786,7 +1804,7 @@ export default function DeliveryProfiles({
               </div>
             </section>
 
-            <section className="caption-export-panel" id="delivery-variant-content" tabIndex={-1} aria-label="Variant content">
+            <section className="caption-export-panel variant-cut-panel" id="delivery-variant-content" tabIndex={-1} aria-label="Variant content">
               <header>
                 <div>
                   <strong>Variant content</strong>
@@ -1819,26 +1837,31 @@ export default function DeliveryProfiles({
                     </>
                   )}
                   <button className="button compact" type="button" onClick={returnFromCutReview}>
-                    <ArrowLeft size={14} aria-hidden="true" /> Back to Deliver
+                    <ArrowLeft size={14} aria-hidden="true" /> {activeCutReview.stage === "delivery-master" ? "Back to Master" : "Back to Render"}
                   </button>
                 </div>
               )}
+              {variantFilmRecheck && <div className="delivery-cut-capacity" aria-label="Saved cut verification" role="group">
+                <p className="delivery-truth-note" role="status">{filmTimingText.stale}</p>
+                <a className="delivery-cut-link" href="#delivery-render" onClick={goToFilmCheck}>Go to Film check</a>
+              </div>}
               <div className="variant-scene-ledger">
                 {project.scenes.map((scene) => {
                   const included = !customCut || draft.included_scene_ids.includes(scene.id);
                   const protectedScene = draft.protected_scene_ids.includes(scene.id);
+                  const frames = reviewRate ? exactSceneFrames(scene, reviewRate.num, reviewRate.den) : null;
+                  const titleId = "variant-scene-" + scene.id;
                   return (
-                    <div className="variant-scene-row" key={scene.id}
-                      style={{ display: "flex", flexWrap: "wrap", columnGap: 20, rowGap: 8 }}>
-                      <div style={{ flex: "1 1 260px" }}>
-                        <strong>{scene.name}</strong>
-                        <span>{scene.objective}</span>
+                    <div className="variant-scene-row" key={scene.id} role="group" aria-labelledby={titleId}>
+                      <div className="variant-scene-main">
+                        <strong id={titleId}>{scene.name}</strong>
+                        {frames !== null && <span className="variant-scene-frames">{frames.toLocaleString("en-US")} frames</span>}
+                        <span className="variant-scene-objective">{scene.objective}</span>
                       </div>
-                      <div className="caption-toggle-group" style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>
-                      <label className="caption-toggle" style={{ minHeight: 32 }}>
+                      <div className="caption-toggle-group">
+                      <label className="caption-toggle">
                         <input
                           type="checkbox"
-                          style={{ width: 16, height: 16, minHeight: 16, margin: 0, flexShrink: 0 }}
                           checked={included}
                           disabled={!customCut}
                           onChange={(event) => {
@@ -1850,10 +1873,9 @@ export default function DeliveryProfiles({
                         />
                         Include
                       </label>
-                      <label className="caption-toggle" style={{ minHeight: 32 }}>
+                      <label className="caption-toggle">
                         <input
                           type="checkbox"
-                          style={{ width: 16, height: 16, minHeight: 16, margin: 0, flexShrink: 0 }}
                           checked={protectedScene}
                           onChange={(event) => {
                             const ids = event.target.checked
@@ -2420,7 +2442,7 @@ export default function DeliveryProfiles({
               {mltObservationBlocked && filmLimitNotice("delivery-master")}
               {filmTimingRecheckStage === "delivery-master" && <div className="delivery-truth-note">
                 <span role="status">{filmTimingText.stale}</span>
-                <a className="delivery-cut-link" href="#delivery-render" onClick={jumpToDeliverySection}>Go to Film check</a>
+                <a className="delivery-cut-link" href="#delivery-render" onClick={goToFilmCheck}>Go to Film check</a>
               </div>}
               {!mixedRendererCut && !masterPreviewToken && !multiSourceToken && (
                 <div className="delivery-truth-note">

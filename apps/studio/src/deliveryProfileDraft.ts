@@ -993,6 +993,7 @@ export function useProfileMetadataDraft(
       const latest = profileMemory.get(key)?.draft ?? sent;
       retain(acknowledgeProfileMetadata(latest, originalId, receipt));
       report(null, "The original reply confirmed this exact profile upsert. Later author input was retained.");
+      return receipt;
     } catch (failure) { report(String(failure)); }
     finally { profileFlights.delete(key); notifyProfile(key); }
   };

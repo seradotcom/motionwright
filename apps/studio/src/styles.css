@@ -5255,25 +5255,38 @@ select:focus {
 .localized-text-ledger {
   border-top: 1px solid var(--border-soft);
 }
+.variant-cut-panel { grid-template-columns: minmax(0, 1fr); }
+.variant-scene-ledger { container-type: inline-size; }
 .variant-scene-row {
-  min-height: 52px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 14px;
-  padding: 8px 2px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 16px;
+  padding: 10px 2px;
   border-bottom: 1px solid var(--border-soft);
 }
-.variant-scene-row > div {
+.variant-scene-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
   min-width: 0;
-  display: grid;
-  gap: 3px;
+  overflow-wrap: anywhere;
 }
-.variant-scene-row strong,
-.variant-scene-row span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.variant-scene-objective { flex-basis: 100%; }
+.variant-scene-frames { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.variant-scene-row .caption-toggle-group { flex-wrap: wrap; }
+.variant-scene-row .caption-toggle { min-height: 44px; }
+.variant-scene-row .caption-toggle > input[type="checkbox"] {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+@container (max-width: 460px) {
+  .variant-scene-row { grid-template-columns: minmax(0, 1fr); }
 }
 .delivery-text-entry {
   display: grid;
@@ -5381,6 +5394,7 @@ select:focus {
 .delivery-master-limit { flex-wrap: wrap; }
 .delivery-cut-capacity {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: 10px;
   padding: 12px 14px;
@@ -5403,6 +5417,7 @@ select:focus {
   font-variant-numeric: tabular-nums;
 }
 .delivery-cut-capacity .delivery-truth-note { margin: 0; }
+.delivery-cut-capacity .delivery-cut-link { display: inline-flex; align-items: center; min-height: 44px; }
 .delivery-truth-note .delivery-cut-link {
   color: var(--info);
   justify-self: start;
@@ -5567,10 +5582,8 @@ select:focus {
 }
 @media (max-width: 1040px) {
   .caption-controls { grid-template-columns: 1fr; }
-  .variant-scene-row,
   .delivery-text-entry.has-editor { grid-template-columns: minmax(0, 1fr); }
   .delivery-text-entry.has-editor .delivery-text-actions { grid-column: 1; }
-  .variant-scene-row .caption-toggle { min-height: 32px; }
 }
 @media (max-width: 760px) {
   .delivery-text-entry { grid-template-columns: minmax(0, 1fr); }
