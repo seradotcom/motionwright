@@ -100,20 +100,29 @@ function SignedObserverPanel({project}: {project: Project}) {
 type IntegrationProps={
   project:Project;nativeSdk:Bootstrap["native_sdk"];commit:(change:Change)=>Promise<Project>;
   onBackToWorkflows?: () => void;
+  onBackToRender?: () => void;
 };
 export default function IntegrationsWorkspace(props:IntegrationProps) {
   const key=JSON.stringify([integrationScope(props.project),props.nativeSdk.mode,
     props.nativeSdk.pinned_revision,props.nativeSdk.version]);
   return <IntegrationWorkspaceEditor key={key} {...props}/>;
 }
-function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows}:IntegrationProps) {
+function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,onBackToRender}:IntegrationProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const runtimeHeading = useRef<HTMLHeadingElement>(null);
+  const runtimeSetupHeading = useRef<HTMLHeadingElement>(null);
   const handoffHeading = useRef<HTMLHeadingElement>(null);
   const rendererHeading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    (onBackToWorkflows ? runtimeHeading.current : heading.current)?.focus();
-  }, []);
+  const fromRender = Boolean(onBackToRender);
+  const fromWorkflows = Boolean(onBackToWorkflows);
+  useLayoutEffect(() => {
+    if (fromRender && runtimeSetupHeading.current) {
+      runtimeSetupHeading.current.scrollIntoView({ block: "start" });
+      runtimeSetupHeading.current.focus({ preventScroll: true });
+      return;
+    }
+    (fromWorkflows ? runtimeHeading.current : heading.current)?.focus();
+  }, [fromRender, fromWorkflows]);
   const editor=useIntegrationAuthoringDraft(project,commit);
   const input=editor.draft.input;
   const draft:ExtensionProfile={
@@ -202,7 +211,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows}
             : "Folder selection canceled. The previous font folder selection was preserved.")
         : action === "choose"
           ? (changed
-              ? "Owner-selected runtime saved for this project. All production commands still require native policy and one-time grants."
+              ? "Owner-selected runtime saved for this project."
               : "File selection canceled. The previous runtime selection was preserved.")
           : (changed
               ? "Saved project connection reference removed. Existing native jobs and the owner's original connection file were not touched."
@@ -374,16 +383,16 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows}
             body={runtimePresentation.body}
           />
         </div>
-        <div className="integration-runtime-setup" aria-label="Configure Semwright runtime">
+        <section className="integration-runtime-setup" aria-label="Configure Semwright runtime">
           <div>
-            <strong>Connect an existing Semwright runtime</strong>
-            <p>Choose a connection file created for this project. For brand fonts, select the media folder used by the Motion Canvas runtime.</p>
+            <h4 ref={runtimeSetupHeading} tabIndex={-1}>Connect a Semwright runtime</h4>
+            <p>Choose the connection file for this project.</p>
             <details><summary>Connection requirements</summary><p>The owner-provided JSON must name <code className="mono">project:{project.id}</code>. Studio checks the executable digest and supported version.</p></details>
           </div>
           <div className="integration-runtime-actions">
             <button
               type="button"
-              className="button"
+              className={fromRender ? "button button-primary" : "button"}
               disabled={nativeSdk.mode !== "tauri" || runtimeBusy}
               onClick={() => void updateRuntimeSelection("choose")}
             >
@@ -405,15 +414,18 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows}
             >
               Choose font media folder
             </button>
-          </div>
-          <p className="integration-runtime-note" role="status" aria-live="polite">
-            {runtimeActionNote ?? (
-              nativeSdk.mode === "tauri"
-                ? "Local editing works without a renderer. A saved selection takes precedence over the optional legacy environment path; each production call revalidates native authority."
-                : "Runtime selection is available only in the installed desktop app. Browser demo mode cannot access local runtime files."
+            {onBackToRender && (
+              <button type="button" className="button secondary" disabled={runtimeBusy} onClick={onBackToRender}>
+                <ArrowLeft size={13} aria-hidden="true" /> Back to Render
+              </button>
             )}
+          </div>
+          <p className={"integration-runtime-note" + (!runtimeActionNote && nativeSdk.mode === "tauri" ? " sr-only" : "")}
+            role="status">
+            {runtimeActionNote ?? (nativeSdk.mode === "tauri" ? null
+              : "Runtime selection is available only in the installed desktop app.")}
           </p>
-        </div>
+        </section>
         <details className="integration-runtime-details">
           <summary>Other runtime capabilities</summary>
             <BoundaryRow

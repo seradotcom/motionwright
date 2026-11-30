@@ -22,7 +22,7 @@ test("browser demo cannot silently grant or configure a native Semwright runtime
 
   await expect(runtimeSection.getByText("Semwright production runtime", { exact: true })).toBeVisible();
   await expect(runtimeSection.getByText("BROWSER DEMO").last()).toBeVisible();
-  await expect(setup.getByText("Connect an existing Semwright runtime")).toBeVisible();
+  await expect(setup.getByRole("heading", { name: "Connect a Semwright runtime" })).toBeVisible();
   await expect(setup.getByRole("button", { name: "Choose Semwright connection" })).toBeDisabled();
   await expect(setup.getByRole("button", { name: "Remove saved selection" })).toBeDisabled();
   await expect(setup.getByRole("status")).toContainText(

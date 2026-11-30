@@ -294,6 +294,7 @@ export default function DeliveryProfiles({
   playhead,
   onOpenCanvas,
   renderResume,
+  onConfigureRuntime,
   onReturnToNativeInspection,
   onReturnToJobs,
   framingResume,
@@ -319,6 +320,7 @@ export default function DeliveryProfiles({
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
+  onConfigureRuntime: (profileId: string) => void;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
   framingResume?: DeliveryFramingResume;
@@ -413,7 +415,7 @@ export default function DeliveryProfiles({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<{ action: NonNullable<typeof busy>; key: string; message: string } | null>(null);
   const [runtimeObservation, setRuntimeObservation] = useState<ScopedRuntimeObservation | null>(null);
-  const [runtimeProbeBusy, setRuntimeProbeBusy] = useState(false);
+  const [runtimeProbeBusy, setRuntimeProbeBusy] = useState(desktopMode);
   const [runtimeProbeSerial, setRuntimeProbeSerial] = useState(0);
   const [hybridSource,setHybridSource]=useState<{key:string;report:HybridSourcePreflight}|null>(null);
   const [hybridAttempt,setHybridAttempt]=useState<{key:string;attempt:HybridDeliveryAttempt}|null>(null);
@@ -721,7 +723,7 @@ export default function DeliveryProfiles({
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
     && hybridSource?.key === preflightKey ? hybridSource.report : null;
   const currentHybridAttempt = hybridAttempt?.key === preflightKey ? hybridAttempt.attempt : null;
-  const hybridRuntimeIssue = nativeRuntimeObservationIssue(project,runtimeObservation);
+  const runtimeIssue = nativeRuntimeObservationIssue(project, runtimeObservation);
   const liveFilm = useRef({ key: preflightKey, ready: renderReady, mounted: true });
   liveFilm.current.key = preflightKey;
   liveFilm.current.ready = renderReady;
@@ -739,7 +741,7 @@ export default function DeliveryProfiles({
   };
   const nativeReadiness: Record<NativeAction, boolean> = {
     render: renderReady,
-    hybrid: renderReady && mixedRendererCut && Boolean(currentHybridSource) && !hybridRuntimeIssue,
+    hybrid: renderReady && mixedRendererCut && Boolean(currentHybridSource) && !runtimeIssue,
     master: masterReady, "multi-master": multiMasterReady, export: exportReady,
   };
   const liveNative = useRef({
@@ -1645,6 +1647,12 @@ export default function DeliveryProfiles({
                   >
                     <Play size={14} /> {busy === "render" ? "Rendering…" : currentMotion ? "Render native segments again" : "Render native segments"}
                   </button>
+                  {selected && renderReady && runtimeIssue && !runtimeProbeBusy && (
+                    <button type="button" className="button" disabled={busy !== null}
+                      onClick={() => onConfigureRuntime(selected.id)}>
+                      Configure Semwright runtime
+                    </button>
+                  )}
                   <button type="button" className="button secondary"
                     disabled={!desktopMode || runtimeProbeBusy || busy !== null}
                     onClick={() => setRuntimeProbeSerial((previous) => previous + 1)}>
@@ -1903,7 +1911,7 @@ export default function DeliveryProfiles({
               canCheck={renderReady && busy===null}
               canRender={nativeReadiness.hybrid && !currentHybridAttempt && busy===null}
               checking={busy==="hybrid-preflight"} attempt={currentHybridAttempt}
-              source={currentHybridSource} runtimeIssue={hybridRuntimeIssue?.explanation??null}
+              source={currentHybridSource} runtimeIssue={runtimeIssue?.explanation ?? null}
               blocked={profileDraftBlocked || recipeDraftBlocked || busy!==null}
               currentProjectState={currentProjectState}
               onCheck={inspectHybridSources} onRender={createHybridMaster} onOpenAudio={onOpenAudio}

@@ -1070,6 +1070,7 @@ function DeliverView({
   playhead,
   onOpenCanvas,
   renderResume,
+  onConfigureRuntime,
   onReturnToNativeInspection,
   onReturnToJobs,
   framingResume,
@@ -1099,6 +1100,7 @@ function DeliverView({
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
   renderResume?: DeliveryRenderResume;
+  onConfigureRuntime: (profileId: string) => void;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
   framingResume?: DeliveryFramingResume;
@@ -1288,7 +1290,8 @@ function DeliverView({
       </header>
 
       <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
-        renderResume={renderResume} onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
+        renderResume={renderResume} onConfigureRuntime={onConfigureRuntime}
+        onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
         captionResume={captionResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
         onReturnToJobs={onReturnToJobs}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
@@ -1974,7 +1977,9 @@ export default function App() {
   const [jobsNavigation, setJobsNavigation] = useState<({
     scope: string; revision: number; view: JobsReturnView;
   } & ({ destination: "Timeline"; sceneId: string } | { destination: "Deliver"; profileId: string })) | null>(null);
-  const [workflowRuntimeReturn, setWorkflowRuntimeReturn] = useState<{ scope: string; revision: number } | null>(null);
+  const [runtimeSetupOrigin, setRuntimeSetupOrigin] = useState<({
+    scope: string; revision: number;
+  } & ({ workspace: "Workflows" } | { workspace: "Deliver"; profileId: string })) | null>(null);
   const [dependencyReturn, setDependencyReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: DependencyReferenceOrigin;
   } | null>(null);
@@ -2484,13 +2489,15 @@ export default function App() {
     setWorkspace("Jobs");
   };
 
-  const activeWorkflowRuntimeReturn = project && workflowRuntimeReturn
-    && workflowRuntimeReturn.scope === deliveryScope && workflowRuntimeReturn.revision === project.revision
-    && (workspace === "Workflows" || workspace === "Integrations")
-    ? workflowRuntimeReturn : null;
+  const activeRuntimeSetupOrigin = project && runtimeSetupOrigin
+    && runtimeSetupOrigin.scope === deliveryScope && runtimeSetupOrigin.revision === project.revision
+    && (workspace === runtimeSetupOrigin.workspace || workspace === "Integrations")
+    && (runtimeSetupOrigin.workspace === "Workflows"
+      || project.deliverables.some(profile => profile.id === runtimeSetupOrigin.profileId))
+    ? runtimeSetupOrigin : null;
   useEffect(() => {
-    if (workflowRuntimeReturn && !activeWorkflowRuntimeReturn) setWorkflowRuntimeReturn(null);
-  }, [activeWorkflowRuntimeReturn, workflowRuntimeReturn]);
+    if (runtimeSetupOrigin && !activeRuntimeSetupOrigin) setRuntimeSetupOrigin(null);
+  }, [activeRuntimeSetupOrigin, runtimeSetupOrigin]);
 
   const activeDependencyReturn = project && dependencyReturn
     && dependencyReturn.scope === deliveryScope && dependencyReturn.revision === project.revision
@@ -3520,12 +3527,20 @@ export default function App() {
       case "Workflows":
         return <WorkflowWorkspace project={project} onOpenRuntime={() => {
           if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
-          setWorkflowRuntimeReturn({ scope: timelineSelectionScope(project), revision: project.revision });
+          setRuntimeSetupOrigin({ workspace: "Workflows", scope: timelineSelectionScope(project), revision: project.revision });
           setWorkspace("Integrations");
-        }} onRuntimeFocusRestored={activeWorkflowRuntimeReturn ? () => setWorkflowRuntimeReturn(null) : undefined} />;
+        }} onRuntimeFocusRestored={activeRuntimeSetupOrigin?.workspace === "Workflows"
+          ? () => setRuntimeSetupOrigin(null) : undefined} />;
       case "Integrations":
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}
-          onBackToWorkflows={activeWorkflowRuntimeReturn ? () => setWorkspace("Workflows") : undefined} />;
+          onBackToWorkflows={activeRuntimeSetupOrigin?.workspace === "Workflows"
+            ? () => setWorkspace("Workflows") : undefined}
+          onBackToRender={activeRuntimeSetupOrigin?.workspace === "Deliver" ? () => {
+            if (sameProjectRevision(bootRef.current?.project ?? null, project)) {
+              setPlaying(false);
+              setWorkspace("Deliver");
+            }
+          } : undefined} />;
       case "Alternatives":
         return <RichAlternativesView project={project} scene={selectedScene} commit={commit} savedAlternatives={{
           project, commit: commitCamera, playhead, onSeek: seekTo, combinationCapability,
@@ -3606,7 +3621,18 @@ export default function App() {
               selection: activeFramingReturn,
               onResumed: () => setFramingReturn(null),
             } : undefined}
-            renderResume={activeFilmRepairReturn ? {
+            onConfigureRuntime={profileId => {
+              if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+                || !project.deliverables.some(profile => profile.id === profileId)) return;
+              setPlaying(false);
+              setRuntimeSetupOrigin({ workspace: "Deliver", scope: timelineSelectionScope(project),
+                revision: project.revision, profileId });
+              setWorkspace("Integrations");
+            }}
+            renderResume={activeRuntimeSetupOrigin?.workspace === "Deliver" ? {
+              profileId: activeRuntimeSetupOrigin.profileId,
+              onResumed: () => setRuntimeSetupOrigin(null),
+            } : activeFilmRepairReturn ? {
               profileId: activeFilmRepairReturn.profileId,
               onResumed: () => setFilmRepairReturn(null),
             } : productionOutputResume ? {
