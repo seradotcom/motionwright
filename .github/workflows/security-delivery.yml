@@ -338,8 +338,9 @@ jobs:
           timeout -k 5s 75s xvfb-run -a cargo test --locked --jobs 2 -p motionwright-desktop \
             av_delivery::streaming::linux_playback::tests::large_original_uses_retained_ranges_in_the_gtk_player \
             -- --exact --ignored --test-threads=1 | tee "$log"
-          grep -F 'large_original_uses_retained_ranges_in_the_gtk_player ... ok' "$log"
-          grep -F '1 passed; 0 failed; 0 ignored' "$log"
+          # Native GTK and audio diagnostics may appear between the name and status.
+          grep -F 'test av_delivery::streaming::linux_playback::tests::large_original_uses_retained_ranges_in_the_gtk_player ...' "$log"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$log"
       - name: Shared original asset URI and retained reader contracts
         if: inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'asset-media'
         shell: bash
