@@ -9,6 +9,10 @@ on:
         required: true
         default: linux
         options: [linux, windows]
+      windows_journeys:
+        description: Run the compact journeys in a Windows test build
+        type: boolean
+        default: false
   push:
     paths:
       - '.github/workflows/studio-desktop-verification-build.yml'
@@ -124,6 +128,7 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       PYTHONDONTWRITEBYTECODE: '1'
+      MOTIONWRIGHT_WINDOWS_EMBEDDED_JOURNEYS: ${{ inputs.windows_journeys && '1' || '0' }}
     defaults:
       run:
         shell: pwsh
@@ -155,21 +160,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location apps/desktop
           try {
-            npm --prefix ../studio exec -- tauri build --debug --no-bundle -- --locked
+            $features = @()
+            if ($env:MOTIONWRIGHT_WINDOWS_EMBEDDED_JOURNEYS -eq '1') {
+              $features = @('--features', 'windows-embedded-journeys')
+            }
+            npm --prefix ../studio exec -- tauri build --debug --no-bundle @features -- --locked
             if ($LASTEXITCODE -ne 0) { throw 'The Windows development executable did not build.' }
           } finally {
             Pop-Location
           }
           git diff --exit-code
           if ($LASTEXITCODE -ne 0) { throw 'The Windows build modified tracked sources.' }
-      - name: Verify project startup and compact Studio journeys in the embedded frontend
+      - name: Observe project store startup from the embedded frontend
         run: |
           $binary = (Resolve-Path -LiteralPath 'target/debug/motionwright-desktop.exe').Path
           $trace = Join-Path $env:RUNNER_TEMP 'studio-windows-startup.log'
           $stdout = Join-Path $env:RUNNER_TEMP 'studio-windows-stdout.log'
           $env:MOTIONWRIGHT_WINDOWS_STARTUP_DIAGNOSTICS = '1'
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=19384 --remote-debugging-address=127.0.0.1'
-          $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP 'studio-webview-profile'
+          if ($env:MOTIONWRIGHT_WINDOWS_EMBEDDED_JOURNEYS -eq '1') {
+            $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP 'studio-webview-profile'
+          }
           $process = Start-Process -FilePath $binary -WorkingDirectory (Split-Path $binary) -RedirectStandardError $trace -RedirectStandardOutput $stdout -WindowStyle Hidden -PassThru
           try {
             $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -181,8 +191,10 @@ jobs:
             if ($process.HasExited -or -not (Select-String -LiteralPath $trace -Pattern $ready -SimpleMatch -Quiet)) {
               throw 'Studio did not complete its project store bootstrap in the embedded frontend.'
             }
-            node apps/studio/tests/windows-embedded-journeys.mjs
-            if ($LASTEXITCODE -ne 0) { throw 'The embedded Studio walkthrough failed.' }
+            if ($env:MOTIONWRIGHT_WINDOWS_EMBEDDED_JOURNEYS -eq '1') {
+              node apps/studio/tests/windows-embedded-journeys.mjs
+              if ($LASTEXITCODE -ne 0) { throw 'The embedded Studio walkthrough failed.' }
+            }
           } finally {
             if (-not $process.HasExited) {
               $null = $process.CloseMainWindow()
@@ -190,6 +202,7 @@ jobs:
             }
           }
       - name: Record executable identity and approved archive members
+        if: inputs.windows_journeys != true
         run: |
           $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'studio-desktop-windows')
           $members = @('motionwright-desktop.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
@@ -222,12 +235,12 @@ jobs:
             architecture = $env:RUNNER_ARCH
             distribution = 'development-executable-only'
             startup = 'embedded-frontend-project-store-bootstrap'
-            journeys = 'embedded-library-assistant-original-media'
             files = $files
           } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage.FullName 'receipt.json') -Encoding utf8NoBOM
           $paths = @($members + 'receipt.json' | ForEach-Object { Join-Path $stage.FullName $_ })
           Compress-Archive -LiteralPath $paths -DestinationPath (Join-Path $env:RUNNER_TEMP 'studio-desktop-windows-x64.zip')
       - name: Retain the verification executable
+        if: inputs.windows_journeys != true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: studio-desktop-verification-windows-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}

@@ -8,6 +8,9 @@ license-file.workspace = true
 repository.workspace = true
 build = "build.rs"
 
+[features]
+windows-embedded-journeys = []
+
 [build-dependencies]
 tauri-build = { version = "2.4", features = [] }
 

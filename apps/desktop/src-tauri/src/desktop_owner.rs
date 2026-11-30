@@ -538,6 +538,13 @@ pub(crate) fn install_owner_window(
         // CORS origin fixed by Tauri at creation. about:blank would not do so.
         config.url = WebviewUrl::App(BOOTSTRAP_ASSET.into());
         config.visible = false;
+        // An opt-in local test build passes this through the WebView2 API.
+        // The release executable and the ordinary development artifact omit it.
+        #[cfg(all(windows, debug_assertions, feature = "windows-embedded-journeys"))]
+        if std::env::var_os("MOTIONWRIGHT_WINDOWS_EMBEDDED_JOURNEYS").is_some_and(|v| v == "1") {
+            config.additional_browser_args =
+                Some("--remote-debugging-port=19384 --remote-debugging-address=127.0.0.1".into());
+        }
         let navigation_owner = owner.clone();
         record_windows_startup("owner-window-create-entered");
         let window = WebviewWindowBuilder::from_config(app, &config)?
