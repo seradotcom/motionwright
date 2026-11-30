@@ -153,6 +153,14 @@
 .scoped-value-label { display: block; margin-block-end: 4px; color: var(--muted); font-size: 11px; }
 .production-compare-grid figure { min-width: 0; padding: 0; margin: 0; border: 1px solid var(--border-soft); }
 .production-compare-grid figcaption { padding: 12px; background: var(--surface-2); font-size: 10px; color: var(--muted); letter-spacing: .04em; }
+.source-relink { display: grid; gap: 10px; min-width: 0; }
+.source-relink .source-relink-current { margin: 0; overflow-wrap: anywhere; }
+.source-relink-empty { display: grid; gap: 3px; padding: 10px 12px; background: var(--surface-1); border-inline-start: 2px solid var(--border); }
+.source-relink-empty p { margin: 0; color: var(--muted); }
+.source-relink-open { justify-self: start; min-block-size: 44px; }
+.source-relink-identity summary { min-block-size: 44px; align-content: center; }
+.source-relink-identity dl { display: grid; gap: 8px; margin: 0; }
+.source-relink-identity dd { margin: 0; overflow-wrap: anywhere; }
 .production-diff-details summary { font-size: 11px; cursor: pointer; color: var(--muted); }
 .production-diff-details pre { max-height: 400px; overflow: auto; background: var(--bg); padding: 15px; font-size: 10px; line-height: 1.6; }
 .production-workspace button:disabled { cursor: default; }

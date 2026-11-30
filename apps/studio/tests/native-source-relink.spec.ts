@@ -16,12 +16,16 @@ test("Source relink never substitutes an incompatible browser-demo asset",async(
   const panel=page.getByRole("region",{name:"Relink saved source",exact:true});
   await expect(panel).toContainText("Current source: native-demo.glb");
   const saved=await readStudioProject(page);
-  await expect(panel.getByLabel("Replacement retained source",{exact:true}).locator("option")).toHaveCount(1);
-  await expect(panel).toContainText("No other retained asset of this media type is available.");
-  await expect(panel.getByRole("button",{name:"Relink saved source",exact:true})).toBeDisabled();
+  await expect(panel.getByLabel("Replacement retained source",{exact:true})).toHaveCount(0);
+  await expect(panel.getByRole("status")).toContainText("No matching replacement");
+  await expect(panel.getByRole("button",{name:"Relink saved source",exact:true})).toHaveCount(0);
+  const identity=panel.getByText("File identity",{exact:true});
+  await expect(panel.getByText("Saved source SHA-256",{exact:true})).toBeHidden();
+  await identity.press("Enter");
+  await expect(panel.getByText("Saved source SHA-256",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Production plan",exact:true}).click();
   await page.getByRole("button",{name:"Native sources",exact:true}).click();
-  await expect(panel.getByRole("button",{name:"Relink saved source",exact:true})).toBeDisabled();
+  await expect(panel.getByRole("button",{name:"Relink saved source",exact:true})).toHaveCount(0);
   const capsule=saved.production_design!.capsules.find(item=>
     saved.assets.some(asset=>asset.id===item.source_asset_id && asset.name==="native-demo.glb"))!;
   const exactButton=(name:string)=>page.getByRole("button",{name,exact:true});

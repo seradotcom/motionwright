@@ -115,7 +115,7 @@ import type { CraftSourceContext } from "./CraftSourceBar";
 import type { CaptureSourceDraft } from "./CaptureSourceWorkbench";
 import type { ProceduralCanvasResume } from "./ProceduralFieldWorkbench";
 import type { StageCanvasResume } from "./ProductStageWorkbench";
-import type { ComponentCanvasResume } from "./ProductionDesignWorkspace";
+import type { ComponentCanvasResume, SourceReplacementTarget } from "./ProductionDesignWorkspace";
 import type { MeasuredReturnView } from "./MeasuredDataWorkbench";
 import type { IdentityMediaReturn } from "./IdentityOriginWorkbench";
 import type { GenerationMediaView } from "./GenerationOutputReview";
@@ -2032,6 +2032,12 @@ export default function App() {
     origin: { workspace: "Timeline" } | { workspace: "Media"; selection: MediaAssetSelection };
     returning: boolean;
   } | null>(null);
+  const [sourceReplacementNavigation, setSourceReplacementNavigation] = useState<{
+    position: SourceBoardOrigin;
+    target: SourceReplacementTarget;
+    destination: "Media" | "Production";
+    problem?: string;
+  } | null>(null);
   const [captureNavigation, setCaptureNavigation] = useState<{
     scope: string; destination: "Media" | "Production"; draft: CaptureSourceDraft; boardOrigin?: SourceBoardOrigin;
     sceneId: string | null; sceneTime: number; profileId: string | null;
@@ -2577,12 +2583,17 @@ export default function App() {
   useEffect(() => {
     if (captionNavigation && !activeCaption) setCaptionNavigation(null);
   }, [captionNavigation, activeCaption]);
+  const activeSourceReplacement = sourceReplacementNavigation?.position.scope === deliveryScope
+    && sourceReplacementNavigation.destination === workspace ? sourceReplacementNavigation : null;
+  useEffect(() => {
+    if (sourceReplacementNavigation && !activeSourceReplacement) setSourceReplacementNavigation(null);
+  }, [sourceReplacementNavigation, activeSourceReplacement]);
   const activeNativeSource = nativeSourceNavigation?.position.scope === deliveryScope &&
     workspace === (nativeSourceNavigation.returning ? nativeSourceNavigation.origin.workspace : "Production") &&
     project?.scenes.some(scene => scene.id === nativeSourceNavigation.sceneId) ? nativeSourceNavigation : null;
   useEffect(() => {
-    if (nativeSourceNavigation && !activeNativeSource) setNativeSourceNavigation(null);
-  }, [nativeSourceNavigation, activeNativeSource]);
+    if (nativeSourceNavigation && !activeNativeSource && !activeSourceReplacement) setNativeSourceNavigation(null);
+  }, [nativeSourceNavigation, activeNativeSource, activeSourceReplacement]);
   const inspectingMedia = activeNativeSource?.origin.workspace === "Media" || activeMediaDependency !== null;
   const activeCapture = captureNavigation?.scope === deliveryScope && captureNavigation.destination === workspace &&
     (!captureNavigation.sceneId || project?.scenes.some(scene => scene.id === captureNavigation.sceneId)) ? captureNavigation : null;
@@ -3329,6 +3340,20 @@ export default function App() {
     return { scope: timelineSelectionScope(project), sceneId: selectedScene?.id ?? null,
       sceneTime, profileId: selectedProfile?.id ?? null };
   };
+  const sourceReplacementStillMatches = (current: Project, target: SourceReplacementTarget) =>
+    current.scenes.some(scene => scene.id === target.sceneId) &&
+    current.production_design?.capsules.some(capsule => capsule.scene_id === target.sceneId
+      && capsule.id === target.capsuleId && capsule.source_asset_id === target.assetId && capsule.source_sha256 === target.sha256) &&
+    current.assets.some(asset => asset.id === target.assetId && asset.content_sha256 === target.sha256);
+  const returnToSourceReplacement = activeSourceReplacement?.destination === "Media" ? () => {
+    const current = bootRef.current?.project;
+    if (!current || timelineSelectionScope(current) !== activeSourceReplacement.position.scope) return;
+    const problem = sourceReplacementStillMatches(current, activeSourceReplacement.target) ? undefined
+      : "The original capsule or its saved source changed while Media was open. Review the current source before replacing it.";
+    restoreProductionPosition(activeSourceReplacement.position);
+    setSourceReplacementNavigation({ ...activeSourceReplacement, destination: "Production", problem });
+    setWorkspace("Production");
+  } : undefined;
   const returnToMeasured = activeMeasured && activeMeasured.destination !== "Production" ? () => {
     restoreProductionPosition(activeMeasured.position);
     setMeasuredNavigation({ ...activeMeasured, destination: "Production" });
@@ -3452,7 +3477,9 @@ export default function App() {
             setCaptureNavigation({ ...activeCapture, destination: "Production" });
             setWorkspace("Production");
           } : undefined}
-          returnToProduction={returnToIdentity ? { label: "Back to Identity and consent", action: returnToIdentity }
+          openImporter={Boolean(returnToSourceReplacement)}
+          returnToProduction={returnToSourceReplacement ? { label: "Back to source replacement", action: returnToSourceReplacement }
+            : returnToIdentity ? { label: "Back to Identity and consent", action: returnToIdentity }
             : returnToGeneration ? { label: "Back to Generation journal", action: returnToGeneration }
             : returnToMeasured ? { label: "Back to Measured data", action: returnToMeasured } : undefined}
           originalAssetId={returnToIdentity ? null : activeGeneration?.view.assetId}
@@ -3571,6 +3598,19 @@ export default function App() {
           nativeSourceEntry={activeNativeSource && !activeNativeSource.returning && backToNativeSourceOrigin
             ? { capsuleId: activeNativeSource.capsuleId, origin: activeNativeSource.origin.workspace, onReturn: backToNativeSourceOrigin }
             : undefined}
+          sourceReplacementResume={activeSourceReplacement?.destination === "Production"
+            ? { capsuleId: activeSourceReplacement.target.capsuleId, problem: activeSourceReplacement.problem,
+                onRevealed: () => setSourceReplacementNavigation(null) }
+            : undefined}
+          onOpenSourceReplacementMedia={boot.native_sdk.mode === "tauri" ? target => {
+            const current = bootRef.current?.project;
+            if (!current || !sameProjectRevision(current, project) || selectedScene?.id !== target.sceneId
+                || !sourceReplacementStillMatches(current, target)) return;
+            setSourceReplacementNavigation({ position: rememberProductionPosition(), target, destination: "Media" });
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Media");
+          } : undefined}
           onLeaveNativeSource={() => setNativeSourceNavigation(null)}
           initialNativeInspection={inspectionReturnScope !== null && inspectionReturnScope === deliveryScope}
           resumeEvaluationLauncher={activeEvaluationNavigation?.launcher}
