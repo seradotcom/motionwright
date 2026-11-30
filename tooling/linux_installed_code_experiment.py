@@ -57,6 +57,24 @@ def need(value, message):
         raise ui.ProbeError(message)
 
 
+def _read_registry_count(connection, table):
+    # The installation and revocation tables are created in their respective
+    # authorized write transactions, so a new project has neither of them.
+    objects = connection.execute(
+        "SELECT name, type, tbl_name, sql FROM main.sqlite_schema WHERE name=? COLLATE NOCASE LIMIT 2",
+        (table,),
+    ).fetchall()
+    if not objects:
+        unrelated = connection.execute(
+            "SELECT 1 FROM main.sqlite_schema WHERE tbl_name=? COLLATE NOCASE LIMIT 1", (table,)
+        ).fetchone()
+        if unrelated is None:
+            return 0, "absent"
+    elif (len(objects) == 1 and objects[0][:3] == (table, "table", table)
+          and isinstance(objects[0][3], str) and objects[0][3].startswith("CREATE TABLE ")):
+        return connection.execute(f'SELECT count(*) FROM main."{table}"').fetchone()[0], "present"
+    raise ColdStartError("Unexpected local code registry")
+
 def expect_uninstalled(data_root, subject):
     """Read one SQLite snapshot next to the original writer; never trust the UI alone."""
     database = _safe_database(data_root)
@@ -68,9 +86,10 @@ def expect_uninstalled(data_root, subject):
             rows = connection.execute(
                 "SELECT id,generation,revision,title,document_json FROM projects LIMIT 2"
             ).fetchall()
+            installations, installation_table = _read_registry_count(connection, "local_code_installations")
+            revocations, revocation_table = _read_registry_count(connection, "local_code_revocations")
             report = {
-                "installed_versions": connection.execute("SELECT count(*) FROM local_code_installations").fetchone()[0],
-                "revocations": connection.execute("SELECT count(*) FROM local_code_revocations").fetchone()[0],
+                "installed_versions": installations, "revocations": revocations,
                 "production_receipts": connection.execute("SELECT count(*) FROM production_receipts").fetchone()[0],
             }
             if (connection.execute("PRAGMA quick_check(1)").fetchone() != ("ok",)
@@ -82,6 +101,7 @@ def expect_uninstalled(data_root, subject):
                     or sha256(rows[0][4].encode()).hexdigest() != subject.document_sha256
                     or any(report.values())):
                 raise ColdStartError("Declined experiment does not match the original uninstalled project")
+            report["registry_tables"] = {"installations": installation_table, "revocations": revocation_table}
             return report
     except sqlite3.DatabaseError as error:
         raise ColdStartError("Could not observe the installation tables read-only") from error
@@ -352,9 +372,11 @@ def observe_declined_installation(*, evidence, binding, installed_binary, expect
                   "confirm-fixture-run", "observed-experiment"):
         observe_stage(evidence, stage, binding, deadline)
     after_experiment = expect_uninstalled(data_root, subject)
+    need(after_experiment == baseline, "CODE_EXPERIMENT_REGISTRY_CHANGED_DURING_EXPERIMENT")
     for stage in ("request-install", "decline-install", "observed-cancellation"):
         observe_stage(evidence, stage, binding, deadline)
     after_cancellation = expect_uninstalled(data_root, subject)
+    need(after_cancellation == baseline, "CODE_EXPERIMENT_REGISTRY_CHANGED_AFTER_DECLINE")
     journal = ui.DiskJournal(evidence)
     try:
         measured_journal = ui.DiskJournal(evidence / "observed-experiment")
@@ -488,6 +510,7 @@ def observe_candidate_decline(*, evidence, appimage, expected_appimage_sha, app_
         after_close = cold.read_snapshot(profile / "data", storage_cohort=storage_cohort)
         need(after_close == result["subject"], "CODE_EXPERIMENT_CLOSED_PROJECT_CHANGED")
         closed_counts = expect_uninstalled(profile / "data", after_close)
+        need(closed_counts == result["negative"]["baseline"], "CODE_EXPERIMENT_REGISTRY_CHANGED_AFTER_CLOSE")
         need(regular_file(appimage) == package and regular_file(installed_binary) == binary
              and regular_file(target) == launcher and app_run.resolve(strict=True) == target,
              "CODE_EXPERIMENT_INPUTS_CHANGED_DURING_LAUNCH")

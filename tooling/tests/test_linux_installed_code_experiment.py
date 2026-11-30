@@ -43,8 +43,26 @@ class UninstalledExperimentTests(unittest.TestCase):
             connection.commit()
 
     def test_observes_an_empty_installation_store_on_the_same_saved_revision(self):
-        self.assertEqual(expect_uninstalled(self.root, self.subject),
-                         {"installed_versions": 0, "revocations": 0, "production_receipts": 0})
+        self.assertEqual(expect_uninstalled(self.root, self.subject), {
+            "installed_versions": 0, "revocations": 0, "production_receipts": 0,
+            "registry_tables": {"installations": "present", "revocations": "present"},
+        })
+
+    def test_fresh_store_has_no_code_registry_until_an_authorized_write(self):
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("DROP TABLE local_code_revocations")
+            connection.execute("DROP TABLE local_code_installations")
+        self.assertEqual(expect_uninstalled(self.root, self.subject), {
+            "installed_versions": 0, "revocations": 0, "production_receipts": 0,
+            "registry_tables": {"installations": "absent", "revocations": "absent"},
+        })
+
+    def test_view_is_not_an_absent_or_empty_code_registry(self):
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("DROP TABLE local_code_installations")
+            connection.execute("CREATE VIEW LOCAL_CODE_INSTALLATIONS AS SELECT 1 WHERE 0")
+        with self.assertRaisesRegex(ColdStartError, "Unexpected local code registry"):
+            expect_uninstalled(self.root, self.subject)
 
     def test_existing_installation_or_unrelated_store_cannot_prove_cancellation(self):
         with closing(sqlite3.connect(self.database)) as connection, connection:
