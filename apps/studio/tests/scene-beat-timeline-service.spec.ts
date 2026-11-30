@@ -108,7 +108,7 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
     await expect(dialog.getByRole("heading", { name: "Cut preview", exact: true })).toBeFocused();
     const result = dialog.getByRole("region", { name: "Cut preview" });
     await expect(result.locator("dd")).toHaveText(["00:03:00", "00:03:00", "Hidden", "Visible"]);
-    await expect(result.getByText("Visibility at the start of the continuation", { exact: true })).toBeVisible();
+    await expect(result.getByText("Continuation visibility", { exact: true })).toBeVisible();
     await expect(result.locator("dt")).toHaveText(["Before the cut", "Continuation", "Fading label", "Arriving label"]);
     expect(await service.history(base.id, base.revision, 8)).toEqual([]);
     await dialog.screenshot({ path: info.outputPath("scene-split-preview-390.png") });

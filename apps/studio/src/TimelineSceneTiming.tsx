@@ -47,6 +47,7 @@ const timingPreviewText = {
   soundOne: "1 sound effect moves to the continuation. Its project start stays the same.",
   soundMany: (count: number) => `${count} sound effects move to the continuation. Their project starts stay the same.`,
   cueStartTimes: "Sound effect start times",
+  continuationVisibility: "Continuation visibility",
 };
 
 const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
@@ -178,6 +179,7 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
   const scene = project.scenes.find(item => item.id === sceneId);
   const current = preview && preview.revision === project.revision && scene?.id === preview.scene_id;
   const soundStarts = current && preview.operation === "split" ? previewSoundStarts(project, preview) : [];
+  const continuationVisibility = current && preview.operation === "split" ? preview.continuation_visibility : undefined;
   const arrival = positionFault?.arrival;
   const arrivalFrame = arrival?.revision === project.revision && arrival.sceneId === scene?.id
     && sameSceneTime(arrival.rate, rate) ? arrival.frame : undefined;
@@ -262,10 +264,11 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
     } catch (reason) {
       if (positionRead.current === read && dialog.current?.open) {
         const error = message(reason);
-        const arrival = requested === "split" && at && error.includes("The cut crosses a changing motion curve on ")
-          ? motionArrivalFrame(scene, at, rate) : null;
+        const curveStart = error.indexOf("The cut crosses a changing motion curve on ");
+        const arrival = requested === "split" && at && curveStart >= 0 ? motionArrivalFrame(scene, at, rate) : null;
+        const guidanceStart = error.lastIndexOf(". Choose a cut at a supported keyframe");
         setPositionFault(arrival === null ? { message: error } : {
-          message: error,
+          message: guidanceStart > curveStart ? error.slice(curveStart, guidanceStart + 1) : error,
           arrival: { frame: arrival, sceneId: scene.id, revision: project.revision, rate },
         });
       }
@@ -502,17 +505,16 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
               </ul>
             </details>}
           </div>}
-          {current && Boolean(preview.continuation_visibility?.length) && <div className="scene-timing-visibility">
-            <strong>Visibility at the start of the continuation</strong>
+          {continuationVisibility?.length ? <div className="scene-timing-visibility">
+            <strong>{timingPreviewText.continuationVisibility}</strong>
             <dl className="scene-timing-durations">
-              {preview.continuation_visibility?.map(({ node_id, visible }) => <div key={node_id}>
+              {continuationVisibility.map(({ node_id, visible }) => <div key={node_id}>
                 <dt>{scene?.nodes.find(node => node.id === node_id)?.name}</dt>
                 <dd>{visible ? "Visible" : "Hidden"}</dd>
               </div>)}
             </dl>
-          </div>}
-          <p>Both scenes keep editable objects. Beats keep their timing.</p>
-          {preview.animated_objects > 0 && <p>The continuation starts with the pose at the cut. Active motion keeps its timing, and constant portions become static poses.</p>}
+          </div> : preview.animated_objects > 0 && <p>The continuation starts with the pose at the cut.</p>}
+          <p>Objects stay editable. Beats keep their timing.</p>
         </> : <>
           <dl className="scene-timing-durations">
             <div><dt>{timingPreviewText.currentDuration}</dt><dd>{formatTimingDuration(preview.old_duration, rate, mode)}</dd></div>
