@@ -340,8 +340,10 @@ fn original<'a>(
         .provenance
         .as_ref()
         .ok_or_else(|| invalid("Saved capture provider is absent"))?;
+    // Motion Canvas is a Driver, whose catalog metadata the SDK marks untrusted.
+    // The retained checked execution and exact receipt pair establish authority.
     if execution.dry_run
-        || provenance.untrusted_metadata
+        || !provenance.untrusted_metadata
         || provenance.provider != "driver:motion-canvas"
         || provenance.source != SourceKind::Driver
         || provenance.execution_provider.as_deref() != Some("driver:motion-canvas")
