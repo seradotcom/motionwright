@@ -1138,6 +1138,25 @@ export async function productionJobs(
   });
 }
 
+export async function productionJobsForMotionRender(
+  project: Project, profileId: string, requestId: string,
+): Promise<ProductionJobProjection[]> {
+  if (!isTauri()) return [];
+  return invoke<ProductionJobProjection[]>("production_jobs", {
+    request: {
+      project_id: project.id,
+      limit: 32,
+      original_motion_render: {
+        generation: project.generation,
+        branch_id: project.active_branch,
+        revision: project.revision,
+        deliverable_id: profileId,
+        request_id: requestId,
+      },
+    },
+  });
+}
+
 /** Explicit owner gesture; the installed backend resolves this local job to
  * its original acknowledged source receipt before making ONE read-only
  * canonical Semwright Broker status query. Never result/verify/retry. */

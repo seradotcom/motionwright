@@ -74,6 +74,48 @@ pub struct ProductionJobProjection {
     pub mlt_closure: Option<crate::MltClosureProjection>,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OriginalMotionRenderScope {
+    pub generation: Uuid,
+    pub branch_id: Uuid,
+    pub revision: u64,
+    pub deliverable_id: Uuid,
+    pub request_id: Uuid,
+}
+
+impl OriginalMotionRenderScope {
+    pub(crate) fn matches_project(&self, project: &motionwright_domain::Project) -> bool {
+        project.generation == self.generation
+            && project.active_branch == self.branch_id
+            && project.revision == self.revision
+            && project
+                .deliverables
+                .iter()
+                .any(|profile| profile.id == self.deliverable_id)
+    }
+
+    pub(crate) fn retain_jobs(&self, jobs: &mut Vec<ProductionJobProjection>) {
+        let prefix = format!("{}:motion:", self.request_id);
+        jobs.retain(|job| {
+            job.provider == "driver:motion-canvas"
+                && job.applicability == ProductionJobApplicability::Current
+                && job.generation == self.generation
+                && job.revision == self.revision
+                && job.source_profile_id == Some(self.deliverable_id)
+                && job
+                    .root_request_id
+                    .strip_prefix(&prefix)
+                    .and_then(|suffix| suffix.strip_suffix(":render-start"))
+                    .is_some_and(|index| {
+                        index
+                            .parse::<usize>()
+                            .is_ok_and(|value| value.to_string() == index)
+                    })
+        });
+    }
+}
+
 pub const MOTION_RENDER_WAIT_RECEIPT: &str = "motionwright.motion-canvas.render.wait";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

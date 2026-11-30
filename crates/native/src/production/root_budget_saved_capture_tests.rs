@@ -1,6 +1,8 @@
 // Synthetic CLI and file bytes with real SQLite. These test cold recovery,
 // integrity and accounting only; they are not physical Native render evidence.
 
+const SAVED_CAPTURE_REQUEST_ID: &str = "dc258964-318e-4f41-851e-c09fc85bd86b";
+
 fn saved_capture_connection(temp: &tempfile::TempDir, resource: String) -> ProductionConnection {
     let mut connection = fake_render_connection(temp, resource);
     let directory = connection.output_root.join("render-native-1");
@@ -118,7 +120,7 @@ async fn completed_saved_capture_fixture() -> (
         .render_motion_canvas_segments(
             project.id,
             &project.stamp(),
-            "saved-full",
+            SAVED_CAPTURE_REQUEST_ID,
             project.deliverables[0].id,
             &options,
         )
@@ -178,7 +180,7 @@ async fn saved_capture_reopens_closed_store_without_redispatch_or_new_budget() {
         .saved_motion_capture_for_job(
             project.id,
             &project.stamp(),
-            "saved-full:motion:0:render-start",
+            &render_start.request_id,
             &evidence.segments[0].job_ref,
         )
         .unwrap();
@@ -189,7 +191,7 @@ async fn saved_capture_reopens_closed_store_without_redispatch_or_new_budget() {
             .saved_motion_capture_for_job(
                 project.id,
                 &project.stamp(),
-                "saved-full:motion:0:render-start",
+                &render_start.request_id,
                 "different-job",
             )
             .is_err()
@@ -235,6 +237,48 @@ async fn saved_capture_reopens_closed_store_without_redispatch_or_new_budget() {
         watermark
     );
     assert_eq!(reopened.project(project.id).unwrap(), project);
+
+    // Distinct newer receipts displace the saved capture from the recent list.
+    for index in 0..33 {
+        reopened
+            .append_production_receipt(ProductionReceiptInput {
+                project_id: project.id,
+                generation: project.generation,
+                revision: project.revision,
+                request_id: format!("other-render-{index}"),
+                request_sha256: "a".repeat(64),
+                command: "driver.mlt-video.render.start".into(),
+                stage: "completed".into(),
+                payload: json!({"result":{"data":{"job_ref":format!("mlt:{index}"),"state":"succeeded"}}}),
+            })
+            .unwrap();
+    }
+    let before_lookup = reopened.production_receipt_watermark(project.id).unwrap();
+    let recent = reopened.production_jobs(project.id, 32).unwrap();
+    assert_eq!(recent.len(), 32);
+    assert!(recent.iter().all(|job| job.job_ref != evidence.segments[0].job_ref));
+    let scope = motionwright_service::OriginalMotionRenderScope {
+        generation: project.generation,
+        branch_id: project.active_branch,
+        revision: project.revision,
+        deliverable_id: profile,
+        request_id: Uuid::parse_str(SAVED_CAPTURE_REQUEST_ID).unwrap(),
+    };
+    let matching = reopened
+        .production_jobs_for_motion_render(project.id, scope)
+        .unwrap();
+    assert_eq!(matching.len(), 1);
+    assert_eq!(matching[0].job_ref, evidence.segments[0].job_ref);
+    assert_eq!(matching[0].root_request_id, render_start.request_id);
+    assert!(reopened
+        .production_jobs_for_motion_render(project.id,
+            motionwright_service::OriginalMotionRenderScope { request_id: Uuid::nil(), ..scope })
+        .unwrap().is_empty());
+    assert!(reopened
+        .production_jobs_for_motion_render(project.id,
+            motionwright_service::OriginalMotionRenderScope { branch_id: Uuid::nil(), ..scope })
+        .is_err());
+    assert_eq!(reopened.production_receipt_watermark(project.id).unwrap(), before_lookup);
 }
 
 #[tokio::test]

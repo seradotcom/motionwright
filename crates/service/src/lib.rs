@@ -38,8 +38,8 @@ pub use code_experiment::{
 };
 pub use import_limits::ImportLimits;
 pub use jobs::{
-    MOTION_RENDER_WAIT_RECEIPT, ProductionJobApplicability, ProductionJobProgress,
-    ProductionJobProjection, ProductionJobState, ProductionObservationState,
+    MOTION_RENDER_WAIT_RECEIPT, OriginalMotionRenderScope, ProductionJobApplicability,
+    ProductionJobProgress, ProductionJobProjection, ProductionJobState, ProductionObservationState,
 };
 pub use mlt_cleanup::{
     MltCleanupInventory, MltCloseDisposition, MltClosureProjection, OriginalMltTimeline,
@@ -1366,6 +1366,18 @@ impl StudioService {
         Ok(jobs)
     }
 
+    /// Resolve one original Motion Canvas render over the complete saved projection.
+    pub fn production_jobs_for_motion_render(
+        &self,
+        project_id: Uuid,
+        scope: OriginalMotionRenderScope,
+    ) -> StorageResult<Vec<ProductionJobProjection>> {
+        let watermark = self.production_receipt_watermark(project_id)?;
+        let mut jobs = self.production_jobs_snapshot_inner(project_id, &watermark, Some(&scope))?;
+        scope.retain_jobs(&mut jobs);
+        Ok(jobs)
+    }
+
     /// Snapshot the locally persisted production receipt stream independently
     /// from the creative project's generation/revision.
     pub fn production_receipt_watermark(
@@ -1414,9 +1426,21 @@ impl StudioService {
         project_id: Uuid,
         expected: &ProductionReceiptWatermark,
     ) -> StorageResult<Vec<ProductionJobProjection>> {
+        self.production_jobs_snapshot_inner(project_id, expected, None)
+    }
+
+    fn production_jobs_snapshot_inner(
+        &self,
+        project_id: Uuid,
+        expected: &ProductionReceiptWatermark,
+        original_render: Option<&OriginalMotionRenderScope>,
+    ) -> StorageResult<Vec<ProductionJobProjection>> {
         const MAX_JOB_ENUMERATION_RECEIPTS: u64 = 20_000;
         let store = self.store.lock();
         let project = store.load_project(project_id)?;
+        if original_render.is_some_and(|scope| !scope.matches_project(&project)) {
+            return Err(invalid_import("Original render scope is no longer current"));
+        }
         if store.production_receipt_watermark(project_id)? != *expected {
             return Err(StorageError::ReceiptStreamChanged);
         }
@@ -1449,6 +1473,11 @@ impl StudioService {
             || store.production_receipt_watermark(project_id)? != *expected
         {
             return Err(StorageError::ReceiptStreamChanged);
+        }
+        if let Some(scope) = original_render
+            && !scope.matches_project(&store.load_project(project_id)?)
+        {
+            return Err(invalid_import("Original render scope is no longer current"));
         }
         // Storage pages are newest-first by durable ordinal. Only the
         // completed, watermark-verified snapshot is reversed for projection.

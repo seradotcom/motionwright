@@ -180,6 +180,12 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
             last_observation: "outcome_unknown",
           };
           const other = { ...job, job_ref: "mc:other", root_request_id: renderRequest + "0:motion:1:render-start" };
+          const locator = (args?.request as { original_motion_render?: Record<string, unknown> })?.original_motion_render;
+          // The original has aged out of the ordinary recent list.
+          if (!locator) return [other];
+          if (locator.request_id !== renderRequest || locator.deliverable_id !== original.deliverable_id
+              || locator.generation !== initial.project.generation || locator.revision !== initial.project.revision
+              || locator.branch_id !== initial.project.active_branch) throw Error("Original receipt scope was changed.");
           const completed = { ...job, job_ref: "mc:completed", root_request_id: renderRequest + ":motion:0:render-start",
             state: "succeeded", last_command: "driver.motion-canvas.render.result", last_observation: "observed" };
           if (shim.__MULTI_AV__.receiptState === "missing") return [other, completed];

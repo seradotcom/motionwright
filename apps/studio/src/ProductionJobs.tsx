@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import {
-  closeOriginalMltProject, inspectMltCleanupInventory, productionJobs, productionJobsHistory,
+  closeOriginalMltProject, inspectMltCleanupInventory, productionJobs, productionJobsForMotionRender, productionJobsHistory,
   readOriginalNativeJobStatus, readSavedMotionJobCapture, recoverSavedMotionCapture,
 } from "./api";
 import { createNativeAvReadGuard } from "./nativeAvAudioQc";
@@ -305,6 +305,7 @@ export default function ProductionJobsWorkspace({
   const sourceScope = sourceProfile && JSON.stringify([historyKey, sourceProfile.id, originalMotionRequestId]);
   const [unfilteredScope, setUnfilteredScope] = useState(restoredView?.hybridShowsAll ? sourceScope : undefined);
   const filterByProfile = sourceProfile !== undefined && unfilteredScope !== sourceScope;
+  const originalRenderProfileId = filterByProfile && originalMotionRequestId ? sourceProfile.id : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   const restoredButton = useRef<HTMLButtonElement>(null);
   const originalOpened = useRef(false);
@@ -361,6 +362,7 @@ export default function ProductionJobsWorkspace({
   const historyKeyRef = useRef(historyKey);
   historyKeyRef.current = historyKey;
   const historicalInFlight = useRef<{ key: string; epoch: number } | null>(null);
+  const recentProjectKey = useRef(historyKey);
   // Survives React Strict Mode's effect cleanup/setup; it never caches a settled read.
   const pendingReadRef = useRef<{
     key: string;
@@ -372,12 +374,14 @@ export default function ProductionJobsWorkspace({
     let inFlight = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let latestJobs = restoredView?.recent.jobs ?? [];
-    const requestKey = JSON.stringify([project.id, project.generation, project.revision]);
+    const requestKey = JSON.stringify([historyKey, originalRenderProfileId, originalMotionRequestId]);
 
     function readOnce(): Promise<ProductionJobProjection[]> {
       const pending = pendingReadRef.current;
       if (pending?.key === requestKey) return pending.promise;
-      const promise = productionJobs(project);
+      const promise = originalRenderProfileId && originalMotionRequestId
+        ? productionJobsForMotionRender(project, originalRenderProfileId, originalMotionRequestId)
+        : productionJobs(project);
       pendingReadRef.current = { key: requestKey, promise };
       const release = () => {
         if (pendingReadRef.current?.promise === promise) pendingReadRef.current = null;
@@ -440,8 +444,10 @@ export default function ProductionJobsWorkspace({
     }
 
     // Invalidate rows from the previous project or revision before the new read.
-    historyEpochRef.current += 1;
-    if (!restoredView) {
+    const projectChanged = recentProjectKey.current !== historyKey;
+    recentProjectKey.current = historyKey;
+    if (projectChanged) {
+      historyEpochRef.current += 1;
       initialView.current.returnView = undefined;
       setHistoryOpen(false);
       setHistoricalJobs([]);
@@ -451,6 +457,8 @@ export default function ProductionJobsWorkspace({
       setHistoricalReadAt(null);
       setHistoricalLoading(false);
       setHistoricalError(null);
+    }
+    if (!restoredView) {
       setJobs([]);
       setLastReadAt(null);
       setError(null);
@@ -479,7 +487,7 @@ export default function ProductionJobsWorkspace({
       document.removeEventListener("visibilitychange", onVisibilityChange);
       refreshRef.current = () => {};
     };
-  }, [project.id, project.generation, project.active_branch, project.revision, desktopMode, restoredView]);
+  }, [historyKey, originalRenderProfileId, originalMotionRequestId, desktopMode, restoredView]);
 
   // A separate on-demand history view never triggers polling or driver
   // commands. Pages are stable only while both creative revision and the
