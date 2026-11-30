@@ -63,7 +63,12 @@ class PointCueSeedTests(unittest.TestCase):
             "id": project_id, "generation": generation, "revision": 5,
             "scenes": [{"id": "scene", "start": {"num": "0", "den": "1"},
                         "duration": {"num": "2", "den": "1"}}],
-            "deliverables": [{"id": "profile", "burn_in_captions": False}],
+            "deliverables": [
+                {"id": "profile", "name": "Master 16:9", "width": 1920, "height": 1080,
+                 "frame_rate": {"num": "30", "den": "1"}, "burn_in_captions": False},
+                {"id": "vertical", "name": "Vertical 9:16", "burn_in_captions": False},
+                {"id": "square", "name": "Square 1:1", "burn_in_captions": False},
+            ],
             "audio": {"voice_tracks": [], "cues": []},
         }
         operations = []
@@ -102,7 +107,7 @@ class PointCueSeedTests(unittest.TestCase):
                 change = request["change"]
                 match change["type"]:
                     case "upsert_deliverable":
-                        project["deliverables"] = [change["profile"]]
+                        project["deliverables"][0] = change["profile"]
                     case "upsert_audio_cue":
                         project["audio"]["cues"] = [change["cue"]]
                     case "set_delivery_recipe":
@@ -114,6 +119,8 @@ class PointCueSeedTests(unittest.TestCase):
             saved, profile, scene, cue_id = seed.save_manual_cue(Mock(call=call), voice, tone_sha)
 
         self.assertEqual(saved["revision"], 9)
+        self.assertEqual([item["id"] for item in saved["deliverables"]],
+                         ["profile", "vertical", "square"])
         self.assertEqual(profile["voice_track_id"], "track")
         self.assertEqual(scene["id"], "scene")
         self.assertEqual(saved["audio"]["cues"][0]["id"], str(cue_id))

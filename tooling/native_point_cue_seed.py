@@ -129,15 +129,20 @@ def save_manual_cue(session, tone_path, tone_digest):
     require(bootstrap["native_sdk"]["pinned_revision"] == SDK
             and project["id"] == project_id and project["generation"] == index["generation"]
             and str(project["revision"]) == index["revision"], "Seeded Store identity differs")
-    require(len(project["scenes"]) == 1 and len(project["deliverables"]) == 1
+    require(len(project["scenes"]) == 1 and project["deliverables"]
             and not project["audio"]["voice_tracks"] and not project["audio"]["cues"],
-            "The seed already contains another scene, profile, voice or cue")
+            "The seed lacks its scene or profile, or already contains voice or cues")
     scene = project["scenes"][0]
-    original_profile = project["deliverables"][0]
+    # Both of the candidate's source export and render entry points select
+    # the first profile. Keep the factory's other profiles intact.
+    original_profile, *other_profiles = project["deliverables"]
     require(scene["start"] == {"num": "0", "den": "1"}
             and scene["duration"] == {"num": "2", "den": "1"}
+            and original_profile["name"] == "Master 16:9"
+            and (original_profile["width"], original_profile["height"]) == (1920, 1080)
+            and original_profile["frame_rate"] == {"num": "30", "den": "1"}
             and original_profile["burn_in_captions"] is False,
-            "The scene is not the exact uncaptioned two-second fixture")
+            "The seed does not have the exact two-second master profile")
 
     scope = stamp(project)
     prepared = session.call("prepare_file_import", dict(
@@ -170,7 +175,7 @@ def save_manual_cue(session, tone_path, tone_digest):
         "recipe": cue_delivery_recipe()})
     reopened = session.call("reopen", {"project_id": project_id})
     require(reopened == project and project["audio"]["cues"] == [cue]
-            and project["deliverables"] == [profile], "Saved point-cue state differs on reopen")
+            and project["deliverables"] == [profile, *other_profiles], "Saved point-cue state differs on reopen")
     return project, profile, scene, cue_id
 
 

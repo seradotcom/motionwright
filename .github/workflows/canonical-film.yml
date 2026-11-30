@@ -19,12 +19,21 @@ on:
       - "crates/native/**"
       - ".github/workflows/canonical-film.yml"
   workflow_dispatch:
+    inputs:
+      point_cue_seed_only:
+        description: Prepare and reopen one synthetic point cue using the frozen application source
+        type: boolean
+        default: false
+      expected_tool_sha:
+        description: Exact review revision for the point cue preparation tool
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   canonical-film:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.point_cue_seed_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -51,3 +60,112 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-native --lib product_hero_native_api_binds_the_selected_definition_and_layout
       - name: Canonical Film clippy
         run: cargo clippy --locked --jobs 2 -p motionwright-native --all-targets -- -D warnings
+
+  point-cue-seed:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.point_cue_seed_only }}
+    name: Prepare and reopen one synthetic cue (source only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_BUILD_JOBS: "2"
+      CANDIDATE_SHA: "874704d1f422c7e730a5d1c2a0cc587269368bf4"
+      EXPECTED_TOOL_SHA: ${{ inputs.expected_tool_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: tool-source
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: evaluation
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Bind the tool and evaluation checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = seradotcom/motionwright
+          test "$GITHUB_REF" = refs/heads/verify/native-point-cue-source
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$EXPECTED_TOOL_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$EXPECTED_TOOL_SHA" = "$GITHUB_SHA"
+          test "$(git -C tool-source rev-parse HEAD)" = "$EXPECTED_TOOL_SHA"
+          test "$(git -C evaluation rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git -C tool-source status --porcelain)"
+          test -z "$(git -C evaluation status --porcelain)"
+          python3 -B -m unittest discover -s tool-source/tooling/tests -p test_native_point_cue_seed.py
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de
+        with:
+          toolchain: 1.98.1
+      - name: Compile the exact application examples for source preparation
+        working-directory: evaluation
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libpipewire-0.3-dev pkg-config clang
+          cargo build --locked --jobs 2 -p motionwright-service --example studio_review_session
+          cargo build --locked --jobs 2 -p motionwright-native --example native-render-e2e
+          git diff --exit-code
+      - name: Prepare and reopen a new source-only project
+        shell: bash
+        env:
+          POINT_CUE_REPORT: ${{ runner.temp }}/point-cue-report-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          evaluation="$GITHUB_WORKSPACE/evaluation"
+          examples="$evaluation/target/debug/examples"
+          studio="$examples/studio_review_session"
+          seed_export="$examples/native-render-e2e"
+          studio_sha="$(sha256sum "$studio" | cut -d ' ' -f 1)"
+          seed_export_sha="$(sha256sum "$seed_export" | cut -d ' ' -f 1)"
+          root="$RUNNER_TEMP/point-cue-seed-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          receipt_sha="$(python3 -B -E -s tool-source/tooling/native_point_cue_seed.py \
+            --candidate-checkout "$evaluation" --studio "$studio" --studio-sha256 "$studio_sha" \
+            --seed-export "$seed_export" --seed-export-sha256 "$seed_export_sha" --output-root "$root")"
+          python3 -B -E -s - "$root" "$receipt_sha" "$studio_sha" "$seed_export_sha" <<'PY_POINT_CUE'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import sys
+
+          root, expected_sha, studio_sha, export_sha = sys.argv[1:]
+          original = Path(root) / "point-cue-preparation.original.json"
+          with original.open("rb") as stream:
+              raw = stream.read(8193)
+          assert 0 < len(raw) <= 8192
+          assert re.fullmatch(r"[a-f0-9]{64}", expected_sha)
+          assert hashlib.sha256(raw).hexdigest() == expected_sha
+          row = json.loads(raw)
+          assert row["schema"] == "motionwright.point-cue-preparation/1"
+          assert row["source_sha"] == os.environ["CANDIDATE_SHA"]
+          assert row["studio_sha256"] == studio_sha and row["seed_export_sha256"] == export_sha
+          assert row["native_receipt_count"] == 0
+          report = Path(os.environ["POINT_CUE_REPORT"])
+          report.mkdir(mode=0o700)
+          (report / original.name).write_bytes(raw)
+          (report / "run-binding.json").write_text(json.dumps({
+              "schema": "motionwright.ci.point-cue-seed-source/1",
+              "candidate_sha": row["source_sha"],
+              "tool_sha": os.environ["GITHUB_SHA"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "preparation": {"sha256": expected_sha, "bytes": len(raw)},
+              "native_receipt_count": 0,
+          }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          PY_POINT_CUE
+      - name: Retain only the preparation receipt and run binding
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-point-cue-seed-${{ github.sha }}-${{ github.run_id }}-1
+          path: |
+            ${{ runner.temp }}/point-cue-report-${{ github.run_id }}-${{ github.run_attempt }}/point-cue-preparation.original.json
+            ${{ runner.temp }}/point-cue-report-${{ github.run_id }}-${{ github.run_attempt }}/run-binding.json
+          if-no-files-found: error
+          retention-days: 14
