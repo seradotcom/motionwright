@@ -185,7 +185,8 @@ describe("scoped style and complete animation repair", () => {
     expect(parseScopedMotion([{ ...terminal, interpolation: "ease_out_cubic" }], duration)[0])
       .toMatchObject({ at: duration, interpolation: "ease_out_cubic" });
     expect(() => parseScopedMotion([{ ...row, at: "2" }], duration)).toThrow(/can end at the scene boundary/);
-    expect(() => parseScopedMotion([{ ...terminal, property: "opacity", value: "1" }], duration)).toThrow(/can end at the scene boundary/);
+    expect(parseScopedMotion([{ ...terminal, property: "opacity", value: "1" }], duration)[0].value).toBe(1);
+    expect(() => parseScopedMotion([{ ...terminal, property: "opacity", value: ".5" }], duration)).toThrow(/can end at the scene boundary/);
     const { node } = source(), raw = scopedStyleRaw(node.style);
     expect(parseScopedStyle({ ...raw, fill: "", font_family: "", font_size: "" })).toMatchObject({ fill: null, font_family: null, font_size: null });
     expect(() => parseScopedStyle({ ...raw, font_weight: "2.5" })).toThrow();

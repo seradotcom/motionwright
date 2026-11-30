@@ -52,6 +52,8 @@ export function focusTransferEdits(project:Project,scene:Scene,profile:Deliverab
   const [from,to]=sources as [CanvasNode,CanvasNode];
   const clock=profile.frame_rate;
   const start=recipeFrameTime(input.startFrame,clock),end=recipeFrameTime(input.endFrame,clock);
+  if (BigInt(end.num) * BigInt(scene.duration.den) >= BigInt(scene.duration.num) * BigInt(end.den))
+    throw new Error("End the focus transfer before the scene ends so the incoming object is shown.");
   const edits:MotionEdit[]=[from,to].map((node,index)=>{
     const value=index===0?1:0;
     const keyframes:CanvasKeyframe[]=[{at:{num:"0",den:"1"},property:"opacity",value,interpolation:"linear"}];

@@ -58,6 +58,7 @@ jobs:
 
           foreach ($contract in @(
             'scene_split_persists_linear_geometry_through_the_cut',
+            'scene_split_persists_binary_opacity_at_the_cut',
             'scene_split_rebases_held_motion_without_changing_its_poses_or_sampling_clock'
           )) {
             $lines = @(cargo test --locked --jobs 2 -p motionwright-service --test scene_timing_authority $contract -- --exact)
@@ -69,7 +70,9 @@ jobs:
           }
           foreach ($native in @(
             'film::tests::native_film_preserves_linear_geometry_across_a_scene_split',
-            'film::tests::native_film_preserves_an_eased_arrival_at_a_scene_split'
+            'film::tests::native_film_preserves_an_eased_arrival_at_a_scene_split',
+            'film::tests::native_film_preserves_binary_opacity_at_a_scene_split',
+            'film::tests::noncanonical_linear_opacity_keys_fail_without_approximation'
           )) {
             $lines = @(cargo test --locked --jobs 2 -p motionwright-native --lib $native -- --exact)
             $result = $LASTEXITCODE

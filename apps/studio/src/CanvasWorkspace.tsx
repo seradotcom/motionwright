@@ -1615,16 +1615,24 @@ export default function CanvasWorkspace({
                   </label>
                   <label>
                     <span>Value</span>
-                    <input
-                      ref={motionValueInput}
-                      aria-label="Motion keyframe value"
-                      type="number"
-                      step={motionProperty === "opacity" ? "any" : "1"}
-                      min={motionProperty === "opacity" || motionProperty === "width" || motionProperty === "height" ? "0" : undefined}
-                      max={motionProperty === "opacity" ? "1" : undefined}
-                      value={motionValue}
-                      onChange={(event) => setMotionValue(numberValue(event.target.value, motionValue))}
-                    />
+                    {editingSceneEndKey && motionProperty === "opacity" ? (
+                      <select aria-label="Motion keyframe value" value={motionValue}
+                        onChange={(event) => setMotionValue(Number(event.target.value))}>
+                        <option value={0}>Hidden</option>
+                        <option value={1}>Visible</option>
+                      </select>
+                    ) : (
+                      <input
+                        ref={motionValueInput}
+                        aria-label="Motion keyframe value"
+                        type="number"
+                        step={motionProperty === "opacity" ? "any" : "1"}
+                        min={motionProperty === "opacity" || motionProperty === "width" || motionProperty === "height" ? "0" : undefined}
+                        max={motionProperty === "opacity" ? "1" : undefined}
+                        value={motionValue}
+                        onChange={(event) => setMotionValue(numberValue(event.target.value, motionValue))}
+                      />
+                    )}
                   </label>
                   {!editingSceneEndKey && <label className="motion-curve-field">
                     <span>Interpolation</span>

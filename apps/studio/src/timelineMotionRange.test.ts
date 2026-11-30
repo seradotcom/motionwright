@@ -34,10 +34,17 @@ describe("complete animation range editing",()=>{
     expect(result.map(key=>key.at)).toEqual([{num:"1",den:denominator},{num:"9007199254740994",den:denominator}]);
   });
   it.each([
-    {mode:"move",start:"-1",end:""}, {mode:"move",start:"4.5",end:""},
+    {mode:"move",start:"4.5",end:""}, {mode:"fit",start:"0",end:"6"},
+  ] as const)("keeps a valid binary opacity and geometry endpoint on the scene boundary: %j",input=>{
+    const mapped = parseScopedMotion(retimeMotionRows(rows,input,duration),duration);
+    expect(mapped.filter(key=>key.at.num==="6"&&key.at.den==="1").map(({at:_,...key})=>key))
+      .toEqual(keys.slice(-SCOPED_MOTION_PROPERTIES.length).map(({at:_,...key})=>key));
+  });
+  it.each([
+    {mode:"move",start:"-1",end:""}, {mode:"move",start:"5",end:""},
     {mode:"fit",start:"2",end:"2"}, {mode:"fit",start:"2",end:"1"},
-    {mode:"fit",start:"0",end:"6"}, {mode:"fit",start:"1/",end:"3"},
-  ] as const)("refuses an incomplete, reversed, negative or half-open boundary range: %j",input=>{
+    {mode:"fit",start:"0",end:"7"}, {mode:"fit",start:"1/",end:"3"},
+  ] as const)("refuses an incomplete, reversed, negative or out-of-scene range: %j",input=>{
     const before=structuredClone(rows);
     expect(()=>retimeMotionRows(rows,input,duration)).toThrow();
     expect(rows).toEqual(before);

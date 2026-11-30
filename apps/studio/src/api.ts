@@ -1930,7 +1930,7 @@ function applyNodeTransform(node: CanvasNode, transform: CanvasTransform): void 
 }
 
 function syncTerminalMotionPose(node: CanvasNode, key: CanvasKeyframe, duration: RationalTime): void {
-  if (key.at.num === duration.num && key.at.den === duration.den
+  if (key.property !== "opacity" && key.at.num === duration.num && key.at.den === duration.den
     && node.keyframes.some(previous => previous.at.num === "0" && previous.property === key.property)) {
     node[key.property] = key.value;
   }

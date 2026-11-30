@@ -69,14 +69,15 @@ export function parseScopedMotion(rows: ScopedMotionRow[], duration?: RationalTi
   const keys = rows.map((row, index) => {
     try {
       const at = parseBeatTime(row.at);
-      if (BigInt(at.num) < 0n || (duration &&
-        !keyframeFitsSceneDuration({ at, property: row.property, interpolation: row.interpolation }, duration))) {
-        throw new Error("Time must be inside the scene. Only a geometry tween can end at the scene boundary.");
-      }
       if (!decimal.test(row.value.trim())) throw new Error("Complete the value with a finite decimal number.");
       const value = canvasNumber(row.value);
       const issue = canvasFieldIssue(row.property, row.value);
       if (issue) throw new Error(issue);
+      if (BigInt(at.num) < 0n || (duration && !keyframeFitsSceneDuration({
+        at, property: row.property, interpolation: row.interpolation, value,
+      }, duration))) {
+        throw new Error("Keyframes must fit the scene. Only interpolated geometry or opacity at 0 or 1 can end at the scene boundary.");
+      }
       const slot = at.num + "/" + at.den + ":" + row.property;
       if (slots.has(slot)) throw new Error("This property already has a keyframe at the same time.");
       slots.add(slot);

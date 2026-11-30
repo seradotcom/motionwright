@@ -34,11 +34,11 @@ pub fn exact_canvas_opacity_spans(
     }
     let fail = || {
         DomainError::Invalid(format!(
-            "Canvas node {} requires 2 to 8 exact frame-aligned binary-opacity keys; partial alpha and held jumps are unsupported",
+            "Canvas node {} requires up to 8 exact frame-aligned binary-opacity keys; partial alpha and held jumps are unsupported",
             node.id
         ))
     };
-    if !(2..=MAX_NATIVE_OPACITY_KEYS).contains(&keys.len())
+    if keys.len() > MAX_NATIVE_OPACITY_KEYS
         || node.opacity != 1.0
         || fps.validate().is_err()
         || fps.num <= 0
@@ -56,7 +56,7 @@ pub fn exact_canvas_opacity_spans(
     for (index, key) in keys.iter().enumerate() {
         let numerator = i128::from(key.at.num) * i128::from(fps.num);
         let denominator = i128::from(key.at.den) * i128::from(fps.den);
-        if key.at >= scene.duration
+        if !key.fits_scene_duration(scene.duration)
             || denominator <= 0
             || numerator < 0
             || numerator % denominator != 0
