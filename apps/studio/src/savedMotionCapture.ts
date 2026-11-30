@@ -1,4 +1,5 @@
 import {savedDeliveryRecipe} from "./deliveryRecipe";
+import {formatBeatTime} from "./sceneBeatTiming";
 import type {MotionCanvasRenderEvidence,Project} from "./types";
 
 export interface SavedMotionCaptureHint {
@@ -57,6 +58,37 @@ export function parseSavedMotionCaptureInventory(value:unknown,project:Project,d
     throw new Error("Saved capture inventory belongs to a different project or revision.");
   return {...data,capture:data.capture===null?null:parseSavedMotionCaptureHint(data.capture,project,deliverableId)} as unknown as SavedMotionCaptureInventory;
 }
+function cueTime(value:unknown):{n:bigint;d:bigint}{
+  const time=closed(value,["num","den"]);
+  if(typeof time.num!=="string"||typeof time.den!=="string")
+    throw new Error("Saved audio cue time is not an exact fraction.");
+  try{formatBeatTime({num:time.num,den:time.den});}
+  catch{throw new Error("Saved audio cue time is not an exact fraction.");}
+  return {n:BigInt(time.num),d:BigInt(time.den)};
+}
+function verifyPointCueObservations(coverage:Record<string,unknown>,measurement:Record<string,unknown>,
+    covered:Set<string>,frameCount:number,hint:SavedMotionCaptureHint):void{
+  const hasEvents=Object.hasOwn(measurement,"point_cue_events");
+  if(!hasEvents&&!Object.hasOwn(coverage,"point_cue_observations"))return;
+  const events=measurement.point_cue_events,observations=coverage.point_cue_observations;
+  if(!Array.isArray(events)||!Array.isArray(observations)||events.length!==observations.length
+    ||observations.length>covered.size)
+    throw new Error("Saved audio cue observations differ from the original event roster.");
+  const rateNum=BigInt(hint.fps_num),rateDen=BigInt(hint.fps_den);
+  observations.forEach((value,index)=>{
+    const row=closed(value,["cue_id","frame","expected_at","observed_at","error"]);
+    const event=closed(events[index],["cue_id","frame"]);
+    if(typeof row.cue_id!=="string"||!covered.delete(row.cue_id)
+      ||(row.frame!==0&&!positive(row.frame,frameCount-1))||event.frame!==row.frame
+      ||event.cue_id!=="audio-cue-"+row.cue_id.replaceAll("-",""))
+      throw new Error("Saved audio cue event is absent, duplicated or outside coverage.");
+    const expected=cueTime(row.expected_at),observed=cueTime(row.observed_at),error=cueTime(row.error);
+    if(expected.n<0n||expected.n*rateNum>=BigInt(frameCount)*rateDen*expected.d
+      ||observed.n*rateNum!==BigInt(row.frame as number)*rateDen*observed.d
+      ||(observed.n*expected.d-expected.n*observed.d)*error.d!==error.n*observed.d*expected.d)
+      throw new Error("Saved audio cue timing differs from the exact frame clock.");
+  });
+}
 export function parseRecoveredMotionCapture(value:unknown,project:Project,deliverableId:string,hint:SavedMotionCaptureHint):MotionCanvasRenderEvidence{
   parseSavedMotionCaptureHint(hint,project,deliverableId);
   const data=closed(value,["receipt_id","capture_sha256","project_resource","generation","revision",
@@ -85,7 +117,8 @@ export function parseRecoveredMotionCapture(value:unknown,project:Project,delive
     if(artifact.frame_count!==segment.frame_count||typeof artifact.manifest_sha256!=="string"||!sha.test(artifact.manifest_sha256))
       throw new Error("Recovered capture original manifest is invalid.");
     if(Object.hasOwn(segment,"audio_cue_frame_coverage")){
-      const coverage=closed(segment.audio_cue_frame_coverage,["film_sha256","manifest_sha256","observation_sha256","frames"]);
+      const coverage=closed(segment.audio_cue_frame_coverage,["film_sha256","manifest_sha256","observation_sha256","frames"],
+        ["point_cue_observations"]);
       const measurement=object(verification.measurement),observed=object(measurement.coverage),fps=object(observed.fps);
       if(savedDeliveryRecipe(project,deliverableId)?.motion_canvas_audio_cues!=="preserve_authored_time"
         ||typeof coverage.film_sha256!=="string"||!sha.test(coverage.film_sha256)||measurement.intent_digest!==coverage.film_sha256
@@ -97,12 +130,15 @@ export function parseRecoveredMotionCapture(value:unknown,project:Project,delive
         ||!Array.isArray(coverage.frames)||!coverage.frames.length||coverage.frames.length>512)
         throw new Error("Saved audio cue frame coverage differs from the original observation.");
       const known=new Set(project.audio.cues.filter(cue=>cue.evidence!=="unknown").map(cue=>cue.id));
+      const covered=new Set<string>();
       for(const value of coverage.frames){
         const frame=closed(value,["cue_id","frame"]);
         if(typeof frame.cue_id!=="string"||!known.delete(frame.cue_id)
           ||(frame.frame!==0&&!positive(frame.frame,segment.frame_count-1)))
           throw new Error("Saved audio cue frame is absent, duplicated or outside coverage.");
+        covered.add(frame.cue_id);
       }
+      verifyPointCueObservations(coverage,measurement,covered,segment.frame_count,hint);
     }
     const preview=closed((data.preview as unknown[])[index],["token","segment_id","scene_ids","frame_count"]);
     if(typeof preview.token!=="string"||!uuid.test(preview.token)||tokens.has(preview.token)

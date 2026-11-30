@@ -1691,7 +1691,7 @@ mod fixed_text_v4 {
     }
     // Exact observer derivations from native_fixedtxt_observer_overlay.py.
     // This selects measurement transport; it does not grant Native admission.
-    const OBSERVED_NATIVE_SOURCES: [(&str, &str); 6] = [
+    const OBSERVED_NATIVE_SOURCES: [(&str, &str); 8] = [
         (
             "RED",
             "ed4f0d8f6630f14d1c3d890b3249fab79381a2fe9c8424bdb302b1ae98488cd2",
@@ -1715,6 +1715,14 @@ mod fixed_text_v4 {
         (
             "GREEN",
             "6b60ea15a56fe4413f0f4ab1120535a5014966190f38b5a46f6300df1c856df0",
+        ),
+        (
+            "RED",
+            "33f642a6548627d7dff0cbefd41dffe55a057ddd529951050bf0304405dbb023",
+        ),
+        (
+            "GREEN",
+            "3873421e1e9adf3c3ab4f215e401f8ad04e0005ce3a28aaaab8d998b4e9361b0",
         ),
     ];
     fn observes_text_pixels(arm: &str, source: &str) -> bool {

@@ -905,8 +905,18 @@ class FixedTxtSourceKitPinTests(unittest.TestCase):
         }
         self.assertEqual(route.reviewed_pair(successor), successor_pair)
         self.assertEqual(overlay.observed_pair(successor), successor_pair)
+        point_cue_sdk = "0e80f9104534f3bd0d5bfbdc5b1869bacedff423"
+        point_cue_pair = {
+            "RED": "33f642a6548627d7dff0cbefd41dffe55a057ddd529951050bf0304405dbb023",
+            "GREEN": "3873421e1e9adf3c3ab4f215e401f8ad04e0005ce3a28aaaab8d998b4e9361b0",
+        }
+        self.assertEqual(kit.SDK, point_cue_sdk)
+        self.assertEqual(route.reviewed_pair(point_cue_sdk), point_cue_pair)
+        from fixedtxt_readback import fixedtxt_typed_matrix_probe as matrix
+        self.assertEqual(matrix.OBSERVED_PROFILES[point_cue_sdk],
+                         (overlay.POINT_CUE_TREE, point_cue_pair))
         self.assertEqual(pins, set(overlay.OBSERVED.items()) | set(overlay.CURRENT_OBSERVED.items())
-                         | set(successor_pair.items()))
+                         | set(successor_pair.items()) | set(point_cue_pair.items()))
         self.assertEqual(route.PAIR, overlay.OBSERVED)
         self.assertEqual(route.reviewed_pair(overlay.CURRENT_SDK), overlay.CURRENT_OBSERVED)
 
@@ -914,7 +924,7 @@ class FixedTxtSourceKitPinTests(unittest.TestCase):
         frames = [0, 29, 30, 45, 119, 120, 179]
         config = {"textPixelObservationFrames": frames}
         manifest = {"plan": {"text_pixel_observation_frames": frames}}
-        for pair in (overlay.OBSERVED, overlay.CURRENT_OBSERVED, successor_pair):
+        for pair in (overlay.OBSERVED, overlay.CURRENT_OBSERVED, successor_pair, point_cue_pair):
             for arm in ("RED", "GREEN"):
                 plan = {"fixture": "fixed-counter-captions", "arm": arm,
                         "arm_sources": {side: {"native_source_sha256": digest}

@@ -17,9 +17,11 @@ export interface SavedMotionHarness {
 declare global {interface Window {__SAVED_MOTION__:SavedMotionHarness}}
 let project=structuredClone(fixtureBootstrap.project);
 project.locks=[];
+project.audio.cues.push({id:"4455c955-19e8-4810-a3bc-7517de561872",label:"Opening cue",
+  at:{num:"1",den:"20"},source_segment_id:null,evidence:"manual"});
 for(const profile of project.deliverables.slice(0,2)){
   project=await applyChange(project,{type:"set_delivery_recipe",deliverable_profile_id:profile.id,
-    recipe:{schema:"motionwright.delivery-recipe/1",original_mix:defaultOriginalMix(),
+    recipe:{schema:"motionwright.delivery-recipe/1",original_mix:defaultOriginalMix(),motion_canvas_audio_cues:"preserve_authored_time",
       scene_intents:project.scenes.filter(scene=>scene.renderer==="motion-canvas").map(scene=>({
         scene_id:scene.id,role:"hook",archetype:"statement",
       }))}});

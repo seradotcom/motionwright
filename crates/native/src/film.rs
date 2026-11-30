@@ -59,6 +59,10 @@ fn uid(prefix: &str, id: Uuid) -> String {
     format!("{prefix}-{}", id.simple())
 }
 
+pub(crate) fn native_audio_cue_id(id: Uuid) -> String {
+    uid("audio-cue", id)
+}
+
 fn add(left: RationalTime, right: RationalTime, context: &str) -> NativeResult<RationalTime> {
     left.checked_add(right)
         .map_err(|error| contract(context, error))

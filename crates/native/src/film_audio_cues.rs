@@ -1,4 +1,4 @@
-use super::{add, contract, segment_end, sub, uid, unsupported};
+use super::{add, contract, native_audio_cue_id, segment_end, sub, unsupported};
 use motionwright_domain::{
     AlignmentEvidence, AudioCue, CueEvidence, Project, Scene, TranscriptSegment,
 };
@@ -160,7 +160,7 @@ pub(super) fn project_audio_cues(
         let source = canonical_digest(&(cue, transcript))
             .map_err(|error| contract("Authored audio cue identity is invalid", error))?;
         projected.cues.push(Cue {
-            id: uid("audio-cue", cue.id),
+            id: native_audio_cue_id(cue.id),
             anchor: Anchor::Absolute { time: local_time },
             duration: Rational::ZERO,
             source,

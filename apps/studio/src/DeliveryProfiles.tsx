@@ -1760,11 +1760,11 @@ export default function DeliveryProfiles({
                   && coverage.film_sha256 === segment.film_sha256
                   && coverage.manifest_sha256 === rendered?.artifact.manifest_sha256 ? coverage : null;
                 return <details key={segment.segment_id}>
-                  <summary>Audio cue timing · {segment.segment_id}</summary>
-                  <p>Planned segment-local frames. The signed residual is the frame time minus the exact Film cue time.</p>
+                  <summary>Planned cue timing · {segment.segment_id}</summary>
+                  <p>Grid residual is the planned frame time minus the exact Film target. Film times are segment-local.</p>
                   <p className="mono">Film SHA-256 {segment.film_sha256}</p>
                   <table>
-                    <thead><tr><th>Cue</th><th>Project time</th><th>Film time</th><th>Frame</th><th>Residual</th><th>Renderer frame</th></tr></thead>
+                    <thead><tr><th>Cue</th><th>Project time</th><th>Film target</th><th>Planned frame</th><th>Grid residual</th><th>Frame coverage</th></tr></thead>
                     <tbody>{segment.audio_cue_alignment!.map(row => {
                       const label = project.audio.cues.find(cue => cue.id === row.cue_id)?.label ?? row.cue_id;
                       return row.status === "unknown"
@@ -1774,8 +1774,30 @@ export default function DeliveryProfiles({
                           <td>{row.segment_at.num}/{row.segment_at.den} s</td>
                           <td>{row.frame}</td><td>{row.residual.num}/{row.residual.den} s</td>
                           <td>{matchingCoverage?.frames.some(item => item.cue_id === row.cue_id && item.frame === row.frame)
-                            ? "Frame observed" : "Pending observation"}</td>
+                            ? "Covered" : "Pending"}</td>
                         </tr>;
+                    })}</tbody>
+                  </table>
+                </details>;
+              })}
+
+              {currentMotion?.project_resource === "project:" + project.id && currentMotion.segments.map(segment => {
+                const coverage = segment.audio_cue_frame_coverage;
+                if (!coverage || coverage.manifest_sha256 !== segment.artifact.manifest_sha256) return null;
+                const events = new Map(coverage.point_cue_observations?.map(event => [event.cue_id, event]));
+                return <details key={segment.segment_id}>
+                  <summary>Observed cue timing · {segment.segment_id}</summary>
+                  <p>Observed offset is the cue event time minus its Film target.</p>
+                  <table>
+                    <thead><tr><th>Cue</th><th>Film target</th><th>Observed frame</th><th>Observed Film time</th><th>Observed offset</th></tr></thead>
+                    <tbody>{coverage.frames.map(({cue_id}) => {
+                      const label = project.audio.cues.find(cue => cue.id === cue_id)?.label ?? cue_id;
+                      const event = events.get(cue_id);
+                      return <tr key={cue_id}><th scope="row">{label}</th>{event ? <>
+                        <td>{event.expected_at.num}/{event.expected_at.den} s</td><td>{event.frame}</td>
+                        <td>{event.observed_at.num}/{event.observed_at.den} s</td>
+                        <td>{event.error.num}/{event.error.den} s</td>
+                      </> : <td colSpan={4}>Unobserved</td>}</tr>;
                     })}</tbody>
                   </table>
                 </details>;
