@@ -74,15 +74,21 @@ pub struct ProductionJobProjection {
     pub mlt_closure: Option<crate::MltClosureProjection>,
 }
 
+pub const MOTION_RENDER_WAIT_RECEIPT: &str = "motionwright.motion-canvas.render.wait";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RenderCommand {
     Start,
     Status,
     Cancel,
     Result,
+    WaitDeadline,
 }
 
 fn classify(command: &str) -> Option<(&'static str, RenderCommand)> {
+    if command == MOTION_RENDER_WAIT_RECEIPT {
+        return Some(("driver:motion-canvas", RenderCommand::WaitDeadline));
+    }
     let provider = if command.starts_with("driver.motion-canvas.render.") {
         "driver:motion-canvas"
     } else if command.starts_with("driver.manim-community.render.")
@@ -258,9 +264,9 @@ pub(crate) fn derive_production_jobs_all(
     // provider/stamp/reference gets one original; a second start makes that
     // lineage ambiguous. Old 256-row UI windows are not authority.
     type JobScope = (String, String, Uuid, u64);
-    let mut acknowledged_starts: BTreeMap<JobScope, Vec<(Option<u64>, &ProductionReceipt)>> =
-        BTreeMap::new();
-    for receipt in receipts_in_commit_order {
+    type Acknowledgement<'a> = (usize, Option<u64>, &'a ProductionReceipt);
+    let mut acknowledged_starts: BTreeMap<JobScope, Vec<Acknowledgement<'_>>> = BTreeMap::new();
+    for (position, receipt) in receipts_in_commit_order.iter().enumerate() {
         let Some((provider, RenderCommand::Start)) = classify(&receipt.command) else {
             continue;
         };
@@ -296,7 +302,7 @@ pub(crate) fn derive_production_jobs_all(
                 receipt.revision,
             ))
             .or_default()
-            .push((provider_generation(wrapper), receipt));
+            .push((position, provider_generation(wrapper), receipt));
     }
 
     let original_observations =
@@ -336,10 +342,39 @@ pub(crate) fn derive_production_jobs_all(
         ));
         let original = recorded_starts.filter(|_| guarded_provider);
         let ambiguous_original = original.is_none_or(|roots| roots.len() != 1);
-        let original_start = original
+        let original_ack = original
             .filter(|roots| roots.len() == 1)
-            .and_then(|roots| roots.first())
-            .map(|(_, start)| *start);
+            .and_then(|roots| roots.first());
+        let original_start = original_ack.map(|(_, _, start)| *start);
+        if kind == RenderCommand::WaitDeadline {
+            // A local timeout only describes the wait on this acknowledged render.
+            let bound_to_start = original_ack.is_some_and(|(ack_position, generation, start)| {
+                *ack_position < position
+                    && start.project_id == receipt.project_id
+                    && receipt
+                        .payload
+                        .get("start_receipt_id")
+                        .and_then(Value::as_str)
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        == Some(start.id)
+                    && generation.is_some_and(|value| {
+                        receipt
+                            .payload
+                            .get("provider_generation")
+                            .and_then(Value::as_u64)
+                            == Some(value)
+                    })
+                    && start
+                        .request_id
+                        .strip_suffix(":render-start")
+                        .is_some_and(|prefix| {
+                            receipt.request_id.strip_suffix(":render-wait") == Some(prefix)
+                        })
+            });
+            if receipt.stage != "outcome_unknown" || !bound_to_start {
+                continue;
+            }
+        }
         let foreign_returned_job = receipt.stage == "completed"
             && matches!(
                 kind,
@@ -361,7 +396,7 @@ pub(crate) fn derive_production_jobs_all(
         let provider_generation_drift = receipt.stage == "completed"
             && original
                 .and_then(|roots| roots.first())
-                .and_then(|(generation, _)| *generation)
+                .and_then(|(_, generation, _)| *generation)
                 .is_some_and(|expected| wrapper.and_then(provider_generation) != Some(expected));
         let unbound_observation = guarded_provider
             && (matches!(observation_source, Some(Err(())))
@@ -415,7 +450,7 @@ pub(crate) fn derive_production_jobs_all(
                         source_profile_id: recorded_starts
                             .filter(|starts| starts.len() == 1)
                             .and_then(|starts| starts.first())
-                            .and_then(|(_, start)| source_profile(start, dispatch_roots)),
+                            .and_then(|(_, _, start)| source_profile(start, dispatch_roots)),
                         generation: receipt.generation,
                         revision: source_revision,
                         state: initial_state,
@@ -753,6 +788,69 @@ mod tests {
         assert_eq!(
             status(&[intent, done]),
             Some(MltCloseDisposition::OutcomeUnknown)
+        );
+    }
+
+    #[test]
+    fn motion_wait_deadline_retains_the_acknowledged_job_without_claiming_a_terminal_state() {
+        let generation = Uuid::now_v7();
+        let start = receipt(
+            generation,
+            7,
+            "original:motion:0:render-start",
+            "driver.motion-canvas.render.start",
+            "completed",
+            json!({"result":{"data":{"job_ref":"mc:original","state":"running"},
+                "execution":{"provenance":{"provider_generation":3}}}}),
+            "2026-10-09T01:00:00Z",
+        );
+        let deadline = receipt(
+            generation,
+            7,
+            "original:motion:0:render-wait",
+            MOTION_RENDER_WAIT_RECEIPT,
+            "outcome_unknown",
+            json!({"job_ref":"mc:original","start_receipt_id":start.id,"provider_generation":3}),
+            "2026-10-09T01:00:18Z",
+        );
+        let project_jobs = |receipts: &[ProductionReceipt]| {
+            derive_production_jobs_all(receipts, generation, 7, &BTreeMap::new())
+        };
+        let observed = project_jobs(&[start.clone(), deadline.clone()]);
+        assert_eq!(observed.len(), 1);
+        assert_eq!(observed[0].root_request_id, start.request_id);
+        assert_eq!(observed[0].state, ProductionJobState::OutcomeUnknown);
+        assert_eq!(
+            observed[0].last_observation,
+            ProductionObservationState::OutcomeUnknown
+        );
+        assert!(!observed[0].artifact_available);
+        assert!(!observed[0].result_available);
+
+        let mut foreign = deadline.clone();
+        foreign.payload["start_receipt_id"] = json!(Uuid::now_v7());
+        assert_eq!(
+            project_jobs(&[start.clone(), foreign])[0].state,
+            ProductionJobState::Running
+        );
+        assert_eq!(
+            project_jobs(&[deadline.clone(), start.clone()])[0].state,
+            ProductionJobState::Running
+        );
+
+        let terminal = receipt(
+            generation,
+            7,
+            "original:motion:0:render-status:5",
+            "driver.motion-canvas.render.status",
+            "completed",
+            json!({"job_ref":"mc:original","result":{"data":{"job_ref":"mc:original","state":"succeeded"},
+                "execution":{"provenance":{"provider_generation":3}}}}),
+            "2026-10-09T01:00:17Z",
+        );
+        assert_eq!(
+            project_jobs(&[start, terminal, deadline])[0].state,
+            ProductionJobState::Succeeded
         );
     }
 
