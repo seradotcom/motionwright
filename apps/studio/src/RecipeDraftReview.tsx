@@ -162,7 +162,16 @@ export function RecipeDraftReview({
       <p className="sr-only" role="status" aria-label={title + " copy refresh status"}>
         {controller.copyRefresh && <span key={controller.copyRefresh.sequence}>{controller.copyRefresh.text}</span>}
       </p>
-      {controller.copies.length === 0 && <p className="production-help">No separate copy is currently listed.</p>}
+      {controller.copyReadError ? (
+        <p className="portable-message error" role="alert">
+          {controller.copyReadError}
+          {controller.copies.length > 0 && " Previously listed copies may be out of date."}
+        </p>
+      ) : controller.limited ? (
+        <p className="production-help">Showing the first 64 scoped copies. Discard a copy and refresh to see the remaining results.</p>
+      ) : controller.copies.length === 0 && (
+        <p className="production-help">No separate copy is currently listed.</p>
+      )}
       {controller.copies.map((copy, index) => <div key={copy.key} className="portable-operation"
         style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
         <div className="portable-operation-copy">
