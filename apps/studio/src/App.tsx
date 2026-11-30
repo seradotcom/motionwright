@@ -617,10 +617,6 @@ export function PreviewSurface({
           onClick={() => selectPreviewSource(showingWindow ? "design" : "window")}>
           {showingWindow ? "Show design" : "Show window frames"}
         </button>}
-        {noPicture && scene && <button type="button" className="button compact" onClick={() => {
-          onSeek(seconds(scene.start));
-          previewPane.current?.focus({ preventScroll: true });
-        }}>Go to selected scene</button>}
         <div className="timecode">{formatTime(playhead, rate, mode)}</div>
         {onWindowEditors && <details style={{ flex: "1 1 100%", minWidth: 0, paddingBottom: 6 }}>
           <summary>Native window preview</summary>
@@ -723,6 +719,10 @@ export function PreviewSurface({
             <div className="empty-stage">
               <strong>No picture at this time</strong>
               {Number.isFinite(nextPictureAt) && <span>Next picture at {formatTime(nextPictureAt, rate, mode)}</span>}
+              {scene && <button type="button" className="button compact" onClick={() => {
+                onSeek(seconds(scene.start));
+                previewPane.current?.focus({ preventScroll: true });
+              }}>Go to selected scene</button>}
             </div>
           )}
           {showingHistorical && recovery.frame && <RetainedPreviewFrame
