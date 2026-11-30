@@ -10,7 +10,7 @@ import type {Project} from "../../src/types";
 interface Call {command:string;request:Record<string,unknown>}
 interface Harness {
   calls():Call[];holdGrant():void;resolveGrant():void;unknownMaster():void;
-  changeRevision():void;holdMaster():void;resolveMaster():void;
+  changeRevision():void;holdMaster():void;resolveMaster():void;disconnectRuntime():void;
 }
 declare global {interface Window {__HYBRID_DELIVERY__:Harness}}
 let project:Project=structuredClone(fixtureBootstrap.project);
@@ -47,6 +47,7 @@ const grant="11111111-1111-4111-8111-111111111111";
 const mux="22222222-2222-4222-8222-222222222222";
 let holdGrant=false,grantReply:(()=>void)|null=null,unknown=false;
 let holdMaster=false,masterReply:(()=>void)|null=null;
+let compatibleRuntime=true;
 const hint=()=>({mux_receipt_id:mux,master_sha256:"c".repeat(64),frame_count:frameCount,fps_num:30,fps_den:1});
 const scope=(request:Record<string,unknown>)=>({
   project_id:request.project_id,generation:request.generation,revision:request.revision,
@@ -56,8 +57,10 @@ Object.assign(window,{__TAURI_INTERNALS__:{invoke:async(command:string,args:{req
   const request=structuredClone(args.request??{});
   calls.push({command,request});
   if(command==="production_runtime_status")return {
-    status:"ready",version_compatible:true,expected_version:"1.0.0",observed_version:"1.0.0",
-    executable_sha256:"d".repeat(64),connection_identity:"e".repeat(64),
+    status:compatibleRuntime?"ready":"unconfigured",version_compatible:compatibleRuntime,
+    expected_version:"1.0.0",observed_version:compatibleRuntime?"1.0.0":null,
+    executable_sha256:compatibleRuntime?"d".repeat(64):null,
+    connection_identity:compatibleRuntime?"e".repeat(64):null,
     pinned_revision:"00ef6d6bb7d842827e8a5dcf00a417199aa72188",
   };
   if(command==="native_hybrid_preflight")return {
@@ -99,6 +102,7 @@ const outsideFixture=()=>{throw new Error("Outside synthetic hybrid delivery rou
 function render(){
   flushSync(()=>root.render(<StrictMode><DeliveryProfiles
     project={project} desktopMode commit={outsideFixture} commitRecipe={outsideFixture}
+    onConfigureRuntime={outsideFixture}
     currentProjectState={()=>({project,busy:false,serial:0})}
     renderEvidence={null} onRenderEvidence={outsideFixture}
     avEvidence={null} onAvEvidence={outsideFixture}
@@ -111,6 +115,7 @@ window.__HYBRID_DELIVERY__={
   holdGrant:()=>{holdGrant=true;},
   resolveGrant:()=>{const reply=grantReply;grantReply=null;if(!reply)throw new Error("No held grant");reply();},
   unknownMaster:()=>{unknown=true;},
+  disconnectRuntime:()=>{compatibleRuntime=false;},
   changeRevision:()=>{project={...project,revision:project.revision+1};render();},
   holdMaster:()=>{holdMaster=true;},
   resolveMaster:()=>{const reply=masterReply;masterReply=null;if(!reply)throw new Error("No held master");reply();},

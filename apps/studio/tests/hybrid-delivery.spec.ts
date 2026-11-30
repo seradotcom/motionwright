@@ -79,6 +79,11 @@ test("UNKNOWN remains blocked after a new read-only source check and never reque
   await page.evaluate(()=>window.__HYBRID_DELIVERY__.unknownMaster());
   await panel(page).getByRole("button",{name:"Create hybrid master",exact:true}).click();
   await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
+  await page.evaluate(()=>window.__HYBRID_DELIVERY__.disconnectRuntime());
+  await page.getByRole("button",{name:"Recheck Semwright CLI",exact:true}).click();
+  await expect(panel(page)).toContainText("Connect a compatible Semwright runtime to render.");
+  await expect(page.getByRole("button",{name:"Configure Semwright runtime",exact:true})).toHaveCount(0);
+  await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
   await panel(page).getByRole("button",{name:"Check hybrid sources",exact:true}).click();
   await expect(panel(page).getByRole("button",{name:"Check hybrid sources",exact:true})).toBeEnabled();
   await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
