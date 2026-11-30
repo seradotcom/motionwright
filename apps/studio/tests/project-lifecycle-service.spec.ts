@@ -355,7 +355,10 @@ test("real pagination preserves all identities and library keyboard focus surviv
   await expect(search).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath("library-search-390.png") });
   await search.fill("no saved title");
-  await expect(dialog(page).getByText("No projects match your search.", { exact: true })).toBeVisible();
+  const emptySearch = dialog(page).getByRole("status", { name: "No projects match your search.", exact: true });
+  await expect(emptySearch).toBeVisible();
+  await expect(emptySearch).toHaveText("No projects match your search.");
+  await expect(search).toBeFocused();
   await search.fill("Saved direction");
   await expect(list.getByRole("listitem")).toHaveCount(20);
   await expect(list.getByText(projects[0].title, { exact: true })).toHaveCount(0);

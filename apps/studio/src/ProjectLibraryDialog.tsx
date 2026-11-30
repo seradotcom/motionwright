@@ -345,6 +345,14 @@ export function ProjectLibraryDialog({
   const pageReady = loaded && resultQuery === searchTerm;
   const emptyLibrary = pageReady && !searchTerm && !visibleItems.length && !loading && !pageFailure;
   const emptySearch = pageReady && Boolean(searchTerm) && !visibleItems.length && !loading && !pageFailure;
+  const listStatus = loading === "refresh" ? searchTerm ? "Searching saved projects…" : "Refreshing saved projects…"
+    : loading === "more" ? "Loading more projects…"
+      : pageFailure ? "The project index could not be loaded."
+        : emptySearch ? "No projects match your search."
+          : !pageReady ? "Loading saved projects…"
+            : visibleItems.length
+              ? `${visibleItems.length} ${visibleItems.length === 1 ? "project" : "projects"} shown${nextCursor ? ", more available" : ""}.`
+              : null;
   const createExample = onCreate && <button type="button" className="project-library-button project-library-example"
     disabled={busy || unresolvedCreation} onClick={() => void createProject(undefined, true)}>
     <Play size={14} aria-hidden="true" /> Create editable motion example
@@ -424,15 +432,8 @@ export function ProjectLibraryDialog({
               setSearch(value);
             }} />
         </label>}
-        <p className="project-library-list-status" role="status" aria-live="polite">
-          {loading === "refresh" ? searchTerm ? "Searching saved projects…" : "Refreshing saved projects…"
-            : loading === "more" ? "Loading more projects…"
-              : pageFailure ? "The project index could not be loaded."
-                : emptySearch ? "No projects match your search."
-                  : pageReady ? visibleItems.length
-                    ? `${visibleItems.length} ${visibleItems.length === 1 ? "project" : "projects"} shown${nextCursor ? ", more available" : ""}.` : null
-                    : "Loading saved projects…"}
-        </p>
+        <p className="project-library-list-status" role="status" aria-live="polite"
+          aria-label={listStatus ?? undefined}>{listStatus}</p>
         {pageFailure && (
           <section className="project-library-error" role="alert">
             <strong>Couldn’t load {pageFailure.append ? "the next page" : "saved projects"}</strong>
