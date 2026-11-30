@@ -139,7 +139,7 @@ function JobRow({
   job, open, onSelect, desktopMode, readingOriginal, originalReadUnavailable, originalRead, onReadOriginalStatus,
   onCloseMlt, closeBusy, closePending, closure,
   onOpenPreview, previewBusy, previewPending, previewError, previewButtonRef,
-  sourceProfile, onOpenProfile, profileButtonRef, focusOnOpen,
+  sourceProfile, onOpenProfile, profileButtonRef, focusOnOpen, onOpenFocusHandled,
 }: {
   job: ProductionJobProjection;
   open: boolean;
@@ -149,6 +149,7 @@ function JobRow({
   profileButtonRef?: Ref<HTMLButtonElement>;
   desktopMode: boolean;
   focusOnOpen: boolean;
+  onOpenFocusHandled: () => void;
   readingOriginal: boolean;
   originalReadUnavailable: boolean;
   originalRead?: OriginalReadResult;
@@ -173,8 +174,9 @@ function JobRow({
     if (open && (opening.current || focusOnOpen)) {
       opening.current = false;
       (focusOnOpen ? statusButton.current ?? detailHeading.current : detailHeading.current)?.focus();
+      if (focusOnOpen) onOpenFocusHandled();
     }
-  }, [open, focusOnOpen]);
+  }, [open, focusOnOpen, onOpenFocusHandled]);
   useEffect(() => {
     if (originalRead && statusButton.current && document.activeElement === statusButton.current) {
       statusResult.current?.focus();
@@ -186,6 +188,7 @@ function JobRow({
     && (job.state === "outcome_unknown" || job.state === "cancel_requested");
   const profile = sourceProfile ?? (job.source_profile_id ? "Profile " + shortRef(job.source_profile_id) : "Source profile unavailable");
   const observation = originalRead?.observation;
+  const localWait = localMotionWaitEnded(job);
   const closeReceipt = () => {
     onSelect(false);
     rowButton.current?.focus();
@@ -203,7 +206,7 @@ function JobRow({
       </div>
       <div role="cell" className="job-row-state">
         <span className={"job-state job-state-" + job.state}><StateMark state={job.state} />{stateLabels[job.state]}</span>
-        {localMotionWaitEnded(job) && <small>Local wait ended</small>}
+        {localWait && <small>Local wait ended</small>}
         {job.applicability === "stale" && <small>STALE</small>}
         {progress != null && <small>Progress {progress}</small>}
       </div>
@@ -236,7 +239,9 @@ function JobRow({
               {job.source_profile_id && <div><dt>Source profile ID</dt><dd className="mono">{job.source_profile_id}</dd></div>}
             </dl>
           </details>
+          {localWait && <p id={detailId + "-local-wait"}>Studio stopped waiting. The original result is still unconfirmed.</p>}
           {checkOriginal && <button type="button" className="button button-primary job-check-original" ref={statusButton}
+            aria-describedby={localWait ? detailId + "-local-wait" : undefined}
             aria-label="Check original native job status" aria-busy={readingOriginal} aria-disabled={originalReadUnavailable}
             onClick={event => onReadOriginalStatus(job, event.currentTarget)}>
             {readingOriginal ? "Reading original status…" : "Check original status"}
@@ -309,7 +314,7 @@ export default function ProductionJobsWorkspace({
   const heading = useRef<HTMLHeadingElement>(null);
   const restoredButton = useRef<HTMLButtonElement>(null);
   const originalOpened = useRef(false);
-  const originalFocusKey = useRef<string | null>(null);
+  const [originalFocusKey, setOriginalFocusKey] = useState<string | null>(null);
   useEffect(() => {
     const launcher = restoredButton.current;
     if (launcher) {
@@ -717,7 +722,7 @@ export default function ProductionJobsWorkspace({
     if (!original) return;
     originalOpened.current = true;
     const key = productionJobKey(project.id, original);
-    if (document.activeElement === heading.current) originalFocusKey.current = key;
+    if (document.activeElement === heading.current) setOriginalFocusKey(key);
     setSelectedJobKey(key);
   }, [filterByProfile, originalMotionRequestId, profileReceipts, project.id, restoredView, selectedJobKey]);
   const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
@@ -727,6 +732,18 @@ export default function ProductionJobsWorkspace({
     return terms.every(term => text.includes(term));
   });
   const recovery = nativeRecoveryWarning(project, profileReceipts);
+  const localWaits = profileReceipts.filter(job => localMotionWaitEnded(job)
+    && job.applicability === "current" && job.generation === project.generation && job.revision === project.revision);
+  const onlyLocalWaits = recovery?.code === "ORIGINAL_JOB_OUTCOME_UNKNOWN"
+    && localWaits.length > 0 && localWaits.length === recovery.affectedJobs;
+  const uniqueWait = desktopMode && localWaits.length === 1 && !(filterByProfile && originalMotionRequestId)
+    ? localWaits[0] : null;
+  const reviewOriginalWait = (job: ProductionJobProjection) => {
+    const key = productionJobKey(project.id, job);
+    setQuery("");
+    setSelectedJobKey(key);
+    setOriginalFocusKey(key);
+  };
   const waitingForFirstPage = historyOpen ? historicalLoading && historicalJobs.length === 0 : loading;
 
   return (
@@ -807,19 +824,25 @@ export default function ProductionJobsWorkspace({
         </div>
       )}
       {recovery && (
-        <div className="jobs-inline-error" role="alert" aria-label="Unconfirmed native render recovery">
+        <div className="jobs-inline-error" data-local-wait={onlyLocalWaits || undefined}
+          role="alert" aria-label="Unconfirmed native render recovery">
           <TriangleAlert size={15} aria-hidden="true" />
           <div>
-            <strong>{recovery.code === "ORIGINAL_JOB_OUTCOME_UNKNOWN"
-              ? "Original native render outcome is unknown"
-              : "Native cancellation has not been confirmed"}</strong>
-            {filterByProfile && originalMotionRequestId ? (
+            <strong>{onlyLocalWaits
+              ? localWaits.length === 1 ? "Studio stopped waiting for this render" : "Studio stopped waiting for these renders"
+              : recovery.code === "ORIGINAL_JOB_OUTCOME_UNKNOWN"
+                ? "Original native render outcome is unknown" : "Native cancellation has not been confirmed"}</strong>
+            {onlyLocalWaits ? (
+              <span>{localWaits.length === 1 ? "The original result is still unconfirmed." : "The original results are still unconfirmed."}</span>
+            ) : filterByProfile && originalMotionRequestId ? (
               <span>Check the original job before starting another render.</span>
             ) : <>
               <span>{recovery.affectedJobs} current-revision native job
                 {recovery.affectedJobs === 1 ? "" : "s"} need owner reconciliation.</span>
               <span>Do not automatically start a replacement render. Verify the original result and its media. If the original provider is unavailable, leave the original result UNKNOWN.</span>
             </>}
+            {uniqueWait && <button type="button" className="button compact job-review-wait"
+              onClick={() => reviewOriginalWait(uniqueWait)}>Review original wait</button>}
           </div>
         </div>
       )}
@@ -909,10 +932,10 @@ export default function ProductionJobsWorkspace({
               return <JobRow key={jobKey} job={job} open={selectedJobKey === jobKey}
                 onSelect={open => {
                   originalOpened.current = true;
-                  originalFocusKey.current = null;
+                  setOriginalFocusKey(null);
                   setSelectedJobKey(open ? jobKey : null);
                 }}
-                focusOnOpen={originalFocusKey.current === jobKey}
+                focusOnOpen={originalFocusKey === jobKey} onOpenFocusHandled={() => setOriginalFocusKey(null)}
                 desktopMode={desktopMode} readingOriginal={ownerReadBusy === jobKey}
                 originalReadUnavailable={ownerReadBusy !== null} originalRead={ownerReadResults[jobKey]}
                 onCloseMlt={historyOpen ? undefined : entry => { void requestMltClosure(entry); }}

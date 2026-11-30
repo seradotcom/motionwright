@@ -24,7 +24,8 @@ const jobFixture = (boot: typeof fixtureBootstrap) => ({
 test("owner explicitly observes only original native job; no render restart or forged media success", async ({page}, testInfo) => {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
-  const job = jobFixture(boot);
+  const job = { ...jobFixture(boot), root_request_id: "original-start-request:motion:0:render-start",
+    last_command: "motionwright.motion-canvas.render.wait" };
   await page.addInitScript(({initial, job}) => {
     const app = window as unknown as {
       __TAURI_INTERNALS__: {invoke: (command:string,args?:Record<string,unknown>)=>Promise<unknown>};
@@ -67,16 +68,26 @@ test("owner explicitly observes only original native job; no render restart or f
   await page.getByRole("button",{name:"Jobs",exact:true}).click();
   const row=page.getByRole("row").filter({hasText:job.job_ref});
   await expect(row).toContainText("OUTCOME UNKNOWN");
+  await expect(row.getByText("Local wait ended", { exact: true })).toBeVisible();
   const receipt = row.getByRole("button", { name: `Open receipt ${job.job_ref}`, exact: true });
-  await receipt.press("Enter");
-  await expect(row.getByRole("heading", { name: job.job_ref, exact: true })).toBeFocused();
+  const reviewWait = page.getByRole("button", { name: "Review original wait", exact: true });
+  await expect(reviewWait).toBeInViewport();
+  expect((await reviewWait.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await page.screenshot({ path: testInfo.outputPath("local-wait-recovery.png") });
+  const search = page.getByRole("searchbox", { name: "Find production jobs" });
+  await search.fill("other material");
+  await expect(row).toHaveCount(0);
+  await reviewWait.press("Enter");
+  await expect(search).toHaveValue("");
+  await expect(row.getByRole("heading", { name: job.job_ref, exact: true })).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, "__OWNER_STATUS__").reads)).toBe(0);
   await expect(row).toContainText("Source profile unavailable");
   await expect(row.locator(".job-detail")).toHaveCSS("background-color", "rgb(28, 33, 30)");
   await expect.poll(() => row.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   await expect(row.getByRole("button", { name: "Open source profile" })).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Open original preview" })).toHaveCount(0);
   const button=row.getByRole("button",{name:"Check original native job status"});
-  await expect(button).toBeEnabled();
+  await expect(button).toBeFocused();
   const before=await page.locator(".revision-chip").first().innerText();
   const originalStatus=row.getByRole("status",{name:"Original native job status observation"});
   await expect(originalStatus).toHaveCount(0);
@@ -110,7 +121,6 @@ test("owner explicitly observes only original native job; no render restart or f
 
   await button.press("Enter");
   await expect(button).toHaveAttribute("aria-busy", "true");
-  const search = page.getByRole("searchbox", { name: "Find production jobs", exact: true });
   await search.focus();
   await page.evaluate(() => Reflect.get(window, "__FINISH_OWNER_STATUS__")());
   await expect(page.getByRole("status").filter({ hasText: "Original provider status updated for" })).toHaveCount(1);
