@@ -4,7 +4,7 @@
   "dependencies": {
     "semwright": {
       "repository": "https://github.com/seradotcom/semwright",
-      "revision": "0e80f9104534f3bd0d5bfbdc5b1869bacedff423",
+      "revision": "d0544270fc31fddc570e6f2ae25e14c49e87f02f",
       "version": "1.0.0",
       "native_sdk_package": "semwright-native-sdk",
       "driver_sdk_package": "semwright-driver-sdk",
@@ -18,10 +18,10 @@
         "schema": "motionwright.source-verification/1",
         "status": "verified",
         "repository": "https://github.com/seradotcom/semwright",
-        "revision": "0e80f9104534f3bd0d5bfbdc5b1869bacedff423",
+        "revision": "d0544270fc31fddc570e6f2ae25e14c49e87f02f",
         "evidence": {
-          "path": "third_party/semwright-source-evidence/0e80f9104534f3bd0d5bfbdc5b1869bacedff423/evidence.json",
-          "sha256": "abd9140f21451ed9367b82c8004b2f83a4daee5d88b4c7a695c2815fe5eeb588"
+          "path": "third_party/semwright-source-evidence/d0544270fc31fddc570e6f2ae25e14c49e87f02f/evidence.json",
+          "sha256": "689aedce6f949af15d282727ddf767526cc6f011a1a4cd0975eb0de9122be08b"
         }
       }
     }
