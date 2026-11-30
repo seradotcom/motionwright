@@ -201,12 +201,16 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
       });
       return;
     }
-    const frameAddress = projectFrameIndex(playhead, rate) + "f";
-    setPosition(formatEditorTimecode(playhead, rate, mode));
+    const frameIndex = projectFrameIndex(playhead, rate);
+    const start = seconds(scene.start);
+    const insideTrimRange = frameIndex > projectFrameIndex(start, rate) && playhead < start + seconds(scene.duration);
+    const previewAtPlayhead = requested !== "trim" || insideTrimRange;
+    const frameAddress = frameIndex + "f";
+    setPosition(previewAtPlayhead ? formatEditorTimecode(playhead, rate, mode) : "");
     requestAnimationFrame(() => {
       if (dialog.current?.open) positionField.current?.focus();
     });
-    void perform(() => previewPosition(requested, frameAddress));
+    if (previewAtPlayhead) void perform(() => previewPosition(requested, frameAddress));
   };
 
   const inspectTrim = (event: ProjectEvent, source: HTMLButtonElement) => {
