@@ -4,7 +4,7 @@
 use super::*;
 use crate::film::{
     MotionCanvasAudioCueAlignment, MotionCanvasSegment, MotionCanvasWindowPlan,
-    build_motion_canvas_window,
+    build_motion_canvas_window, native_audio_cue_id,
 };
 use motionwright_domain::{Project, SourceFrameWindow};
 use motionwright_service::{DerivedCacheRecord, RenderWindowCacheKey};
@@ -12,7 +12,7 @@ use semwright_motion_authoring::{Film, MotionMeasurement, SubjectContent};
 use semwright_semantic_composition::{
     EvidenceSource, ExecutionStatus, SupportLevel, Verdict, VerificationReport, canonical_digest,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_SELECTED_FRAMES: u64 = 4_096;
 const MAX_CAPTURE_FRAMES: u64 = 72_000;
@@ -539,11 +539,60 @@ pub(super) fn verified_audio_cue_frames(
             "Native audio cue frame is outside complete verified coverage",
         ));
     }
+    let point_cue_observations = if measurement.point_cue_events.is_empty() {
+        None
+    } else {
+        let mut targets = segment
+            .audio_cue_alignment
+            .iter()
+            .filter_map(|cue| match cue {
+                MotionCanvasAudioCueAlignment::Resolved {
+                    cue_id, segment_at, ..
+                } => Some((native_audio_cue_id(*cue_id), (*cue_id, *segment_at))),
+                MotionCanvasAudioCueAlignment::Unknown { .. } => None,
+            })
+            .collect::<BTreeMap<_, _>>();
+        let event_count = measurement.point_cue_events.len();
+        if event_count > targets.len() {
+            return Err(backend(
+                "Native audio cue event count exceeds the authored Film",
+            ));
+        }
+        let mut observations = Vec::with_capacity(event_count);
+        for event in &measurement.point_cue_events {
+            let (cue_id, expected_at) = targets.remove(event.cue_id.as_str()).ok_or_else(|| {
+                backend("Native audio cue event has a foreign or duplicate Film identity")
+            })?;
+            if event.frame < coverage.first_frame || event.frame >= coverage.end_frame_exclusive {
+                return Err(backend(
+                    "Native audio cue event is outside the observed frame range",
+                ));
+            }
+            let frame = i64::try_from(event.frame)
+                .map_err(|_| backend("Native audio cue frame exceeds the exact clock"))?;
+            let observed_at = coverage
+                .fps
+                .at(frame)
+                .map_err(|_| backend("Native audio cue frame time exceeds the exact clock"))?;
+            let error = observed_at
+                .checked_sub(expected_at)
+                .map_err(|_| backend("Native audio cue timing error exceeds the exact clock"))?;
+            observations.push(MotionCanvasObservedAudioCue {
+                cue_id,
+                frame: event.frame,
+                expected_at,
+                observed_at,
+                error,
+            });
+        }
+        Some(observations)
+    };
     Ok(Some(MotionCanvasAudioCueFrameCoverage {
         film_sha256: measurement.intent_digest.as_str().to_owned(),
         manifest_sha256: coverage.artifact_digest.as_str().to_owned(),
         observation_sha256: coverage.observation_digest.as_str().to_owned(),
         frames,
+        point_cue_observations,
     }))
 }
 
@@ -1926,6 +1975,31 @@ mod tests {
                 frame: 3
             }]
         );
+
+        assert!(covered.point_cue_observations.is_none());
+        let mut observed = verified.clone();
+        let event = json!({"cue_id": crate::film::native_audio_cue_id(known), "frame": 2});
+        observed["measurement"]["point_cue_events"] = json!([event]);
+        let readback = verify(&observed).unwrap().unwrap();
+        assert_eq!(readback.frames, covered.frames);
+        assert_eq!(
+            readback.point_cue_observations,
+            Some(vec![MotionCanvasObservedAudioCue {
+                cue_id: known,
+                frame: 2,
+                expected_at: RationalTime::new(1, 10).unwrap(),
+                observed_at: RationalTime::new(1, 15).unwrap(),
+                error: RationalTime::new(-1, 30).unwrap(),
+            }])
+        );
+        for events in [
+            json!([event, event]),
+            json!([{"cue_id":"foreign-cue","frame":2}]),
+            json!([{"cue_id":event["cue_id"],"frame":segment.frame_count}]),
+        ] {
+            observed["measurement"]["point_cue_events"] = events;
+            assert!(verify(&observed).is_err());
+        }
 
         // All negatives preserve the old nominal PASS rule strings.
         for (pointer, value) in [

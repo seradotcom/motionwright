@@ -68,6 +68,44 @@ describe("saved complete Motion Canvas capture",()=>{
     const unknown=structuredClone(authored);unknown.audio.cues.at(-1)!.evidence="unknown";
     expect(()=>parseRecoveredMotionCapture(value,unknown,profile,hint)).toThrow(/audio cue/);
   });
+  it("opens exact point cue evidence and keeps absent occurrences unobserved",()=>{
+    const authored=structuredClone(project),cueId="33333333-3333-4333-8333-333333333333";
+    const fps={num:30000,den:1001},selected={...hint,fps_num:fps.num,fps_den:fps.den};
+    authored.deliverables[0].frame_rate={num:"30000",den:"1001"};
+    const expected={num:"1001",den:"20000"};
+    authored.audio.cues.push({id:cueId,at:expected,label:"Cue",source_segment_id:null,evidence:"manual"});
+    authored.production_design ??= {plan:null,heroes:[],capsules:[]};
+    authored.production_design.delivery_recipes = {[profile]:{schema:"motionwright.delivery-recipe/1",
+      scene_intents:[],original_mix:null,motion_canvas_audio_cues:"preserve_authored_time"}};
+
+    const film="d".repeat(64),manifest="c".repeat(64),observation="e".repeat(64);
+    const event={cue_id:"audio-cue-"+cueId.replaceAll("-",""),frame:1};
+    const measured={cue_id:cueId,frame:1,expected_at:expected,observed_at:{num:"1001",den:"30000"},
+      error:{num:"-1001",den:"60000"}};
+    const coverage={film_sha256:film,manifest_sha256:manifest,observation_sha256:observation,
+      frames:[{cue_id:cueId,frame:2}],point_cue_observations:[measured]};
+    const measurement={intent_digest:film,coverage:{first_frame:0,end_frame_exclusive:60,observed_frames:60,
+      exhaustive:true,fps,artifact_digest:manifest,observation_digest:observation},point_cue_events:[event]};
+    const result=(observations:unknown[],events:unknown[])=>{
+      const value={...response(),frame_rate:fps};
+      Object.assign(value.segments[0],{audio_cue_frame_coverage:{...coverage,point_cue_observations:observations},
+        verification:{measurement:{...measurement,point_cue_events:events}}});
+      return value;
+    };
+    const read=(value:unknown)=>parseRecoveredMotionCapture(value,authored,profile,selected)
+      .segments[0].audio_cue_frame_coverage;
+    expect(read(result([measured],[event]))?.point_cue_observations).toEqual([measured]);
+    expect(read(result([],[]))?.point_cue_observations).toEqual([]);
+    for(const value of [
+      result([measured],[]),result([],[event]),result([measured],[{...event,frame:2}]),
+      result([measured],[{...event,cue_id:"foreign"}]),
+      result([measured,measured],[event,event]),
+      result([{...measured,observed_at:expected}],[event]),
+      result([{...measured,error:{num:"1001",den:"60000"}}],[event]),
+      result([{...measured,observed_at:{num:"2002",den:"60000"}}],[event]),
+    ])expect(()=>read(value)).toThrow(/audio cue/);
+  });
+
   it("rejects incomplete, substituted and duplicated source handles",()=>{
     const original=response();
     const wrongFrame=structuredClone(original);wrongFrame.preview[0].frame_count=59;

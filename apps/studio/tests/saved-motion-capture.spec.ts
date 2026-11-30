@@ -46,6 +46,33 @@ test("Deliver recovers original preview handles without rendering or requesting 
   expect(commands).not.toContain("render_motion_canvas");
   expect(commands).not.toContain("assemble_av_master");
 });
+test("reopened cue timing shows the measured offset without preparing another Film",async({page})=>{
+  const original=await discover(page);
+  const {fps_num,fps_den}=original.inventory.capture;
+  expect([fps_num,fps_den]).toEqual([30,1]);
+  const cueId="4455c955-19e8-4810-a3bc-7517de561872";
+  const film="d".repeat(64),manifest="c".repeat(64),observation="e".repeat(64);
+  Object.assign(original.result.segments[0],{
+    audio_cue_frame_coverage:{film_sha256:film,manifest_sha256:manifest,observation_sha256:observation,
+      frames:[{cue_id:cueId,frame:2}],point_cue_observations:[{cue_id:cueId,frame:2,
+        expected_at:{num:"1",den:"20"},observed_at:{num:"1",den:"15"},error:{num:"1",den:"60"}}]},
+    verification:{measurement:{intent_digest:film,coverage:{first_frame:0,end_frame_exclusive:60,observed_frames:60,
+      exhaustive:true,fps:{num:30,den:1},artifact_digest:manifest,observation_digest:observation},
+      point_cue_events:[{cue_id:"audio-cue-"+cueId.replaceAll("-",""),frame:2}]}},
+  });
+  await page.getByRole("button",{name:"Reopen saved capture",exact:true}).click();
+  const request=await last(page,"recover_saved_motion_capture");
+  await page.evaluate(({id,value})=>window.__SAVED_MOTION__.resolve(id,value),{id:request.id,value:original.result});
+  await page.getByText("Observed cue timing · synthetic-original-segment",{exact:true}).click();
+  const row=page.getByRole("row",{name:/Opening cue/});
+  await expect(row.getByRole("cell",{name:"1/15 s",exact:true})).toBeVisible();
+  await expect(row.getByRole("cell",{name:"1/60 s",exact:true})).toBeVisible();
+  const calls=await page.evaluate(()=>window.__SAVED_MOTION__.calls().map(call=>call.command));
+  expect(calls).not.toContain("motion_canvas_preflight");
+  expect(calls).not.toContain("issue_effect_grant");
+  expect(calls).not.toContain("render_motion_canvas");
+});
+
 test("a late recovered capture cannot replace a changed project view",async({page})=>{
   const original=await discover(page);
   await page.getByRole("button",{name:"Reopen saved capture",exact:true}).click();

@@ -11,7 +11,7 @@ use motionwright_service::{
     RootOperationBudget, RootOperationBudgetInput, StudioService,
 };
 use motionwright_storage::{ProductionReceipt, ProductionReceiptInput};
-use semwright_media_time::Rate;
+use semwright_media_time::{Rate, Rational};
 use semwright_native_sdk::{
     Error, ErrorCode, Result as NativeResult, Value, json,
     types::{Envelope, SourceKind},
@@ -1177,8 +1177,8 @@ pub struct MotionCanvasSegmentEvidence {
     pub audio_cue_frame_coverage: Option<MotionCanvasAudioCueFrameCoverage>,
 }
 
-/// Exhaustive renderer coverage of the selected frame indices. The point cue's
-/// time and residual remain properties of its authored Film projection.
+/// Exhaustive renderer coverage of the selected frame indices, with any
+/// independently observed point cue events from the same Film and artifact.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct MotionCanvasAudioCueFrameCoverage {
@@ -1186,6 +1186,18 @@ pub struct MotionCanvasAudioCueFrameCoverage {
     pub manifest_sha256: String,
     pub observation_sha256: String,
     pub frames: Vec<MotionCanvasCoveredAudioCueFrame>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point_cue_observations: Option<Vec<MotionCanvasObservedAudioCue>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MotionCanvasObservedAudioCue {
+    pub cue_id: Uuid,
+    pub frame: u64,
+    pub expected_at: Rational,
+    pub observed_at: Rational,
+    pub error: Rational,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

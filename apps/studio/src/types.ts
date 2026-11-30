@@ -530,7 +530,15 @@ export interface MotionCanvasSegmentEvidence {
     manifest_sha256: string;
     observation_sha256: string;
     frames: { cue_id: string; frame: number }[];
+    point_cue_observations?: MotionCanvasObservedAudioCue[];
   };
+}
+export interface MotionCanvasObservedAudioCue {
+  cue_id: string;
+  frame: number;
+  expected_at: RationalTime;
+  observed_at: RationalTime;
+  error: RationalTime;
 }
 export interface NativePreviewGrant {
   token: string;
