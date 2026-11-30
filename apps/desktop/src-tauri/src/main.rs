@@ -190,6 +190,7 @@ struct AssetIntegrityRequest {
 struct ProductionJobsRequest {
     project_id: Uuid,
     limit: usize,
+    original_motion_render: Option<motionwright_service::OriginalMotionRenderScope>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1845,9 +1846,11 @@ async fn production_jobs(
 ) -> Result<Vec<ProductionJobProjection>, String> {
     let service = state.service.clone();
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        service
-            .production_jobs(request.project_id, request.limit)
-            .map_err(sanitized)
+        match request.original_motion_render {
+            Some(scope) => service.production_jobs_for_motion_render(request.project_id, scope),
+            None => service.production_jobs(request.project_id, request.limit),
+        }
+        .map_err(sanitized)
     })
     .await
     .map_err(|error| error.to_string())?

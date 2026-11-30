@@ -43,7 +43,7 @@ import {
   preflightMultiSegmentReadiness,
   renderMotionCanvas,
   MotionCanvasRenderUnconfirmed,
-  productionJobs,
+  productionJobsForMotionRender,
   preflightNativeHybrid,
   readOriginalHybridReceipt,
   renderNativeHybridMaster,
@@ -1226,7 +1226,8 @@ export default function DeliveryProfiles({
   };
 
   const readOriginalMotionJobs = async (profileId: string, requestId: string) =>
-    (await productionJobs(project)).filter(job => isOriginalMotionJob(project, profileId, requestId, job));
+    (await productionJobsForMotionRender(project, profileId, requestId))
+      .filter(job => isOriginalMotionJob(project, profileId, requestId, job));
 
   const recheckMotionWait = () => {
     if (!selected || !originalRender) return;
