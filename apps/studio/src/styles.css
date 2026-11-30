@@ -1192,6 +1192,8 @@ kbd {
 .preview-wrap:has(> .review-framing) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .preview-wrap > .review-framing { border-block-end: 1px solid var(--border-soft); }
 .canvas-stage-shell > .review-framing { flex: none; }
+.review-framing-profiles { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.review-framing-profile { min-inline-size: 0; display: grid; gap: 2px; }
 .review-framing-title,
 .review-framing-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; }
 .review-framing-title strong { color: var(--text); }
