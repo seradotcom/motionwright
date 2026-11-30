@@ -37,6 +37,61 @@ def frame(scene):
 
 class InstalledAAC31ProofTests(unittest.TestCase):
 
+    def test_retained_report_keeps_producer_identity_after_capturing_both_launch_logs(self):
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as mocked:
+            root = Path(folder).resolve()
+            evidence, profile = root / "evidence", root / "profile"
+            evidence.mkdir()
+            profile.mkdir()
+            master = Master("original-id", "original-request", "2" * 64, root / "original.mp4", 80)
+            source = {"project": "project", "generation": "generation", "revision": 11, "deliverable": "profile"}
+            lock = json.loads((Path(installed.__file__).resolve().parents[1] / "SOURCE_LOCK.json")
+                              .read_text(encoding="utf-8"))
+            request = {
+                "source": source, "evidence": str(evidence), "profile": str(profile),
+                "database": str(profile / "data/studio.sqlite3"), "output": str(root),
+                "binary": str(root / "desktop"), "app_run": str(root / "AppRun"), "seconds": 120,
+                "source_sha": "a" * 40, "semwright_sha": lock["dependencies"]["semwright"]["revision"],
+                "retained_master": {"render_run_id": "12345", "receipt_id": master.id,
+                                    "sha256": master.sha256, "bytes": master.size},
+                "wave": str(root / "source.wav"), "wave_sha256": "4" * 64,
+                "ffprobe": str(root / "ffprobe"), "ffprobe_sha256": "5" * 64,
+                "ffmpeg": str(root / "ffmpeg"), "ffmpeg_sha256": "6" * 64,
+            }
+            phases = []
+
+            def launch(_app_run, scratch, *, seconds, window_interaction, owner_connection):
+                (scratch / "app-run.log").write_text(f"window {len(phases) + 1}", encoding="utf-8")
+                self.assertTrue(window_interaction(scratch))
+
+            def observe_window(_path, _evidence, phase, binding, *_unused, **_options):
+                phases.append(phase)
+                return {"master": {"id": master.id, "sha256": master.sha256}, "binding": binding}
+
+            for key, value in {
+                "admit_retained_master": master, "admitted_owner_connection": root / "owner.json",
+                "rows": [("original dispatch",), ("original result",)], "original_master": master,
+                "observe_clock": {"frame_count": 31},
+                "executing_desktop": {"binary": "synthetic scope"}, "publish": None,
+            }.items():
+                mocked.enter_context(patch.object(installed, key, return_value=value))
+            for key in ("supervise_own_processes", "owned_process_scope"):
+                mocked.enter_context(patch.object(installed, key, side_effect=lambda *_: ExitStack()))
+            mocked.enter_context(patch.object(installed, "_run_probe", side_effect=launch))
+            mocked.enter_context(patch.object(installed, "observe_window", side_effect=observe_window))
+            mocked.enter_context(patch.object(installed.ui, "x11_identity",
+                                              side_effect=[{"pid": 1}, {"pid": 2}]))
+            report = installed._observe_installed(
+                root / "request.json", request, verify_retained_original=True,
+                local_request_sha256="7" * 64,
+            )
+            self.assertEqual(report["retained_render_run_id"], "12345")
+            self.assertEqual(report["render_dispatch_limit"], 0)
+            self.assertEqual(phases, ["play-retained", "reopen"])
+            self.assertEqual((evidence / "play-retained-app-run.log").read_bytes(), b"window 1")
+            self.assertEqual((evidence / "reopen-app-run.log").read_bytes(), b"window 2")
+            installed.publish.assert_called_with(evidence / "installed-aac31.json", report)
+
     def test_local_readback_binds_the_complete_request_before_observation(self):
         run_local = getattr(installed, "run_local_readback", None)
         self.assertIsNotNone(run_local, "explicit local readback entry point is missing")

@@ -711,8 +711,8 @@ def _observe_installed(request_path, request, *, inspect_delivery=False, verify_
             if (profile / "app-run.log").is_file():
                 log = profile / "app-run.log"
                 regular_file(log, 4 * 1024 * 1024)
-                with (evidence / (phase + "-app-run.log")).open("xb") as retained:
-                    retained.write(log.read_bytes())
+                with (evidence / (phase + "-app-run.log")).open("xb") as retained_log:
+                    retained_log.write(log.read_bytes())
 
         require(admitted_owner_connection(request, source, output) == owner_connection,
                 "AAC31 owner connection changed after AppRun")
