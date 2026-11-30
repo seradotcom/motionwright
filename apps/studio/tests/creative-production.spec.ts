@@ -153,8 +153,34 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const desktopViewport = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: desktopViewport.height });
   await page.goto("/");
-  await page.getByRole("button", { name: "Assistant", exact: true }).click();
+  const programAssistant = page.getByRole("region", { name: "Program preview", exact: true })
+    .getByRole("button", { name: "Assistant for Program", exact: true });
   const coldDock = page.getByRole("complementary", { name: "Assistant", exact: true });
+  const coldPaste = coldDock.getByLabel("Proposal JSON");
+  const coldRevision = await page.locator(".command-bar .revision-chip").innerText();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: width === 320 ? 720 : 844 });
+    await expect(programAssistant).toBeInViewport({ ratio: 1 });
+    await expect(programAssistant).toHaveText("Assistant");
+    const renderEvidence = page.locator(".preview-footer .preview-evidence");
+    await expect(renderEvidence).toHaveCSS("white-space", "normal");
+    await expect.poll(() => renderEvidence.evaluate(evidence => evidence.scrollWidth <= evidence.clientWidth + 1))
+      .toBe(true);
+    if (width === 320) await page.screenshot({ path: info.outputPath("program-assistant-320.png") });
+    await programAssistant.press("Enter");
+    await expect(coldDock).toBeFocused();
+    await coldDock.getByRole("button", { name: "Go to proposal JSON", exact: true }).press("Enter");
+    await expect(coldPaste).toBeFocused();
+    await expect(coldPaste).toBeInViewport({ ratio: 1 });
+    await expect(coldDock.getByRole("button", { name: "Review proposal", exact: true })).toBeInViewport({ ratio: 1 });
+    if (width === 320) await page.screenshot({ path: info.outputPath("assistant-proposal-entry-320.png") });
+    if (width === 320) await coldPaste.fill("{");
+    else await expect(coldPaste).toHaveValue("{");
+    await coldPaste.press("Escape");
+    await expect(programAssistant).toBeFocused();
+  }
+  await programAssistant.press("Enter");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(coldRevision);
   await coldDock.getByLabel("Editing instruction").fill("Make the existing statement shorter.");
   const [coldDownload] = await Promise.all([
     page.waitForEvent("download"),
@@ -169,6 +195,13 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
     schema: "motionwright.assistant-proposal/1", source: coldRequest.source, rationale: "Review a shorter statement.",
     edits: [{ kind: "text", node_id: statement.id, text: "A short statement." }],
   }));
+  await coldDock.getByRole("button", { name: "Review proposal", exact: true }).click();
+  const coldReview = page.getByRole("region", { name: "Proposal review", exact: true });
+  await coldReview.getByRole("button", { name: "Return to editor", exact: true }).press("Enter");
+  await expect(programAssistant).toBeFocused();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(coldRevision);
+  await programAssistant.press("Enter");
+  await expect(coldPaste).toHaveValue(/A short statement\./);
   await coldDock.getByRole("button", { name: "Review proposal", exact: true }).click();
   await page.getByRole("button", { name: "Preview scoped changes", exact: true }).click();
   const coldComposition = page.getByRole("img", { name: "After scoped changes", exact: true });
