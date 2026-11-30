@@ -298,7 +298,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - name: Install declared Linux MP4 playback dependencies
         if: inputs.verification_scope == 'desktop-playback' && runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends ffmpeg gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gtk3
+        run: sudo apt-get install -y --no-install-recommends ffmpeg gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gtk3 xvfb xauth
       - name: Decode synthetic H264 and AAC with the declared system plugins
         if: inputs.verification_scope == 'desktop-playback' && runner.os == 'Linux'
         run: |
@@ -317,6 +317,29 @@ jobs:
           echo "LINUX_H264_AAC_PLUGIN_DECODE=PASS; source=SYNTHETIC; NativeHost=NOT_RUN; installed_WebView=NOT_VERIFIED"
       - name: Check bounded desktop command surface
         run: cargo check --locked --jobs 2 -p motionwright-desktop
+      - name: Seek and play a large verified original through the Linux GTK player
+        if: inputs.verification_scope == 'desktop-playback' && runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          export MOTIONWRIGHT_GTK_TEST_MP4="$RUNNER_TEMP/synthetic-playback-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.mp4"
+          python -B - <<'PY_MP4'
+          import os
+          import struct
+          from pathlib import Path
+          path = Path(os.environ["MOTIONWRIGHT_GTK_TEST_MP4"])
+          with path.open("r+b") as mp4:
+              mp4.seek(0, 2)
+              padding = 17 * 1024 * 1024
+              mp4.write(struct.pack(">I4s", padding + 8, b"free"))
+              mp4.truncate(mp4.tell() + padding)
+          PY_MP4
+          cargo test --locked --jobs 2 -p motionwright-desktop --no-run
+          log="$RUNNER_TEMP/gtk-large-original-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          timeout -k 5s 75s xvfb-run -a cargo test --locked --jobs 2 -p motionwright-desktop \
+            av_delivery::streaming::linux_playback::tests::large_original_uses_retained_ranges_in_the_gtk_player \
+            -- --exact --ignored --test-threads=1 | tee "$log"
+          grep -F 'large_original_uses_retained_ranges_in_the_gtk_player ... ok' "$log"
+          grep -F '1 passed; 0 failed; 0 ignored' "$log"
       - name: Shared original asset URI and retained reader contracts
         if: inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'asset-media'
         shell: bash
