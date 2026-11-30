@@ -5322,6 +5322,25 @@ select:focus {
 }
 .delivery-multi-source > .button {
   justify-self: start;
+  min-block-size: 44px;
+}
+.delivery-multi-source > .button[aria-busy="true"] { cursor: progress; }
+.delivery-multi-source > .delivery-cut-link { justify-self: start; min-block-size: 44px; }
+.delivery-native-source-error {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  padding: 10px 12px;
+  background: var(--surface-1);
+  border-radius: var(--control-radius);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.delivery-multi-source > .delivery-native-source-error strong { color: var(--warning); }
+.delivery-native-source-error p { margin: 0; font-size: 12px; }
+.delivery-multi-source :is([role="status"],[role="alert"]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 .delivery-multi-source .delivery-truth-note {
   font-size: 11px;

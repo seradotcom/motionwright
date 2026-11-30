@@ -405,6 +405,8 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
   await expect(page.getByLabel("Multi-segment source preflight result"))
     .toContainText("480 exact frames");
   await expect(assemble).toBeEnabled();
+  await page.getByRole("link", { name: "Go to Master", exact: true }).press("Enter");
+  await expect(panel).toBeFocused();
 
   const revision = await page.locator(".revision-chip").first().innerText();
   await assemble.click();
