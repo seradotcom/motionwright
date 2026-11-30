@@ -253,7 +253,7 @@ for path in iter_source_files(ROOT):
         reviewed_process_fixture_sources = {
             # The bounded FIFO child exists only in cfg(test).
             "crates/native/src/production/brand_fonts.rs":
-                "898dbb96ea14e2a24698bd2a97442eaa61debb55b91e627fd40a3ecb9ff14d4c",
+                "99889086e3ac0b44fddeac2c55a9588b111cddb0e00889c5d5d34b70dae1cb5c",
             # Retained SQLite identity uses a bounded child only in cfg(test).
             "crates/storage/src/sqlite_identity.rs":
                 "d85c4a7fcba781467fab6db7b0035882ae9bc212bc85978c23066865be23bd91",
