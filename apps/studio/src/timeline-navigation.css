@@ -141,7 +141,12 @@
   text-align: start;
 }
 .scene-trim-revision { color: var(--muted); font-variant-numeric: tabular-nums; }
-.scene-trim-preview-heading { margin: 0; font-size: 14px; }
+.scene-trim-preview-heading { margin: 0; font-size: 14px; justify-self: start; }
+.scene-trim-preview-heading:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
 .scene-trim-preview-failure {
   padding: 10px;
   border: 1px solid var(--border-soft);
@@ -212,6 +217,23 @@
 .scene-timing-durations dd { margin: 0; font-weight: 650; }
 .scene-timing-sound { display: grid; gap: 3px; }
 .scene-timing-sound strong { font-size: 13px; }
+.scene-timing-sound-starts { min-inline-size: 0; }
+.scene-timing-sound-starts summary {
+  min-block-size: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+.scene-timing-sound-starts ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.scene-timing-sound-starts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  padding-block: 7px;
+  border-block-start: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+}
+.scene-timing-sound-starts li > span:last-child { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .scene-timing-dialog .scene-trim-preview-actions { margin-block-start: 4px; }
 .scene-timing-dialog > .button {
   background: transparent;

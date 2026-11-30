@@ -3,7 +3,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Asset, Change, DeliverableProfile, Project, RationalTime, Scene } from "../src/types";
 import { defaultOriginalMix, type DeliveryRecipe } from "../src/deliveryRecipe";
-import { SFX_CUE_SCHEMA } from "../src/semanticSfx";
+import { SFX_CUE_SCHEMA, validateSemanticSfx } from "../src/semanticSfx";
+import { formatEditorTimecode } from "../src/timecode";
 import {
   SFX_COPY_PREFIX, sfxCopyKey, sfxPointerKey, sfxScope,
   type SfxCopy, type SfxCue,
@@ -66,7 +67,7 @@ async function openSound(page: Page, target = "new"): Promise<Locator> {
   const root = workspace(page);
   await expect(root).toBeVisible();
   if (target === "new") await button(root, "New sound event").click();
-  else await root.locator(".sfx-target-button").filter({ has: page.getByText(target, { exact: true }) }).click();
+  else await root.locator('button[data-sfx-target="' + target + '"]').click();
   const editor = root.locator(".sfx-workspace .sfx-draft");
   await expect(field(editor, "SFX Offset frames")).toBeVisible();
   return editor;
@@ -368,9 +369,17 @@ test("SFX edits preserve the stable ID, other cues, imported asset order and a n
       await button(page, "Timeline").click();
       await button(page, label).press("Enter");
       await button(page, "Open audio editor").press("Enter");
-      const target = workspace(page).locator(".sfx-target-button").filter({ has: page.getByText(id, { exact: true }) });
+      const target = workspace(page).locator('button[data-sfx-target="' + id + '"]');
       await expect(target).toBeFocused();
       await expect(target).toHaveAttribute("aria-pressed", "true");
+      const sound = id === cue.id ? cue : other;
+      const sourceName = baseline.assets.find(asset => asset.id === sound.source_asset_id)!.name;
+      const start = validateSemanticSfx(baseline, sound).absolute_start_frame / 30;
+      const time = formatEditorTimecode(start, baseline.deliverables[0].frame_rate, "ndf");
+      await expect(target).toContainText(sourceName);
+      await expect(target).not.toContainText(id);
+      await button(workspace(page), "Go to start of " + sourceName + " at " + time).press("Enter");
+      await expect(page.locator(".timeline-seek-trigger")).toHaveText(time);
       await revision(page, baseline.revision);
     }
     expect(mutationCounts(service)).toEqual(initialCounts);
@@ -619,7 +628,7 @@ test("a real Remove with a held reply preserves the later raw draft as a discove
     await unchangedRaw(page, laterPending);
     await page.reload(); await revision(page, removed.revision);
     await openSound(page, "new");
-    const retainedTarget = workspace(page).locator(".sfx-target-button").filter({ has: page.getByText(cue.id, { exact: true }) });
+    const retainedTarget = workspace(page).locator('button[data-sfx-target="' + cue.id + '"]');
     const rawLabel = "Raw sound recovery copy " + absent.value.writerId;
     const snapshotRow = editor.locator(".sfx-copy").filter({ has: field(page, rawLabel) });
     await expect(retainedTarget).toContainText("No saved event with this ID");

@@ -1,5 +1,7 @@
 import { Component, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { Change, Project } from "./types";
+import type { Change, Project, RationalTime } from "./types";
+import { formatBeatTime } from "./sceneBeatTiming";
+import { formatFrameTimecode, type TimecodeMode } from "./timecode";
 import { validateSemanticSfx } from "./semanticSfx";
 import {
   readSfxCatalogue,
@@ -16,6 +18,8 @@ type Props = {
   project: Project;
   commit: (change: Change) => Promise<Project>;
   onSeek: (seconds: number) => void;
+  timingRate: RationalTime;
+  timingMode: TimecodeMode;
   craftPreset?: CraftSoundPreset;
   focusCueId?: string;
   onCueFocused?: () => void;
@@ -183,7 +187,22 @@ export default function SemanticSfxEditor(props: Props) {
   return <SfxOwnerEditor key={sfxScope(props.project, "new")} {...props} />;
 }
 
-function SfxOwnerEditor({ project, commit, onSeek, craftPreset, focusCueId, onCueFocused }: Props) {
+const savedSoundCopy = {
+  projectStart: "Project start",
+  goToStart: "Go to start",
+  goToSoundStart: (name: string, time: string) => `Go to start of ${name} at ${time}`,
+};
+
+function displaySoundStart(frame: number, rate: RationalTime, mode: TimecodeMode): string {
+  const numerator = BigInt(frame) * BigInt(rate.num);
+  const unit = 30n * BigInt(rate.den);
+  if (unit > 0n && numerator % unit === 0n) {
+    return formatFrameTimecode(Number(numerator / unit), rate, mode);
+  }
+  return formatBeatTime({ num: String(frame), den: "30" }) + " s";
+}
+
+function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craftPreset, focusCueId, onCueFocused }: Props) {
   const owner = sfxScope(project, "new");
   const editorId = useId();
   const [preset] = useState(craftPreset);
@@ -259,6 +278,8 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset, focusCueId, onCu
               const sceneId = cue?.scene_id ?? copy?.value?.draft.raw.sceneId;
               const sceneName = project.scenes.find((scene) => scene.id === sceneId)?.name;
               const label = cue ? eventLabel(cue.event) : "Retained sound edit";
+              const sourceName = cue && project.assets.find(asset => asset.id === cue.source_asset_id
+                && asset.content_sha256 === cue.source_sha256)?.name;
               let startFrame: number | null = null;
               let placementError: string | null = null;
               if (cue) {
@@ -269,22 +290,26 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset, focusCueId, onCu
                 }
               }
               const sourceFrame = startFrame;
+              const startLabel = sourceFrame === null ? null : displaySoundStart(sourceFrame, timingRate, timingMode);
               return (
                 <li key={id} className="sfx-target">
-                  <button className="button sfx-target-button" type="button"
+                  <button className="button sfx-target-button" type="button" data-sfx-target={id}
                     ref={requestedCue?.id === id ? requestedButton : undefined}
                     onClick={() => select(id)} aria-pressed={target === id}
                     aria-controls={editorId + "-workspace"}>
-                    <span className="sfx-target-label">{label}</span>
+                    <span className="sfx-target-label">{sourceName || label}</span>
+                    {sourceName && <span className="sfx-help">{label}</span>}
                     <span className="sfx-help">{sceneName || sceneId || "Source scene unavailable"}</span>
-                    <span className="sfx-id">{id}</span>
-                    {!cue && <span className="sfx-help">No saved event with this ID</span>}
-                    {target === id && <span className="sfx-selected-label">Selected</span>}
+                    {!cue && <><span className="sfx-id">{id}</span><span className="sfx-help">No saved event with this ID</span></>}
                   </button>
                   {cue && (
                     <div className="sfx-target-actions">
+                      {startLabel && <span className="sfx-project-start">
+                        <span>{savedSoundCopy.projectStart}</span>
+                        <span className="sfx-mono">{startLabel}</span>
+                      </span>}
                       <button className="button compact" type="button"
-                        aria-label={"Seek to sound event " + id}
+                        aria-label={startLabel ? savedSoundCopy.goToSoundStart(sourceName || label, startLabel) : undefined}
                         disabled={sourceFrame === null}
                         onClick={() => {
                           if (sourceFrame === null) return;
@@ -295,9 +320,8 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset, focusCueId, onCu
                             setSeekError(message(error));
                           }
                         }}>
-                        Seek
+                        {savedSoundCopy.goToStart}
                       </button>
-                      {sourceFrame !== null && <span className="sfx-help">Source frame {sourceFrame}</span>}
                     </div>
                   )}
                   {placementError && <p className="sfx-error">{placementError}</p>}
@@ -305,7 +329,6 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset, focusCueId, onCu
               );
             })}
           </ul>
-          {savedCues.length > 0 && <p className="sfx-help">Seek moves to the saved event in the source timeline.</p>}
           {seekError && <p className="sfx-error" role="alert">{seekError}</p>}
         </aside>
         <div id={editorId + "-workspace"} className="sfx-workspace">
@@ -421,7 +444,7 @@ function SfxDraftEditor({
   catalogue,
   select,
   refreshCatalogue,
-}: Omit<Props, "onSeek"> & {
+}: Omit<Props, "onSeek" | "timingRate" | "timingMode"> & {
   target: string;
   catalogue: Catalogue;
   select: (target: string) => void;

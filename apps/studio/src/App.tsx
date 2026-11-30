@@ -3494,6 +3494,8 @@ export default function App() {
             commitTranscriptCreation={activeCaption?.captureFirstCue ? saveFirstCaptionCue : undefined}
             playhead={playhead}
             onSeek={seekTo}
+            timingRate={timebaseRate}
+            timingMode={timecodeMode}
           />
         );
       case "Storyboard":
