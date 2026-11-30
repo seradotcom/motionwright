@@ -1888,8 +1888,10 @@ export default function App() {
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
+  const inspectorTab = useRef<HTMLButtonElement>(null);
+  const assistantOpenedFromInspector = useRef(false);
   const assistantPanel = useRef<HTMLElement>(null);
-  const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | null>(null);
+  const requestedPanelFocus = useRef<"inspector" | "inspector-tab" | "assistant" | "assistant-review-launcher" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
   const proposalReviewHeading = useRef<HTMLHeadingElement>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -1912,6 +1914,10 @@ export default function App() {
       else assistantPanel.current?.focus({ preventScroll: true });
     }
     if (target === "inspector" && inspectorOpen && !assistantOpen) inspectorPanel.current?.focus({ preventScroll: true });
+    if (target === "inspector-tab" && !assistantOpen) {
+      const tab = inspectorOpen ? inspectorTab.current : null;
+      (tab ?? assistantToggle.current)?.focus({ preventScroll: true });
+    }
   }, [assistantOpen, inspectorOpen]);
   const editorShellRef = useRef<HTMLElement>(null);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
@@ -2270,11 +2276,19 @@ export default function App() {
   const workspaceOwnsInspector = workspace === "Production" || workspace === "Media";
   const activateInspectorPanel = (target: "inspector" | "assistant") => {
     if (target === "inspector") setInspectorOpen(true);
+    else if (!assistantOpen) assistantOpenedFromInspector.current = true;
     setAssistantOpen(target === "assistant");
   };
   const closeAssistantPanel = () => {
+    const returnToInspector = assistantOpenedFromInspector.current && !workspaceOwnsInspector;
+    assistantOpenedFromInspector.current = false;
+    if (returnToInspector) {
+      requestedPanelFocus.current = "inspector-tab";
+      setInspectorOpen(true);
+    } else {
+      assistantToggle.current?.focus();
+    }
     setAssistantOpen(false);
-    assistantToggle.current?.focus();
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const activeMediaDependency = mediaDependency && mediaDependency.scope === deliveryScope
@@ -3768,7 +3782,10 @@ export default function App() {
           <button type="button" className={"button compact assistant-toggle" + (assistantOpen ? " active" : "")}
             ref={assistantToggle} aria-controls="studio-assistant-panel" aria-expanded={assistantOpen}
             aria-label="Assistant" title="Assistant" onClick={() => {
-              if (!assistantOpen) requestedPanelFocus.current = "assistant";
+              if (!assistantOpen) {
+                assistantOpenedFromInspector.current = false;
+                requestedPanelFocus.current = "assistant";
+              }
               setAssistantOpen(!assistantOpen);
             }}>
             <MessageSquareText size={15} aria-hidden="true" />
@@ -3905,8 +3922,7 @@ export default function App() {
             if (event.key !== "Escape" || event.defaultPrevented) return;
             if (assistantOpen) {
               event.preventDefault();
-              setAssistantOpen(false);
-              assistantToggle.current?.focus();
+              closeAssistantPanel();
             } else if (compactWorkspace) {
               event.preventDefault();
               setInspectorOpen(false);
@@ -3922,7 +3938,7 @@ export default function App() {
               activateInspectorPanel(target);
               event.currentTarget.querySelector<HTMLButtonElement>("#studio-" + target + "-tab")?.focus();
             }}>
-              <button type="button" role="tab" id="studio-inspector-tab" aria-controls="studio-inspector-panel"
+              <button type="button" ref={inspectorTab} role="tab" id="studio-inspector-tab" aria-controls="studio-inspector-panel"
                 aria-selected={!assistantOpen} tabIndex={assistantOpen ? -1 : 0}
                 onClick={() => activateInspectorPanel("inspector")}>Inspector</button>
               <button type="button" role="tab" id="studio-assistant-tab" aria-controls="studio-assistant-panel"
