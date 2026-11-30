@@ -168,15 +168,17 @@ export default function FileImportRecovery({ project, busy, confirmation, onReco
         </label>}
         {selected && (collection.error || collection.limited) && <p role="alert">{collection.error ?? "Some saved requests are outside this bounded page."} Existing copies were kept; new imports are paused.</p>}
         {retained && <>
-          <p><strong>{fileImportIntentName(retained.copy.preparation.intent)}</strong>{" · "}
-            {retained.copy.preparation.intent.kind === "voice" ? "Voice take import"
-              : retained.copy.preparation.intent.kind === "native_capsule_source" ? "Native source and capsule" : "Project media"}</p>
-          <p>{foreign
-            ? "This request belongs to an earlier restored version of this project. Its recovery copy has been kept."
-            : confirmsSelected ? "The import is saved. You can download or review the local copy before removing it."
-            : "Check the original result before importing again. Your later saved edits will be loaded with it."}</p>
+          <p className="file-import-identity">
+            <strong><bdi>{fileImportIntentName(retained.copy.preparation.intent)}</bdi></strong>
+            <span>{retained.copy.preparation.intent.kind === "voice" ? "Voice take"
+              : retained.copy.preparation.intent.kind === "native_capsule_source" ? "Native source and capsule" : "Project media"}</span>
+          </p>
+          {foreign && <p>This request belongs to an earlier restored version of this project. Its recovery copy has been kept.</p>}
           <details>
             <summary>Original import details</summary>
+            {!foreign && !confirmsSelected && <p>
+              Check the original result before importing again. Your later saved edits will be loaded with it.
+            </p>}
             <dl>
               <dt>File</dt><dd>{retained.copy.input.path}</dd>
               <dt>Prepared at</dt><dd>Revision {retained.copy.preparation.revision}</dd>

@@ -19,7 +19,9 @@
 .file-import-copy { min-width: 0; flex: 1; }
 .file-import-copy h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 7px; font-size: 13px; }
 .file-import-copy p { margin: 5px 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.file-import-copy details { margin-block-start: 7px; font-size: 12px; }
+.file-import-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; }
+.file-import-identity span { color: var(--muted); font-size: 11px; }
+.file-import-copy details { margin-block-start: 5px; font-size: 12px; }
 .file-import-copy summary { cursor: pointer; width: fit-content; }
 .file-import-copy dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin-block: 8px; }
 .file-import-copy dt { color: var(--muted); }
