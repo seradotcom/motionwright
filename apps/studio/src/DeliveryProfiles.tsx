@@ -783,7 +783,9 @@ export default function DeliveryProfiles({
   const renderSection = useRef<HTMLElement>(null);
   const savedAttemptRetry = useRef<HTMLButtonElement>(null);
   const nativeRenderButton = useRef<HTMLButtonElement>(null);
-  const restoreSavedAttemptFocus = useRef(false);
+  const openOriginalRender = useRef<HTMLButtonElement>(null);
+  const recheckOriginal = useRef<HTMLButtonElement>(null);
+  const restoreSavedAttemptFocus = useRef<{ origin: "recheck" | "render"; key: string } | null>(null);
   useEffect(() => {
     if (!checkSavedAttempt) return;
     let current = true;
@@ -794,18 +796,28 @@ export default function DeliveryProfiles({
     return () => { current = false; };
   }, [checkSavedAttempt, project, attemptKey]);
   useLayoutEffect(() => {
-    if (savedAttempt === undefined || !restoreSavedAttemptFocus.current) return;
-    restoreSavedAttemptFocus.current = false;
-    if (document.activeElement !== document.body && document.activeElement !== savedAttemptRetry.current) return;
-    const destination = admissionReady
+    const focusRequest = restoreSavedAttemptFocus.current;
+    if (!focusRequest) return;
+    if (focusRequest.key !== motionWaitKey) {
+      restoreSavedAttemptFocus.current = null;
+      return;
+    }
+    if (savedAttempt === undefined && !originalRender) return;
+    const { origin } = focusRequest;
+    restoreSavedAttemptFocus.current = null;
+    const launcher = origin === "render" ? nativeRenderButton.current : savedAttemptRetry.current;
+    if (document.activeElement !== document.body && document.activeElement !== launcher) return;
+    const recovery = origin === "render" ? openOriginalRender.current ?? recheckOriginal.current : null;
+    const destination = recovery ?? (admissionReady
       ? [nativeRenderButton.current, filmCheckButton.current].find(button => button && !button.disabled)
         ?? renderSection.current
-      : savedAttemptRetry.current;
-    if (destination) revealDeliverySection(destination, destination);
-  }, [savedAttempt, admissionReady]);
+      : savedAttemptRetry.current);
+    if (destination) {
+      const notice = origin === "render" ? destination.closest<HTMLElement>(".delivery-render-unconfirmed") : null;
+      revealDeliverySection(notice ?? destination, destination);
+    }
+  }, [savedAttempt, admissionReady, originalRender, motionWaitKey]);
   const [motionWaitFeedback, setMotionWaitFeedback] = useState<{ key: string; message: string; focus: boolean } | null>(null);
-  const openOriginalRender = useRef<HTMLButtonElement>(null);
-  const recheckOriginal = useRef<HTMLButtonElement>(null);
   const motionWaitResult = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
     if (motionWaitFeedback?.key === motionWaitKey && motionWaitFeedback.focus) motionWaitResult.current?.focus();
@@ -1366,13 +1378,27 @@ export default function DeliveryProfiles({
       if (!gate.may_request_native_render) {
         throw new Error("Native runtime or Film preparation changed. " + gate.explanation);
       }
-      const admission = await readNativeProductionAdmission(project).catch(() => null);
-      gesture.beforeDispatch();
-      setAttemptRead({ key: attemptKey, report: admission });
+      const focusRecoveryFromRender = () => {
+        if (document.activeElement === nativeRenderButton.current) {
+          restoreSavedAttemptFocus.current = { origin: "render", key: motionWaitKey };
+        }
+      };
+      const observeAdmission = async () => {
+        const report = await readNativeProductionAdmission(project).catch(() => null);
+        gesture.beforeDispatch();
+        if (!report || report.blocked || motionRenderWaits.read(motionWaitKey)) focusRecoveryFromRender();
+        setAttemptRead({ key: attemptKey, report });
+        return report;
+      };
+      const admission = await observeAdmission();
       if (!admission || admission.blocked || motionRenderWaits.read(motionWaitKey)) return;
       const result = await renderMotionCanvas(project, selected.id, options, gesture.beforeDispatch)
         .catch(async (error: unknown) => {
-          if (!(error instanceof MotionCanvasRenderUnconfirmed)) throw error;
+          if (!(error instanceof MotionCanvasRenderUnconfirmed)) {
+            if (gesture.stillCurrent() && (await observeAdmission())?.blocked) return null;
+            throw error;
+          }
+          focusRecoveryFromRender();
           const requestId = error.requestId;
           motionRenderWaits.save(motionWaitKey, { requestId, jobRefs: [] });
           const jobs = await readOriginalMotionJobs(selected.id, requestId).catch(() => []);
@@ -1945,7 +1971,10 @@ export default function DeliveryProfiles({
                     type="button"
                     className="button button-primary"
                     ref={nativeRenderButton}
-                    disabled={!renderReady || !firstRenderReady || !admissionReady || busy !== null || runtimeProbeBusy || Boolean(originalRender)}
+                    disabled={busy !== "render" && (!renderReady || !firstRenderReady || !admissionReady
+                      || busy !== null || runtimeProbeBusy || Boolean(originalRender))}
+                    aria-disabled={busy === "render"}
+                    aria-busy={busy === "render"}
                     onClick={startNativeRender}
                     aria-describedby={[useProjectionReason ? projectionDetailId : null,
                       checkSavedAttempt && !originalRender && !admissionReady ? "delivery-saved-attempt" : null]
@@ -2062,7 +2091,7 @@ export default function DeliveryProfiles({
                             aria-disabled={savedAttempt === undefined || busy !== null}
                             onClick={() => {
                               if (savedAttempt === undefined || busy !== null) return;
-                              restoreSavedAttemptFocus.current = true;
+                              restoreSavedAttemptFocus.current = { origin: "recheck", key: motionWaitKey };
                               setAttemptSerial(value => value + 1);
                             }}>Recheck saved attempt</button>}
                       </div>
