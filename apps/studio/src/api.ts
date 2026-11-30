@@ -1,6 +1,6 @@
 import { keyframeFitsSceneDuration } from "./canvasMotion";
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
-import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory} from "./savedMotionCapture";
+import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory,type SavedMotionContinuationHint} from "./savedMotionCapture";
 import {parseSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
 import { parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
 import { applyDeliverySettingPropagation } from "./deliveryFamily";
@@ -1381,14 +1381,16 @@ export async function renderMotionCanvas(
   deliverableId: string,
   options: MotionCanvasFilmOptions,
   beforeDispatch?: NativeDeliveryDispatchCheck,
+  continuation?: SavedMotionContinuationHint,
 ): Promise<MotionCanvasRenderEvidence> {
   if (!isTauri()) {
     throw new Error("Canonical Motion Canvas production requires the Motionwright desktop runtime.");
   }
   const savedOptions = savedFilmOptions(project, deliverableId, options);
-  const requestId = crypto.randomUUID();
+  const requestId = continuation?.request_id ?? crypto.randomUUID();
+  const subject = continuation ? "continue-motion:" + continuation.receipt_id + ":" + requestId : requestId;
   beforeDispatch?.();
-  const grant = await issueEffectGrant("render_local", project, requestId);
+  const grant = await issueEffectGrant("render_local", project, subject);
   beforeDispatch?.();
   try {
     return await invoke<MotionCanvasRenderEvidence>("render_motion_canvas", {
@@ -1400,6 +1402,7 @@ export async function renderMotionCanvas(
         effect_grant: grant.token,
         deliverable_id: deliverableId,
         options: savedOptions,
+        ...(continuation && { resume_receipt_id: continuation.receipt_id }),
       },
     });
   } catch (error) {

@@ -343,7 +343,7 @@ jobs:
           assert result["decoded_content_check"] == probe["evidence_scope"]
           PY
 
-      - name: Verify render wait recovery with a live Motion Canvas provider
+      - name: Verify render recovery with a live Motion Canvas provider
         if: inputs.verify_render_wait
         env:
           MOTIONWRIGHT_E2E_FIXTURE: baseline
@@ -352,7 +352,7 @@ jobs:
           test_bin="$(cargo test --locked -p motionwright-native --lib --no-run --message-format=json \
             | jq -er 'select(.reason == "compiler-artifact" and .target.name == "motionwright_native" and .profile.test and .executable != null) | .executable')"
           test -x "$test_bin"
-          for cutoff in acknowledged polled; do
+          for cutoff in acknowledged polled continuation; do
             MOTIONWRIGHT_LIVE_WAIT_CUTOFF="$cutoff" MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN="$test_bin" \
               python3 tooling/native_av_master_e2e.py
           done

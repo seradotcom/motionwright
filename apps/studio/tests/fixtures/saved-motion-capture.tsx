@@ -17,6 +17,9 @@ export interface SavedMotionHarness {
 declare global {interface Window {__SAVED_MOTION__:SavedMotionHarness}}
 let project=structuredClone(fixtureBootstrap.project);
 project.locks=[];
+for (const profile of project.deliverables) {
+  profile.included_scene_ids = project.scenes.filter(scene => scene.renderer === "motion-canvas").map(scene => scene.id);
+}
 for(const profile of project.deliverables.slice(0,2)){
   project=await applyChange(project,{type:"set_delivery_recipe",deliverable_profile_id:profile.id,
     recipe:{schema:"motionwright.delivery-recipe/1",original_mix:defaultOriginalMix(),
@@ -32,11 +35,20 @@ const paint=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnim
 (window as unknown as {__TAURI_INTERNALS__:unknown}).__TAURI_INTERNALS__={
   invoke(command:string,args?:Record<string,unknown>){
     calls.push({id:calls.length+1,command,args:args??null});
-    if(command==="saved_motion_capture_inventory"||command==="recover_saved_motion_capture"){
-      const id=calls.length;
-      return new Promise<unknown>(resolve=>replies.set(id,resolve));
+    if (command === "native_production_admission") return Promise.resolve({ ...args?.request as object, blocked: null });
+    if (command === "production_runtime_status") return Promise.resolve({
+      status: "ready", reason: null, expected_version: "1.0.0", observed_version: "1.0.0",
+      version_compatible: true, executable_sha256: "a".repeat(64),
+      connection_identity: "b".repeat(64), pinned_revision: "c".repeat(40),
+    });
+    const request = args?.request as { effect?: string; subject?: string; resume_receipt_id?: string } | undefined;
+    if (command === "saved_motion_capture_inventory" || command === "recover_saved_motion_capture"
+      || (command === "issue_effect_grant" && request?.effect === "render_local" && request.subject?.startsWith("continue-motion:"))
+      || (command === "render_motion_canvas" && request?.resume_receipt_id)) {
+      const id = calls.length;
+      return new Promise<unknown>(resolve => replies.set(id, resolve));
     }
-    return Promise.reject(new Error("This synthetic transport fixture admits only saved capture reads."));
+    return Promise.reject(new Error("Unexpected command in saved render fixture."));
   },
 };
 const denied=()=>{throw new Error("Unexpected effect in saved capture fixture.");};

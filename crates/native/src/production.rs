@@ -88,6 +88,7 @@ pub use saved_media::{
 };
 pub use saved_motion::{
     RecoveredMotionCapture, SavedMotionCaptureHint, SavedMotionCaptureInventory,
+    SavedMotionContinuationHint,
 };
 mod native_runtime_versions;
 #[cfg(test)]
@@ -3161,6 +3162,8 @@ pub struct ProductionCoordinator {
     before_dispatch_admission: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     #[cfg(all(test, unix))]
     motion_wait_test_poll_limit: Option<u32>,
+    #[cfg(all(test, unix))]
+    motion_test_stop_before_segment: Option<usize>,
 }
 
 impl ProductionCoordinator {
@@ -3192,6 +3195,8 @@ impl ProductionCoordinator {
             before_dispatch_admission: None,
             #[cfg(all(test, unix))]
             motion_wait_test_poll_limit: None,
+            #[cfg(all(test, unix))]
+            motion_test_stop_before_segment: None,
         })
     }
 
@@ -4383,50 +4388,26 @@ impl ProductionCoordinator {
         )?;
         let mut evidence = Vec::with_capacity(segments.len());
         for (index, segment) in segments.into_iter().enumerate() {
-            let prefix = format!("{request_id}:motion:{index}");
-            let capture = scoped
-                .capture_motion_canvas_segment(
-                    project_id,
-                    expected,
-                    &prefix,
-                    index,
-                    &segment,
-                    motion_canvas_window::MotionCanvasCaptureSpec {
-                        end: segment.frame_count,
-                        scale: MotionCanvasWindowScale::Full,
-                        blend_admission: if segment.film.version
-                            == semwright_motion_authoring::AUTHORING_BLEND_VERSION
-                        {
-                            blend_admission.clone()
-                        } else {
-                            None
-                        },
-                    },
-                )
-                .await?;
-            let verification = capture.verification;
-            if let Err(error) = ensure_native_motion_verification(&verification) {
-                if captions_requested {
-                    // A failed native measurement must never be suppressed or
-                    // treated as pixel evidence. Emit only an exact static
-                    // category from the pinned Semwright check vocabulary.
-                    return Err(backend(format!(
-                        "Motion Canvas caption native verification rejected (gate: {})",
-                        native_caption_verification_gate(&verification),
-                    )));
-                }
-                return Err(error);
+            #[cfg(all(test, unix))]
+            if self.motion_test_stop_before_segment == Some(index) {
+                return Err(unconfirmed_started_motion_render(Error::new(
+                    ErrorCode::Timeout,
+                    "Render interrupted between segments",
+                )));
             }
-            evidence.push(MotionCanvasSegmentEvidence {
-                segment_id: segment.id,
-                scene_ids: segment.scene_ids,
-                frame_count: segment.frame_count,
-                plan_ref: capture.plan_ref,
-                fingerprint: capture.fingerprint,
-                job_ref: capture.job_ref,
-                artifact: capture.artifact,
-                verification,
-            });
+            evidence.push(
+                scoped
+                    .capture_motion_segment_for_cut(
+                        expected,
+                        request_id,
+                        index,
+                        segment,
+                        blend_admission.as_ref(),
+                        captions_requested,
+                        project_id,
+                    )
+                    .await?,
+            );
         }
 
         let rendered = MotionCanvasRenderEvidence {
@@ -4439,6 +4420,56 @@ impl ProductionCoordinator {
         };
         self.retain_motion_budget_output(&project, deliverable_id, &rendered)?;
         Ok(rendered)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn capture_motion_segment_for_cut(
+        &self,
+        expected: &RevisionStamp,
+        request_id: &str,
+        index: usize,
+        segment: crate::film::MotionCanvasSegment,
+        blend_admission: Option<&MotionBlendAdmission>,
+        captions_requested: bool,
+        project_id: Uuid,
+    ) -> NativeResult<MotionCanvasSegmentEvidence> {
+        let prefix = format!("{request_id}:motion:{index}");
+        let capture = self
+            .capture_motion_canvas_segment(
+                project_id,
+                expected,
+                &prefix,
+                index,
+                &segment,
+                motion_canvas_window::MotionCanvasCaptureSpec {
+                    end: segment.frame_count,
+                    scale: MotionCanvasWindowScale::Full,
+                    blend_admission: blend_admission.cloned().filter(|_| {
+                        segment.film.version == semwright_motion_authoring::AUTHORING_BLEND_VERSION
+                    }),
+                },
+            )
+            .await?;
+        let verification = capture.verification;
+        if let Err(error) = ensure_native_motion_verification(&verification) {
+            if captions_requested {
+                return Err(backend(format!(
+                    "Motion Canvas caption native verification rejected (gate: {})",
+                    native_caption_verification_gate(&verification),
+                )));
+            }
+            return Err(error);
+        }
+        Ok(MotionCanvasSegmentEvidence {
+            segment_id: segment.id,
+            scene_ids: segment.scene_ids,
+            frame_count: segment.frame_count,
+            plan_ref: capture.plan_ref,
+            fingerprint: capture.fingerprint,
+            job_ref: capture.job_ref,
+            artifact: capture.artifact,
+            verification,
+        })
     }
 
     pub async fn assemble_mlt_av_master(
