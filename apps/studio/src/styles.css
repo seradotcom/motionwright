@@ -1817,7 +1817,8 @@ select:focus {
 
 .storyboard-view { container-type: inline-size; }
 .storyboard-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.storyboard-empty { color: var(--muted); font-size: 13px; }
+.storyboard-empty { display: grid; justify-items: start; gap: 8px; color: var(--muted); font-size: 13px; }
+.storyboard-empty p { margin: 0; }
 .storyboard-strip { display: grid; gap: 6px; max-width: 1120px; margin-block-start: 12px; }
 .story-card {
   display: grid;

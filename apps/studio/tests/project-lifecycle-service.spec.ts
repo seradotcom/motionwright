@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { expect, test as base, type Page, type TestInfo } from "@playwright/test";
+import { expect, test as base, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Project } from "../src/types";
 import { ScopedChangeService } from "./support/scopedChangeService";
 
@@ -47,7 +47,7 @@ const test = base.extend<{ lifecycle: { service: ScopedChangeService; peers: Sco
   },
 });
 test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN, "Build studio_review_session; no simulated service fallback.");
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Project library", exact: true });
 async function openLibrary(page: Page) {
   const library = dialog(page);
@@ -140,12 +140,22 @@ test("empty library creates exact intent, edits Brief and Canvas through several
   await button(page, "Commit brief").click(); await revision(page, 1);
   const desktopViewport = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
+  const sceneName = page.getByLabel("New scene name", { exact: true });
+  for (const workspace of ["Canvas", "Storyboard"]) {
+    await button(page, workspace).click();
+    const entry = button(page, "Add a scene");
+    await expect(entry).toBeInViewport({ ratio: 1 });
+    await entry.press("Enter");
+    await expect(sceneName).toBeFocused();
+    await button(page, "Cancel adding scene").press("Enter");
+    await expect(entry).toBeFocused();
+    await revision(page, 1);
+  }
   await button(page, "Timeline").click();
   const program = page.getByRole("region", { name: "Program preview", exact: true });
   const addScene = button(program, "Add a scene");
   await expect(addScene).toBeInViewport({ ratio: 1 });
   await addScene.press("Enter");
-  const sceneName = page.getByLabel("New scene name", { exact: true });
   await expect(sceneName).toBeFocused();
   await expect(sceneName).toBeInViewport({ ratio: 1 });
   await button(page, "Cancel adding scene").press("Enter");
@@ -178,8 +188,19 @@ test("empty library creates exact intent, edits Brief and Canvas through several
   expect(await service.project(current.id)).toEqual(current);
   const second = await createStored(service, "Synthetic second independent project");
   await openLibrary(page); await dialog(page).getByRole("button", { name: "Open " + second.title, exact: true }).click(); await revision(page, 0);
+  expect(await service.project(second.id)).toEqual(second);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "Storyboard").click();
+  await button(page, "Add a scene").press("Enter");
+  await expect(sceneName).toBeFocused();
+  await sceneName.fill("Independent board opening");
+  await sceneName.press("Enter"); await revision(page, 1);
+  await expect(page.getByRole("heading", { name: "Storyboard", exact: true })).toBeFocused();
+  await expect(page.getByRole("group", { name: "Scenes in storyboard order" })).toContainText("Independent board opening");
+  const secondSaved = await service.project(second.id);
+  expect(secondSaved.scenes.map(scene => scene.name)).toEqual(["Independent board opening"]);
   await openLibrary(page); await dialog(page).getByRole("button", { name: "Open " + title, exact: true }).click(); await revision(page, 5);
-  expect(await service.project(current.id)).toEqual(current); expect(await service.project(second.id)).toEqual(second);
+  expect(await service.project(current.id)).toEqual(current); expect(await service.project(second.id)).toEqual(secondSaved);
   expect(JSON.parse((await page.evaluate(key => localStorage.getItem(key), SELECTION))!).project_id).toBe(current.id);
   expect(await creationCopies(page)).toEqual([]);
 });

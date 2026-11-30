@@ -317,6 +317,8 @@ interface NativeWindowEditorState {
 type NativeWindowEditors = Record<string, NativeWindowEditorState>;
 type UpdateNativeWindowEditors = (update: (current: NativeWindowEditors) => NativeWindowEditors) => void;
 
+type SceneFormOrigin = { workspace: "Timeline" | "Storyboard" | "Canvas"; railCollapsed: boolean };
+
 type ReviewNavigation = { owner: string; reviewId: string } & (
   { destination: "Review" } |
   { destination: "Canvas" | "Timeline"; sceneId: string; previousProfileId: string | null }
@@ -575,7 +577,7 @@ export function PreviewSurface({
         : showingHistorical ? "Recovery copy" : null;
 
   return (
-    <section className="preview-wrap" ref={previewPane} aria-label="Program preview" tabIndex={-1}>
+    <section className="preview-wrap" ref={previewPane} aria-label="Program preview" tabIndex={-1} data-scene-form-saved>
       <div className="preview-toolbar">
         <div className="preview-mode">
           <strong className="preview-title">Program</strong>
@@ -734,7 +736,7 @@ export function PreviewSurface({
               ) : project.scenes.length === 0 ? (
                 <>
                   <strong>No scenes yet</strong>
-                  {onAddScene && <button type="button" className="button compact program-add-scene" onClick={onAddScene}>Add a scene</button>}
+                  {onAddScene && <button type="button" className="button compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</button>}
                 </>
               ) : (
                 <>
@@ -846,6 +848,7 @@ function StoryboardView({
   mode,
   onEditTiming,
   onOpenCanvas,
+  onAddScene,
 }: {
   project: Project;
   selectedSceneId: string | null;
@@ -854,6 +857,7 @@ function StoryboardView({
   mode: TimecodeMode;
   onEditTiming: () => void;
   onOpenCanvas: () => void;
+  onAddScene: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -873,13 +877,18 @@ function StoryboardView({
   return (
     <div className="workspace-scroll storyboard-view" ref={viewport}>
       <header className="workspace-heading">
-        <h2 ref={heading} tabIndex={-1}>Storyboard</h2>
+        <h2 ref={heading} tabIndex={-1} data-scene-form-saved>Storyboard</h2>
         {selectedSceneId && <div className="storyboard-actions">
           <button type="button" className="button" onClick={onEditTiming}>Edit beat timeline</button>
           <button type="button" className="button" onClick={onOpenCanvas}>Open in Canvas <MoveRight size={14} aria-hidden="true" /></button>
         </div>}
       </header>
-      {!rows.length ? <p className="storyboard-empty">Add a scene to start your storyboard.</p> : (
+      {!rows.length ? (
+        <div className="storyboard-empty">
+          <p>No scenes yet</p>
+          <button type="button" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</button>
+        </div>
+      ) : (
         <div className="storyboard-strip" role="group" aria-label="Scenes in storyboard order" ref={storyList}>
           {rows.map(({ scene, canPreview }) => (
             <button
@@ -1953,7 +1962,8 @@ export default function App() {
   const compactWorkspace = useCompactLayout("(max-width: 1180px)");
   const compactAssistantReview = useCompactLayout("(max-width: 660px)");
   const compactProgramAssistant = useCompactLayout("(max-width: 860px)");
-  const [sceneForm, setSceneForm] = useState<{ scope: string; priorRailCollapsed?: boolean } | null>(null);
+  const [sceneForm, setSceneForm] = useState<{ scope: string; origin?: SceneFormOrigin } | null>(null);
+  const sceneFormReturn = useRef<{ scope: string; origin: SceneFormOrigin; created: boolean } | null>(null);
   const [wideRailCollapsed, setWideRailCollapsed] = useState(false);
   const [compactRailCollapsed, setCompactRailCollapsed] = useState(true);
   const railCollapsed = compactRail ? compactRailCollapsed : wideRailCollapsed;
@@ -2392,15 +2402,29 @@ export default function App() {
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const activeSceneForm = sceneForm?.scope === deliveryScope ? sceneForm : null;
+  useLayoutEffect(() => {
+    const returning = sceneFormReturn.current;
+    if (!returning || activeSceneForm) return;
+    sceneFormReturn.current = null;
+    if (returning.scope !== deliveryScope || returning.origin.workspace !== workspace) return;
+    setRailCollapsed(returning.origin.railCollapsed);
+    const target = returning.created ? "[data-scene-form-saved]" : "[data-scene-form-launcher]";
+    editorShellRef.current?.querySelector<HTMLElement>(target)?.focus();
+  }, [activeSceneForm, deliveryScope, setRailCollapsed, workspace]);
   const closeSceneForm = (created: boolean) => {
+    sceneFormReturn.current = activeSceneForm?.origin
+      ? { scope: activeSceneForm.scope, origin: activeSceneForm.origin, created } : null;
     setSceneForm(current => current === activeSceneForm ? null : current);
-    const priorCollapsed = activeSceneForm?.priorRailCollapsed;
-    const savedProject = bootRef.current?.project;
-    if (priorCollapsed === undefined || !savedProject || deliveryScope !== timelineSelectionScope(savedProject)) return;
-    const program = editorShellRef.current?.querySelector<HTMLElement>(".preview-wrap");
-    if (!program) return;
-    setRailCollapsed(priorCollapsed);
-    (created ? program : program.querySelector<HTMLElement>(".program-add-scene"))?.focus({ preventScroll: true });
+  };
+  const openSceneForm = (origin: SceneFormOrigin["workspace"]) => {
+    if (!deliveryScope || !project || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+    setPlaying(false);
+    if (activeSceneForm && !railCollapsed) {
+      editorShellRef.current?.querySelector<HTMLInputElement>(".add-scene-form input")?.focus();
+      return;
+    }
+    setSceneForm({ scope: deliveryScope, origin: { workspace: origin, railCollapsed } });
+    setRailCollapsed(false);
   };
   const activeMediaDependency = mediaDependency && mediaDependency.scope === deliveryScope
     && mediaDependency.revision === project?.revision && project.assets.some(asset => asset.id === mediaDependency.view.assetId)
@@ -3322,6 +3346,7 @@ export default function App() {
           request={timelineEditorRequest} onRequestHandled={consumeTimelineEditorRequest}/>
           : <StoryboardView project={project} selectedSceneId={selectedSceneId} onSelect={selectScene}
             rate={timebaseRate} mode={displayMode} onEditTiming={() => setBeatTimelineOpen(true)}
+            onAddScene={() => openSceneForm("Storyboard")}
             onOpenCanvas={() => {
               if (!selectedScene) return;
               pendingEditorFocus.current = { scope: scopedDraftScope(project, selectedScene), workspace: "Canvas", nodeId: null };
@@ -3512,6 +3537,7 @@ export default function App() {
         return <CanvasWorkspace project={project} scene={selectedScene} commit={commit}
           commitRequired={commitCamera} commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch}
           playhead={playhead} onSeek={seekTo} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
+          onAddScene={() => openSceneForm("Canvas")}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
           onReturnToReview={returnToReview} craftContext={craftContext}
           onReturnToCombination={activeCombination ? () => {
@@ -3587,16 +3613,7 @@ export default function App() {
               openProductionRender(selectedProfile.id);
             } else setWorkspace("Deliver");
           }}
-          onAddScene={() => {
-            if (!deliveryScope || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
-            setPlaying(false);
-            if (activeSceneForm && !railCollapsed) {
-              editorShellRef.current?.querySelector<HTMLInputElement>(".add-scene-form input")?.focus();
-              return;
-            }
-            setSceneForm({ scope: deliveryScope, priorRailCollapsed: activeSceneForm?.priorRailCollapsed ?? railCollapsed });
-            setRailCollapsed(false);
-          }}
+          onAddScene={() => openSceneForm("Timeline")}
           onOpenSceneCanvas={source => {
             if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
             setPlaying(false);
