@@ -167,6 +167,17 @@ test("lost voice acknowledgement preserves ten later edits, then two takes remai
   await importVoiceUi(page, path, "Synthetic PCM take A");
   await expect(page.getByText("Injected test fault: import acknowledgement lost after commit", { exact: true })).toBeVisible();
   await expect(recovery(page)).toContainText("An import is awaiting confirmation");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const originalDetails = recovery(page).getByText("Original import details", { exact: true });
+  const guidance = recovery(page).getByText(/Your later saved edits will be loaded with it/);
+  await expect(guidance).toBeHidden();
+  await expect(button(page, "Check original import")).toBeInViewport();
+  await originalDetails.press("Enter");
+  await expect(guidance).toBeVisible();
+  await expect(recovery(page).getByText(path, { exact: true })).toBeVisible();
+  await originalDetails.press("Enter");
+  await expect(guidance).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 720 });
   const [original] = await copies(page, project.id);
   expect(original.copy?.preparation.revision).toBe(project.revision);
   expect(original.copy?.input.path).toBe(path);
@@ -318,7 +329,8 @@ test("invalid audio has no partial project mutation and a read-only missing rece
   const { service, project, observations } = imports;
   const source = info.outputPath("not-a-real-audio-stream.wav"); await writeFile(source, "This file is not an audio stream.");
   await page.goto("/"); await audio(page); await importVoiceUi(page, source, "Invalid test input");
-  await expect(page.getByText("Voice import blocked.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Voice and transcript" }).getByRole("alert"))
+    .toContainText("Couldn\u2019t import the voice file.");
   await expect(recovery(page)).toContainText("awaiting confirmation");
   expect(await service.project(project.id)).toEqual(project);
   expect(await service.history(project.id, project.revision)).toEqual([]);
@@ -425,7 +437,8 @@ test("peer recovery copies cannot change a pending removal identity and long det
   const source = info.outputPath("invalid-peer-arrangement.wav");
   await writeFile(source, "Invalid source used to retain one real rejected import request.");
   await page.goto("/"); await audio(page); await importVoiceUi(page, source, "Request A");
-  await expect(page.getByText("Voice import blocked.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Voice and transcript" }).getByRole("alert"))
+    .toContainText("Couldn\u2019t import the voice file.");
   const [original] = await copies(page, project.id);
   expect(original.copy).not.toBeNull();
   await button(page, "Remove copy…").click();
