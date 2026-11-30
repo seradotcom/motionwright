@@ -7541,9 +7541,12 @@ select:focus {
 .otio-cut-order li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto;
   gap: 10px; align-items: center; min-height: 33px; padding: 5px 0;
   font-size: 12px; border-bottom: 1px solid var(--border-soft); }
-.otio-cut-order li .mono { color: var(--accent); font-variant-numeric: tabular-nums; }
-.otio-cut-review .otio-cut-order li > .field-label { color: var(--muted); }
-.otio-cut-edits li { font-size: 12px; padding: 3px 0; }
+.otio-cut-review .otio-cut-order .otio-cut-position { color: var(--accent); font-variant-numeric: tabular-nums; }
+.otio-cut-edits li { font-size: 12px; padding: 4px 0; overflow-wrap: anywhere; }
+.otio-cut-durations { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 6px 0 0; }
+.otio-cut-durations div { min-width: 0; }
+.otio-cut-durations dt { color: var(--muted); font-size: 11px; }
+.otio-cut-durations dd { margin: 2px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
 .otio-cut-losses li { font-size: 11px; line-height: 1.5; padding: 4px 0 4px 14px;
   position: relative; color: var(--muted); }
 .otio-cut-losses li::before { content: "–"; position: absolute; left: 1px; color: var(--muted); }

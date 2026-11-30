@@ -86,6 +86,36 @@ test("owner reviews explicit native changes and accepts one project transaction"
   await expect(change).toBeDisabled();
   await page.getByLabel("OTIO reviewer declaration").fill("Owner test-only identity");
   await page.getByLabel("OTIO review rationale").fill("Accept original reordering and tail trim, never NLE media or effects");
+  const originalSource = page.getByLabel("OTIO imported cut preview JSON");
+  const inspect = station.getByRole("button", {name:"Review bounded changes"});
+  await preview.getByRole("button", {name:"Discard proposal"}).press("Enter");
+  await expect(inspect).toBeFocused();
+  await expect(inspect).toBeInViewport();
+  await expect(station.getByRole("status").filter({hasText:"Proposal discarded."})).toBeInViewport();
+  await expect(originalSource).toHaveValue(JSON.stringify(proposal));
+  await expect(page.locator(".revision-chip")).toHaveText(rev);
+  await inspect.press("Enter");
+  await expect(heading).toBeFocused();
+  await expect(page.getByLabel("OTIO reviewer declaration")).toHaveValue("Owner test-only identity");
+  await expect(page.getByLabel("OTIO review rationale")).toHaveValue("");
+
+  const alternate = structuredClone(proposal);
+  const trim = alternate.native_change_proposals.find(operation=>operation.type==="set_scene_duration");
+  if (!trim || trim.type!=="set_scene_duration") throw new Error("Expected a source trim");
+  trim.duration = {num:"7",den:"1"};
+  await page.getByLabel("OTIO review rationale").fill("This reason belongs to the earlier cut");
+  await station.getByLabel("OTIO bridge proposal JSON file").setInputFiles({
+    name:"alternate-otio.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(alternate)),
+  });
+  await expect(heading).toBeFocused();
+  await expect(page.getByLabel("OTIO review rationale")).toHaveValue("");
+  await preview.getByRole("button", {name:"Discard proposal"}).press("Enter");
+  await expect(station.getByLabel("OTIO bridge proposal JSON file")).toBeFocused();
+  await expect(originalSource).toHaveValue(JSON.stringify(alternate));
+  await originalSource.fill(JSON.stringify(proposal));
+  await inspect.click();
+  await page.getByLabel("OTIO review rationale").fill("Accept the reordered scenes and final trim");
+
   const acceptedLosses = page.getByLabel("I accept the listed import limits.", { exact: true });
   await expect(acceptedLosses).toBeVisible();
   expect((await acceptedLosses.boundingBox())?.width).toBeLessThanOrEqual(44);
