@@ -268,7 +268,13 @@ export default function ProductionJobsWorkspace({
   const heading = useRef<HTMLHeadingElement>(null);
   const restoredButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    (restoredButton.current ?? heading.current)?.focus();
+    const launcher = restoredButton.current;
+    if (launcher) {
+      launcher.focus({ preventScroll: true });
+      launcher.scrollIntoView({ block: "nearest", inline: "nearest" });
+    } else {
+      heading.current?.focus();
+    }
     if (initialView.current.returnView) onReturnViewFocused?.();
   }, []);
   const [jobs, setJobs] = useState<ProductionJobProjection[]>(restoredView?.recent.jobs ?? []);

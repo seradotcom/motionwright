@@ -5751,6 +5751,12 @@ select:focus {
   min-height: 0;
   overflow: auto;
 }
+@container (max-width: 640px) {
+  .jobs-ledger-scroll {
+    flex: none;
+    overflow: visible;
+  }
+}
 .jobs-ledger {
   min-width: 980px;
   width: 100%;
@@ -5830,6 +5836,9 @@ select:focus {
 }
 @container (max-width: 480px) {
   .jobs-ledger-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.jobs-ledger-row .button {
+  scroll-margin: 8px;
 }
 .job-profile-button {
   justify-self: start;
