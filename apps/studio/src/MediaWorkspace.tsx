@@ -101,6 +101,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   }, [assets, currentType, query]);
   const selected = visible.find(item => item.asset.id === selectedId) ?? visible[0];
   const previewable = selected ? assetPreviewSupported(selected.asset) : false;
+  const SelectedGlyph = selected ? assetKinds[assetKind(selected.asset.media_type)] : null;
   const sourceCapsules = selected && onOpenNativeSource ? project.production_design?.capsules.filter(capsule =>
     capsule.source_asset_id === selected.asset.id && capsule.source_sha256 === selected.asset.content_sha256 &&
     project.scenes.some(scene => scene.id === capsule.scene_id)) ?? [] : [];
@@ -164,12 +165,15 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
             })}
           </ul>
           {selected && <section className="media-detail" aria-label="Selected asset">
-            <div>
-              <h3 tabIndex={-1} ref={detailHeading}>{selected.asset.name}</h3>
-              {selected.qualifier && <p className="media-note">{selected.qualifier}</p>}
+            <div className="media-detail-title">
+              <span className="media-asset-icon" aria-hidden="true">{SelectedGlyph && <SelectedGlyph size={17} />}</span>
+              <div>
+                <h3 tabIndex={-1} ref={detailHeading}>{selected.asset.name}</h3>
+                {(selected.qualifier || selected.context) && <p className="media-note">{selected.qualifier || selected.context}</p>}
+              </div>
             </div>
             <dl>
-              <div><dt>File type</dt><dd>{selected.asset.media_type}</dd></div>
+              <div><dt>File type</dt><dd className="media-file-type">{selected.asset.media_type}</dd></div>
               {selected.asset.source_revision === "local-import" ? <div><dt>Source</dt><dd>Local file</dd></div>
                 : selected.asset.source_revision && <div><dt>Source revision</dt><dd>{selected.asset.source_revision}</dd></div>}
             </dl>

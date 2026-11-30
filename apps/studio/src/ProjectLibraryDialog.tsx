@@ -455,12 +455,13 @@ export function ProjectLibraryDialog({
             {orderedItems.map(item => {
               const selected = item.id === currentProjectId?.toLowerCase();
               const pending = opening?.kind === "open" && opening.projectId === item.id;
+              const updated = updatedLabel(item.updated_at);
               return (
                 <li key={item.id} className={"project-library-item" + (selected ? " is-current" : "")}>
                   {selected && currentProject
                     ? <ProjectLibraryCover key={JSON.stringify([currentProject.id, currentProject.generation, currentProject.revision, Boolean(coverCandidates)])}
                       project={currentProject} candidates={coverCandidates ?? []} />
-                    : <div className="project-library-cover" aria-hidden="true"><Folder size={28} /></div>}
+                    : <div className="project-library-cover" aria-hidden="true"><Folder size={20} /></div>}
                   <div className="project-library-item-copy">
                     <div className="project-library-item-title">
                       <strong>{item.title || "Untitled stored project"}</strong>
@@ -468,11 +469,14 @@ export function ProjectLibraryDialog({
                     </div>
                     <p className="project-library-row-details">
                       <span>Revision {item.revision}</span>
-                      <time dateTime={item.updated_at}>Updated {updatedLabel(item.updated_at)}</time>
+                      <time dateTime={item.updated_at}>Updated {updated}</time>
                     </p>
                     <details className="project-library-identity">
-                      <summary>Project ID</summary>
+                      <summary>{selected ? "Project details" : "Project ID"}</summary>
                       <code className="project-library-id">{item.id}</code>
+                      {selected && <time className="project-library-compact-updated" dateTime={item.updated_at}>
+                        Updated {updated}
+                      </time>}
                     </details>
                   </div>
                   <div className="project-library-item-actions">

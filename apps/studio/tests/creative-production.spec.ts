@@ -169,6 +169,11 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
     if (width === 320) await page.screenshot({ path: info.outputPath("program-assistant-320.png") });
     await programAssistant.press("Enter");
     await expect(coldDock).toBeFocused();
+    const program = page.getByRole("region", { name: "Program preview", exact: true });
+    await expect(program).toBeInViewport();
+    const programBounds = (await program.boundingBox())!;
+    const dockBounds = (await coldDock.boundingBox())!;
+    expect(dockBounds.y + 1).toBeGreaterThanOrEqual(programBounds.y + programBounds.height);
     await coldDock.getByRole("button", { name: "Go to proposal JSON", exact: true }).press("Enter");
     await expect(coldPaste).toBeFocused();
     await expect(coldPaste).toBeInViewport({ ratio: 1 });

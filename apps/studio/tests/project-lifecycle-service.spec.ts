@@ -51,7 +51,7 @@ const button = (page: Page | Locator, name: string) => page.getByRole("button", 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Project library", exact: true });
 async function openLibrary(page: Page) {
   const library = dialog(page);
-  const open = button(page, "Open project library");
+  const open = button(page.locator(".command-bar"), "Open project library");
   await expect(library.or(open).first()).toBeVisible();
   if (!await library.isVisible()) await open.click();
   await expect(library).toBeVisible();
@@ -509,8 +509,8 @@ test("editable bundled example is created from the empty library, edited and reo
   await openLibrary(page);
   const featured = dialog(page).locator(".project-library-item.is-current");
   const frame = featured.locator("svg.scene-thumbnail-image");
-  for (const width of [390, 768, 1024, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 900 });
     await expect.poll(async () => Math.round((await dialog(page).boundingBox())!.width)).toBe(width);
     await expect(frame).toBeVisible();
     await expect(featured).toContainText(current.title);
@@ -521,10 +521,15 @@ test("editable bundled example is created from the empty library, edited and reo
       const first = new DOMPoint(view.x, view.y).matrixTransform(matrix);
       const last = new DOMPoint(view.x + view.width, view.y + view.height).matrixTransform(matrix);
       return first.x >= slot.left - 1 && first.y >= slot.top - 1 && last.x <= slot.right + 1 && last.y <= slot.bottom + 1
-        && (title.right <= slot.left + 1 || title.top >= slot.bottom - 1 || title.bottom <= slot.top + 1);
+        && (title.right <= slot.left + 1 || title.left >= slot.right - 1
+          || title.top >= slot.bottom - 1 || title.bottom <= slot.top + 1);
     });
     expect(contained).toBe(true);
-    if (width === 390 || width === 1024) {
+    if (width === 320) {
+      await expect(featured.getByRole("button", { name: "Continue editing", exact: true }))
+        .toBeInViewport({ ratio: 1 });
+    }
+    if (width === 320 || width === 1024) {
       await page.screenshot({ path: testInfo.outputPath("current-project-cover-" + width + ".png") });
     }
   }
@@ -548,8 +553,9 @@ test("editable bundled example is created from the empty library, edited and reo
   await expect(featured.getByText("Revision " + current.revision, { exact: true })).toBeVisible();
   await expect(frame).toHaveCount(0);
   const afterRefresh = (await cover.boundingBox())!;
-  expect(Math.abs(afterRefresh.width - beforeRefresh.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(afterRefresh.height - beforeRefresh.height)).toBeLessThanOrEqual(1);
+  expect(beforeRefresh.width).toBeGreaterThan(afterRefresh.width);
+  expect(afterRefresh.width).toBeCloseTo(44, 0);
+  expect(afterRefresh.height).toBeCloseTo(44, 0);
   await featured.getByRole("button", { name: "Continue editing", exact: true }).press("Enter");
   await revision(page, openRevision);
 
