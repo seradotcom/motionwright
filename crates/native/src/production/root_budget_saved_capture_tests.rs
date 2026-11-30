@@ -111,13 +111,16 @@ async fn cue_render_start_retains_unknown_and_blocks_historical_recovery() {
     check_cue_render_generation(true).await;
 }
 
-async fn check_cue_render_generation(historically_completed: bool) {
+fn saved_cue_project(
+    service: &StudioService,
+    initial: motionwright_domain::Project,
+) -> (motionwright_domain::Project, Uuid) {
     use motionwright_domain::{
         AudioCue, CueEvidence, DeliveryRecipe, MotionCanvasAudioCuePolicy, RationalTime,
     };
 
-    let (service, initial, temp) = fixture_service();
-    let project = motion_canvas_fixture(&service, initial);
+    let project = motion_canvas_fixture(service, initial);
+    let cue_id = Uuid::now_v7();
     let profile = project.deliverables[0].id;
     let project = service
         .apply(
@@ -126,7 +129,7 @@ async fn check_cue_render_generation(historically_completed: bool) {
             "cue-fixture-anchor",
             &Change::UpsertAudioCue {
                 cue: AudioCue {
-                    id: Uuid::now_v7(),
+                    id: cue_id,
                     label: "Synthetic cue".into(),
                     at: RationalTime::new(1, 10).unwrap(),
                     source_segment_id: None,
@@ -153,22 +156,28 @@ async fn check_cue_render_generation(historically_completed: bool) {
         )
         .unwrap()
         .project;
-    let options = original_options(&project);
-    let segments = plan_motion_canvas_segments(&project, profile, &options).unwrap();
-    let film = &segments[0].film;
-    let digest = segments[0].film_sha256().unwrap();
+    (project, cue_id)
+}
+
+fn bind_saved_cue_plan(
+    script: &str,
+    segment: &crate::film::MotionCanvasSegment,
+) -> (String, String) {
+    let film = &segment.film;
+    let digest = segment.film_sha256().unwrap();
     let body = json!({
         "profile":{"id":"semwright-motion-authoring","version":film.version},
         "intent":film,"intent_digest":digest
     });
-    let plan = semwright_semantic_composition::canonical_digest(&body).unwrap();
+    let plan = semwright_semantic_composition::canonical_digest(&body)
+        .unwrap()
+        .as_str()
+        .to_owned();
     let planned = json!({"plan_ref":plan,"repair":false,"resulting_fingerprint":"aa".repeat(32),
                      "plan":{"digest":plan,"body":body}});
     let applied = json!({"applied":true,"execution_status":"completed","plan_ref":plan,
                      "intent_digest":digest,"fingerprint":"aa".repeat(32)});
 
-    let mut connection = saved_capture_connection(&temp, project.resource_key());
-    let script = fs::read_to_string(&connection.executable).unwrap();
     let script = script
     .replace(
         r#"{"plan_ref":"plan-native-1","repair":false}"#,
@@ -178,6 +187,19 @@ async fn check_cue_render_generation(historically_completed: bool) {
         r#"{"applied":true,"execution_status":"completed","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
         &applied.to_string(),
     );
+    (script, plan)
+}
+
+async fn check_cue_render_generation(historically_completed: bool) {
+    let (service, initial, temp) = fixture_service();
+    let (project, _) = saved_cue_project(&service, initial);
+    let profile = project.deliverables[0].id;
+    let options = original_options(&project);
+    let segments = plan_motion_canvas_segments(&project, profile, &options).unwrap();
+    let film = &segments[0].film;
+    let mut connection = saved_capture_connection(&temp, project.resource_key());
+    let script = fs::read_to_string(&connection.executable).unwrap();
+    let (script, plan) = bind_saved_cue_plan(&script, &segments[0]);
     let marker = r#""provider_generation":2"#;
     assert_eq!(script.matches(marker).count(), 1);
     let foreign = script.replace(marker, r#""provider_generation":3"#);
@@ -324,6 +346,125 @@ async fn check_cue_render_generation(historically_completed: bool) {
         assert!(!blocked.outcome_known);
     }
     assert_eq!(reader.client.execute_calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn saved_capture_reopens_observed_point_cue_without_redispatch() {
+    use motionwright_domain::RationalTime;
+
+    let (service, initial, temp) = fixture_service();
+    let (project, cue_id) = saved_cue_project(&service, initial);
+    let profile = project.deliverables[0].id;
+    let stamp = project.stamp();
+    let options = original_options(&project);
+    let segments = plan_motion_canvas_segments(&project, profile, &options).unwrap();
+    let segment = &segments[0];
+    let mut connection = saved_capture_connection(&temp, project.resource_key());
+    let script = fs::read_to_string(&connection.executable).unwrap();
+    let (script, plan) = bind_saved_cue_plan(&script, segment);
+    let manifest = connection
+        .output_root
+        .join("render-native-1/artifact-manifest.json");
+    let artifact_digest = sha256_file(&manifest).unwrap();
+    let observation_digest = "c3".repeat(32);
+    let base = json!([{
+        "key":{"provider":"driver:motion-canvas","resource":"project"},
+        "document_id":"synthetic-native-project","provider_session":"synthetic-unit-session",
+        "generation":project.generation,
+        "revision":{"kind":"fingerprint","value":"aa".repeat(32)},
+        "concurrency":"best_effort_revalidate"
+    }]);
+    let observation = json!({
+        "id":format!("render-{}", &observation_digest[..16]), "base":base,
+        "source":"renderer_state", "method":"motion-canvas-3.17.2-native-frame-probe-v1",
+        "method_version":1, "artifact":artifact_digest, "exhaustive":true,
+        "scope":[{"resource":base[0]["key"],"logical_id":segment.film.id,"property":"native-frame-state"}]
+    });
+    let rules = ["native-frame-coverage", "resolved-cues"];
+    let validation = json!({
+        "plan_digest":plan,"base":base,"required_rules":rules,
+        "checks":rules.map(|rule| json!({
+            "rule":rule,"version":1,"verdict":"PASS","evidence_class":"DETERMINISTIC",
+            "evidence":[observation],"reason":null
+        }))
+    });
+    let event = json!({"cue_id":crate::film::native_audio_cue_id(cue_id),"frame":2});
+    let verification = json!({
+        "measurement":{
+            "version":1,"intent_digest":segment.film_sha256().unwrap(),
+            "coverage":{"first_frame":0,"end_frame_exclusive":segment.frame_count,
+                "observed_frames":segment.frame_count,"exhaustive":true,"fps":options.frame_rate,
+                "method":"motion-canvas-3.17.2-native-frame-probe-v1",
+                "observation_digest":observation_digest,"render_input_digest":"d4".repeat(32),
+                "font_resources_digest":"e5".repeat(32),"artifact_digest":artifact_digest},
+            "metrics":[],"findings":[],"validation":validation,"point_cue_events":[event]
+        },
+        "report":{"execution_status":"completed","support_level":"native","validation":validation,
+            "effects_observed":[],"effects_unobservable":[]}
+    });
+    let stub = r#"data='{"report":{"execution_status":"completed","support_level":"native"},"measurement":{"findings":[],"validation":{"checks":[{"id":"native-frame-evidence","verdict":"PASS"}]}}}'"#;
+    assert_eq!(script.matches(stub).count(), 1);
+    assert!(!verification.to_string().contains('\''));
+    fs::write(
+        &connection.executable,
+        script.replace(stub, &format!("data='{verification}'")),
+    )
+    .unwrap();
+    connection.executable_sha256 = sha256_file(&connection.executable).unwrap();
+    let owner = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
+    let evidence = owner
+        .render_motion_canvas_segments(project.id, &stamp, "saved-cue", profile, &options)
+        .await
+        .unwrap();
+    let coverage = evidence.segments[0]
+        .audio_cue_frame_coverage
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        coverage.frames,
+        vec![MotionCanvasCoveredAudioCueFrame { cue_id, frame: 3 }]
+    );
+    assert_eq!(
+        coverage.point_cue_observations,
+        Some(vec![MotionCanvasObservedAudioCue {
+            cue_id,
+            frame: 2,
+            expected_at: RationalTime::new(1, 10).unwrap(),
+            observed_at: RationalTime::new(1, 15).unwrap(),
+            error: RationalTime::new(-1, 30).unwrap(),
+        }])
+    );
+    let watermark = service.production_receipt_watermark(project.id).unwrap();
+    drop(owner);
+    drop(service);
+    let store = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
+    let receipt = store
+        .latest_production_receipt(project.id, "saved-cue:motion:0:verify")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        receipt
+            .payload
+            .pointer("/result/data/measurement/point_cue_events"),
+        Some(&json!([event]))
+    );
+    let reader = ProductionCoordinator::new(store.clone(), connection).unwrap();
+    let hint = reader
+        .saved_motion_capture_inventory(project.id, &stamp, profile)
+        .unwrap()
+        .capture
+        .unwrap();
+    assert_eq!(hint.receipt_id, receipt.id);
+    let original = reader
+        .recover_saved_motion_capture(project.id, &stamp, profile, hint.receipt_id)
+        .unwrap();
+    assert_eq!(json!(original.evidence()), json!(evidence));
+    assert_eq!(original.capture_sha256(), hint.capture_sha256);
+    assert_eq!(reader.client.execute_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        store.production_receipt_watermark(project.id).unwrap(),
+        watermark
+    );
 }
 
 async fn completed_saved_capture_fixture() -> (
