@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, AudioLines, Box, File, FileText, Film, FolderOpen, Image, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, ArrowUpRight, AudioLines, Box, File, FileText, Film, FolderOpen, Image, Plus, Search, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPreviewSupported } from "./assetPreview";
 import { normalizeEditorSearch } from "./editorCommandSearch";
@@ -6,7 +6,9 @@ import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import type { Asset, Project } from "./types";
 import "./media-workspace.css";
 
-export type MediaAssetSelection = { query: string; assetType: string; assetId: string; capsuleId: string };
+type MediaFileSelection = { query: string; assetType: string; assetId: string };
+export type MediaAssetSelection = MediaFileSelection & { capsuleId: string };
+export type MediaDependencySelection = MediaFileSelection & { launcher: "notice" | "preview" };
 
 export interface AssetDescription {
   asset: Asset;
@@ -28,7 +30,7 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, returnToProduction, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, returnToProduction, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
@@ -40,16 +42,22 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   onOpenNativeSource?: (selection: MediaAssetSelection) => void;
   restoredSource?: MediaAssetSelection;
   onRestoredSource?: () => void;
+  onInspectDependency: (selection: MediaDependencySelection) => void;
+  restoredDependency?: MediaDependencySelection;
+  onRestoredDependency: () => void;
 }) {
-  const [query, setQuery] = useState(restoredSource?.query ?? "");
-  const [type, setType] = useState(restoredSource?.assetType ?? "");
-  const [selectedId, setSelectedId] = useState<string | null>(restoredSource?.assetId ?? originalAssetId ?? null);
-  const [importOpen, setImportOpen] = useState(desktopMode && originalAssetId === null && !restoredSource);
+  const restoredSelection = restoredDependency ?? restoredSource;
+  const [query, setQuery] = useState(restoredSelection?.query ?? "");
+  const [type, setType] = useState(restoredSelection?.assetType ?? "");
+  const [selectedId, setSelectedId] = useState<string | null>(restoredSelection?.assetId ?? originalAssetId ?? null);
+  const [importOpen, setImportOpen] = useState(desktopMode && originalAssetId === null && !restoredSelection);
   const heading = useRef<HTMLHeadingElement>(null);
   const importLauncher = useRef<HTMLButtonElement>(null);
   const returnLauncher = useRef<HTMLButtonElement>(null);
   const focusAfterImport = useRef(false);
   const restoredLauncher = useRef<HTMLButtonElement>(null);
+  const dependencyLauncher = useRef<HTMLButtonElement>(null);
+  const previewLauncher = useRef<HTMLButtonElement>(null);
   const entered = useRef(false);
   const layout = useRef<HTMLDivElement>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
@@ -62,12 +70,15 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   useLayoutEffect(() => {
     if (entered.current) return;
     entered.current = true;
-    const target = restoredSource ? restoredLauncher.current ?? selectedRow.current ?? heading.current
+    const launcher = restoredDependency?.launcher === "notice" ? dependencyLauncher.current
+      : restoredDependency?.launcher === "preview" ? previewLauncher.current : restoredLauncher.current;
+    const target = restoredSelection ? launcher ?? selectedRow.current ?? heading.current
       : originalAssetId && assets.some(({asset})=>asset.id===originalAssetId) ? detailHeading.current : heading.current;
     target?.focus({ preventScroll: true });
-    if (originalAssetId || restoredSource) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    if (restoredSource) onRestoredSource?.();
-  }, [originalAssetId, assets, restoredSource, onRestoredSource]);
+    if (originalAssetId || restoredSelection) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (restoredDependency) onRestoredDependency();
+    else if (restoredSource) onRestoredSource?.();
+  }, [originalAssetId, assets, restoredSelection, restoredDependency, restoredSource, onRestoredSource, onRestoredDependency]);
   useLayoutEffect(() => {
     if (busy || importOpen || !focusAfterImport.current) return;
     focusAfterImport.current = false;
@@ -164,9 +175,18 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
             </dl>
             {previewable && desktopMode && <OriginalAssetPreviewButton key={selected.asset.id}
               project={project} asset={selected.asset} disabled={busy}
-              displayName={[selected.asset.name, selected.qualifier].filter(Boolean).join(" ")} showLabel />}
-            {!previewable && <p className="media-note">{selected.asset.content_sha256
-              ? "Preview unavailable for this file type." : "Original file unavailable."}</p>}
+              displayName={[selected.asset.name, selected.qualifier].filter(Boolean).join(" ")} showLabel
+              launcherRef={previewLauncher}
+              onInspectDependency={() => onInspectDependency({ query, assetType: currentType, assetId: selected.asset.id, launcher: "preview" })} />}
+            {!previewable && (selected.asset.content_sha256
+              ? <p className="media-note">Preview unavailable for this file type.</p>
+              : <div className="media-missing-original">
+                <p className="media-note">Original file unavailable.</p>
+                <button type="button" className="button" ref={dependencyLauncher}
+                  onClick={() => onInspectDependency({ query, assetType: currentType, assetId: selected.asset.id, launcher: "notice" })}>
+                  Inspect saved dependency <ArrowUpRight size={14} aria-hidden="true" />
+                </button>
+              </div>)}
             {sourceCapsules.length > 0 && <div className="media-source-links" aria-label="Editable sources">
               {sourceCapsules.map(capsule => <button type="button" key={capsule.id} className="button"
                 ref={capsule.id === restoredSource?.capsuleId ? restoredLauncher : undefined}

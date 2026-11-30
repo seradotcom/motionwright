@@ -1,24 +1,27 @@
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState,type Ref} from "react";
 import {CircleDashed,Image as ImageIcon,Play,TriangleAlert,X} from "lucide-react";
 import type {Asset,Project} from "./types";
 import {assetPreviewSupported,closeAssetPreview,openAssetPreview,type AssetPreviewDescriptor} from "./assetPreview";
 import "./original-asset-preview.css";
 
-export default function OriginalAssetPreviewButton({project,asset,displayName=asset.name,disabled,showLabel=false}:{
+export default function OriginalAssetPreviewButton({project,asset,displayName=asset.name,disabled,showLabel=false,launcherRef,onInspectDependency}:{
   project:Project;asset:Asset;displayName?:string;disabled:boolean;showLabel?:boolean;
+  launcherRef?:Ref<HTMLButtonElement>;onInspectDependency?:()=>void;
 }){
   const [open,setOpen]=useState(false);
   if(!assetPreviewSupported(asset))return null;
   return <>
-    <button type="button" className={showLabel ? "button" : "plain-icon"} aria-label={"Preview original "+displayName}
+    <button type="button" ref={launcherRef} className={showLabel ? "button" : "plain-icon"} aria-label={"Preview original "+displayName}
       title={"Preview original "+displayName} disabled={disabled} onClick={()=>setOpen(true)}>
       {asset.media_type.startsWith("image/")?<ImageIcon size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}
       {showLabel && "Preview original"}
     </button>
-    {open&&<OriginalAssetPreview project={project} asset={asset} displayName={displayName} onClose={()=>setOpen(false)}/>}
+    {open&&<OriginalAssetPreview project={project} asset={asset} displayName={displayName} onClose={()=>setOpen(false)} onInspectDependency={onInspectDependency}/>}
   </>;
 }
-function OriginalAssetPreview({project,asset,displayName,onClose}:{project:Project;asset:Asset;displayName:string;onClose:()=>void}){
+function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDependency}:{
+  project:Project;asset:Asset;displayName:string;onClose:()=>void;onInspectDependency?:()=>void;
+}){
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
   const media=useRef<HTMLMediaElement|null>(null);
   const attachMedia=useCallback((node:HTMLMediaElement|null)=>{media.current=node;},[]);
@@ -91,7 +94,10 @@ function OriginalAssetPreview({project,asset,displayName,onClose}:{project:Proje
           <TriangleAlert size={16} aria-hidden="true"/>
           <div><strong>Preview unavailable</strong><p>{error}</p></div>
         </div>
-        <button type="button" className="button" onClick={()=>setAttempt(value=>value+1)}>Reopen original media</button>
+        <div className="original-asset-error-actions">
+          <button type="button" className="button" onClick={()=>setAttempt(value=>value+1)}>Reopen original media</button>
+          {onInspectDependency && <button type="button" className="button" onClick={onInspectDependency}>Inspect saved dependency</button>}
+        </div>
       </div>}
       {descriptor&&<div className="original-asset-details">
         <div>

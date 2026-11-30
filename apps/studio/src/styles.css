@@ -2043,6 +2043,11 @@ select:focus {
 .workspace-filter-row label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .workspace-filter-row input:focus-visible { outline: 0; }
 .workspace-filter-row button[aria-pressed="true"] { color: var(--accent); background: var(--accent-wash); }
+.dependencies-focused .asset-audit { margin-block: 16px 0; }
+.dependencies-focused .dependency-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
 .dependency-row .dependency-source { font-weight: 650; }
 @container (max-width: 560px) {
   .dependencies-integrity .dependency-row:not(.data-head) {

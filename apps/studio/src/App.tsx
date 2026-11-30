@@ -6,7 +6,7 @@ import CommandPalette, { type EditorCommand } from "./CommandPalette";
 import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import MediaWorkspace, { type AssetDescription } from "./MediaWorkspace";
-import type { MediaAssetSelection } from "./MediaWorkspace";
+import type { MediaAssetSelection, MediaDependencySelection } from "./MediaWorkspace";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
 import SceneInspector from "./SceneInspector";
@@ -1959,6 +1959,10 @@ export default function App() {
   const [dependencyReturn, setDependencyReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: DependencyReferenceOrigin;
   } | null>(null);
+  const [mediaDependency, setMediaDependency] = useState<{
+    scope: string; revision: number; sceneId: string | null; playhead: number; profileId: string | null;
+    view: MediaDependencySelection; returning: boolean;
+  } | null>(null);
   const [framingReturn, setFramingReturn] = useState<(DeliveryFramingSelection & { scope: string }) | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
   const pendingEditorFocus = useRef<{
@@ -2264,6 +2268,15 @@ export default function App() {
     assistantToggle.current?.focus();
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const activeMediaDependency = mediaDependency && mediaDependency.scope === deliveryScope
+    && mediaDependency.revision === project?.revision && project.assets.some(asset => asset.id === mediaDependency.view.assetId)
+    && (mediaDependency.returning ? workspace === "Media" : workspace === "Dependencies"
+      || (workspace === "Timeline" && dependencyReturn?.scope === deliveryScope
+        && dependencyReturn.revision === mediaDependency.revision && dependencyReturn.sceneId === selectedSceneId))
+    ? mediaDependency : null;
+  useEffect(() => {
+    if (mediaDependency && !activeMediaDependency) setMediaDependency(null);
+  }, [mediaDependency, activeMediaDependency]);
   const activeTimelineOrigin = timelineEditorOrigin?.scope === deliveryScope && timelineEditorOrigin.destination === workspace
     ? timelineEditorOrigin : null;
   useEffect(() => {
@@ -2281,10 +2294,11 @@ export default function App() {
   useEffect(() => {
     if (nativeSourceNavigation && !activeNativeSource) setNativeSourceNavigation(null);
   }, [nativeSourceNavigation, activeNativeSource]);
+  const inspectingMedia = activeNativeSource?.origin.workspace === "Media" || activeMediaDependency !== null;
   const activeCapture = captureNavigation?.scope === deliveryScope && captureNavigation.destination === workspace &&
     (!captureNavigation.sceneId || project?.scenes.some(scene => scene.id === captureNavigation.sceneId)) ? captureNavigation : null;
   const inspectingCaptureMedia = captureNavigation?.scope === deliveryScope && captureNavigation.destination === "Media"
-    && activeNativeSource?.origin.workspace === "Media";
+    && inspectingMedia;
   useEffect(() => {
     if (captureNavigation && !activeCapture && !inspectingCaptureMedia) setCaptureNavigation(null);
   }, [captureNavigation, activeCapture, inspectingCaptureMedia]);
@@ -2313,14 +2327,14 @@ export default function App() {
     (!measuredNavigation?.position.sceneId || project?.scenes.some(scene => scene.id === measuredNavigation.position.sceneId));
   const activeMeasured = measuredOriginExists && measuredNavigation?.destination === workspace ? measuredNavigation : null;
   const inspectingMeasuredMedia = measuredOriginExists && measuredNavigation?.destination === "Media"
-    && activeNativeSource?.origin.workspace === "Media";
+    && inspectingMedia;
   useEffect(() => {
     if (measuredNavigation && !activeMeasured && !inspectingMeasuredMedia) setMeasuredNavigation(null);
   }, [measuredNavigation, activeMeasured, inspectingMeasuredMedia]);
   const identityOriginExists = identityNavigation?.position.scope === deliveryScope;
   const activeIdentity = identityOriginExists && identityNavigation?.destination === workspace ? identityNavigation : null;
   const inspectingIdentityMedia = identityOriginExists && identityNavigation?.destination === "Media"
-    && activeNativeSource?.origin.workspace === "Media";
+    && inspectingMedia;
   useEffect(() => {
     if (identityNavigation && !activeIdentity && !inspectingIdentityMedia) setIdentityNavigation(null);
   }, [identityNavigation, activeIdentity, inspectingIdentityMedia]);
@@ -2328,7 +2342,7 @@ export default function App() {
     project?.paid_generation?.jobs.some(job => job.spec.id === generationNavigation?.view.jobId);
   const activeGeneration = generationOriginExists && generationNavigation?.destination === workspace ? generationNavigation : null;
   const inspectingGenerationMedia = generationOriginExists && generationNavigation?.destination === "Media"
-    && activeNativeSource?.origin.workspace === "Media";
+    && inspectingMedia;
   useEffect(() => {
     if (generationNavigation && !activeGeneration && !inspectingGenerationMedia) setGenerationNavigation(null);
   }, [generationNavigation, activeGeneration, inspectingGenerationMedia]);
@@ -3070,6 +3084,17 @@ export default function App() {
           restoredSource={activeNativeSource?.returning && activeNativeSource.origin.workspace === "Media"
             ? activeNativeSource.origin.selection : undefined}
           onRestoredSource={() => setNativeSourceNavigation(null)}
+          restoredDependency={activeMediaDependency?.returning ? activeMediaDependency.view : undefined}
+          onRestoredDependency={() => setMediaDependency(null)}
+          onInspectDependency={view => {
+            if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            setDependencyReturn(null);
+            setMediaDependency({ scope: timelineSelectionScope(project), revision: project.revision,
+              sceneId: selectedScene?.id ?? null, playhead, profileId: selectedProfile?.id ?? null, view, returning: false });
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Dependencies");
+          }}
           renderImport={close => <ProjectAssetImportForm ingestAsset={ingestAsset} onImported={close} />} />;
       case "Brief":
         return <RichBriefView project={project} commit={commitReportedRequired} commitClaim={commitCamera} />;
@@ -3439,6 +3464,16 @@ export default function App() {
         return <DependenciesWorkspace
           key={JSON.stringify([deliveryScope, project.revision])}
           project={project} desktopMode={boot.native_sdk.mode === "tauri"}
+          focusedAssetId={activeMediaDependency?.view.assetId}
+          onReturnToMedia={activeMediaDependency ? () => {
+            if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            setSelectedSceneId(activeMediaDependency.sceneId);
+            setPlayhead(activeMediaDependency.playhead);
+            setTimebaseProfileId(activeMediaDependency.profileId);
+            setPlaying(false);
+            setMediaDependency({ ...activeMediaDependency, returning: true });
+            setWorkspace("Media");
+          } : undefined}
           returnView={activeDependencyReturn?.view}
           onReturnViewFocused={() => setDependencyReturn(null)}
           onOpenScene={(id, origin) => {

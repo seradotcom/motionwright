@@ -113,6 +113,7 @@
 .media-detail dt, .media-detail summary { color: var(--muted); }
 .media-detail summary { cursor: pointer; font-size: 12px; }
 .media-detail code { font: 11px var(--font-mono); }
+.media-missing-original { display: grid; justify-items: start; gap: 8px; }
 .media-import { margin-block-end: 16px; }
 .media-import .asset-import-form { max-inline-size: 36rem; }
 .media-detail .media-back { display: none; }

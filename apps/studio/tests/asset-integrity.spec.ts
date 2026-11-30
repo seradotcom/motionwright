@@ -10,7 +10,7 @@ test("Dependencies shows bounded integrity results and keeps saved references di
       id: "019d0000-0000-7000-8000-" + (i + 100).toString().padStart(12, "0"),
       name: "imported-extra-" + i + ".png",
       media_type: "image/png",
-      content_sha256: (i + 1).toString(16).repeat(64),
+      content_sha256: i < 2 ? null : (i + 1).toString(16).repeat(64),
       source_revision: "fixture",
     });
   }
@@ -46,7 +46,7 @@ test("Dependencies shows bounded integrity results and keeps saved references di
       exclusions: [],
       shots: [{
         scene_id: scene.id, purpose: "Show the semantic tree", claim_ids: [],
-        asset_ids: [illustration], evidence_kind: "graphic_study",
+        asset_ids: [illustration, boot.project.assets[3].id], evidence_kind: "graphic_study",
       }],
       clock: { kind: "timeline" },
       approval: null,
@@ -63,6 +63,11 @@ test("Dependencies shows bounded integrity results and keeps saved references di
     app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
         return window.__SYNTHETIC_PROJECT_READ__(command, args, { ...initial, project: structuredClone(project) });
+      }
+      if (command === "asset_preview_open") {
+        const request = args?.request as { asset_id: string };
+        if (request.asset_id !== project.assets[5].id) throw new Error("Unexpected preview asset");
+        throw new Error("The original imported media is unavailable at this saved project revision.");
       }
       if (command === "asset_integrity_page") {
         const request = args?.request as {
@@ -84,7 +89,8 @@ test("Dependencies shows bounded integrity results and keeps saved references di
           total_assets: project.assets.length,
           items: project.assets.slice(offset, end).map((asset, i) => ({
             asset_id: asset.id,
-            status: offset + i === 1 ? "corrupt"
+            status: !asset.content_sha256 ? "not_content_addressed"
+              : offset + i === 1 ? "corrupt"
               : offset + i === 2 ? "missing"
                 : "verified",
             size_bytes: 2048,
@@ -122,6 +128,61 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   }, boot);
 
   await page.goto("/");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Media", exact: true }).click();
+  const media = page.getByRole("region", { name: "Media library" });
+  const mediaSearch = media.getByRole("searchbox", { name: "Find assets" });
+  const assetType = media.getByRole("combobox", { name: "Asset type" });
+  const inspectDependency = media.getByRole("button", { name: "Inspect saved dependency" });
+  await mediaSearch.fill("semwright-mark");
+  await expect(media.getByText("Preview unavailable for this file type.")).toBeVisible();
+  await expect(inspectDependency).toHaveCount(0);
+  await mediaSearch.fill("imported-extra");
+  await assetType.selectOption("Image");
+  const linked = media.getByRole("button", { name: /imported-extra-0\.png/ });
+  await linked.press("Enter");
+  await expect(media.getByText("Original file unavailable.")).toBeVisible();
+  await expect(inspectDependency).toBeVisible();
+  await inspectDependency.press("Enter");
+  const savedAsset = page.getByRole("row", { name: "Asset imported-extra-0.png", exact: true });
+  await expect(savedAsset).toBeFocused();
+  await expect(savedAsset).toContainText("Not checked");
+  await expect(savedAsset).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("media-saved-dependency-390.png") });
+  const linkedScene = savedAsset.getByRole("button", { name: "Open scene " + scene.name });
+  await linkedScene.press("Enter");
+  const linkedProgram = page.getByRole("region", { name: "Program preview", exact: true });
+  await expect(linkedProgram).toBeFocused();
+  await expect(linkedProgram.locator(".timecode")).toHaveText("00:07:00");
+  await linkedProgram.getByRole("button", { name: "Back to dependencies", exact: true }).press("Enter");
+  await expect(linkedScene).toBeFocused();
+  await page.getByRole("button", { name: "Back to Media", exact: true }).press("Enter");
+  await expect(inspectDependency).toBeFocused();
+  await expect(mediaSearch).toHaveValue("imported-extra");
+  await expect(assetType).toHaveValue("Image");
+  await expect(linked).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".timeline-header .timecode")).toHaveText("00:00:00");
+
+  await media.getByRole("button", { name: /imported-extra-1\.png/ }).press("Enter");
+  await inspectDependency.press("Enter");
+  await expect(page.getByRole("row", { name: "Asset imported-extra-1.png" })).toContainText("No saved references");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + boot.project.revision);
+
+  await page.getByRole("button", { name: "Back to Media", exact: true }).press("Enter");
+  await media.getByRole("button", { name: /imported-extra-2\.png/ }).press("Enter");
+  const preview = media.getByRole("button", { name: /^Preview original imported-extra-2\.png/ });
+  await preview.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Original imported media" });
+  await expect(dialog.getByRole("alert")).toContainText("original imported media is unavailable");
+  await dialog.getByRole("button", { name: "Inspect saved dependency" }).press("Enter");
+  const unavailable = page.getByRole("row", { name: "Asset imported-extra-2.png", exact: true });
+  await expect(unavailable).toBeFocused();
+  await expect(unavailable).toContainText("Not checked");
+  await page.getByRole("button", { name: "Back to Media", exact: true }).press("Enter");
+  await expect(preview).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1440, height: 940 });
   await page.getByRole("button", { name: "Dependencies", exact: true }).click();
   const table = page.getByRole("table", { name: "Project asset dependencies and integrity" });
   const audit = page.getByRole("region", { name: "Local asset SHA-256 integrity" });
