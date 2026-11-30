@@ -20,7 +20,7 @@ test("Selected descendants update together through Service and preserve untouche
       variants.push(profile);
     }
     await service.attachFixturePage(page,project.id);await page.goto("/");await button(page,"Deliver").click();
-    await page.locator('[data-profile-id="'+source.id+'"]').click();
+    await page.locator('button[data-profile-id="'+source.id+'"]').click();
     const panel=page.getByRole("region",{name:"Propagate saved delivery setting",exact:true});
     await expect(panel).toContainText("Campaign 2");
     await expect(panel.getByRole("button",{name:"Apply to 0 selected profiles",exact:true})).toBeDisabled();
@@ -33,7 +33,7 @@ test("Selected descendants update together through Service and preserve untouche
     expect(saved.deliverables).toEqual(expected);
     expect((await service.history(project.id,project.revision,8)).map(event=>event.change.type)).toEqual(["propagate_delivery_setting"]);
     await service.close();await service.start();await page.reload();await button(page,"Deliver").click();
-    await page.locator('[data-profile-id="'+source.id+'"]').click();
+    await page.locator('button[data-profile-id="'+source.id+'"]').click();
     await expect(panel.getByRole("checkbox",{name:"Update Vertical test",exact:true})).toBeDisabled();
     await expect(panel.getByRole("checkbox",{name:"Update Keep test",exact:true})).toBeEnabled();
     expect((await service.project(project.id)).deliverables).toEqual(expected);

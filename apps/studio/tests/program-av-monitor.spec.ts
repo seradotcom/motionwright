@@ -369,5 +369,5 @@ test("browser demo cannot invent final AV monitoring from a semantic project", a
   await expect(page.locator("#delivery-render")).toBeFocused();
   await expect(page.locator(".tree-row.selected")).toContainText("Semwright acts natively");
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
-  await expect(page.locator('[data-profile-id="' + profile.id + '"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('button[data-profile-id="' + profile.id + '"]')).toHaveAttribute("aria-pressed", "true");
 });
