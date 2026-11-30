@@ -27,31 +27,19 @@ async function connectWindow(port) {
 async function checkSharedJournal(firstPage, binary) {
   if (!binary || !isAbsolute(binary) || !process.env.APPDATA) throw new Error("The test Desktop binary or store root is absent.");
   const database = join(process.env.APPDATA, "com.seradotcom.motionwright", "motionwright.sqlite3");
-  // The runner-owned database gets one deliberately unconfirmed dispatch fixture.
-  // No runtime or production provider is launched to create this marker.
-  const observeStore = promisify(execFile);
+  const invokeProcess = promisify(execFile);
   const storeScript = [
-    "import datetime, json, pathlib, sqlite3, sys, uuid",
+    "import json, pathlib, sqlite3, sys",
     "db = pathlib.Path(sys.argv[1]).resolve(strict=True)",
-    "with sqlite3.connect(db.as_uri() + '?mode=rw', uri=True, timeout=10) as conn:",
-    "    conn.execute('PRAGMA foreign_keys=ON')",
+    "with sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=10) as conn:",
     "    [(project_id, generation, revision, document)] = conn.execute('SELECT id, generation, revision, document_json FROM projects').fetchall()",
     "    project = json.loads(document)",
     "    assert revision == 1 and project['id'] == project_id and project['generation'] == generation",
     "    scope = dict(project_id=project_id, generation=generation, revision=revision, branch_id=project['active_branch'])",
-    "    assert conn.execute('SELECT COUNT(*) FROM production_receipts').fetchone() == (0,)",
-    "    if sys.argv[2] == 'seed':",
-    "        receipt_id = str(uuid.uuid4())",
-    "        command = 'driver.motion-canvas.render.start'",
-    "        stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')",
-    "        conn.execute('INSERT INTO production_receipts VALUES (?,?,?,?,?,?,?,?,?,?)', (receipt_id, project_id, generation, revision, str(uuid.uuid4()) + ':motion:0:render-start', 'a'*64, command, 'dispatching', json.dumps({'mutation':True}), stamp))",
-    "        assert conn.execute('SELECT project_id FROM production_receipt_order WHERE receipt_id=?', (receipt_id,)).fetchone() == (project_id,)",
     "    print(json.dumps(scope))",
   ].join("\n");
-  const read = async (mode) => JSON.parse((await observeStore("python", ["-I", "-B", "-c", storeScript, database, mode], {
-    timeout: 15_000, windowsHide: true, maxBuffer: 16_384,
-  })).stdout);
-  const scope = await read("inspect");
+  const processOptions = { timeout: 15_000, windowsHide: true, maxBuffer: 16_384 };
+  const scope = JSON.parse((await invokeProcess("python", ["-I", "-B", "-c", storeScript, database], processOptions)).stdout);
   const secondProcess = spawn(binary, [], {
     cwd: dirname(binary), windowsHide: true, stdio: "ignore",
     env: { ...process.env, MOTIONWRIGHT_WINDOWS_SECOND_EMBEDDED_WINDOW: "1",
@@ -78,7 +66,8 @@ async function checkSharedJournal(firstPage, binary) {
     for (const report of await Promise.all([admission(firstPage), admission(secondPage)])) {
       expect(report).toEqual({ ...scope, blocked: null });
     }
-    expect(await read("seed")).toEqual(scope);
+    // Exercise the real Store writer, including its schema epoch and ordering guards.
+    await invokeProcess(binary, ["--write-embedded-journal-fixture"], processOptions);
     for (const report of await Promise.all([admission(firstPage), admission(secondPage)])) {
       expect(report).toEqual({ ...scope, blocked: { deliverable_id: null, original_motion_request_id: null } });
     }
