@@ -8,7 +8,7 @@ test("saved derived cut retains original scene IDs and leaves master unchanged",
   const base = await readStudioProject(page);
   const master = base.deliverables[0];
   expect(base.scenes.length).toBeGreaterThanOrEqual(3);
-  const select = (id: string) => page.locator('[data-profile-id="' + id + '"]').click();
+  const select = (id: string) => page.locator('button[data-profile-id="' + id + '"]').click();
   await select(master.id);
   await button(page, "Derive selected").click();
   await expect(page.locator(".revision-chip").first()).toHaveText("r" + (base.revision + 1));

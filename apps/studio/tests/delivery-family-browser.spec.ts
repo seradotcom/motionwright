@@ -5,7 +5,7 @@ test("Explicit family propagation changes only the chosen profile in browser Stu
   await page.goto("/");
   await button(page,"Deliver").click();
   const initial=await readStudioProject(page), root=initial.deliverables[0];
-  const select=(id:string)=>page.locator('[data-profile-id="'+id+'"]').click();
+  const select=(id:string)=>page.locator('button[data-profile-id="'+id+'"]').click();
   const atRevision=async(revision:number)=>expect(page.locator(".revision-chip")).toHaveText("r"+revision);
   await select(root.id);
   await button(page,"Derive selected").click();
