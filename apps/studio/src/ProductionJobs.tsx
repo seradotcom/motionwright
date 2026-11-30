@@ -115,6 +115,16 @@ function canOpenOriginalPreview(job: ProductionJobProjection): boolean {
     && /:motion:(0|[1-9]\d?):render-start$/.test(job.root_request_id);
 }
 
+const originalProviderStatus: Record<OwnerMotionStatusObservation["provider_state"], string> = {
+  unknown: "Original status unavailable",
+  queued: "Render queued",
+  starting: "Render starting",
+  rendering: "Rendering",
+  succeeded_unverified: "Provider reports render complete",
+  failed_unverified: "Provider reports render failed",
+  cancelled_unverified: "Provider reports render cancelled",
+};
+
 type OriginalReadResult =
   | { observation: OwnerMotionStatusObservation; error?: never }
   | { error: string; observation?: never };
@@ -193,10 +203,12 @@ function JobRow({
   const checkOriginal = desktopMode && canCheckOriginalStatus(job);
   const profile = sourceProfile ?? (job.source_profile_id ? "Profile " + shortRef(job.source_profile_id) : "Source profile unavailable");
   const observation = originalRead?.observation;
+  const observedState = observation?.broker_observed && observation.provider_generation_matches_original_start
+    ? observation.provider_state : "unknown";
   const localWait = localMotionWaitEnded(job);
   const canVerifyWait = checkOriginal && !!job.source_profile_id
     && (job.full_motion_render === "final_segment" || (localWait && !job.full_motion_render))
-    && observation?.broker_observed === true && observation.provider_state === "succeeded_unverified";
+    && observedState === "succeeded_unverified";
   const closeReceipt = () => {
     onSelect(false);
     rowButton.current?.focus();
@@ -258,13 +270,10 @@ function JobRow({
             role={originalRead.error ? "alert" : "status"}
             aria-label={originalRead.error ? "Original native status read not confirmed" : "Original native job status observation"}>
             {originalRead.error ? <><strong>Original status unavailable</strong><p>{originalRead.error}</p></> : observation && <>
-              <strong>{observation.broker_observed ? "Original provider status" : "Original status unavailable"}</strong>
-              <p>{observation.broker_observed
-                ? `Broker observation: ${observation.provider_state.replaceAll("_", " ")}. Original provider generation and job identity matched.`
-                : observation.diagnostic === "original_connection_changed"
-                  ? "Select the original Semwright connection to check this job."
-                  : "Original provider state was not confirmed."}</p>
-              <p>Read-only status. Results and media remain unverified. This check grants no retry permission.</p>
+              <strong>{originalProviderStatus[observedState] ?? originalProviderStatus.unknown}</strong>
+              {observedState === "succeeded_unverified" && <p>Results and media remain unverified.</p>}
+              {observedState === "unknown" && observation.diagnostic === "original_connection_changed" &&
+                <p>Select the original Semwright connection to check this job.</p>}
             </>}
           </div>}
           <div className="job-detail-actions">
