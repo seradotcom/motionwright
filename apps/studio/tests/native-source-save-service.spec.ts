@@ -533,6 +533,58 @@ test("replacement keeps capsule identity and the previous asset while resetting 
   observations.behaviorAssertionsCompleted = true;
 });
 
+test("imports a replacement in Media and returns to the same saved capsule before relinking", async ({ page, sources }, info) => {
+  const { service, project, observations } = sources;
+  const scene = project.scenes[0];
+  const original = await ownSource(info, "source-original.json", 1);
+  const replacement = await ownSource(info, "source-replacement.json", 2);
+  const fields = authoredFields(original, "Opening source capsule");
+  await page.goto("/");
+  await sourcesUi(page, scene.id);
+  await fillSource(page, fields);
+  const id = (await nativeDraft(page, project, scene.id)).draft.capsuleId;
+  await button(page, "Save source and capsule").click();
+  await revision(page, project.revision + 1);
+  const saved = await service.project(project.id);
+  const originalCapsule = capsule(saved, id);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const relink = page.getByRole("region", { name: "Relink saved source", exact: true });
+  await expect(relink.getByLabel("Replacement retained source")).toHaveCount(0);
+  await relink.getByRole("button", { name: "Open Media", exact: true }).press("Enter");
+  const pathField = page.getByRole("textbox", { name: "Local asset path", exact: true });
+  await expect(pathField).toBeFocused();
+  await pathField.fill(replacement.path);
+  await button(page, "Import").press("Enter");
+  await revision(page, saved.revision + 1);
+  const imported = await service.project(project.id);
+  const replacementAsset = imported.assets.find(asset => asset.content_sha256 === replacement.sha256)!;
+  expect(replacementAsset.media_type).toBe("application/json");
+  expect(capsule(imported, id)).toEqual(originalCapsule);
+
+  const back = button(page, "Back to source replacement");
+  await expect(back).toBeFocused();
+  await back.press("Enter");
+  await expect(page.getByRole("heading", { name: fields.label, exact: true })).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Capsule to relink" })).toHaveValue(id);
+  const candidates = relink.getByRole("combobox", { name: "Replacement retained source" });
+  await expect(candidates).toHaveValue("");
+  await candidates.selectOption(replacementAsset.id);
+  await relink.getByText("File identity", { exact: true }).press("Enter");
+  await expect(relink.getByText(original.sha256, { exact: true })).toBeVisible();
+  await expect(relink.getByText(replacement.sha256, { exact: true })).toBeVisible();
+  await relink.getByRole("button", { name: "Relink saved source", exact: true }).press("Enter");
+  await revision(page, imported.revision + 1);
+  const committed = await service.project(project.id);
+  expect(capsule(committed, id)).toMatchObject({
+    id, scene_id: scene.id, source_asset_id: replacementAsset.id, source_sha256: replacement.sha256, editable_parameters: [],
+  });
+  expect(committed.assets.find(asset => asset.id === originalCapsule.source_asset_id)).toBeDefined();
+  await expectCas(service, original);
+  await expectCas(service, replacement);
+  observations.behaviorAssertionsCompleted = true;
+});
+
 test("lost committed reply retains cleared and incomplete input through navigation and reload while recovery reads the original result only", async ({ page, sources }, info) => {
   const { service, project, peers, observations } = sources; const scene = project.scenes[0];
   const source = await ownSource(info, "owned-native-unknown.json", 1); const fields = authoredFields(source);

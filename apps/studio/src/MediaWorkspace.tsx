@@ -30,7 +30,7 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, returnToProduction, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, returnToProduction, openImporter, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
@@ -38,6 +38,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   renderImport: (close: () => void) => ReactNode;
   onReturnToCapture?: () => void;
   returnToProduction?: {label: string; action: () => void};
+  openImporter?: boolean;
   originalAssetId?: string | null;
   onOpenNativeSource?: (selection: MediaAssetSelection) => void;
   restoredSource?: MediaAssetSelection;
@@ -50,7 +51,8 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   const [query, setQuery] = useState(restoredSelection?.query ?? "");
   const [type, setType] = useState(restoredSelection?.assetType ?? "");
   const [selectedId, setSelectedId] = useState<string | null>(restoredSelection?.assetId ?? originalAssetId ?? null);
-  const [importOpen, setImportOpen] = useState(desktopMode && originalAssetId === null && !restoredSelection);
+  const [importOpen, setImportOpen] = useState(desktopMode && (openImporter || originalAssetId === null) && !restoredSelection);
+  const importer = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const importLauncher = useRef<HTMLButtonElement>(null);
   const returnLauncher = useRef<HTMLButtonElement>(null);
@@ -73,12 +75,13 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     const launcher = restoredDependency?.launcher === "notice" ? dependencyLauncher.current
       : restoredDependency?.launcher === "preview" ? previewLauncher.current : restoredLauncher.current;
     const target = restoredSelection ? launcher ?? selectedRow.current ?? heading.current
+      : openImporter ? importer.current?.querySelector("input") ?? heading.current
       : originalAssetId && assets.some(({asset})=>asset.id===originalAssetId) ? detailHeading.current : heading.current;
     target?.focus({ preventScroll: true });
-    if (originalAssetId || restoredSelection) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (openImporter || originalAssetId || restoredSelection) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (restoredDependency) onRestoredDependency();
     else if (restoredSource) onRestoredSource?.();
-  }, [originalAssetId, assets, restoredSelection, restoredDependency, restoredSource, onRestoredSource, onRestoredDependency]);
+  }, [openImporter, originalAssetId, assets, restoredSelection, restoredDependency, restoredSource, onRestoredSource, onRestoredDependency]);
   useLayoutEffect(() => {
     if (busy || importOpen || !focusAfterImport.current) return;
     focusAfterImport.current = false;
@@ -122,7 +125,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
         </button>}
       </div>}
     </header>
-    {desktopMode && importOpen && <div className="media-import">
+    {desktopMode && importOpen && <div ref={importer} className="media-import">
       {renderImport(() => {
         focusAfterImport.current = true;
         setImportOpen(false);
