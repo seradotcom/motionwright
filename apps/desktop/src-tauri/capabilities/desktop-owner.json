@@ -65,6 +65,7 @@
     "allow-preview-blender-lit-still",
     "allow-native-blender-product-attempt",
     "allow-native-hybrid-preflight",
+    "allow-native-hybrid-receipt-needs-review",
     "allow-render-native-hybrid-master",
     "allow-motion-canvas-preflight",
     "allow-render-motion-canvas",

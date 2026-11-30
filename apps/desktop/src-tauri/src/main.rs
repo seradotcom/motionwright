@@ -2491,6 +2491,42 @@ async fn native_blender_product_attempt(
     Ok(snapshot)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NativeHybridReceiptRequest {
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+    deliverable_id: Uuid,
+}
+
+#[tauri::command]
+async fn native_hybrid_receipt_needs_review(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: NativeHybridReceiptRequest,
+) -> Result<bool, String> {
+    let service = state.service.clone();
+    let result = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let expected = motionwright_domain::RevisionStamp {
+            resource: format!("project:{}", request.project_id),
+            generation: request.generation,
+            revision: request.revision,
+        };
+        motionwright_native::production::original_hybrid_receipt_needs_review(
+            &service,
+            request.project_id,
+            &expected,
+            request.deliverable_id,
+        )
+        .map_err(sanitized)
+    })
+    .await
+    .map_err(|_| "Hybrid receipt review could not finish.".to_owned())??;
+    owner.begin_phase()?;
+    Ok(result)
+}
+
 #[tauri::command]
 async fn native_hybrid_preflight(
     owner: desktop_owner::OwnerInvocation,
@@ -5689,6 +5725,7 @@ fn main() {
             preview_blender_lit_still,
             native_blender_product_attempt,
             native_hybrid_preflight,
+            native_hybrid_receipt_needs_review,
             render_native_hybrid_master,
             motion_canvas_preflight,
             render_motion_canvas,

@@ -60,6 +60,7 @@ fn main() {
             "preview_blender_lit_still",
             "native_blender_product_attempt",
             "native_hybrid_preflight",
+            "native_hybrid_receipt_needs_review",
             "render_native_hybrid_master",
             "motion_canvas_preflight",
             "render_motion_canvas",

@@ -14,7 +14,12 @@ interface Harness {
   changeRevision():void;holdMaster():void;resolveMaster():void;disconnectRuntime():void;
   reconnectRuntime():void;remount():void;
 }
-declare global {interface Window {__HYBRID_DELIVERY__:Harness}}
+declare global {
+  interface Window {
+    __HYBRID_DELIVERY__:Harness;
+    __READ_HYBRID_RECEIPTS__?: (request:Record<string,unknown>) => Promise<boolean>;
+  }
+}
 let project:Project=structuredClone(fixtureBootstrap.project);
 project.locks=[];project.revision=20;
 const params=new URLSearchParams(location.search);
@@ -68,17 +73,28 @@ Object.assign(window,{__TAURI_INTERNALS__:{invoke:async(command:string,args:{req
   if(studio&&command==="production_jobs"){
     if(request.project_id!==project.id)throw new Error("Unexpected production jobs source.");
     const operation=calls.find(call=>call.command==="render_native_hybrid_master");
-    if(!operation)return [];
+    const retained = !operation && await window.__READ_HYBRID_RECEIPTS__?.({
+      project_id:project.id,generation:project.generation,revision:project.revision,deliverable_id:profile.id,
+    });
+    if(!operation&&!retained)return [];
     const observedAt="2026-01-01T12:00:00.000Z";
     const job:ProductionJobProjection={
       job_ref:"synthetic-hybrid-source",provider:"motion-canvas",
-      root_request_id:String(operation.request.request_id),source_profile_id:String(operation.request.deliverable_id),
+      root_request_id:String(operation?.request.request_id ?? "synthetic-original-hybrid-request"),
+      source_profile_id:String(operation?.request.deliverable_id ?? profile.id),
       generation:project.generation,revision:project.revision,state:"outcome_unknown",
       cancellation_requested:false,applicability:"current",last_command:"motion.canvas.render_start",
       created_at:observedAt,last_observed_at:observedAt,local_observations:1,provider_generation:null,
       progress:null,artifact_available:false,result_available:false,last_observation:"outcome_unknown",
     };
     return [job];
+  }
+  if(command==="native_hybrid_receipt_needs_review"){
+    if(request.project_id!==project.id||request.generation!==project.generation||request.revision!==project.revision
+      ||!project.deliverables.some(profile=>profile.id===request.deliverable_id)){
+      throw new Error("Unexpected hybrid receipt source.");
+    }
+    return await window.__READ_HYBRID_RECEIPTS__?.(request) ?? false;
   }
   if(command==="production_runtime_status")return {
     status:compatibleRuntime?"ready":"unconfigured",version_compatible:compatibleRuntime,

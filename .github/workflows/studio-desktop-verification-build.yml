@@ -53,7 +53,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libpipewire-0.3-dev pkg-config clang
-      - name: Verify native Film projection and observation limits
+      - name: Verify Native projection, observation and receipt recovery
         run: |
           set -euo pipefail
           cargo test --locked -p motionwright-native --lib film::tests::long_film_partitions_native_observations_at_exact_scene_boundaries -- --exact
@@ -66,6 +66,7 @@ jobs:
           cargo test --locked -p motionwright-native --lib production::tests::unobservable_native_text_remains_a_verification_failure -- --exact
           cargo test --locked -p motionwright-native --lib production::saved_motion::tests::plan_budget_preserves_original_capture_inputs -- --exact
           cargo test --locked -p motionwright-native --lib production::tests::root_budget_productive_tests::saved_capture_reopens_closed_store_without_redispatch_or_new_budget -- --exact
+          cargo test --locked -p motionwright-native --lib production::hybrid_budget::tests::hybrid_receipt_review_recovers_the_original_mux_after_reopen -- --exact
       - name: Build Studio with the embedded frontend
         run: |
           set -euo pipefail
