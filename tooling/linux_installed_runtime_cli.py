@@ -8,7 +8,7 @@ from linux_hybrid_original_receipt import canonical_uuid, require
 from linux_installed_aac31 import same_window, wait_for
 
 PANEL = "Runtime boundaries"
-RUNTIME_ROW = re.compile(r"Semwright production runtime(.*?)(?=Semwright production runtime|Remote Semwright Platform)")
+RUNTIME_TITLE = "Semwright production runtime"
 RUNTIME_BADGE = re.compile(r"\b(READY|INCOMPATIBLE|CHECKING|UNAVAILABLE|WRONG RESOURCE|INVALID|UNCONFIGURED|BROWSER DEMO)\b")
 PROJECT_RESOURCE = re.compile(r"\bproject:([0-9a-f-]{36})(?![0-9a-f-])")
 VERSION = re.compile(r"[0-9]{1,9}(\.[0-9]{1,9}){2}")
@@ -29,25 +29,38 @@ def _panel_visible(view):
             and "visible" in view.states and "defunct" not in view.states)
 
 
-def _panel_text(bridge, panel):
+def _visible(view):
+    return "visible" in view.states and "defunct" not in view.states
+
+
+def _bounded_text(bridge, node):
+    interface = bridge.call(node.get_text_iface)
+    if interface is None:
+        return ""
+    size = bridge.call(bridge.api.Text.get_character_count, interface)
+    if not 0 < size <= MAX_NODE_TEXT:
+        return ""
+    text = bridge.call(bridge.api.Text.get_text, interface, 0, size) or ""
+    require(len(text) == size, "Runtime accessibility text changed while reading")
+    return text
+
+
+def _normalized(text):
+    return " ".join(text.replace("\ufffc", " ").split())
+
+
+def _panel_text(bridge, views):
     parts = []
     remaining = MAX_PANEL_TEXT
-    for view in ui.walk(bridge, panel.node):
-        if "visible" not in view.states or "defunct" in view.states:
+    for view in views:
+        if not _visible(view):
             continue
-        part = view.name
-        if not part and "Text" in bridge.call(view.node.get_interfaces):
-            size = bridge.call(bridge.api.Text.get_character_count, view.node)
-            if not 0 < size <= MAX_NODE_TEXT:
-                continue
-            part = bridge.call(bridge.api.Text.get_text, view.node, 0, size) or ""
-            require(len(part) == size, "Runtime accessibility text changed while reading")
+        part = view.name or _bounded_text(bridge, view.node)
         if part and len(part) <= MAX_NODE_TEXT:
             remaining -= len(part) + 1
             require(remaining >= 0, "Runtime panel exceeded the observation limit")
             parts.append(part)
-    # WebKit can expose all three row fields on one node or expose their children separately.
-    return " ".join(" ".join(parts).replace("\ufffc", " ").split())
+    return _normalized(" ".join(parts))
 
 
 def observe_runtime_cli(bridge, binding, journal, *, project_id, generation, revision,
@@ -78,22 +91,27 @@ def observe_runtime_cli(bridge, binding, journal, *, project_id, generation, rev
     else:
         detail = re.escape(f"Semwright CLI {observed_version} is present, but Motionwright currently supports "
                            f"{expected_version}. {pin_text}")
-    expected_row = re.compile(r"^\s*" + detail + r"\s*" + expected_badge + r"\b")
+    expected_row = re.compile(re.escape(RUNTIME_TITLE) + r"\s+" + detail + r"\s+" + expected_badge)
 
     def observe():
         panel = ui.unique([view for view in bridge.tree(binding) if _panel_visible(view)],
                           "RUNTIME_BOUNDARIES_PANEL")
         same_window(bridge, binding, panel)
-        panel_text = _panel_text(bridge, panel)
-        rows = RUNTIME_ROW.findall(panel_text)
-        badges = {badge for row in rows for badge in RUNTIME_BADGE.findall(row)}
+        views = ui.walk(bridge, panel.node)
+        row = ui.unique([view for view in views
+                         if (view.role, view.name) == ("section", RUNTIME_TITLE) and _visible(view)],
+                        "RUNTIME_CLI_ROW")
+        # A named WebKit group exposes the complete row through Text even when
+        # the accessibility tree omits the detail span as a separate child.
+        text = _normalized(_bounded_text(bridge, row.node))
+        badges = set(RUNTIME_BADGE.findall(text))
         if not badges or badges == {"CHECKING"}:
             raise ui.NotReady("RUNTIME_CLI_STATUS_PENDING")
         badge_matches = badges == {expected_badge}
-        exact_row_matches = any(expected_row.search(row) for row in rows)
+        exact_row_matches = expected_row.fullmatch(text) is not None
         if not (badge_matches and exact_row_matches):
             def matches(pattern):
-                return any(re.search(pattern, row) is not None for row in rows)
+                return re.search(pattern, text) is not None
 
             version_end = r"(?![a-zA-Z0-9+_-]|\.[0-9])"
             raise RuntimeCliMismatch({
@@ -109,6 +127,7 @@ def observe_runtime_cli(bridge, binding, journal, *, project_id, generation, rev
                 "executable_digest_matches": compatible and matches(
                     r"\bexecutable\s*" + re.escape(digest_prefix) + "…"),
             })
+        panel_text = _panel_text(bridge, views)
         require("Required resource:" in panel_text and set(PROJECT_RESOURCE.findall(panel_text)) == {project_id},
                 "The installed runtime panel belongs to another project")
         current = bridge.refresh_view(panel.node)

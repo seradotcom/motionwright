@@ -11,7 +11,7 @@ const snapshot = (page: Page) => page.evaluate(() =>
   (window as unknown as { __integrationRuntimeSchedule: Control }).__integrationRuntimeSchedule.snapshot());
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const boundary = (page: Page) => page.getByRole("region", { name: "Runtime boundaries", exact: true })
-  .locator(".integration-boundary-row").filter({ hasText: "Semwright production runtime" });
+  .getByRole("group", { name: "Semwright production runtime", exact: true });
 const note = (page: Page) => page.getByLabel("Configure Semwright runtime", { exact: true }).getByRole("status");
 async function runtimeActionsBusy(page: Page) {
   const actions = page.getByLabel("Configure Semwright runtime", { exact: true })
