@@ -535,15 +535,19 @@ impl ProductionCoordinator {
             None => ActiveFontStaging::Legacy(FontStagingRoot::open(root)?),
         };
         let bound = self.bind_font_media(root).await?;
-        self.require_motion_staging_admission(project_id, expected)?;
-        staging.revalidate()?;
-        let staged = resolved
-            .into_iter()
-            .map(|font| {
-                let relative = staging.stage(&font)?;
-                Ok((font, relative))
-            })
-            .collect::<NativeResult<Vec<_>>>()?;
+        let check_staging = || {
+            self.require_motion_staging_admission(project_id, expected)?;
+            staging.revalidate()
+        };
+        check_staging()?;
+        let stage_all = || {
+            resolved
+                .iter()
+                .map(|font| staging.stage(font))
+                .collect::<NativeResult<Vec<_>>>()
+        };
+        // Reopened captures can use fonts already installed by the original attempt.
+        let mut staged: Vec<String> = if resuming { Vec::new() } else { stage_all()? };
         staging.revalidate()?;
         let observe = |request_id: String, command: &'static str| {
             let bound = &bound;
@@ -586,9 +590,13 @@ impl ProductionCoordinator {
         .await?;
         match inspected.get("fingerprint") {
             Some(Value::Null) => {
-                staging.revalidate()?;
                 let create = format!("{prefix}:font-project-create");
                 reject_historical_write(&create)?;
+                if resuming {
+                    check_staging()?;
+                    staged = stage_all()?;
+                }
+                staging.revalidate()?;
                 let created = bound.execute(
                     project_id, expected, &create,
                     "driver.motion-canvas.project.create",
@@ -611,7 +619,7 @@ impl ProductionCoordinator {
                 ));
             }
         }
-        for (index, (font, relative)) in staged.into_iter().enumerate() {
+        for (index, font) in resolved.iter().enumerate() {
             let id = format!("asset-{}", font.source.asset_id.simple());
             staging.revalidate()?;
             let list = observe(
@@ -632,9 +640,16 @@ impl ProductionCoordinator {
             }
             // The provider checks expected_sha256 before install/commit. A
             // different mount or changed file cannot be silently admitted.
-            staging.revalidate()?;
             let import = format!("{prefix}:font-import:{index}");
             reject_historical_write(&import)?;
+            let relative = match staged.get(index) {
+                Some(relative) => relative.clone(),
+                None => {
+                    check_staging()?;
+                    staging.stage(font)?
+                }
+            };
+            staging.revalidate()?;
             let imported = bound
                 .execute(
                     project_id,

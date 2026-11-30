@@ -640,6 +640,13 @@ async fn live_motion_resumes_after_managed_font_import() {
     assert_eq!(original_import.len(), 2);
     assert_eq!(original_import[1].payload["font_qualification"], "admitted");
     assert_eq!(original_inspect.len(), 2);
+    let font = reopened
+        .verified_brand_font(project.id, &stamp, FAMILY)
+        .unwrap();
+    let staged_font = media.join(brand_fonts::font_relative_name(&font).unwrap());
+    let held_font = db.with_extension("retained-stage.ttf");
+    assert_eq!(std::fs::read(&staged_font).unwrap(), FONT);
+    std::fs::rename(&staged_font, &held_font).unwrap();
     assert!(
         reopened
             .original_production_receipt_pair(project.id, &plan_key)
@@ -687,6 +694,8 @@ async fn live_motion_resumes_after_managed_font_import() {
         );
         assert_eq!(capture.options().font_family, FAMILY);
     }
+    assert!(!staged_font.exists());
+    assert_eq!(std::fs::read(held_font).unwrap(), FONT);
     assert_eq!(
         reopened
             .root_operation_budget(project.id, root_id)
