@@ -34,7 +34,8 @@
 .timeline-resize-handle:hover::after,
 .timeline-resize-handle:focus-visible::after { background: var(--accent); }
 .timeline-resize-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.timeline-panel.timeline-expanded { height: 460px; flex-basis: 460px; flex-shrink: 1; }
+.timeline-panel.timeline-expanded { height: 460px; flex-basis: 460px; }
+.app-shell:has(> .timeline-shell-scroll:not([hidden])) { overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
 .timeline-navigation {
   display: flex;
   align-items: center;

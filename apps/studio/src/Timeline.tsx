@@ -232,10 +232,14 @@ export default function Timeline({
   const [panelHeight, setPanelHeight] = useState(280);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [availableHeight, setAvailableHeight] = useState(MAX_TIMELINE_HEIGHT);
+  const [scrollShell, setScrollShell] = useState(false);
   useLayoutEffect(() => {
     const panel = panelRef.current;
+    const tracks = body.current;
     const shell = panel?.parentElement;
-    if (!panel || !shell) return;
+    if (!panel || !tracks || !shell) return;
+    const ruler = tracks.querySelector<HTMLElement>(".ruler");
+    const sceneLane = tracks.querySelector<HTMLElement>(".scene-track");
 
     const measure = () => {
       const editor = shell.querySelector<HTMLElement>(":scope > .editor-grid");
@@ -243,16 +247,25 @@ export default function Timeline({
 
       const editorHeight = editor.getBoundingClientRect().height;
       const minimumEditorHeight = Number.parseFloat(getComputedStyle(editor).minHeight) || 0;
-      const shellBottom = Math.min(window.innerHeight, shell.getBoundingClientRect().bottom);
-      // Keep the editor's minimum height and account for everything above the timeline.
-      const fixedBottom = panel.getBoundingClientRect().top - editorHeight;
-      setAvailableHeight(Math.floor(shellBottom - fixedBottom - minimumEditorHeight));
+      const shellRect = shell.getBoundingClientRect();
+      const shellViewport = Math.min(shell.clientHeight, window.innerHeight - shellRect.top);
+      // Measure the fixed content in shell coordinates so scrolling cannot change the limit.
+      const fixedHeight = panel.getBoundingClientRect().top - shellRect.top + shell.scrollTop - editorHeight;
+      const room = Math.floor(shellViewport - fixedHeight - minimumEditorHeight);
+      const minimumUsefulHeight = panel.offsetHeight - tracks.clientHeight
+        + (ruler?.offsetHeight ?? 0) + (sceneLane?.offsetHeight ?? 0);
+      const needsShellScroll = room < minimumUsefulHeight;
+      setScrollShell(needsShellScroll);
+      setAvailableHeight(needsShellScroll ? Math.floor(shellViewport) : room);
       setPanelHeight(panel.offsetHeight);
     };
     const observer = new ResizeObserver(measure);
     const observeLayout = () => {
       observer.disconnect();
       observer.observe(shell);
+      observer.observe(tracks);
+      if (ruler) observer.observe(ruler);
+      if (sceneLane) observer.observe(sceneLane);
       for (const child of shell.children) observer.observe(child);
       measure();
     };
@@ -443,9 +456,9 @@ export default function Timeline({
   };
 
   return (
-    <section id="studio-timeline" hidden={hidden} ref={panelRef} className={"timeline-panel timeline-with-navigation" + (view.expanded ? " timeline-expanded" : "")}
-      aria-label="Timeline" style={{ minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight,
-        flexShrink: requestedHeight === undefined ? undefined : 0 }}>
+    <section id="studio-timeline" hidden={hidden} ref={panelRef} className={"timeline-panel timeline-with-navigation"
+      + (view.expanded ? " timeline-expanded" : "") + (scrollShell ? " timeline-shell-scroll" : "")}
+      aria-label="Timeline" style={{ minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
       <TimelineResizeHandle controls={timelineBodyId} height={panelHeight} min={minPanelHeight} max={maxPanelHeight}
         onResize={height => setView(current => ({ ...current, height }))} />
       <div className="timeline-header">

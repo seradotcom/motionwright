@@ -82,6 +82,45 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await expect.poll(() => timeline.evaluate(node => node.getBoundingClientRect().bottom - window.innerHeight))
     .toBeLessThanOrEqual(1);
   await timeline.getByRole("button", { name: "Compact timeline", exact: true }).press("Enter");
+  const expandTimeline = timeline.getByRole("button", { name: "Expand timeline", exact: true });
+  const compactTimeline = timeline.getByRole("button", { name: "Compact timeline", exact: true });
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: 600 });
+    await expect.poll(async () => Number(await resize.getAttribute("aria-valuemax"))).toBeGreaterThanOrEqual(280);
+    const collapsedHeight = (await timeline.boundingBox())!.height;
+    await expandTimeline.press("Enter");
+    await expect.poll(async () => (await timeline.boundingBox())!.height).toBeGreaterThanOrEqual(collapsedHeight);
+    await expect.poll(async () => (await timeline.boundingBox())!.height)
+      .toBeCloseTo(Number(await resize.getAttribute("aria-valuemax")), 0);
+    await expect.poll(() => timeline.evaluate(node => node.getBoundingClientRect().bottom - window.innerHeight))
+      .toBeLessThanOrEqual(1);
+    await compactTimeline.press("Enter");
+  }
+  const timeBeforeShortResize = await timecode.innerText();
+  for (const [width, height] of [[320, 568], [390, 480]]) {
+    await page.setViewportSize({ width, height });
+    await expandTimeline.press("Enter");
+    const ruler = tracks.locator(".ruler");
+    const sceneLane = tracks.locator(".scene-track");
+    await expect.poll(() => tracks.evaluate(node => node.clientHeight)).toBeGreaterThanOrEqual(
+      (await ruler.boundingBox())!.height + (await sceneLane.boundingBox())!.height);
+    const max = String(Math.min(520, height));
+    await expect(resize).toHaveAttribute("aria-valuemax", max);
+    await resize.press("End");
+    await expect(resize).toHaveAttribute("aria-valuenow", max);
+    await timeline.scrollIntoViewIfNeeded();
+    await expect.poll(() => timeline.evaluate(node => node.parentElement!.scrollTop)).toBeGreaterThan(0);
+    await expect(resize).toHaveAttribute("aria-valuemax", max);
+    await tracks.evaluate(node => { node.scrollTop = 0; });
+    await timeline.getByRole("group", { name: "Timeline navigation surface", exact: true }).focus();
+    for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowDown");
+    await expect(tracks.getByText("Reviews", { exact: true })).toBeInViewport();
+    await expect(ruler).toBeInViewport();
+    await expect(page.locator(".revision-chip").first()).toHaveText(revisionBeforeResize);
+    await expect(timecode).toHaveText(timeBeforeShortResize);
+    await page.screenshot({ path: info.outputPath("short-timeline-" + width + "x" + height + ".png") });
+    await compactTimeline.press("Enter");
+  }
   await page.setViewportSize({ width: 390, height: 850 });
   await expect(timebase).toBeInViewport({ ratio: 1 });
   await expect.poll(() => timebase.evaluate((select: HTMLSelectElement) => {
