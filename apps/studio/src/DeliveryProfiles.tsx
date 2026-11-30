@@ -1,11 +1,11 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { validEditorRate } from "./timecode";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
-import HybridNativeDelivery,{hybridMasterSectionId,type HybridDeliveryAttempt} from "./HybridNativeDelivery";
-import {HybridNativeOperationError,type HybridSourcePreflight} from "./hybridNative";
+import HybridNativeDelivery, { hybridMasterSectionId } from "./HybridNativeDelivery";
+import { hybridDeliveryAttemptKey, hybridDeliveryAttempts, HybridNativeOperationError, type HybridSourcePreflight } from "./hybridNative";
 import SavedMotionCapturePanel from "./SavedMotionCapturePanel";
 import type {SavedMotionCaptureHint} from "./savedMotionCapture";
 import DeliveryAudioTargets from "./DeliveryAudioTargets";
@@ -90,7 +90,7 @@ function exactDraftCutFrames(project: Project, profile: DeliverableProfile, cust
 
 export type OpenDeliveryCanvas = (target: DeliveryCanvasTarget) => void;
 
-export type DeliveryRenderResume = { profileId: string; onResumed: () => void };
+export type DeliveryRenderResume = { profileId: string; section?: "hybrid"; onResumed: () => void };
 
 function retainOriginalMasterSelection(project: Project, profileId: string,
   evidence: MltAvMasterEvidence | NativeMultisegmentAvMasterEvidence) {
@@ -297,6 +297,7 @@ export default function DeliveryProfiles({
   onConfigureRuntime,
   onReturnToNativeInspection,
   onReturnToJobs,
+  onInspectHybridJobs,
   framingResume,
   captionResume,
   rememberedProfileId,
@@ -323,6 +324,7 @@ export default function DeliveryProfiles({
   onConfigureRuntime?: (profileId: string) => void;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
+  onInspectHybridJobs?: (profileId: string) => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   rememberedProfileId?: string;
@@ -418,7 +420,6 @@ export default function DeliveryProfiles({
   const [runtimeProbeBusy, setRuntimeProbeBusy] = useState(desktopMode);
   const [runtimeProbeSerial, setRuntimeProbeSerial] = useState(0);
   const [hybridSource,setHybridSource]=useState<{key:string;report:HybridSourcePreflight}|null>(null);
-  const [hybridAttempt,setHybridAttempt]=useState<{key:string;attempt:HybridDeliveryAttempt}|null>(null);
 
   // Read-only CLI version/digest observation scoped to the exact creative
   // revision. It neither contacts a rendering provider nor grants execution.
@@ -667,7 +668,6 @@ export default function DeliveryProfiles({
   ]);
   const renderError = error?.action === "render" && error.key === preflightKey ? error.message : null;
   const verifyMediaError = error?.action === "verify-media" ? error.message : null;
-  const deliveryError = error?.action === "render" || error?.action === "verify-media" ? null : error?.message;
   const currentPreflight = !fontError && !recipeDraftBlocked && preflight?.key === preflightKey ? preflight.report : null;
   const repairTarget = currentPreflight?.verdict === "unsupported" ? currentPreflight.repair_target : null;
   const repairScene = repairTarget && motionScenes.find(scene => scene.id === repairTarget.scene_id
@@ -722,7 +722,11 @@ export default function DeliveryProfiles({
   };
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
     && hybridSource?.key === preflightKey ? hybridSource.report : null;
-  const currentHybridAttempt = hybridAttempt?.key === preflightKey ? hybridAttempt.attempt : null;
+  const hybridAttemptKey = mixedRendererCut && selected ? hybridDeliveryAttemptKey(project, selected.id) : null;
+  const currentHybridAttempt = useSyncExternalStore(hybridDeliveryAttempts.subscribe,
+    () => hybridDeliveryAttempts.read(hybridAttemptKey));
+  const deliveryError = error?.action === "render" || error?.action === "verify-media"
+    || (error?.action === "hybrid-render" && currentHybridAttempt?.status === "stopped") ? null : error?.message;
   const runtimeIssue = nativeRuntimeObservationIssue(project, runtimeObservation);
   const liveFilm = useRef({ key: preflightKey, ready: renderReady, mounted: true });
   liveFilm.current.key = preflightKey;
@@ -1037,33 +1041,40 @@ export default function DeliveryProfiles({
   };
 
   const createHybridMaster = () => {
-    if(!selected || !nativeReadiness.hybrid || currentHybridAttempt)return;
-    const key=preflightKey;
-    void run("hybrid-render",async()=>{
-      const gesture=prepareNativeDispatch("hybrid");
-      const latest=await productionRuntimeCompatibility(project);
-      gesture.beforeDispatch();
-      const runtime={scope:firstRenderRuntimeScope(project),value:latest};
-      setRuntimeObservation(runtime);
-      const issue=nativeRuntimeObservationIssue(project,runtime);
-      if(issue)throw new Error(issue.explanation);
-      let dispatched=false;
-      try{
-        const result=await renderNativeHybridMaster(project,selected.id,filmOptions(),gesture.beforeDispatch,()=>{
-          dispatched=true;
-          if(liveFilm.current.mounted)setHybridAttempt({key,attempt:{status:"dispatching"}});
-        });
-        // Preserve completion for its original context before current-view adoption.
-        if(liveFilm.current.mounted)setHybridAttempt({key,attempt:{status:"completed",result}});
-        if(!gesture.stillCurrent()){notePreviousNativeResult();return;}
-        setMessage("Original hybrid master saved. Review it in Native hybrid master.");
-      }catch(cause){
-        if(dispatched && liveFilm.current.mounted){
-          const failure=(cause instanceof HybridNativeOperationError
-            ? cause : new HybridNativeOperationError(cause,true)).failure;
-          setHybridAttempt(failure.may_have_native_effects
-            ? {key,attempt:{status:"stopped",failure}} : null);
+    if (!selected || !hybridAttemptKey || !nativeReadiness.hybrid || currentHybridAttempt) return;
+    const key = hybridAttemptKey;
+    void run("hybrid-render", async () => {
+      const gesture = prepareNativeDispatch("hybrid");
+      const beforeDispatch = () => {
+        gesture.beforeDispatch();
+        if (hybridDeliveryAttempts.read(key)) {
+          throw new Error("Inspect the original hybrid operation before requesting another render.");
         }
+      };
+      const latest = await productionRuntimeCompatibility(project);
+      beforeDispatch();
+      const runtime = { scope: firstRenderRuntimeScope(project), value: latest };
+      setRuntimeObservation(runtime);
+      const issue = nativeRuntimeObservationIssue(project, runtime);
+      if (issue) throw new Error(issue.explanation);
+      const original = { status: "dispatching" } as const;
+      try {
+        const result = await renderNativeHybridMaster(project, selected.id, filmOptions(), beforeDispatch, () => {
+          if (!hybridDeliveryAttempts.begin(key, original)) {
+            throw new Error("Inspect the original hybrid operation before requesting another render.");
+          }
+        });
+        hybridDeliveryAttempts.settle(key, original, { status: "completed", result });
+        if (!gesture.stillCurrent()) {
+          notePreviousNativeResult();
+          return;
+        }
+        setMessage("Original hybrid master saved. Review it in Native hybrid master.");
+      } catch (cause) {
+        const failure = (cause instanceof HybridNativeOperationError
+          ? cause : new HybridNativeOperationError(cause, true)).failure;
+        hybridDeliveryAttempts.settle(key, original, failure.may_have_native_effects
+          ? { status: "stopped", failure } : null);
         throw cause;
       }
     });
@@ -1105,7 +1116,8 @@ export default function DeliveryProfiles({
   };
 
   const sectionNav = useRef<HTMLElement>(null);
-  const [activeSection, setActiveSection] = useState(renderResume ? "delivery-render" : "delivery-profile-settings");
+  const [activeSection, setActiveSection] = useState(renderResume?.section === "hybrid" ? hybridMasterSectionId
+    : renderResume ? "delivery-render" : "delivery-profile-settings");
   const renderSection = useRef<HTMLElement>(null);
   const profileHeading = useRef<HTMLHeadingElement>(null);
   const fromJobs = Boolean(onReturnToJobs);
@@ -1123,9 +1135,9 @@ export default function DeliveryProfiles({
     }
   };
   useLayoutEffect(() => {
-    if (renderResume && renderSection.current && revealDeliverySection(renderSection.current)) {
-      renderResume.onResumed();
-    }
+    if (!renderResume) return;
+    const target = renderResume.section === "hybrid" ? document.getElementById(hybridMasterSectionId) : renderSection.current;
+    if (target && revealDeliverySection(target)) renderResume.onResumed();
   }, [renderResume]);
   const masterSection = mixedRendererCut ? hybridMasterSectionId : "delivery-master";
 
@@ -1915,6 +1927,8 @@ export default function DeliveryProfiles({
               blocked={profileDraftBlocked || recipeDraftBlocked || busy!==null}
               currentProjectState={currentProjectState}
               onCheck={inspectHybridSources} onRender={createHybridMaster} onOpenAudio={onOpenAudio}
+              onInspectJobs={onInspectHybridJobs ? () => onInspectHybridJobs(selected.id) : undefined}
+              savedMastersSectionId={desktopMode ? "delivery-saved-masters" : undefined}
             />}
 
             <section className="caption-export-panel" id="delivery-master" tabIndex={-1} aria-label="Canonical audiovisual mastering">
@@ -2036,7 +2050,7 @@ export default function DeliveryProfiles({
                   masterSha256={reviewMasterSha256}
                 />
               )}
-              <SavedNativeMasters project={project} deliverableId={selected.id}
+              <SavedNativeMasters sectionId="delivery-saved-masters" project={project} deliverableId={selected.id}
                 blocked={profileDraftBlocked || recipeDraftBlocked || busy !== null}
                 currentProjectState={currentProjectState} />
               <NativeAudioQcHistory project={project} deliverableId={selected.id} />

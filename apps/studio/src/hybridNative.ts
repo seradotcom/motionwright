@@ -23,6 +23,41 @@ export interface HybridFailure {
   status:"blocked"|"stopped"|"unknown";stage:string;outcome_known:boolean;
   may_have_native_effects:boolean;automatic_retry:false;message:string;
 }
+export type HybridDeliveryAttempt =
+  | { status: "dispatching" }
+  | { status: "completed"; result: HybridMasterResult }
+  | { status: "stopped"; failure: HybridFailure };
+
+const hybridAttempts = new Map<string, HybridDeliveryAttempt>();
+const hybridAttemptListeners = new Set<() => void>();
+
+export const hybridDeliveryAttempts = {
+  read(key: string | null) {
+    return key === null ? null : hybridAttempts.get(key) ?? null;
+  },
+  subscribe(listener: () => void) {
+    hybridAttemptListeners.add(listener);
+    return () => { hybridAttemptListeners.delete(listener); };
+  },
+  begin(key: string, attempt: Extract<HybridDeliveryAttempt, { status: "dispatching" }>) {
+    if (hybridAttempts.has(key)) return false;
+    hybridAttempts.set(key, attempt);
+    hybridAttemptListeners.forEach(listener => listener());
+    return true;
+  },
+  settle(key: string, original: HybridDeliveryAttempt,
+    result: Exclude<HybridDeliveryAttempt, { status: "dispatching" }> | null) {
+    if (hybridAttempts.get(key) !== original) return;
+    if (result) hybridAttempts.set(key, result);
+    else hybridAttempts.delete(key);
+    hybridAttemptListeners.forEach(listener => listener());
+  },
+};
+
+export function hybridDeliveryAttemptKey(project: Project, profileId: string) {
+  return JSON.stringify([project.id, project.generation, project.active_branch, project.revision, profileId]);
+}
+
 const sha=/^[0-9a-f]{64}$/;
 function validFrameCount(value:unknown):value is number {
   return typeof value==="number"&&Number.isSafeInteger(value)&&value>=30&&value<=180;

@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   CircleCheck,
   CircleDashed,
   Clock3,
@@ -253,6 +254,7 @@ export default function ProductionJobsWorkspace({
   onOpenProfile,
   returnView,
   onReturnViewFocused,
+  onReturnToHybrid,
 }: {
   project: Project;
   desktopMode: boolean;
@@ -260,6 +262,7 @@ export default function ProductionJobsWorkspace({
   onOpenProfile: (profileId: string, origin: JobsReturnView) => void;
   returnView?: JobsReturnView;
   onReturnViewFocused?: () => void;
+  onReturnToHybrid?: () => void;
 }) {
   const historyKey = [project.id, project.generation, project.active_branch, project.revision].join(":");
   const initialView = useRef({ historyKey, returnView });
@@ -673,6 +676,11 @@ export default function ProductionJobsWorkspace({
           <h2 ref={heading} tabIndex={-1}>Production jobs</h2>
         </div>
         <div className="jobs-heading-actions">
+          {onReturnToHybrid && (
+            <button type="button" className="button compact" onClick={onReturnToHybrid}>
+              <ArrowLeft size={13} aria-hidden="true" /> Back to hybrid master
+            </button>
+          )}
           <span className="count-label" aria-live="polite">
             {historyOpen
               ? historicalLoading && historicalJobs.length === 0

@@ -9,8 +9,8 @@ import type {Project} from "./types";
 
 type Discovery={kind:"idle"}|{kind:"loading"}|{kind:"error"}|{kind:"ready";inventory:SavedMasterInventory};
 
-export default function SavedNativeMasters({project,deliverableId,blocked=false,currentProjectState}:{
-  project:Project;deliverableId:string;blocked?:boolean;currentProjectState?:()=>DeliveryProjectState;
+export default function SavedNativeMasters({project,deliverableId,blocked=false,currentProjectState,sectionId}:{
+  project:Project;deliverableId:string;blocked?:boolean;currentProjectState?:()=>DeliveryProjectState;sectionId?:string;
 }){
   const guard=useRef(createNativeAvReadGuard());
   const readKey=guard.current.viewKey(JSON.stringify([project.id,project.generation,project.active_branch,project.revision,deliverableId]));
@@ -33,7 +33,7 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
       if(guard.current.isCurrent(ticket,visible.current))setStored({key:readKey,state:{kind:"error"}});
     }
   }
-  return <section className="caption-export-panel delivery-artifact" aria-label="Saved original MP4s">
+  return <section id={sectionId} tabIndex={-1} className="caption-export-panel delivery-artifact" aria-label="Saved original MP4s">
     <header>
       <div><strong>Saved original MP4s</strong><span>Reopen a completed master to review or export it.</span></div>
       <button type="button" className="button" disabled={state.kind==="loading"} onClick={()=>void discover()}>

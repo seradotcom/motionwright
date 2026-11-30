@@ -3,19 +3,23 @@
 import {StrictMode} from "react";
 import {flushSync} from "react-dom";
 import {createRoot} from "react-dom/client";
+import App from "../../src/App";
 import DeliveryProfiles from "../../src/DeliveryProfiles";
 import {fixtureBootstrap} from "../../src/fixture";
-import type {Project} from "../../src/types";
+import type {ProductionJobProjection,Project} from "../../src/types";
 
 interface Call {command:string;request:Record<string,unknown>}
 interface Harness {
   calls():Call[];holdGrant():void;resolveGrant():void;unknownMaster():void;
   changeRevision():void;holdMaster():void;resolveMaster():void;disconnectRuntime():void;
+  reconnectRuntime():void;remount():void;
 }
 declare global {interface Window {__HYBRID_DELIVERY__:Harness}}
 let project:Project=structuredClone(fixtureBootstrap.project);
 project.locks=[];project.revision=20;
-const layout=new URLSearchParams(location.search).get("layout");
+const params=new URLSearchParams(location.search);
+const layout=params.get("layout");
+const studio=params.get("workspace")==="studio";
 const shortenedClock=layout==="short-clock";
 const twoSource=layout==="manim-first"||shortenedClock;
 const grouped=layout==="grouped-motion";
@@ -56,6 +60,26 @@ const scope=(request:Record<string,unknown>)=>({
 Object.assign(window,{__TAURI_INTERNALS__:{invoke:async(command:string,args:{request?:Record<string,unknown>}={})=>{
   const request=structuredClone(args.request??{});
   calls.push({command,request});
+  if(studio&&["bootstrap","project_projection_head","open_project"].includes(command)){
+    return window.__SYNTHETIC_PROJECT_READ__(command,args,{
+      ...fixtureBootstrap,project,native_sdk:{...fixtureBootstrap.native_sdk,mode:"tauri"},
+    });
+  }
+  if(studio&&command==="production_jobs"){
+    if(request.project_id!==project.id)throw new Error("Unexpected production jobs source.");
+    const operation=calls.find(call=>call.command==="render_native_hybrid_master");
+    if(!operation)return [];
+    const observedAt="2026-01-01T12:00:00.000Z";
+    const job:ProductionJobProjection={
+      job_ref:"synthetic-hybrid-source",provider:"motion-canvas",
+      root_request_id:String(operation.request.request_id),source_profile_id:String(operation.request.deliverable_id),
+      generation:project.generation,revision:project.revision,state:"outcome_unknown",
+      cancellation_requested:false,applicability:"current",last_command:"motion.canvas.render_start",
+      created_at:observedAt,last_observed_at:observedAt,local_observations:1,provider_generation:null,
+      progress:null,artifact_available:false,result_available:false,last_observation:"outcome_unknown",
+    };
+    return [job];
+  }
   if(command==="production_runtime_status")return {
     status:compatibleRuntime?"ready":"unconfigured",version_compatible:compatibleRuntime,
     expected_version:"1.0.0",observed_version:compatibleRuntime?"1.0.0":null,
@@ -91,11 +115,11 @@ Object.assign(window,{__TAURI_INTERNALS__:{invoke:async(command:string,args:{req
     deliverable_id:request.deliverable_id,source_current:true,integrity_manifest_path:null,
   };
   if(command==="native_av_saved_master_inventory")return {
-    schema:"motionwright.saved-master-inventory/1",...scope(request),items:[hint()],truncated:false,
+    schema:"motionwright.saved-master-inventory/1",...scope(request),items:unknown?[]:[hint()],truncated:false,
   };
   throw new Error("Unexpected synthetic IPC command: "+command);
 }}});
-const host=document.getElementById("hybrid-root");
+const host=document.getElementById("root");
 if(!host)throw new Error("Missing fixture root");
 const root=createRoot(host);
 const outsideFixture=()=>{throw new Error("Outside synthetic hybrid delivery routing.");};
@@ -116,8 +140,18 @@ window.__HYBRID_DELIVERY__={
   resolveGrant:()=>{const reply=grantReply;grantReply=null;if(!reply)throw new Error("No held grant");reply();},
   unknownMaster:()=>{unknown=true;},
   disconnectRuntime:()=>{compatibleRuntime=false;},
+  reconnectRuntime:()=>{compatibleRuntime=true;},
+  remount:()=>{
+    flushSync(()=>root.render(null));
+    render();
+  },
   changeRevision:()=>{project={...project,revision:project.revision+1};render();},
   holdMaster:()=>{holdMaster=true;},
   resolveMaster:()=>{const reply=masterReply;masterReply=null;if(!reply)throw new Error("No held master");reply();},
 };
-render();
+if(studio){
+  void import("../../src/styles.css");
+  root.render(<StrictMode><App/></StrictMode>);
+}else{
+  render();
+}
