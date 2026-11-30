@@ -105,6 +105,139 @@ async fn saved_capture_rejects_foreign_generations_during_render_and_recovery() 
     }
 }
 
+#[tokio::test]
+async fn cue_render_start_retains_the_foreign_generation_as_unknown() {
+    use motionwright_domain::{
+        AudioCue, CueEvidence, DeliveryRecipe, MotionCanvasAudioCuePolicy, RationalTime,
+    };
+
+    let (service, initial, temp) = fixture_service();
+    let project = motion_canvas_fixture(&service, initial);
+    let profile = project.deliverables[0].id;
+    let project = service
+        .apply(
+            project.id,
+            &project.stamp(),
+            "cue-fixture-anchor",
+            &Change::UpsertAudioCue {
+                cue: AudioCue {
+                    id: Uuid::now_v7(),
+                    label: "Synthetic cue".into(),
+                    at: RationalTime::new(1, 10).unwrap(),
+                    source_segment_id: None,
+                    evidence: CueEvidence::Manual,
+                },
+            },
+        )
+        .unwrap()
+        .project;
+    let project = service
+        .apply(
+            project.id,
+            &project.stamp(),
+            "cue-fixture-profile",
+            &Change::SetDeliveryRecipe {
+                deliverable_profile_id: profile,
+                recipe: Some(DeliveryRecipe {
+                    motion_canvas_audio_cues: Some(
+                        MotionCanvasAudioCuePolicy::PreserveAuthoredTime,
+                    ),
+                    ..Default::default()
+                }),
+            },
+        )
+        .unwrap()
+        .project;
+    let options = original_options(&project);
+    let segments = plan_motion_canvas_segments(&project, profile, &options).unwrap();
+    let film = &segments[0].film;
+    let digest = segments[0].film_sha256().unwrap();
+    let body = json!({
+        "profile":{"id":"semwright-motion-authoring","version":film.version},
+        "intent":film,"intent_digest":digest
+    });
+    let plan = semwright_semantic_composition::canonical_digest(&body).unwrap();
+    let planned = json!({"plan_ref":plan,"repair":false,"resulting_fingerprint":"aa".repeat(32),
+                         "plan":{"digest":plan,"body":body}});
+    let applied = json!({"applied":true,"execution_status":"completed","plan_ref":plan,
+                         "intent_digest":digest,"fingerprint":"aa".repeat(32)});
+
+    let mut connection = saved_capture_connection(&temp, project.resource_key());
+    let script = fs::read_to_string(&connection.executable).unwrap();
+    let script = script
+        .replace(
+            r#"{"plan_ref":"plan-native-1","repair":false}"#,
+            &planned.to_string(),
+        )
+        .replace(
+            r#"{"applied":true,"execution_status":"completed","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
+            &applied.to_string(),
+        );
+    let marker = r#""provider_generation":2"#;
+    assert_eq!(script.matches(marker).count(), 1);
+    let foreign = script.replace(marker, r#""provider_generation":3"#);
+    fs::write(
+        &connection.executable,
+        format!(
+            "#!/bin/sh\nif [ \"$7\" = 'driver.motion-canvas.render.start' ]; then\n{foreign}\nexit $?\nfi\n{script}"
+        ),
+    )
+    .unwrap();
+    connection.executable_sha256 = sha256_file(&connection.executable).unwrap();
+    let owner = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
+
+    let error = owner
+        .render_motion_canvas_segments(
+            project.id,
+            &project.stamp(),
+            "cue-generation",
+            profile,
+            &options,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::StaleReference);
+    assert!(!error.outcome_known);
+    let rows = service.production_receipts(project.id, 32).unwrap();
+    let start = rows
+        .iter()
+        .find(|row| row.stage == "outcome_unknown")
+        .unwrap();
+    assert_eq!(start.command, "driver.motion-canvas.render.start");
+    assert_eq!(
+        motion_render_generation(start.payload.get("result")).unwrap(),
+        3
+    );
+    assert!(rows.iter().all(|row| !matches!(
+        row.command.as_str(),
+        "driver.motion-canvas.render.status"
+            | "driver.motion-canvas.render.result"
+            | "driver.motion-canvas.composition.verify"
+    )));
+
+    drop(owner);
+    drop(service);
+    let store = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
+    let reader = ProductionCoordinator::new(store, connection).unwrap();
+    assert!(
+        reader
+            .saved_motion_capture_inventory(project.id, &project.stamp(), profile)
+            .unwrap()
+            .capture
+            .is_none()
+    );
+    let blocked = reader
+        .require_no_unresolved_scene_requests(
+            project.id,
+            "cue-generation",
+            SceneRequestFamily::Motion,
+        )
+        .unwrap_err();
+    assert_eq!(blocked.code, ErrorCode::Conflict);
+    assert!(!blocked.outcome_known);
+    assert_eq!(reader.client.execute_calls.load(Ordering::SeqCst), 0);
+}
+
 async fn completed_saved_capture_fixture() -> (
     StudioService,
     motionwright_domain::Project,

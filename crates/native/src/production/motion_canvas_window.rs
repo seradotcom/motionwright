@@ -1808,6 +1808,30 @@ mod tests {
                 "{pointer}"
             );
         }
+
+        let started = json!({"result":{"execution":execution,"data":{"job_ref":"original-job"}}});
+        MotionCuePlanBinding::require_started(started.get("result"), binding.provider_generation)
+            .unwrap();
+        for (pointer, value) in [
+            ("/result/execution/provenance/provider_generation", json!(8)),
+            (
+                "/result/execution/provenance/provider_generation",
+                Value::Null,
+            ),
+            (
+                "/result/execution/provenance/provider",
+                json!("driver:manim"),
+            ),
+        ] {
+            let mut substituted = started.clone();
+            *substituted.pointer_mut(pointer).unwrap() = value;
+            let error = MotionCuePlanBinding::require_started(
+                substituted.get("result"),
+                binding.provider_generation,
+            )
+            .unwrap_err();
+            assert!(!error.outcome_known, "{pointer}");
+        }
     }
 
     #[test]
