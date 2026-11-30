@@ -5072,6 +5072,12 @@ select:focus {
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
+.delivery-render-controls > .delivery-render-unconfirmed {
+  background: color-mix(in oklab, var(--warning) 10%, var(--surface-1));
+}
+.delivery-render-unconfirmed > svg { color: var(--warning); }
+.delivery-render-unconfirmed strong { font-size: 0.875rem; }
+.delivery-render-unconfirmed button { margin-block-start: 8px; min-block-size: 44px; }
 .delivery-render-error strong { color: var(--text); }
 .delivery-render-error p { color: var(--muted); margin: 4px 0 0; }
 .film-limit-notice {

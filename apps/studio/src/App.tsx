@@ -323,13 +323,14 @@ type UpdateNativeWindowEditors = (update: (current: NativeWindowEditors) => Nati
 
 type SceneFormOrigin = { workspace: "Timeline" | "Storyboard" | "Canvas"; railCollapsed: boolean };
 
-type HybridJobsOrigin = {
+type DeliveryJobsOrigin = {
   destination: "Jobs";
   scope: string;
   revision: number;
   profileId: string;
   position: SourceBoardOrigin;
   playhead: number;
+  motionRequestId?: string;
 };
 
 type ReviewNavigation = { owner: string; reviewId: string } & (
@@ -1189,7 +1190,7 @@ function DeliverView({
   onConfigureRuntime,
   onReturnToNativeInspection,
   onReturnToJobs,
-  onInspectHybridJobs,
+  onInspectDeliveryJobs,
   framingResume,
   captionResume,
   onRevealBackup,
@@ -1221,7 +1222,7 @@ function DeliverView({
   onConfigureRuntime: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
-  onInspectHybridJobs: (profileId: string) => void;
+  onInspectDeliveryJobs: (profileId: string, motionRequestId?: string) => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   onRevealBackup?: () => void;
@@ -1430,7 +1431,7 @@ function DeliverView({
         renderResume={renderResume} onConfigureRuntime={onConfigureRuntime}
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
         captionResume={captionResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
-        onReturnToJobs={onReturnToJobs} onInspectHybridJobs={onInspectHybridJobs}
+        onReturnToJobs={onReturnToJobs} onInspectDeliveryJobs={onInspectDeliveryJobs}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
@@ -2172,9 +2173,9 @@ export default function App() {
   const [rememberedDeliveryProfile, setRememberedDeliveryProfile] = useState<{ scope: string; id: string } | null>(null);
   const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigation | null>(null);
   const [jobsNavigation, setJobsNavigation] = useState<({
-    scope: string; revision: number; view: JobsReturnView; hybrid?: HybridJobsOrigin;
+    scope: string; revision: number; view: JobsReturnView; hybrid?: DeliveryJobsOrigin;
   } & ({ destination: "Timeline"; sceneId: string } | { destination: "Deliver"; profileId: string })) | null>(null);
-  const [hybridOrigin, setHybridOrigin] = useState<HybridJobsOrigin | {
+  const [deliveryOrigin, setDeliveryOrigin] = useState<DeliveryJobsOrigin | {
     scope: string; revision: number; profileId: string;
     destination: "Audio"; takeId: string; position: SourceBoardOrigin; playhead: number;
   } | null>(null);
@@ -2730,7 +2731,7 @@ export default function App() {
   const returnToJobs = () => {
     const hybrid = activeJobsNavigation?.hybrid;
     if (hybrid && project?.deliverables.some(profile => profile.id === hybrid.profileId)) {
-      setHybridOrigin(hybrid);
+      setDeliveryOrigin(hybrid);
     }
     setPlaying(false);
     setWorkspace("Jobs");
@@ -2742,16 +2743,16 @@ export default function App() {
     }
   }, [workspace]);
 
-  const activeHybridOrigin = project && hybridOrigin
-    && hybridOrigin.scope === deliveryScope && hybridOrigin.revision === project.revision
-    && (workspace === hybridOrigin.destination || workspace === "Deliver")
-    && project.deliverables.some(profile => profile.id === hybridOrigin.profileId
-      && (hybridOrigin.destination === "Jobs" || profile.voice_track_id === hybridOrigin.takeId))
-    ? hybridOrigin : null;
-  const activeHybridVoice = workspace === "Audio" && activeHybridOrigin?.destination === "Audio" ? activeHybridOrigin : null;
+  const activeDeliveryOrigin = project && deliveryOrigin
+    && deliveryOrigin.scope === deliveryScope && deliveryOrigin.revision === project.revision
+    && (workspace === deliveryOrigin.destination || workspace === "Deliver")
+    && project.deliverables.some(profile => profile.id === deliveryOrigin.profileId
+      && (deliveryOrigin.destination === "Jobs" || profile.voice_track_id === deliveryOrigin.takeId))
+    ? deliveryOrigin : null;
+  const activeHybridVoice = workspace === "Audio" && activeDeliveryOrigin?.destination === "Audio" ? activeDeliveryOrigin : null;
   useEffect(() => {
-    if (hybridOrigin && !activeHybridOrigin) setHybridOrigin(null);
-  }, [activeHybridOrigin, hybridOrigin]);
+    if (deliveryOrigin && !activeDeliveryOrigin) setDeliveryOrigin(null);
+  }, [activeDeliveryOrigin, deliveryOrigin]);
 
   const activeRuntimeSetupOrigin = project && runtimeSetupOrigin
     && runtimeSetupOrigin.scope === deliveryScope && runtimeSetupOrigin.revision === project.revision
@@ -3805,11 +3806,12 @@ export default function App() {
             desktopMode={boot.native_sdk.mode === "tauri"}
             returnView={activeJobsNavigation?.view}
             onReturnViewFocused={() => setJobsNavigation(null)}
-            hybridProfileId={activeHybridOrigin?.destination === "Jobs" ? activeHybridOrigin.profileId : undefined}
-            onReturnToHybrid={activeHybridOrigin?.destination === "Jobs" ? () => {
+            sourceProfileId={activeDeliveryOrigin?.destination === "Jobs" ? activeDeliveryOrigin.profileId : undefined}
+            originalMotionRequestId={activeDeliveryOrigin?.destination === "Jobs" ? activeDeliveryOrigin.motionRequestId : undefined}
+            onReturnToDelivery={activeDeliveryOrigin?.destination === "Jobs" ? () => {
               if (sameProjectRevision(bootRef.current?.project ?? null, project)) {
-                restoreProductionPosition(activeHybridOrigin.position);
-                setPlayhead(activeHybridOrigin.playhead);
+                restoreProductionPosition(activeDeliveryOrigin.position);
+                setPlayhead(activeDeliveryOrigin.playhead);
                 setWorkspace("Deliver");
               }
             } : undefined}
@@ -3817,11 +3819,11 @@ export default function App() {
               const current = bootRef.current?.project;
               if (!current || !sameProjectRevision(current, project)
                 || !current.deliverables.some(profile => profile.id === profileId)) return;
-              setHybridOrigin(null);
+              setDeliveryOrigin(null);
               setJobsNavigation({
                 scope: timelineSelectionScope(current), revision: current.revision,
                 destination: "Deliver", profileId, view: origin,
-                hybrid: activeHybridOrigin?.destination === "Jobs" ? activeHybridOrigin : undefined,
+                hybrid: activeDeliveryOrigin?.destination === "Jobs" ? activeDeliveryOrigin : undefined,
               });
               rememberDeliveryProfile(profileId);
               setPlaying(false);
@@ -3836,11 +3838,11 @@ export default function App() {
               const sourceScene = current.scenes.find(scene => scene.id === sceneId);
               if (!sourceScene) throw new Error("The original preview scene is no longer saved.");
               pendingEditorFocus.current = { scope: scopedDraftScope(current, sourceScene), workspace: "Timeline", nodeId: null };
-              setHybridOrigin(null);
+              setDeliveryOrigin(null);
               setJobsNavigation({
                 scope: timelineSelectionScope(current), revision: current.revision,
                 destination: "Timeline", sceneId, view: origin,
-                hybrid: activeHybridOrigin?.destination === "Jobs" ? activeHybridOrigin : undefined,
+                hybrid: activeDeliveryOrigin?.destination === "Jobs" ? activeDeliveryOrigin : undefined,
               });
               setNativeRenderReceipt(evidence);
               setPlaying(false);
@@ -3960,13 +3962,14 @@ export default function App() {
                 revision: project.revision, profileId, section });
               setWorkspace("Integrations");
             }}
-            onInspectHybridJobs={profileId => {
+            onInspectDeliveryJobs={(profileId, motionRequestId) => {
               if (!sameProjectRevision(bootRef.current?.project ?? null, project)
                 || !project.deliverables.some(profile => profile.id === profileId)) return;
               setJobsNavigation(null);
               setPlaying(false);
-              setHybridOrigin({ destination: "Jobs", scope: timelineSelectionScope(project), revision: project.revision,
-                profileId, position: rememberProductionPosition(), playhead });
+              setDeliveryOrigin({ destination: "Jobs", scope: timelineSelectionScope(project), revision: project.revision,
+                profileId, position: rememberProductionPosition(), playhead, motionRequestId });
+              rememberDeliveryProfile(profileId);
               setWorkspace("Jobs");
             }}
             onReviewFilmTiming={target => {
@@ -3987,10 +3990,11 @@ export default function App() {
               filmTiming: { stage: activeFilmTiming.target.stage,
                 preflight: activeFilmTiming.revision === project.revision ? activeFilmTiming.target.preflight : null },
               onResumed: () => setFilmTimingNavigation(null),
-            } : activeHybridOrigin ? {
-              profileId: activeHybridOrigin.profileId,
-              section: "hybrid",
-              onResumed: () => setHybridOrigin(null),
+            } : activeDeliveryOrigin ? {
+              profileId: activeDeliveryOrigin.profileId,
+              section: activeDeliveryOrigin.destination === "Jobs" && activeDeliveryOrigin.motionRequestId ? undefined : "hybrid",
+              motionRequestId: activeDeliveryOrigin.destination === "Jobs" ? activeDeliveryOrigin.motionRequestId : undefined,
+              onResumed: () => setDeliveryOrigin(null),
             } : activeRuntimeSetupOrigin?.workspace === "Deliver" ? {
               profileId: activeRuntimeSetupOrigin.profileId,
               section: activeRuntimeSetupOrigin.section,
@@ -4034,7 +4038,7 @@ export default function App() {
                   || !project.deliverables.some(profile => profile.id === target.profileId && profile.voice_track_id === target.takeId)
                   || !project.audio.voice_tracks.some(track => track.id === target.takeId)) return;
                 const position = rememberProductionPosition();
-                setHybridOrigin({ destination: "Audio", scope: position.scope, revision: project.revision,
+                setDeliveryOrigin({ destination: "Audio", scope: position.scope, revision: project.revision,
                   profileId: target.profileId, takeId: target.takeId, position, playhead });
                 setCaptionNavigation(null);
                 setTimelineEditorRequest(null);
