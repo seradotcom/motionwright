@@ -109,7 +109,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
         assemblies: Array<Record<string, unknown>>;
         exports: Array<Record<string, unknown>>;
         reviews: Array<Record<string, unknown>>; statusReads: string[]; effects: number; renders: number;
-        receiptState?: "full" | "acknowledged" | "missing" | "terminal" | "read_error" };
+        receiptState?: "full" | "acknowledged" | "missing" | "terminal" | "read_error"; raceBeforeStart?: boolean };
     };
     shim.__MULTI_AV__ = { sources: [], assemblies: [], exports: [], reviews: [], statusReads: [], effects: 0, renders: 0 };
     const saved = unconfirmed ? sessionStorage.getItem("synthetic-render-project") : null;
@@ -177,6 +177,12 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
           return { token: "synthetic-effect-" + shim.__MULTI_AV__.effects };
         }
         if (command === "render_motion_canvas") {
+          if (shim.__MULTI_AV__.raceBeforeStart) {
+            shim.__MULTI_AV__.raceBeforeStart = false;
+            shim.__MULTI_AV__.receiptState = "acknowledged";
+            renderRequest = "99999999-9999-4999-8999-999999999999";
+            throw Error("The original render was admitted in another window.");
+          }
           shim.__MULTI_AV__.renders++;
           if (unconfirmed) {
             const request = args?.request as { request_id: string };
@@ -396,6 +402,22 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     await expect(page.getByRole("button", { name: "Check Film projection", exact: true })).toBeDisabled();
     await expect(page.getByRole("region", { name: "Native Motion Canvas production", exact: true })).toBeFocused();
     await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
+
+    const originalProfile = page.getByRole("list", { name: "Delivery profile index" })
+      .locator('button[data-profile-id="' + profile.id + '"]');
+    await originalProfile.press("Enter");
+    await page.getByRole("button", { name: "Check Film projection", exact: true }).click();
+    const render = page.getByRole("button", { name: "Render native segments", exact: true });
+    await expect(render).toBeEnabled();
+    await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").raceBeforeStart = true; });
+    await render.press("Enter");
+    await expect(start).toBeFocused();
+    await expect(start).toBeInViewport();
+    await expect(render).toBeDisabled();
+    expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").renders)).toBe(0);
+    await start.press("Enter");
+    await expect(check).toBeFocused();
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
     return;
   }
   await expect(assemble).toBeVisible();
