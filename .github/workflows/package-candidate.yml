@@ -32,6 +32,11 @@ on:
         required: false
         type: boolean
         default: false
+      build_retained_readback_store:
+        description: Test, build and retain the Linux store preparer for retained media readback
+        required: false
+        type: boolean
+        default: false
       installed_aac31:
         description: Verify one installed 31-frame master in the isolated Linux bundle scope
         required: false
@@ -371,10 +376,15 @@ jobs:
         env:
           MW_SELECTED_SCOPE: ${{ inputs.verification_scope }}
           MW_CHECK_AAC31_CLI: ${{ inputs.check_aac31_cli }}
+          MW_BUILD_READBACK_STORE: ${{ inputs.build_retained_readback_store }}
         run: |
           set -euo pipefail
           if [[ "$MW_CHECK_AAC31_CLI" == true && "$MW_SELECTED_SCOPE" != linux_first_use_source ]]; then
             echo 'The CLI fingerprint requires the linux_first_use_source scope' >&2
+            exit 1
+          fi
+          if [[ "$MW_BUILD_READBACK_STORE" == true && "$MW_SELECTED_SCOPE" != linux_first_use_source ]]; then
+            echo 'The readback store preparer requires the linux_first_use_source scope' >&2
             exit 1
           fi
           python3 tooling/source_policy.py
@@ -1026,7 +1036,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.verification_scope == 'linux_first_use_source' || inputs.verification_scope == 'linux_first_use')
     needs: receipt-policy
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.check_aac31_cli && 25 || 10 }}
+    timeout-minutes: ${{ (inputs.check_aac31_cli || inputs.build_retained_readback_store) && 25 || 10 }}
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
@@ -1129,7 +1139,7 @@ jobs:
           path: _semwright
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067
-        if: inputs.check_aac31_cli && inputs.verification_scope == 'linux_first_use_source'
+        if: (inputs.check_aac31_cli || inputs.build_retained_readback_store) && inputs.verification_scope == 'linux_first_use_source'
         with:
           toolchain: 1.98.1
           components: rustfmt, clippy, rust-src
@@ -1176,6 +1186,41 @@ jobs:
             ${{ runner.temp }}/semwright-observation-cli/semwrightd
             ${{ runner.temp }}/semwright-observation-cli/SHA256SUMS
             ${{ runner.temp }}/semwright-observation-cli/semwright-revision
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build and test the retained readback store preparer
+        if: inputs.build_retained_readback_store && inputs.verification_scope == 'linux_first_use_source'
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_PROFILE_TEST_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cargo test --locked -p motionwright-storage --example retained-readback-store
+          cargo build --locked -p motionwright-storage --example retained-readback-store
+          bundle="$RUNNER_TEMP/retained-readback-store"
+          umask 077
+          mkdir -- "$bundle"
+          binary=target/debug/examples/retained-readback-store
+          test -x "$binary"
+          test ! -L "$binary"
+          install -m 0700 -- "$binary" "$bundle/retained-readback-store"
+          (
+            cd "$bundle"
+            sha256sum retained-readback-store > SHA256SUMS
+            printf '%s\n' "$GITHUB_SHA" > source-revision
+          )
+      - name: Retain the tested readback store preparer
+        if: inputs.build_retained_readback_store && inputs.verification_scope == 'linux_first_use_source'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: retained-readback-store-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/retained-readback-store/retained-readback-store
+            ${{ runner.temp }}/retained-readback-store/SHA256SUMS
+            ${{ runner.temp }}/retained-readback-store/source-revision
           if-no-files-found: error
           retention-days: 7
 

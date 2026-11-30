@@ -673,6 +673,14 @@ class WorkflowContextTests(unittest.TestCase):
             "inputs.check_aac31_cli && inputs.verification_scope == 'linux_first_use_source'"
         ), 2)
         self.assertIn('if [[ "$MW_CHECK_AAC31_CLI" == true && "$MW_SELECTED_SCOPE" != linux_first_use_source ]]', workflow)
+        store_build = source.split("      - name: Build and test the retained readback store preparer", 1)[1]
+        self.assertIn("inputs.build_retained_readback_store && inputs.verification_scope == 'linux_first_use_source'",
+                      store_build)
+        self.assertIn("cargo test --locked -p motionwright-storage --example retained-readback-store", store_build)
+        self.assertIn("cargo build --locked -p motionwright-storage --example retained-readback-store", store_build)
+        self.assertIn("sha256sum retained-readback-store > SHA256SUMS", store_build)
+        self.assertNotIn("secrets.", store_build)
+        self.assertNotIn("linux_installed_aac31_ci.py", store_build)
 
 
 class FirstUseG0ClosureTests(unittest.TestCase):
