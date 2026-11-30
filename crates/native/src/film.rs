@@ -7925,6 +7925,95 @@ mod tests {
         }
     }
 
+    #[test]
+    fn native_film_preserves_an_eased_arrival_at_a_scene_split() {
+        for interpolation in [
+            MotionInterpolation::EaseOutCubic,
+            MotionInterpolation::EaseInOut,
+        ] {
+            let mut project = fixture_project();
+            let scene_id = project.scenes[0].id;
+            let continuation = Uuid::now_v7();
+            let node = &mut project.scenes[0].nodes[0];
+            set_exact_linear_position_keys(node);
+            for key in &mut node.keyframes {
+                if key.at != RationalTime::ZERO {
+                    key.interpolation = interpolation;
+                }
+            }
+            let at = RationalTime::new(1, 1).unwrap();
+            let split = |at| Change::SplitScene {
+                scene_id,
+                right_scene_id: continuation,
+                at,
+            };
+            let before = project.clone();
+            let between = RationalTime::new(1, 2).unwrap();
+            assert!(project.apply_change(&split(between)).is_err());
+            assert_eq!(project, before);
+            project.apply_change(&split(at)).unwrap();
+
+            let left = &project.scenes[0];
+            let right = &project.scenes[1];
+            assert_eq!(left.duration, at);
+            assert_eq!(right.start, at);
+            assert_eq!(
+                left.nodes[0]
+                    .keyframes
+                    .iter()
+                    .filter(|key| key.at == at)
+                    .map(|key| key.interpolation)
+                    .collect::<Vec<_>>(),
+                [interpolation; 2]
+            );
+            assert_eq!(left.nodes[0].x, right.nodes[0].x);
+            assert!(right.nodes[0].keyframes.is_empty());
+
+            let segments = build_motion_canvas_segments(
+                &project,
+                project.deliverables[0].id,
+                &fixture_options(&project),
+            )
+            .unwrap();
+            assert_eq!(segments[0].frame_count, 90);
+            let realized = realize(&segments[0].film).unwrap();
+            let target = subject_id(left.nodes[0].id, None);
+            let operations: Vec<_> = realized
+                .instructions
+                .iter()
+                .filter(|instruction| {
+                    use semwright_motion_authoring::{Channel, NativeOp};
+                    match &instruction.operation {
+                        NativeOp::Tween {
+                            target: subject,
+                            channel: Channel::Position,
+                            ..
+                        }
+                        | NativeOp::Set {
+                            target: subject,
+                            channel: Channel::Position,
+                            ..
+                        } => subject == &target,
+                        _ => false,
+                    }
+                })
+                .collect();
+            match interpolation {
+                MotionInterpolation::EaseOutCubic => {
+                    assert_eq!(operations.len(), 1);
+                    assert_eq!(operations[0].start, RationalTime::ZERO);
+                    assert_eq!(operations[0].duration, at);
+                    assert_eq!(operations[0].easing, MotionEasing::OutCubic);
+                }
+                MotionInterpolation::EaseInOut => {
+                    assert_eq!(operations.len(), 30);
+                    assert!(operations.iter().all(|operation| operation.start < at));
+                }
+                _ => unreachable!("the test covers the two eased geometry curves"),
+            }
+        }
+    }
+
     fn set_exact_geometry_keys(node: &mut CanvasNode) {
         for (property, first, last) in [
             (MotionProperty::Width, 280.0, node.width),

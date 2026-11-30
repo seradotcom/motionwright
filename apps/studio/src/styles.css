@@ -4021,7 +4021,7 @@ select:focus {
   padding: 9px 0;
 }
 
-.motion-fields label:last-child {
+.motion-fields .motion-curve-field {
   grid-column: 1 / -1;
 }
 

@@ -67,12 +67,16 @@ jobs:
               throw "Scene split contract failed: $contract"
             }
           }
-          $native = 'film::tests::native_film_preserves_linear_geometry_across_a_scene_split'
-          $lines = @(cargo test --locked --jobs 2 -p motionwright-native --lib $native -- --exact)
-          $result = $LASTEXITCODE
-          $lines | Write-Output
-          if ($result -ne 0 -or $lines -cnotcontains "test $native ... ok") {
-            throw 'Native projection did not preserve the split geometry.'
+          foreach ($native in @(
+            'film::tests::native_film_preserves_linear_geometry_across_a_scene_split',
+            'film::tests::native_film_preserves_an_eased_arrival_at_a_scene_split'
+          )) {
+            $lines = @(cargo test --locked --jobs 2 -p motionwright-native --lib $native -- --exact)
+            $result = $LASTEXITCODE
+            $lines | Write-Output
+            if ($result -ne 0 -or $lines -cnotcontains "test $native ... ok") {
+              throw "Native scene split failed: $native"
+            }
           }
 
           cargo clippy --locked --jobs 2 -p motionwright-domain -- -D warnings

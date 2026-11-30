@@ -1246,7 +1246,7 @@ export default function CanvasWorkspace({
         at: motionTime,
         property: motionProperty,
         value: motionValue,
-        interpolation: editingSceneEndKey ? "linear" : motionInterpolation,
+        interpolation: editingSceneEndKey && savedMotionKey ? savedMotionKey.interpolation : motionInterpolation,
       },
     });
   };
@@ -1626,12 +1626,11 @@ export default function CanvasWorkspace({
                       onChange={(event) => setMotionValue(numberValue(event.target.value, motionValue))}
                     />
                   </label>
-                  <label>
+                  {!editingSceneEndKey && <label className="motion-curve-field">
                     <span>Interpolation</span>
                     <select
                       aria-label="Motion interpolation"
-                      value={editingSceneEndKey ? "linear" : motionInterpolation}
-                      disabled={editingSceneEndKey}
+                      value={motionInterpolation}
                       onChange={(event) => setMotionInterpolation(event.target.value as MotionInterpolation)}
                     >
                       <option value="linear">Linear</option>
@@ -1639,7 +1638,7 @@ export default function CanvasWorkspace({
                       <option value="ease_out_cubic">Ease out cubic</option>
                       <option value="hold">Hold</option>
                     </select>
-                  </label>
+                  </label>}
                 </div>
                 <button
                   className="button full"

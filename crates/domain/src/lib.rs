@@ -222,7 +222,7 @@ impl CanvasNode {
         }
     }
 
-    fn sync_linear_end_pose(&mut self, key: &CanvasKeyframe, duration: RationalTime) {
+    fn sync_terminal_motion_pose(&mut self, key: &CanvasKeyframe, duration: RationalTime) {
         // A zero key owns the initial pose. Keep the base geometry aligned
         // with the terminal key so the same motion can still project to Film.
         if key.at == duration
@@ -1255,7 +1255,7 @@ impl Project {
         node.keyframes = keyframes.to_vec();
         if transform.is_none() {
             for key in keyframes {
-                node.sync_linear_end_pose(key, scene.duration);
+                node.sync_terminal_motion_pose(key, scene.duration);
             }
         }
         node.keyframes.sort_by(|left, right| {
@@ -2145,7 +2145,7 @@ impl Project {
                     }
                     node.keyframes.push(keyframe.clone());
                 }
-                node.sync_linear_end_pose(keyframe, scene.duration);
+                node.sync_terminal_motion_pose(keyframe, scene.duration);
                 node.keyframes.sort_by(|left, right| {
                     left.at
                         .cmp(&right.at)
@@ -2226,7 +2226,7 @@ impl Project {
                 // this remains one committed Change/undo/revision, never two
                 // independently interleaved X/Y edits from a drag gesture.
                 for key in keys {
-                    node.sync_linear_end_pose(&key, scene.duration);
+                    node.sync_terminal_motion_pose(&key, scene.duration);
                     if let Some(previous) = node
                         .keyframes
                         .iter_mut()

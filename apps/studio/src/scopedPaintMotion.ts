@@ -71,7 +71,7 @@ export function parseScopedMotion(rows: ScopedMotionRow[], duration?: RationalTi
       const at = parseBeatTime(row.at);
       if (BigInt(at.num) < 0n || (duration &&
         !keyframeFitsSceneDuration({ at, property: row.property, interpolation: row.interpolation }, duration))) {
-        throw new Error("Time must be inside the scene. Only linear geometry can end at the scene boundary.");
+        throw new Error("Time must be inside the scene. Only a geometry tween can end at the scene boundary.");
       }
       if (!decimal.test(row.value.trim())) throw new Error("Complete the value with a finite decimal number.");
       const value = canvasNumber(row.value);
