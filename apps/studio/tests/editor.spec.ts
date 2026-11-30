@@ -169,6 +169,69 @@ test("scene selection and timeline seeking share one playhead context", async ({
   await page.mouse.click(box.x + box.width * 0.25, box.y + 10);
 
   await expect(page.locator(".tree-row").filter({ hasText: "Pixels are brittle" })).toHaveClass(/selected/);
+
+  const revision = await page.locator(".revision-chip").first().innerText();
+  await page.getByRole("combobox", { name: "Timeline zoom" }).selectOption("4");
+  const timelineSurface = page.getByRole("group", { name: "Timeline navigation surface" });
+  await timelineSurface.press("End");
+  await expect(timelineTimecode).toHaveText("00:35:29");
+  await expect(page.locator(".tree-row").filter({ hasText: "One revision graph" })).toHaveClass(/selected/);
+  await expect(timelineSurface).toHaveAttribute("data-view-end", "36");
+  await timelineSurface.press("Home");
+  await expect(timelineTimecode).toHaveText("00:00:00");
+  await expect(timelineSurface).toHaveAttribute("data-view-start", "0");
+
+  await page.getByTitle("Go to timecode", { exact: true }).click();
+  const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+  await address.fill("36s");
+  await address.press("Enter");
+  await expect(timelineTimecode).toHaveText("00:36:00");
+  await expect(page.locator(".tree-row").filter({ hasText: "One revision graph" })).toHaveClass(/selected/);
+  const endTick = timelineSurface.locator(".timeline-tick-end");
+  await expect(endTick).toHaveText("00:36:00");
+  await expect(endTick).toBeInViewport({ ratio: 1 });
+  const line = timelineSurface.locator(".splice-line");
+  await expect.poll(() => line.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const track = element.parentElement!.getBoundingClientRect();
+    return bounds.left >= track.left && bounds.right <= track.right;
+  })).toBe(true);
+  for (const theme of ["light", "dark"]) {
+    const html = page.locator("html");
+    if (await html.getAttribute("data-theme") !== theme)
+      await page.getByRole("button", { name: "Use " + theme + " theme" }).click();
+    const colors = await timelineSurface.evaluate(element => ({
+      head: getComputedStyle(element.querySelector(".splice-line")!).backgroundColor,
+      flag: getComputedStyle(element.querySelector(".timeline-playhead-flag")!).backgroundColor,
+      selection: getComputedStyle(element.querySelector(".timeline-clip.selected")!).borderColor,
+    }));
+    expect(colors.head).toBe(colors.flag);
+    expect(colors.head).not.toBe(colors.selection);
+  }
+  await page.getByRole("button", { name: "Pan timeline earlier" }).click();
+  await expect(line).toHaveCount(0);
+  await page.getByRole("button", { name: "Show playhead" }).click();
+  await expect(line).toBeVisible();
+  await expect(timelineTimecode).toHaveText("00:36:00");
+
+  await page.emulateMedia({ forcedColors: "active" });
+  const forcedColors = await timelineSurface.evaluate(element => ({
+    playhead: getComputedStyle(element.querySelector(".splice-line")!).backgroundColor,
+    ruler: getComputedStyle(element.querySelector(".ruler")!).backgroundColor,
+  }));
+  expect(forcedColors.playhead).not.toBe(forcedColors.ruler);
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect.poll(() => timelineSurface.evaluate(track => {
+      const viewport = track.getBoundingClientRect();
+      const elements = [...track.querySelectorAll(".splice-line, .timeline-playhead-flag")];
+      return elements.length === 2 && elements.every(element => {
+        const bounds = element.getBoundingClientRect();
+        return bounds.width > 0 && bounds.left >= viewport.left && bounds.right <= viewport.right;
+      });
+    })).toBe(true);
+  }
+  await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 });
 
 test("beat and cue selection share scene and playhead without mutating project state", async ({ page }) => {

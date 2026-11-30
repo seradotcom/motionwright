@@ -173,14 +173,20 @@
   z-index: 1;
   width: 9px;
   height: 6px;
-  translate: -4px;
+  translate: -50% 0;
   border-radius: 1px 1px 4px 4px;
-  background: var(--accent);
+  background: var(--timeline-playhead);
   pointer-events: none;
   transition: left 100ms linear;
 }
 @media (prefers-reduced-motion: reduce) {
   .timeline-playhead-flag { transition: none; }
+}
+@media (forced-colors: active) {
+  .timeline-body :is(.timeline-playhead-flag, .splice-line) {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
 }
 .timeline-body .track-area:focus-visible { outline:2px solid var(--accent); }
 .timeline-range-track { position:relative; }

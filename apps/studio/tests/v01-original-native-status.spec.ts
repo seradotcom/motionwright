@@ -60,10 +60,14 @@ test("owner explicitly observes only original native job; no render restart or f
       throw Error("No mutation or other command in owner status inspection");
     }};
   }, {initial:boot,job});
+  await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/");
   await page.getByRole("button",{name:"Jobs",exact:true}).click();
   const row=page.getByRole("row").filter({hasText:job.job_ref});
   await expect(row).toContainText("OUTCOME UNKNOWN");
+  await expect(row).toContainText("Source profile unavailable");
+  await expect(row.getByRole("button", { name: "Open source profile" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Open original preview" })).toHaveCount(0);
   const button=row.getByRole("button",{name:"Check original native job status"});
   await expect(button).toBeEnabled();
   const before=await page.locator(".revision-chip").first().innerText();

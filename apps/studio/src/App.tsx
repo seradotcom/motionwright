@@ -16,7 +16,7 @@ import { resolveTimelineSelection, timelineSelectionScope, type TimelineReturnPo
 import Timeline from "./Timeline";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
-import { projectTimelineDuration } from "./timelineNavigation";
+import { projectTimelineDuration, sceneAtTimelineTime } from "./timelineNavigation";
 import HyperframesSourceWorkbench from "./HyperframesSourceWorkbench";
 import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
 import { graphReviewAnchor, graphSame, type SemanticGraphChange } from "./semanticGraph";
@@ -2481,25 +2481,21 @@ export default function App() {
   // A seek is a view operation, not a creative project mutation.
   const seekTo = useCallback((requestedSeconds: number) => {
     if (!project || !Number.isFinite(requestedSeconds)) return;
-    const next = Math.max(0, Math.min(projectTimelineDuration(project), requestedSeconds));
+    const duration = projectTimelineDuration(project);
+    const next = Math.max(0, Math.min(duration, requestedSeconds));
     setPlaying(false);
     setPlayhead(next);
-    const scene = project.scenes.find((candidate) => {
-      const start = seconds(candidate.start);
-      return next >= start && next < start + seconds(candidate.duration);
-    });
+    const scene = sceneAtTimelineTime(project, next, duration);
     if (scene) setSelectedSceneId(scene.id);
   }, [project]);
 
   const stepFrame = useCallback((direction: -1 | 1) => {
     if (!project) return;
     setPlaying(false);
-    const next = stepEditorialFrame(playhead, timebaseRate, direction, projectTimelineDuration(project));
+    const duration = projectTimelineDuration(project);
+    const next = stepEditorialFrame(playhead, timebaseRate, direction, duration);
     setPlayhead(next);
-    const scene = project.scenes.find((candidate) => {
-      const start = seconds(candidate.start);
-      return next >= start && next < start + seconds(candidate.duration);
-    });
+    const scene = sceneAtTimelineTime(project, next, duration);
     if (scene) setSelectedSceneId(scene.id);
   }, [playhead, project, timebaseRate.num, timebaseRate.den]);
 
@@ -2509,10 +2505,7 @@ export default function App() {
     const timer = window.setInterval(() => {
       setPlayhead((current) => {
         const next = Math.min(duration, current + 0.1);
-        const scene = project.scenes.find((candidate) => {
-          const start = seconds(candidate.start);
-          return next >= start && next < start + seconds(candidate.duration);
-        });
+        const scene = sceneAtTimelineTime(project, next, duration);
         if (scene) setSelectedSceneId(scene.id);
         if (next >= duration) setPlaying(false);
         return next;

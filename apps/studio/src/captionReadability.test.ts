@@ -1,4 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {describe,expect,it} from "vitest";
+import CaptionReadabilityReview from "./CaptionReadabilityReview";
+import { deliveryCaptionCue } from "./deliveryNavigation";
 import {fixtureBootstrap} from "./fixture";
 import {inspectCaptionReadability} from "./captionReadability";
 import type {DeliverableProfile,Project,TranscriptSegment,VoiceTrack} from "./types";
@@ -28,6 +32,27 @@ function fixture() {
 function codes(project:Project,profile:DeliverableProfile) {
   return inspectCaptionReadability(project,profile).findings.map(f=>f.code);
 }
+it("reports a missing original profile and a missing cue in separate saved states", () => {
+  const { project, profile, segment } = fixture();
+  const other = project.deliverables[1];
+  const cue = segment("original-cue", 1, 3, "A short line.");
+  project.audio.transcript.push(cue);
+  const target = deliveryCaptionCue(profile.id, cue, "FAST_READING");
+  const render = (selected: DeliverableProfile) => renderToStaticMarkup(createElement(CaptionReadabilityReview, {
+    project, profile: selected, saved: selected, report: inspectCaptionReadability(project, selected),
+    sectionRef: { current: null }, onOpenAudio: () => {}, resume: { target, onResumed: () => {} },
+  }));
+
+  expect(render(other)).not.toContain("The original output profile is unavailable.");
+  project.audio.transcript = [];
+  expect(render(profile)).toContain("The selected cue is no longer saved.");
+  expect(render(other)).not.toContain("The selected cue is no longer saved.");
+  project.deliverables = [other];
+  const noOriginalProfile = render(other);
+  expect(noOriginalProfile).toContain("The original output profile is unavailable.");
+  expect(noOriginalProfile).not.toContain("The selected cue is no longer saved.");
+});
+
 describe("source-bound caption legibility preflight",()=>{
   it("does not invent a transcript for a saved caption profile",()=>{
     const {project,profile}=fixture();

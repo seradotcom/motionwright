@@ -211,9 +211,9 @@ function JobRow({
       <div role="cell" data-column="Source">
         <strong className="mono">r{job.revision}</strong>
         <span className="mono" title={job.generation}>{job.generation.slice(0, 8)}…</span>
-        {job.source_profile_id && <span title={sourceProfile ?? job.source_profile_id}>
+        {job.source_profile_id ? <span title={sourceProfile ?? job.source_profile_id}>
           {sourceProfile ?? "Profile " + shortRef(job.source_profile_id)}
-        </span>}
+        </span> : <small className="job-source-unavailable">Source profile unavailable</small>}
         {onOpenProfile && <button type="button" className="button compact job-profile-button" ref={profileButtonRef}
           onClick={onOpenProfile}>Open source profile</button>}
       </div>

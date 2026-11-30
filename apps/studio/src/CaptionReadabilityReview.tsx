@@ -34,7 +34,9 @@ export default function CaptionReadabilityReview({
   const visibleFindings = report?.findings.slice(0, 18) ?? [];
   const segments = useMemo(() => new Map(project.audio.transcript.map(segment => [segment.id, segment])),
     [project.audio.transcript]);
-  const reviewedCue = reviewed?.profileId === profile.id ? segments.get(reviewed.segmentId) : undefined;
+  const reviewedProfileMissing = reviewed && !project.deliverables.some(savedProfile => savedProfile.id === reviewed.profileId);
+  const reviewedForProfile = reviewed?.profileId === profile.id ? reviewed : undefined;
+  const reviewedCue = reviewedForProfile && segments.get(reviewedForProfile.segmentId);
   const reviewedInTake = reviewedCue && reviewedCue.voice_track_id === reviewed?.takeId;
   const reviewedSourceChanged = reviewed && reviewedCue && !sameDeliveryCaptionCue(reviewedCue, reviewed);
   const stillFlagged = reviewedCue && visibleFindings.some(finding => finding.segmentId === reviewedCue.id);
@@ -77,9 +79,11 @@ export default function CaptionReadabilityReview({
           <span>{profile.name}</span>
           <span>{dirty ? "Unsaved profile draft" : "Saved profile"} at r{project.revision}</span>
         </div>
-        {reviewed && !reviewedCue && <p className="caption-reading-empty" role="status">
-          {reviewed.profileId === profile.id ? "The selected cue is no longer saved."
-            : "The original output profile is unavailable. This check shows the selected profile."}
+        {reviewedProfileMissing && <p className="caption-reading-empty" role="status">
+          The original output profile is unavailable. This check shows the selected profile.
+        </p>}
+        {!reviewedProfileMissing && reviewedForProfile && !reviewedCue && <p className="caption-reading-empty" role="status">
+          The selected cue is no longer saved.
         </p>}
         {reviewedSourceChanged && <p className="caption-reading-empty" role="status">
           The cue has changed. This check shows the current saved source.
