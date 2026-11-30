@@ -220,7 +220,34 @@
 }
 .scene-timing-dialog > .button:hover { background: var(--tool-hover); }
 
-.timeline-seek { position: relative; }
+.timeline-seek { position: relative; display: flex; align-items: center; gap: 6px; }
+.timeline-locate-playhead {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-inline-size: 27px;
+  min-block-size: 27px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  background: var(--timeline-playhead);
+  color: var(--bg);
+}
+.timeline-locate-playhead[hidden] { display: none; }
+.timeline-locate-playhead:hover { border-color: currentColor; }
+@media (max-width: 670px) {
+  .timeline-locate-playhead { min-inline-size: 44px; min-block-size: 44px; }
+  .timeline-with-navigation[data-playhead-outside] .timeline-header { padding-block: 0; row-gap: 4px; }
+  .timeline-with-navigation[data-playhead-outside] .timeline-transport { gap: 4px; }
+}
+@media (forced-colors: active) {
+  .timeline-locate-playhead {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+}
 .timeline-seek-trigger {
   min-height: 25px;
   padding: 2px 6px;
