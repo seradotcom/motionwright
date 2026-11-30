@@ -85,6 +85,16 @@ async fn live_motion_wait_recovers_original_job_after_store_reopen() {
     let pair = reopened
         .original_production_receipt_pair(project.id, &job.root_request_id)
         .unwrap();
+    let start_context = &pair[0].payload["original_motion_reopen"];
+    assert_eq!(&pair[1].payload["original_motion_reopen"], start_context);
+    assert_eq!(start_context["index"], 0);
+    assert_eq!(start_context["source"]["request_id"], request_id.to_string());
+    assert_eq!(start_context["source"]["deliverable_id"], json!(profile));
+    assert_eq!(start_context["source"]["options"], json!(original_options(project)));
+    assert_eq!(start_context["source"]["total_frames"], 60);
+    let root_id = serde_json::from_value(start_context["source"]["root_id"].clone()).unwrap();
+    let root = reopened.root_operation_budget(project.id, root_id).unwrap();
+    assert_eq!(root.spent.render_frames, 60);
     let origin =
         authorize_original_motion_status(project, &stamp, &job.job_ref, job, &pair).unwrap();
     let receipts = reopened.production_receipts(project.id, 32).unwrap();
