@@ -181,6 +181,49 @@
 .source-relink-identity summary { min-block-size: 44px; align-content: center; }
 .source-relink-identity dl { display: grid; gap: 8px; margin: 0; }
 .source-relink-identity dd { margin: 0; overflow-wrap: anywhere; }
+.blender-source-inspector { min-inline-size: 0; padding: clamp(12px, 2vw, 18px); }
+.blender-source-inspector > button, .blender-source-inspector > fieldset > button {
+  justify-self: start;
+  min-block-size: 44px;
+}
+.blender-source-inspector button[aria-disabled="true"] {
+  color: var(--disabled-ink);
+  background: var(--disabled-fill);
+  cursor: default;
+}
+.blender-source-result, .blender-source-evidence { display: grid; gap: 10px; min-inline-size: 0; }
+.blender-source-result { inline-size: min(100%, 42rem); }
+.blender-source-evidence { padding-block-start: 10px; border-block-start: 1px solid var(--border-soft); }
+.blender-source-evidence :is(h5, p) { margin: 0; overflow-wrap: anywhere; }
+.blender-source-evidence h5 { justify-self: start; color: var(--text); font-size: 14px; font-weight: 650; }
+header.blender-source-evidence h5 { font-size: 17px; }
+.blender-source-evidence .source-relink-identity summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--text);
+}
+.blender-source-evidence summary::-webkit-details-marker { display: none; }
+.blender-source-evidence details[open] summary svg { transform: rotate(90deg); }
+.blender-source-inspector :is(h5, .production-error, summary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.blender-source-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr));
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.blender-source-facts > div { min-inline-size: 0; }
+.blender-source-facts dt { color: var(--muted); }
+.blender-source-facts dd { margin: 2px 0 0; color: var(--text); overflow-wrap: anywhere; }
+.blender-source-facts code { overflow-wrap: anywhere; }
+.blender-source-digest { grid-column: 1 / -1; }
+.blender-source-facts .blender-annotation { white-space: pre-wrap; }
 .production-diff-details summary { font-size: 11px; cursor: pointer; color: var(--muted); }
 .production-diff-details pre { max-height: 400px; overflow: auto; background: var(--bg); padding: 15px; font-size: 10px; line-height: 1.6; }
 .production-workspace button:disabled { cursor: default; }
