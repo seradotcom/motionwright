@@ -423,6 +423,16 @@ impl ProductionCoordinator {
         deliverable_id: Uuid,
         selected_id: Option<Uuid>,
     ) -> NativeResult<Option<CaptureSource>> {
+        self.read_saved_motion_source_with_wait(project, deliverable_id, selected_id, None)
+    }
+
+    fn read_saved_motion_source_with_wait(
+        &self,
+        project: &Project,
+        deliverable_id: Uuid,
+        selected_id: Option<Uuid>,
+        verifying_wait: Option<&ProductionReceipt>,
+    ) -> NativeResult<Option<CaptureSource>> {
         let mut selected: Option<(Uuid, SavedMotionReceiptContext)> = None;
         audio_analysis::receipt_history::visit_history(&self.service, project.id, true, |row| {
             if row.generation != project.generation
@@ -478,11 +488,33 @@ impl ProductionCoordinator {
         if segments.len() != base.segment_count || total != base.total_frames {
             return Err(invalid("Saved capture no longer matches the complete Film"));
         }
-        self.require_no_unresolved_scene_requests(
-            project.id,
-            &base.request_id,
-            SceneRequestFamily::Motion,
-        )?;
+        if let Some(wait) = verifying_wait {
+            let watermark = self
+                .service
+                .production_receipt_watermark(project.id)
+                .map_err(storage_error)?;
+            if has_unresolved_production_history(
+                |receipt| {
+                    receipt.request_id != wait.request_id
+                        && SceneRequestFamily::Motion
+                            .contains(&base.request_id, &receipt.request_id)
+                },
+                &watermark,
+                |before| {
+                    self.service
+                        .production_receipts_snapshot_page(project.id, &watermark, before, 256)
+                },
+                || self.service.production_receipt_watermark(project.id),
+            )? {
+                return Err(unresolved_production_receipt());
+            }
+        } else {
+            self.require_no_unresolved_scene_requests(
+                project.id,
+                &base.request_id,
+                SceneRequestFamily::Motion,
+            )?;
+        }
         let mut rows: BTreeMap<String, Vec<ProductionReceipt>> = BTreeMap::new();
         for index in 0..segments.len() {
             for suffix in ["plan", "apply", "render-start", "render-result", "verify"] {
@@ -645,6 +677,301 @@ impl ProductionCoordinator {
             base,
             receipt_id,
         }))
+    }
+
+    /// Verify the successful result of the original acknowledged job. All
+    /// provider calls on this path are reads against the existing budget.
+    pub async fn verify_completed_motion_wait(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        start_request_id: &str,
+        requested_job: &str,
+    ) -> NativeResult<Option<SavedMotionCaptureHint>> {
+        let _lease = FullMotionRenderLease::claim(&self.active_motion_projects, project_id)?;
+        let project = require_current(self, project_id, expected)?;
+        let (request, suffix) = start_request_id
+            .rsplit_once(":motion:")
+            .ok_or_else(|| invalid("Original render start is missing"))?;
+        let index = suffix
+            .strip_suffix(":render-start")
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|index| {
+                *index < MAX_SEGMENTS
+                    && start_request_id == format!("{request}:motion:{index}:render-start")
+            })
+            .ok_or_else(|| invalid("Original render start is invalid"))?;
+        let prefix = format!("{request}:motion:{index}");
+        let stamp = motionwright_service::NativeProductionAdmissionScope {
+            project_id,
+            generation: project.generation,
+            revision: project.revision,
+            branch_id: project.active_branch,
+        };
+        let Some(wait) = self
+            .service
+            .pending_native_receipt(stamp)
+            .map_err(storage_error)?
+        else {
+            return self
+                .saved_motion_capture_for_job(project_id, expected, start_request_id, requested_job)
+                .map(|inventory| inventory.capture);
+        };
+        let status_prefix = format!("{prefix}:render-status:");
+        if wait.command != "driver.motion-canvas.render.status"
+            || wait.stage != "outcome_unknown"
+            || wait.payload["observation"] != MOTION_RENDER_WAIT_RECEIPT
+            || wait.payload["job_ref"].as_str() != Some(requested_job)
+            || !wait
+                .request_id
+                .strip_prefix(&status_prefix)
+                .is_some_and(|poll| {
+                    poll.parse::<u32>()
+                        .is_ok_and(|value| value.to_string() == poll)
+                })
+        {
+            return Err(invalid(
+                "The saved wait does not belong to this original job",
+            ));
+        }
+        let first = self
+            .service
+            .original_production_receipt_pair(
+                project_id,
+                &format!("{request}:motion:0:render-start"),
+            )
+            .map_err(storage_error)?;
+        let [first_dispatch, first_ack] = first.as_slice() else {
+            return Err(invalid("The original full capture start is missing"));
+        };
+        let context = SavedMotionReceiptContext::from_receipt(first_ack)?
+            .ok_or_else(|| invalid("The original render has no retained Film"))?;
+        if SavedMotionReceiptContext::from_receipt(first_dispatch)?.as_ref() != Some(&context)
+            || context.index != 0
+            || context.source.request_id != request
+            || index + 1 != context.source.segment_count
+        {
+            return Err(invalid(
+                "The saved attempt does not cover a complete output",
+            ));
+        }
+        let base = context.source;
+        base.check(self, &project)?;
+        let segments = plan_motion_canvas_segments_with(
+            &project,
+            base.deliverable_id,
+            &base.options,
+            saved_segment_planning(&base.schema),
+        )?;
+        let total = segments.iter().try_fold(0_u64, |total, segment| {
+            total
+                .checked_add(segment.frame_count)
+                .ok_or_else(|| invalid("Original frame count exceeds its bound"))
+        })?;
+        if segments.len() != base.segment_count || total != base.total_frames {
+            return Err(invalid(
+                "The saved Film no longer matches the original frame range",
+            ));
+        }
+
+        let mut rows = BTreeMap::new();
+        for step in ["plan", "apply", "render-start"] {
+            let key = format!("{prefix}:{step}");
+            let mut pair = self
+                .service
+                .original_production_receipt_pair(project_id, &key)
+                .map_err(storage_error)?;
+            pair.reverse();
+            rows.insert(key, pair);
+        }
+        let segment = &segments[index];
+        let (_, planned) = original(
+            &rows,
+            &base,
+            &project,
+            &format!("{prefix}:plan"),
+            "driver.motion-canvas.composition.plan",
+            json!({"film":segment.film,"budget":saved_plan_budget(&base.schema)}),
+            false,
+        )?;
+        let plan_ref = reference(planned, "/plan_ref")?;
+        let (_, applied) = original(
+            &rows,
+            &base,
+            &project,
+            &format!("{prefix}:apply"),
+            "driver.motion-canvas.composition.apply",
+            json!({"plan_ref":plan_ref,"dry_run":false}),
+            true,
+        )?;
+        if applied["applied"] != true || applied["execution_status"] != "completed" {
+            return Err(invalid("The original Film application is unconfirmed"));
+        }
+        let fingerprint = reference(applied, "/fingerprint")?;
+        let (start, job) = original(
+            &rows,
+            &base,
+            &project,
+            start_request_id,
+            "driver.motion-canvas.render.start",
+            json!({"expected_fingerprint":fingerprint,
+                "profile":{"first_frame":0,"end_frame_exclusive":segment.frame_count,
+                "scale":"full","transparent":false,"timeout_ms":MOTION_RENDER_TIMEOUT_MS}}),
+            true,
+        )?;
+        let provider_generation = motion_render_generation(start.payload.get("result"))?;
+        require_acknowledged_motion_job(job, requested_job, "recovery start")?;
+        if wait.payload["start_receipt_id"] != json!(start.id)
+            || wait.payload["provider_generation"].as_u64() != Some(provider_generation)
+            || wait.request_sha256
+                != request_digest(&wait.command, &json!({"job_ref":requested_job}))?
+        {
+            return Err(invalid(
+                "The saved wait has different original render provenance",
+            ));
+        }
+        let root = self
+            .service
+            .root_operation_budget(project_id, base.root_id)
+            .map_err(storage_error)?;
+        let key = operation_key(&project, base.deliverable_id);
+        if root.operation_key != key
+            || root.generation != project.generation
+            || root.revision != project.revision
+        {
+            return Err(invalid(
+                "The saved wait has a different original accounting root",
+            ));
+        }
+        let scene_ids = segments
+            .iter()
+            .flat_map(|segment| segment.scene_ids.iter().copied())
+            .collect::<Vec<_>>();
+        let mut isolated = self.clone();
+        isolated.motion_budget_roots = Default::default();
+        isolated
+            .motion_budget_roots
+            .lock()
+            .map_err(|_| backend("Original accounting custody is unavailable"))?
+            .insert(
+                key,
+                RetainedMotionRoot {
+                    root,
+                    store_session: store_session_identity(&self.service),
+                    connection_identity: base.connection_identity.clone(),
+                    source_digest: request_digest(
+                        "motion-canvas.original-film-options",
+                        &json!(base.options),
+                    )?,
+                    scope: MotionRootBudgetScope {
+                        root_id: base.root_id,
+                        max_render_frames: 0,
+                        max_frame_bytes: 0,
+                        mlt_route: None,
+                        mlt: None,
+                        audio_analysis: false,
+                    },
+                    render_digest: None,
+                    direct_mlt_scene_scope: None,
+                },
+            );
+        let scoped = isolated.with_motion_scene_boundary_plan(
+            &project,
+            base.deliverable_id,
+            &base.options,
+            &scene_ids,
+            saved_segment_planning(&base.schema),
+        )?;
+
+        let status = scoped
+            .client
+            .execute(&wait.command, json!({"job_ref":requested_job}), false)
+            .await?
+            .value;
+        require_motion_render_generation(Some(&status), provider_generation)?;
+        let data = &status["data"];
+        require_acknowledged_motion_job(data, requested_job, "recovery status")?;
+        match data["state"].as_str() {
+            Some("queued" | "starting" | "rendering") => return Ok(None),
+            Some("succeeded")
+                if data["artifact"]["frame_count"].as_u64() == Some(segment.frame_count) => {}
+            _ => {
+                return Err(invalid(
+                    "The provider did not report matching complete frames for this original job",
+                ));
+            }
+        }
+        if self
+            .service
+            .pending_native_receipt(stamp)
+            .map_err(storage_error)?
+            .as_ref()
+            != Some(&wait)
+        {
+            return Err(unresolved_production_receipt());
+        }
+        let result = scoped
+            .execute_with_receipt_origin_context(
+                project_id,
+                expected,
+                &format!("{prefix}:render-result"),
+                ("driver.motion-canvas.render.result", false),
+                json!({"job_ref":requested_job}),
+                Some(ReceiptDispatchContext::MotionObservation {
+                    generation: provider_generation,
+                    saved: None,
+                }),
+            )
+            .await?
+            .into_legacy_value();
+        let data = response_data(&result)?;
+        require_acknowledged_motion_job(data, requested_job, "recovery result")?;
+        if data["state"] != "succeeded"
+            || data["artifact"]["frame_count"].as_u64() != Some(segment.frame_count)
+            || data["artifact"]["manifest_sha256"]
+                .as_str()
+                .is_none_or(|digest| !is_sha256(digest))
+        {
+            return Err(invalid(
+                "The original result lacks its complete frame manifest",
+            ));
+        }
+        let context = SavedMotionReceiptContext::new(&base, index);
+        let verify_key = format!("{prefix}:verify");
+        scoped
+            .execute_with_receipt_origin_context(
+                project_id,
+                expected,
+                &verify_key,
+                (VERIFY, false),
+                json!({"plan_ref":plan_ref,"job_ref":requested_job}),
+                Some(ReceiptDispatchContext::MotionObservation {
+                    generation: provider_generation,
+                    saved: Some(context),
+                }),
+            )
+            .await?;
+        let watermark = self
+            .service
+            .production_receipt_watermark(project_id)
+            .map_err(storage_error)?;
+        let saved = self
+            .read_saved_motion_source_with_wait(&project, base.deliverable_id, None, Some(&wait))?
+            .ok_or_else(|| invalid("The original Film capture is incomplete"))?;
+        let proof = self
+            .service
+            .latest_production_receipt(project_id, &verify_key)
+            .map_err(storage_error)?
+            .ok_or_else(|| invalid("The new original verification receipt is missing"))?;
+        recovery::validate_saved_motion_proof(
+            &self.client.connection().output_root,
+            &saved.evidence,
+        )?;
+        self.check_saved_motion_snapshot(&project, expected, &watermark)?;
+        self.service
+            .close_verified_motion_wait(&wait, proof.id, &watermark)
+            .map_err(storage_error)?;
+        saved.hint().map(Some)
     }
 
     pub fn saved_motion_capture_for_job(
@@ -890,16 +1217,22 @@ impl ProductionCoordinator {
             .motion_budget_roots
             .lock()
             .map_err(|_| backend("Original accounting custody is unavailable"))?;
-        if let Some(prior) = cache.get(&key) {
+        if let Some(prior) = cache.get_mut(&key) {
             prior.require_original_owner(&self.service, self.client.connection())?;
             if prior.root.root_id != root.root_id
                 || prior.source_digest != source_digest
-                || prior.render_digest.as_ref() != Some(&digest)
+                || prior
+                    .render_digest
+                    .as_ref()
+                    .is_some_and(|previous| previous != &digest)
             {
                 return Err(invalid(
                     "Saved capture cannot replace another retained original",
                 ));
             }
+            prior.render_digest = Some(digest.clone());
+            prior.scope = scope;
+            prior.direct_mlt_scene_scope = direct_mlt_scene_scope;
         } else {
             if cache.len() >= MAX_RETAINED_MOTION_ROOTS {
                 return Err(invalid(

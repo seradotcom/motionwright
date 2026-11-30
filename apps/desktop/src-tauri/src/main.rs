@@ -2973,6 +2973,59 @@ async fn saved_motion_capture_inventory(
     Ok(result)
 }
 
+#[tauri::command]
+async fn verify_saved_motion_wait(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: SavedMotionInventoryRequest,
+) -> Result<Option<motionwright_native::production::SavedMotionCaptureHint>, String> {
+    let job = request.job.ok_or("Choose the original render job.")?;
+    if request.deliverable_id.is_some() {
+        return Err("Choose one original render job.".into());
+    }
+    let project = state
+        .service
+        .project(request.project_id)
+        .map_err(sanitized)?;
+    if project.generation != request.generation || project.revision != request.revision {
+        return Err("Saved capture source changed; reopen the current project.".into());
+    }
+    let _preparation = state
+        .av_review
+        .admit_preparation()
+        .ok_or("Saved capture read capacity is busy; retry after current readers finish.")?;
+    let path = selected_connection_path(&state, project.id)?
+        .ok_or("Select the original Semwright owner connection to verify its output.")?;
+    let connection = ProductionConnection::load(&path).map_err(sanitized)?;
+    let identity = connection.identity().map_err(sanitized)?;
+    let coordinator = ProductionCoordinator::with_receipt_custody(
+        state.service.clone(),
+        connection,
+        &state.production_receipt_custody,
+    )
+    .map_err(sanitized)?;
+    owner.begin_phase()?;
+    let capture = coordinator
+        .verify_completed_motion_wait(
+            project.id,
+            &project.stamp(),
+            &job.start_request_id,
+            &job.job_ref,
+        )
+        .await
+        .map_err(sanitized)?;
+    owner.begin_phase()?;
+    saved_motion_read_still_current(
+        &state,
+        project.id,
+        project.generation,
+        project.revision,
+        &path,
+        &identity,
+    )?;
+    Ok(capture)
+}
+
 fn saved_motion_read_still_current(
     state: &AppState,
     project_id: Uuid,
@@ -5811,6 +5864,7 @@ fn main() {
             render_motion_canvas,
             saved_motion_capture_inventory,
             recover_saved_motion_capture,
+            verify_saved_motion_wait,
             render_motion_canvas_window,
             preflight_multi_segment_mlt_readiness,
             assemble_av_master,

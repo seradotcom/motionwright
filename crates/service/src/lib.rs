@@ -1456,6 +1456,33 @@ impl StudioService {
         Ok(NativeProductionAdmission { scope, blocked })
     }
 
+    pub fn pending_native_receipt(
+        &self,
+        scope: NativeProductionAdmissionScope,
+    ) -> StorageResult<Option<ProductionReceipt>> {
+        Ok(self
+            .store
+            .lock()
+            .native_production_admission_blocker(
+                scope.project_id,
+                scope.generation,
+                scope.branch_id,
+                scope.revision,
+            )?
+            .map(|(receipt, _)| receipt))
+    }
+
+    pub fn close_verified_motion_wait(
+        &self,
+        wait: &ProductionReceipt,
+        verification_id: Uuid,
+        expected_head: &ProductionReceiptWatermark,
+    ) -> StorageResult<()> {
+        self.store
+            .lock()
+            .close_verified_motion_wait(wait, verification_id, expected_head)
+    }
+
     /// Snapshot the locally persisted production receipt stream independently
     /// from the creative project's generation/revision.
     pub fn production_receipt_watermark(

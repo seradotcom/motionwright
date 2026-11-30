@@ -1435,6 +1435,18 @@ export async function readSavedMotionJobCapture(
   return parseSavedMotionCaptureInventory(value, project, profile.id);
 }
 
+export async function verifySavedMotionWait(
+  project: Project, job: Pick<ProductionJobProjection, "job_ref" | "root_request_id" | "source_profile_id">,
+): Promise<SavedMotionCaptureHint | null> {
+  const profile = project.deliverables.find(item => item.id === job.source_profile_id);
+  if (!isTauri() || !profile) throw new Error("The original capture profile is unavailable.");
+  const value = await invoke<unknown>("verify_saved_motion_wait", { request: {
+    project_id: project.id, generation: project.generation, revision: project.revision,
+    job: { job_ref: job.job_ref, start_request_id: job.root_request_id },
+  } });
+  return value === null ? null : parseSavedMotionCaptureHint(value, project, profile.id);
+}
+
 export async function recoverSavedMotionCapture(project:Project,deliverableId:string,hint:SavedMotionCaptureHint,
   beforeRead?:NativeDeliveryDispatchCheck):Promise<MotionCanvasRenderEvidence>{
   if(!isTauri())throw new Error("Saved captures require the Motionwright desktop runtime.");
