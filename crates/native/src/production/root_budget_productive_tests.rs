@@ -511,6 +511,230 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
     );
 }
 
+#[tokio::test]
+#[ignore = "requires a disposable project, a read-only Media mount and a live Motion Canvas provider"]
+async fn live_motion_resumes_after_managed_font_import() {
+    use motionwright_domain::{Change, FontRight, RightsStatus};
+
+    const FAMILY: &str = "Montserrat";
+    const FONT: &[u8] =
+        include_bytes!("../../../manim-profile/tests/fixtures/Montserrat-variable.ttf");
+    const FONT_SHA: &str = "0f7b311b2f3279e4eef9b2f968bcdbab6e28f4daeb1f049f4f278a902bcd82f7";
+
+    println!("live-motion-wait-phase=setup");
+    assert_eq!(hex::encode(Sha256::digest(FONT)), FONT_SHA);
+    let database = std::env::var_os("MOTIONWRIGHT_LIVE_WAIT_DATABASE").unwrap();
+    let db = Path::new(&database);
+    let media = PathBuf::from(std::env::var_os("MOTIONWRIGHT_LIVE_WAIT_MEDIA").unwrap());
+    let connection_path = std::env::var_os("MOTIONWRIGHT_LIVE_WAIT_CONNECTION").unwrap();
+    let connection = ProductionConnection::load(Path::new(&connection_path)).unwrap();
+    let service = StudioService::open(db).unwrap();
+    let initial = service.projects(2).unwrap().remove(0);
+    let font_file = db.with_extension("fixture-font.ttf");
+    std::fs::write(&font_file, FONT).unwrap();
+    let mut project = service
+        .import_asset_file(
+            initial.id,
+            &initial.stamp(),
+            "import-recovery-font",
+            &font_file,
+            "Montserrat variable".into(),
+            "font/ttf".into(),
+        )
+        .unwrap()
+        .project;
+    let asset = project
+        .assets
+        .iter()
+        .find(|asset| asset.content_sha256.as_deref() == Some(FONT_SHA))
+        .unwrap();
+    let mut visual_language = project.visual_language.clone();
+    visual_language.fonts.push(FontRight {
+        family: FAMILY.into(),
+        source: format!("asset:{}", asset.id),
+        rights_status: RightsStatus::Cleared,
+    });
+    project = service
+        .apply(
+            project.id,
+            &project.stamp(),
+            "authorize-recovery-font",
+            &Change::SetVisualLanguage { visual_language },
+        )
+        .unwrap()
+        .project;
+    let scene_id = project.scenes[0].id;
+    let styles = project.scenes[0]
+        .nodes
+        .iter()
+        .filter(|node| node.kind == "text")
+        .map(|node| {
+            let mut style = node.style.clone();
+            style.font_family = Some(FAMILY.into());
+            (node.id, style)
+        })
+        .collect::<Vec<_>>();
+    assert!(!styles.is_empty());
+    for (node_id, style) in styles {
+        project = service
+            .apply(
+                project.id,
+                &project.stamp(),
+                &format!("set-recovery-font:{node_id}"),
+                &Change::UpdateCanvasStyle {
+                    scene_id,
+                    node_id,
+                    style,
+                },
+            )
+            .unwrap()
+            .project;
+    }
+    let profile = project.deliverables[0].id;
+    let stamp = project.stamp();
+    let request = Uuid::new_v4().to_string();
+    let mut options = original_options(&project);
+    options.font_family = FAMILY.into();
+    assert_eq!(
+        service
+            .verified_brand_font(project.id, &stamp, FAMILY)
+            .unwrap()
+            .bytes
+            .as_slice(),
+        FONT,
+    );
+
+    let open_coordinator = |service: StudioService, custody: &ProductionFontStagingCustody| {
+        let root = semwright_platform_services::filesystem()
+            .open_root(&media, false, true)
+            .unwrap();
+        ProductionCoordinator::new(service, connection.clone())
+            .unwrap()
+            .with_retained_brand_font_media_root(
+                ProductionFontStagingScope::new(project.id, stamp.clone(), &request).unwrap(),
+                media.clone(),
+                root,
+                custody,
+                ProductionFontInvocationKind::Full,
+            )
+            .unwrap()
+    };
+    let prefix = format!("{request}:motion:0");
+    let import_key = format!("{prefix}:font-import:0");
+    let inspect_key = format!("{prefix}:font-project-inspect");
+    let start_key = format!("{prefix}:render-start");
+    let plan_key = format!("{prefix}:plan");
+    println!("live-motion-wait-phase=font-import");
+    {
+        let custody = ProductionFontStagingCustody::default();
+        let (mut coordinator, _owner) = open_coordinator(service, &custody);
+        coordinator.motion_test_stop_after_fonts = true;
+        let stopped = coordinator
+            .render_motion_canvas_segments(project.id, &stamp, &request, profile, &options)
+            .await
+            .unwrap_err();
+        assert_eq!(stopped.code, ErrorCode::Timeout);
+    }
+
+    println!("live-motion-wait-phase=reopen");
+    let reopened = StudioService::open(db).unwrap();
+    let original_import = reopened
+        .original_production_receipt_pair(project.id, &import_key)
+        .unwrap();
+    let original_inspect = reopened
+        .original_production_receipt_pair(project.id, &inspect_key)
+        .unwrap();
+    assert_eq!(original_import.len(), 2);
+    assert_eq!(original_import[1].payload["font_qualification"], "admitted");
+    assert_eq!(original_inspect.len(), 2);
+    assert!(
+        reopened
+            .original_production_receipt_pair(project.id, &plan_key)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        reopened
+            .original_production_receipt_pair(project.id, &start_key)
+            .unwrap()
+            .is_empty()
+    );
+    let root_id = serde_json::from_value(
+        original_inspect[0].payload["original_motion_reopen"]["source"]["root_id"].clone(),
+    )
+    .unwrap();
+    assert_eq!(
+        reopened
+            .root_operation_budget(project.id, root_id)
+            .unwrap()
+            .spent
+            .render_frames,
+        0
+    );
+
+    println!("live-motion-wait-phase=recover-frames");
+    {
+        let custody = ProductionFontStagingCustody::default();
+        let (coordinator, _owner) = open_coordinator(reopened.clone(), &custody);
+        let inventory = coordinator
+            .saved_motion_capture_inventory(project.id, &stamp, profile)
+            .unwrap();
+        assert!(inventory.capture.is_none());
+        let saved = inventory.continuation.unwrap();
+        assert_eq!(saved.receipt_id, original_inspect[1].id);
+        assert_eq!((saved.completed_segments, saved.segment_count), (0, 1));
+        let capture = coordinator
+            .continue_saved_motion_capture(project.id, &stamp, profile, &request, saved.receipt_id)
+            .await
+            .unwrap();
+        assert_eq!(capture.evidence().segments[0].frame_count, 60);
+        assert_eq!(
+            capture.evidence().segments[0].verification["report"]["support_level"],
+            "native"
+        );
+        assert_eq!(capture.options().font_family, FAMILY);
+    }
+    assert_eq!(
+        reopened
+            .root_operation_budget(project.id, root_id)
+            .unwrap()
+            .spent
+            .render_frames,
+        60
+    );
+    assert_eq!(
+        reopened
+            .original_production_receipt_pair(project.id, &import_key)
+            .unwrap(),
+        original_import
+    );
+    assert_eq!(
+        reopened
+            .original_production_receipt_pair(project.id, &inspect_key)
+            .unwrap(),
+        original_inspect
+    );
+    assert_eq!(
+        reopened
+            .original_production_receipt_pair(project.id, &start_key)
+            .unwrap()
+            .len(),
+        2
+    );
+    drop(reopened);
+    let coordinator =
+        ProductionCoordinator::new(StudioService::open(db).unwrap(), connection.clone()).unwrap();
+    assert_eq!(
+        coordinator
+            .saved_motion_capture_inventory(project.id, &stamp, profile)
+            .unwrap()
+            .capture
+            .unwrap()
+            .frame_count,
+        60
+    );
+}
+
 fn original_render_request() -> Value {
     json!({
         "expected_fingerprint": "a".repeat(64),

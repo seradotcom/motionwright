@@ -3165,6 +3165,8 @@ pub struct ProductionCoordinator {
     motion_wait_test_poll_limit: Option<u32>,
     #[cfg(all(test, unix))]
     motion_test_stop_after_apply: Option<usize>,
+    #[cfg(all(test, unix))]
+    motion_test_stop_after_fonts: bool,
 }
 
 impl ProductionCoordinator {
@@ -3199,6 +3201,8 @@ impl ProductionCoordinator {
             motion_wait_test_poll_limit: None,
             #[cfg(all(test, unix))]
             motion_test_stop_after_apply: None,
+            #[cfg(all(test, unix))]
+            motion_test_stop_after_fonts: false,
         })
     }
 
@@ -3943,6 +3947,13 @@ impl ProductionCoordinator {
             self.resumed_motion_fonts == Some(index),
         )
         .await?;
+        #[cfg(all(test, unix))]
+        if self.motion_test_stop_after_fonts {
+            return Err(unconfirmed_started_motion_render(Error::new(
+                ErrorCode::Timeout,
+                "Render interrupted after preparing fonts",
+            )));
+        }
 
         self.revalidate_retained_brand_font_staging()?;
         let fonts_micros = motion_canvas_window::elapsed_micros(phase_started);
