@@ -19,12 +19,21 @@ on:
       - "crates/native/**"
       - ".github/workflows/canonical-film.yml"
   workflow_dispatch:
+    inputs:
+      installed_branch_comparison:
+        description: Observe two saved branch differences in the retained Linux package
+        type: boolean
+        default: false
+      expected_observer_sha:
+        description: Exact revision of the observation method
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   canonical-film:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.installed_branch_comparison }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -51,3 +60,101 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-native --lib product_hero_native_api_binds_the_selected_definition_and_layout
       - name: Canonical Film clippy
         run: cargo clippy --locked --jobs 2 -p motionwright-native --all-targets -- -D warnings
+
+
+  installed-branch-comparison:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_branch_comparison }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: observer
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: candidate
+          ref: ccda66a85952ff44d8d5a3fd59cf86234af5c595
+          persist-credentials: false
+      - name: Validate the selected observer
+        env:
+          OBSERVER_SHA: ${{ inputs.expected_observer_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = seradotcom/motionwright
+          test "$GITHUB_REF" = refs/heads/verify/installed-branch-comparison
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$OBSERVER_SHA" = "$GITHUB_SHA"
+          test "$(git -C observer rev-parse HEAD)" = "$OBSERVER_SHA"
+          test -z "$(git -C observer status --porcelain)"
+          python3 -B observer/tooling/tests/test_installed_branch_comparison.py -v
+      - name: Authenticate the retained AppImage archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -B - <<'PY_ARTIFACT'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          def api(route):
+              result = subprocess.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{route}"],
+                                      check=True, capture_output=True, timeout=30)
+              return json.loads(result.stdout)
+
+          identity = Path("observer/tooling/installed_branch_comparison_package.json")
+          receipt = json.loads(identity.read_text(encoding="utf-8"))
+          source = "ccda66a85952ff44d8d5a3fd59cf86234af5c595"
+          run = api("actions/runs/46579721540")
+          if (run["id"], run["run_attempt"], run["head_sha"], run["event"], run["conclusion"]) != (
+                  46579721540, 1, source, "workflow_dispatch", "success"):
+              raise SystemExit("The retaining run is not the successful exact package build")
+          artifact = api(f"actions/artifacts/{receipt['artifact_id']}")
+          expected = (
+              receipt["artifact_id"], "motionwright-linux-candidate", False,
+              receipt["zip"]["bytes"], "sha256:" + receipt["zip"]["sha256"], 46579721540, source,
+          )
+          if (artifact["id"], artifact["name"], artifact["expired"], artifact["size_in_bytes"],
+              artifact["digest"], artifact["workflow_run"]["id"], artifact["workflow_run"]["head_sha"]) != expected:
+              raise SystemExit("GitHub artifact metadata differs from the reviewed archive identity")
+          archive = Path(os.environ["RUNNER_TEMP"]) / "original-candidate.zip"
+          with archive.open("xb") as stream:
+              subprocess.run(
+                  ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{artifact['id']}/zip"],
+                  stdout=stream, timeout=180, check=True,
+              )
+          PY_ARTIFACT
+      - name: Install isolated desktop observation prerequisites
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          bash tooling/ci_linux_candidate_apt.sh --no-install-recommends \
+            libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libgtk-3-0t64 \
+            python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 at-spi2-core \
+            xvfb xauth x11-utils dbus-x11 xdotool
+      - name: Compare a saved alternative in the installed desktop
+        run: |
+          set -euo pipefail
+          bash observer/tooling/run_installed_branch_comparison.sh \
+            "$RUNNER_TEMP/original-candidate.zip" "$GITHUB_WORKSPACE/candidate" \
+            "$GITHUB_WORKSPACE/observer/tooling/installed_branch_comparison_package.json" \
+            "$RUNNER_TEMP/branch-comparison-desktop"
+      - name: Retain synthetic desktop observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installed-branch-comparison-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/branch-comparison-desktop/readback.original.json
+            ${{ runner.temp }}/branch-comparison-desktop/readback.stderr.original.log
+            ${{ runner.temp }}/branch-comparison-desktop/readback.stdout.original.log
+            ${{ runner.temp }}/branch-comparison-desktop/observations/*.json
+            ${{ runner.temp }}/branch-comparison-desktop/observations/*.log
+            ${{ runner.temp }}/branch-comparison-desktop/observations/comparison.original.png
