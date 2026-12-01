@@ -1,0 +1,87 @@
+import copy
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import UUID
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from observe_installed_branch_comparison import BRANCH, authored_inputs, sqlite_state
+
+
+class BranchComparisonInputs(unittest.TestCase):
+    def setUp(self):
+        path = self.enterContext(tempfile.TemporaryDirectory())
+        self.database = Path(path) / "project.sqlite"
+        self.writer = sqlite3.connect(self.database)
+        self.addCleanup(self.writer.close)
+        self.writer.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE projects(id, generation, revision, document_json);
+            CREATE TABLE events(event_id, project_id, revision, kind, payload_json, created_at);
+            CREATE TABLE receipts(project_id, request_id, result_json);
+            CREATE TABLE production_receipts(receipt_id);
+        """)
+        project, generation, active, branch, marker, lock = [str(UUID(int=i)) for i in range(1, 7)]
+        self.initial = dict(id=project, generation=generation, active_branch=active, revision=0)
+        self.writer.execute("INSERT INTO projects VALUES (?, ?, 0, ?)",
+                            (project, generation, json.dumps(self.initial)))
+        self.writer.commit()
+        self.start = sqlite_state(self.database)
+        scene = {"name": "Scene 1"}
+        marker_time = {"num": "0", "den": "1"}
+        self.changes = [
+            {"type": "add_scene"},
+            {"type": "create_branch", "name": BRANCH},
+            {"type": "set_lock", "kind": "style", "resource": "project:" + project},
+            {"type": "add_marker", "at": marker_time, "label": "Marker 1"},
+        ]
+        self.current = dict(
+            self.initial, revision=4, scenes=[scene],
+            branches=[{"id": active}, {"id": branch, "name": BRANCH, "parent_branch": active,
+                                      "base_revision": 1, "head_revision": 1}],
+            branch_workspaces=[{"branch_id": branch, "current_state": {"scenes": [scene], "markers": [], "locks": []}}],
+            markers=[{"id": marker, "label": "Marker 1", "at": marker_time}],
+            locks=[{"id": lock, "kind": "style", "resource": "project:" + project}],
+        )
+        self.writer.execute("UPDATE projects SET revision=4, document_json=?", (json.dumps(self.current),))
+        self.writer.executemany(
+            "INSERT INTO events VALUES(?, ?, ?, 'change', ?, 'synthetic')",
+            [(rev, project, rev, json.dumps(change)) for rev, change in enumerate(self.changes, 1)],
+        )
+        self.writer.executemany("INSERT INTO receipts VALUES (?, ?, 'synthetic')",
+                                [(project, "request-" + str(rev)) for rev in range(1, 5)])
+        self.writer.commit()
+
+    def test_live_wal_and_closed_readback_identify_the_same_edit(self):
+        before = sqlite_state(self.database)
+        self.assertEqual(authored_inputs(self.start, before)["observed_revision"], 4)
+        self.assertEqual(authored_inputs(self.start, before)["marker_id"], self.current["markers"][0]["id"])
+        self.assertEqual(authored_inputs(self.start, before)["lock_id"], self.current["locks"][0]["id"])
+        self.writer.close()
+        self.assertEqual(sqlite_state(self.database), before)
+
+    def test_alternative_with_the_same_marker_is_rejected(self):
+        altered = copy.deepcopy(sqlite_state(self.database))
+        altered["document"]["branch_workspaces"][0]["current_state"]["markers"] = self.current["markers"]
+        with self.assertRaisesRegex(ValueError, "same scene and neither"):
+            authored_inputs(self.start, altered)
+
+    def test_journal_must_identify_the_same_authored_inputs(self):
+        self.changes[2]["resource"] = "project:" + str(UUID(int=8))
+        self.writer.execute("UPDATE events SET payload_json=? WHERE revision=3", (json.dumps(self.changes[2]),))
+        self.writer.commit()
+        with self.assertRaisesRegex(ValueError, "style lock disagrees"):
+            authored_inputs(self.start, sqlite_state(self.database))
+
+    def test_unexpected_native_receipt_is_rejected(self):
+        self.writer.execute("INSERT INTO production_receipts VALUES ('unexpected')")
+        self.writer.commit()
+        with self.assertRaisesRegex(ValueError, "production receipt"):
+            sqlite_state(self.database)
+
+
+if __name__ == "__main__":
+    unittest.main()
