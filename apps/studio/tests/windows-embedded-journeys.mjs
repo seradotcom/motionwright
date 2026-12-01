@@ -211,6 +211,9 @@ try {
   await media.getByLabel("Local asset path", { exact: true }).fill(source);
   await button(media, "Import").press("Enter");
   await check(revision).toHaveText("r1");
+  const importedAsset = media.getByRole("heading", { name: "studio-smoke-portrait.png", exact: true });
+  await check(importedAsset).toBeFocused();
+  await check(importedAsset).toBeInViewport();
   const findAssets = media.getByRole("searchbox", { name: "Find assets", exact: true });
   await findAssets.fill("Absent original");
   await check(media.getByRole("status").filter({ hasText: "No matching assets." })).toBeVisible();

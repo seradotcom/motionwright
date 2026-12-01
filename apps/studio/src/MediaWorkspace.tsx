@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, ArrowUpRight, AudioLines, Box, File, FileText, Film, FolderOpen, Image, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, ArrowUpRight, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Plus, Search, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPreviewSupported } from "./assetPreview";
 import { normalizeEditorSearch } from "./editorCommandSearch";
@@ -9,7 +9,7 @@ import "./media-workspace.css";
 type MediaFileSelection = { query: string; assetType: string; assetId: string };
 export type MediaAssetSelection = MediaFileSelection & { capsuleId: string };
 export type MediaDependencySelection = MediaFileSelection & { launcher: "notice" | "preview" };
-export type ImportedMedia = { name: string; mediaType: string };
+export type ImportedMedia = { name: string; mediaType: string; assetId: string | null };
 
 export interface AssetDescription {
   asset: Asset;
@@ -88,11 +88,6 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     else if (restoredSource) onRestoredSource?.();
   }, [openImporter, originalAssetId, assets, restoredSelection, restoredDependency, restoredSource, onRestoredSource, onRestoredDependency]);
   useLayoutEffect(() => {
-    if (busy || importOpen || !focusAfterImport.current) return;
-    focusAfterImport.current = false;
-    (returnLauncher.current ?? importLauncher.current)?.focus();
-  }, [busy, importOpen]);
-  useLayoutEffect(() => {
     if (!revealDetail.current) return;
     revealDetail.current = false;
     focusDetail();
@@ -108,6 +103,25 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     });
   }, [assets, currentType, query]);
   const selected = visible.find(item => item.asset.id === selectedId) ?? visible[0];
+  useLayoutEffect(() => {
+    if (busy || importOpen || !focusAfterImport.current) return;
+    const id = lastImported.current?.assetId;
+    if (id && assets.some(item => item.asset.id === id)) {
+      const hiddenByFilters = !visible.some(item => item.asset.id === id);
+      if (hiddenByFilters || selectedId !== id) {
+        if (hiddenByFilters) {
+          setQuery("");
+          setType("");
+        }
+        setSelectedId(id);
+        return;
+      }
+    }
+    focusAfterImport.current = false;
+    if (returnLauncher.current) returnLauncher.current.focus();
+    else if (id && selected?.asset.id === id) focusDetail();
+    else importLauncher.current?.focus();
+  }, [assets, busy, importOpen, selected, selectedId, visible]);
   const previewable = selected ? assetPreviewSupported(selected.asset) : false;
   const SelectedGlyph = selected ? assetKinds[assetKind(selected.asset.media_type)] : null;
   const sourceCapsules = selected && onOpenNativeSource ? project.production_design?.capsules.filter(capsule =>
@@ -220,8 +234,9 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
               selectedRow.current?.focus({ preventScroll: true });
               selectedRow.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
             }}><ArrowUp size={14} aria-hidden="true" /> Back to selected file</button>
-            {selected.asset.content_sha256 && <details>
-              <summary>Source digest</summary><code>{selected.asset.content_sha256}</code>
+            {selected.asset.content_sha256 && <details className="detail-disclosure media-digest">
+              <summary><ChevronRight size={14} aria-hidden="true" /> Source digest</summary>
+              <code>{selected.asset.content_sha256}</code>
             </details>}
           </section>}
         </div>}

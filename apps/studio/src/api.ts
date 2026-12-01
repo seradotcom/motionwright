@@ -43,7 +43,7 @@ import { checkedBundlePlan } from "./projectBundleImport";
 import { graphUuid } from "./semanticGraph";
 import {
   importFileWithRetention, recoverFileImportWithRetention,
-  type FileImportTransport, type RetainedFileImport, type NativeCapsuleSourceSpec7,
+  type FileImportResult, type FileImportTransport, type RetainedFileImport, type NativeCapsuleSourceSpec7,
 } from "./fileImport";
 import { fixtureBootstrap } from "./fixture";
 import {verifiedCapturePngBytes,type CapturePngRequest} from "./captureSourcePreview";
@@ -452,14 +452,14 @@ const desktopFileImport: FileImportTransport = {
 
 export async function importAssetFile(
   project: Project, path: string, name?: string, mediaType?: string,
-): Promise<{ project: Project; retained: RetainedFileImport }> {
+): Promise<FileImportResult> {
   if (!isTauri()) throw new Error("Local asset import requires the Motionwright desktop runtime.");
   return importFileWithRetention(project, { kind: "asset", path, name, media_type: mediaType }, desktopFileImport);
 }
 
 export async function importVoiceFile(
   project: Project, path: string, label?: string,
-): Promise<{ project: Project; retained: RetainedFileImport }> {
+): Promise<FileImportResult> {
   if (!isTauri()) throw new Error("Measured voice import requires the Motionwright desktop runtime.");
   return importFileWithRetention(project, { kind: "voice", path, label }, desktopFileImport);
 }
@@ -467,7 +467,7 @@ export async function importVoiceFile(
 /** Dedicated atomic source import. No browser save or two-step asset/capsule fallback. */
 export async function importNativeCapsuleSourceFile(
   project: Project, path: string, spec: NativeCapsuleSourceSpec7, expectedSha256?: string,
-): Promise<{ project: Project; retained: RetainedFileImport }> {
+): Promise<FileImportResult> {
   if (!isTauri()) throw new Error("Saving a local native source requires the Motionwright desktop runtime.");
   return importFileWithRetention(project, { kind: "native_capsule_source", path, spec,
     ...(expectedSha256 !== undefined ? { expected_sha256: expectedSha256 } : {}) }, desktopFileImport);

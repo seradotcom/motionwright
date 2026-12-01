@@ -655,6 +655,73 @@ test("real portable handoff preserves authored audio, isolates an old import req
   observations.behaviorAssertionsCompleted = true;
 });
 
+test("Media reveals the exact imported asset after a concurrent same-name import", async ({ page, imports }, info) => {
+  const { service, peers, project, cleanup, observations } = imports;
+  const name = "Storyboard reference.svg";
+  const earlier = info.outputPath("earlier.svg");
+  const original = info.outputPath(name);
+  const later = info.outputPath("later.svg");
+  const bytes = (color: string) => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="12">'
+    + '<rect width="20" height="12" fill="' + color + '"/></svg>';
+  for (const [path, color] of [[earlier, "#646cff"], [original, "#198d71"], [later, "#d96147"]]) {
+    await writeFile(path, bytes(color));
+  }
+  const seeded = await service.importAsset(project, earlier, name, "image/svg+xml");
+  const peer = await service.peer();
+  peers.push(peer);
+  const invoke = service.invoke.bind(service);
+  let originalReceipt: FileImportReceipt | undefined;
+  service.invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+    const result = await invoke<T>(command, args);
+    if (command === "import_asset_file" && !originalReceipt) {
+      originalReceipt = result as FileImportReceipt;
+      await peer.importAsset(originalReceipt.project, later, name, "image/svg+xml");
+    }
+    return result;
+  };
+  cleanup.push(async () => { service.invoke = invoke; });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await revision(page, seeded.revision);
+  await button(page, "Media").press("Enter");
+  const media = page.getByRole("region", { name: "Media library" });
+  const search = media.getByRole("searchbox", { name: "Find assets" });
+  await search.fill("excluded by the current search");
+  await expect(media.getByRole("status")).toHaveText("No matching assets.");
+  await button(page, "Import asset").press("Enter");
+  await field(page, "Local asset path").fill(original);
+  await button(page, "Import").press("Enter");
+  await revision(page, seeded.revision + 2);
+
+  const selected = media.getByRole("region", { name: "Selected asset" });
+  const heading = selected.getByRole("heading", { name, exact: true });
+  await expect(search).toHaveValue("");
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  const digest = selected.getByText("Source digest", { exact: true });
+  await digest.press("Enter");
+  await expect(digest).toBeFocused();
+  await expect.poll(async () => (await digest.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  const importedDigest = createHash("sha256").update(bytes("#198d71")).digest("hex");
+  await expect(selected.locator("code")).toHaveText(importedDigest);
+  const saved = await service.project(project.id);
+  expect(saved.assets.filter(item => item.name === name)).toHaveLength(3);
+  expect(originalReceipt?.project.assets.find(item => item.content_sha256 === importedDigest)?.id)
+    .toBe(saved.assets.find(item => item.content_sha256 === importedDigest)?.id);
+  await page.screenshot({ path: info.outputPath("selected-import-390.png") });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect.poll(() => media.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(selected.locator("code")).toHaveText(importedDigest);
+  await service.close();
+  await service.start();
+  await page.reload();
+  await revision(page, saved.revision);
+  expect(await service.project(project.id)).toEqual(saved);
+  observations.finalProject = saved;
+  observations.behaviorAssertionsCompleted = true;
+});
+
 test("confirmed voice import stays successful when recovery cleanup is denied, including explicit readback after reopen", async ({ page, imports }, info) => {
   const { service, project, observations } = imports;
   const source = info.outputPath("owned-confirmed-cleanup-denied.wav");

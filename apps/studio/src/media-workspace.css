@@ -130,8 +130,9 @@
 .media-detail h3 { font-size: 1.0625rem; line-height: 1.25; }
 .media-detail dl { display: grid; inline-size: 100%; font-size: 12px; }
 .media-detail dt, .media-detail summary { color: var(--muted); }
-.media-detail summary { cursor: pointer; font-size: 12px; }
-.media-detail code { font: 11px var(--font-mono); }
+.media-digest { inline-size: 100%; }
+.media-detail .media-digest > summary { min-block-size: 44px; }
+.media-digest > code { display: block; font: 11px/1.5 var(--font-mono); overflow-wrap: anywhere; }
 .media-missing-original { display: grid; justify-items: start; gap: 8px; }
 .media-import { margin-block-end: 16px; }
 .media-import .asset-import-form { max-inline-size: 36rem; }

@@ -3244,8 +3244,17 @@ export default function App() {
     let imported: ImportedMedia | undefined;
     await ingestFile(async source => {
       const result = await importAssetFile(source, path);
-      const intent = result.retained.copy.preparation.intent;
-      if (intent.kind === "asset") imported = { name: intent.name, mediaType: intent.media_type };
+      const { intent, project: receiptProject } = result.receipt;
+      if (intent.kind === "asset") {
+        const earlierIds = new Set(source.assets.map(asset => asset.id));
+        const added = receiptProject.assets.filter(asset => !earlierIds.has(asset.id));
+        const asset = added.length === 1 ? added[0] : undefined;
+        // A subsequent read may also contain another import, or removal of this one.
+        const stillSaved = asset && asset.name === intent.name && asset.media_type === intent.media_type
+          && asset.content_sha256 && result.project.assets.some(current => current.id === asset.id
+            && current.content_sha256 === asset.content_sha256);
+        imported = { name: intent.name, mediaType: intent.media_type, assetId: stillSaved ? asset.id : null };
+      }
       return result;
     });
     return imported;
