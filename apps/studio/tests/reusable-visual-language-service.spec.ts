@@ -107,12 +107,20 @@ for (const fixture of projects) {
       await openBrand(page);
       const governance = brandPanel(page);
       const record = async (base: Project, reason: string) => {
-        await governance.getByLabel("Scene scope", { exact: true }).selectOption(sceneId);
-        await governance.getByLabel("Brand rule", { exact: true }).selectOption(ruleId);
-        await governance.getByLabel("Campaign", { exact: true }).fill(fixture.language);
-        await governance.getByLabel("Recorded author", { exact: true }).fill("Synthetic style author");
-        await governance.getByLabel("Reason for exception", { exact: true }).fill(reason);
-        await governance.getByRole("button", { name: "Record scene-scoped exception", exact: true }).click();
+        const scene = governance.getByRole("combobox", { name: "Scene scope", exact: true });
+        const rule = governance.getByRole("combobox", { name: "Brand rule", exact: true });
+        await expect(scene).toHaveCount(1);
+        await expect(rule).toHaveCount(1);
+        await scene.selectOption(sceneId, { timeout: 10_000 });
+        await rule.selectOption(ruleId, { timeout: 10_000 });
+        await expect(scene).toHaveValue(sceneId);
+        await expect(rule).toHaveValue(ruleId);
+        await governance.getByRole("textbox", { name: "Campaign", exact: true }).fill(fixture.language, { timeout: 10_000 });
+        await governance.getByRole("textbox", { name: "Recorded author", exact: true }).fill("Synthetic style author", { timeout: 10_000 });
+        await governance.getByRole("textbox", { name: "Reason for exception", exact: true }).fill(reason, { timeout: 10_000 });
+        const submit = governance.getByRole("button", { name: "Record scene-scoped exception", exact: true });
+        await expect(submit).toBeEnabled();
+        await submit.click({ timeout: 10_000 });
         await revision(page, base.revision + 1);
         return service.project(base.id);
       };
