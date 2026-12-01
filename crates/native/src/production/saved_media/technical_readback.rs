@@ -51,7 +51,7 @@ struct DecodedAudio {
 }
 
 impl SavedMasterTechnicalReadback {
-    pub(super) fn unknown(
+    pub(in crate::production) fn unknown(
         project_id: Uuid,
         stamp: &RevisionStamp,
         deliverable_id: Uuid,
