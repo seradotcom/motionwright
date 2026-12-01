@@ -1,6 +1,8 @@
-import { writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { Project } from "../src/types";
+import type { CanvasNode, Change, Project } from "../src/types";
 import { ScopedChangeService } from "./support/scopedChangeService";
 
 test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN, "A source-built StudioService and actual SQLite are required.");
@@ -23,15 +25,20 @@ async function openChanges(page: Page, number: number) {
 test("History saves disjoint scene edits and rejects a concurrent incompatible timing merge", async ({ page }, info) => {
   const service = await ScopedChangeService.create({
     databasePath: info.outputPath("source-store", "studio.sqlite3"),
-    desktopInvokeFixture: true,
+    desktopInvokeFixture: true, seedFixture: false,
   });
   const evidence: Record<string, unknown> = {};
   const failures: unknown[] = [];
   let final: Project | undefined;
   let peer: ScopedChangeService | undefined;
+  let destination: ScopedChangeService | undefined;
 
   try {
-    let seed = (await service.fixtureBootstrap()).project;
+    const intent = { request_id: randomUUID(), title: "Editorial history with a portable original" };
+    const creation = await service.invoke<{ token: string }>("issue_project_creation_grant", { request: intent });
+    let seed = (await service.invoke<{ project: Project }>("create_project", {
+      request: { intent, effect_grant: creation.token },
+    })).project;
     final = seed;
     for (const name of ["Editorial opening", "Editorial conclusion"]) {
       seed = await service.apply(seed, { type: "add_scene", name, duration_seconds: 5, objective: "Original intent" });
@@ -62,10 +69,38 @@ test("History saves disjoint scene edits and rejects a concurrent incompatible t
     final = candidateHead;
     expect(candidateHead.active_branch).toBe(candidate.id);
 
-    const child = await service.apply(candidateHead, {
+    const childEdit = await service.apply(candidateHead, {
       type: "update_scene_objective", scene_id: opening.id, objective: "Explain the alternate opening",
     });
+    final = childEdit;
+    // Retain a real editorial export from the child head before returning to main.
+    const originalPath = info.outputPath("historical-branch.otio");
+    const delivery = await service.grant("deliver_local", childEdit, originalPath);
+    const output = await service.invoke<{ scene_count: number; loss_report: string[] }>("export_otio", { request: {
+      project_id: childEdit.id, generation: childEdit.generation, revision: childEdit.revision,
+      effect_grant: delivery.token, path: originalPath,
+    } });
+    expect(output.scene_count).toBe(childEdit.scenes.length);
+    const original = await readFile(originalPath);
+    const digest = createHash("sha256").update(original).digest("hex");
+    const cut = JSON.parse(original.toString("utf8"));
+    expect(cut.metadata.motionwright).toMatchObject({
+      project_id: childEdit.id, generation: childEdit.generation, revision: childEdit.revision,
+      export_profile: "conservative-cut-v1",
+    });
+    const originalClips = cut.tracks.children[0].children;
+    expect(originalClips.map((clip: { metadata: { motionwright: { scene_id: string } } }) =>
+      clip.metadata.motionwright.scene_id)).toEqual(childEdit.scenes.map(scene => scene.id));
+    expect(originalClips[0].metadata.motionwright.objective).toBe("Explain the alternate opening");
+    expect(originalClips[1].metadata.motionwright.objective).toBe("Original intent");
+    const child = await service.importAsset(childEdit, originalPath, "Historical child cut", "application/json");
     final = child;
+    const asset = child.assets.find(item => item.content_sha256 === digest);
+    expect(asset).toBeDefined();
+    const assetId = asset!.id;
+    const blobPath = ["blobs", "sha256", digest.slice(0, 2), digest];
+    evidence.historicalCut = { source: cut.metadata.motionwright, branchId: candidate.id, assetId, digest,
+      bytes: original.length, loss: output.loss_report };
     await page.reload();
     await openChanges(page, child.revision);
     await row(page, main.name).getByRole("button", { name: "Checkout", exact: true }).click();
@@ -112,14 +147,53 @@ test("History saves disjoint scene edits and rejects a concurrent incompatible t
       type: "set_scene_duration", scene_id: opening.id, duration: { num: "6", den: "1" },
     });
     final = childTiming;
-    const beforePeer = await service.apply(childTiming, { type: "checkout_branch", branch_id: main.id });
+    const checkedOutMain = await service.apply(childTiming, { type: "checkout_branch", branch_id: main.id });
+    final = checkedOutMain;
+    const authoredNode: CanvasNode = {
+      id: randomUUID(), kind: "text", name: "Editable ending title", text: "Original ending", parent_id: null,
+      x: 60, y: 120, width: 580, height: 72, rotation_deg: 0, opacity: 1, z_index: 0, coordinate_space: "project_pixels",
+      style: { fill: null, stroke: null, stroke_width: 0, font_family: null, font_size: null,
+        font_weight: null, line_height: null, blend_mode: "normal" },
+      keyframes: [], relations: [], property_locks: [],
+    };
+    const placed = await service.apply(checkedOutMain, {
+      type: "add_canvas_node", scene_id: conclusion.id, node: authoredNode,
+    });
+    final = placed;
+    const beforePeer = await service.apply(placed, { type: "apply_creative_patch", patch: {
+      scene_id: conclusion.id, base_revision: placed.revision, rationale: "Alternative ending title",
+      edits: [{ kind: "text", node_id: authoredNode.id, text: "Edited ending" }],
+    } });
     final = beforePeer;
+    const patch = beforePeer.production_design?.patches?.at(-1);
+    if (!patch) throw new Error("The authored edit has no saved patch record.");
+    expect(patch.after[0].text).toBe("Edited ending");
+    const undo: Change = { type: "undo_creative_patch", patch_id: patch.id };
+    const undoId = randomUUID();
+    const priorGrant = await service.grant("project_edit", beforePeer, undoId);
+    const expectUndoRefused = async (owner: ScopedChangeService, stamp: Project, requestId: string, token: string,
+      expected: RegExp) => {
+      const reply = await owner.rawRequest({ command: "apply_change", args: { request: {
+        project_id: stamp.id, generation: stamp.generation, revision: stamp.revision,
+        request_id: requestId, effect_grant: token, change: undo,
+      } } });
+      expect(reply.ok).toBe(false);
+      if (reply.ok) throw new Error("The incompatible undo was committed.");
+      const denial = JSON.stringify(reply.error);
+      expect(denial).toMatch(expected);
+      return denial;
+    };
     await page.reload();
     await openChanges(page, beforePeer.revision);
 
     peer = await service.peer();
     const peerChange = { type: "set_scene_duration", scene_id: opening.id, duration: { num: "7", den: "1" } } as const;
-    const current = await peer.apply(beforePeer, peerChange);
+    const timed = await peer.apply(beforePeer, peerChange);
+    final = timed;
+    const peerText = {
+      type: "update_canvas_text", scene_id: conclusion.id, node_id: authoredNode.id, text: "Concurrent ending",
+    } as const;
+    const current = await peer.apply(timed, peerText);
     final = current;
     await row(page, timingName).getByRole("button", { name: "Merge", exact: true }).click();
     await expect(historyError(page)).toContainText(/revision|stale|conflict|changed/i);
@@ -136,8 +210,59 @@ test("History saves disjoint scene edits and rejects a concurrent incompatible t
     expect(current.branch_workspaces.find(workspace => workspace.branch_id === timingBranch.id)?.current_state.scenes)
       .toEqual(childTiming.scenes);
     const tail = await service.history(current.id, beforePeer.revision);
-    expect(tail.map(event => event.change)).toEqual([peerChange]);
+    expect(tail.map(event => event.change)).toEqual([peerChange, peerText]);
     evidence.timing = { childTiming, beforePeer, current, staleRefusal, semanticRefusal, tail };
+
+    const staleUndo = await expectUndoRefused(service, beforePeer, undoId, priorGrant.token, /scope is stale/i);
+    const rebasedUndo = await expectUndoRefused(service, current, undoId, priorGrant.token, /grant is missing, expired, or outside/i);
+    const currentUndoId = randomUUID();
+    const currentGrant = await service.grant("project_edit", current, currentUndoId);
+    const conflictUndo = await expectUndoRefused(service, current, currentUndoId, currentGrant.token,
+      /component override conflict at .*text/i);
+    expect(await service.project(current.id)).toEqual(current);
+    expect(await service.history(current.id, beforePeer.revision)).toEqual(tail);
+    evidence.undo = { staleUndo, rebasedUndo, conflictUndo, reviewedPatch: patch.id };
+
+    const bundle = info.outputPath("history-original-bundle");
+    await service.exportBundle(current, bundle);
+    const oldUndoId = randomUUID();
+    const oldAuthority = await service.grant("project_edit", current, oldUndoId);
+    destination = await ScopedChangeService.create({
+      databasePath: info.outputPath("restored-store", "studio.sqlite3"),
+      seedFixture: false, desktopInvokeFixture: true,
+    });
+    const plan = await destination.inspectBundle(bundle);
+    expect(plan).toMatchObject({ project_id: current.id, source_generation: current.generation,
+      revision: String(current.revision), rotates_generation: true, blob_count: 1 });
+    expect(await readFile(join(bundle, ...blobPath))).toEqual(original);
+    const restored = await destination.importBundle(bundle, plan.fingerprint);
+    expect(restored.generation).not.toBe(current.generation);
+    expect(restored).toEqual({ ...current, generation: restored.generation, updated_at: restored.updated_at });
+    const originalHistory = await service.history(current.id, 0);
+    expect(await destination.history(restored.id, 0)).toEqual(originalHistory);
+    const oldGeneration = await expectUndoRefused(destination, current, oldUndoId, oldAuthority.token, /scope is stale/i);
+    const oldToken = await expectUndoRefused(destination, restored, oldUndoId, oldAuthority.token, /grant is missing, expired, or outside/i);
+    expect(await destination.project(restored.id)).toEqual(restored);
+    expect(await destination.history(restored.id, 0)).toEqual(originalHistory);
+    await destination.close();
+    await destination.start();
+    expect(await destination.project(restored.id)).toEqual(restored);
+    const restoredBundle = info.outputPath("history-restored-bundle");
+    await destination.exportBundle(restored, restoredBundle);
+    expect(await readFile(join(restoredBundle, ...blobPath))).toEqual(original);
+    const resumed = await destination.apply(restored, { type: "update_scene_objective", scene_id: conclusion.id,
+      objective: "Continue editing on the restored generation" });
+    expect(resumed.generation).toBe(restored.generation);
+    expect(resumed.revision).toBe(restored.revision + 1);
+    expect(resumed.assets).toEqual(restored.assets);
+    expect(resumed.merges).toEqual(restored.merges);
+    const restoredTail = await destination.history(restored.id, restored.revision);
+    expect(restoredTail.map(event => event.change)).toEqual([{
+      type: "update_scene_objective", scene_id: conclusion.id, objective: "Continue editing on the restored generation",
+    }]);
+    evidence.restore = { plan, restored, oldGeneration, oldToken, retainedHistory: originalHistory,
+      originalCutSha256: digest, newGenerationRevision: resumed.revision };
+    await destination.close();
 
     await peer.close();
     await service.close();
@@ -154,6 +279,7 @@ test("History saves disjoint scene edits and rejects a concurrent incompatible t
   } catch (error) {
     failures.push(error);
   } finally {
+    try { await destination?.close(); } catch (error) { failures.push(error); }
     try {
       if (final) final = await service.project(final.id);
       const closed = await service.finalizeClosedStore(info.outputPath("closed-store"), final,
@@ -164,7 +290,7 @@ test("History saves disjoint scene edits and rejects a concurrent incompatible t
     }
     const path = info.outputPath("history-merge-evidence.json");
     await writeFile(path, JSON.stringify({
-      scope: "Actual History merge, StudioService grants and SQLite with synthetic editorial scenes",
+      scope: "History, undo refusal and portable restoration in StudioService and SQLite",
       observations: evidence, failures: failures.map(error => String(error)),
       native: "NOT_RUN", product_acceptance: "NOT_RUN",
     }, null, 2), { flag: "wx" });
