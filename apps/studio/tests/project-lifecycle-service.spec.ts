@@ -497,8 +497,27 @@ test("editable bundled example is created from the empty library, edited and reo
   current = await service.project(current.id);
   expect(current.scenes).toEqual(originalScenes);
   expect(current.brief.objective).toBe("My first saved motion study, with editable original shapes.");
+  await button(page, "Storyboard").click();
+  const board = page.getByRole("group", { name: "Scenes in storyboard order" });
+  await board.getByRole("button", { name: /Settle/ }).click();
+  await button(page, "Canvas").click();
+  const sceneToolbar = page.locator(".canvas-toolbar");
+  await expect(sceneToolbar).toContainText("Settle");
+  await playhead.focus(); await playhead.press("End");
+  const pausedAt = await playhead.inputValue();
+  expect(Number(pausedAt)).toBeGreaterThan(0);
+  const mutationsBeforeReopen = calls(service, "apply_change").length;
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
   await service.close(); await service.start(); await page.reload();
   await revision(page, 1);
+  await button(page, "Canvas").click();
+  await expect(sceneToolbar).toContainText("Settle");
+  await expect(playhead).toHaveValue(pausedAt);
+  await page.screenshot({ path: testInfo.outputPath("editor-position-reopened-390.png") });
+  await page.setViewportSize(viewport);
+  expect(calls(service, "apply_change")).toHaveLength(mutationsBeforeReopen);
+  expect(await service.project(current.id)).toEqual(current);
   await button(page, "Brief").click();
   await expect(page.getByLabel("Production objective", { exact:true })).toHaveValue(current.brief.objective);
   current = await service.apply(current, { type: "rename_project",
@@ -585,6 +604,24 @@ test("editable bundled example is created from the empty library, edited and reo
   await expect(featured.getByRole("button", { name: "Continue editing", exact: true })).toBeVisible();
   await button(page, "Close project library").click();
   expect(await service.project(current.id)).toEqual(current);
+
+  const originalBranch = current.branches.find(branch => branch.id === current.active_branch)!;
+  const alternateName = "Alternate cut";
+  const forked = await service.apply(current, { type: "create_branch", name: alternateName });
+  await page.reload(); await revision(page, forked.revision);
+  await button(page, "Changes").click();
+  const branches = page.getByRole("table", { name: "Creative branches", exact: true });
+  const checkout = (name: string) => branches.getByRole("row").filter({ hasText: name })
+    .getByRole("button", { name: "Checkout", exact: true });
+  await checkout(alternateName).click(); await revision(page, forked.revision + 1);
+  await button(page, "Canvas").click();
+  await expect(sceneToolbar).toContainText("Slide in");
+  await expect(playhead).toHaveValue("0");
+  await button(page, "Changes").click();
+  await checkout(originalBranch.name).click(); await revision(page, forked.revision + 2);
+  await button(page, "Canvas").click();
+  await expect(sceneToolbar).toContainText("Settle");
+  await expect(playhead).toHaveValue(pausedAt);
 
   expect(calls(service, "create_project")).toHaveLength(1);
   expect(calls(service, "issue_project_creation_grant")).toHaveLength(1);
