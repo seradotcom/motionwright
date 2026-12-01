@@ -160,6 +160,48 @@ async function pendingOriginal(page: import("@playwright/test").Page) {
   await expect(panel.getByRole("alert")).toContainText("remained pending");
   return panel;
 }
+test("a cold HyperFrames reopen finds the blocking original before requesting another grant", async ({ page }, info) => {
+  const panel = await pendingOriginal(page);
+  const prior = await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("motionwright:hyperframes-render:v1:")) localStorage.removeItem(key);
+    }
+    return window.__hyperframesRenderFixture.records()
+      .find(item => item.command === "render_hyperframes_source")!.request.request_id;
+  });
+  await page.reload();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name:"Inspect saved HyperFrames source" }).click();
+  await panel.getByText("Use a separately provisioned runtime", { exact:true }).click();
+  await panel.getByRole("textbox", { name:"Runtime lock SHA-256" }).fill("d".repeat(64));
+  const render = panel.getByRole("button", { name:"Render saved HyperFrames source" });
+  const blocker = panel.getByText("Saved HyperFrames render needs review", { exact:true });
+  await expect(blocker).toBeVisible();
+  await expect(render).toBeDisabled();
+  await blocker.scrollIntoViewIfNeeded();
+  const overflows = await panel.evaluate(element => element.scrollWidth > element.clientWidth + 1);
+  expect(overflows).toBe(false);
+  await expect(panel.getByRole("button", { name:"Review blocking render", exact:true })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("hyperframes-saved-blocker-390.png") });
+  await panel.getByRole("button", { name:"Review blocking render", exact:true }).press("Enter");
+  const original = panel.getByRole("combobox", { name:"Retained HyperFrames request" });
+  await expect(original).toBeFocused();
+  await expect(original).toHaveValue(String(prior));
+  await page.evaluate(() => window.__hyperframesRenderFixture.jobState("completed"));
+  await panel.getByRole("button", { name:"Check original native job", exact:true }).press("Enter");
+  await expect(panel.getByText("The provider completed the original 60-frame PNG sequence.", { exact:false })).toBeVisible();
+  await expect(render).toBeEnabled();
+  await page.evaluate(() => sessionStorage.setItem("hf-fixture-retained-state", "outcome_unknown"));
+  await render.press("Enter");
+  await expect(blocker).toBeVisible();
+  await expect(render).toBeDisabled();
+  const calls = await page.evaluate(() => window.__hyperframesRenderFixture.records());
+  expect(calls.filter(item => item.command === "issue_effect_grant")).toHaveLength(1);
+  expect(calls.filter(item => item.command === "render_hyperframes_source")).toHaveLength(1);
+  expect(calls.filter(item => item.command === "observe_original_hyperframes_job")
+    .map(item => item.request.request_id)).toEqual([prior]);
+});
+
 test("a pending original job is explicitly checked and its finished PNGs reopen without another native operation", async ({ page }) => {
   const panel = await pendingOriginal(page);
   await panel.getByRole("button", { name:"Read original HyperFrames result" }).click();

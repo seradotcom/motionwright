@@ -101,6 +101,7 @@
     "allow-export-native-capsule-source",
     "allow-native-hyperframes-source",
     "allow-render-hyperframes-source",
+    "allow-hyperframes-render-admission",
     "allow-hyperframes-render-history",
     "allow-read-original-hyperframes-render",
     "allow-observe-original-hyperframes-job",

@@ -90,6 +90,37 @@
 .production-notice strong { font-size: 11px; font-weight: 550; }
 .production-notice span { font-size: 11px; line-height: 1.65; color: var(--muted); }
 .production-notice button { justify-self: start; }
+.hyperframes-source,
+.hyperframes-source :is(fieldset, .production-field, .portable-plan, .portable-actions),
+.hyperframes-native-render,
+.hyperframes-native-render > * { min-inline-size: 0; }
+
+.hyperframes-source .portable-operation,
+.hyperframes-native-render,
+.hyperframes-native-render fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.hyperframes-source fieldset {
+  border: 0;
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+.hyperframes-native-render fieldset { margin-block: 0; padding-block: 0; }
+.hyperframes-native-render legend { margin-block-end: 6px; font-size: 13px; font-weight: 650; }
+.hyperframes-native-render h4 { margin: 0; font-size: 15px; }
+.hyperframes-source .portable-actions { flex-wrap: wrap; justify-content: flex-start; }
+.hyperframes-source .button { min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
+.hyperframes-source fieldset > .button { align-self: flex-start; }
+.hyperframes-source :is(input, select) { max-inline-size: 100%; min-inline-size: 0; font-family: var(--font-ui); }
+.hyperframes-source :is(p, label, legend, code) { overflow-wrap: anywhere; }
+
+.hyperframes-admission { display: flex; flex-direction: column; gap: 10px; min-inline-size: 0; }
+.hyperframes-admission strong { font-size: 13px; font-weight: 650; }
 .production-error { color: var(--danger); line-height: 1.6; font-size: 12px; margin: 0; }
 .production-plan, .production-sources, .production-patch { display: grid; gap: 23px; padding: 28px 30px 40px; max-width: 1180px; }
 .production-shot-list { display: grid; gap: 13px; }

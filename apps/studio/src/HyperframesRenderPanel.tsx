@@ -9,8 +9,8 @@ import type { HyperframesSourceSnapshot } from "./hyperframesSourceApi";
 import {
   dispatchHyperframesRender, hyperframesIntentUnconfirmed, hyperframesRuntimeDigest,
   prepareHyperframesRender, readHyperframesRenderIntents, readOriginalHyperframesRender, observeOriginalHyperframesJob,
-  readHyperframesRenderHistory,
-  type HyperframesRenderHistory, type HyperframesRenderIntent, type HyperframesRenderResponse,
+  readHyperframesRenderAdmission, readHyperframesRenderHistory,
+  type HyperframesRenderAdmission, type HyperframesRenderHistory, type HyperframesRenderIntent, type HyperframesRenderResponse,
 } from "./hyperframesRenderApi";
 
 export default function HyperframesRenderPanel({ project, source, desktopMode }: {
@@ -23,6 +23,11 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
   const [verifiedProfile, setVerifiedProfile] = useState<RuntimeInstallation | null>(null);
   const [attempts, setAttempts] = useState<HyperframesRenderIntent[]>([]);
   const [history, setHistory] = useState<HyperframesRenderHistory | null>(null);
+  const [admission, setAdmission] = useState<HyperframesRenderAdmission | "unavailable" | null>(null);
+  const [checkingAdmission, setCheckingAdmission] = useState(false);
+  const [discoveredOriginal, setDiscoveredOriginal] = useState<HyperframesRenderIntent | null>(null);
+  const admissionTurn = useRef(0);
+  const originalSelect = useRef<HTMLSelectElement>(null);
   const [selected, setSelected] = useState("");
   const [response, setResponse] = useState<HyperframesRenderResponse | null>(null);
   const [phase, setPhase] = useState<"render" | "read" | "observe" | "profiles" | "runtime" | "history" | "older" | null>(null);
@@ -33,7 +38,33 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
   const [download, setDownload] = useState<string | null>(null);
   const scope = JSON.stringify([project, source?.fingerprint ?? null]);
   const scopeRef = useRef(scope);
-  const refresh = (saved: HyperframesRenderIntent[] = history?.items ?? []) => {
+  const admissionScope = JSON.stringify([project.id, project.generation, project.active_branch, project.revision]);
+  const saved = history?.items ?? [];
+  const savedWithOriginal = discoveredOriginal && !saved.some(item => item.request_id === discoveredOriginal.request_id)
+    ? [...saved, discoveredOriginal] : saved;
+  const savedBlocker = admission === "unavailable" ? null : admission?.blocked;
+  const blockingOriginal = savedBlocker?.original;
+  const admissionReady = !checkingAdmission && admission !== "unavailable" && admission?.blocked === null;
+
+  const checkAdmission = async () => {
+    const turn = ++admissionTurn.current;
+    const current = () => live.current && admissionTurn.current === turn;
+    setCheckingAdmission(true);
+    try {
+      const report = await readHyperframesRenderAdmission(project);
+      if (!current()) return null;
+      setAdmission(report);
+      if (report.blocked?.original) setDiscoveredOriginal(report.blocked.original);
+      return report;
+    } catch {
+      if (current()) setAdmission("unavailable");
+      return null;
+    } finally {
+      if (current()) setCheckingAdmission(false);
+    }
+  };
+
+  const refresh = (saved: HyperframesRenderIntent[] = savedWithOriginal) => {
     try {
       const retained = readHyperframesRenderIntents(project);
       setAttempts(retained); setStorageError(null);
@@ -57,6 +88,15 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
     // The complete source scope is the ownership boundary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
+  useLayoutEffect(() => {
+    setAdmission(null);
+    setDiscoveredOriginal(null);
+    setCheckingAdmission(false);
+    if (desktopMode) void checkAdmission();
+    return () => { admissionTurn.current++; };
+    // Admission belongs to the saved project, independent of the inspected source.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [admissionScope, desktopMode]);
   useEffect(() => {
     if (!decoded || decoded.frameIndex !== frame || !response?.preview) { setDownload(null); return; }
     const copy = new Uint8Array(decoded.bytes);
@@ -64,7 +104,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
     setDownload(url);
     return () => URL.revokeObjectURL(url);
   }, [decoded, frame, response?.preview]);
-  const savedAttempts = (history?.items ?? []).filter(item => !attempts.some(local => local.request_id === item.request_id));
+  const savedAttempts = savedWithOriginal.filter(item => !attempts.some(local => local.request_id === item.request_id));
   const localAttempt = attempts.find(item => item.request_id === selected);
   const currentAttempt = localAttempt ?? savedAttempts.find(item => item.request_id === selected);
   const originalState = response?.attempt.request_id === currentAttempt?.request_id ? response?.attempt.state : null;
@@ -75,7 +115,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
   const perform = async (kind: "render" | "read" | "observe" | "profiles" | "runtime" | "history" | "older") => {
     if (!desktopMode || busy.current || !live.current || (kind === "render" && storageError)) return;
     if (kind === "older" && !history?.next) return;
-    if (kind === "render" && (!source || !hyperframesRuntimeDigest(runtime) || pending)) return;
+    if (kind === "render" && (!source || !hyperframesRuntimeDigest(runtime) || pending || !admissionReady)) return;
     if (kind === "read" && !currentAttempt) return;
     if (kind === "observe" && !canObserve) return;
     if (kind === "runtime" && !currentProfile) return;
@@ -89,7 +129,9 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
         throw new Error("The selected runtime has a retained rollback. Review its original installation before rendering.");
       }
     };
-    busy.current = true; setPhase(kind); setError(null);
+    busy.current = true;
+    if (kind !== "render") setPhase(kind);
+    setError(null);
     if (kind === "render" || kind === "read" || kind === "observe") { setResponse(null); setDecoded(null); }
     else if (kind === "profiles" || kind === "runtime") { setRuntime(""); setVerifiedProfile(null); }
     try {
@@ -98,7 +140,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
         if (current()) {
           setHistory(page);
           setResponse(null); setDecoded(null);
-          setSelected(prior => [...attempts, ...page.items].some(item => item.request_id === prior)
+          setSelected(prior => [...attempts, ...page.items, discoveredOriginal].some(item => item?.request_id === prior)
             ? prior : page.items[0]?.request_id ?? attempts.at(-1)?.request_id ?? "");
         }
         return;
@@ -130,6 +172,9 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
       }
       let result: HyperframesRenderResponse;
       if (kind === "render" && source) {
+        const report = await checkAdmission();
+        if (!current() || !report || report.blocked) return;
+        setPhase("render");
         const intent = prepareHyperframesRender(project, source, runtime);
         setSelected(intent.request_id); refresh();
         result = await dispatchHyperframesRender(project, source, intent, beforeDispatch);
@@ -138,22 +183,26 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
       } else if (currentAttempt) {
         result = await readOriginalHyperframesRender(project, currentAttempt, localAttempt !== undefined);
       } else { return; }
-      if (current()) { setResponse(result); setFrame(0); refresh(); }
+      if (current()) {
+        setResponse(result); setFrame(0); refresh();
+        if (result.attempt.state === "completed" || result.attempt.state === "failed_known") void checkAdmission();
+      }
     } catch (reason) {
       if (current()) {
         setError(reason instanceof Error ? reason.message : "The original render could not be confirmed.");
         refresh();
+        if (kind === "render") void checkAdmission();
       }
     } finally {
       if (current()) { busy.current = false; setPhase(null); }
     }
   };
-  return <section aria-label="HyperFrames native PNG rendering" className="portable-operation">
+  return <section aria-label="HyperFrames native PNG rendering" className="hyperframes-native-render">
     <h4>Render a native PNG sequence</h4>
     <p className="production-help">Use the saved composition with the explicitly installed HyperFrames 0.8.181 profile
       and the Semwright connection selected in Integrations. The provider checks the runtime before changing its native source.
       This action does not install software or grant provider permissions.</p>
-    <fieldset disabled={!desktopMode || phase !== null || !!storageError}>
+    <fieldset disabled={!desktopMode || phase !== null || checkingAdmission || !!storageError}>
       <legend>Installed runtime</legend>
       <button type="button" className="button" onClick={() => void perform("profiles")}>
         Read installed HyperFrames profiles</button>
@@ -162,7 +211,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
           <select id={id + "-profile"} value={selectedProfile} onChange={event => {
             setSelectedProfile(event.target.value); setRuntime(""); setVerifiedProfile(null);
           }}>{profiles.map(item => <option key={item.install_id} value={item.install_id}>
-            {item.label + " " + item.version + " · " + item.state.replaceAll("_", " ") + " · " + item.install_id.slice(-8)}
+            {item.label + " " + item.version + ", " + item.state.replaceAll("_", " ") + " (" + item.install_id.slice(-8) + ")"}
           </option>)}</select></label>
         {currentProfile && <p className="production-help">Installed folder: {currentProfile.destination}</p>}
         <button type="button" className="button" disabled={!currentProfile}
@@ -177,9 +226,28 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
         <p className="production-help">Use the digest of the owner's installed runtime-lock.json. A different runtime is rejected before rendering.</p>
       </details>
       <button type="button" className="button"
-        disabled={!source || !hyperframesRuntimeDigest(runtime) || pending}
+        disabled={!source || !hyperframesRuntimeDigest(runtime) || pending || !admissionReady}
         onClick={() => void perform("render")}>Render saved HyperFrames source</button>
     </fieldset>
+    {desktopMode && (savedBlocker || admission === "unavailable") && <div className="production-notice hyperframes-admission">
+      <div role="status">
+        <strong>{savedBlocker ? "Saved HyperFrames render needs review" : "Saved HyperFrames renders could not be checked"}</strong>
+        {savedBlocker && !savedBlocker.original && <p>Original request details are unavailable for this saved project.</p>}
+      </div>
+      <div className="portable-actions">
+        {blockingOriginal && <button type="button" className="button"
+          disabled={phase !== null} onClick={() => {
+            setSelected(blockingOriginal.request_id);
+            setResponse(null); setDecoded(null);
+            originalSelect.current?.focus();
+          }}>Review blocking render</button>}
+        <button type="button" className="button" aria-disabled={checkingAdmission || phase !== null}
+          onClick={() => { if (!checkingAdmission && phase === null) void checkAdmission(); }}>
+          {checkingAdmission ? "Checking saved renders…" : "Recheck saved renders"}
+        </button>
+      </div>
+    </div>}
+    {desktopMode && checkingAdmission && admission === null && <p role="status">Checking saved HyperFrames renders…</p>}
     {pending && <p role="status">An original request is retained and has not been confirmed.
       Read that operation before starting another render.</p>}
     <div className="portable-actions">
@@ -192,11 +260,12 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
     {(attempts.length > 0 || savedAttempts.length > 0) && <fieldset disabled={!desktopMode || phase !== null}>
       <legend>Original operations</legend>
       <label className="production-field" htmlFor={id + "-attempt"}><span>Retained HyperFrames request</span>
-        <select id={id + "-attempt"} value={selected} onChange={event => {
+        <select ref={originalSelect} id={id + "-attempt"} value={selected} onChange={event => {
           setSelected(event.target.value); setResponse(null); setDecoded(null);
         }}>{[...attempts, ...savedAttempts].map(item => <option key={item.request_id} value={item.request_id}>
-          {"r" + item.source.revision + " · " + (savedAttempts.includes(item) ? "saved operation" : item.retention.replaceAll("_", " "))
-            + " · " + item.request_id.slice(-8)}
+          {(item.request_id === blockingOriginal?.request_id ? "Needs review" : savedAttempts.includes(item)
+            ? "Saved render" : item.retention.replaceAll("_", " "))
+            + " at r" + item.source.revision + " (" + item.request_id.slice(-8) + ")"}
         </option>)}</select></label>
       <button type="button" className="button" disabled={!currentAttempt}
         onClick={() => void perform("read")}>Read original HyperFrames result</button>

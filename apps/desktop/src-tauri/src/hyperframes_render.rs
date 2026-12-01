@@ -11,7 +11,10 @@ use motionwright_native::{
         read_recorded_hyperframes_job_observation,
     },
 };
-use motionwright_service::{ProductionReceipt, ProductionReceiptInput, StudioService};
+use motionwright_service::{
+    NativeProductionAdmissionScope, ProductionReceipt, ProductionReceiptInput,
+    ProductionReceiptWatermark, StudioService,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -68,6 +71,30 @@ pub struct HistoryItem {
     fingerprint: String,
     runtime_lock_sha256: String,
     retention: &'static str,
+}
+
+impl From<OriginalIntent> for HistoryItem {
+    fn from(original: OriginalIntent) -> Self {
+        Self {
+            request_id: original.request_id,
+            source: original.source,
+            fingerprint: original.fingerprint,
+            runtime_lock_sha256: original.runtime_lock_sha256,
+            retention: "dispatched",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct RenderBlocker {
+    original: Option<HistoryItem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RenderAdmission {
+    #[serde(flatten)]
+    scope: NativeProductionAdmissionScope,
+    blocked: Option<RenderBlocker>,
 }
 
 #[derive(Debug, Serialize)]
@@ -399,6 +426,70 @@ pub fn validate_evidence(
     }
     Ok(())
 }
+fn unresolved_original(
+    service: &StudioService,
+    project_id: Uuid,
+    watermark: &ProductionReceiptWatermark,
+) -> Result<Option<OriginalIntent>, String> {
+    let mut before = None;
+    let mut inspected = 0_u64;
+    let mut seen = BTreeSet::new();
+    while inspected < watermark.count {
+        let page = service
+            .production_receipts_snapshot_page(project_id, watermark, before, 256)
+            .map_err(|_| UNCONFIRMED)?;
+        if page.is_empty() {
+            return Err(UNCONFIRMED.into());
+        }
+        inspected += page.len() as u64;
+        before = page.last().map(|receipt| receipt.id);
+        for receipt in page {
+            if receipt.command == COMMAND
+                && seen.insert(receipt.request_id.clone())
+                && matches!(receipt.stage.as_str(), "dispatching" | "outcome_unknown")
+            {
+                let original = original_from_receipt(&receipt)?;
+                if original_result(service, &original)?.is_none() {
+                    return Ok(Some(original));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The journal scan used for dispatch also explains a blocked render on reopen.
+pub fn read_render_admission(
+    service: &StudioService,
+    scope: NativeProductionAdmissionScope,
+) -> Result<RenderAdmission, String> {
+    let current = service.project(scope.project_id).map_err(|_| UNCONFIRMED)?;
+    if current.generation != scope.generation
+        || current.active_branch != scope.branch_id
+        || current.revision != scope.revision
+    {
+        return Err("The saved HyperFrames project changed. Check its renders again.".into());
+    }
+    let watermark = service
+        .production_receipt_watermark(scope.project_id)
+        .map_err(|_| UNCONFIRMED)?;
+    let blocked =
+        unresolved_original(service, scope.project_id, &watermark)?.map(|original| RenderBlocker {
+            original: (original.source.generation == scope.generation
+                && original.source.revision <= scope.revision)
+                .then(|| original.into()),
+        });
+    if service.project(scope.project_id).map_err(|_| UNCONFIRMED)? != current
+        || service
+            .production_receipt_watermark(scope.project_id)
+            .map_err(|_| UNCONFIRMED)?
+            != watermark
+    {
+        return Err("Saved source or operation history changed. Check its renders again.".into());
+    }
+    Ok(RenderAdmission { scope, blocked })
+}
+
 /// Exact saved source, one grant and one durable intent precede all Native work.
 pub fn begin(
     service: &StudioService,
@@ -430,29 +521,8 @@ pub fn begin(
     let watermark = service
         .production_receipt_watermark(request.source.project_id)
         .map_err(|_| UNCONFIRMED)?;
-    let mut before = None;
-    let mut inspected = 0_u64;
-    let mut seen = BTreeSet::new();
-    while inspected < watermark.count {
-        let page = service
-            .production_receipts_snapshot_page(request.source.project_id, &watermark, before, 256)
-            .map_err(|_| UNCONFIRMED)?;
-        if page.is_empty() {
-            return Err(UNCONFIRMED.into());
-        }
-        inspected += page.len() as u64;
-        before = page.last().map(|receipt| receipt.id);
-        for receipt in page {
-            if receipt.command == COMMAND
-                && seen.insert(receipt.request_id.clone())
-                && matches!(receipt.stage.as_str(), "dispatching" | "outcome_unknown")
-            {
-                let original = original_from_receipt(&receipt)?;
-                if original_result(service, &original)?.is_none() {
-                    return Err(UNCONFIRMED.into());
-                }
-            }
-        }
+    if unresolved_original(service, request.source.project_id, &watermark)?.is_some() {
+        return Err(UNCONFIRMED.into());
     }
     if service
         .production_receipt_watermark(request.source.project_id)
@@ -550,14 +620,7 @@ pub fn read_render_history(
         {
             continue;
         }
-        let original = original_from_receipt(&receipt)?;
-        items.push(HistoryItem {
-            request_id: original.request_id,
-            source: original.source,
-            fingerprint: original.fingerprint,
-            runtime_lock_sha256: original.runtime_lock_sha256,
-            retention: "dispatched",
-        });
+        items.push(original_from_receipt(&receipt)?.into());
     }
     if service.project(current.id).map_err(|_| UNCONFIRMED)? != current
         || service
