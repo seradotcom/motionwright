@@ -26,9 +26,18 @@ impl ProductionCoordinator {
             .native_parent
             .as_ref()
             .ok_or_else(|| stale("Original master review has no verified native parent"))?;
+        let stamp = binding.stamp();
+        let technical_readback = SavedMasterTechnicalReadback::unknown(
+            binding.project_id,
+            &stamp,
+            binding.deliverable_id,
+            parent.receipt_id,
+            &parent.master.sha256,
+            parent.master.bytes,
+        );
         Ok(VerifiedOriginalMasterReview {
             project_id: binding.project_id,
-            stamp: binding.stamp(),
+            stamp,
             deliverable_id: binding.deliverable_id,
             owner_root: self.client.connection().output_root.clone(),
             relative_path: parent.master.relative_path.clone(),
@@ -36,6 +45,7 @@ impl ProductionCoordinator {
             bytes: parent.master.bytes,
             clock: (parent.fps_num, parent.fps_den, parent.video_frames),
             saved_hybrid_timing: None,
+            technical_readback,
         })
     }
 }

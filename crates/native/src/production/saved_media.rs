@@ -34,7 +34,7 @@ pub struct VerifiedOriginalMasterReview {
     pub(super) bytes: u64,
     pub(super) clock: (u32, u32, u64),
     pub(super) saved_hybrid_timing: Option<SavedHybridTiming>,
-    technical_readback: SavedMasterTechnicalReadback,
+    pub(super) technical_readback: SavedMasterTechnicalReadback,
 }
 
 impl VerifiedOriginalMasterReview {
