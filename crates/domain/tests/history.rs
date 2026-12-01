@@ -366,3 +366,117 @@ fn branch_merge_preserves_timing_locks_added_after_fork() {
     apply(&mut project, merge);
     assert_eq!(project.scenes, proposed);
 }
+
+#[test]
+fn branch_merge_keeps_locked_canvas_geometry_and_allows_text_edits() {
+    let mut project = Project::new("Protected canvas").unwrap();
+    apply(
+        &mut project,
+        Change::AddScene {
+            name: "Opening".into(),
+            objective: "Original objective".into(),
+            duration_seconds: 5,
+        },
+    );
+    let scene_id = project.scenes[0].id;
+    let main = project.active_branch;
+    let node: motionwright_domain::CanvasNode = serde_json::from_value(serde_json::json!({
+        "id": "01800000-0000-7000-8000-000000000001",
+        "name": "Title", "kind": "text", "x": 0, "y": 0, "width": 200, "height": 75,
+        "rotation_deg": 0, "opacity": 1, "text": "Original title"
+    }))
+    .unwrap();
+    let node_id = node.id;
+    apply(
+        &mut project,
+        Change::AddCanvasNode {
+            scene_id,
+            node: node.clone(),
+        },
+    );
+    apply(
+        &mut project,
+        Change::CreateBranch {
+            name: "alternate".into(),
+        },
+    );
+    let alternate = project.branches.last().unwrap().id;
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: alternate,
+        },
+    );
+    let pose = motionwright_domain::CanvasTransform {
+        x: node.x,
+        y: node.y,
+        width: node.width,
+        height: node.height,
+        rotation_deg: node.rotation_deg,
+        opacity: node.opacity,
+    };
+    apply(
+        &mut project,
+        Change::TransformCanvasNode {
+            scene_id,
+            node_id,
+            transform: motionwright_domain::CanvasTransform {
+                x: 40.0,
+                width: 210.0,
+                ..pose
+            },
+        },
+    );
+    apply(&mut project, Change::CheckoutBranch { branch_id: main });
+    let resource = format!("scene:{scene_id}");
+    apply(
+        &mut project,
+        Change::SetLock {
+            resource: resource.clone(),
+            kind: LockKind::Position,
+            note: "Approved geometry".into(),
+        },
+    );
+    let before = serde_json::to_value(&project).unwrap();
+    let merge = Change::MergeBranch {
+        source_branch_id: alternate,
+    };
+
+    assert_eq!(
+        project.apply_change(&merge).unwrap_err(),
+        DomainError::Locked(format!("{resource} (Position)"))
+    );
+    assert_eq!(serde_json::to_value(&project).unwrap(), before);
+
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: alternate,
+        },
+    );
+    apply(
+        &mut project,
+        Change::TransformCanvasNode {
+            scene_id,
+            node_id,
+            transform: pose,
+        },
+    );
+    let text = Some("Revised title".to_owned());
+    apply(
+        &mut project,
+        Change::UpdateCanvasText {
+            scene_id,
+            node_id,
+            text: text.clone(),
+        },
+    );
+    apply(&mut project, Change::CheckoutBranch { branch_id: main });
+    apply(&mut project, merge);
+    assert_eq!(
+        project.scenes[0].nodes,
+        vec![motionwright_domain::CanvasNode { text, ..node }]
+    );
+    assert_eq!(project.locks.len(), 1);
+    assert_eq!(project.locks[0].kind, LockKind::Position);
+}

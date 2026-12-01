@@ -190,6 +190,18 @@ function branchStateEqual(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+function canvasLayoutChanged(before: BranchState["scenes"][number], after: BranchState["scenes"][number]): boolean {
+  return !branchStateEqual(before.camera, after.camera) || before.nodes.length !== after.nodes.length
+    || before.nodes.some((left, index) => {
+      const right = after.nodes[index];
+      return left.id !== right.id || left.kind !== right.kind || left.parent_id !== right.parent_id
+        || left.coordinate_space !== right.coordinate_space || left.z_index !== right.z_index
+        || left.x !== right.x || left.y !== right.y || left.width !== right.width || left.height !== right.height
+        || left.rotation_deg !== right.rotation_deg || left.opacity !== right.opacity
+        || !branchStateEqual(left.keyframes, right.keyframes) || !branchStateEqual(left.relations, right.relations);
+    });
+}
+
 function mergeSceneObjectives(
   base: BranchState["scenes"], target: BranchState["scenes"], source: BranchState["scenes"],
 ): BranchState["scenes"] | null {
@@ -2910,11 +2922,15 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const target = captureBranchState(next);
       const merged = mergeBranchState(sourceWorkspace.base_state, target, sourceWorkspace.current_state);
       assertSceneTimingUnlocked(next, merged.scenes);
-      const targetObjectives = new Map(target.scenes.map(scene => [scene.id, scene.objective]));
-      for (const scene of merged.scenes) {
-        const before = targetObjectives.get(scene.id);
-        if (before !== undefined && before !== scene.objective)
-          assertUnlocked(next, sceneResource(scene.id), ["content"]);
+      const mergedScenes = new Map(merged.scenes.map(scene => [scene.id, scene]));
+      for (const before of target.scenes) {
+        const after = mergedScenes.get(before.id);
+        const resource = sceneResource(before.id);
+        if (after && before.objective !== after.objective)
+          assertUnlocked(next, resource, ["content"]);
+        if (target.locks.some(lock => lock.resource === resource && lock.kind === "position")
+          && (!after || canvasLayoutChanged(before, after)))
+          assertUnlocked(next, resource, ["position"]);
       }
       restoreBranchState(next, merged);
       next.merges.push({

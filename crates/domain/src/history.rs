@@ -52,6 +52,21 @@ fn same_scene_except_objective(left: &Scene, right: &Scene) -> bool {
         && *camera == right.camera
 }
 
+fn canvas_layout_changed(before: &Scene, after: &Scene) -> bool {
+    before.camera != after.camera
+        || before.nodes.len() != after.nodes.len()
+        || before.nodes.iter().zip(&after.nodes).any(|(left, right)| {
+            left.id != right.id
+                || left.kind != right.kind
+                || left.parent_id != right.parent_id
+                || left.coordinate_space != right.coordinate_space
+                || left.z_index != right.z_index
+                || canvas::node_transform(left) != canvas::node_transform(right)
+                || left.keyframes != right.keyframes
+                || left.relations != right.relations
+        })
+}
+
 fn merge_branch_scenes(base: &[Scene], target: &[Scene], source: &[Scene]) -> Option<Vec<Scene>> {
     if source == base || source == target {
         return Some(target.to_vec());
@@ -597,22 +612,25 @@ impl Project {
                 })?;
                 self.ensure_scene_timing_unlocked(&merged.scenes)?;
                 if target.locks.iter().any(|lock| {
-                    lock.kind == LockKind::Content && lock.resource.starts_with("scene:")
+                    lock.resource.starts_with("scene:")
+                        && matches!(lock.kind, LockKind::Content | LockKind::Position)
                 }) {
-                    let target_objectives: BTreeMap<_, _> = target
+                    let merged_scenes: BTreeMap<_, _> = merged
                         .scenes
                         .iter()
-                        .map(|scene| (scene.id, &scene.objective))
+                        .map(|scene| (scene.id, scene))
                         .collect();
-                    for scene in &merged.scenes {
-                        if target_objectives
-                            .get(&scene.id)
-                            .is_some_and(|objective| *objective != &scene.objective)
+                    for before in &target.scenes {
+                        let after = merged_scenes.get(&before.id);
+                        let resource = format!("scene:{}", before.id);
+                        if after.is_some_and(|scene| before.objective != scene.objective) {
+                            self.ensure_unlocked(&resource, &[LockKind::Content])?;
+                        }
+                        if target.locks.iter().any(|lock| {
+                            lock.resource == resource && lock.kind == LockKind::Position
+                        }) && after.is_none_or(|scene| canvas_layout_changed(before, scene))
                         {
-                            self.ensure_unlocked(
-                                &format!("scene:{}", scene.id),
-                                &[LockKind::Content],
-                            )?;
+                            self.ensure_unlocked(&resource, &[LockKind::Position])?;
                         }
                     }
                 }
