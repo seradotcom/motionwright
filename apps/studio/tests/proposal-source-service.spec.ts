@@ -1,0 +1,140 @@
+import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import type { Project, ProposalSet } from "../src/types";
+import { ScopedChangeService } from "./support/scopedChangeService";
+
+test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN, "The real source-built StudioService is required.");
+test.setTimeout(120_000);
+
+const sceneName = "Source-bound alternatives scene";
+const choices = ["Start with the finding", "Start with its evidence"];
+
+async function openAlternatives(page: Page, revision: number) {
+  await expect(page.locator(".revision-chip").first()).toHaveText("r" + revision);
+  await page.locator(".tree-row").filter({ has: page.getByText(sceneName, { exact: true }) }).click();
+  await page.getByRole("button", { name: "Alternatives", exact: true }).click();
+  for (const title of choices) await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+}
+
+test("a saved scene edit rejects the exact stale proposal without choosing a replacement", async ({ page }, info) => {
+  const service = await ScopedChangeService.create({
+    databasePath: info.outputPath("source-store", "studio.sqlite3"),
+    desktopInvokeFixture: true,
+  });
+  const evidence: Record<string, unknown> = {};
+  const failures: unknown[] = [];
+  let peer: ScopedChangeService | undefined;
+  let final: Project | undefined;
+
+  try {
+    let project = (await service.fixtureBootstrap()).project;
+    final = project;
+    for (const lock of project.locks) {
+      project = await service.apply(project, { type: "remove_lock", lock_id: lock.id });
+      final = project;
+    }
+    project = await service.apply(project, {
+      type: "add_scene", name: sceneName, duration_seconds: 4, objective: "Show the original conclusion",
+    });
+    final = project;
+    const scenes = project.scenes.filter(scene => scene.name === sceneName);
+    expect(scenes).toHaveLength(1);
+    const scene = scenes[0];
+    const proposalSet: ProposalSet = {
+      id: randomUUID(), base_revision: project.revision,
+      scope: { kind: "scene", scene_id: scene.id },
+      search_budget: { candidates: 2, model_calls: 0, max_tokens: 0 },
+      proposals: choices.map(title => ({
+        id: randomUUID(), title, rationale: "A different ordering for the same authored source",
+        structure: [title],
+        edits: [{ kind: "scene_objective", scene_id: scene.id, objective: title }],
+      })),
+      selected: null,
+    };
+    // Arrange first-party choices through the canonical mutation API; no model call.
+    const offered = await service.apply(project, { type: "add_proposal_set", proposal_set: proposalSet });
+    final = offered;
+    expect(offered.proposal_sets.find(item => item.id === proposalSet.id)).toEqual(proposalSet);
+    evidence.offered = offered;
+
+    await service.attachFixturePage(page, offered.id);
+    await page.goto("/");
+    await openAlternatives(page, offered.revision);
+    const select = (title: string) => page.locator("article.stored-alternative")
+      .filter({ has: page.getByRole("heading", { name: title, exact: true }) })
+      .getByRole("button", { name: "Select for review", exact: true });
+    for (const title of choices) await expect(select(title)).toBeEnabled();
+
+    peer = await service.peer();
+    const change = {
+      type: "update_scene_objective", scene_id: scene.id, objective: "Show the separately edited conclusion",
+    } as const;
+    const edited = await peer.apply(offered, change);
+    final = edited;
+    expect(edited.generation).toBe(offered.generation);
+    expect(edited.revision).toBe(offered.revision + 1);
+    expect(edited.scenes.find(item => item.id === scene.id)?.objective).toBe(change.objective);
+    expect(edited.proposal_sets).toEqual(offered.proposal_sets);
+    evidence.edited = edited;
+
+    // The old tab still displays the proposal from before the peer edit.
+    await expect(page.locator(".revision-chip").first()).toHaveText("r" + offered.revision);
+    await select(choices[0]).click();
+    const conflict = page.locator(".error-banner");
+    await expect(conflict).toContainText(/revision|stale|conflict|changed/i);
+    evidence.staleTabRefusal = await conflict.innerText();
+    expect(await service.project(edited.id)).toEqual(edited);
+
+    // A current CAS stamp cannot make that old proposal valid on another path.
+    const requestId = randomUUID();
+    const grant = await service.grant("project_edit", edited, requestId);
+    const refusal = await service.rawRequest({ command: "apply_change", args: { request: {
+      project_id: edited.id, generation: edited.generation, revision: edited.revision,
+      effect_grant: grant.token, request_id: requestId,
+      change: { type: "select_proposal", proposal_set_id: proposalSet.id, proposal_id: proposalSet.proposals[0].id },
+    } } });
+    expect(refusal.ok).toBe(false);
+    if (refusal.ok) throw new Error("The current project stamp admitted a stale proposal.");
+    expect(JSON.stringify(refusal.error)).toMatch(/proposal set is stale/i);
+    evidence.currentStampRefusal = refusal.error;
+    expect(await service.project(edited.id)).toEqual(edited);
+    const events = await service.history(edited.id, offered.revision);
+    expect(events).toHaveLength(1);
+    expect(events[0].change).toEqual(change);
+    evidence.events = events;
+
+    await peer.close();
+    await service.close();
+    await service.start();
+    await page.reload();
+    await openAlternatives(page, edited.revision);
+    await expect(page.getByText("STALE SET", { exact: true })).toBeVisible();
+    for (const title of choices) await expect(select(title)).toBeDisabled();
+    const reopened = await service.project(edited.id);
+    expect(reopened).toEqual(edited);
+    expect(reopened.proposal_sets.find(item => item.id === proposalSet.id)?.selected).toBeNull();
+    evidence.reopened = reopened;
+    await page.screenshot({ path: info.outputPath("stale-proposal-after-reopen.png"), fullPage: true });
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    try {
+      const closed = await service.finalizeClosedStore(info.outputPath("closed-store"), final,
+        peer ? [peer] : [], [() => page.close()]);
+      evidence.oracle = closed.oracle;
+    } catch (error) {
+      failures.push(error);
+    }
+    await writeFile(info.outputPath("proposal-source-evidence.json"), JSON.stringify({
+      scope: "Actual Studio and StudioService with synthetic first-party proposals and SQLite",
+      observations: evidence, failures: failures.map(error => String(error)),
+      native: "NOT_RUN", product_acceptance: "NOT_RUN",
+    }, null, 2), { flag: "wx" });
+    await info.attach("proposal-source-evidence", { path: info.outputPath("proposal-source-evidence.json"),
+      contentType: "application/json" });
+    await info.attach("closed-store-outcomes", { path: info.outputPath("closed-store-outcomes.json"),
+      contentType: "application/json" });
+  }
+  if (failures.length) throw new AggregateError(failures, "Proposal scenario or closed-store evidence failed");
+});
