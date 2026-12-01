@@ -844,3 +844,69 @@ test("portable library leaves an unknown import untouched and never repeats it f
   const index = await service.invoke<{ items: unknown[] }>("list_projects", { request: { cursor: null, limit: 100 } });
   expect(index.items).toEqual([]);
 });
+
+test("reopening Canvas reveals the saved layer in its own scroll area", async ({ page, lifecycle }, info) => {
+  const { service } = lifecycle;
+  await page.goto("/");
+  await openLibrary(page);
+  await button(page, "Create editable motion example").press("Enter");
+  await revision(page, 0);
+  let current = (await service.fixtureBootstrap()).project;
+  const scene = current.scenes[0];
+  const template = scene.nodes[0];
+  const selectedName = "Closing title detail";
+  for (let index = 0; index < 9; index += 1) {
+    current = await service.apply(current, { type: "add_canvas_node", scene_id: scene.id, node: {
+      ...template, id: randomUUID(), name: index === 8 ? selectedName : "Layout layer " + (index + 1),
+      keyframes: [], relations: [],
+    } });
+  }
+  await page.reload();
+  await revision(page, current.revision);
+  const canvas = button(page, "Canvas");
+  const tree = page.getByRole("complementary", { name: "Canvas object tree", exact: true });
+  const row = button(tree, selectedName);
+  await canvas.press("Enter");
+  await row.press("Enter");
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  const playhead = page.getByRole("slider", { name: "Motion playhead", exact: true });
+  await playhead.press("End");
+  const pausedAt = await playhead.inputValue();
+  const before = calls(service, "apply_change").length;
+  expect(Number(pausedAt)).toBeGreaterThan(0);
+
+  for (const [width, height] of [[390, 844], [320, 568], [320, 720], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await service.close();
+    await service.start();
+    await page.reload();
+    await revision(page, current.revision);
+    await canvas.focus();
+    await canvas.press("Enter");
+    await expect(row).toHaveAttribute("aria-pressed", "true");
+    await expect(playhead).toHaveValue(pausedAt);
+    await expect(canvas).toBeFocused();
+    if (width < 768) {
+      const caption = page.locator(".canvas-preview-selected bdi");
+      await expect(caption).toHaveText(selectedName);
+      if (height > 568) await expect(caption).toBeInViewport({ ratio: 1 });
+    }
+    await expect.poll(async () => row.evaluate(element => {
+      const tree = element.closest<HTMLElement>(".canvas-object-tree")!;
+      const title = tree.querySelector<HTMLElement>(".canvas-panel-heading")!;
+      const bounds = element.getBoundingClientRect();
+      const upper = title.getBoundingClientRect().bottom;
+      const lower = tree.getBoundingClientRect().top + tree.clientHeight;
+      return bounds.top >= upper - 1 && bounds.bottom <= lower + 1;
+    })).toBe(true);
+    await expect(row).toBeInViewport({ ratio: 1 });
+    expect(await page.locator(".canvas-body").evaluate(body => body.scrollTop)).toBe(0);
+    if (width === 390) await page.screenshot({ path: info.outputPath("canvas-reopened-layer-tree-390.png") });
+    await tree.evaluate(element => { element.scrollTop = 0; });
+    await playhead.press("ArrowLeft");
+    expect(await tree.evaluate(element => element.scrollTop)).toBe(0);
+    await playhead.press("End");
+  }
+  expect(calls(service, "apply_change")).toHaveLength(before);
+  expect(await service.project(current.id)).toEqual(current);
+});

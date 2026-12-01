@@ -790,6 +790,8 @@ export default function CanvasWorkspace({
   const [scopedToolScope, setScopedToolScope] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ scope: string; nodeIds: string[] } | null>(null);
   const selectionToggle = useRef<HTMLButtonElement>(null);
+  const objectTree = useRef<HTMLElement>(null);
+  const revealedTreeScope = useRef<string | null>(null);
   const arrangementButton = useRef<HTMLButtonElement>(null);
   const arrangementHeading = useRef<HTMLHeadingElement>(null);
   const [scopedToolMode,setScopedToolMode] = useState<"arrange"|"motion">("arrange");
@@ -903,6 +905,29 @@ export default function CanvasWorkspace({
     () => scene?.nodes.find((node) => node.id === selectedNodeId) ?? null,
     [scene, selectedNodeId],
   );
+
+  useLayoutEffect(() => {
+    const tree = objectTree.current;
+    if (!tree || revealedTreeScope.current === creationScope) return;
+    revealedTreeScope.current = creationScope;
+    if (!initialSelectedNodeId) return;
+    const row = tree.querySelector('button[data-node-id="' + CSS.escape(initialSelectedNodeId) + '"][aria-pressed="true"]');
+    const heading = tree.querySelector(".canvas-panel-heading");
+    if (!row || !heading) return;
+
+    // Keep the restored selection clear of the sticky header without scrolling the stage or moving focus.
+    const treeBounds = tree.getBoundingClientRect();
+    const rowBounds = row.getBoundingClientRect();
+    const top = Math.max(treeBounds.top + tree.clientTop, heading.getBoundingClientRect().bottom) + 2;
+    const treeBottom = treeBounds.top + tree.clientTop + tree.clientHeight - 2;
+    // Short windows can clip the tree at the bottom of the Canvas body.
+    const bodyBottom = (tree.parentElement?.getBoundingClientRect().bottom ?? treeBottom + 2) - 2;
+    const visibleBottom = Math.min(treeBottom, bodyBottom);
+    const bottom = visibleBottom - top >= rowBounds.height ? visibleBottom : treeBottom;
+    if (bottom - top < rowBounds.height) return;
+    if (rowBounds.top < top) tree.scrollTop += rowBounds.top - top;
+    else if (rowBounds.bottom > bottom) tree.scrollTop += rowBounds.bottom - bottom;
+  }, [creationScope, initialSelectedNodeId]);
 
   useEffect(() => {
     onObjectSelectionChange?.(creationScope, selectedNode?.id ?? null);
@@ -1420,7 +1445,7 @@ export default function CanvasWorkspace({
       </header>
       {craftContext && <CraftSourceBar context={craftContext} />}
       <div className="canvas-body">
-        <aside className="canvas-object-tree" aria-label="Canvas object tree">
+        <aside ref={objectTree} className="canvas-object-tree" aria-label="Canvas object tree">
           <div className="canvas-panel-heading">
             <strong>Objects</strong>
             {(selecting || scene.nodes.length > 1) && <button type="button" ref={selectionToggle}
