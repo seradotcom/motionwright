@@ -1,0 +1,18 @@
+{
+  "source_revision": "ccda66a85952ff44d8d5a3fd59cf86234af5c595",
+  "run_id": 46579721540,
+  "attempt": 1,
+  "artifact_id": 15455497356,
+  "zip": {
+    "bytes": 215471433,
+    "sha256": "ed897dd7d6b7c5656641c04586d04c0cdbcbdd8750f52bb216b338dea64f1927"
+  },
+  "appimage": {
+    "bytes": 187111928,
+    "sha256": "82072becc711c2a5f940ca164a4c6a8a08d0c8bd8c34108bddfac360969e5b35"
+  },
+  "desktop": {
+    "bytes": 90679920,
+    "sha256": "e92e2ff2ce8b699dbf0fc11d205adf49eed55b843e9df08f8dfa28f2070936c5"
+  }
+}
