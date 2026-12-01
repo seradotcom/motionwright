@@ -8,7 +8,7 @@ import TimelineSceneTiming, { type SavedSceneTiming } from "./TimelineSceneTimin
 import { seconds } from "./types";
 import { formatEditorTimecode as formatTime, parseEditorSeekTime, rulerTime, supportsDropFrame, timebaseLabel, validEditorRate } from "./timecode";
 import type { TimecodeMode } from "./timecode";
-import { resolveTimelineSelection, timelineSelectionScope } from "./timelineSelection";
+import { readSavedTimelineSelection, resolveTimelineSelection, timelineSelectionScope } from "./timelineSelection";
 import type { TimelineReturnPosition, TimelineSelection } from "./timelineSelection";
 import { timelineMarkerTime } from "./timelineMarkerTime";
 import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRanges, projectTimelineDuration, readTimelineView, sceneAtTimelineTime, snapTimelineTime,
@@ -249,7 +249,15 @@ export default function Timeline({
   resume?: TimelineReturnPosition;
   onResumed: () => void;
 }) {
-  const [selectionIdentity, setSelection] = useState<TimelineSelection | null>(null);
+  const scope = timelineSelectionScope(project);
+  const selectionStorageKey = "motionwright.timeline-selection.v1:" + scope;
+  const [initialSelection] = useState(() => {
+    if (!desktopMode) return null;
+    try { return readSavedTimelineSelection(window.localStorage.getItem(selectionStorageKey), project, playhead); }
+    catch { return null; }
+  });
+  const lastSavedSelection = useRef(initialSelection ? JSON.stringify(initialSelection) : null);
+  const [selectionIdentity, setSelection] = useState<TimelineSelection | null>(initialSelection?.target ?? null);
   const selection = resolveTimelineSelection(project, selectionIdentity);
   const selectedMarker = selection?.kind === "marker" ? project.markers.find(marker => marker.id === selection.id) : undefined;
   const selectionMissing = selectionIdentity !== null && selection === null;
@@ -258,7 +266,7 @@ export default function Timeline({
     // without erasing a newer selection made before this effect is processed.
     if (selectionMissing) setSelection(current => current === selectionIdentity ? null : current);
   }, [selectionIdentity, selectionMissing]);
-  const storageKey = "motionwright.timeline-view.v1:" + timelineSelectionScope(project);
+  const storageKey = "motionwright.timeline-view.v1:" + scope;
   const [initialView] = useState(() => {
     try { return { view: readTimelineView(window.sessionStorage.getItem(storageKey)), warning: "" }; }
     catch { return { view: defaultTimelineView(), warning: "The prior timeline view could not be restored. Project data is unchanged." }; }
@@ -348,7 +356,7 @@ export default function Timeline({
   const [viewWarning, setViewWarning] = useState(initialView.warning);
   const area = useRef<HTMLDivElement>(null);
   const [pixels, setPixels] = useState(1000);
-  const exactSeek = useRef<ExactSeek | null>(null);
+  const exactSeek = useRef<ExactSeek | null>(initialSelection?.exactTime ? { at: initialSelection.exactTime, value: playhead } : null);
   const gesture = useRef<TimelineDrag | null>(null);
   useEffect(() => {
     try { window.sessionStorage.setItem(storageKey, JSON.stringify(view)); }
@@ -363,6 +371,21 @@ export default function Timeline({
   useEffect(() => {
     if (playing || exactSeek.current?.value !== playhead) exactSeek.current = null;
   }, [playhead, playing]);
+  useEffect(() => {
+    if (!desktopMode || playing || gesture.current?.kind === "seek") return;
+    const at = exactSeek.current?.at;
+    const saved = selectionIdentity && !selectionMissing
+      ? JSON.stringify({ target: selectionIdentity, exactTime: at && seconds(at) === playhead ? at : null })
+      : null;
+    if (lastSavedSelection.current === saved) return;
+    lastSavedSelection.current = saved;
+    try {
+      if (saved) window.localStorage.setItem(selectionStorageKey, saved);
+      else window.localStorage.removeItem(selectionStorageKey);
+    } catch {
+      // The current selection remains usable when local storage is unavailable.
+    }
+  }, [desktopMode, playhead, playing, selectionIdentity, selectionMissing, selectionStorageKey]);
   useLayoutEffect(() => {
     if (!resume) return;
     exactSeek.current = resume.exactTime && seconds(resume.exactTime) === resume.playhead
