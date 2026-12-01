@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect,test } from "@playwright/test";
 import { ScopedChangeService } from "./support/scopedChangeService";
 import { formatEditorTimecode } from "../src/timecode";
+import { addTimelineTime } from "../src/timelineNavigation";
 import { beatTimelineEditor,commitBeatOperation,createBeatTimelineScene,prepareBeatOperation,reopenBeatTimeline } from "./support/sceneBeatTimelineJourney";
 test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,"An exact-source StudioService binary is required.");
 test.describe.configure({timeout:180_000,retries:0});
@@ -165,7 +166,8 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     const scene = added.scenes.at(-1)!;
     const withNext = await service.apply(added, { type: "add_scene", name: "Following trim scene", objective: "Keep duration", duration_seconds: 8 });
     const following = withNext.scenes.at(-1)!;
-    const marked = await service.apply(withNext, { type: "add_marker", label: "Absolute trim reference", at: following.start });
+    const exactAt = addTimelineTime(following.start, { num: "1", den: "7" });
+    const marked = await service.apply(withNext, { type: "add_marker", label: "Absolute trim reference", at: exactAt });
     const base = await service.apply(marked, { type: "set_lock", resource: "scene:" + following.id, kind: "timing", note: "Protect the following scene" });
     const start = Number(scene.start.num) / Number(scene.start.den);
     await service.attachFixturePage(page, base.id);
@@ -236,9 +238,28 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     expect(redone.markers).toEqual(edited.markers);
     expect((await service.history(base.id, edited.revision, 8)).map(event => event.change.type))
       .toEqual(["reverse_scene_trim", "reverse_scene_trim"]);
-    const closure = await service.finalizeClosedStore(info.outputPath("closed-store"), redone, [], [async () => { await page.close(); }]);
+
+    const marker = page.getByRole("button", { name: "Marker: Absolute trim reference", exact: true });
+    const revision = page.locator(".command-bar .revision-chip");
+    await marker.press("Enter");
+    await expect(marker).toHaveAttribute("aria-pressed", "true");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await service.close(); await service.start(); await page.reload();
+    await expect(revision).toHaveText("r" + redone.revision);
+    await expect(marker).toHaveAttribute("aria-pressed", "true");
+    await marker.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("timeline-marker-reopened-390.png") });
+    expect(await service.project(base.id)).toEqual(redone);
+    await page.getByRole("button", { name: "Marker", exact: true }).click();
+    await expect(revision).toHaveText("r" + (redone.revision + 1));
+    const atRestoredTime = await service.project(base.id);
+    const authored = atRestoredTime.markers.find(item => !redone.markers.some(savedMarker => savedMarker.id === item.id));
+    expect(authored?.at).toEqual(exactAt);
+    expect((await service.history(base.id, redone.revision, 8)).map(event => event.change.type)).toEqual(["add_marker"]);
+
+    const closure = await service.finalizeClosedStore(info.outputPath("closed-store"), atRestoredTime, [], [async () => { await page.close(); }]);
     finalized = true;
-    expect(closure.oracle?.project).toEqual(redone);
+    expect(closure.oracle?.project).toEqual(atRestoredTime);
   } finally {
     if (!page.isClosed()) await page.close();
     if (!finalized) await service.close();

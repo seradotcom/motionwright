@@ -1,4 +1,5 @@
-import type { Project, RationalTime } from "./types";
+import { parseBeatTime } from "./sceneBeatTiming";
+import { seconds, type Project, type RationalTime } from "./types";
 import type { TimelineView } from "./timelineNavigation";
 
 export interface TimelineEditorRequest { nonce: number; scope: string; selection: TimelineSelection; sceneId: string | null }
@@ -20,6 +21,27 @@ export type TimelineSelection = {
 /** The Timeline owns its view selection within this source, across revisions. */
 export function timelineSelectionScope(project: Pick<Project, "id" | "generation" | "active_branch">): string {
   return JSON.stringify([project.id, project.generation, project.active_branch]);
+}
+
+export interface SavedTimelineSelection { target: TimelineSelection; exactTime: RationalTime | null }
+
+export function readSavedTimelineSelection(raw: string | null, project: Project, playhead: number): SavedTimelineSelection | null {
+  if (!raw) return null;
+  const saved: Partial<SavedTimelineSelection> | null = JSON.parse(raw);
+  if (typeof saved?.target?.kind !== "string" || typeof saved.target.id !== "string" ||
+      !resolveTimelineSelection(project, saved.target)) return null;
+
+  const target = { kind: saved.target.kind, id: saved.target.id };
+  const time = saved.exactTime;
+  if (typeof time?.num === "string" && typeof time.den === "string") {
+    try {
+      const at = parseBeatTime(time.num + "/" + time.den);
+      if (seconds(at) === playhead) return { target, exactTime: at };
+    } catch {
+      // A malformed time hint must not prevent restoration of a live selection.
+    }
+  }
+  return { target, exactTime: null };
 }
 
 /** Resolve current copy and existence without retaining a second resource snapshot. */
