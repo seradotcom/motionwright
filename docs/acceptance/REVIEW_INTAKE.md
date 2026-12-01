@@ -1,8 +1,8 @@
 # Independent product acceptance: private evidence intake
 
-Motionwright tracks 208 implementation requirements and 60 product acceptance cases. Source tests, OS package jobs and Semwright native-render CI are **not product acceptance**. The 60 cases remain `NOT_RUN` until a separate evaluator has actually executed the corresponding **private specification scenario** on the correct application build and reviewed its result.
+The Motionwright acceptance ledger tracks 60 original scenarios and 64 expansion scenarios. Each starts as `NOT_RUN` and requires an evaluator to execute the corresponding private specification scenario on the exact application build and review its result.
 
-The canonical private product specification is **not published in this repository**. The public repository contains only `ACC-001` through `ACC-060` identifiers, status values, and links to implementation evidence. Do not reconstruct case descriptions from code tests or guess a human acceptance verdict.
+The public ledger contains original and expansion identifiers, status values, and links to implementation evidence. Use the original private specifications to execute and assess every scenario.
 
 ## Prepare a private session
 
@@ -11,6 +11,7 @@ From the exact Motionwright source checkout that produced the installed test bui
 ```bash
 mkdir -p "$HOME/Downloads/motionwright-acceptance-private/evidence"
 python3 tooling/acceptance_session.py init \
+  --include-expansion \
   --source-sha "$(git rev-parse HEAD)" \
   --output "$HOME/Downloads/motionwright-acceptance-private/session.json" \
   --executed-by "operator-identifier"
@@ -19,7 +20,7 @@ python3 tooling/acceptance_session.py verify \
   --evidence-root "$HOME/Downloads/motionwright-acceptance-private/evidence"
 ```
 
-The new session contains precisely 60 cases, all `NOT_RUN`, and the exact Motionwright and Semwright Git SHAs; it never creates `PASS` automatically. If `--source-sha` is supplied it must match the current local Git `HEAD` of this exact checkout; the intake tool refuses an arbitrary or stale caller-supplied commit **and a dirty tracked checkout** while initializing a new session. Existing untracked review files outside the repository remain permitted. This is a local Git/source identity check, **not** attestation that an installed application binary came from that commit; an independent evaluator must verify the binary's signed provenance separately. The session JSON is created with no overwrite, so a prior assessment cannot be silently replaced.
+The `--include-expansion` option creates a schema 2 session with all 124 cases in canonical order and the exact Motionwright and Semwright Git SHAs. Omitting the flag creates a schema 1 session for the 60 original cases. Both formats start with every case as `NOT_RUN` and support verification against their exact catalogs. If `--source-sha` is supplied it must match the current local Git `HEAD` of this exact checkout; the intake tool refuses an arbitrary or stale caller-supplied commit **and a dirty tracked checkout** while initializing a new session. Existing untracked review files outside the repository remain permitted. This is a local Git/source identity check, **not** attestation that an installed application binary came from that commit; an independent evaluator must verify the binary's signed provenance separately. The session JSON is created with no overwrite, so a prior assessment cannot be silently replaced.
 
 An authorized evaluator must use the original private acceptance specification to execute each case on the installed product. Reviewers should retain traceable **actual evidence**: unmodified recordings, screenshots, readback files, full native job receipts, hashes, crash logs or CI artifacts as appropriate to the particular private case. For example, after explicitly producing `evidence/ACC-001/screen.png`:
 

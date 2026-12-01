@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private, source-bound intake for Motionwright's 60 independent acceptance cases.
+"""Private, source-bound intake for Motionwright's independent acceptance cases.
 
 This tool does not contain private acceptance scenario text. It NEVER promotes
 an implementation CI result to PASS, edits the public acceptance ledger, or
@@ -25,11 +25,15 @@ ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = ROOT / "docs" / "acceptance" / "acceptance-status.json"
 LOCK = ROOT / "SOURCE_LOCK.json"
 EXPECTED_IDS = [f"ACC-{i:03d}" for i in range(1, 61)]
+EXPANSION_IDS = [f"A05-E{epic:02d}-{case:02d}" for epic in range(16) for case in range(1, 5)]
+SPEC_VERSION = "0.1.0"
+EXPANSION_SPEC_VERSION = "0.5"
 STATES = {"NOT_RUN", "PASS", "FAIL", "BLOCKED"}
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_EVIDENCE_BYTES = 2 * 1024 * 1024 * 1024
 SCHEMA = 1
+EXPANDED_SCHEMA = 2
 MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 
 
@@ -188,11 +192,18 @@ def valid_timestamp(value: object) -> bool:
     return parsed.tzinfo is not None and parsed.utcoffset() == timedelta(0)
 
 
-def canonical_ids() -> list[str]:
+def canonical_ids(*, include_expansion: bool = False) -> list[str]:
     doc = json.loads(CANONICAL.read_text(encoding="utf-8"))
-    ids = [case.get("id") for case in doc.get("cases", [])]
-    if ids != EXPECTED_IDS:
-        raise IntakeError("Public acceptance ID list differs from the 60 canonical private-spec identifiers")
+    groups = [("cases", EXPECTED_IDS)]
+    if include_expansion:
+        groups.append(("expansion_cases", EXPANSION_IDS))
+    ids = []
+    for key, expected in groups:
+        rows = doc.get(key) if isinstance(doc, dict) else None
+        if (not isinstance(rows, list) or not all(isinstance(case, dict) for case in rows)
+                or [case.get("id") for case in rows] != expected):
+            raise IntakeError(f"Public {key} list differs from its canonical acceptance identifiers")
+        ids.extend(expected)
     return ids
 
 
@@ -243,16 +254,20 @@ def checked_intake_source(requested: str | None) -> str:
     return actual
 
 
-def create_session(*, source_sha: str, executed_by: str = "") -> dict:
+def create_session(*, source_sha: str, executed_by: str = "", include_expansion: bool = False) -> dict:
     if not SHA_RE.fullmatch(source_sha):
         raise IntakeError("source_sha must be the exact 40-character tested Motionwright commit")
+    versions = (
+        {"private_spec_versions": [SPEC_VERSION, EXPANSION_SPEC_VERSION]} if include_expansion
+        else {"private_spec_version": SPEC_VERSION}
+    )
     return {
-        "schema_version": SCHEMA,
+        "schema_version": EXPANDED_SCHEMA if include_expansion else SCHEMA,
         "source": {
             "repository": "seradotcom/motionwright",
             "motionwright_sha": source_sha,
             "semwright_sha": locked_semwright_revision(),
-            "private_spec_version": "0.1.0",
+            **versions,
             "private_spec_text_embedded": False,
         },
         "session": {
@@ -273,7 +288,7 @@ def create_session(*, source_sha: str, executed_by: str = "") -> dict:
                 "notes": "",
                 "evidence": [],
             }
-            for case_id in canonical_ids()
+            for case_id in canonical_ids(include_expansion=include_expansion)
         ],
     }
 
@@ -359,7 +374,9 @@ def _require(condition: bool, message: str) -> None:
 
 def validate_session(doc: object, *, evidence_root: Path) -> dict[str, int]:
     _require(isinstance(doc, dict), "Session must be a JSON object")
-    _require(doc.get("schema_version") == SCHEMA, "Unknown acceptance intake schema")
+    schema = doc.get("schema_version")
+    _require(type(schema) is int and schema in (SCHEMA, EXPANDED_SCHEMA), "Unknown acceptance intake schema")
+    include_expansion = schema == EXPANDED_SCHEMA
     source = doc.get("source")
     _require(isinstance(source, dict), "Missing source provenance")
     _require(source.get("repository") == "seradotcom/motionwright", "Unexpected source repository")
@@ -368,8 +385,15 @@ def validate_session(doc: object, *, evidence_root: Path) -> dict[str, int]:
              "Unpinned Motionwright source SHA")
     _require(source.get("semwright_sha") == locked_semwright_revision(),
              "Semwright source SHA does not match SOURCE_LOCK.json")
-    _require(source.get("private_spec_version") == "0.1.0" and
-             source.get("private_spec_text_embedded") is False,
+    if include_expansion:
+        matching_spec = (
+            "private_spec_version" not in source
+            and source.get("private_spec_versions") == [SPEC_VERSION, EXPANSION_SPEC_VERSION]
+        )
+    else:
+        matching_spec = "private_spec_versions" not in source and source.get("private_spec_version") == SPEC_VERSION
+    _require(matching_spec, "Acceptance specification version does not match the session schema")
+    _require(source.get("private_spec_text_embedded") is False,
              "Private acceptance specification must not be embedded in public review evidence")
     session = doc.get("session")
     _require(isinstance(session, dict), "Missing session metadata")
@@ -380,10 +404,11 @@ def validate_session(doc: object, *, evidence_root: Path) -> dict[str, int]:
     except (ValueError, TypeError):
         raise IntakeError("Session ID is not a valid UUID") from None
     cases = doc.get("cases")
-    _require(isinstance(cases, list) and len(cases) == 60
+    expected_ids = canonical_ids(include_expansion=include_expansion)
+    _require(isinstance(cases, list)
              and all(isinstance(case, dict) for case in cases)
-             and [c.get("id") for c in cases] == canonical_ids(),
-             "Session must contain each of the exact 60 canonical acceptance IDs, once and in order")
+             and [c.get("id") for c in cases] == expected_ids,
+             f"Session must contain each of the exact {len(expected_ids)} canonical acceptance IDs, once and in order")
     root = outside_public_checkout(evidence_root, purpose="evidence root")
     _require(root.is_dir(), "Evidence root must be a real directory")
     counts: Counter[str] = Counter()
@@ -485,6 +510,8 @@ def main() -> int:
     init.add_argument("--output", required=True, type=Path)
     init.add_argument("--source-sha", default=None)
     init.add_argument("--executed-by", default="")
+    init.add_argument("--include-expansion", action="store_true",
+                      help="Initialize all 124 original and expansion acceptance cases")
     verify = subs.add_parser("verify", help="Verify source, independent claims and evidence bytes")
     verify.add_argument("--manifest", required=True, type=Path)
     verify.add_argument("--evidence-root", required=True, type=Path)
@@ -504,11 +531,13 @@ def main() -> int:
             data = create_session(
                 source_sha=checked_intake_source(args.source_sha),
                 executed_by=args.executed_by,
+                include_expansion=args.include_expansion,
             )
             with output.open("x", encoding="utf-8") as file:
                 json.dump(data, file, indent=2)
                 file.write("\n")
-            print(f"acceptance-intake=initialized cases=60 not_run=60 file={output}")
+            count = len(data["cases"])
+            print(f"acceptance-intake=initialized cases={count} not_run={count} file={output}")
         elif args.action == "verify":
             totals = verify_private_session(
                 args.manifest, evidence_root=args.evidence_root
