@@ -7142,6 +7142,7 @@ mod tests {
             .unwrap()
             .unwrap()
             .id;
+        let attempt = Uuid::now_v7();
         let mut close_receipt = ProductionReceiptInput {
             project_id: project.id,
             generation: project.generation,
@@ -7157,7 +7158,9 @@ mod tests {
             )
             .unwrap(),
             payload: json!({"mutation":true, "start_request":start_request,
-                "result_receipt":result_receipt, "native_source":source}),
+                "result_receipt":result_receipt, "native_source":source,
+                "closure_attempt_id":attempt,
+                "provider_binding":{"binding_ref":"original-binding","provider_generation":7}}),
         };
         service
             .admit_root_operation_dispatch(RootDispatchBudgetInput {
@@ -7186,6 +7189,60 @@ mod tests {
             coordinator.close_prepared_mlt(prepared).await.unwrap(),
             MltCloseDisposition::OutcomeUnknown
         );
+        let mut unavailable = close_receipt.clone();
+        unavailable.stage = "failed_known".into();
+        unavailable.payload["error"] = json!({"code":ErrorCode::ConsentRequired});
+        let first_terminal = coordinator
+            .service
+            .append_production_receipt(unavailable)
+            .unwrap();
+
+        let original_attempt = || {
+            coordinator
+                .prepare_mlt_close(project.id, &project.stamp(), start_request)
+                .unwrap()
+                .with_attempt_id(attempt)
+        };
+        let before = coordinator
+            .service
+            .production_receipt_watermark(project.id)
+            .unwrap();
+        assert_eq!(
+            coordinator
+                .close_prepared_mlt(original_attempt())
+                .await
+                .unwrap(),
+            MltCloseDisposition::ConfirmationUnavailable
+        );
+        assert_eq!(
+            coordinator
+                .service
+                .production_receipt_watermark(project.id)
+                .unwrap(),
+            before
+        );
+
+        let next_attempt = Uuid::now_v7();
+        close_receipt.request_id = format!("{request_id}:after:{}", first_terminal.id);
+        close_receipt.payload["closure_attempt_id"] = json!(next_attempt);
+        let next = coordinator
+            .service
+            .create_root_operation_budget(RootOperationBudgetInput {
+                project_id: project.id,
+                generation: project.generation,
+                revision: project.revision,
+                operation_key: close_receipt.request_id.clone(),
+                limits: units,
+            })
+            .unwrap();
+        coordinator
+            .service
+            .admit_root_operation_dispatch(RootDispatchBudgetInput {
+                root_id: next.root_id,
+                units,
+                receipt: close_receipt.clone(),
+            })
+            .unwrap();
         close_receipt.stage = "failed_known".into();
         close_receipt.payload["error"] =
             json!({"code":ErrorCode::PolicyDenied, "operator_refused":true});
@@ -7195,10 +7252,18 @@ mod tests {
             .unwrap();
         let prepared = coordinator
             .prepare_mlt_close(project.id, &project.stamp(), start_request)
-            .unwrap();
+            .unwrap()
+            .with_attempt_id(next_attempt);
         assert_eq!(
             coordinator.close_prepared_mlt(prepared).await.unwrap(),
             MltCloseDisposition::Refused
+        );
+        assert_eq!(
+            coordinator
+                .close_prepared_mlt(original_attempt())
+                .await
+                .unwrap(),
+            MltCloseDisposition::ConfirmationUnavailable
         );
         let refused_job = coordinator
             .service
