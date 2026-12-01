@@ -8,6 +8,11 @@ export interface NarrationSourceSnapshot {
  human_owner_lock_authenticated:false;audio_media_bytes_decoded:false;
  publication_approved:false;
 }
+export interface NarrationReviewBaseline {
+ branchId:string;
+ source:NarrationSourceSnapshot;
+ recordableSha256:string|null;
+}
 export interface NarrationSourceResponse {
  schema:'motionwright.narration-source-preview/1';
  source:NarrationSourceSnapshot;project_revision:number;

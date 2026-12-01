@@ -119,6 +119,15 @@ export function validateNarrationImpactReply(project:Project,original:NarrationS
     timeline.dependency_scope!=="CONSERVATIVE_WHOLE_PROJECT_CUT_BROLL_REVIEW"||
     timeline.original_content_preserved!==true)
    invalid("Narration impact cannot claim verified editorial output or omit source evidence.");
+ const timingKey=(id:unknown,start:unknown,end:unknown)=>canonical([id,start,end]);
+ const current=project.audio.transcript.filter(segment=>segment.voice_track_id===project.audio.active_voice_track_id);
+ const knownTiming=new Set([...original.transcript,...current].map(segment=>timingKey(segment.id,segment.start,segment.end)));
+ for(const value of impact.affected_spans as unknown[]){
+   const span=record(value,"Narration interval");
+   keys(span,["source_segment_id","start","end"],"Narration interval");
+   if(!knownTiming.has(timingKey(span.source_segment_id,span.start,span.end)))
+     invalid("Narration interval does not match the original or current transcript.");
+ }
  const captions=project.deliverables.filter(profile=>profile.captions||profile.burn_in_captions).map(profile=>profile.id);
  if(!Array.isArray(timeline.deliverable_ids_requiring_caption_review)||
     canonical(timeline.deliverable_ids_requiring_caption_review)!==canonical(captions)||

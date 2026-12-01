@@ -8,6 +8,7 @@ import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import MediaWorkspace, { type AssetDescription, type ImportedMedia } from "./MediaWorkspace";
 import type { MediaAssetSelection, MediaDependencySelection } from "./MediaWorkspace";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
+import type { NarrationReviewBaseline } from "./narrationReviewTypes";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
 import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
@@ -2093,6 +2094,7 @@ export default function App() {
     setView(accepted);
   }, []);
   const [workspace, setWorkspace] = useState<Workspace>("Timeline");
+  const [narrationBaseline, setNarrationBaseline] = useState<NarrationReviewBaseline | null>(null);
   const [timelineEditorRequest, setTimelineEditorRequest] = useState<TimelineEditorRequest | null>(null);
   const [timelineEditorOrigin, setTimelineEditorOrigin] = useState<{
     scope: string; revision: number; destination: Workspace; sceneId: string | null;
@@ -3685,6 +3687,10 @@ export default function App() {
             timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest}
             captionTranscript={activeCaption?.target.kind === "transcript" ? activeCaption.target : undefined}
             reviewTakeId={activeHybridVoice?.takeId}
+            narrationBaseline={narrationBaseline}
+            onNarrationBaseline={baseline => {
+              if (sameProjectRevision(bootRef.current?.project ?? null, project)) setNarrationBaseline(baseline);
+            }}
             commitTranscriptCreation={activeCaption?.captureFirstCue ? saveFirstCaptionCue : undefined}
             playhead={playhead}
             onSeek={seekTo}

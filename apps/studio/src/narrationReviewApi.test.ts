@@ -68,5 +68,19 @@ describe("narration source receipts refuse forged client authority",()=>{
     media_or_captions_rendered:false};
    expect(()=>validateNarrationImpactReply(p,reply.source,noScenes)).toThrow();
    expect(()=>validateNarrationImpactReply(p,reply.source,{...noScenes,source_locked:true})).toThrow();
+   const scenes=p.scenes.map(scene=>scene.id);
+   const segment=reply.source.transcript[0];
+   const valid={
+     ...noScenes,
+     impact:{...noScenes.impact,changed_segment_ids:[segment.id],
+       affected_spans:[{source_segment_id:segment.id,start:segment.start,end:segment.end}]},
+     timeline_review:{...noScenes.timeline_review,scene_ids_requiring_cut_review:scenes,
+       scene_ids_requiring_broll_review:scenes,deliverable_ids_requiring_caption_review:
+         p.deliverables.filter(profile=>profile.captions||profile.burn_in_captions).map(profile=>profile.id)},
+   };
+   expect(validateNarrationImpactReply(p,reply.source,valid)).toBeDefined();
+   valid.impact.affected_spans[0].end={num:"2",den:"1"};
+   expect(()=>validateNarrationImpactReply(p,reply.source,valid))
+     .toThrow("Narration interval does not match the original or current transcript.");
  });
 });

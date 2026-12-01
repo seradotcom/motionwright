@@ -36,7 +36,8 @@ function render(protectedSource:boolean):string{
   return renderToStaticMarkup(createElement(AudioWorkspace,{
     project,commit:async()=>{},commitRequired:async()=>{},desktopMode:true,
     commitRecipe:async()=>{throw new Error("Recipe mutations are unavailable in this markup fixture.");},
-    importVoice:async()=>{},playhead:0,onSeek:()=>{}
+    importVoice:async()=>{},playhead:0,onSeek:()=>{},
+    narrationBaseline:null,onNarrationBaseline:()=>{}
   }));
 }
 function input(markup:string,control:string):string{
@@ -63,8 +64,8 @@ it('protected original narration disables all source edits while preserving seek
   }
   expect(input(locked,'Music gain dB')).not.toContain('disabled');
   expect(input(locked,'Voice gain dB')).not.toContain('disabled');
-  expect(locked).toContain('Use the explicit recorded-source release');
+  expect(locked).toContain('Release the recorded source to import another voice or edit transcript timing and cues.');
   expect(locked).toContain('Release exact recorded source');
-  expect(unlocked).not.toContain('Use the explicit recorded-source release');
+  expect(unlocked).not.toContain('Original narration is protected.');
   expect(locked).toContain('Seek to transcript at');
 });
