@@ -59,7 +59,7 @@ def worker(stage, binding, evidence):
         controls.same_window(bridge, binding, anchor)
         return result
 
-    def screenshot():
+    def screenshot(label=stage):
         require(ui.x11_identity(deadline=deadline) == binding, "Capture window changed")
         display = Gdk.Display.open(os.environ["DISPLAY"])
         require(display is not None, "The isolated X11 display is unavailable")
@@ -70,7 +70,7 @@ def worker(stage, binding, evidence):
         pixbuf = Gdk.pixbuf_get_from_window(window, 0, 0, width, height)
         require(pixbuf is not None and ui.x11_identity(deadline=deadline) == binding,
                 "The original X11 pixels could not be captured")
-        require(pixbuf.savev(str(evidence / (stage + ".original.png")), "png", [], []),
+        require(pixbuf.savev(str(evidence / (label + ".original.png")), "png", [], []),
                 "Failed to retain the original screenshot")
 
     try:
@@ -88,14 +88,21 @@ def worker(stage, binding, evidence):
             journal.put("script-interface", {"binding": binding, "role": field.role,
                          "editable": editable, "text": bounded_text, "component": focusable,
                          "editable_text": "EditableText" in interfaces, "blank": blank})
-            # WebKitGTK may omit EditableText. This observer sends one registry
-            # KEY_STRING to a verified focused field and only needs Text and Component.
+            # WebKitGTK may omit EditableText. Send one ordinary focused XTest sequence
+            # and read back the exact value from the same accessibility object.
             require(field.role in {"entry", "text"} and editable and bounded_text and focusable and blank,
                     "Expected the blank editable editorial script")
             require(bridge.focus_title(field.node), "Could not focus the exact editorial entry")
             controls.same_window(bridge, binding, field)
-            journal.put("type-script-intent", {"binding": binding, "automatic_retry": False})
-            require(bridge.type_text(field.node, SCRIPT) is True, "The single script input is unconfirmed")
+            focused = subprocess.check_output(["xdotool", "getwindowfocus"], timeout=3, text=True).strip()
+            require(int(focused) == int(binding["window"], 16)
+                    and bridge.call(field.node.get_state_set).contains(Atspi.StateType.FOCUSED),
+                    "The X11 keyboard and editable field do not share focus")
+            controls.same_window(bridge, binding, field)
+            journal.put("type-script-intent", {"binding": binding, "automatic_retry": False,
+                                              "method": "one-x11-xtest-sequence"})
+            subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "20", SCRIPT],
+                           timeout=7, check=True)
             def read_script():
                 if bridge.read_text(field.node) != SCRIPT:
                     raise ui.NotReady("EDITORIAL_SCRIPT_NOT_OBSERVED")
@@ -103,7 +110,17 @@ def worker(stage, binding, evidence):
 
             controls.wait_for(bridge, read_script, seconds=8)
             journal.put("type-script-observed", {"exact_readback": True})
-            press("Save editorial script", "save-editorial-script")
+            screenshot("script-before-save")
+
+            def save_control():
+                control = bridge.refresh_view(view("Save editorial script", button=True).node)
+                if not {"enabled", "sensitive"} <= control.states:
+                    raise ui.NotReady("EDITORIAL_SAVE_NOT_ENABLED")
+                return control
+
+            control = controls.wait_for(bridge, save_control, seconds=12)
+            controls.invoke(bridge, binding, controls.bring_into_view(bridge, binding, control),
+                            journal, "save-editorial-script")
             screenshot()
         elif stage == "audio":
             press("Audio", "open-audio")
