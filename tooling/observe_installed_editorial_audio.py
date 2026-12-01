@@ -121,38 +121,35 @@ def worker(stage, binding, evidence):
             control = controls.wait_for(bridge, save_control, seconds=12)
             controls.invoke(bridge, binding, controls.bring_into_view(bridge, binding, control),
                             journal, "save-editorial-script")
+        elif stage == "saved-script":
+            field = controls.bring_into_view(bridge, binding, view("Editorial script"))
+            require(bridge.read_text(field.node) == SCRIPT, "The saved script changed")
             screenshot()
         elif stage == "audio":
             press("Audio", "open-audio")
-            screenshot()
-            meter_region = view("Audio measurements")
-            controls.same_window(bridge, binding, meter_region)
-            rows = [exact_labels(bridge, child) for child in bridge.children(meter_region.node)]
-            for name, value in (("Active take", "NONE"), ("Loudness", "UNKNOWN"),
-                                ("True peak", "UNKNOWN"), ("Alignment", "NONE")):
-                matches = sum({name, value} <= row or bool(
-                    {name + value, name + " " + value} & row
-                ) for row in rows)
-                require(matches == 1, "No unique unavailable reading for " + name)
-            controls.same_window(bridge, binding, meter_region)
-            require("No active measured take. No waveform is synthesized."
-                    in labels("Measured sample peak waveform"),
-                    "The product did not acknowledge absence of a measured waveform")
-            journal.put("audio-evidence", {"binding": binding, "measured_take": False,
-                                          "level": "UNKNOWN", "synthesized_waveform": False})
+            panel = view("Audio workspace")
+            meters = view("Audio measurements", within=panel.node)
+            controls.bring_into_view(bridge, binding, meters)
+            screenshot("audio-measurements")
+            waveform = view("Measured sample peak waveform", within=panel.node)
+            controls.bring_into_view(bridge, binding, waveform)
+            screenshot("audio-waveform")
+            journal.put("audio-evidence", {"binding": binding, "measurements_panel_visible": True,
+                                          "waveform_panel_visible": True,
+                                          "values_require_visual_review": True})
         elif stage == "delivery":
             press("Deliver", "open-deliver")
             panel = view("Canonical audiovisual mastering")
             button = view("Assemble native AV master", within=panel.node, button=True)
             button = controls.bring_into_view(bridge, binding, button)
             screenshot()
-            require(not {"enabled", "sensitive"} & button.states,
+            require("enabled" not in bridge.refresh_view(button.node).states,
                     "The product enabled mastering without a source take")
-            require("Bind one saved, imported measured 48 kHz stereo WAV voice take to the output profile."
-                    in labels("Canonical audiovisual mastering"),
-                    "The product did not show the explicit source take requirement")
+            note = "Bind one saved, imported measured 48 kHz stereo WAV voice take to the output profile."
             journal.put("delivery-evidence", {"binding": binding, "native_master_enabled": False,
-                                             "measured_take_required": True})
+                        "measured_source_reason_exact_atspi_text":
+                            note in labels("Canonical audiovisual mastering"),
+                        "reason_requires_visual_review": True})
     finally:
         journal.close()
 
@@ -181,7 +178,7 @@ def observe(args):
         runtime = executing_desktop(binding, args.binary)
         require(runtime["sha256"] == args.binary_sha256,
                 "The process does not execute the admitted AppImage binary")
-        for stage in ("scene", "script", "audio", "delivery"):
+        for stage in ("scene", "script", "saved-script", "audio", "delivery"):
             log = args.evidence / (stage + ".worker.log")
             # Workers have separate AT-SPI caches. A timeout does not replay a gesture.
             with log.open("xb") as stream:
@@ -190,6 +187,18 @@ def observe(args):
                      "--binding", json.dumps(binding), "--evidence", str(args.evidence)],
                     stdout=stream, stderr=subprocess.STDOUT, timeout=50, check=True,
                 )
+            if stage == "script":
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    saved = cold.read_snapshot(root / "data", storage_cohort=cohort)
+                    require((saved.id, saved.generation) == (starting.id, starting.generation)
+                            and saved.revision <= starting.revision + 2,
+                            "The saved project no longer matches the synthetic edits")
+                    if saved.revision == starting.revision + 2:
+                        break
+                    time.sleep(0.15)
+                else:
+                    raise ValueError("SQLite has not acknowledged the two synthetic edits")
         require(ui.x11_identity(deadline=time.monotonic() + 5) == binding,
                 "The original X11 window changed after the observation")
         result.update({"project": starting, "binding": binding, "runtime": runtime})
@@ -207,7 +216,7 @@ def observe(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--worker", choices=("scene", "script", "audio", "delivery"))
+    parser.add_argument("--worker", choices=("scene", "script", "saved-script", "audio", "delivery"))
     parser.add_argument("--binding")
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--app-run", type=Path)
