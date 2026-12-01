@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +26,63 @@ pub struct BranchState {
     pub model_invocations: Vec<ModelInvocationReceipt>,
     #[serde(default)]
     pub production_design: ProductionDesign,
+}
+
+fn same_scene_except_objective(left: &Scene, right: &Scene) -> bool {
+    let Scene {
+        id,
+        name,
+        objective: _,
+        start,
+        duration,
+        renderer,
+        status,
+        beats,
+        nodes,
+        camera,
+    } = left;
+    *id == right.id
+        && *name == right.name
+        && *start == right.start
+        && *duration == right.duration
+        && *renderer == right.renderer
+        && *status == right.status
+        && *beats == right.beats
+        && *nodes == right.nodes
+        && *camera == right.camera
+}
+
+fn merge_branch_scenes(base: &[Scene], target: &[Scene], source: &[Scene]) -> Option<Vec<Scene>> {
+    if source == base || source == target {
+        return Some(target.to_vec());
+    }
+    if target == base {
+        return Some(source.to_vec());
+    }
+
+    // Only editorial wording can be merged across independently edited scenes.
+    // Reordering, timing and changes to connected state still use the vector conflict.
+    if base.len() != target.len() || base.len() != source.len() {
+        return None;
+    }
+    base.iter()
+        .zip(target)
+        .zip(source)
+        .map(|((base, target), source)| {
+            if !same_scene_except_objective(base, target)
+                || !same_scene_except_objective(base, source)
+            {
+                return None;
+            }
+            if source.objective == base.objective || source.objective == target.objective {
+                Some(target.clone())
+            } else if target.objective == base.objective {
+                Some(source.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 impl BranchState {
@@ -146,13 +203,11 @@ impl BranchState {
                 &source.production_design,
                 &mut conflicts,
             ),
-            scenes: field(
-                "scenes",
-                &base.scenes,
-                &target.scenes,
-                &source.scenes,
-                &mut conflicts,
-            ),
+            scenes: merge_branch_scenes(&base.scenes, &target.scenes, &source.scenes)
+                .unwrap_or_else(|| {
+                    conflicts.push("scenes");
+                    target.scenes.clone()
+                }),
             markers: field(
                 "markers",
                 &base.markers,
@@ -541,6 +596,26 @@ impl Project {
                         conflicts.join(", ")
                     ))
                 })?;
+                if target.locks.iter().any(|lock| {
+                    lock.kind == LockKind::Content && lock.resource.starts_with("scene:")
+                }) {
+                    let target_objectives: BTreeMap<_, _> = target
+                        .scenes
+                        .iter()
+                        .map(|scene| (scene.id, &scene.objective))
+                        .collect();
+                    for scene in &merged.scenes {
+                        if target_objectives
+                            .get(&scene.id)
+                            .is_some_and(|objective| *objective != &scene.objective)
+                        {
+                            self.ensure_unlocked(
+                                &format!("scene:{}", scene.id),
+                                &[LockKind::Content],
+                            )?;
+                        }
+                    }
+                }
                 merged.validate(&self.assets)?;
                 self.restore_branch_state(&merged);
                 self.merges.push(MergeRecord {
