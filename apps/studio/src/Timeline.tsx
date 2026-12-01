@@ -209,6 +209,7 @@ export default function Timeline({
   selectScene,
   playhead,
   setPlayhead,
+  previewPlayhead,
   commit,
   commitMarker,
   refreshMarkerProject,
@@ -233,6 +234,7 @@ export default function Timeline({
   selectScene: (id: string, seekToStart?: boolean) => void;
   playhead: number;
   setPlayhead: (value: number, selectCoveringScene?: boolean) => void;
+  previewPlayhead: (value: number) => void;
   commit: (change: Change) => Promise<void>;
   commitMarker: (change: MarkerChange, requestId: string) => Promise<Project>;
   refreshMarkerProject: (project: Project) => Promise<Project>;
@@ -563,9 +565,19 @@ export default function Timeline({
       const at = snapTimelineTime(project, Math.max(0, Math.min(duration, time)), view.snap, rate, drag.span * 8 / Math.max(1, pixels));
       const value = Math.max(0, Math.min(duration, seconds(at)));
       exactSeek.current = seconds(at) === value ? { at, value } : null;
-      if (commit) setSelection(null);
-      setPlayhead(value, commit);
-    } catch (reason) { setViewWarning(reason instanceof Error ? reason.message : String(reason)); }
+      if (commit) {
+        setSelection(null);
+        setPlayhead(value);
+      } else {
+        previewPlayhead(value);
+      }
+    } catch (reason) {
+      if (commit) {
+        exactSeek.current = drag.exact;
+        setPlayhead(drag.origin, false);
+      }
+      setViewWarning(reason instanceof Error ? reason.message : String(reason));
+    }
   };
   const cancelDrag = () => {
     const drag = gesture.current;

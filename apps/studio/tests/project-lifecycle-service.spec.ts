@@ -531,8 +531,55 @@ test("editable bundled example is created from the empty library, edited and reo
   await layer.press("Enter");
   await expect(layer).toHaveAttribute("aria-pressed", "true");
   await playhead.focus(); await playhead.press("End");
+  const beforeScrub = await playhead.inputValue();
+  const readPosition = () => page.evaluate(() => {
+    const key = Object.keys(localStorage).find(item => item.startsWith("motionwright.editorial-position.v1:"));
+    return key ? localStorage.getItem(key) : null;
+  });
+  const savedBeforeScrub = await readPosition();
+  expect(savedBeforeScrub).not.toBeNull();
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    const writes: string[] = [];
+    Object.defineProperty(window, "editorPositionWrites", { value: writes });
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key.startsWith("motionwright.editorial-position.v1:")) writes.push(value);
+      original.call(this, key, value);
+    };
+  });
+  const positionWrites = () => page.evaluate(() =>
+    (window as Window & { editorPositionWrites?: string[] }).editorPositionWrites ?? []);
+  const surface = page.getByRole("group", { name: "Timeline navigation surface" });
+  const ruler = surface.locator(".ruler");
+  await expect(ruler).toBeInViewport();
+  const bounds = (await ruler.boundingBox())!;
+  const windowStart = Number(await surface.getAttribute("data-view-start"));
+  const windowEnd = Number(await surface.getAttribute("data-view-end"));
+  const start = Number(settle.start.num) / Number(settle.start.den);
+  const length = Number(settle.duration.num) / Number(settle.duration.den);
+  const pointerX = (fraction: number) => bounds.x + bounds.width * (start + fraction * length - windowStart) / (windowEnd - windowStart);
+  const pointerY = bounds.y + bounds.height / 2;
+  for (const complete of [false, true]) {
+    await page.mouse.move(pointerX(0.25), pointerY);
+    await page.mouse.down();
+    await page.mouse.move(pointerX(0.65), pointerY, { steps: 8 });
+    await expect(playhead).not.toHaveValue(beforeScrub);
+    expect(await readPosition()).toBe(savedBeforeScrub);
+    expect(await positionWrites()).toEqual([]);
+    if (!complete) {
+      await ruler.dispatchEvent("pointercancel", { pointerId: 1, pointerType: "mouse", isPrimary: true });
+      await page.mouse.up();
+      await expect(playhead).toHaveValue(beforeScrub);
+      expect(await positionWrites()).toEqual([]);
+    } else {
+      await page.mouse.up();
+      await expect.poll(positionWrites).toHaveLength(1);
+    }
+  }
   const pausedAt = await playhead.inputValue();
   expect(Number(pausedAt)).toBeGreaterThan(0);
+  expect(pausedAt).not.toBe(beforeScrub);
+  expect(await readPosition()).toBe((await positionWrites())[0]);
   const mutationsBeforeReopen = calls(service, "apply_change").length;
   const viewport = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
