@@ -139,6 +139,12 @@ impl ProductionCoordinator {
             };
             match self.retained_close_disposition(&prior, &prepared)? {
                 MltCloseDisposition::ConfirmationUnavailable => {
+                    // A retry may advance only past a different recorded attempt.
+                    if prepared.attempt_id.is_some_and(|attempt_id| {
+                        prior.payload["closure_attempt_id"] == json!(attempt_id)
+                    }) {
+                        return Ok(MltCloseDisposition::ConfirmationUnavailable);
+                    }
                     prepared.request_id = format!("{original_key}:after:{}", prior.id);
                 }
                 other => return Ok(other),
