@@ -1,4 +1,4 @@
-use motionwright_domain::{Change, Project, ReviewKind, ReviewStatus};
+use motionwright_domain::{Change, LockKind, Project, ReviewKind, ReviewStatus};
 
 fn apply(project: &mut Project, change: Change) {
     let next = project.revision + 1;
@@ -167,4 +167,135 @@ fn resolved_review_becomes_needs_recheck_after_later_content_revision() {
     assert_eq!(project.reviews[0].status, ReviewStatus::NeedsRecheck);
     assert!(project.reviews[0].resolution.is_none());
     assert!(project.reviews[0].resolved_at.is_none());
+}
+
+#[test]
+fn merge_preserves_disjoint_scene_objectives_in_editorial_order() {
+    let mut project = Project::new("Separate scene edits").unwrap();
+    for name in ["Opening", "Conclusion"] {
+        apply(
+            &mut project,
+            Change::AddScene {
+                name: name.into(),
+                objective: "Base objective".into(),
+                duration_seconds: 5,
+            },
+        );
+    }
+    let first = project.scenes[0].id;
+    let second = project.scenes[1].id;
+    let main = project.active_branch;
+    let original_timeline: Vec<_> = project
+        .scenes
+        .iter()
+        .map(|scene| (scene.id, scene.start, scene.duration))
+        .collect();
+    apply(
+        &mut project,
+        Change::CreateBranch {
+            name: "alternate".into(),
+        },
+    );
+    let alternate = project.branches.last().unwrap().id;
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: alternate,
+        },
+    );
+    apply(
+        &mut project,
+        Change::UpdateSceneObjective {
+            scene_id: first,
+            objective: "Branch opening".into(),
+        },
+    );
+    apply(&mut project, Change::CheckoutBranch { branch_id: main });
+    apply(
+        &mut project,
+        Change::UpdateSceneObjective {
+            scene_id: second,
+            objective: "Main conclusion".into(),
+        },
+    );
+
+    apply(
+        &mut project,
+        Change::MergeBranch {
+            source_branch_id: alternate,
+        },
+    );
+
+    assert_eq!(project.scenes[0].objective, "Branch opening");
+    assert_eq!(project.scenes[1].objective, "Main conclusion");
+    assert_eq!(
+        project
+            .scenes
+            .iter()
+            .map(|scene| (scene.id, scene.start, scene.duration))
+            .collect::<Vec<_>>(),
+        original_timeline
+    );
+    assert_eq!(
+        project.merges.last().unwrap().committed_revision,
+        Some(project.revision)
+    );
+}
+
+#[test]
+fn branch_merge_rejects_an_objective_protected_after_fork() {
+    let mut project = Project::new("Independent content protection").unwrap();
+    apply(
+        &mut project,
+        Change::AddScene {
+            name: "Opening".into(),
+            objective: "Protected original".into(),
+            duration_seconds: 5,
+        },
+    );
+    let scene_id = project.scenes[0].id;
+    let main = project.active_branch;
+    apply(
+        &mut project,
+        Change::CreateBranch {
+            name: "alternate".into(),
+        },
+    );
+    let alternate = project.branches.last().unwrap().id;
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: alternate,
+        },
+    );
+    apply(
+        &mut project,
+        Change::UpdateSceneObjective {
+            scene_id,
+            objective: "Old branch objective".into(),
+        },
+    );
+    apply(&mut project, Change::CheckoutBranch { branch_id: main });
+    apply(
+        &mut project,
+        Change::SetLock {
+            resource: format!("scene:{scene_id}"),
+            kind: LockKind::Content,
+            note: "Retain approved wording".into(),
+        },
+    );
+    let previous_revision = project.revision;
+    let previous_locks = project.locks.clone();
+
+    let error = project
+        .apply_change(&Change::MergeBranch {
+            source_branch_id: alternate,
+        })
+        .unwrap_err();
+
+    assert!(error.to_string().contains("locked"), "{error}");
+    assert_eq!(project.revision, previous_revision);
+    assert_eq!(project.locks, previous_locks);
+    assert_eq!(project.scenes[0].objective, "Protected original");
+    assert!(project.merges.is_empty());
 }
