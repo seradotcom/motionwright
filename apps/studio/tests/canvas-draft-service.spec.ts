@@ -1215,7 +1215,14 @@ async function authoredRemovalFixture(page: Page, service: ScopedChangeService, 
     expect(created).toHaveLength(1);
     return created[0];
   }
-  const target = await add(targetKind), survivor = await add("text");
+  // Create an unrelated root before the selected Group can adopt new drawables.
+  if (targetKind === "group") {
+    const survivor = await add("text");
+    const target = await add("group");
+    expect(storedNode(current, scene.id, survivor.id).parent_id).toBeNull();
+    return { initial, project: current, scene, target, survivor };
+  }
+  const target = await add("text"), survivor = await add("text");
   return { initial, project: current, scene, target, survivor };
 }
 
@@ -1471,17 +1478,18 @@ test("saved parented Canvas text stays visible in real editorial study after ser
     await openCanvas(page, scene.name, child.name);
     // Author the parent object through real Studio/SQLite rather than
     // fabricating an in-memory relationship in the browser.
-    await page.locator(".canvas-create-row").getByRole("button", { name: "text", exact: true }).click();
-    project = await checkpoint(service, page, evidence, project.id, project.revision + 1, "real second Canvas text parent");
+    await page.locator(".canvas-create-row").getByRole("button", { name: "clip group", exact: true }).click();
+    project = await checkpoint(service, page, evidence, project.id, project.revision + 1, "authored Canvas Clip parent");
     const parent = sceneNamed(project, scene.name).nodes[1];
+    expect(parent.kind).toBe("clip_group");
     const childGeometry: CanvasTransform = {
       x: 316.25, y: 247.5, width: 484, height: 132, rotation_deg: 11, opacity: 0.8,
     };
     const firstParentGeometry: CanvasTransform = {
-      x: 80, y: 60, width: 640, height: 240, rotation_deg: 30, opacity: 0.65,
+      x: 80, y: 60, width: 880, height: 520, rotation_deg: 0, opacity: 1,
     };
     const secondParentGeometry: CanvasTransform = {
-      x: 1020, y: 540, width: 720, height: 200, rotation_deg: -25, opacity: 0.4,
+      x: 215, y: 150, width: 720, height: 360, rotation_deg: 0, opacity: 1,
     };
     const transformInputs = [["X", "x"], ["Y", "y"], ["W", "width"], ["H", "height"],
       ["Rotation", "rotation_deg"], ["Opacity", "opacity"]] as const;
@@ -1493,7 +1501,7 @@ test("saved parented Canvas text stays visible in real editorial study after ser
       expect(storedNode(project, scene.id, node.id)).toEqual({ ...node, ...geometry });
     };
     await authorTransform(child, childGeometry, "explicit project-pixel child geometry saved before reparent");
-    await authorTransform(parent, firstParentGeometry, "translated resized and rotated parent saved before reparent");
+    await authorTransform(parent, firstParentGeometry, "translated and resized Clip saved before reparent");
     await selectNode(page, child.name);
     await page.getByLabel("Canvas parent", { exact: true }).selectOption({ value: parent.id });
     await page.getByLabel("Canvas z order", { exact: true }).fill("8");
@@ -1501,7 +1509,7 @@ test("saved parented Canvas text stays visible in real editorial study after ser
     project = await checkpoint(service, page, evidence, project.id, project.revision + 1, "parented original text and project-pixel geometry saved");
     const parentedChild = storedNode(project, scene.id, child.id);
     expect(parentedChild).toEqual({ ...child, ...childGeometry, parent_id: parent.id, z_index: 8 });
-    const inspect = async (parentGeometry: CanvasTransform, parentRotation: string) => {
+    const inspect = async (parentGeometry: CanvasTransform) => {
       await button(page, "Production").click();
       await page.getByLabel("Production working scene", { exact: true })
         .selectOption({ value: scene.id });
@@ -1509,7 +1517,14 @@ test("saved parented Canvas text stays visible in real editorial study after ser
       const study = page.getByRole("img", { name: "Before scoped changes", exact: true });
       await expect(study).toBeVisible();
       const childSVG = study.locator('[data-canvas-node-id="' + child.id + '"]');
-      const parentSVG = study.locator('[data-canvas-node-id="' + parent.id + '"]');
+      const clip = study.locator("defs clipPath");
+      await expect(clip).toHaveCount(1);
+      const clipId = await clip.getAttribute("id");
+      expect(clipId).toMatch(/^study-clip-/);
+      await expect(childSVG.locator("..")).toHaveAttribute("clip-path", "url(#" + clipId + ")");
+      await expect(clip).toHaveAttribute("clipPathUnits", "userSpaceOnUse");
+      for (const field of ["x", "y", "width", "height"] as const)
+        await expect(clip.locator("rect")).toHaveAttribute(field, String(parentGeometry[field]));
       await expect(childSVG).toHaveAttribute("data-parent-id", parent.id);
       await expect(childSVG).toBeVisible();
       await expect(childSVG.locator("text")).toBeVisible();
@@ -1520,11 +1535,8 @@ test("saved parented Canvas text stays visible in real editorial study after ser
       await expect(childSVG.locator("text")).toHaveAttribute("x", "316.25");
       await expect(childSVG.locator("text")).toHaveAttribute("y", String(247.5 + (child.style.font_size ?? 30) * 0.88));
       await expect(childSVG.locator("text")).toContainText(child.text ?? "");
-      await expect(parentSVG).toHaveAttribute("transform", parentRotation);
-      await expect(parentSVG).toHaveAttribute("opacity", String(parentGeometry.opacity));
-      await expect(parentSVG.locator("text")).toHaveAttribute("x", String(parentGeometry.x));
-      expect(await study.locator(":scope > g[data-canvas-node-id]").evaluateAll(nodes =>
-        nodes.map(node => node.getAttribute("data-canvas-node-id")))).toEqual([parent.id, child.id]);
+      expect(await study.locator("g[data-canvas-node-id]").evaluateAll(nodes =>
+        nodes.map(node => node.getAttribute("data-canvas-node-id")))).toEqual([child.id]);
       await expect(study).toContainText("Native Film");
       return childSVG.evaluate(group => {
         const text = group.querySelector("text");
@@ -1541,12 +1553,12 @@ test("saved parented Canvas text stays visible in real editorial study after ser
         };
       });
     };
-    const beforeParentChange = await inspect(firstParentGeometry, "rotate(30 400 180)");
+    const beforeParentChange = await inspect(firstParentGeometry);
     await authorTransform(storedNode(project, scene.id, parent.id), secondParentGeometry,
       "parent geometry changed without moving the project-pixel child");
     const saved = project;
     expect(storedNode(saved, scene.id, child.id)).toEqual(parentedChild);
-    const afterParentChange = await inspect(secondParentGeometry, "rotate(-25 1380 640)");
+    const afterParentChange = await inspect(secondParentGeometry);
     expect(afterParentChange).toEqual(beforeParentChange);
     const savedJournal = await service.history(saved.id, 0);
     expect(savedJournal.slice(0, initialJournal.length)).toEqual(initialJournal);
@@ -1565,7 +1577,7 @@ test("saved parented Canvas text stays visible in real editorial study after ser
     ]);
     await service.close(); await service.start(); await page.reload();
     await revision(page, saved.revision);
-    const afterReopen = await inspect(secondParentGeometry, "rotate(-25 1380 640)");
+    const afterReopen = await inspect(secondParentGeometry);
     expect(afterReopen).toEqual(beforeParentChange);
     await openCanvas(page, scene.name, child.name);
     for (const [label, field] of transformInputs) await expect(input(page, label)).toHaveValue(String(childGeometry[field]));
