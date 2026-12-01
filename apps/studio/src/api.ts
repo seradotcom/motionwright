@@ -2923,6 +2923,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const merged = mergeBranchState(sourceWorkspace.base_state, target, sourceWorkspace.current_state);
       assertSceneTimingUnlocked(next, merged.scenes);
       const mergedScenes = new Map(merged.scenes.map(scene => [scene.id, scene]));
+      const forkCapsules = sourceWorkspace.base_state.production_design?.capsules ?? [];
       for (const before of target.scenes) {
         const after = mergedScenes.get(before.id);
         const resource = sceneResource(before.id);
@@ -2931,6 +2932,13 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         if (target.locks.some(lock => lock.resource === resource && lock.kind === "position")
           && (!after || canvasLayoutChanged(before, after)))
           assertUnlocked(next, resource, ["position"]);
+        if (after && before.renderer !== after.renderer) {
+          assertUnlocked(next, resource, ["renderer"]);
+          if (requiresRendererFidelityReview(next, before, after.renderer)
+            && target.production_design?.capsules.some(capsule => capsule.scene_id === before.id
+              && !forkCapsules.some(original => branchStateEqual(capsule, original))))
+            throw new Error("Review the scene renderer fidelity in the target branch before merging.");
+        }
       }
       restoreBranchState(next, merged);
       next.merges.push({
