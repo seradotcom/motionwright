@@ -1218,6 +1218,8 @@ type PortableExportResult =
   | { kind: "error"; title: string; message: string; changeDestination: boolean };
 
 const portableExportCopy = {
+  reviewFont: "Review font copies",
+  reviewFontNamed: (name: string) => "Review font copies for " + name,
   exported: "Bundle exported",
   verified: (revision: number) => "Verified existing bundle against saved r" + revision,
   verifiedSummary: "Project, history and original files match.",
@@ -1300,6 +1302,12 @@ function DeliverView({
   const [exportPath, setExportPath] = useState("");
   const [importPath, setImportPath] = useState("");
   const portableReport = inspectPortableMaterials(project);
+  const [fontReview, setFontReview] = useState<{ scope: string; digest: string; launcher: HTMLButtonElement } | null>(null);
+  const portableScope = timelineSelectionScope(project);
+  const activeFontReview = fontReview?.scope === portableScope ? fontReview : null;
+  useEffect(() => {
+    setFontReview(current => current?.scope === portableScope ? current : null);
+  }, [portableScope]);
   const portableSection = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (onRevealBackup && portableSection.current && revealDeliverySection(portableSection.current)) {
@@ -1515,7 +1523,15 @@ function DeliverView({
             <span>The Store rejects assets without originals and fonts without an admitted original-copy declaration or cleared rights.</span>
             <ul>{portableReport.blocking.map(issue => (
               <li key={issue.kind + ":" + issue.id}>
-                <strong>{issue.label}</strong> — {issue.reason}
+                {issue.kind === "font_copy_permission" ? <div className="portable-font-blocker">
+                  <div><strong>{issue.label}</strong><span>{issue.reason}</span></div>
+                  <button type="button" className="button compact"
+                    aria-label={portableExportCopy.reviewFontNamed(issue.label)}
+                    disabled={portableBusy !== null}
+                    onClick={event => setFontReview({ scope: portableScope, digest: issue.id, launcher: event.currentTarget })}>
+                    {portableExportCopy.reviewFont}
+                  </button>
+                </div> : <><strong>{issue.label}</strong> — {issue.reason}</>}
               </li>
             ))}</ul>
           </div>
@@ -1691,7 +1707,16 @@ function DeliverView({
         )}
         <p className="portable-runtime-note">Export verifies the journal, locks, original files and font permissions. Runtime installations and external licenses stay outside the bundle.</p>
 
-        <FontPortableCopyEditor project={project} commit={commitRecipe} busy={portableBusy !== null} desktopMode={desktopMode}/>
+        <FontPortableCopyEditor project={project} commit={commitRecipe} busy={portableBusy !== null} desktopMode={desktopMode}
+          reviewRequest={activeFontReview ?? undefined} onBackToExport={() => {
+            if (!activeFontReview) return;
+            const launcher = activeFontReview.launcher;
+            const exportField = exportPathInput.current;
+            const target = launcher.isConnected && !launcher.disabled ? launcher
+              : exportField && !exportField.disabled ? exportField : portableSection.current;
+            if (target) revealDeliverySection(target);
+            setFontReview(null);
+          }}/>
       </section>
 
     </div>
