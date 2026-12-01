@@ -91,6 +91,7 @@ export function ProjectLibraryDialog({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const projectTitleRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const composingSearch = useRef(false);
   const portableSourceRef = useRef<HTMLInputElement>(null);
   const retainedImportsRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -105,9 +106,9 @@ export function ProjectLibraryDialog({
   const operationRef = useRef<Opening | null>(null);
   const [items, setItems] = useState<ProjectLibrarySummary[]>([]);
   const [search, setSearch] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
   const [resultQuery, setResultQuery] = useState("");
   const [hasSavedProjects, setHasSavedProjects] = useState(false);
-  const searchTerm = search.trim();
   const visibleItems = resultQuery === searchTerm ? items : [];
   const currentItem = visibleItems.find(item => item.id === currentProjectId?.toLowerCase());
   const orderedItems = currentItem
@@ -143,12 +144,19 @@ export function ProjectLibraryDialog({
     || creationCopies.some(copy => !copy.value || copy.value.phase === "unconfirmed");
 
   const updateSearch = (value: string) => {
-    if (value.trim() !== searchTerm) {
+    const next = value.trim();
+    if (next !== searchTerm) {
       pageRequest.current++;
       setLoading("refresh");
       setPageFailure(null);
+      setSearchTerm(next);
     }
     setSearch(value);
+  };
+
+  const clearSearch = () => {
+    updateSearch("");
+    searchRef.current?.focus({ preventScroll: true });
   };
 
   const readPage = useCallback(async (after: ProjectLibraryCursor | null, append: boolean, query: string) => {
@@ -185,6 +193,8 @@ export function ProjectLibraryDialog({
     setOpening(null);
     setCloseNotice(null);
     if (!open) {
+      if (composingSearch.current) setSearch(searchTerm);
+      composingSearch.current = false;
       if (dialog.open) dialog.close();
       return;
     }
@@ -384,7 +394,10 @@ export function ProjectLibraryDialog({
       className="project-library-dialog"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      onCancel={event => { event.preventDefault(); requestClose(); }}
+      onCancel={event => {
+        event.preventDefault();
+        if (!composingSearch.current) requestClose();
+      }}
       onKeyDown={event => {
         if (event.key !== "Tab") return;
         const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(
@@ -439,23 +452,28 @@ export function ProjectLibraryDialog({
           <button type="button" className="project-library-button" onClick={() => void readPage(null, false, searchTerm)}
             disabled={busy || loading !== null}>Refresh</button>
         </div>
-        {hasSavedProjects && <div className="project-library-search">
+        {hasSavedProjects && <div className="project-library-search" onKeyDown={event => {
+          if (event.key !== "Escape" || !search || composingSearch.current || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          clearSearch();
+        }}>
           <Search size={15} aria-hidden="true" />
           <input ref={searchRef} type="search" aria-label={projectLibraryCopy.search} placeholder={projectLibraryCopy.search}
             maxLength={160} autoComplete="off" value={search} disabled={busy}
-            onChange={event => updateSearch(event.target.value)}
-            onKeyDown={event => {
-              if (event.key !== "Escape" || !search || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              event.stopPropagation();
-              updateSearch("");
+            onCompositionStart={() => { composingSearch.current = true; }}
+            onCompositionEnd={event => {
+              composingSearch.current = false;
+              updateSearch(event.currentTarget.value);
+            }}
+            onChange={event => {
+              const value = event.currentTarget.value;
+              if (composingSearch.current) setSearch(value);
+              else updateSearch(value);
             }} />
           {search && <button type="button" className="project-library-clear-search"
             aria-label={projectLibraryCopy.clearSearch} title={projectLibraryCopy.clearSearch} disabled={busy}
-            onClick={() => {
-              updateSearch("");
-              searchRef.current?.focus({ preventScroll: true });
-            }}><X size={16} aria-hidden="true" /></button>}
+            onClick={clearSearch}><X size={16} aria-hidden="true" /></button>}
         </div>}
         <p className="project-library-list-status" role="status" aria-live="polite"
           aria-label={listStatus ?? undefined}>{listStatus}</p>
