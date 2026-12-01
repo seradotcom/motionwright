@@ -24,10 +24,14 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
   const review=page.getByRole("region",{name:"Delivery variant impact comparison"});
   await expect(review.getByRole("heading",{name:"Variant change impact"})).toBeVisible();
   const saved=review.locator("details.variant-impact-set").first();
-  await saved.locator("summary").click();
-  await expect(saved).toContainText("No differences among the explicitly compared profile fields");
-  await expect(saved).toContainText("not a cache invalidation oracle");
-  await expect(saved).toContainText("No changed-field count is a verification PASS");
+  await saved.locator(":scope > summary").click();
+  await expect(saved).toContainText("The compared profile fields match.");
+  await expect(review).toContainText("Verify frames in Render.");
+  const comparisonDetails = saved.locator("details.variant-impact-provenance");
+  await expect(comparisonDetails.getByText("Generation", { exact: true })).toBeHidden();
+  await comparisonDetails.locator("summary").press("Enter");
+  await expect(comparisonDetails.getByText("Generation", { exact: true })).toBeVisible();
+  await expect(comparisonDetails).toContainText("not a cache invalidation oracle");
   await page.getByText("Compare framing", { exact: true }).click();
   const framing = page.getByRole("region", { name: "Saved framing comparison", exact: true });
   const landscape = framing.getByRole("img", { name: "Master 16:9 framing", exact: true });
@@ -82,7 +86,7 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
   }
 });
 
-test("unsaved cut changes reveal affected source stages without committing",async ({page})=>{
+test("unsaved cut changes reveal affected source stages without committing",async ({page}, info)=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Deliver",exact:true}).click();
   const before=await page.locator(".revision-chip").first().innerText();
@@ -91,14 +95,19 @@ test("unsaved cut changes reveal affected source stages without committing",asyn
   await removed.locator('input[type="checkbox"]').first().uncheck();
   const review=page.getByRole("region",{name:"Delivery variant impact comparison"});
   const saved=review.locator("details.variant-impact-set").first();
-  await expect(saved.locator("summary")).toContainText("changed fields");
-  await saved.locator("summary").click();
+  await expect(saved.locator(":scope > summary")).toContainText(/\d+ changed fields?/);
+  await saved.locator(":scope > summary").click();
   await expect(saved).toContainText("Source scene selection");
-  await expect(saved).toContainText("Picture / native layout");
-  await expect(saved).toContainText("Narration / mix");
-  await expect(saved).toContainText("Caption file / burn-in");
+  await expect(saved).toContainText("Picture and layout");
+  await expect(saved).toContainText("Narration and mix");
+  await expect(saved).toContainText("Caption files and burn-in");
   await expect(saved).toContainText("AV mastering");
   await expect(saved).toContainText("scene timing");
+  for (const width of [768, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => saved.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await saved.screenshot({ path: info.outputPath("variant-change-impact-390.png") });
   await expect(page.locator(".revision-chip").first()).toHaveText(before);
 });
 
@@ -108,11 +117,13 @@ test("real user-created derivative compares with its parent without inventing na
   await page.getByRole("button",{name:"Derive selected"}).click();
   const review=page.getByRole("region",{name:"Delivery variant impact comparison"});
   const parent=review.locator("details.variant-impact-set").nth(1);
-  await expect(parent.locator("summary")).toContainText("Variant vs parent profile");
-  await parent.locator("summary").click();
+  await expect(parent.locator(":scope > summary")).toContainText("Variant vs parent profile");
+  await parent.locator(":scope > summary").click();
   await expect(parent).toContainText("Parent lineage");
   await expect(parent).toContainText("Recorded source revision");
   await expect(parent).toContainText("Narration timing lock");
-  await expect(parent).toContainText("not a cache invalidation oracle");
+  const comparisonDetails = parent.locator("details.variant-impact-provenance");
+  await comparisonDetails.locator("summary").press("Enter");
+  await expect(comparisonDetails).toContainText("not a cache invalidation oracle");
   await expect(parent).not.toContainText("REAL RENDER PASSED");
 });

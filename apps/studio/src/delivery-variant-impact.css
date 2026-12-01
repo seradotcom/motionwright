@@ -10,12 +10,6 @@
 }
 .delivery-impact-heading {
   display: flex;
-  justify-content: space-between;
-  gap: 18px;
-  align-items: flex-start;
-}
-.delivery-impact-heading > div {
-  display: flex;
   align-items: flex-start;
   gap: 11px;
 }
@@ -24,31 +18,17 @@
   flex-shrink: 0;
   margin-top: 2px;
 }
-.delivery-impact-heading h3 { font-size: 14px; margin: 0 0 4px; font-weight: 600; }
+.delivery-impact-heading h3 { font-size: 16px; margin: 0 0 4px; font-weight: 650; }
 .delivery-impact-heading p {
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--muted);
-  margin: 0;
-}
-.delivery-impact-heading > span {
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.4;
-  text-align: right;
-  letter-spacing: .025em;
-}
-.delivery-impact-intro {
-  max-width: 72ch;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.65;
   margin: 0;
 }
 .delivery-impact-ledger {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-soft);
 }
-.variant-impact-set { border-bottom: 1px solid var(--border); }
+.variant-impact-set { border-bottom: 1px solid var(--border-soft); }
 .variant-impact-set > summary {
   display: flex;
   align-items: center;
@@ -69,6 +49,7 @@
   color: var(--muted);
   flex: 0 0 auto;
 }
+.variant-impact-set[open] > summary svg { transform: rotate(90deg); }
 .variant-impact-set > summary strong {
   font-size: 12px;
   font-weight: 600;
@@ -85,11 +66,10 @@
   display: grid;
   gap: 14px;
   color: var(--muted);
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .variant-impact-inner p { margin: 0; }
-.variant-impact-source { font-size: 10px; color: var(--muted); }
 .variant-impact-issues {
   padding: 11px 12px;
   border: 1px solid var(--border-soft);
@@ -120,24 +100,24 @@
   font-size: 12px;
   font-weight: 600;
 }
-.variant-impact-scope > div {
+.variant-impact-scope ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px 12px;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.variant-impact-scope span {
-  font-size: 10px;
-  color: var(--muted);
-  padding-bottom: 3px;
-  border-bottom: 1px solid var(--border-soft);
-}
-.variant-impact-scope .flagged {
+.variant-impact-scope li {
+  padding: 4px 8px;
+  background: var(--surface-1);
+  border-radius: 5px;
   color: var(--text);
-  border-color: var(--accent);
+  font-size: 12px;
 }
 .variant-impact-head {
   display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(180px, 1.7fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
   gap: 15px;
   padding: 8px 0;
   border-bottom: 1px solid var(--border-soft);
@@ -154,7 +134,7 @@
 }
 .variant-impact-row {
   display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(180px, 1.7fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
   gap: 15px;
   align-items: start;
 }
@@ -175,28 +155,33 @@
   font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
+.variant-impact-values > span { white-space: pre-line; }
 .variant-impact-arrow { color: var(--muted); }
 .variant-impact-diff li > p {
   color: var(--muted);
   font-size: 10px;
   line-height: 1.6;
 }
-.variant-impact-caveat {
-  display: flex;
-  gap: 9px;
-  align-items: flex-start;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-  font-size: 10px;
-  line-height: 1.65;
-  max-width: 80ch;
+.variant-impact-provenance {
+  border-top: 1px solid var(--border-soft);
+  font-size: 12px;
 }
-.variant-impact-caveat svg { color: var(--muted); flex-shrink: 0; }
-@media (max-width: 760px) {
-  .delivery-impact-heading { flex-direction: column; gap: 8px; }
-  .delivery-impact-heading > span { text-align: left; }
-  .variant-impact-head, .variant-impact-row { grid-template-columns: 1fr; gap: 4px; }
-  .variant-impact-head span:nth-child(2) { display: none; }
+.variant-impact-provenance summary {
+  display: list-item;
+  min-block-size: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+.variant-impact-provenance dl { display: grid; gap: 6px; margin: 0 0 10px; }
+.variant-impact-provenance dl > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 8px;
+}
+.variant-impact-provenance dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .variant-impact-row { grid-template-columns: 1fr; gap: 4px; }
+  .variant-impact-head { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .variant-impact-set > summary { transition: none; }
