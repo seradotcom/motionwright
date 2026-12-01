@@ -45,6 +45,13 @@ export function savedFontCopyRaw(project: Project, assetId = ""): FontCopyRaw {
     permission: saved?.permission ?? "", origin: saved?.origin ?? "", license: saved?.license ?? "",
     note: saved?.note ?? "", confirmed: false };
 }
+export const fontCopyRightsRequired = "Record cleared use rights in Visual language before allowing this copy.";
+
+export function fontCopyHasClearedRights(project: Project, assetId: string): boolean {
+  const rights = project.visual_language.fonts.filter(right => right.source === "asset:" + assetId);
+  return rights.length > 0 && rights.every(right => right.rights_status === "cleared");
+}
+
 /** Authoring admission only. Storage still inspects and hashes the original font. */
 export function prepareFontCopyChange(project: Project, raw: FontCopyRaw, removeAssetId?: string): FontCopyChange {
   if (project.locks.some(lock => lock.resource === "project:" + project.id && ["content", "style"].includes(lock.kind)))
@@ -66,11 +73,8 @@ export function prepareFontCopyChange(project: Project, raw: FontCopyRaw, remove
     throw new Error("Choose permission and provide bounded origin/license text for an allowed copy.");
   if (saved.length >= 64 && !saved.some(value => value.asset_id === raw.assetId))
     throw new Error("The project already has 64 font-copy declarations.");
-  if (declaration.permission === "allowed") {
-    const rights = project.visual_language.fonts.filter(right => right.source === "asset:" + raw.assetId);
-    if (!rights.length || rights.some(right => right.rights_status !== "cleared"))
-      throw new Error("Record cleared use rights for this original asset in Visual language before allowing its portable copy.");
-  }
+  if (declaration.permission === "allowed" && !fontCopyHasClearedRights(project, raw.assetId))
+    throw new Error(fontCopyRightsRequired);
   return { type: "upsert_font_portable_copy", declaration };
 }
 export function changedFontCopies(project: Project, change: FontCopyChange): FontPortableCopyDeclaration[] {
