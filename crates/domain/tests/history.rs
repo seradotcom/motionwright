@@ -1,6 +1,6 @@
 use motionwright_domain::{
-    Asset, Change, DomainError, Fidelity, FidelityReport, LockKind, NativeCapsule, Project,
-    RendererKind, ReviewKind, ReviewStatus,
+    Asset, Beat, CanvasNode, Change, DomainError, Fidelity, FidelityReport, LockKind,
+    NativeCapsule, Project, RendererKind, ReviewKind, ReviewStatus,
 };
 use uuid::Uuid;
 
@@ -371,6 +371,15 @@ fn branch_merge_preserves_timing_locks_added_after_fork() {
     assert_eq!(project.scenes, proposed);
 }
 
+fn canvas_title() -> CanvasNode {
+    serde_json::from_value(serde_json::json!({
+        "id": "01800000-0000-7000-8000-000000000001",
+        "name": "Title", "kind": "text", "x": 0, "y": 0, "width": 200, "height": 75,
+        "rotation_deg": 0, "opacity": 1, "text": "Original title"
+    }))
+    .unwrap()
+}
+
 #[test]
 fn branch_merge_keeps_locked_canvas_geometry_and_allows_text_edits() {
     let mut project = Project::new("Protected canvas").unwrap();
@@ -384,12 +393,7 @@ fn branch_merge_keeps_locked_canvas_geometry_and_allows_text_edits() {
     );
     let scene_id = project.scenes[0].id;
     let main = project.active_branch;
-    let node: motionwright_domain::CanvasNode = serde_json::from_value(serde_json::json!({
-        "id": "01800000-0000-7000-8000-000000000001",
-        "name": "Title", "kind": "text", "x": 0, "y": 0, "width": 200, "height": 75,
-        "rotation_deg": 0, "opacity": 1, "text": "Original title"
-    }))
-    .unwrap();
+    let node = canvas_title();
     let node_id = node.id;
     apply(
         &mut project,
@@ -603,4 +607,99 @@ fn branch_merge_requires_renderer_review_for_native_source_added_after_fork() {
     apply(&mut project, merge);
     assert_eq!(project.scenes[0].renderer, RendererKind::ManimCommunity);
     assert_eq!(project.production_design.capsules, vec![capsule]);
+}
+
+#[test]
+fn branch_merge_respects_canvas_content_style_and_beat_timing_locks() {
+    let mut project = Project::new("Protected editorial treatment").unwrap();
+    apply(
+        &mut project,
+        Change::AddScene {
+            name: "Opening".into(),
+            objective: "Original objective".into(),
+            duration_seconds: 5,
+        },
+    );
+    let scene_id = project.scenes[0].id;
+    let node = canvas_title();
+    let node_id = node.id;
+    let style = motionwright_domain::NodeStyle {
+        font_size: Some(48.0),
+        ..node.style.clone()
+    };
+    apply(&mut project, Change::AddCanvasNode { scene_id, node });
+    let main = project.active_branch;
+
+    for (kind, change) in [
+        (
+            LockKind::Content,
+            Change::UpdateCanvasText {
+                scene_id,
+                node_id,
+                text: Some("New title".into()),
+            },
+        ),
+        (
+            LockKind::Style,
+            Change::UpdateCanvasStyle {
+                scene_id,
+                node_id,
+                style,
+            },
+        ),
+        (
+            LockKind::Timing,
+            Change::UpsertSceneBeat {
+                scene_id,
+                beat: Beat {
+                    id: Uuid::now_v7(),
+                    label: "A timed beat".into(),
+                    objective: "Explain the title".into(),
+                    start: motionwright_domain::RationalTime::ZERO,
+                    duration: motionwright_domain::RationalTime { num: 2, den: 1 },
+                },
+            },
+        ),
+    ] {
+        let mut target = project.clone();
+        apply(
+            &mut target,
+            Change::CreateBranch {
+                name: "alternate".into(),
+            },
+        );
+        let alternate = target.branches.last().unwrap().id;
+        apply(
+            &mut target,
+            Change::CheckoutBranch {
+                branch_id: alternate,
+            },
+        );
+        apply(&mut target, change);
+        let proposed = target.scenes.clone();
+        apply(&mut target, Change::CheckoutBranch { branch_id: main });
+        let merge = Change::MergeBranch {
+            source_branch_id: alternate,
+        };
+        let resource = format!("scene:{scene_id}");
+        let mut locked = target.clone();
+        apply(
+            &mut locked,
+            Change::SetLock {
+                resource: resource.clone(),
+                kind: kind.clone(),
+                note: "Approved treatment".into(),
+            },
+        );
+        let before = serde_json::to_value(&locked).unwrap();
+
+        assert_eq!(
+            locked.apply_change(&merge).unwrap_err(),
+            DomainError::Locked(format!("{resource} ({kind:?})"))
+        );
+        assert_eq!(serde_json::to_value(&locked).unwrap(), before);
+
+        apply(&mut target, merge);
+        assert_eq!(target.scenes, proposed);
+    }
 }

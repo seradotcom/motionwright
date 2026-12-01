@@ -179,3 +179,30 @@ describe("browser branch renderer authority", () => {
     expect(merged.production_design?.capsules[0]).toMatchObject(capsule);
   });
 });
+
+describe("browser branch scene locks", () => {
+  it.each(["content", "style", "timing"] as const)("keeps scene %s authority after a fork", async kind => {
+    const project = structuredClone(fixtureProject);
+    const scene = project.scenes[1], node = scene.nodes[0], beat = scene.beats[0];
+    const resource = "scene:" + scene.id;
+    const branchName = "Other editorial treatment";
+    const created = await applyChange(project, { type: "create_branch", name: branchName });
+    const sourceId = created.branches.find(branch => branch.name === branchName)!.id;
+    const checkout = await applyChange(created, { type: "checkout_branch", branch_id: sourceId });
+    const source = await applyChange(checkout, kind === "content"
+      ? { type: "update_canvas_text", scene_id: scene.id, node_id: node.id, text: "New title" }
+      : kind === "style"
+        ? { type: "update_canvas_style", scene_id: scene.id, node_id: node.id, style: { ...node.style, font_size: 48 } }
+        : { type: "upsert_scene_beat", scene_id: scene.id, beat: { ...beat, start: { num: "2", den: "1" } } });
+    const target = await applyChange(source, { type: "checkout_branch", branch_id: project.active_branch });
+    const locked = await applyChange(target, { type: "set_lock", resource, kind, note: "Approved treatment" });
+    const merge = { type: "merge_branch", source_branch_id: sourceId } as const;
+    const before = structuredClone(locked);
+    const failure = await applyChange(locked, merge).then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe("resource is locked: " + resource + " (" + kind + ")");
+    expect(locked).toEqual(before);
+    const merged = await applyChange(target, merge);
+    expect(merged.scenes[1]).toEqual(source.scenes[1]);
+  });
+});
