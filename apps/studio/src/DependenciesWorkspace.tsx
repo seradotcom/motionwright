@@ -54,6 +54,7 @@ export default function DependenciesWorkspace({
   onReturnViewFocused: () => void;
 }) {
   const references = useMemo(() => assetReferences(project), [project]);
+  const focusedIndex = focusedAssetId ? project.assets.findIndex(asset => asset.id === focusedAssetId) : -1;
   const origin = useRef(returnView).current;
   const integrity = origin?.integrity;
   const [query, setQuery] = useState(origin?.query ?? "");
@@ -99,7 +100,11 @@ export default function DependenciesWorkspace({
   });
 
   async function inspect(cursor: number | null) {
-    if (!desktopMode || requestRef.current) return;
+    if (!desktopMode || requestRef.current || (focusedAssetId && focusedIndex < 0)) return;
+    // The integrity reader uses the exact saved asset order. A one-item
+    // page leaves the entire byte budget for the file the editor opened.
+    const offset = focusedAssetId ? (focusedIndex > 0 ? focusedIndex : null) : cursor;
+    const limit = focusedAssetId ? 1 : 8;
     requestRef.current = true;
     const epoch = ++epochRef.current;
     setBusy(true);
@@ -112,24 +117,25 @@ export default function DependenciesWorkspace({
       setCheckedBytes(0);
     }
     try {
-      const report: AssetIntegrityPage = await assetIntegrityPage(project, cursor, 8);
+      const report: AssetIntegrityPage = await assetIntegrityPage(project, offset, limit);
       if (epoch !== epochRef.current) return;
       if (report.project_id !== project.id
         || report.generation !== project.generation
         || report.revision !== project.revision
         || report.total_assets !== project.assets.length
         || report.complete !== (report.next === null)
-        || (report.next !== null && report.next <= (cursor ?? 0))
-        || report.items.length > 8
+        || (report.next !== null && report.next <= (offset ?? 0))
+        || report.items.length > limit
+        || (focusedAssetId && report.items[0]?.asset_id !== focusedAssetId)
       ) {
         throw new Error("Asset integrity report did not match this project revision.");
       }
       setRows((previous) => cursor === null ? report.items
         : [...previous, ...report.items.filter((item) =>
           !previous.some((seen) => seen.asset_id === item.asset_id))]);
-      setTotal(report.total_assets);
-      setNext(report.next);
-      setComplete(report.complete);
+      setTotal(focusedAssetId ? 1 : report.total_assets);
+      setNext(focusedAssetId ? null : report.next);
+      setComplete(Boolean(focusedAssetId) || report.complete);
       setCheckedBytes((bytes) => (cursor === null ? 0 : bytes) + report.checked_bytes);
     } catch (reason) {
       if (epoch === epochRef.current) {
@@ -141,21 +147,32 @@ export default function DependenciesWorkspace({
     }
   }
 
+  const focusedResult = focusedAssetId ? summaries.get(focusedAssetId) : undefined;
+  const checkLabel = focusedAssetId
+    ? (total === null ? "Check this file" : "Check again")
+    : (total === null ? "Check local assets" : "Restart integrity check");
   const localIntegrity = (
       <section className="asset-audit" aria-label="Local asset SHA-256 integrity">
         <div className="asset-audit-head">
           <div>
-            <strong>Local asset integrity</strong>
-            <p>Verify local files against revision r{project.revision}.</p>
+            <strong>{focusedAssetId ? "File integrity" : "Local asset integrity"}</strong>
+            <p>Verify {focusedAssetId ? "this file" : "local files"} against revision r{project.revision}.</p>
           </div>
           <button className="button compact" type="button" onClick={() => void inspect(null)}
-            disabled={!desktopMode || busy}>
+            disabled={!desktopMode || Boolean(focusedAssetId && focusedIndex < 0)} aria-disabled={busy || undefined}>
             <RefreshCw size={13} aria-hidden="true" />
-            {busy ? "Checking…" : total === null ? "Check local assets" : "Restart integrity check"}
+            {busy ? "Checking…" : checkLabel}
           </button>
         </div>
         <div className="asset-audit-summary" role="status">
-          {total === null ? (
+          {focusedResult ? (
+            <>
+              {focusedResult.status === "verified" ? <CircleCheck size={15} aria-hidden="true" />
+                : isProblem(focusedResult.status) ? <TriangleAlert size={15} aria-hidden="true" />
+                  : <CircleDashed size={15} aria-hidden="true" />}
+              {descriptions[focusedResult.status]}
+            </>
+          ) : total === null ? (
             <>
               <CircleDashed size={15} aria-hidden="true" />
               {desktopMode
@@ -178,8 +195,7 @@ export default function DependenciesWorkspace({
         {error && (
           <div className="asset-audit-error" role="alert">
             <TriangleAlert size={16} aria-hidden="true" />
-            <span>{error} Earlier results are not a complete current verification.
-              Restart the check before making delivery decisions.</span>
+            <span>{error}{!focusedAssetId && " Earlier results are incomplete. Restart the check before delivery."}</span>
           </div>
         )}
         {total !== null && !complete && (
@@ -218,7 +234,8 @@ export default function DependenciesWorkspace({
       <div className="data-table" role="table" aria-label="Project asset dependencies and integrity">
         <div className="data-row dependency-row data-head" role="row">
           <span role="columnheader">Source asset</span><span role="columnheader">Saved references</span>
-          <span role="columnheader">Source revision</span><span role="columnheader">Local integrity</span>
+          <span role="columnheader">Source revision</span>
+          {!focusedAssetId && <span role="columnheader">Local integrity</span>}
         </div>
         {visibleAssets.map((asset) => {
           const uses = references.get(asset.id) ?? [];
@@ -247,13 +264,13 @@ export default function DependenciesWorkspace({
                 </ul>}
               </div>
               <span role="cell" className="dependency-revision">{asset.source_revision === "local-import" ? "Local file" : asset.source_revision ?? "Unspecified"}</span>
-              <span role="cell" className={"asset-audit-result " +
+              {!focusedAssetId && <span role="cell" className={"asset-audit-result " +
                 (info && isProblem(info.status) ? "problem" : "")}>
                 {info ? descriptions[info.status] : "Not checked"}
                 {info?.size_bytes !== null && info?.size_bytes !== undefined
                   ? <small>{Math.ceil(info.size_bytes / 1024)} KiB</small>
                   : null}
-              </span>
+              </span>}
             </div>
           );
         })}
