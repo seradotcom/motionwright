@@ -265,8 +265,8 @@ export default function NativeAvReview({
           : "Playback has its own clock."}</span>
       </div>
       {clockIssue&&<p className="delivery-truth-note" role="status"><strong>Review only.</strong> {clockIssue}</p>}
-      {!embedded && !muxReceiptHint && <NativeAudioQcReview project={project} selection={receiptHint ? {kind:"receipt",hint:receiptHint} : { kind: "session", exportToken }}
-        deliverableId={deliverableId} masterSha256={masterSha256} />}
+      {!embedded && !muxReceiptHint && !receiptHint && <NativeAudioQcReview project={project}
+        selection={{ kind: "session", exportToken }} deliverableId={deliverableId} masterSha256={masterSha256} />}
     </div>
     {deliverySourceConfirmed && !clockIssue && savedDelivery}
   </>;
@@ -427,7 +427,7 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
       Choose a receipt to verify the master and read its saved measurements.
     </p>}
     {playbackHint && <NativeAvReview project={project} receiptHint={playbackHint}
-      deliverableId={deliverableId} masterSha256={playbackHint.master_sha256} embedded />}
+      deliverableId={deliverableId} masterSha256={playbackHint.master_sha256} />}
     {selectedHint && <NativeAudioQcReview project={project}
       selection={{ kind: "receipt", hint: selectedHint }}
       deliverableId={deliverableId} masterSha256={selectedHint.master_sha256} />}

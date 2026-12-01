@@ -46,7 +46,7 @@ test("a saved original is discovered and decoded without an audio measurement or
   await resolve(page,2,descriptor(current,sha,bytes.length));
   const video=page.locator("video");
   await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).duration)).toBe(4);
-  await expect(page.getByText("Read-only recovery; export permissions from an earlier session are not restored.")).toBeVisible();
+  await expect(page.getByText("Recovered for review. Export requires fresh permission.",{exact:true})).toBeVisible();
   const original=await video.elementHandle();
   await video.evaluate(async el=>{const media=el as HTMLVideoElement;media.muted=true;await media.play();});
   await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).currentTime)).toBeGreaterThan(.1);
@@ -129,10 +129,17 @@ async function selectForExport(page:Page){
   await page.getByRole("textbox",{name:"Saved MP4 export path",exact:true}).fill("E:\\Exports\\original.mp4");
   return current;
 }
-test("saved delivery requests fresh destination permission and copies only the selected original",async({page})=>{
+test("saved delivery requests fresh destination permission and copies only the selected original",async({page},info)=>{
+  await page.setViewportSize({width:390,height:844});
   const current=await selectForExport(page);
+  const originals = page.getByRole("region",{name:"Saved original MP4s",exact:true});
+  const originalDigest = originals.getByText("1".repeat(64),{exact:true});
+  await expect(originalDigest).toBeHidden();
+  await originals.getByText("Original identity",{exact:true}).press("Enter");
+  await expect(originalDigest).toBeVisible();
+  await originals.getByText("Original identity",{exact:true}).press("Enter");
   await page.getByRole("checkbox",{name:"Write saved MP4 integrity receipt"}).check();
-  await page.getByRole("button",{name:"Export saved original MP4",exact:true}).click();
+  await page.getByRole("button",{name:"Export saved original MP4",exact:true}).press("Enter");
   await expect.poll(async()=>(await calls(page)).filter(c=>c.command==="issue_effect_grant").length).toBe(1);
   const grant=(await calls(page)).find(c=>c.command==="issue_effect_grant")!;
   expect(grant.args!.request).toEqual({effect:"deliver_local",project_id:current.projectId,
@@ -146,7 +153,16 @@ test("saved delivery requests fresh destination permission and copies only the s
   await resolve(page,copy.id,{destination:"E:\\Exports\\original.mp4",size_bytes:104557,sha256:"1".repeat(64),
     revision:current.revision,deliverable_id:current.deliverableId,source_current:true,
     integrity_manifest_path:"E:\\Exports\\original.mp4.motionwright-integrity.json"});
-  await expect(page.getByRole("status",{name:"Saved MP4 delivery receipt"})).toContainText("Exported and verified");
+  const delivery = page.getByRole("status",{name:"Saved MP4 delivery receipt"});
+  const heading = delivery.getByRole("heading",{name:"Exported and verified",exact:true});
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(delivery.getByText("original.mp4",{exact:true})).toBeVisible();
+  await expect(delivery.getByText("1".repeat(64),{exact:true})).toBeHidden();
+  await page.screenshot({path:info.outputPath("saved-mp4-receipt-390.png")});
+  await delivery.getByText("File details",{exact:true}).press("Enter");
+  await expect(delivery.getByText("1".repeat(64),{exact:true})).toBeVisible();
+  await expect(delivery).toContainText(/original\.mp4\.motionwright-integrity\.json/);
   expect((await calls(page)).some(c=>/assemble|render|measure/.test(c.command))).toBe(false);
 });
 test("saved delivery stops before copying when project identity changes during permission",async({page})=>{

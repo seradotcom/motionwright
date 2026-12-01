@@ -44,16 +44,25 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
     {state.kind==="error"&&<p role="alert">Saved originals are unavailable for this source and owner connection. Your project is unchanged.</p>}
     {inventory&&<>
       {inventory.items.length===0&&<p role="status">No saved MP4 with recovery information is available for this profile.</p>}
-      <ul>{inventory.items.map(item=><li key={item.mux_receipt_id}>
-        <span>{(item.frame_count*item.fps_den/item.fps_num).toFixed(2)} s</span>
-        <code>{item.master_sha256}</code>
+      {inventory.items.length>0 && <ul className="saved-master-list" role="list">{inventory.items.map(item=><li key={item.mux_receipt_id}>
+        <div>
+          <strong>{(item.frame_count*item.fps_den/item.fps_num).toFixed(2)} s</strong>
+          {inventory.items.length>1 && <span>Receipt {item.mux_receipt_id.slice(-8)}</span>}
+        </div>
         <button type="button" className="button compact" aria-label={"Review saved original "+item.mux_receipt_id}
           onClick={()=>setSelected({key:readKey,hint:item})}>Review saved original</button>
-      </li>)}</ul>
+        <details className="saved-master-file-details">
+          <summary>Original identity</summary>
+          <dl>
+            <div><dt>Receipt</dt><dd><code>{item.mux_receipt_id}</code></dd></div>
+            <div><dt>SHA-256</dt><dd><code>{item.master_sha256}</code></dd></div>
+          </dl>
+        </details>
+      </li>)}</ul>}
       {inventory.truncated&&<p role="status">Showing the 32 most recent original masters for this profile.</p>}
     </>}
     {hint&&<NativeAvReview project={project} muxReceiptHint={hint} deliverableId={deliverableId}
-      masterSha256={hint.master_sha256} embedded
+      masterSha256={hint.master_sha256}
       savedDelivery={currentProjectState&&<SavedMasterDelivery key={JSON.stringify([readKey,hint.mux_receipt_id,hint.master_sha256])}
         project={project} deliverableId={deliverableId} hint={hint} blocked={blocked}
         currentProjectState={currentProjectState}/>}/>}
