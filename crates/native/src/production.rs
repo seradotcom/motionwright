@@ -7061,7 +7061,7 @@ mod tests {
         }
         drop(service);
 
-        let reopened = StudioService::open(&temp.path().join("motionwright.sqlite3")).unwrap();
+        let reopened = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
         let watermark = reopened.production_receipt_watermark(project.id).unwrap();
         let jobs = reopened
             .production_jobs_snapshot(project.id, &watermark)
