@@ -95,7 +95,9 @@ pub use motionwright_storage::open_portable_source;
 pub use motionwright_storage::{
     ASSET_MEDIA_RANGE_BYTES, VerifiedAssetMedia, publish_bundle_directory,
 };
-use motionwright_storage::{ApplyOutcome, Result as StorageResult, Store};
+use motionwright_storage::{
+    ApplyOutcome, MAX_PRODUCTION_JOB_RECEIPTS, Result as StorageResult, Store,
+};
 pub use motionwright_storage::{ApplyReceiptObservation, StorageError};
 pub use motionwright_storage::{
     AssetIntegrityPage, AssetIntegrityRecord, AssetIntegrityStatus, BlobDescriptor,
@@ -1427,18 +1429,28 @@ impl StudioService {
                     && let Ok(request_id) = Uuid::parse_str(raw)
                 {
                     let original_start = format!("{raw}:motion:{segment}:render-start");
-                    self.production_jobs_snapshot(scope.project_id, &watermark)?
-                        .into_iter()
-                        .find(|job| {
-                            job.job_ref == job_ref
-                                && job.root_request_id == original_start
-                                && job.source_profile_id == Some(profile)
-                                && job.provider == "driver:motion-canvas"
-                                && job.generation == scope.generation
-                                && job.revision == scope.revision
-                                && job.applicability == ProductionJobApplicability::Current
-                        })
-                        .map(|_| request_id)
+                    self.production_jobs_snapshot_inner(
+                        scope.project_id,
+                        &watermark,
+                        Some(&OriginalMotionRenderScope {
+                            generation: scope.generation,
+                            branch_id: scope.branch_id,
+                            revision: scope.revision,
+                            deliverable_id: profile,
+                            request_id,
+                        }),
+                    )?
+                    .into_iter()
+                    .find(|job| {
+                        job.job_ref == job_ref
+                            && job.root_request_id == original_start
+                            && job.source_profile_id == Some(profile)
+                            && job.provider == "driver:motion-canvas"
+                            && job.generation == scope.generation
+                            && job.revision == scope.revision
+                            && job.applicability == ProductionJobApplicability::Current
+                    })
+                    .map(|_| request_id)
                 } else {
                     None
                 };
@@ -1541,7 +1553,6 @@ impl StudioService {
         expected: &ProductionReceiptWatermark,
         original_render: Option<&OriginalMotionRenderScope>,
     ) -> StorageResult<Vec<ProductionJobProjection>> {
-        const MAX_JOB_ENUMERATION_RECEIPTS: u64 = 20_000;
         let store = self.store.lock();
         let project = store.load_project(project_id)?;
         if original_render.is_some_and(|scope| !scope.matches_project(&project)) {
@@ -1550,34 +1561,52 @@ impl StudioService {
         if store.production_receipt_watermark(project_id)? != *expected {
             return Err(StorageError::ReceiptStreamChanged);
         }
-        if expected.count > MAX_JOB_ENUMERATION_RECEIPTS {
-            return Err(invalid_import(
-                "Production job enumeration exceeds the bounded 20,000-receipt safety budget; no complete claim was made",
-            ));
-        }
-        let mut receipts = Vec::with_capacity(expected.count as usize);
-        let mut before = None;
-        if let Some(head) = expected.latest_id {
-            loop {
-                let batch = store.production_receipts_before(project_id, head, before, 256)?;
-                if batch.is_empty() {
-                    break;
-                }
-                before = batch.last().map(|item| item.id);
-                let full_page = batch.len() == 256;
-                receipts.extend(batch);
-                if !full_page {
-                    break;
-                }
+        let (receipts, dispatch_roots) = match (original_render, expected.latest_id) {
+            (Some(scope), Some(head)) => {
+                let snapshot = store.motion_canvas_job_snapshot(
+                    project_id,
+                    scope.generation,
+                    scope.revision,
+                    head,
+                )?;
+                (snapshot.receipts, snapshot.dispatch_roots)
             }
-        }
-        let dispatch_roots = match expected.latest_id {
-            Some(head) => store.production_render_dispatch_roots(project_id, head)?,
-            None => Default::default(),
+            _ => {
+                if expected.count > MAX_PRODUCTION_JOB_RECEIPTS as u64 {
+                    return Err(invalid_import(
+                        "Production job enumeration exceeds the bounded 20,000-receipt safety budget; no complete claim was made",
+                    ));
+                }
+                let mut receipts = Vec::with_capacity(expected.count as usize);
+                let mut before = None;
+                if let Some(head) = expected.latest_id {
+                    loop {
+                        let batch =
+                            store.production_receipts_before(project_id, head, before, 256)?;
+                        if batch.is_empty() {
+                            break;
+                        }
+                        before = batch.last().map(|item| item.id);
+                        let full_page = batch.len() == 256;
+                        receipts.extend(batch);
+                        if !full_page {
+                            break;
+                        }
+                    }
+                }
+                if receipts.len() as u64 != expected.count {
+                    return Err(StorageError::ReceiptStreamChanged);
+                }
+                let roots = match expected.latest_id {
+                    Some(head) => store.production_render_dispatch_roots(project_id, head)?,
+                    None => Default::default(),
+                };
+                // Storage pages in the full history are newest-first.
+                receipts.reverse();
+                (receipts, roots)
+            }
         };
-        if receipts.len() as u64 != expected.count
-            || store.production_receipt_watermark(project_id)? != *expected
-        {
+        if store.production_receipt_watermark(project_id)? != *expected {
             return Err(StorageError::ReceiptStreamChanged);
         }
         if let Some(scope) = original_render
@@ -1585,9 +1614,6 @@ impl StudioService {
         {
             return Err(invalid_import("Original render scope is no longer current"));
         }
-        // Storage pages are newest-first by durable ordinal. Only the
-        // completed, watermark-verified snapshot is reversed for projection.
-        receipts.reverse();
         Ok(jobs::derive_production_jobs_all(
             &receipts,
             project.generation,

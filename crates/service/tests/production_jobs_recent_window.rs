@@ -1,6 +1,15 @@
-use motionwright_domain::Project;
-use motionwright_service::{ProductionJobState, ProductionReceiptInput, StudioService};
+use motionwright_domain::{Change, Project};
+use motionwright_service::{
+    NativeProductionAdmissionScope, NativeProductionBlocker, OriginalMotionRenderScope,
+    ProductionJobState, ProductionReceiptInput, RootBudgetUnits, RootDispatchBudgetInput,
+    RootOperationBudgetInput, StudioService,
+};
+use rusqlite::params;
 use serde_json::json;
+use uuid::Uuid;
+
+#[path = "support/legacy_v5_fixture.rs"]
+mod legacy_v5_fixture;
 
 fn add_observation(
     service: &StudioService,
@@ -102,6 +111,187 @@ fn original_job_survives_status_history_beyond_recent_256_rows_after_reopen() {
     assert_eq!(
         reopened.production_receipt_watermark(project.id).unwrap(),
         watermark
+    );
+}
+
+#[test]
+fn original_render_reopens_after_the_full_job_history_reaches_its_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let seed = directory.path().join("seed.sqlite3");
+    let database = directory
+        .path()
+        .join("retained")
+        .join("job-history.sqlite3");
+    let service = StudioService::open(&seed).unwrap();
+    let original = service
+        .create_project("Render with retained job history")
+        .unwrap();
+    drop(service);
+
+    // Populate the unadmitted legacy fixture, then use the normal Store
+    // migration and writer for every current-revision receipt.
+    legacy_v5_fixture::from_closed_seed(&seed, &database, |db| {
+        let count = db.execute(
+            "WITH RECURSIVE history(n) AS (
+                 SELECT 1 UNION ALL SELECT n+1 FROM history WHERE n < 20001
+             )
+             INSERT INTO production_receipts(
+                 receipt_id,project_id,generation,revision,request_id,request_sha256,
+                 command,stage,payload_json,created_at
+             )
+             SELECT printf('00000000-0000-4000-8000-%012x', n),?1,?2,?3,
+                    printf('old-observation-%d',n),?4,
+                    'driver.motion-canvas.render.status','completed',?5,'2025-01-01T00:00:00Z'
+             FROM history",
+            params![
+                original.id.to_string(),
+                original.generation.to_string(),
+                original.revision as i64,
+                "c1".repeat(32),
+                json!({"job_ref":"mc:durable-original","result":{"data":{"job_ref":"mc:durable-original","state":"failed"}}}).to_string(),
+            ],
+        ).unwrap();
+        assert_eq!(count, 20_001);
+    });
+
+    let service = StudioService::open(&database).unwrap();
+    let project = service
+        .apply(
+            original.id,
+            &original.stamp(),
+            "new-render-revision",
+            &Change::RenameProject {
+                title: "Current render".into(),
+            },
+        )
+        .unwrap()
+        .project;
+    let profile = project.deliverables[0].id;
+    let request_id = Uuid::new_v4();
+    let start_request = format!("{request_id}:motion:0:render-start");
+    let limits = RootBudgetUnits {
+        attempts: 1,
+        ..RootBudgetUnits::default()
+    };
+    let root = service
+        .create_root_operation_budget(RootOperationBudgetInput {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            operation_key: format!(
+                "motion-canvas/{}/{}/{}/{}",
+                project.id, project.generation, project.revision, profile
+            ),
+            limits,
+        })
+        .unwrap();
+    let context = json!({"index":0,"source":{"segment_count":1}});
+    let dispatch = ProductionReceiptInput {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision,
+        request_id: start_request.clone(),
+        request_sha256: "c1".repeat(32),
+        command: "driver.motion-canvas.render.start".into(),
+        stage: "dispatching".into(),
+        payload: json!({"mutation":true,"original_motion_reopen":context}),
+    };
+    service
+        .admit_root_operation_dispatch(RootDispatchBudgetInput {
+            root_id: root.root_id,
+            receipt: dispatch.clone(),
+            units: limits,
+        })
+        .unwrap();
+    service.append_production_receipt(ProductionReceiptInput {
+        stage: "completed".into(),
+        payload: json!({
+            "full_motion_start":true, "job_ref":"mc:durable-original", "original_motion_reopen":context,
+            "result":{
+                "provenance_checked":true, "data":{"job_ref":"mc:durable-original","state":"queued"},
+                "execution":{"provenance":{"provider_generation":13}}
+            }
+        }),
+        ..dispatch
+    }).unwrap();
+    add_observation(
+        &service,
+        &project,
+        &format!("{request_id}:motion:0:render-status:0"),
+        "driver.motion-canvas.render.status",
+        "running",
+    );
+    let watermark = service.production_receipt_watermark(project.id).unwrap();
+    drop(service);
+
+    let reopened = StudioService::open(&database).unwrap();
+    let scope = OriginalMotionRenderScope {
+        generation: project.generation,
+        branch_id: project.active_branch,
+        revision: project.revision,
+        deliverable_id: profile,
+        request_id,
+    };
+    let admission = NativeProductionAdmissionScope {
+        project_id: project.id,
+        generation: project.generation,
+        branch_id: project.active_branch,
+        revision: project.revision,
+    };
+    assert!(
+        reopened
+            .production_jobs_snapshot(project.id, &watermark)
+            .is_err()
+    );
+    let jobs = reopened
+        .production_jobs_for_motion_render(project.id, scope)
+        .unwrap();
+    let [job] = jobs.as_slice() else {
+        panic!("expected the original current render");
+    };
+    assert_eq!(job.root_request_id, start_request);
+    assert_eq!(job.state, ProductionJobState::Running);
+    assert_eq!(job.source_profile_id, Some(profile));
+    assert_eq!(
+        reopened
+            .native_production_admission(admission)
+            .unwrap()
+            .blocked,
+        Some(NativeProductionBlocker {
+            deliverable_id: Some(profile),
+            original_motion_request_id: Some(request_id)
+        })
+    );
+    assert_eq!(
+        reopened.production_receipt_watermark(project.id).unwrap(),
+        watermark
+    );
+    assert_eq!(reopened.project(project.id).unwrap(), project);
+
+    // Another acknowledgement at this exact stamp makes the provider reference
+    // ambiguous even if it is outside the requested render's request prefix.
+    add_observation(
+        &reopened,
+        &project,
+        "other-start-with-same-job-ref",
+        "driver.motion-canvas.render.start",
+        "queued",
+    );
+    assert!(
+        reopened
+            .production_jobs_for_motion_render(project.id, scope)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        reopened
+            .native_production_admission(admission)
+            .unwrap()
+            .blocked,
+        Some(NativeProductionBlocker {
+            deliverable_id: Some(profile),
+            original_motion_request_id: None
+        })
     );
 }
 

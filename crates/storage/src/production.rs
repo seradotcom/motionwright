@@ -7,6 +7,13 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+pub const MAX_PRODUCTION_JOB_RECEIPTS: usize = 20_000;
+
+pub struct MotionCanvasJobSnapshot {
+    pub receipts: Vec<ProductionReceipt>,
+    pub dispatch_roots: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionReceiptInput {
@@ -581,6 +588,43 @@ fn receipt_anchor(conn: &rusqlite::Connection, project_id: Uuid, receipt_id: Uui
     })
 }
 
+fn query_render_dispatch_roots(
+    conn: &rusqlite::Connection,
+    project_id: Uuid,
+    through: i64,
+    motion_stamp: Option<(Uuid, i64)>,
+) -> Result<BTreeMap<String, String>> {
+    let mut statement = conn.prepare(
+        "SELECT d.request_id, root.operation_key
+         FROM production_operation_debits AS d
+         JOIN production_operation_roots AS root
+           ON root.project_id=d.project_id AND root.root_id=d.root_id
+          AND root.generation=d.generation AND root.revision=d.revision
+         JOIN production_receipts AS receipt
+           ON receipt.project_id=d.project_id AND receipt.receipt_id=d.receipt_id
+          AND receipt.request_id=d.request_id AND receipt.generation=d.generation
+          AND receipt.revision=d.revision AND receipt.command=d.command
+          AND receipt.request_sha256=d.request_sha256 AND receipt.stage='dispatching'
+         JOIN production_receipt_order AS o
+           ON o.project_id=d.project_id AND o.receipt_id=d.receipt_id
+         WHERE d.project_id=?1 AND o.sequence<=?2 AND d.command GLOB 'driver.*.render.start'
+           AND (?3 IS NULL OR (d.generation=?3 AND d.revision=?4
+                AND d.command GLOB 'driver.motion-canvas.render.*'))",
+    )?;
+    let roots = statement
+        .query_map(
+            params![
+                project_id.to_string(),
+                through,
+                motion_stamp.map(|(generation, _)| generation.to_string()),
+                motion_stamp.map(|(_, revision)| revision),
+            ],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?
+        .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
+    Ok(roots)
+}
+
 impl Store {
     /// Atomically claim one application-owned recovery stage. This is deliberately
     /// not a Semwright command: the Driver Host retains runtime authority.
@@ -1038,29 +1082,55 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         super::root_operation_budget::validate_schema(&tx, 6)?;
         let through = receipt_anchor(&tx, project_id, through_id)?;
-        let roots = {
-            let mut stmt = tx.prepare(
-                "SELECT d.request_id, root.operation_key
-                 FROM production_operation_debits AS d
-                 JOIN production_operation_roots AS root
-                   ON root.project_id=d.project_id AND root.root_id=d.root_id
-                  AND root.generation=d.generation AND root.revision=d.revision
-                 JOIN production_receipts AS receipt
-                   ON receipt.project_id=d.project_id AND receipt.receipt_id=d.receipt_id
-                  AND receipt.request_id=d.request_id AND receipt.generation=d.generation
-                  AND receipt.revision=d.revision AND receipt.command=d.command
-                  AND receipt.request_sha256=d.request_sha256 AND receipt.stage='dispatching'
-                 JOIN production_receipt_order AS o
-                   ON o.project_id=d.project_id AND o.receipt_id=d.receipt_id
-                 WHERE d.project_id=?1 AND o.sequence<=?2 AND d.command GLOB 'driver.*.render.start'",
-            )?;
-            stmt.query_map(params![project_id.to_string(), through], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
-            .collect::<rusqlite::Result<BTreeMap<_, _>>>()?
-        };
+        let roots = query_render_dispatch_roots(&tx, project_id, through, None)?;
         tx.commit()?;
         Ok(roots)
+    }
+
+    /// Read one saved Motion Canvas revision in durable commit order. Distinct
+    /// roots at this stamp must remain visible to detect reused provider job IDs.
+    pub fn motion_canvas_job_snapshot(
+        &self,
+        project_id: Uuid,
+        generation: Uuid,
+        revision: u64,
+        through_id: Uuid,
+    ) -> Result<MotionCanvasJobSnapshot> {
+        let tx = self.conn.unchecked_transaction()?;
+        super::root_operation_budget::validate_schema(&tx, 6)?;
+        super::validate_production_receipt_order_integrity(&tx, Some(project_id))?;
+        let through = receipt_anchor(&tx, project_id, through_id)?;
+        let revision = i64::try_from(revision).map_err(|_| StorageError::RequestReuse)?;
+        let receipts = query_receipts(
+            &tx,
+            "SELECT r.receipt_id,r.project_id,r.generation,r.revision,r.request_id,
+                    r.request_sha256,r.command,r.stage,r.payload_json,r.created_at
+             FROM production_receipts AS r
+             JOIN production_receipt_order AS o ON o.receipt_id=r.receipt_id
+             WHERE r.project_id=?1 AND r.generation=?2 AND r.revision=?3 AND o.sequence<=?4
+               AND (r.command GLOB 'driver.motion-canvas.render.*'
+                    OR r.command='motionwright.motion-canvas.render.wait')
+             ORDER BY o.sequence LIMIT ?5",
+            params![
+                project_id.to_string(),
+                generation.to_string(),
+                revision,
+                through,
+                (MAX_PRODUCTION_JOB_RECEIPTS + 1) as i64,
+            ],
+        )?;
+        if receipts.len() > MAX_PRODUCTION_JOB_RECEIPTS {
+            return Err(StorageError::Domain(DomainError::Invalid(
+                "Motion Canvas job enumeration exceeds the bounded receipt safety budget".into(),
+            )));
+        }
+        let dispatch_roots =
+            query_render_dispatch_roots(&tx, project_id, through, Some((generation, revision)))?;
+        tx.commit()?;
+        Ok(MotionCanvasJobSnapshot {
+            receipts,
+            dispatch_roots,
+        })
     }
 
     /// Existing UI latest-window API remains compatible.
