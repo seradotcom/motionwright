@@ -137,8 +137,21 @@ for (const scenario of [
     await expect(unconfirmed(page)).toContainText(diagnostic);
     expect(applies(service)).toHaveLength(1);
     const historyReads=requests(service,"project_history").length;
-    await button(page,"Read saved Brief and history").click();
+    await page.setViewportSize(scenario.mode === "unrelated" ? {width:390,height:844} : {width:1440,height:900});
+    await button(page,"Read saved Brief and history").press("Enter");
     const review=page.getByRole("region",{name:"Saved Brief outcome review",exact:true});
+    const reviewHeading=review.getByRole("heading",{name:"Saved Brief outcome review",exact:true});
+    await expect(reviewHeading).toBeFocused();
+    await expect(reviewHeading).toBeInViewport();
+    expect(await review.evaluate(element=>element.scrollWidth-element.clientWidth)).toBeLessThanOrEqual(1);
+    if (scenario.mode === "unrelated") {
+      await expect(review.getByRole("heading",{name:"Audience",exact:true})).toBeHidden();
+      await review.screenshot({path:info.outputPath("brief-outcome-review-390.png")});
+      const otherFields=review.getByText("Other submitted fields",{exact:true});
+      await otherFields.press("Enter");
+      await expect(review.getByRole("heading",{name:"Audience",exact:true})).toBeVisible();
+      await otherFields.press("Enter");
+    }
     await expect(review).toContainText("does not identify or acknowledge the earlier request");
     await expect(review).toContainText("Read saved revision r"+saved.revision);
     expect(requests(service,"project_history").length).toBeGreaterThan(historyReads);
@@ -146,9 +159,15 @@ for (const scenario of [
     else await expect(review).toContainText("No matching change values");
     const before=await ownRecovery(page,initial);
     expect(before.value.draft?.pending?.outcome).toBe("UNKNOWN");
-    await button(page,"Keep earlier attempt and continue editing").click();
+    await button(page,"Keep earlier attempt and continue editing").press("Enter");
     await expect(unconfirmed(page)).toHaveCount(0);
     await expect(objective(page)).toHaveValue(later);
+    if (scenario.mode === "committed") {
+      await expect(page.getByRole("region",{name:"Production objective conflict",exact:true})
+        .getByRole("heading",{name:"Production objective",exact:true})).toBeFocused();
+    } else {
+      await expect(objective(page)).toBeFocused();
+    }
     expect(applies(service)).toHaveLength(1);
     expect(await peer.project(initial.id)).toEqual(saved);
     expect(await peer.history(initial.id,initial.revision)).toEqual(priorJournal);
