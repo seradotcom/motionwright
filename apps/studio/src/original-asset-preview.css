@@ -26,10 +26,27 @@
 .original-asset-status,
 .original-asset-error { padding: 12px; margin: 0; border-radius: var(--control-radius); background: var(--surface-2); }
 .original-asset-status, .original-asset-error > div { display: flex; gap: 8px; align-items: start; }
+.original-asset-recovery { display: contents; }
+.original-asset-recovery[data-retrying] {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+}
+.original-asset-recovery[data-retrying] :is(.original-asset-status, .original-asset-error) {
+  padding: 0;
+  background: transparent;
+}
 .original-asset-status { align-items: center; color: var(--muted); font-size: 12px; }
 .original-asset-error svg { flex: 0 0 auto; color: var(--danger); }
 .original-asset-error-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .original-asset-error-actions .button { min-block-size: 44px; }
+.original-asset-error-actions .button[aria-disabled="true"] {
+  color: var(--disabled-ink);
+  background: var(--disabled-fill);
+  cursor: default;
+}
 .original-asset-error p { margin: 3px 0 10px; overflow-wrap: anywhere; color: var(--muted); line-height: 1.5; }
 .original-asset-details { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
 .original-asset-details details { min-width: 0; }

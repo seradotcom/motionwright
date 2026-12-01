@@ -24,7 +24,7 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
   project:Project;asset:Asset;displayName:string;onClose:()=>void;onInspectDependency?:()=>void;
 }){
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
-  const closeButton=useRef<HTMLButtonElement>(null);
+  const retryButton=useRef<HTMLButtonElement>(null);
   const media=useRef<HTMLMediaElement|null>(null);
   const attachMedia=useCallback((node:HTMLMediaElement|null)=>{media.current=node;},[]);
   const [attempt,setAttempt]=useState(0),[descriptor,setDescriptor]=useState<AssetPreviewDescriptor|null>(null);
@@ -43,7 +43,9 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
     void openAssetPreview(project,asset).then(value=>{
       if(!current){void closeAssetPreview(value.stream_token).catch(()=>undefined);return;}
       owned=value;setDescriptor(value);
-    },reason=>{if(current)setError(reason instanceof Error?reason.message:"Original media is unavailable.");});
+    },reason=>{
+      if(current)setError(reason instanceof Error&&reason.message.trim()?reason.message:"Original media is unavailable.");
+    });
     return()=>{
       current=false;
       if(owned)void closeAssetPreview(owned.stream_token).catch(()=>undefined);
@@ -66,6 +68,11 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
     setError("Check that the saved file is intact and that Studio can play its format.");
   };
   const checking=!error&&!ready;
+  const retrying=attempt>0&&checking;
+  const markReady=()=>{
+    if(document.activeElement===retryButton.current)heading.current?.focus({preventScroll:true});
+    setReady(true);
+  };
   return <dialog className="original-asset-preview" ref={dialog} aria-labelledby="original-asset-preview-title"
     onCancel={event=>{event.preventDefault();onClose();}}>
     <header>
@@ -73,7 +80,7 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
         <h2 id="original-asset-preview-title" ref={heading} tabIndex={-1}>Original imported media</h2>
         <p title={displayName}>{displayName}</p>
       </div>
-      <button type="button" ref={closeButton} className="icon-button" aria-label="Close preview" title="Close preview" onClick={onClose}>
+      <button type="button" className="icon-button" aria-label="Close preview" title="Close preview" onClick={onClose}>
         <X size={18} aria-hidden="true"/>
       </button>
     </header>
@@ -81,31 +88,36 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
       {descriptor&&<div className="original-asset-media" hidden={Boolean(error)}>
         {descriptor.media_type==="image/png"||descriptor.media_type==="image/jpeg"?
           <img key={descriptor.stream_token} src={descriptor.url} alt={"Original image "+displayName}
-            onLoad={event=>{const image=event.currentTarget;setDimensions({width:image.naturalWidth,height:image.naturalHeight});setReady(true);}}
+            onLoad={event=>{const image=event.currentTarget;setDimensions({width:image.naturalWidth,height:image.naturalHeight});markReady();}}
             onError={failed}/>:
           descriptor.media_type==="video/mp4"?
           <video ref={attachMedia} aria-label={"Original video "+displayName} controls playsInline preload="metadata"
-            onLoadedMetadata={loaded} onCanPlay={()=>setReady(true)} onError={failed}/>:
+            onLoadedMetadata={loaded} onCanPlay={markReady} onError={failed}/>:
           <audio ref={attachMedia} aria-label={"Original audio "+displayName} controls preload="metadata"
-            onLoadedMetadata={loaded} onCanPlay={()=>setReady(true)} onError={failed}/>}
+            onLoadedMetadata={loaded} onCanPlay={markReady} onError={failed}/>}
       </div>}
-      <p className={checking ? "original-asset-status" : "sr-only"} role="status">
-        {checking ? <><CircleDashed size={16} aria-hidden="true"/> Checking the saved original…</>
-          : error ? "" : "Original media ready."}
-      </p>
-      {error&&<div className="original-asset-error">
-        <div role="alert">
-          <TriangleAlert size={16} aria-hidden="true"/>
-          <div><strong>Preview unavailable</strong><p>{error}</p></div>
-        </div>
-        <div className="original-asset-error-actions">
-          <button type="button" className="button" onClick={()=>{
-            closeButton.current?.focus();
-            setAttempt(value=>value+1);
-          }}>Reopen original media</button>
-          {onInspectDependency && <button type="button" className="button" onClick={onInspectDependency}>Inspect saved dependency</button>}
-        </div>
-      </div>}
+      <div className="original-asset-recovery" data-retrying={retrying||undefined}>
+        <p className={checking ? "original-asset-status" : "sr-only"} role="status">
+          {checking ? <><CircleDashed size={16} aria-hidden="true"/> Checking the saved original…</>
+            : error ? "" : "Original media ready."}
+        </p>
+        {(error||retrying)&&<div className="original-asset-error">
+          {error&&<div role="alert">
+            <TriangleAlert size={16} aria-hidden="true"/>
+            <div><strong>Preview unavailable</strong><p>{error}</p></div>
+          </div>}
+          <div className="original-asset-error-actions">
+            <button type="button" className="button" ref={retryButton} aria-busy={retrying} aria-disabled={retrying}
+              onClick={()=>{
+                if(!error)return;
+                setDescriptor(null);
+                setError(null);
+                setAttempt(value=>value+1);
+              }}>Reopen original media</button>
+            {error&&onInspectDependency&&<button type="button" className="button" onClick={onInspectDependency}>Inspect saved dependency</button>}
+          </div>
+        </div>}
+      </div>
       {descriptor&&<div className="original-asset-details">
         <div>
           {ready&&!error&&dimensions&&<span>{dimensions.width} × {dimensions.height} pixels</span>}

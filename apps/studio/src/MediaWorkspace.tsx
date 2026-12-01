@@ -16,6 +16,8 @@ export interface AssetDescription {
   qualifier: string;
 }
 
+const mediaResultsCopyEn = { empty: "No matching assets.", reset: "Clear filters" };
+
 const assetKinds = {
   Image: Image, Video: Film, Audio: AudioLines, Model: Box, Document: FileText, File,
 };
@@ -54,6 +56,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   const [importOpen, setImportOpen] = useState(desktopMode && (openImporter || originalAssetId === null) && !restoredSelection);
   const importer = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const importLauncher = useRef<HTMLButtonElement>(null);
   const returnLauncher = useRef<HTMLButtonElement>(null);
   const focusAfterImport = useRef(false);
@@ -135,7 +138,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     {assets.length === 0 ? <p className="media-note">No assets saved in this project.</p> : <>
       <div className="media-filters">
         <label className="media-search"><Search size={16} aria-hidden="true" />
-          <input type="search" aria-label="Find assets" placeholder="Find assets" value={query}
+          <input ref={searchInput} type="search" aria-label="Find assets" placeholder="Find assets" value={query}
             onChange={event => setQuery(event.target.value)} />
         </label>
         {groups.length > 1 && <select aria-label="Asset type" value={currentType} onChange={event => setType(event.target.value)}>
@@ -143,7 +146,14 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
           {groups.map(kind => <option key={kind}>{kind}</option>)}
         </select>}
       </div>
-      {visible.length === 0 ? <p className="media-note" role="status">No matching assets.</p> :
+      {visible.length === 0 ? <div className="media-empty-results">
+        <p className="media-note" role="status">{mediaResultsCopyEn.empty}</p>
+        <button type="button" className="button" onClick={() => {
+          setQuery("");
+          setType("");
+          searchInput.current?.focus();
+        }}>{mediaResultsCopyEn.reset}</button>
+      </div> :
         <div className="media-layout" ref={layout}>
           <ul className="media-assets" role="list" aria-label="Saved assets">
             {visible.map(({ asset, context, qualifier }) => {

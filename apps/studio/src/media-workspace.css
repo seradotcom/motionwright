@@ -10,6 +10,19 @@
   gap: 10px;
   margin-block-end: 16px;
 }
+.media-empty-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--panel-radius);
+  background: var(--surface-1);
+}
+.media-empty-results p { margin: 0; }
+.media-empty-results .button { min-block-size: 44px; }
 .media-search:only-child { grid-column: 1 / -1; }
 .media-search {
   min-inline-size: 0;
