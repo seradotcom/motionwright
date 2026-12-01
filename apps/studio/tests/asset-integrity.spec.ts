@@ -66,7 +66,7 @@ test("Dependencies shows bounded integrity results and keeps saved references di
       }
       if (command === "asset_preview_open") {
         const request = args?.request as { asset_id: string };
-        if (request.asset_id !== project.assets[5].id) throw new Error("Unexpected preview asset");
+        if (![project.assets[5].id, project.assets[9].id].includes(request.asset_id)) throw new Error("Unexpected preview asset");
         throw new Error("The original imported media is unavailable at this saved project revision.");
       }
       if (command === "asset_integrity_page") {
@@ -146,7 +146,7 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   await inspectDependency.press("Enter");
   const savedAsset = page.getByRole("row", { name: "Asset imported-extra-0.png", exact: true });
   await expect(savedAsset).toBeFocused();
-  await expect(savedAsset).toContainText("Not checked");
+  await expect(page.getByLabel("Local asset SHA-256 integrity").getByRole("status")).toHaveText("Not checked");
   await expect(savedAsset).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("media-saved-dependency-390.png") });
   const linkedScene = savedAsset.getByRole("button", { name: "Open scene " + scene.name });
@@ -177,10 +177,30 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   await dialog.getByRole("button", { name: "Inspect saved dependency" }).press("Enter");
   const unavailable = page.getByRole("row", { name: "Asset imported-extra-2.png", exact: true });
   await expect(unavailable).toBeFocused();
-  await expect(unavailable).toContainText("Not checked");
+  await expect(page.getByLabel("Local asset SHA-256 integrity").getByRole("status")).toHaveText("Not checked");
   await page.getByRole("button", { name: "Back to Media", exact: true }).press("Enter");
   await expect(preview).toBeFocused();
   await expect(dialog).toHaveCount(0);
+
+  const lastAsset = media.getByRole("button", { name: /imported-extra-6\.png/ });
+  await lastAsset.press("Enter");
+  await media.getByRole("button", { name: /^Preview original imported-extra-6\.png/ }).press("Enter");
+  await dialog.getByRole("button", { name: "Inspect saved dependency" }).press("Enter");
+  const focusedFile = page.getByRole("row", { name: "Asset imported-extra-6.png", exact: true });
+  await expect(focusedFile).toBeFocused();
+  const focusedAudit = page.getByRole("region", { name: "Local asset SHA-256 integrity" });
+  const checkFile = focusedAudit.getByRole("button", { name: "Check this file" });
+  await expect(checkFile).toBeVisible();
+  await checkFile.press("Enter");
+  await expect(focusedAudit.getByRole("status")).toHaveText("SHA-256 verified");
+  await expect(focusedAudit.getByRole("button", { name: "Check again" })).toBeFocused();
+  await expect(focusedAudit.getByRole("button", { name: "Check next local asset page" })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("focused-asset-integrity-390.png") });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect.poll(() => page.locator(".dependencies-integrity").evaluate(
+    panel => panel.scrollWidth - panel.clientWidth,
+  )).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "Back to Media", exact: true }).press("Enter");
 
   await page.setViewportSize({ width: 1440, height: 940 });
   await page.getByRole("button", { name: "Dependencies", exact: true }).click();
@@ -235,12 +255,10 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   const requests = await page.evaluate(() => (
     window as unknown as { __ASSET_INSPECTIONS__: Array<Record<string, unknown>> }
   ).__ASSET_INSPECTIONS__);
-  expect(requests).toHaveLength(2);
-  expect(requests.map((request) => request.offset)).toEqual([null, 8]);
+  expect(requests.map(({ offset, limit }) => [offset, limit])).toEqual([[9, 1], [null, 8], [8, 8]]);
   expect(requests.every((request) => request.project_id === boot.project.id
     && request.generation === boot.project.generation
     && request.revision === boot.project.revision
-    && request.limit === 8
     && !("path" in request) && !("digest" in request) && !("effect_grant" in request)
   )).toBe(true);
 

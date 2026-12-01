@@ -2131,7 +2131,15 @@ select:focus {
 .workspace-filter-row label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .workspace-filter-row input:focus-visible { outline: 0; }
 .workspace-filter-row button[aria-pressed="true"] { color: var(--accent); background: var(--accent-wash); }
+.dependencies-integrity .workspace-heading { flex-wrap: wrap; gap: 10px 24px; }
+.dependencies-focused .workspace-heading { align-items: center; }
+.dependencies-focused .workspace-heading .button { min-block-size: 44px; }
 .dependencies-focused .asset-audit { margin-block: 16px 0; }
+.dependencies-focused .dependency-row {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.8fr) minmax(0, .8fr);
+}
+.dependencies-focused .asset-audit-head .button { min-block-size: 44px; }
+.asset-audit-head .button[aria-disabled="true"] { cursor: progress; }
 .dependencies-focused .dependency-row:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
@@ -2156,6 +2164,7 @@ select:focus {
   .dependency-source, .dependency-uses, .dependency-revision { grid-column: 1 / -1; }
   .dependency-row .asset-audit-result { grid-column: 2; grid-row: 1; justify-self: end; text-align: end; }
   .dependency-row .dependency-source { grid-column: 1; grid-row: 1; }
+  .dependencies-focused .dependency-row .dependency-source { grid-column: 1 / -1; }
   .dependency-revision { color: var(--dim); font-size: 11px; }
 }
 .dependency-row {
