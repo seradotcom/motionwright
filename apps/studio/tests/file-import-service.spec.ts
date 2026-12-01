@@ -713,6 +713,17 @@ test("Media reveals the exact imported asset after a concurrent same-name import
   await page.setViewportSize({ width: 320, height: 720 });
   await expect.poll(() => media.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
   await expect(selected.locator("code")).toHaveText(importedDigest);
+
+  const dependencies = selected.getByRole("button", { name: "View dependencies", exact: true });
+  await expect(dependencies).toBeVisible();
+  await dependencies.press("Enter");
+  const reference = page.getByRole("row", { name: "Asset " + name, exact: true });
+  await expect(reference).toBeFocused();
+  await expect(reference).toContainText("No saved references");
+  await button(page, "Back to Media").press("Enter");
+  await expect(dependencies).toBeFocused();
+  await selected.getByText("Source digest", { exact: true }).press("Enter");
+  await expect(selected.locator("code")).toHaveText(importedDigest);
   await service.close();
   await service.start();
   await page.reload();

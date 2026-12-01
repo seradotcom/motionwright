@@ -8,7 +8,7 @@ import "./media-workspace.css";
 
 type MediaFileSelection = { query: string; assetType: string; assetId: string };
 export type MediaAssetSelection = MediaFileSelection & { capsuleId: string };
-export type MediaDependencySelection = MediaFileSelection & { launcher: "notice" | "preview" };
+export type MediaDependencySelection = MediaFileSelection & { launcher: "details" | "preview" };
 export type ImportedMedia = { name: string; mediaType: string; assetId: string | null };
 
 export interface AssetDescription {
@@ -77,7 +77,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   useLayoutEffect(() => {
     if (entered.current) return;
     entered.current = true;
-    const launcher = restoredDependency?.launcher === "notice" ? dependencyLauncher.current
+    const launcher = restoredDependency?.launcher === "details" ? dependencyLauncher.current
       : restoredDependency?.launcher === "preview" ? previewLauncher.current : restoredLauncher.current;
     const target = restoredSelection ? launcher ?? selectedRow.current ?? heading.current
       : openImporter ? importer.current?.querySelector("input") ?? heading.current
@@ -122,6 +122,9 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     else if (id && selected?.asset.id === id) focusDetail();
     else importLauncher.current?.focus();
   }, [assets, busy, importOpen, selected, selectedId, visible]);
+  const inspectSelectedDependencies = (launcher: MediaDependencySelection["launcher"]) => {
+    if (selected) onInspectDependency({ query, assetType: currentType, assetId: selected.asset.id, launcher });
+  };
   const previewable = selected ? assetPreviewSupported(selected.asset) : false;
   const SelectedGlyph = selected ? assetKinds[assetKind(selected.asset.media_type)] : null;
   const sourceCapsules = selected && onOpenNativeSource ? project.production_design?.capsules.filter(capsule =>
@@ -212,16 +215,20 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
               project={project} asset={selected.asset} disabled={busy}
               displayName={[selected.asset.name, selected.qualifier].filter(Boolean).join(" ")} showLabel
               launcherRef={previewLauncher}
-              onInspectDependency={() => onInspectDependency({ query, assetType: currentType, assetId: selected.asset.id, launcher: "preview" })} />}
+              onInspectDependency={() => inspectSelectedDependencies("preview")} />}
             {!previewable && (selected.asset.content_sha256
               ? <p className="media-note">Preview unavailable for this file type.</p>
               : <div className="media-missing-original">
                 <p className="media-note">Original file unavailable.</p>
                 <button type="button" className="button" ref={dependencyLauncher}
-                  onClick={() => onInspectDependency({ query, assetType: currentType, assetId: selected.asset.id, launcher: "notice" })}>
+                  onClick={() => inspectSelectedDependencies("details")}>
                   Inspect saved dependency <ArrowUpRight size={14} aria-hidden="true" />
                 </button>
               </div>)}
+            {selected.asset.content_sha256 && <button type="button" className="button media-dependency-launcher"
+              ref={dependencyLauncher} disabled={busy} onClick={() => inspectSelectedDependencies("details")}>
+              View dependencies <ArrowUpRight size={14} aria-hidden="true" />
+            </button>}
             {sourceCapsules.length > 0 && <div className="media-source-links" aria-label="Editable sources">
               {sourceCapsules.map(capsule => <button type="button" key={capsule.id} className="button"
                 ref={capsule.id === restoredSource?.capsuleId ? restoredLauncher : undefined}
