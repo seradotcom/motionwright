@@ -142,6 +142,9 @@ try {
   await button(page, "Canvas").press("Enter");
   await check(toolbar).toContainText("Settle");
   await check(movingCard).toHaveAttribute("aria-pressed", "true");
+  const previewLayer = page.locator(".canvas-preview-selected bdi");
+  await check(previewLayer).toHaveText("Moving card");
+  await check(previewLayer).toBeInViewport({ ratio: 1 });
   await check(playhead).toHaveValue(pausedAt);
   console.log("windows-studio-editor-position=PASS");
 
