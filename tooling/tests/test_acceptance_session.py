@@ -41,6 +41,47 @@ class IntakeTests(unittest.TestCase):
         totals = module.validate_session(self.manifest, evidence_root=self.root)
         self.assertEqual(totals, {"NOT_RUN": 60, "PASS": 0, "FAIL": 0, "BLOCKED": 0})
 
+    def test_expanded_intake_requires_all_124_canonical_case_ids(self):
+        expanded = module.create_session(source_sha=SOURCE_SHA, include_expansion=True)
+        expected = [*module.EXPECTED_IDS, *(
+            f"A05-E{epic:02d}-{case:02d}" for epic in range(16) for case in range(1, 5)
+        )]
+        self.assertEqual(expanded["schema_version"], 2)
+        self.assertEqual(expanded["source"]["private_spec_versions"], ["0.1.0", "0.5"])
+        self.assertNotIn("private_spec_version", expanded["source"])
+        self.assertEqual([case["id"] for case in expanded["cases"]], expected)
+        self.assertEqual(module.validate_session(expanded, evidence_root=self.root),
+                         {"NOT_RUN": 124, "PASS": 0, "FAIL": 0, "BLOCKED": 0})
+        expanded["cases"][-1] = copy.deepcopy(expanded["cases"][-2])
+        with self.assertRaisesRegex(module.IntakeError, "each of the exact 124"):
+            module.validate_session(expanded, evidence_root=self.root)
+
+    def test_expanded_intake_rejects_ambiguous_spec_version_and_wrong_evidence_namespace(self):
+        expanded = module.create_session(source_sha=SOURCE_SHA, include_expansion=True)
+        ambiguous = copy.deepcopy(expanded)
+        ambiguous["source"]["private_spec_version"] = "0.1.0"
+        with self.assertRaisesRegex(module.IntakeError, "specification version"):
+            module.validate_session(ambiguous, evidence_root=self.root)
+
+        case = expanded["cases"][-1]
+        case.update({
+            "status": "PASS",
+            "executed_by": "Operator A",
+            "executed_at_utc": UTC,
+            "reviewed_by": "Reviewer B",
+            "reviewed_at_utc": UTC,
+            "independent": True,
+            "notes": "Synthetic reviewed evidence fixture.",
+            "evidence": [self.write_evidence()],
+        })
+        with self.assertRaisesRegex(module.IntakeError, "own case directory"):
+            module.validate_session(expanded, evidence_root=self.root)
+        case["evidence"] = [self.write_evidence(case["id"] + "/sample.json")]
+        self.assertEqual(module.validate_session(expanded, evidence_root=self.root)["PASS"], 1)
+        case["reviewed_by"] = "operator a"
+        with self.assertRaisesRegex(module.IntakeError, "independently identified reviewer"):
+            module.validate_session(expanded, evidence_root=self.root)
+
     def approve(self):
         case = self.manifest["cases"][0]
         case.update({
