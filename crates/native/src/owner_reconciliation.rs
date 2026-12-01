@@ -132,6 +132,11 @@ pub fn authorize_original_motion_status(
         .pointer("/result/execution/provenance/provider_generation")
         .and_then(Value::as_u64)
         .ok_or_else(|| deny("Original native render provider generation is not proven"))?;
+    if job.provider_generation != Some(original_generation) {
+        return Err(deny(
+            "The saved job history does not identify a unique original provider generation",
+        ));
+    }
     let connection_identity = dispatch
         .payload
         .get("connection")
