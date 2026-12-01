@@ -70,6 +70,58 @@ test("leaving and returning to a source cannot revive its pending inventory",asy
 });
 
 
+test("a prepared capture opens only the identified blocking render", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/tests/fixtures/saved-motion-capture.html");
+  const original = await source(page);
+  const requestId = "44444444-4444-4444-8444-444444444444";
+  const blockingRequest = "77777777-7777-4777-8777-777777777777";
+  const blockingProfile = await page.evaluate(requestId => {
+    const fixture = window.__SAVED_MOTION__;
+    const profileId = fixture.project().deliverables[1].id;
+    fixture.setBlocker({ deliverable_id: profileId, original_motion_request_id: requestId });
+    return profileId;
+  }, blockingRequest);
+  await page.reload();
+  await page.getByRole("button", { name: "Find saved capture", exact: true }).press("Enter");
+  const inventory = await last(page, "saved_motion_capture_inventory");
+  await page.evaluate(({ id, value }) => window.__SAVED_MOTION__.resolve(id, value), {
+    id: inventory.id,
+    value: { ...original.inventory, capture: null,
+      continuation: { receipt_id: receipt, request_id: requestId, completed_segments: 0, segment_count: 2 } },
+  });
+  const panel = page.getByRole("region", { name: "Saved Motion Canvas capture" });
+  const openBlocker = panel.getByRole("button", { name: "Open blocking render job", exact: true });
+  const resume = panel.getByRole("button", { name: "Continue render", exact: true });
+  await expect(openBlocker).toBeVisible();
+  await expect(resume).toHaveCount(0);
+  await openBlocker.press("Enter");
+  expect(await page.evaluate(() => window.__SAVED_MOTION__.inspected())).toEqual([
+    { profileId: blockingProfile, requestId: blockingRequest, returnProfileId: original.inventory.deliverable_id },
+  ]);
+
+  const recheck = page.getByRole("button", { name: "Recheck saved attempt", exact: true });
+  await page.evaluate(requestId => window.__SAVED_MOTION__.setBlocker({
+    deliverable_id: "88888888-8888-4888-8888-888888888888", original_motion_request_id: requestId,
+  }), blockingRequest);
+  await recheck.press("Enter");
+  await expect(page.getByText("Saved source profile unavailable.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open original render jobs", exact: true })).toHaveCount(0);
+  await expect(openBlocker).toHaveCount(0);
+  await expect(resume).toBeDisabled();
+
+  await page.evaluate(() => window.__SAVED_MOTION__.setBlocker({ deliverable_id: null, original_motion_request_id: null }));
+  await recheck.press("Enter");
+  await expect(page.getByText("Job reference unavailable.", { exact: true })).toBeVisible();
+  await page.evaluate(id => window.__SAVED_MOTION__.setWait(id), blockingRequest);
+  await expect(openBlocker).toHaveCount(0);
+  await expect(resume).toBeDisabled();
+  const effects = await page.evaluate(() => window.__SAVED_MOTION__.calls().filter(
+    call => ["issue_effect_grant", "render_motion_canvas"].includes(call.command),
+  ));
+  expect(effects).toEqual([]);
+});
+
 for (const segmentCount of [1, 2]) test(`Continuing a prepared ${segmentCount}-segment render uses its original request`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/tests/fixtures/saved-motion-capture.html");
@@ -91,9 +143,10 @@ for (const segmentCount of [1, 2]) test(`Continuing a prepared ${segmentCount}-s
   const panel = page.getByRole("region", { name: "Saved Motion Canvas capture" });
   await expect(panel.getByRole("status")).toHaveText("Check the other unconfirmed render before continuing this one.");
   const resume = panel.getByRole("button", { name: "Continue render", exact: true });
-  await expect(resume).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "Open blocking render job", exact: true })).toBeVisible();
+  await expect(resume).toHaveCount(0);
   await page.evaluate(id => window.__SAVED_MOTION__.setWait(id), requestId);
-  await expect(panel.getByRole("status")).toHaveText("Ready to continue the first segment.");
+  await expect(panel.getByRole("status")).toHaveText("The first segment is prepared.");
   await expect(resume).toBeEnabled();
   expect(await page.evaluate(() => window.__SAVED_MOTION__.calls().some(call => call.command === "issue_effect_grant"))).toBe(false);
   await resume.press("Enter");
