@@ -807,6 +807,11 @@ export default function DeliveryProfiles({
   const originalAttemptProfile = savedBlocker?.deliverable_id
     ? project.deliverables.find(profile => profile.id === savedBlocker.deliverable_id) : undefined;
   const admissionReady = Boolean(savedAttempt && savedAttempt.blocked === null);
+  const blockingRequestId = savedBlocker ? savedBlocker.original_motion_request_id : originalRender?.requestId;
+  const blockingProfileId = savedBlocker ? originalAttemptProfile?.id : selected?.id;
+  const inspectSavedRenderBlocker = selected && onInspectDeliveryJobs && blockingRequestId && blockingProfileId
+    ? { requestId: blockingRequestId, openJobs: () => onInspectDeliveryJobs(blockingProfileId, blockingRequestId, selected.id) }
+    : undefined;
   const renderSection = useRef<HTMLElement>(null);
   const savedAttemptRetry = useRef<HTMLButtonElement>(null);
   const nativeRenderButton = useRef<HTMLButtonElement>(null);
@@ -2192,12 +2197,13 @@ export default function DeliveryProfiles({
                           : savedAttempt === null ? "Saved native attempts could not be checked" : "Checking saved native attempts…"}</strong>
                         {originalAttemptProfile && <p>{originalAttemptProfile.id !== selected?.id ? "Original profile: " : ""}
                           {originalAttemptProfile.name}</p>}
+                        {savedBlocker?.deliverable_id && !originalAttemptProfile && <p>Saved source profile unavailable.</p>}
                         {savedBlocker && !savedBlocker.original_motion_request_id && <p>Job reference unavailable.</p>}
                       </div>
                       <div className="delivery-editor-actions">
-                        {savedBlocker?.deliverable_id && savedBlocker.original_motion_request_id && onInspectDeliveryJobs &&
+                        {savedBlocker && inspectSavedRenderBlocker &&
                           <button ref={openOriginalRender} type="button" className="button button-primary compact"
-                            onClick={() => onInspectDeliveryJobs(savedBlocker.deliverable_id!, savedBlocker.original_motion_request_id!, selected?.id)}>
+                            onClick={inspectSavedRenderBlocker.openJobs}>
                             Open original render jobs
                           </button>}
                         {(savedAttempt !== undefined || restoreSavedAttemptFocus.current) &&
@@ -2239,7 +2245,8 @@ export default function DeliveryProfiles({
               {desktopMode && <SavedMotionCapturePanel project={project} deliverableId={selected.id}
                 blocked={!renderReady} busy={busy !== null}
                 continuing={busy === "continue-capture"} admissionReady={admissionReady}
-                waitingRequestId={originalRender?.requestId} hasCurrentCapture={!!currentMotion} continuationError={continuationError}
+                waitingRequestId={originalRender?.requestId} blockingRender={inspectSavedRenderBlocker}
+                hasCurrentCapture={!!currentMotion} continuationError={continuationError}
                 requestedRender={savedRenderResume?.profileId === selected.id ? savedRenderResume.handoff : undefined}
                 onRecover={reopenSavedCapture} onContinue={startNativeRender} />}
               {currentMotion && currentMotion.segments.length > 1 && (

@@ -8,14 +8,17 @@ import type { Project } from "./types";
 type Discovery = { kind: "idle" | "loading" | "error" | "changed" }
   | { kind: "ready"; inventory: SavedMotionCaptureInventory };
 type ReopenOutcome = "reopened" | "unavailable" | "stale";
+type BlockingRender = { requestId: string; openJobs: () => void };
 
 const captureCopy = {
   partialTitle: "Saved render found",
   partialProgress: (completed: number, count: number) => completed === 0
-    ? "Ready to continue the first segment." : completed + " of " + count + " segments verified.",
-  partialHelp: "Continue render keeps the verified segments and requests permission to render the rest.",
+    ? "The first segment is prepared." : completed + " of " + count + " segments verified.",
+  preparedHelp: "Studio requests permission before rendering the first segment.",
+  partialHelp: "Studio keeps the verified segments and requests permission to render the rest.",
   waiting: "Continue is available after the render status is clear.",
   anotherRender: "Check the other unconfirmed render before continuing this one.",
+  inspectBlocker: "Open blocking render job",
   handoff: "Check this saved render before continuing.",
   findRender: "Check saved render",
   completed: "Saved render completed",
@@ -25,7 +28,7 @@ const captureCopy = {
 };
 
 export default function SavedMotionCapture({
-  project, deliverableId, blocked, busy, continuing, admissionReady, waitingRequestId, hasCurrentCapture,
+  project, deliverableId, blocked, busy, continuing, admissionReady, waitingRequestId, blockingRender, hasCurrentCapture,
   continuationError, requestedRender, onRecover, onContinue,
 }: {
   project: Project;
@@ -35,6 +38,7 @@ export default function SavedMotionCapture({
   continuing: boolean;
   admissionReady: boolean;
   waitingRequestId?: string;
+  blockingRender?: BlockingRender;
   hasCurrentCapture: boolean;
   continuationError: string | null;
   requestedRender?: SavedMotionCaptureHandoff;
@@ -79,7 +83,10 @@ export default function SavedMotionCapture({
   const reopenState = reopened?.key === key ? reopened.kind : null;
   const capture = state.kind === "ready" ? state.inventory.capture : null;
   const continuation = state.kind === "ready" && !hasCurrentCapture ? state.inventory.continuation : undefined;
-  const waitingForDifferentRender = Boolean(continuation && waitingRequestId && waitingRequestId !== continuation.request_id);
+  const differentRender = continuation && blockingRender && blockingRender.requestId !== continuation.request_id
+    ? blockingRender : undefined;
+  const waitingForDifferentRender = Boolean(differentRender
+    || (continuation && waitingRequestId && waitingRequestId !== continuation.request_id));
   const canContinue = admissionReady && !waitingForDifferentRender;
   const loading = state.kind === "loading";
   const reopening = reopenState === "loading";
@@ -180,7 +187,9 @@ export default function SavedMotionCapture({
         : continuation ? <><strong>{captureCopy.partialTitle}</strong>
           <p role={waitingForDifferentRender ? undefined : "status"}>{captureCopy.partialProgress(continuation.completed_segments, continuation.segment_count)}</p>
           <p role={waitingForDifferentRender ? "status" : undefined}>{waitingForDifferentRender
-            ? captureCopy.anotherRender : canContinue || continuing ? captureCopy.partialHelp : captureCopy.waiting}</p></>
+            ? captureCopy.anotherRender : canContinue || continuing
+              ? (continuation.completed_segments === 0 ? captureCopy.preparedHelp : captureCopy.partialHelp)
+              : captureCopy.waiting}</p></>
         : capture ? <><strong>{requestedRender ? captureCopy.completed : "Saved capture found"}</strong>
           <p>{capture.segment_count} {capture.segment_count === 1 ? "segment" : "segments"}, {capture.frame_count} frames,{" "}
             {(capture.frame_count * capture.fps_den / capture.fps_num).toFixed(2)} s</p>
@@ -201,7 +210,11 @@ export default function SavedMotionCapture({
           : captureCopy.reopenError}
       </p>}
     </div>}
-    {continuation && <div className="saved-capture-step" ref={continuationStep}>
+    {differentRender && !continuing && <button type="button" className="button button-primary compact"
+      disabled={busy || loading} aria-describedby={readId} onClick={differentRender.openJobs}>
+      {captureCopy.inspectBlocker}
+    </button>}
+    {continuation && (!differentRender || continuing) && <div className="saved-capture-step" ref={continuationStep}>
       <button type="button" className="button button-primary compact" ref={continuationButton}
         disabled={blocked || ((busy || !canContinue) && !continuing) || loading}
         aria-busy={continuing} aria-disabled={continuing}
