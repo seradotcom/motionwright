@@ -2133,12 +2133,15 @@ export default function App() {
   const [reviewSelection, setReviewSelection] = useState<{ owner: string; resource: string } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
-  const [{ seconds: playhead, mediaClock: playheadMediaClock }, setPlayheadPosition] =
-    useState<{ seconds: number; mediaClock: symbol | null }>({ seconds: 0, mediaClock: null });
+  const [{ seconds: playhead, mediaClock: playheadMediaClock, scrubPreview }, setPlayheadPosition] =
+    useState<{ seconds: number; mediaClock: symbol | null; scrubPreview: boolean }>({
+      seconds: 0, mediaClock: null, scrubPreview: false,
+    });
   const setPlayhead = useCallback((value: number | ((seconds: number) => number)) => {
     setPlayheadPosition(previous => {
       const seconds = typeof value === "function" ? value(previous.seconds) : value;
-      return seconds === previous.seconds && previous.mediaClock === null ? previous : { seconds, mediaClock: null };
+      return seconds === previous.seconds && previous.mediaClock === null && !previous.scrubPreview
+        ? previous : { seconds, mediaClock: null, scrubPreview: false };
     });
   }, []);
   const [playing, setPlaying] = useState(false);
@@ -2964,7 +2967,7 @@ export default function App() {
   useEffect(() => {
     const previous = lastEditorialPosition.current;
     if (!desktopBridge || !deliveryScope || previous?.scope !== deliveryScope || playing || playheadMediaClock ||
-        !selectedScene) return;
+        scrubPreview || !selectedScene) return;
     const position = {
       sceneId: selectedScene.id,
       playhead: Math.min(playhead, editorialDuration),
@@ -2978,7 +2981,8 @@ export default function App() {
     } catch {
       // The current editor position remains available in this session.
     }
-  }, [deliveryScope, desktopBridge, editorialDuration, playhead, playheadMediaClock, playing, selectedAssistantNodeId, selectedScene]);
+  }, [deliveryScope, desktopBridge, editorialDuration, playhead, playheadMediaClock, playing, scrubPreview,
+    selectedAssistantNodeId, selectedScene]);
   const selectAssistantObject = useCallback((scope: string, nodeId: string | null) => {
     setCanvasSelection(current => current?.scope === scope && current.nodeId === nodeId ? current : { scope, nodeId });
   }, []);
@@ -3020,16 +3024,18 @@ export default function App() {
 
   // All visual workspaces seek the same project-global editorial clock.
   // A seek is a view operation, not a creative project mutation.
-  const seekTo = useCallback((requestedSeconds: number, selectCoveringScene = true, mediaClock: symbol | null = null) => {
+  const seekTo = useCallback((requestedSeconds: number, selectCoveringScene = true,
+    mediaClock: symbol | null = null, scrubPreview = false) => {
     if (!project || !Number.isFinite(requestedSeconds)) return;
     const next = Math.max(0, Math.min(editorialDuration, requestedSeconds));
     setPlaying(false);
     setPlayheadPosition(previous => next === previous.seconds && mediaClock === previous.mediaClock
-      ? previous : { seconds: next, mediaClock });
+      && scrubPreview === previous.scrubPreview ? previous : { seconds: next, mediaClock, scrubPreview });
     if (!selectCoveringScene) return;
     const scene = sceneAtTimelineTime(project, next, editorialDuration);
     if (scene) setSelectedSceneId(scene.id);
   }, [project, editorialDuration]);
+  const previewTimelinePlayhead = useCallback((seconds: number) => seekTo(seconds, false, null, true), [seekTo]);
   const seekFromMedia = useCallback((seconds: number, mediaClock: symbol | undefined) => {
     seekTo(seconds, true, mediaClock ?? null);
   }, [seekTo]);
@@ -4656,6 +4662,7 @@ export default function App() {
         selectScene={selectScene}
         playhead={playhead}
         setPlayhead={seekTo}
+        previewPlayhead={previewTimelinePlayhead}
         commit={commit}
         commitMarker={commitMarker}
         refreshMarkerProject={refreshSavedBranch}
