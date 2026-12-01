@@ -116,13 +116,25 @@ type SourceManifestResult =
   | { kind: "error"; message: string };
 type FilmLimitStage = CutReviewReturn["stage"];
 type FilmPreflightSnapshot = { key: string; report: MotionCanvasProjectionPreflight };
+// The return route carries the capacity finding only. Manifest readiness
+// still requires the separate source check before any assembly.
+type RenderedTimingLimit = {
+  scope: string;
+  total_frames: number;
+  mlt_observation_frame_limit: number;
+  within_mlt_observation_budget: false;
+};
+type FilmTimingChecks = {
+  preflight: FilmPreflightSnapshot | null;
+  renderedLimit: RenderedTimingLimit | null;
+};
 type FilmRecheck = { stage: FilmLimitStage; profileId: string; source: ProjectRevision; afterVariantSave?: true };
 
 export type DeliveryFilmTimingTarget = {
   stage: FilmLimitStage;
   sceneId: string;
   profileId: string;
-  preflight: FilmPreflightSnapshot;
+  checks: FilmTimingChecks;
 };
 
 export type OpenDeliveryCanvas = (target: DeliveryCanvasTarget) => void;
@@ -136,7 +148,7 @@ export type DeliveryRenderResume = {
   profileId: string;
   section?: "hybrid";
   motionRequestId?: string;
-  filmTiming?: { stage: FilmLimitStage; preflight: FilmPreflightSnapshot | null };
+  filmTiming?: { stage: FilmLimitStage; checks: FilmTimingChecks | null };
   onResumed: () => void;
 };
 
@@ -508,8 +520,10 @@ export default function DeliveryProfiles({
   const [busy, setBusy] = useState<"save" | "remove" | "caption" | "otio" | "render" | "preflight" | "multi-source" | "recheck-render" | "master" | "multi-master" | "export-master" | "verify-media" | "recover-capture" | "continue-capture" | "hybrid-preflight" | "hybrid-render" | "new" | null>(null);
   const projectionDetailId = useId();
   const filmCheckButton = useRef<HTMLButtonElement>(null);
-  const [preflight, setPreflight] = useState<FilmPreflightSnapshot | null>(renderResume?.filmTiming?.preflight ?? null);
-  const [filmTimingRecheck, setFilmTimingRecheck] = useState<FilmRecheck | null>(() => renderResume?.filmTiming?.preflight === null
+  const [preflight, setPreflight] = useState<FilmPreflightSnapshot | null>(renderResume?.filmTiming?.checks?.preflight ?? null);
+  const [returnedRenderedLimit, setReturnedRenderedLimit] = useState<RenderedTimingLimit | null>(
+    renderResume?.filmTiming?.checks?.renderedLimit ?? null);
+  const [filmTimingRecheck, setFilmTimingRecheck] = useState<FilmRecheck | null>(() => renderResume?.filmTiming?.checks === null
     ? { stage: renderResume.filmTiming.stage, profileId: renderResume.profileId, source: project } : null);
   const [multiSource, setMultiSource] = useState<{ key: string; result: SourceManifestResult } | null>(null);
   const multiSourceGuard = useRef(createNativeAvReadGuard());
@@ -659,10 +673,11 @@ export default function DeliveryProfiles({
       grant.segment_id === currentMotion.segments[0].segment_id
     ))?.token ?? null
     : null;
-  const multiSourceKey = multiSourceGuard.current.viewKey(JSON.stringify([
+  const multiSourceScope = JSON.stringify([
     project.id, project.generation, project.active_branch, project.revision, selected?.id,
     multiSourceToken, profileDraftBlocked, desktopMode,
-  ]));
+  ]);
+  const multiSourceKey = multiSourceGuard.current.viewKey(multiSourceScope);
   const latestMultiSourceKey = useRef(multiSourceKey);
   latestMultiSourceKey.current = multiSourceKey;
   const currentMultiSourceResult = multiSource?.key === multiSourceKey ? multiSource.result : null;
@@ -842,22 +857,22 @@ export default function DeliveryProfiles({
   const repairTarget = currentPreflight?.verdict === "unsupported" ? currentPreflight.repair_target : null;
   const repairScene = repairTarget && motionScenes.find(scene => scene.id === repairTarget.scene_id
     && scene.nodes.some(node => node.id === repairTarget.node_id));
-  const mltObservationBlocked = !mixedRendererCut && masterProfileSupported
-    && (currentMultiSource?.within_mlt_observation_budget ?? currentPreflight?.within_mlt_observation_budget) === false;
+  const restoredLimit = multiSourceToken && returnedRenderedLimit?.scope === multiSourceScope ? returnedRenderedLimit : null;
+  const mltReport = currentMultiSource ?? restoredLimit ?? currentPreflight;
+  const mltObservationBlocked = !mixedRendererCut && masterProfileSupported && mltReport?.within_mlt_observation_budget === false;
   const masterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
     && verifiedWavIntent && voiceAligned && masterPreviewToken && masterProfileSupported && !mltObservationBlocked);
-  const mltReport = currentMultiSource ?? currentPreflight;
   const mltFrameLimit = mltReport?.mlt_observation_frame_limit;
   const mltLimitMessage = mltReport && typeof mltFrameLimit === "number" && Number.isSafeInteger(mltFrameLimit)
     && mltFrameLimit > 0 && mltReport.total_frames > mltFrameLimit
     ? "This cut needs " + mltReport.total_frames.toLocaleString("en-US")
       + " frames. Native mastering can verify up to " + mltFrameLimit.toLocaleString("en-US") + " at this resolution."
     : "This cut exceeds the native MLT verification limit at this resolution.";
-  const timingCandidate = selected && preflight?.key === preflightKey
-    && currentPreflight?.verdict === "projection_ready" && currentPreflight.within_mlt_observation_budget === false
-    && mltObservationBlocked && mltReport && mltReport.total_frames === currentPreflight.total_frames
-    && typeof mltFrameLimit === "number" && mltFrameLimit === currentPreflight.mlt_observation_frame_limit
-    && !profileDraftBlocked && !filmDraftBlocked
+  const matchingProjection = !currentPreflight || (currentPreflight.verdict === "projection_ready"
+    && currentPreflight.within_mlt_observation_budget === false && currentPreflight.total_frames === mltReport?.total_frames
+    && currentPreflight.mlt_observation_frame_limit === mltFrameLimit);
+  const timingCandidate = selected && mltObservationBlocked && mltReport && typeof mltFrameLimit === "number"
+    && matchingProjection && !profileDraftBlocked && !filmDraftBlocked
     ? filmTimingCandidate(project, motionScenes, selected, mltReport.total_frames, mltFrameLimit) : null;
   const [cutReview, setCutReview] = useState<CutReviewReturn | null>(null);
   const activeCutReview = cutReview?.scope === preflightKey ? cutReview : null;
@@ -891,9 +906,17 @@ export default function DeliveryProfiles({
       }}>Review variant cut</a>
   );
   const reviewFilmTiming = (stage: FilmLimitStage) => (
-    timingCandidate && selected && preflight && onReviewFilmTiming
+    timingCandidate && selected && onReviewFilmTiming
       ? <button id={stage + "-review-timing"} type="button" className="button compact"
-          onClick={() => onReviewFilmTiming({ stage, sceneId: timingCandidate.scene.id, profileId: selected.id, preflight })}>
+          onClick={() => onReviewFilmTiming({
+            stage, sceneId: timingCandidate.scene.id, profileId: selected.id,
+            checks: {
+              preflight: currentPreflight ? preflight : null,
+              renderedLimit: currentMultiSource?.within_mlt_observation_budget === false && typeof mltFrameLimit === "number"
+                ? { scope: multiSourceScope, total_frames: currentMultiSource.total_frames,
+                  mlt_observation_frame_limit: mltFrameLimit, within_mlt_observation_budget: false } : restoredLimit,
+            },
+          })}>
           {filmTimingText.action}
         </button>
       : reviewCutLink(stage)
@@ -1169,6 +1192,7 @@ export default function DeliveryProfiles({
         throw new Error("The Film projection belongs to a different saved output. Check the current output again.");
       }
       setPreflight({ key, report });
+      setReturnedRenderedLimit(null);
       setFilmTimingRecheck(current => current?.profileId === selected.id ? null : current);
     });
   };
@@ -1181,6 +1205,7 @@ export default function DeliveryProfiles({
       const stillCurrent = () => liveFilm.current.mounted
         && multiSourceGuard.current.isCurrent(ticket, latestMultiSourceKey.current);
       setMultiSource(null);
+      setReturnedRenderedLimit(null);
       try {
         const report = await preflightMultiSegmentReadiness(project, selected.id, multiSourceToken);
         if (!stillCurrent()) return;
@@ -2126,7 +2151,7 @@ export default function DeliveryProfiles({
                     </div>
                   )}
                 </div>
-                {mltObservationBlocked && currentPreflight && !projectionBlocked && filmLimitNotice("delivery-render")}
+                {mltObservationBlocked && !projectionBlocked && filmLimitNotice("delivery-render")}
                 {filmTimingRecheckStage === "delivery-render" && <p className="delivery-truth-note" role="status">{filmTimingText.stale}</p>}
                 {originalRender && (
                   <div className="portable-message delivery-render-error delivery-render-unconfirmed" role="status">
