@@ -124,16 +124,14 @@ jobs:
     env:
       PRODUCT_SHA: f5358962a6e5093fb93585113ac6b2a5a27be77b
       CASE_TITLE: actual editorial reorder preserves UUIDs, unaffected relationships and scenes through closed SQLite reopen
-      CARGO_TARGET_DIR: ${{ runner.temp }}/editorial-source-target
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
-      PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/editorial-source-originals/playwright.original.json
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           path: g
           ref: ${{ github.sha }}
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -148,6 +146,9 @@ jobs:
           test -z "$(git status --porcelain)"
           test "$(git diff --name-only "$PRODUCT_SHA" HEAD)" = \
             $'.github/workflows/canonical-film.yml\napps/studio/tests/narrative-editing-service.spec.ts'
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/editorial-source-target"
+          printf 'CARGO_TARGET_DIR=%s\nPLAYWRIGHT_JSON_OUTPUT_FILE=%s\n' \
+            "$CARGO_TARGET_DIR" "$RUNNER_TEMP/editorial-source-originals/playwright.original.json" >> "$GITHUB_ENV"
           mkdir -m 700 "$RUNNER_TEMP/editorial-source-originals"
           bash tooling/ci_linux_candidate_apt.sh --no-install-recommends libpipewire-0.3-dev pkg-config clang
           cargo build --locked --jobs 2 -p motionwright-service --example studio_review_session \
