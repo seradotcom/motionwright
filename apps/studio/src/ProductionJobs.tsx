@@ -888,6 +888,7 @@ export default function ProductionJobsWorkspace({
     setOriginalFocusKey(key);
   };
   const waitingForFirstPage = historyOpen ? historicalLoading && historicalJobs.length === 0 : loading;
+  const receiptListUnavailable = Boolean((historyOpen ? historicalError : error) && visibleJobs.length === 0);
 
   return (
     <section className="jobs-workspace" aria-label="Production jobs">
@@ -905,16 +906,25 @@ export default function ProductionJobsWorkspace({
             </button>
           )}
           {sourceProfile && <button type="button" className="button compact" onClick={() => {
+            if (originalMotionRequestId) {
+              // A receipt snapshot restored after returning from Deliver only
+              // belongs to the scope that was active when it was read.
+              initialView.current.returnView = undefined;
+              if (!filterByProfile && historyOpen) {
+                historyEpochRef.current += 1;
+                setHistoryOpen(false);
+              }
+            }
             setUnfilteredScope(filterByProfile ? sourceScope : undefined);
             heading.current?.focus();
           }}>{filterByProfile ? jobsScopeText.all : originalMotionRequestId ? "Show original render jobs" : jobsScopeText.profile}</button>}
-          <span className="count-label" aria-live="polite">
+          {!receiptListUnavailable && <span className="count-label" aria-live="polite">
             {historyOpen
               ? historicalLoading && historicalJobs.length === 0
                 ? "Reading history…"
                 : filterByProfile ? `${profileReceipts.length} matching jobs in loaded history` : historicalJobs.length + " / " + historicalTotal + " historical jobs"
               : loading ? "Reading receipts…" : profileReceipts.length + (profileReceipts.length === 1 ? " job" : " jobs")}
-          </span>
+          </span>}
           {lastReadAt && <span className="jobs-read-at">Last refresh {observedAt(lastReadAt)}</span>}
           <button
             type="button"
@@ -936,13 +946,14 @@ export default function ProductionJobsWorkspace({
           </button>
           <button
             type="button"
-            className="button compact"
+            className={"button compact" + (!historyOpen && receiptListUnavailable ? " button-primary" : "")}
             aria-label="Refresh production receipts"
-            disabled={!desktopMode || loading || refreshing}
+            disabled={!desktopMode}
+            aria-disabled={loading || refreshing || undefined}
             title={desktopMode
               ? "Read locally saved production receipts."
               : "Native receipt storage requires the desktop runtime."}
-            onClick={() => refreshRef.current()}
+            onClick={() => { if (!loading && !refreshing) refreshRef.current(); }}
           >
             <RefreshCw size={13} aria-hidden="true" />
             {refreshing ? "Reading…" : "Refresh receipts"}
@@ -998,18 +1009,20 @@ export default function ProductionJobsWorkspace({
             <span>Restart history to include newer receipts.</span>
             {historicalReadAt && <span>Snapshot read {observedAt(historicalReadAt)}</span>}
           </div>
-          <button type="button" className="button compact"
-            disabled={historicalLoading}
-            onClick={restartHistory}>Restart history</button>
+          <button type="button" className={"button compact" + (receiptListUnavailable ? " button-primary" : "")}
+            aria-disabled={historicalLoading || undefined}
+            onClick={() => { if (!historicalLoading) restartHistory(); }}>Restart history</button>
         </div>
       )}
       {historyOpen && historicalError && (
         <div className="jobs-inline-error" role="alert">
           <TriangleAlert size={15} aria-hidden="true" />
           <div>
-            <strong>Historical receipt snapshot could not be continued.</strong>
+            <strong>{historicalReadAt ? "Historical receipt snapshot could not be continued."
+              : "Production history could not be read."}</strong>
             <span>{historicalError}</span>
-            <span>Existing rows belong to the earlier snapshot; restart to check the latest receipts.</span>
+            <span>{historicalReadAt ? "Existing rows belong to the earlier snapshot; restart to check the latest receipts."
+              : "Select Restart history to try again."}</span>
           </div>
         </div>
       )}
@@ -1020,7 +1033,8 @@ export default function ProductionJobsWorkspace({
           <div>
             <strong>Job receipts could not be read.</strong>
             <span>{error}</span>
-            {lastReadAt && <span>Last successful local receipt snapshot is still shown; it may be out of date.</span>}
+            <span>{lastReadAt && visibleJobs.length > 0 ? "Last successful local receipt snapshot is still shown; it may be out of date."
+              : "Select Refresh receipts to try again."}</span>
           </div>
         </div>
       )}
@@ -1031,7 +1045,7 @@ export default function ProductionJobsWorkspace({
             onChange={event => setQuery(event.target.value)} />
         </label>
       </div>}
-      {!waitingForFirstPage && filterByProfile && profileReceipts.length === 0 ? (
+      {receiptListUnavailable ? null : !waitingForFirstPage && filterByProfile && profileReceipts.length === 0 ? (
         <div className="jobs-empty" role="status">
           <strong>{originalMotionRequestId ? "No jobs for this render in the loaded receipts."
             : historyOpen ? "No matching receipts in the loaded history." : "No matching receipts in recent jobs."}</strong>
@@ -1047,15 +1061,8 @@ export default function ProductionJobsWorkspace({
           <CircleDashed size={20} aria-hidden="true" />
           <strong>{historyOpen ? "No historical production jobs in this snapshot." :
             "No canonical render job receipts yet."}</strong>
-          <span>
-            {historyOpen
-              ? historicalError && "Restart history to try again."
-              : error
-                ? "Select Refresh receipts to try again."
-                : desktopMode
-                  ? "Render jobs appear here after their first receipt."
-                  : "Open Studio desktop to view saved job receipts."}
-          </span>
+          {!historyOpen && <span>{desktopMode ? "Render jobs appear here after their first receipt."
+            : "Open Studio desktop to view saved job receipts."}</span>}
         </div>
       ) : (
         <div className="jobs-ledger-scroll">
@@ -1110,7 +1117,7 @@ export default function ProductionJobsWorkspace({
         </div>
       )}
 
-      {historyOpen && (
+      {historyOpen && (!receiptListUnavailable || historicalJobs.length > 0) && (
         <div className="jobs-history-pager">
           <div className="jobs-history-summary" role="status">
             <span className="mono">{historicalJobs.length} of {historicalTotal} persisted jobs</span>
