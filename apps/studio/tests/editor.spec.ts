@@ -978,7 +978,7 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
 
   const ledger = page.getByRole("table", { name: "Canonical production job receipts" });
-  await expect(ledger).toContainText("RUNNING");
+  await expect(ledger).toContainText("Running");
   await expect(ledger).toContainText("Progress 12 / 60");
   await expect(ledger).toContainText(boot.project.deliverables[1].name);
   await expect.poll(async () => page.evaluate(() => (
@@ -996,7 +996,7 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
     mock.jobs[0].artifact_available = true;
   });
   await page.clock.fastForward(12_500);
-  await expect(ledger).toContainText("SUCCEEDED");
+  await expect(ledger).toContainText("Completed");
   await expect(ledger).toContainText("Progress 60 / 60");
   await expect.poll(async () => page.evaluate(() => (
     window as unknown as { __TEST_RECEIPTS__: { calls: number } }
@@ -1013,7 +1013,7 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
     }).__TEST_RECEIPTS__.jobs[0].state = "failed";
   });
   await page.getByRole("button", { name: "Refresh production receipts" }).click();
-  await expect(ledger).toContainText("FAILED");
+  await expect(ledger).toContainText("Failed");
   await expect(page.getByRole("button", { name: "Open original preview" })).toHaveCount(0);
   await page.evaluate(() => {
     const mock = (window as unknown as {

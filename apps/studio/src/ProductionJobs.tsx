@@ -33,14 +33,14 @@ import type {
   Project,
 } from "./types";
 
-const stateLabels: Record<ProductionJobState, string> = {
-  queued: "QUEUED",
-  running: "RUNNING",
-  cancel_requested: "CANCEL REQUESTED",
-  succeeded: "SUCCEEDED",
-  failed: "FAILED",
-  cancelled: "CANCELLED",
-  outcome_unknown: "OUTCOME UNKNOWN",
+const receiptStateLabelsEn: Record<ProductionJobState, string> = {
+  queued: "Queued",
+  running: "Running",
+  cancel_requested: "Cancellation pending",
+  succeeded: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  outcome_unknown: "Outcome unknown",
 };
 
 function shortRef(value: string) {
@@ -255,7 +255,7 @@ function JobRow({
         </button>
       </div>
       <div role="cell" className="job-row-state">
-        <span className={"job-state job-state-" + job.state}><StateMark state={job.state} />{stateLabels[job.state]}</span>
+        <span className={"job-state job-state-" + job.state}><StateMark state={job.state} /><span>{receiptStateLabelsEn[job.state]}</span></span>
         {localWait && <small>Local wait ended</small>}
         {job.applicability === "stale" && <small>STALE</small>}
         {progress != null && <small>Progress {progress}</small>}
@@ -267,7 +267,7 @@ function JobRow({
         <section id={detailId} className="job-detail" aria-labelledby={detailId + "-title"}>
           <header className="job-detail-header">
             <h3 id={detailId + "-title"} ref={detailHeading} tabIndex={-1}>{job.job_ref}</h3>
-            <span className={"job-state job-state-" + job.state}><StateMark state={job.state} />{stateLabels[job.state]}</span>
+            <span className={"job-state job-state-" + job.state}><StateMark state={job.state} /><span>{receiptStateLabelsEn[job.state]}</span></span>
             <p>r{job.revision} <span>{profile}</span></p>
           </header>
           {job.cancellation_requested && job.state !== "cancelled" && <p>Cancellation is not confirmed.</p>}
@@ -846,7 +846,8 @@ export default function ProductionJobsWorkspace({
   const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
   const visibleJobs = terms.length === 0 ? profileReceipts : profileReceipts.filter(job => {
     const text = normalizeEditorSearch([job.job_ref, providerLabel(job.provider), job.provider,
-      stateLabels[job.state], "r" + job.revision, job.applicability, sourceProfileFor(job)?.name ?? ""].join(" "));
+      receiptStateLabelsEn[job.state], job.state.replaceAll("_", " "), "r" + job.revision,
+      job.applicability, sourceProfileFor(job)?.name ?? ""].join(" "));
     return terms.every(term => text.includes(term));
   });
   const recovery = nativeRecoveryWarning(project, profileReceipts);
