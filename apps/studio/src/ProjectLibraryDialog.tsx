@@ -58,6 +58,8 @@ const projectLibraryCopy = {
   locale: "en",
   details: "Project details",
   projectId: "Project ID",
+  search: "Search saved projects",
+  clearSearch: "Clear search",
   updated: (date: string) => "Updated " + date,
 } as const;
 
@@ -88,6 +90,7 @@ export function ProjectLibraryDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const projectTitleRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const portableSourceRef = useRef<HTMLInputElement>(null);
   const retainedImportsRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -138,6 +141,15 @@ export function ProjectLibraryDialog({
   const busy = opening !== null;
   const unresolvedCreation = creationLimited || Boolean(creationError)
     || creationCopies.some(copy => !copy.value || copy.value.phase === "unconfirmed");
+
+  const updateSearch = (value: string) => {
+    if (value.trim() !== searchTerm) {
+      pageRequest.current++;
+      setLoading("refresh");
+      setPageFailure(null);
+    }
+    setSearch(value);
+  };
 
   const readPage = useCallback(async (after: ProjectLibraryCursor | null, append: boolean, query: string) => {
     const startedSession = session.current;
@@ -427,19 +439,24 @@ export function ProjectLibraryDialog({
           <button type="button" className="project-library-button" onClick={() => void readPage(null, false, searchTerm)}
             disabled={busy || loading !== null}>Refresh</button>
         </div>
-        {hasSavedProjects && <label className="project-library-search">
+        {hasSavedProjects && <div className="project-library-search">
           <Search size={15} aria-hidden="true" />
-          <input type="search" aria-label="Search saved projects" placeholder="Search saved projects"
-            maxLength={160} autoComplete="off" value={search} disabled={busy} onChange={event => {
-              const value = event.target.value;
-              if (value.trim() !== searchTerm) {
-                pageRequest.current++;
-                setLoading("refresh");
-                setPageFailure(null);
-              }
-              setSearch(value);
+          <input ref={searchRef} type="search" aria-label={projectLibraryCopy.search} placeholder={projectLibraryCopy.search}
+            maxLength={160} autoComplete="off" value={search} disabled={busy}
+            onChange={event => updateSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.key !== "Escape" || !search || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.stopPropagation();
+              updateSearch("");
             }} />
-        </label>}
+          {search && <button type="button" className="project-library-clear-search"
+            aria-label={projectLibraryCopy.clearSearch} title={projectLibraryCopy.clearSearch} disabled={busy}
+            onClick={() => {
+              updateSearch("");
+              searchRef.current?.focus({ preventScroll: true });
+            }}><X size={16} aria-hidden="true" /></button>}
+        </div>}
         <p className="project-library-list-status" role="status" aria-live="polite"
           aria-label={listStatus ?? undefined}>{listStatus}</p>
         {pageFailure && (
