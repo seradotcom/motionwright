@@ -129,6 +129,24 @@ test("original profile reply confirms exact raw-derived fields in SQLite and aft
     expect(applies(service)).toHaveLength(applyCount + 1);
     expect((await service.history(baseline.id, baseline.revision)).map(event => event.change.type)).toEqual(["upsert_deliverable"]);
     await restart(saved); await expect(field(page, "Profile name")).toHaveValue("  Exact profile spelling  ");
+
+    const alternate = { ...profile, id: crypto.randomUUID(), name: "Review output" };
+    const withAlternate = await service.apply(saved, { type: "upsert_deliverable", profile: alternate });
+    await page.reload();
+    await revision(page, withAlternate.revision);
+    await openProfile(page, alternate.id);
+    await expect(field(page, "Profile name")).toHaveValue(alternate.name);
+    const changesBeforeReopen = applies(service).length;
+    const grantsBeforeReopen = grants(service);
+    await service.close();
+    await service.start();
+    await page.reload();
+    await revision(page, withAlternate.revision);
+    await button(page, "Deliver").click();
+    await expect(field(page, "Profile name")).toHaveValue(alternate.name);
+    expect(await observe("preferred output restored after closing SQLite")).toEqual(withAlternate);
+    expect(applies(service)).toHaveLength(changesBeforeReopen);
+    expect(grants(service)).toBe(grantsBeforeReopen);
   });
 });
 test("held original profile reply retains later identical spelling and incomplete input before a separately granted save", async ({ page }, info) => {

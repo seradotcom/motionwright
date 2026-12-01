@@ -215,6 +215,7 @@ type Workspace =
 type Theme = "dark" | "light";
 
 const THEME_STORAGE_KEY = "motionwright.theme";
+const DELIVERY_PROFILE_PREFERENCE_PREFIX = "motionwright.delivery-profile-selection.v1:";
 
 function preferredTheme(): Theme {
   if (typeof window === "undefined") return "dark";
@@ -2669,8 +2670,25 @@ export default function App() {
   useEffect(() => {
     if (craftNavigation && !activeCraft && !inspectingCraftTool) setCraftNavigation(null);
   }, [craftNavigation, activeCraft, inspectingCraftTool]);
+  const rememberedDeliveryProfileId = useMemo(() => {
+    if (!deliveryScope) return undefined;
+    if (rememberedDeliveryProfile?.scope === deliveryScope) return rememberedDeliveryProfile.id;
+    try {
+      return window.localStorage.getItem(DELIVERY_PROFILE_PREFERENCE_PREFIX + deliveryScope) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }, [deliveryScope, rememberedDeliveryProfile]);
   const rememberDeliveryProfile = useCallback((id: string) => {
-    if (deliveryScope) setRememberedDeliveryProfile({ scope: deliveryScope, id });
+    const current = bootRef.current?.project;
+    if (!deliveryScope || !current || timelineSelectionScope(current) !== deliveryScope ||
+        !current.deliverables.some(profile => profile.id === id)) return;
+    setRememberedDeliveryProfile({ scope: deliveryScope, id });
+    try {
+      window.localStorage.setItem(DELIVERY_PROFILE_PREFERENCE_PREFIX + deliveryScope, id);
+    } catch {
+      // Keep the selection for this session when local storage is unavailable.
+    }
   }, [deliveryScope]);
   const productionOutputResume = workspace === "Deliver" && productionOutputRequest?.scope === deliveryScope &&
     project?.deliverables.some(profile => profile.id === productionOutputRequest.profileId) ? productionOutputRequest : null;
@@ -4089,8 +4107,7 @@ export default function App() {
               ? { profileId: activeJobsNavigation.profileId, handoff: activeJobsNavigation.view.continuation } : undefined}
             onRevealBackup={backupExportScope && backupExportScope === deliveryScope
               ? () => setBackupExportScope(null) : undefined}
-            rememberedProfileId={rememberedDeliveryProfile?.scope === deliveryScope
-              ? rememberedDeliveryProfile.id : undefined}
+            rememberedProfileId={rememberedDeliveryProfileId}
             onSelectProfile={rememberDeliveryProfile}
             commit={commitRequired}
             commitRecipe={commitCamera}
