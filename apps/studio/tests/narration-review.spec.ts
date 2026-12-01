@@ -6,8 +6,8 @@ test("browser-only Audio cannot forge a narration take approval or a source snap
   const section=page.locator(".audio-narration-source-review");
   await expect(section).toBeVisible();
   await section.locator("summary").click();
-  await expect(section).toContainText("The browser demo cannot invent a measured or approved source take.");
-  await expect(section.getByRole("button",{name:/Review measured source baseline/})).toBeDisabled();
+  await expect(section).toContainText("Open the project in Studio Desktop to review its original narration.");
+  await expect(section.getByRole("button",{name:/Review measured source/})).toBeDisabled();
   await expect(section.getByRole("button",{name:/Record and protect this source revision/})).toHaveCount(0);
   await expect(section.getByRole("button",{name:/Release exact recorded source/})).toHaveCount(0);
   await expect(section.getByRole("region",{name:"Narration edit impact"})).toHaveCount(0);

@@ -18,6 +18,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import SemanticSfxWorkbench from "./SemanticSfxWorkbench";
 import NarrationTakeReview from "./NarrationTakeReview";
+import type { NarrationReviewBaseline } from "./narrationReviewTypes";
 import VoiceTakeAudition from "./VoiceTakeAudition";
 import type { AudioReviewActions } from "./audioReviewClock";
 import type { TimecodeMode } from "./timecode";
@@ -350,6 +351,8 @@ type AudioWorkspaceProps = {
   timelineRequest?: TimelineEditorRequest | null;
   captionTranscript?: DeliveryCaptionTranscript;
   reviewTakeId?: string;
+  narrationBaseline: NarrationReviewBaseline | null;
+  onNarrationBaseline: (baseline: NarrationReviewBaseline) => void;
   onTimelineRequestHandled?: (nonce: number) => void;
   audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void; project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
 
@@ -441,6 +444,8 @@ function AudioWorkspaceEditor({
   onTimelineRequestHandled,
   captionTranscript,
   reviewTakeId,
+  narrationBaseline,
+  onNarrationBaseline,
   commitTranscriptCreation,
 }: AudioWorkspaceProps) {
   const workspace = useRef<HTMLElement>(null);
@@ -754,7 +759,8 @@ function AudioWorkspaceEditor({
               <NewCue project={project} commit={commit}/>
             </section>
 
-            <NarrationTakeReview project={project} desktopMode={desktopMode} commit={commit}/>
+            <NarrationTakeReview project={project} desktopMode={desktopMode} commit={commitRequired}
+              savedBaseline={narrationBaseline} onBaseline={onNarrationBaseline} onSeek={onSeek}/>
           </div>
         </div>
       </section>

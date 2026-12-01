@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test as base, type Page } from "@playwright/test";
 import type { Change, Project } from "../src/types";
+import type { NarrationSourceSnapshot, NarrationReplacementResponse } from "../src/narrationReviewTypes";
 import { ScopedChangeService, type StoreFinalization } from "./support/scopedChangeService";
 
 // Synthetic authored scenarios over actual StudioService, grants, SQLite and CAS.
@@ -82,6 +83,104 @@ function holdApply(service: ScopedChangeService, type: Change["type"], phase: "b
   return { entered: entered.promise, observed: observed.promise, release: () => release.resolve(), restore: () => { release.resolve(); service.invoke = original; } };
 }
 function mutationCount(service: ScopedChangeService) { return service.transcript.filter(entry => entry.direction === "request" && "command" in entry.payload && entry.payload.command === "apply_change").length; }
+
+test("a narration comparison survives a workspace switch and seeks its saved source interval", async ({ page, audio }, info) => {
+  const { service, initial, segmentId, cueId } = audio;
+  const original = service.invoke.bind(service);
+  const track = initial.audio.voice_tracks.find(item => item.id === initial.audio.active_voice_track_id)!;
+  const segment = initial.audio.transcript.find(item => item.id === segmentId)!;
+  // Only these native read responses are controlled. The revision and its edit use
+  // the actual StudioService, and the normal Desktop response validator runs.
+  const baseline: NarrationSourceSnapshot = {
+    schema: "motionwright.narration-source-snapshot/1",
+    project_id: initial.id, generation: initial.generation, revision: initial.revision,
+    voice_track: track, transcript: [segment], cues: initial.audio.cues.filter(item => item.id === cueId),
+    exact_content_sha256: "b".repeat(64), source_classification: "EXISTING_PROJECT_AUDIO_NOT_IMPORTED_ASR_TRUTH",
+    timing_review: "SOURCE_MANUAL_OR_MEASURED_HIGH_CONFIDENCE_ONLY",
+    human_owner_lock_authenticated: false, audio_media_bytes_decoded: false, publication_approved: false,
+  };
+  let reads = 0;
+  service.invoke = async <T = unknown>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
+    const request = args.request as { project_id: string; generation: string; revision: number; original?: NarrationSourceSnapshot };
+    if (command === "native_narration_take_snapshot") {
+      expect(request).toEqual({ project_id: initial.id, generation: initial.generation, revision: initial.revision });
+      return {
+        schema: "motionwright.narration-source-preview/1", source: baseline, project_revision: initial.revision,
+        recordable_content_sha256: null, recordable_source_verified: false, recorded_take: null,
+        read_only: true, lock_authenticated: false, media_decoded: false, creative_approval: "REQUIRES_HUMAN_REVIEW",
+      } as T;
+    }
+    if (command === "native_narration_replacement_impact") {
+      reads++;
+      const saved = await service.project(initial.id);
+      expect(request.original).toEqual(baseline);
+      expect(request.revision).toBe(saved.revision);
+      expect(saved.audio.transcript.find(item => item.id === segmentId)?.text).toBe("Revised narration wording.");
+      const candidate = "c".repeat(64);
+      const scenes = saved.scenes.map(item => item.id);
+      const response: NarrationReplacementResponse = {
+        schema: "motionwright.narration-impact-preview/1", applied: false, source_locked: false,
+        owner_approval: "REQUIRED", media_or_captions_rendered: false,
+        impact: {
+          schema: "motionwright.narration-impact-preview/1", previous_project_revision: baseline.revision,
+          next_project_revision: saved.revision, previous_source_sha256: baseline.exact_content_sha256,
+          candidate_source_sha256: candidate, changed_segment_ids: [segmentId], changed_cue_ids: [cueId],
+          affected_spans: [{ source_segment_id: segmentId, start: segment.start, end: segment.end }],
+          voice_media_replaced: false, caption_timing_invalidation: "CAPTIONS_MUST_REGENERATE_AND_HUMAN_REVIEW",
+          cuts_broll_invalidation: "CUTS_AND_BROLL_REQUIRE_REEVALUATION",
+          sound_mix_invalidation: "MIX_MUST_REVIEW_CUE_AND_TIMING_CONSEQUENCES",
+          scene_dependency_validation: "NOT_RUN", origin_locked_source_unchanged: true,
+          candidate_committed: false, human_owner_approved: false,
+        },
+        timeline_review: {
+          schema: "motionwright.narration-timeline-dependency-preview/1", project_id: saved.id,
+          generation: saved.generation, source_revision: baseline.revision, current_revision: saved.revision,
+          exact_source_sha256: candidate, locally_overlapping_scene_ids: scenes.slice(0, 1),
+          scene_ids_requiring_cut_review: scenes, scene_ids_requiring_broll_review: scenes,
+          deliverable_ids_requiring_caption_review: saved.deliverables.filter(item => item.captions || item.burn_in_captions).map(item => item.id),
+          source_scene_count: scenes.length, dependency_scope: "CONSERVATIVE_WHOLE_PROJECT_CUT_BROLL_REVIEW",
+          impact_reason: "Review the saved cut.", original_content_preserved: true, project_mutated: false,
+          media_rendered: false, audio_regenerated: false, human_approved: false,
+        },
+      };
+      return response as T;
+    }
+    return original<T>(command, args);
+  };
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const review = page.locator(".audio-narration-source-review");
+  await review.locator(":scope > summary").press("Enter");
+  await review.getByRole("button", { name: /Review measured source/ }).press("Enter");
+  const origin = review.getByRole("region", { name: "Original narration source snapshot", exact: true });
+  await expect(origin).toContainText(track.label);
+  await field(page, "Transcript " + segmentId).fill("Revised narration wording.");
+  await transcriptRow(page, segmentId).getByRole("button", { name: "Save transcript segment as explicit manual alignment" }).press("Enter");
+  await revision(page, initial.revision + 1);
+  await button(page, "Timeline").press("Enter");
+  await button(page, "Audio").press("Enter");
+  if (!await review.evaluate(element => (element as HTMLDetailsElement).open)) {
+    await review.locator(":scope > summary").press("Enter");
+  }
+  const compare = review.getByRole("button", { name: "Compare newer revision", exact: true });
+  await expect(compare).toBeEnabled();
+  await compare.press("Enter");
+  const impact = review.getByRole("region", { name: "Narration edit impact", exact: true });
+  await expect(impact.getByRole("heading", { name: "Narration changes", exact: true })).toBeVisible();
+  await impact.getByRole("button", { name: /Seek to 0\.333 s/ }).press("Enter");
+  await expect(page.locator(".audio-playhead-chip")).toContainText("0.33 s");
+  await expect(impact.getByText(segment.text, { exact: true })).toBeVisible();
+  await expect(impact.getByText("Revised narration wording.", { exact: true })).toBeVisible();
+  expect(await impact.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await impact.screenshot({ path: info.outputPath("narration-comparison-390.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await impact.getByText("Downstream review", { exact: true }).press("Enter");
+  await expect(impact.getByText(initial.scenes[0].name, { exact: true })).toBeVisible();
+  expect(await impact.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await revision(page, initial.revision + 1);
+  expect((await service.project(initial.id)).revision).toBe(initial.revision + 1);
+  expect(reads).toBe(1);
+});
 
 test("three audio groups retain one another's drafts, rational timing and canonical revisions through reopen", async ({ page, audio }, testInfo) => {
   test.setTimeout(60_000);
