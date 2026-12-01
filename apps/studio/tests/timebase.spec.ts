@@ -18,6 +18,34 @@ async function addAndReselectFirstFrameMarker(page: Page) {
   await expect(revision).toHaveText("r" + (beforeRevision + 1));
 }
 
+test("the design preview follows elapsed time when a playback update is delayed", async ({ page }) => {
+  const epoch = Date.UTC(2025, 0, 1);
+  await page.clock.install({ time: new Date(epoch) });
+  await page.goto("/");
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  const play = timeline.getByRole("button", { name: "Play design preview", exact: true });
+  const pause = timeline.getByRole("button", { name: "Pause design preview", exact: true });
+  const timecode = timeline.locator(".timeline-header .timecode");
+  await expect(play).toBeVisible();
+  await page.clock.pauseAt(new Date(epoch + 60_000));
+  await expect(timecode).toHaveText("00:00:00");
+  const revision = await page.locator(".command-bar .revision-chip").innerText();
+
+  await play.press("Enter");
+  await expect(pause).toBeVisible();
+  await page.clock.fastForward(1_350);
+  await expect(timecode).toHaveText("00:01:10");
+  await pause.press("Enter");
+  await page.clock.fastForward(3_000);
+  await expect(timecode).toHaveText("00:01:10");
+  await play.press("Enter");
+  await expect(pause).toBeVisible();
+  await page.clock.fastForward(36_000);
+  await expect(timecode).toHaveText("00:36:00");
+  await expect(play).toBeVisible();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
+});
+
 test("the timeline and canvas use the selected delivery profile's frame duration", async ({ page }, info) => {
   await page.goto("/");
   const timecode = page.locator(".timeline-header .timecode");
