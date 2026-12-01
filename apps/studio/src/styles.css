@@ -6156,6 +6156,9 @@ select:focus {
 .job-open-receipt strong { font-size: 14px; font-weight: 630; }
 .job-open-receipt small,
 .job-row-source { color: var(--muted); font-size: 12px; }
+.job-row-reference { display: flex; min-inline-size: 0; gap: 6px; }
+.job-row-reference bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-compact-revision { display: none; flex: none; font-variant-numeric: tabular-nums; }
 .job-row-state { display: grid; justify-items: start; gap: 4px; padding-inline: 6px; }
 .job-row-state small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .job-row-source { display: grid; gap: 3px; padding-inline: 8px; }
@@ -6217,6 +6220,7 @@ select:focus {
   .jobs-ledger-row { grid-template-columns: minmax(0, 1fr) minmax(0, 37%); }
   .job-open-receipt strong { white-space: normal; overflow-wrap: anywhere; }
   .jobs-ledger-row > .job-row-source { display: none; }
+  .job-compact-revision { display: inline; }
   .jobs-heading-actions { gap: 6px 8px; }
 }
 @media (max-width: 640px) {

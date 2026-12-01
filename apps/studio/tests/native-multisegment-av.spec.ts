@@ -381,9 +381,14 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     await expect(start).toBeVisible();
     expect((await start.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await start.press("Enter");
-    await expect(page.getByRole("heading", { name: "mc:original", exact: true })).toBeVisible();
+    const renderTitle = profile.name + " render";
+    const originalJobRow = page.getByRole("row").filter({ has: page.getByRole("button", {
+      name: /^Open receipt for .+\. Reference mc:original$/,
+    }) });
+    const originalHeading = originalJobRow.getByRole("heading", { name: renderTitle, exact: true });
+    await expect(originalHeading).toBeVisible();
     await expect(page.getByText("Local wait ended", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Open receipt mc:other", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Open receipt for .+\. Reference mc:other$/ })).toHaveCount(0);
     const check = page.getByRole("button", { name: "Check original native job status", exact: true });
     await expect(check).toBeFocused();
     expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").statusReads)).toEqual([]);
@@ -463,7 +468,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     await expect(page.getByText("Original profile: " + profile.name, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
     await start.press("Enter");
-    await expect(page.getByRole("heading", { name: "mc:original", exact: true })).toBeVisible();
+    await expect(originalJobRow.getByRole("heading", { name: profile.name + " final segment", exact: true })).toBeVisible();
     const afterColdOpen = await page.evaluate(() => Reflect.get(window, "__MULTI_AV__"));
     expect(afterColdOpen.renders).toBe(0);
     expect(afterColdOpen.effects).toBe(0);

@@ -1022,7 +1022,7 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
     mock.jobs[0].state = "succeeded";
   });
   await page.getByRole("button", { name: "Refresh production receipts" }).click();
-  await ledger.getByRole("button", { name: `Open receipt ${job.job_ref}`, exact: true }).press("Enter");
+  await ledger.getByRole("button", { name: /^Open receipt for / }).filter({ hasText: job.job_ref }).press("Enter");
   const preview = page.getByRole("button", { name: "Open original preview", exact: true });
   const back = page.getByRole("button", { name: "Back to jobs", exact: true });
   const filter = page.getByRole("searchbox", { name: "Find production jobs", exact: true });

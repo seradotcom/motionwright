@@ -59,7 +59,22 @@ function providerLabel(provider: string) {
   if (provider === "driver:motion-canvas") return "Motion Canvas";
   if (provider === "driver:mlt-video") return "MLT";
   if (provider === "driver:hyperframes") return "HyperFrames";
+  if (provider === "driver:manim-community") return "Manim";
   return provider.replace(/^driver:/, "");
+}
+
+const receiptTitleCopyEn = {
+  render: (source: string) => source + " render",
+  segment: (source: string) => source + " render segment",
+  final_segment: (source: string) => source + " final segment",
+  open: (title: string, reference: string) => "Open receipt for " + title + ". Reference " + reference,
+  reference: "Job reference",
+};
+
+function receiptTitle(job: ProductionJobProjection, profileName?: string) {
+  const kind = job.full_motion_render === "segment" || job.full_motion_render === "final_segment"
+    ? job.full_motion_render : "render";
+  return receiptTitleCopyEn[kind](profileName ?? providerLabel(job.provider));
 }
 
 function observedAt(value: string) {
@@ -231,6 +246,7 @@ function JobRow({
   const progress = job.progress && (job.progress.total == null
     ? String(job.progress.completed) : job.progress.completed + " / " + job.progress.total);
   const checkOriginal = desktopMode && canCheckOriginalStatus(job);
+  const title = receiptTitle(job, sourceProfile);
   const profile = sourceProfile ?? (job.source_profile_id ? "Profile " + shortRef(job.source_profile_id) : "Source profile unavailable");
   const observation = originalRead?.observation;
   const observedState = observation?.broker_observed && observation.provider_generation_matches_original_start
@@ -247,14 +263,21 @@ function JobRow({
   return (
     <div className="jobs-ledger-row" role="row" data-open={open || undefined}>
       <div className="job-summary" role="cell">
-        <button type="button" ref={rowButton} className="job-open-receipt" aria-label={`Open receipt ${job.job_ref}`}
+        <button type="button" ref={rowButton} className="job-open-receipt"
+          aria-label={receiptTitleCopyEn.open(title, job.job_ref)} aria-describedby={detailId + "-row-state"}
           aria-expanded={open} aria-controls={open ? detailId : undefined}
           onClick={() => { opening.current = !open; onSelect(!open); }}>
           <ChevronRight size={15} aria-hidden="true" />
-          <span><strong title={job.job_ref}>{job.job_ref}</strong><small>{providerLabel(job.provider)}</small></span>
+          <span>
+            <strong title={title}>{title}</strong>
+            <small className="job-row-reference">
+              <span className="job-compact-revision">r{job.revision}</span>
+              <bdi title={job.job_ref}>{job.job_ref}</bdi>
+            </small>
+          </span>
         </button>
       </div>
-      <div role="cell" className="job-row-state">
+      <div role="cell" className="job-row-state" id={detailId + "-row-state"}>
         <span className={"job-state job-state-" + job.state}><StateMark state={job.state} /><span>{receiptStateLabelsEn[job.state]}</span></span>
         {localWait && <small>Local wait ended</small>}
         {job.applicability === "stale" && <small>STALE</small>}
@@ -266,7 +289,7 @@ function JobRow({
       {open && <div role="cell" className="job-detail-cell">
         <section id={detailId} className="job-detail" aria-labelledby={detailId + "-title"}>
           <header className="job-detail-header">
-            <h3 id={detailId + "-title"} ref={detailHeading} tabIndex={-1}>{job.job_ref}</h3>
+            <h3 id={detailId + "-title"} ref={detailHeading} tabIndex={-1}>{title}</h3>
             <span className={"job-state job-state-" + job.state}><StateMark state={job.state} /><span>{receiptStateLabelsEn[job.state]}</span></span>
             <p>r{job.revision} <span>{profile}</span></p>
           </header>
@@ -328,6 +351,7 @@ function JobRow({
           </dl>
           <details className="job-identities"><summary>Technical references</summary>
             <dl className="job-detail-facts">
+              <div><dt>{receiptTitleCopyEn.reference}</dt><dd className="mono"><bdi>{job.job_ref}</bdi></dd></div>
               <div><dt>Provider ID</dt><dd className="mono">{job.provider}</dd></div>
               <div><dt>Project generation</dt><dd className="mono">{job.generation}</dd></div>
               {job.source_profile_id && <div><dt>Source profile ID</dt><dd className="mono">{job.source_profile_id}</dd></div>}
@@ -845,9 +869,9 @@ export default function ProductionJobsWorkspace({
   }, [filterByProfile, originalMotionRequestId, profileReceipts, project.id, restoredView, selectedJobKey]);
   const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
   const visibleJobs = terms.length === 0 ? profileReceipts : profileReceipts.filter(job => {
-    const text = normalizeEditorSearch([job.job_ref, providerLabel(job.provider), job.provider,
-      receiptStateLabelsEn[job.state], job.state.replaceAll("_", " "), "r" + job.revision,
-      job.applicability, sourceProfileFor(job)?.name ?? ""].join(" "));
+    const profileName = sourceProfileFor(job)?.name;
+    const text = normalizeEditorSearch([receiptTitle(job, profileName), job.job_ref, providerLabel(job.provider), job.provider,
+      receiptStateLabelsEn[job.state], job.state.replaceAll("_", " "), "r" + job.revision, job.applicability].join(" "));
     return terms.every(term => text.includes(term));
   });
   const recovery = nativeRecoveryWarning(project, profileReceipts);

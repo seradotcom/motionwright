@@ -130,9 +130,9 @@ test("UNKNOWN returns from Jobs and survives reopening the original profile with
   const jobs=page.getByRole("region",{name:"Production jobs",exact:true});
   await expect(jobs.getByRole("heading",{name:"Master 16:9",exact:true})).toBeFocused();
   await expect(jobs.getByText("Production jobs at r20",{exact:true})).toBeVisible();
-  await expect(jobs.getByRole("button",{name:"Open receipt synthetic-other-profile",exact:true})).toHaveCount(0);
-  await expect(jobs.getByRole("button",{name:"Open receipt synthetic-earlier-revision",exact:true})).toHaveCount(0);
-  await expect(jobs.getByRole("button",{name:"Open receipt synthetic-unbound",exact:true})).toHaveCount(0);
+  await expect(jobs.getByRole("button",{name:/^Open receipt for .+\. Reference synthetic-other-profile$/})).toHaveCount(0);
+  await expect(jobs.getByRole("button",{name:/^Open receipt for .+\. Reference synthetic-earlier-revision$/})).toHaveCount(0);
+  await expect(jobs.getByRole("button",{name:/^Open receipt for .+\. Reference synthetic-unbound$/})).toHaveCount(0);
   const timeline = page.locator("#studio-timeline");
   await expect(timeline).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath("profile-receipts.png") });
@@ -144,7 +144,7 @@ test("UNKNOWN returns from Jobs and survives reopening the original profile with
   await expect(jobs.getByRole("heading",{name:"Production jobs",exact:true})).toBeFocused();
   await expect(jobs.getByRole("table").getByRole("row")).toHaveCount(5);
   await expect(jobs.getByRole("row").filter({hasText:"Outcome unknown"})).toContainText("Master 16:9");
-  const otherReceipt = jobs.getByRole("button",{name:"Open receipt synthetic-other-profile",exact:true});
+  const otherReceipt = jobs.getByRole("button",{name:/^Open receipt for .+\. Reference synthetic-other-profile$/});
   await otherReceipt.press("Enter");
   const sourceProfile = jobs.getByRole("button",{name:"Open source profile",exact:true});
   await sourceProfile.press("Enter");
