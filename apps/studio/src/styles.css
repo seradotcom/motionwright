@@ -5193,6 +5193,63 @@ select:focus {
   font-size: 0.9375rem;
   font-weight: 650;
 }
+.saved-master-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.saved-master-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+  min-inline-size: 0;
+  padding: 8px 10px;
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+}
+.saved-master-list > li > div { display: grid; gap: 2px; }
+.saved-master-list > li span { color: var(--muted); font-size: 12px; }
+.saved-master-list > li > .button { min-block-size: 44px; white-space: normal; }
+.saved-master-file-details {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.saved-master-file-details summary { min-block-size: 44px; padding-block: 11px; cursor: pointer; }
+.saved-master-file-details dl { display: grid; gap: 6px; margin: 4px 0; }
+.saved-master-file-details dd { margin: 0; }
+
+.saved-master-receipt {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  padding: 12px 14px;
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.saved-master-receipt :is(h4, p, dl, dd) { margin: 0; }
+.saved-master-receipt h4 { width: fit-content; font-size: 15px; scroll-margin-block: 12px; }
+.saved-master-receipt h4:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.saved-master-receipt p,
+.saved-master-receipt dt { color: var(--muted); }
+.saved-master-receipt summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 44px;
+  width: fit-content;
+  cursor: pointer;
+}
+.saved-master-receipt summary::-webkit-details-marker { display: none; }
+.saved-master-receipt details[open] summary svg { transform: rotate(90deg); }
+.saved-master-receipt dl { display: grid; gap: 8px; padding-block-end: 4px; }
+.saved-master-receipt dt { font-size: 12px; }
+
 .saved-motion-capture { justify-items: start; }
 .saved-capture-step { display: grid; justify-items: start; gap: 8px; min-inline-size: 0; scroll-margin-block: 8px; }
 .saved-motion-capture .button { min-block-size: 44px; max-inline-size: 100%; white-space: normal; }

@@ -116,7 +116,7 @@ export default function HybridNativeDelivery({
     </>}
     {reviewing&&hint&&<>
       <NativeAvReview project={project} muxReceiptHint={hint} deliverableId={deliverableId}
-        masterSha256={hint.master_sha256} embedded initialHybridClock={result?.stream_clock}
+        masterSha256={hint.master_sha256} initialHybridClock={result?.stream_clock}
         savedDelivery={<SavedMasterDelivery key={key!} project={project} deliverableId={deliverableId} hint={hint}
           blocked={blocked} currentProjectState={currentProjectState}/>}/>
     </>}
