@@ -213,21 +213,27 @@ type Workspace =
   | "Deliver";
 
 type Theme = "dark" | "light";
-type EditorialPosition = { sceneId: string | null; playhead: number };
+type EditorialPosition = { sceneId: string | null; playhead: number; canvasNodeId: string | null };
 
 const THEME_STORAGE_KEY = "motionwright.theme";
 const DELIVERY_PROFILE_PREFERENCE_PREFIX = "motionwright.delivery-profile-selection.v1:";
 const EDITORIAL_POSITION_PREFIX = "motionwright.editorial-position.v1:";
 
 function readEditorialPosition(project: Project, scope: string): EditorialPosition {
-  const fallback = { sceneId: project.scenes[0]?.id ?? null, playhead: 0 };
+  const fallback = { sceneId: project.scenes[0]?.id ?? null, playhead: 0, canvasNodeId: null };
   try {
     const raw = window.localStorage.getItem(EDITORIAL_POSITION_PREFIX + scope);
     if (raw === null) return fallback;
     const saved: Partial<EditorialPosition> | null = JSON.parse(raw);
-    if (typeof saved?.sceneId !== "string" || !project.scenes.some(scene => scene.id === saved.sceneId) ||
-        typeof saved.playhead !== "number" || !Number.isFinite(saved.playhead) || saved.playhead < 0) return fallback;
-    return { sceneId: saved.sceneId, playhead: Math.min(saved.playhead, projectTimelineDuration(project)) };
+    if (!saved || typeof saved.sceneId !== "string" || typeof saved.playhead !== "number" ||
+        !Number.isFinite(saved.playhead) || saved.playhead < 0) return fallback;
+    const scene = project.scenes.find(scene => scene.id === saved.sceneId);
+    if (!scene) return fallback;
+    return {
+      sceneId: scene.id,
+      playhead: Math.min(saved.playhead, projectTimelineDuration(project)),
+      canvasNodeId: scene.nodes.find(node => node.id === saved.canvasNodeId)?.id ?? null,
+    };
   } catch {
     return fallback;
   }
@@ -2268,10 +2274,13 @@ export default function App() {
   const restoreEditorialPosition = useCallback((next: Project) => {
     const scope = timelineSelectionScope(next);
     const position = desktopBridge ? readEditorialPosition(next, scope)
-      : { sceneId: next.scenes[0]?.id ?? null, playhead: 0 };
+      : { sceneId: next.scenes[0]?.id ?? null, playhead: 0, canvasNodeId: null };
     lastEditorialPosition.current = { scope, ...position };
     setSelectedSceneId(position.sceneId);
     setPlayhead(position.playhead);
+    const scene = next.scenes.find(scene => scene.id === position.sceneId);
+    setCanvasSelection(scene && position.canvasNodeId
+      ? { scope: scopedDraftScope(next, scene), nodeId: position.canvasNodeId } : null);
   }, [desktopBridge, setPlayhead]);
 
   const publishOpenedProject = useCallback((next: Project, nativeSdk: Bootstrap["native_sdk"]) => {
@@ -2582,19 +2591,6 @@ export default function App() {
     setAssistantOpen(true);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
-  useEffect(() => {
-    const previous = lastEditorialPosition.current;
-    if (!desktopBridge || !deliveryScope || previous?.scope !== deliveryScope || playing || playheadMediaClock ||
-        !selectedSceneId || !project?.scenes.some(scene => scene.id === selectedSceneId)) return;
-    const position = { sceneId: selectedSceneId, playhead: Math.min(playhead, editorialDuration) };
-    if (previous.sceneId === position.sceneId && previous.playhead === position.playhead) return;
-    lastEditorialPosition.current = { scope: deliveryScope, ...position };
-    try {
-      window.localStorage.setItem(EDITORIAL_POSITION_PREFIX + deliveryScope, JSON.stringify(position));
-    } catch {
-      // The current editor position remains available in this session.
-    }
-  }, [deliveryScope, desktopBridge, editorialDuration, playhead, playheadMediaClock, playing, project, selectedSceneId]);
   const activeSceneForm = sceneForm?.scope === deliveryScope ? sceneForm : null;
   useLayoutEffect(() => {
     const returning = sceneFormReturn.current;
@@ -2900,6 +2896,24 @@ export default function App() {
   }, [reviewingProposal]);
   const selectedAssistantNodeId = canvasSelection && canvasSelection.scope === proposalScope &&
     selectedScene?.nodes.some(node => node.id === canvasSelection.nodeId) ? canvasSelection.nodeId : null;
+  useEffect(() => {
+    const previous = lastEditorialPosition.current;
+    if (!desktopBridge || !deliveryScope || previous?.scope !== deliveryScope || playing || playheadMediaClock ||
+        !selectedScene) return;
+    const position = {
+      sceneId: selectedScene.id,
+      playhead: Math.min(playhead, editorialDuration),
+      canvasNodeId: selectedAssistantNodeId,
+    };
+    if (previous.sceneId === position.sceneId && previous.playhead === position.playhead &&
+        previous.canvasNodeId === position.canvasNodeId) return;
+    lastEditorialPosition.current = { scope: deliveryScope, ...position };
+    try {
+      window.localStorage.setItem(EDITORIAL_POSITION_PREFIX + deliveryScope, JSON.stringify(position));
+    } catch {
+      // The current editor position remains available in this session.
+    }
+  }, [deliveryScope, desktopBridge, editorialDuration, playhead, playheadMediaClock, playing, selectedAssistantNodeId, selectedScene]);
   const selectAssistantObject = useCallback((scope: string, nodeId: string | null) => {
     setCanvasSelection(current => current?.scope === scope && current.nodeId === nodeId ? current : { scope, nodeId });
   }, []);

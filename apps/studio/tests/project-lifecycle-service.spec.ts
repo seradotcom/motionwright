@@ -503,6 +503,12 @@ test("editable bundled example is created from the empty library, edited and reo
   await button(page, "Canvas").click();
   const sceneToolbar = page.locator(".canvas-toolbar");
   await expect(sceneToolbar).toContainText("Settle");
+  const settle = current.scenes[1];
+  const selectedLayer = settle.nodes[1];
+  const tree = page.getByRole("complementary", { name: "Canvas object tree", exact: true });
+  const layer = button(tree, selectedLayer.name);
+  await layer.press("Enter");
+  await expect(layer).toHaveAttribute("aria-pressed", "true");
   await playhead.focus(); await playhead.press("End");
   const pausedAt = await playhead.inputValue();
   expect(Number(pausedAt)).toBeGreaterThan(0);
@@ -514,6 +520,7 @@ test("editable bundled example is created from the empty library, edited and reo
   await button(page, "Canvas").click();
   await expect(sceneToolbar).toContainText("Settle");
   await expect(playhead).toHaveValue(pausedAt);
+  await expect(layer).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: testInfo.outputPath("editor-position-reopened-390.png") });
   await page.setViewportSize(viewport);
   expect(calls(service, "apply_change")).toHaveLength(mutationsBeforeReopen);
@@ -622,6 +629,19 @@ test("editable bundled example is created from the empty library, edited and reo
   await button(page, "Canvas").click();
   await expect(sceneToolbar).toContainText("Settle");
   await expect(playhead).toHaveValue(pausedAt);
+  await expect(layer).toHaveAttribute("aria-pressed", "true");
+
+  const beforeRemove = await service.project(current.id);
+  const removed = await service.apply(beforeRemove, {
+    type: "remove_canvas_node", scene_id: settle.id, node_id: selectedLayer.id,
+  });
+  await page.reload(); await revision(page, removed.revision);
+  await button(page, "Canvas").click();
+  await expect(sceneToolbar).toContainText("Settle");
+  await expect(playhead).toHaveValue(pausedAt);
+  await expect(layer).toHaveCount(0);
+  await expect(button(tree, settle.nodes[0].name)).toHaveAttribute("aria-pressed", "true");
+  expect(await service.project(current.id)).toEqual(removed);
 
   expect(calls(service, "create_project")).toHaveLength(1);
   expect(calls(service, "issue_project_creation_grant")).toHaveLength(1);

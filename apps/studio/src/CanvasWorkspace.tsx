@@ -776,8 +776,14 @@ export default function CanvasWorkspace({
   craftContext?: CraftSourceContext;
 }) {
   const captureSources = useSceneCaptureSourceImages(project, scene?.id ?? null);
+  const creationScope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id ?? null]);
   const firstSelectedNode = () => scene?.nodes.find(node => node.id === initialSelectedNodeId) ?? scene?.nodes[0];
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() => firstSelectedNode()?.id ?? null);
+  const [selectedObject, setSelectedObject] = useState(() => ({
+    scope: creationScope, id: firstSelectedNode()?.id ?? null,
+  }));
+  const selectedNodeId = selectedObject.scope === creationScope ? selectedObject.id : firstSelectedNode()?.id ?? null;
+  const setSelectedNodeId = (id: string | null) => setSelectedObject(current =>
+    current.scope === creationScope && current.id === id ? current : { scope: creationScope, id });
   const [addBusy, setAddBusy] = useState(false);
   const [scopedToolScope, setScopedToolScope] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ scope: string; nodeIds: string[] } | null>(null);
@@ -790,7 +796,6 @@ export default function CanvasWorkspace({
   const [addError, setAddError] = useState<string | null>(null);
   const [visualOrigin, setVisualOrigin] = useState<{ scope: string; playhead: number; sceneTime: number } | null>(null);
   const visualLauncher = useRef<HTMLButtonElement>(null);
-  const creationScope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id ?? null]);
   const showArrangement = scopedToolScope === creationScope;
   const arrangementSelection = selection?.scope === creationScope ? selection.nodeIds : null;
   const visibleCreationScope = useRef(creationScope);

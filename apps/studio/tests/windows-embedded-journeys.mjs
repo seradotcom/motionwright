@@ -119,6 +119,27 @@ try {
   console.log("windows-studio-library=PASS");
 
   await viewport(390, 844);
+  await button(page, "Storyboard").press("Enter");
+  const board = page.getByRole("group", { name: "Scenes in storyboard order" });
+  await board.getByRole("button", { name: /Settle/ }).press("Enter");
+  await button(page, "Canvas").press("Enter");
+  const toolbar = page.locator(".canvas-toolbar");
+  const tree = page.getByRole("complementary", { name: "Canvas object tree", exact: true });
+  const movingCard = button(tree, "Moving card");
+  const playhead = page.getByRole("slider", { name: "Motion playhead", exact: true });
+  await movingCard.press("Enter");
+  await check(movingCard).toHaveAttribute("aria-pressed", "true");
+  await playhead.press("End");
+  const pausedAt = await playhead.inputValue();
+  expect(Number(pausedAt)).toBeGreaterThan(0);
+  await page.reload();
+  await check(revision).toHaveText("r0");
+  await button(page, "Canvas").press("Enter");
+  await check(toolbar).toContainText("Settle");
+  await check(movingCard).toHaveAttribute("aria-pressed", "true");
+  await check(playhead).toHaveValue(pausedAt);
+  console.log("windows-studio-editor-position=PASS");
+
   await button(header, "Timeline").press("Enter");
   const program = page.getByRole("region", { name: "Program preview", exact: true });
   const assistantLauncher = button(program, "Assistant for Program");
