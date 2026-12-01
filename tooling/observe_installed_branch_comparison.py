@@ -101,6 +101,16 @@ def authored_inputs(start, current):
     }
 
 
+def fresh_create_button(bridge, button, label):
+    current = bridge.refresh_view(button.node)
+    require(current.name == label and current.role == "button"
+            and "visible" in current.states and "defunct" not in current.states,
+            "The source-bound create control changed while waiting")
+    if {"enabled", "sensitive"} <= current.states:
+        return current
+    return None
+
+
 def worker(stage, binding, evidence, revision, inputs):
     import gi
 
@@ -133,7 +143,7 @@ def worker(stage, binding, evidence, revision, inputs):
                     values.add(bridge.call(bridge.api.Text.get_text, item.node, 0, count))
         return values
 
-    def screenshot():
+    def screenshot(label):
         gi.require_version("Gdk", "3.0")
         gi.require_version("GdkX11", "3.0")
         from gi.repository import Gdk, GdkX11
@@ -147,7 +157,7 @@ def worker(stage, binding, evidence, revision, inputs):
         frame = Gdk.pixbuf_get_from_window(window, 0, 0, width, height)
         require(frame is not None and ui.x11_identity(deadline=deadline) == binding,
                 "The original X11 pixels could not be captured")
-        require(frame.savev(str(evidence / "comparison.original.png"), "png", [], []),
+        require(frame.savev(str(evidence / (label + ".original.png")), "png", [], []),
                 "Failed to retain the original comparison screenshot")
 
     try:
@@ -172,7 +182,31 @@ def worker(stage, binding, evidence, revision, inputs):
             subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "20", BRANCH],
                            timeout=7, check=True)
             require(bridge.read_text(field.node) == BRANCH, "The alternative name did not round-trip")
-            click("Create from r" + str(revision), "create-alternative")
+            same_window(bridge, binding, field)
+            label = "Create from r" + str(revision)
+            button = wait_for(bridge, lambda: exact(bridge, binding, label, button=True), seconds=8)
+            same_window(bridge, binding, button)
+            ready = {"enabled", "sensitive"}
+            states = {"cached_enabled": ready <= button.states, "fresh_enabled": False,
+                      "exact_draft_text": True}
+
+            def observe_create():
+                bridge.pump()
+                current = fresh_create_button(bridge, button, label)
+                states["fresh_enabled"] = current is not None
+                if current is None:
+                    raise ui.NotReady("CREATE_ALTERNATIVE_CONTROL_STILL_DISABLED")
+                return current
+
+            try:
+                current = wait_for(bridge, observe_create, seconds=12)
+            except Exception:
+                journal.put("create-alternative-state", {**states, "binding": binding})
+                screenshot("branch-unavailable")
+                raise
+
+            journal.put("create-alternative-state", {**states, "binding": binding})
+            invoke(bridge, binding, current, journal, "create-alternative")
         elif stage == "canvas":
             click("Canvas", "open-canvas")
         elif stage == "lock":
@@ -205,7 +239,7 @@ def worker(stage, binding, evidence, revision, inputs):
             same_window(bridge, binding, section)
             journal.put("comparison-observed", {"binding": binding, "source": inputs,
                        "exact_labels": sorted(required), "difference_count": 2})
-            screenshot()
+            screenshot("comparison")
     finally:
         journal.close()
 

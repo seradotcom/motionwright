@@ -158,3 +158,4 @@ jobs:
             ${{ runner.temp }}/branch-comparison-desktop/observations/*.json
             ${{ runner.temp }}/branch-comparison-desktop/observations/*.log
             ${{ runner.temp }}/branch-comparison-desktop/observations/comparison.original.png
+            ${{ runner.temp }}/branch-comparison-desktop/observations/branch-unavailable.original.png
