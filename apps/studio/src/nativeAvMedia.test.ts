@@ -68,6 +68,46 @@ describe("original Native media playback",()=>{
     expect(()=>parseNativeAvPlayback({...source,saved_hybrid_timing:{status:"unavailable",clock}},recovered)).toThrow();
     expect(()=>parseNativeAvPlayback({...source,schema:"motionwright.native-av-review/1"},recovered)).toThrow();
   });
+  it("binds technical observations to the exact saved mux and keeps incomplete coverage unknown", () => {
+    const hint = {mux_receipt_id: token, master_sha256: scope.masterSha256, frame_count: 31, fps_num: 30, fps_den: 1};
+    const recovered = {...scope, exportToken: null, savedMaster: hint, savedHybridFrameCount: 31};
+    const observation = {
+      status: "observed", method: "mlt-h264-aac-master-rec709-v1", method_version: 1,
+      observation_sha256: "b".repeat(64),
+      video: {width: 1920, height: 1080, fps_num: 30, fps_den: 1, first_frame: 0, end_frame_exclusive: 31, exact_clock: false},
+      audio: {sample_rate: 48000, channels: 2, start_sample: -8, presented_samples: 49584, authored_samples: 49600},
+    };
+    const technical = {
+      schema: "motionwright.saved-master-technical-readback/1", project_id: scope.project.id,
+      generation: scope.project.generation, revision: 7, deliverable_id: scope.deliverableId,
+      mux_receipt_id: token, artifact_sha256: hint.master_sha256, artifact_bytes: descriptor().size_bytes,
+      observation,
+    };
+    const source = {
+      ...descriptor(), schema: "motionwright.native-av-review/3", export_token: token,
+      saved_master_technical_readback: technical,
+      saved_hybrid_timing: {status: "observed", clock: {exact_video_clock: false, audio_start_sample: -8,
+        presented_audio_samples: 49584, authored_audio_samples: 49600}},
+    };
+    expect(parseNativeAvPlayback(source, recovered)).toMatchObject({kind: "stream", savedMasterObservation: observation});
+    const reply = (patch: Record<string, unknown>) => ({
+      ...source, saved_master_technical_readback: {...technical, ...patch},
+    });
+    expect(parseNativeAvPlayback(reply({observation: {status: "unknown"}}), recovered))
+      .toMatchObject({savedMasterObservation: {status: "unknown"}});
+    const equivalentRate = {...observation, video: {...observation.video, fps_num: 60, fps_den: 2}};
+    expect(parseNativeAvPlayback(reply({observation: equivalentRate}), recovered))
+      .toMatchObject({savedMasterObservation: equivalentRate});
+    for (const patch of [
+      {project_id: "foreign"}, {generation: "foreign"}, {revision: 6}, {deliverable_id: "foreign"},
+      {mux_receipt_id: "foreign"}, {artifact_sha256: "c".repeat(64)}, {artifact_bytes: 45},
+      {observation: {...observation, verdict: "PASS"}}, {observation: {status: "unknown", video: observation.video}},
+      {observation: {...observation, video: {...observation.video, end_frame_exclusive: 30}}},
+      {observation: {...observation, audio: {...observation.audio, start_sample: null}}},
+    ]) expect(() => parseNativeAvPlayback(reply(patch), recovered)).toThrow();
+    expect(() => parseNativeAvPlayback(source, {...recovered, savedMaster: undefined})).toThrow();
+    expect(() => parseNativeAvPlayback(source, scope)).toThrow();
+  });
   it("requires a source-bound streamed reader for saved receipts and retains no prior export token",()=>{
     const recovered={...scope,exportToken:null};
     const source={...descriptor(),export_token:"00000000-0000-4000-8000-000000000002"};

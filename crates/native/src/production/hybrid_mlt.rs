@@ -788,20 +788,26 @@ fn observed_hybrid_master_stream_clock(
     }
 }
 
+pub(super) struct SavedHybridMasterDecode {
+    pub(super) observation_sha256: String,
+    pub(super) report: CompleteObservation,
+    pub(super) stream_clock: HybridMasterStreamClock,
+}
+
 /// Reopen the original bounded report without observing, decoding or rendering again.
-pub(super) fn read_saved_hybrid_master_stream_clock(
+pub(super) fn read_saved_hybrid_master_decode(
     root: &Path,
     original_result: &Value,
     original_video_path: &str,
     authored_video_frames: u64,
-) -> NativeResult<HybridMasterStreamClock> {
+) -> NativeResult<SavedHybridMasterDecode> {
     let authored_audio_samples = authored_video_frames
         .checked_mul(1_600)
         .ok_or_else(|| invalid("Saved hybrid audio clock exceeds the supported bounds"))?;
     let media = original_result
         .get("artifact")
         .ok_or_else(|| backend("Saved hybrid master has no MP4 identity"))?;
-    let (_, parsed) = read_bound_video_observation(
+    let (descriptor, parsed) = read_bound_video_observation(
         root,
         media,
         original_result,
@@ -828,10 +834,12 @@ pub(super) fn read_saved_hybrid_master_stream_clock(
             && document.get("native_input_sources") == original_result.get("native_input_sources"),
         "Saved hybrid clock report does not identify its original input and media roster",
     )?;
-    Ok(observed_hybrid_master_stream_clock(
-        document,
-        authored_audio_samples,
-    ))
+    let stream_clock = observed_hybrid_master_stream_clock(document, authored_audio_samples);
+    Ok(SavedHybridMasterDecode {
+        observation_sha256: text_at(descriptor, "/sha256")?,
+        report: parsed,
+        stream_clock,
+    })
 }
 
 pub(super) fn verify_saved_hybrid_master_stream_clock(
@@ -841,12 +849,13 @@ pub(super) fn verify_saved_hybrid_master_stream_clock(
     authored_video_frames: u64,
     authored_audio_samples: u64,
 ) -> NativeResult<()> {
-    let clock = read_saved_hybrid_master_stream_clock(
+    let clock = read_saved_hybrid_master_decode(
         root,
         original_result,
         original_video_path,
         authored_video_frames,
-    )?;
+    )?
+    .stream_clock;
     require(
         clock.authored_audio_samples == authored_audio_samples
             && clock.exact_video_clock

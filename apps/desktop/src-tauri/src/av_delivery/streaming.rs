@@ -101,18 +101,21 @@ pub(crate) struct ReviewDescriptor {
     #[serde(skip_serializing_if = "Option::is_none")]
     saved_hybrid_timing: Option<motionwright_native::production::SavedHybridTiming>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    saved_master_technical_readback:
+        Option<motionwright_native::production::SavedMasterTechnicalReadback>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     native_window: Option<bool>,
 }
 
 impl ReviewDescriptor {
-    pub(super) fn with_saved_hybrid_timing(
+    pub(super) fn with_saved_master_readback(
         mut self,
         timing: Option<motionwright_native::production::SavedHybridTiming>,
+        readback: motionwright_native::production::SavedMasterTechnicalReadback,
     ) -> Self {
-        if timing.is_some() {
-            self.schema = "motionwright.native-av-review/2";
-            self.saved_hybrid_timing = timing;
-        }
+        self.schema = "motionwright.native-av-review/3";
+        self.saved_hybrid_timing = timing;
+        self.saved_master_technical_readback = Some(readback);
         self
     }
 }
@@ -172,6 +175,7 @@ impl ReviewStream {
             max_range_bytes: MAX_RANGE_BYTES,
             media_type: "video/mp4",
             saved_hybrid_timing: None,
+            saved_master_technical_readback: None,
             native_window: (cfg!(target_os = "linux") && self.size > MAX_BROWSER_REVIEW_BYTES)
                 .then_some(true),
         }

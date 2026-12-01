@@ -7,7 +7,9 @@ use semwright_native_sdk::types::Execution;
 use std::collections::HashSet;
 
 mod delivery;
+mod technical_readback;
 pub use delivery::VerifiedSavedMasterDelivery;
+pub use technical_readback::SavedMasterTechnicalReadback;
 
 const COMMAND: &str = "driver.mlt-video.av.mux";
 const CONTEXT_KEY: &str = "original_media_reopen";
@@ -32,6 +34,7 @@ pub struct VerifiedOriginalMasterReview {
     pub(super) bytes: u64,
     pub(super) clock: (u32, u32, u64),
     pub(super) saved_hybrid_timing: Option<SavedHybridTiming>,
+    technical_readback: SavedMasterTechnicalReadback,
 }
 
 impl VerifiedOriginalMasterReview {
@@ -57,6 +60,10 @@ impl VerifiedOriginalMasterReview {
     }
     pub fn saved_hybrid_timing(&self) -> Option<SavedHybridTiming> {
         self.saved_hybrid_timing
+    }
+
+    pub fn technical_readback(&self) -> &SavedMasterTechnicalReadback {
+        &self.technical_readback
     }
 }
 
@@ -589,13 +596,16 @@ impl ProductionCoordinator {
                     .as_str()
                     .ok_or_else(|| invalid("Original video is absent"))?;
                 original.saved_hybrid_timing = Some(
-                    match super::hybrid_mlt::read_saved_hybrid_master_stream_clock(
+                    match super::hybrid_mlt::read_saved_hybrid_master_decode(
                         &original.owner_root,
                         result,
                         original_video_path,
                         original.clock.2,
                     ) {
-                        Ok(clock) => SavedHybridTiming::Observed(clock),
+                        Ok(decode) => {
+                            original.technical_readback.attach_verified_decode(&decode);
+                            SavedHybridTiming::Observed(decode.stream_clock)
+                        }
                         Err(_) => SavedHybridTiming::Unavailable,
                     },
                 );
@@ -740,6 +750,14 @@ impl ProductionCoordinator {
                     observation.frame_count,
                 ),
                 saved_hybrid_timing: None,
+                technical_readback: SavedMasterTechnicalReadback::unknown(
+                    project_id,
+                    expected,
+                    deliverable_id,
+                    selected.id,
+                    sha,
+                    bytes,
+                ),
             },
             selected,
             context,

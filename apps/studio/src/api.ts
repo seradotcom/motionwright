@@ -3272,7 +3272,7 @@ export async function prepareSavedNativeMuxReview(project:Project,deliverableId:
       deliverable_id:deliverableId,mux_receipt_id:hint.mux_receipt_id,expected_master_sha256:hint.master_sha256},
   });
   const playback=parseNativeAvPlayback(data,{
-    project,exportToken:null,deliverableId,masterSha256:hint.master_sha256,
+    project,exportToken:null,deliverableId,masterSha256:hint.master_sha256,savedMaster:hint,
     savedHybridFrameCount:hint.fps_num===30&&hint.fps_den===1?hint.frame_count:undefined,
   });
   if(playback.kind!=="stream"||!playback.url.startsWith("motionwright-media://localhost/")

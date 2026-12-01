@@ -1,4 +1,5 @@
 import type {DeliverableProfile, Project} from "./types";
+import type {SavedMasterHint} from "./savedNativeMedia";
 import {parseHybridMasterStreamClock,type HybridMasterStreamClock} from "./hybridNative";
 
 /** Expected output for the supported Native MLT mux. Actual media
@@ -23,9 +24,27 @@ export type SavedHybridTiming =
   | {status:"observed";clock:HybridMasterStreamClock}
   | {status:"unavailable"};
 
+export type SavedMasterObservation =
+  | {status: "unknown"}
+  | {
+      status: "observed";
+      method: "mlt-h264-aac-master-rec709-v1";
+      method_version: 1;
+      observation_sha256: string;
+      video: {
+        width: number; height: number; fps_num: number; fps_den: number;
+        first_frame: number; end_frame_exclusive: number; exact_clock: boolean;
+      };
+      audio: {
+        sample_rate: number; channels: number; start_sample: number;
+        presented_samples: number; authored_samples: number;
+      };
+    };
+
 export type NativeAvPlayback =
   | {kind:"bytes";bytes:Uint8Array}
   | {kind:"stream";url:string;sizeBytes:number;sha256:string;savedHybridTiming?:SavedHybridTiming;
+      savedMasterObservation?:SavedMasterObservation;
       readSmallSavedMaster?:()=>Promise<Uint8Array>;nativeWindow?:{streamToken:string}};
 
 export interface NativeAvPlaybackScope {
@@ -34,6 +53,7 @@ export interface NativeAvPlaybackScope {
   deliverableId?:string|null;
   masterSha256?:string|null;
   savedHybridFrameCount?:number;
+  savedMaster?:SavedMasterHint;
 }
 
 export const MAX_BINARY_REVIEW_BYTES=16*1024*1024;
@@ -60,6 +80,57 @@ function parseSavedHybridTiming(value:unknown,frames:number):SavedHybridTiming {
   throw new Error("The saved hybrid stream measurement is invalid.");
 }
 
+function observationRecord(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).length !== keys.length || !keys.every(key => Object.hasOwn(value, key))) {
+    throw new Error("The saved master technical observation is invalid.");
+  }
+  return value as Record<string, unknown>;
+}
+
+function parseSavedMasterObservation(
+  value: unknown, scope: NativeAvPlaybackScope, bytes: number,
+): SavedMasterObservation {
+  const data = observationRecord(value, ["schema", "project_id", "generation", "revision",
+    "deliverable_id", "mux_receipt_id", "artifact_sha256", "artifact_bytes", "observation"]);
+  const hint = scope.savedMaster;
+  if (!hint || !scope.deliverableId || scope.exportToken !== null ||
+      data.schema !== "motionwright.saved-master-technical-readback/1" ||
+      data.project_id !== scope.project.id || data.generation !== scope.project.generation ||
+      data.revision !== scope.project.revision || data.deliverable_id !== scope.deliverableId ||
+      data.mux_receipt_id !== hint.mux_receipt_id || data.artifact_sha256 !== hint.master_sha256 ||
+      data.artifact_sha256 !== scope.masterSha256 || data.artifact_bytes !== bytes) {
+    throw new Error("The technical observation belongs to another saved master.");
+  }
+  const observation = data.observation;
+  if (observation && typeof observation === "object" && "status" in observation && observation.status === "unknown") {
+    observationRecord(observation, ["status"]);
+    return {status: "unknown"};
+  }
+  const measured = observationRecord(observation,
+    ["status", "method", "method_version", "observation_sha256", "video", "audio"]);
+  const video = observationRecord(measured.video,
+    ["width", "height", "fps_num", "fps_den", "first_frame", "end_frame_exclusive", "exact_clock"]);
+  const audio = observationRecord(measured.audio,
+    ["sample_rate", "channels", "start_sample", "presented_samples", "authored_samples"]);
+  if (measured.status !== "observed" || measured.method !== "mlt-h264-aac-master-rec709-v1" ||
+      measured.method_version !== 1 || typeof measured.observation_sha256 !== "string" ||
+      !/^[0-9a-f]{64}$/.test(measured.observation_sha256) ||
+      hint.fps_num !== 30 || hint.fps_den !== 1 || !Number.isSafeInteger(hint.frame_count) ||
+      hint.frame_count < 30 || hint.frame_count > 180 ||
+      !Number.isSafeInteger(video.fps_num) || !Number.isSafeInteger(video.fps_den) ||
+      Number(video.fps_den) <= 0 || BigInt(Number(video.fps_num)) !== 30n * BigInt(Number(video.fps_den)) ||
+      video.width !== 1920 || video.height !== 1080 ||
+      video.first_frame !== 0 || video.end_frame_exclusive !== hint.frame_count ||
+      typeof video.exact_clock !== "boolean" ||
+      audio.sample_rate !== 48000 || audio.channels !== 2 || audio.authored_samples !== hint.frame_count * 1600 ||
+      !Number.isSafeInteger(audio.start_sample) || !Number.isSafeInteger(audio.presented_samples) ||
+      (audio.presented_samples as number) <= 0) {
+    throw new Error("The saved master technical observation is invalid.");
+  }
+  return measured as unknown as SavedMasterObservation;
+}
+
 /** This parses only the admitted backend response. A URL, digest or token
  * supplied by a project, receipt hint or imported asset cannot create a reader.
  * A legacy small-file binary reply retains its existing bounded IPC contract. */
@@ -72,15 +143,18 @@ export function parseNativeAvPlayback(data:unknown,scope:NativeAvPlaybackScope):
   const value=data as Record<string,unknown>;
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   const version2=value.schema==="motionwright.native-av-review/2";
+  const version3=value.schema==="motionwright.native-av-review/3";
+  const timing=version2||(version3&&Object.hasOwn(value,"saved_hybrid_timing"));
   const frameCount=scope.savedHybridFrameCount;
   const allowed=new Set(["schema","project_id","generation","revision","deliverable_id","export_token",
     "stream_token","url","sha256","size_bytes","max_range_bytes","media_type"]);
-  if(version2) allowed.add("saved_hybrid_timing");
+  if(timing) allowed.add("saved_hybrid_timing");
+  if(version3) allowed.add("saved_master_technical_readback");
   const nativeWindow=Object.hasOwn(value,"native_window");
   if(nativeWindow) allowed.add("native_window");
   if(Object.keys(value).some(key=>!allowed.has(key))||Object.keys(value).length!==allowed.size||
-    (!version2&&value.schema!=="motionwright.native-av-review/1")||
-    (version2&&(scope.exportToken!==null||frameCount===undefined||!Number.isSafeInteger(frameCount)||frameCount<30||frameCount>180))||
+    (!version2&&!version3&&value.schema!=="motionwright.native-av-review/1")||
+    (timing&&(scope.exportToken!==null||frameCount===undefined||!Number.isSafeInteger(frameCount)||frameCount<30||frameCount>180))||
     value.project_id!==scope.project.id||
     value.generation!==scope.project.generation||value.revision!==scope.project.revision||
     (scope.exportToken!==null&&value.export_token!==scope.exportToken)||
@@ -100,6 +174,9 @@ export function parseNativeAvPlayback(data:unknown,scope:NativeAvPlaybackScope):
     throw new Error("Native media playback does not match the selected original source.");
   return {kind:"stream",url:value.url as string,sizeBytes:value.size_bytes as number,sha256:value.sha256,
     ...(nativeWindow ? {nativeWindow:{streamToken:value.stream_token as string}} : {}),
-    ...(version2&&frameCount!==undefined
-      ? {savedHybridTiming:parseSavedHybridTiming(value.saved_hybrid_timing,frameCount)} : {})};
+    ...(timing&&frameCount!==undefined
+      ? {savedHybridTiming:parseSavedHybridTiming(value.saved_hybrid_timing,frameCount)} : {}),
+    ...(version3 ? {savedMasterObservation:parseSavedMasterObservation(
+      value.saved_master_technical_readback, scope, value.size_bytes as number,
+    )} : {})};
 }

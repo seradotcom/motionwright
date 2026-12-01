@@ -83,6 +83,40 @@ test("a large original requires an explicit native playback gesture and closes o
   expect(await calls(page)).toHaveLength(4);
 });
 
+test("shows observations for the selected saved master without assigning an Effect Conformance verdict", async ({page}) => {
+  await page.route("http://motionwright-media.localhost/**", route => route.abort());
+  await open(page);
+  const current = await selection(page);
+  const sha = "1".repeat(64);
+  await find(page).click();
+  await expect.poll(async () => (await calls(page)).length).toBe(1);
+  await resolve(page, 1, inventory(current, sha));
+  await choose(page).click();
+  await expect.poll(async () => (await calls(page)).length).toBe(2);
+  await resolve(page, 2, {
+    ...descriptor(current, sha, 1000), schema: "motionwright.native-av-review/3",
+    saved_master_technical_readback: {
+      schema: "motionwright.saved-master-technical-readback/1",
+      project_id: current.projectId, generation: current.generation, revision: current.revision,
+      deliverable_id: current.deliverableId, mux_receipt_id: receipt, artifact_sha256: sha, artifact_bytes: 1000,
+      observation: {
+        status: "observed", method: "mlt-h264-aac-master-rec709-v1", method_version: 1,
+        observation_sha256: "2".repeat(64),
+        video: {width: 1920, height: 1080, fps_num: 30, fps_den: 1, first_frame: 0, end_frame_exclusive: 120, exact_clock: true},
+        audio: {sample_rate: 48000, channels: 2, start_sample: 0, presented_samples: 191984, authored_samples: 192000},
+      },
+    },
+  });
+  const readback = page.getByRole("group", {name: "Saved original technical observation"});
+  await expect(readback).toContainText("1920 × 1080");
+  await expect(readback).toContainText("191984 presented samples");
+  await expect(readback).toContainText("192000 authored samples");
+  await expect(readback).toContainText("Effect Conformance · UNKNOWN");
+  await page.evaluate(value => window.__NATIVE_AV_AUDIO_QC__.setSelection(value), {...current, revision: current.revision + 1});
+  await expect(readback).toHaveCount(0);
+  expect((await calls(page)).map(call => call.command)).toEqual(["native_av_saved_master_inventory", "review_native_av_master"]);
+});
+
 test("late and foreign saved-media discovery cannot populate a changed source",async({page})=>{
   await open(page);const current=await selection(page);
   await find(page).click();await expect.poll(async()=>(await calls(page)).length).toBe(1);

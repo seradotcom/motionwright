@@ -755,6 +755,167 @@ fn saved_hybrid_master_keeps_closed_budget_clock_source_and_original_history() {
     }
 }
 
+/// Construct metadata for the synthetic custody bytes above. The pinned parser
+/// validates this wire report. No decoder is run and no pixel claim is made.
+fn synthetic_hybrid_decode_report(fixture: &Fixture) -> Value {
+    use semwright_video_domain::native_observation::{
+        DecodedPng, MLT_DIRECT_AV_RECIPE, MLT_DIRECT_AV_SOURCE_POLICY, ObservationProfile,
+        READBACK_FILTER_LEFT, rgba_roster_digest,
+    };
+
+    let output = &fixture.coordinator.client.connection().output_root;
+    let pin = |path: &str, sha: &Value| {
+        let bytes = fs::metadata(output.join(path)).unwrap().len();
+        json!({"root":"output","path":path,"sha256":sha,"bytes":bytes})
+    };
+    let video_pin = pin("original.mkv", &fixture.data["video_sha256"]);
+    let audio_pin = pin("original.wav", &fixture.data["audio_sha256"]);
+    let mut binding = video_pin.clone();
+    binding["source_kind"] = json!("verified_ffv1_video_source_bytes");
+    binding["source_first_frame"] = json!(0);
+
+    let count = fixture.context.args["frame_count"].as_u64().unwrap();
+    let color = json!({"matrix":1,"range":1,"primaries":1,"transfer":1});
+    let pngs = (0..count)
+        .map(|index| DecodedPng {
+            file: format!("decoded-{index:06}.png"),
+            bytes: 100,
+            sha256: "a".repeat(64),
+            rgba_sha256: "b".repeat(64),
+            alpha_min: 255,
+            alpha_max: 255,
+        })
+        .collect::<Vec<_>>();
+    let frames = pngs.iter().enumerate().map(|(index, png)| {
+        json!({
+            "index":index,"pts":index,"duration":1,"time_base_num":1,"time_base_den":30,
+            "canonical_residual_num":"0","canonical_residual_den":"900",
+            "presentation":{"sample_aspect_ratio":"1:1","interlaced_frame":0,"top_field_first":0,
+                "repeat_pict":0,"crop_top":0,"crop_bottom":0,"crop_left":0,"crop_right":0},
+            "width":1920,"height":1080,"pixel_format":"yuv420p","chroma_location":"left",
+            "color":color,"side_data_types":[],"file":png.file,"png_sha256":png.sha256,
+            "png_bytes":png.bytes,"rgba_sha256":png.rgba_sha256,"alpha_min":255,"alpha_max":255
+        })
+    }).collect::<Vec<_>>();
+    let samples = count * 1_600;
+    let audio_frame_count = samples.div_ceil(1024);
+    let audio_frames = (0..audio_frame_count)
+        .map(|index| {
+            json!({
+                "index":index,"pts":index*1024,"duration":1024,"nb_samples":1024,
+                "sample_format":"fltp","channels":2,"channel_layout":"stereo"
+            })
+        })
+        .collect::<Vec<_>>();
+
+    json!({
+        "schema":"semwright.mlt-complete-frame-observation/2",
+        "observation_profile":ObservationProfile::MltH264AacMaster.wire_name(),
+        "source_binding":binding,"native_input_sources":[video_pin,audio_pin],
+        "artifact":fixture.data["artifact"],
+        "source_policy":MLT_DIRECT_AV_SOURCE_POLICY,"color_recipe":MLT_DIRECT_AV_RECIPE,"encoder_filter":null,
+        "decoder":{"name":"FFmpeg","version":"ffmpeg version synthetic","executable_sha256":"c".repeat(64)},
+        "probe":{"name":"ffprobe","version":"synthetic","executable_sha256":"d".repeat(64),
+            "libraries":[{"name":"libavcodec","major":60,"minor":31,"micro":102}]},
+        "stream":{"index":0,"codec":"h264","width":1920,"height":1080,
+            "pixel_format":"yuv420p","chroma_location":"left","side_data_types":[],
+            "time_base_num":1,"time_base_den":30,"fps_num":30,"fps_den":1,
+            "r_frame_rate_num":30,"r_frame_rate_den":1,
+            "color":color,"start_pts":0,"duration_ts":count,
+            "presentation":{"sample_aspect_ratio":"1:1","field_order":"progressive"}},
+        "audio_stream":{"index":1,"codec":"aac","sample_format":"fltp","sample_rate":48000,
+            "channels":2,"channel_layout":"stereo","time_base_num":1,"time_base_den":48000,
+            "start_pts":0,"duration_ts":samples-1,"frame_count":audio_frame_count,
+            "decoded_sample_count":audio_frame_count*1024,"frames":audio_frames},
+        "video_streams":1,"audio_streams":1,"canonical_fps_num":30,"canonical_fps_den":1,
+        "frame_count":count,"first_frame":0,"end_frame_exclusive":count,"exact_clock":true,
+        "clock_scope":"decoded-video-frames",
+        "clock_observation":{"exact_pts":true,"exact_durations":true,"exact_endpoint":true,
+            "endpoint_pts":count,"endpoint_basis":"max-observed-frame-pts-plus-duration",
+            "canonical_endpoint_residual_num":"0","canonical_endpoint_residual_den":"900"},
+        "frames":frames,"frame_path_prefix":"original.mp4.",
+        "rgba_conversion":"ffmpeg-explicit-bt709-limited-to-bt709-rgb-full-no-transfer-change",
+        "rgba_filter":READBACK_FILTER_LEFT,"rgba_transfer":"bt709-nonlinear","rgba_bytes_per_frame":8_294_400,
+        "rgba_sequence_sha256":rgba_roster_digest(&pngs).unwrap(),
+        "rgba_sequence_algorithm":"motionwright.native-rgba-sequence/1-nul+index-u64be+rgba-sha256-bytes",
+        "retained_png_bytes":count*100,"alpha_min":255,"alpha_max":255,"all_pixels_opaque":true,
+        "authority_scope":"observed data only; original Host/Store/provider-generation/job/source closure is required externally"
+    })
+}
+
+#[test]
+fn saved_hybrid_technical_readback_uses_the_original_closed_report_and_rejects_changed_bytes() {
+    let fixture = Fixture::hybrid();
+    let output = &fixture.coordinator.client.connection().output_root;
+    let report_name = "original.mp4.color-observation.json";
+    let report_path = output.join(report_name);
+    let report = synthetic_hybrid_decode_report(&fixture);
+    let bytes = serde_json::to_vec(&report).unwrap();
+    let sha256 = hex::encode(Sha256::digest(&bytes));
+    fs::write(&report_path, &bytes).unwrap();
+    let receipt = fixture.seed(|_, result| {
+        let data = &mut result["result"]["data"];
+        data["native_input_sources"] = report["native_input_sources"].clone();
+        data["color_observation"] = json!({
+            "root": "output", "path": report_name, "sha256": sha256, "bytes": bytes.len()
+        });
+    });
+    let receipts = fixture
+        .service
+        .production_receipts(fixture.project.id, 256)
+        .unwrap();
+    let review = fixture.recover(receipt.id).unwrap();
+    let readback = serde_json::to_value(review.technical_readback()).unwrap();
+    assert_eq!(readback["mux_receipt_id"], json!(receipt.id));
+    assert_eq!(
+        readback["artifact_sha256"],
+        fixture.data["artifact"]["sha256"]
+    );
+    assert_eq!(
+        readback["observation"],
+        json!({
+            "status":"observed","method":"mlt-h264-aac-master-rec709-v1","method_version":1,
+            "observation_sha256":sha256,
+            "video":{"width":1920,"height":1080,"fps_num":30,"fps_den":1,
+                "first_frame":0,"end_frame_exclusive":180,"exact_clock":true},
+            "audio":{"sample_rate":48000,"channels":2,"start_sample":0,
+                "presented_samples":287_999,"authored_samples":288_000}
+        })
+    );
+
+    // A same-length byte change must invalidate the readback without consuming
+    // or disqualifying the separately authenticated original review selection.
+    let mut changed = report;
+    changed["audio_stream"]["duration_ts"] = json!(288_000);
+    let changed = serde_json::to_vec(&changed).unwrap();
+    assert_eq!(bytes.len(), changed.len());
+    fs::write(&report_path, changed).unwrap();
+    let reopened = fixture.recover(receipt.id).unwrap();
+    assert_eq!(
+        serde_json::to_value(reopened.technical_readback()).unwrap()["observation"],
+        json!({"status":"unknown"})
+    );
+    assert!(matches!(
+        reopened.saved_hybrid_timing(),
+        Some(SavedHybridTiming::Unavailable)
+    ));
+    assert_eq!(
+        fixture
+            .service
+            .production_receipts(fixture.project.id, 256)
+            .unwrap(),
+        receipts
+    );
+    assert_eq!(
+        fixture
+            .coordinator
+            .client
+            .execute_calls
+            .load(Ordering::SeqCst),
+        0
+    );
+}
+
 #[test]
 fn saved_hybrid_master_requires_its_retained_clock_report_only_for_delivery() {
     let fixture = Fixture::hybrid();
@@ -781,6 +942,21 @@ fn saved_hybrid_master_requires_its_retained_clock_report_only_for_delivery() {
     assert_eq!(
         serde_json::to_value(review.saved_hybrid_timing()).unwrap(),
         json!({"status":"unavailable"})
+    );
+    let technical = serde_json::to_value(review.technical_readback()).unwrap();
+    assert_eq!(
+        technical,
+        json!({
+            "schema":"motionwright.saved-master-technical-readback/1",
+            "project_id":fixture.project.id,
+            "generation":fixture.project.generation,
+            "revision":fixture.project.revision,
+            "deliverable_id":fixture.project.deliverables[0].id,
+            "mux_receipt_id":selected.id,
+            "artifact_sha256":hex::encode(Sha256::digest(&fixture.bytes)),
+            "artifact_bytes":fixture.bytes.len(),
+            "observation":{"status":"unknown"}
+        })
     );
     let error = fixture.qualify(selected.id).err().unwrap();
     assert!(

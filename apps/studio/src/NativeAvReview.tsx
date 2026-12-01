@@ -1,7 +1,7 @@
 import { CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { pauseLocalMedia, useLocalMediaElement } from "./audioReviewPlayback";
-import type {NativeAvPlayback,SavedHybridTiming} from "./nativeAvMedia";
+import type {NativeAvPlayback,SavedHybridTiming,SavedMasterObservation} from "./nativeAvMedia";
 import {streamClockIssue,type HybridMasterStreamClock} from "./hybridNative";
 import type {SavedMasterHint} from "./savedNativeMedia";
 import { closeNativeAvPlayback, openNativeAvPlayback, readNativeAvAudioQc, prepareVerifiedNativeAvReview, prepareSavedNativeAvReview, prepareSavedNativeMuxReview, readNativeAudioQcReceiptInventory, readNativeAudioQcReceipt } from "./api";
@@ -76,9 +76,10 @@ export default function NativeAvReview({
   const playback: PlaybackState = storedPlayback?.key === readKey ? storedPlayback.value : { kind: "loading" };
   const setPlayback = (value: PlaybackState) => storePlayback({ key: readKey, value });
   const [storedTiming, storeTiming] = useState<{
-    identity: string; readKey: string; timing?: SavedHybridTiming;
+    identity: string; readKey: string; timing?: SavedHybridTiming; observation?: SavedMasterObservation;
   } | null>(null);
   const savedHybridTiming = storedTiming?.identity===timingKey ? storedTiming.timing : undefined;
+  const savedObservation = storedTiming?.readKey === readKey ? storedTiming.observation : undefined;
   const deliverySourceConfirmed = initialHybridClock !== undefined || storedTiming?.readKey === readKey;
   const clockIssue = savedHybridTiming?.status==="unavailable"
     ? "The saved MP4’s original timing report could not be verified."
@@ -130,7 +131,8 @@ export default function NativeAvReview({
         if (!isCurrent()) return;
         if(source.kind==="stream"){
           if (muxReceiptHint) {
-            storeTiming({ identity: timingKey, readKey, timing: source.savedHybridTiming });
+            storeTiming({ identity: timingKey, readKey, timing: source.savedHybridTiming,
+              observation: source.savedMasterObservation });
           }
           const readSmallSavedMaster = source.readSmallSavedMaster;
           const { nativeWindow, sha256: originalSha } = source;
@@ -324,6 +326,19 @@ export default function NativeAvReview({
           : "Independent media review · not timeline-synchronized"}</span>
       </div>
       {clockIssue&&<p className="delivery-truth-note" role="status"><strong>Review only.</strong> {clockIssue}</p>}
+      {savedObservation && <div className="delivery-truth-note" role="group" aria-label="Saved original technical observation">
+        <strong>Saved original technical observation</strong>
+        {savedObservation.status === "observed" ? <>
+          <p>{savedObservation.video.width} × {savedObservation.video.height} · {savedObservation.video.fps_num}/{savedObservation.video.fps_den} fps
+            {" · "}{savedObservation.video.end_frame_exclusive - savedObservation.video.first_frame} decoded frames
+            {" · "}{savedObservation.video.exact_clock ? "Exact video clock" : "Video clock differs from the saved cut"}</p>
+          <p>{savedObservation.audio.sample_rate} Hz · {savedObservation.audio.channels} channels
+            {" · "}Starts at sample {savedObservation.audio.start_sample}
+            {" · "}{savedObservation.audio.presented_samples} presented samples
+            {" · "}{savedObservation.audio.authored_samples} authored samples</p>
+        </> : <p>A complete decode observation is unavailable for this saved master.</p>}
+        <span className="status-pill status-unknown">Effect Conformance · UNKNOWN</span>
+      </div>}
       {!embedded && !muxReceiptHint && <NativeAudioQcReview project={project} selection={receiptHint ? {kind:"receipt",hint:receiptHint} : { kind: "session", exportToken }}
         deliverableId={deliverableId} masterSha256={masterSha256} />}
     </div>

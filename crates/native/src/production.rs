@@ -77,7 +77,7 @@ pub use motion_canvas_window::{
 };
 pub use saved_media::{
     SavedHybridTiming, SavedMasterReceiptHint, SavedMasterReceiptInventory,
-    VerifiedOriginalMasterReview, VerifiedSavedMasterDelivery,
+    SavedMasterTechnicalReadback, VerifiedOriginalMasterReview, VerifiedSavedMasterDelivery,
 };
 pub use saved_motion::{
     RecoveredMotionCapture, SavedMotionCaptureHint, SavedMotionCaptureInventory,
