@@ -1,5 +1,5 @@
 import ClaimSourceEditor from "./ClaimSourceEditor";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Change, Project } from "./types";
 import { bootstrap, projectHistory } from "./api";
 import {
@@ -63,6 +63,9 @@ export default function BriefWorkspace(props: Props) {
 function BriefEditor({ project, commit, commitClaim }: Props) {
   const scope = briefDraftScope(project);
   const heading = useRef<HTMLHeadingElement>(null);
+  const outcomeHeading = useRef<HTMLHeadingElement>(null);
+  const outcomeLauncher = useRef<HTMLButtonElement | null>(null);
+  const resumeFieldId = useRef<string | null>(null);
   const [initial] = useState(() => readRecovery(project));
   const [draft, setDraft] = useState(initial.draft);
   const draftRef = useRef(draft), projectRef = useRef(project), sessionId = useRef(initial.sessionId);
@@ -82,6 +85,20 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
   const submitted = useRef<BriefSubmission | null>(null);
   const conflicts = briefDraftConflicts(draft, project);
   const contentLocked = project.locks.some(lock => lock.resource === "project:" + project.id && lock.kind === "content");
+
+  useLayoutEffect(() => {
+    if (resumeFieldId.current) {
+      const target = document.getElementById(resumeFieldId.current);
+      resumeFieldId.current = null;
+      target?.focus();
+      return;
+    }
+    if (outcomeReview && outcomeLauncher.current) {
+      const launcher = outcomeLauncher.current;
+      outcomeLauncher.current = null;
+      if (document.activeElement === launcher || document.activeElement === document.body) outcomeHeading.current?.focus();
+    }
+  }, [draft, outcomeReview]);
 
   function refreshCopies() {
     try {
@@ -252,8 +269,9 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
       if (mounted.current) setPending(false);
     }
   }
-  async function inspectOutcome() {
+  async function inspectOutcome(launcher: HTMLButtonElement) {
     if (inFlight.current || reviewingOutcome || !briefHasUnconfirmedSubmission(draftRef.current)) return;
+    const startedWithFocus = document.activeElement === launcher;
     setReviewingOutcome(true); setOutcomeReview(null); setError(null);
     try {
       const review = await inspectBriefOutcome(draftRef.current, projectRef.current, {
@@ -268,6 +286,7 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
       if (!mounted.current) return;
       if (!briefOutcomeReviewMatches(draftRef.current, projectRef.current, review))
         throw new Error("The Brief attempt or selected Project changed during inspection. Inspect the current state again.");
+      if (startedWithFocus) outcomeLauncher.current = launcher;
       setOutcomeReview(review);
     } catch (reason) {
       if (mounted.current) setError(reason instanceof Error ? reason.message : String(reason));
@@ -290,6 +309,10 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
       submitted.current = null; originalReply.current = null;
       const cached = liveDrafts.get(scope);
       if (cached) { delete cached.originalReply; delete cached.recoveryError; }
+      const submittedFields = before.pending?.fields ?? [];
+      const conflict = briefDraftConflicts(next, projectRef.current).find(item => submittedFields.includes(item.field));
+      const field = conflict?.field ?? submittedFields[0];
+      if (field) resumeFieldId.current = fieldId(field) + (conflict ? "-conflict" : "");
       replace(next, false); setBackupError(null); backupFailure.current = null;
       setOutcomeReview(null); refreshCopies(); setError(null);
       setNotice("The earlier unconfirmed attempt remains in a separate recovery copy. Your current input is available for a new explicit save; nothing was retried or acknowledged.");
@@ -332,6 +355,25 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
       aria-invalid={conflicts.some(conflict => conflict.field === field)} onChange={event => edit(field, event.target.value)}/>
   </label>;
   const earlierCopies = entries.filter(entry => entry.value.sessionId !== sessionId.current);
+  const pendingBrief = draft.pending;
+  const reviewedFields = pendingBrief && outcomeReview ? pendingBrief.fields.map(field => {
+    const sent = pendingBrief.values[field]!;
+    const saved = field === "title" ? outcomeReview.project.title : outcomeReview.project.brief[field];
+    return {
+      field, sent: fieldText(sent), saved: fieldText(saved),
+      highlight: JSON.stringify(sent) !== JSON.stringify(saved) || draft.fields[field].intent === true,
+    };
+  }) : [];
+  const otherReviewedFields = reviewedFields.filter(field => !field.highlight);
+  const renderReviewedField = ({ field, sent, saved }: (typeof reviewedFields)[number]) => (
+    <div className="brief-outcome-field" key={field}>
+      <h4>{BRIEF_FIELD_LABELS[field]}</h4>
+      <dl className="brief-compare-values">
+        <div><dt>Submitted</dt><dd>{sent || "(empty)"}</dd></div>
+        <div><dt>Saved now</dt><dd>{saved || "(empty)"}</dd></div>
+      </dl>
+    </div>
+  );
 
   return <div className="workspace-scroll document-view brief-workspace" onKeyDown={event => {
     const target = event.target instanceof HTMLElement ? event.target : null;
@@ -347,27 +389,37 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
     {draft.pending?.outcome === "NOT_SENT" && <p role="status" aria-label="Brief change not sent">
       The last Brief preparation was not sent. Retry local backup, then save explicitly when ready.
     </p>}
-    {briefHasUnconfirmedSubmission(draft) && draft.pending && <section className="production-notice" role="region" aria-label="Unconfirmed brief submission">
+    {briefHasUnconfirmedSubmission(draft) && draft.pending && <section className="production-notice brief-unconfirmed" role="region" aria-label="Unconfirmed brief submission">
       <strong>Unconfirmed Brief change from r{draft.pending.revision}</strong>
-      <p>The original reply was not confirmed. The saved state may contain the change. Your sent values and later input remain available; nothing is replayed automatically.</p>
+      <p>Read the saved Brief before sending another change. The submitted values and your later draft remain available.</p>
       {draft.pending.diagnostic && <p role="status">{draft.pending.diagnostic}</p>}
-      <button className="button compact" type="button" disabled={pending || reviewingOutcome}
-        onClick={() => window.location.reload()}>Reload to inspect saved Brief revision</button>
-      <button className="button compact" type="button" disabled={pending || reviewingOutcome}
-        onClick={() => void inspectOutcome()}>Read saved Brief and history</button>
-      {outcomeReview && <section aria-label="Saved Brief outcome review">
-        <p>Read saved revision r{outcomeReview.project.revision} and {outcomeReview.events.length} consecutive history records.</p>
+      <div className="brief-review-actions">
+        <button className="button compact" type="button" disabled={pending} aria-disabled={reviewingOutcome}
+          onClick={event => void inspectOutcome(event.currentTarget)}>
+          {reviewingOutcome ? "Reading saved Brief…" : "Read saved Brief and history"}
+        </button>
+        <button className="button compact" type="button" disabled={pending || reviewingOutcome}
+          onClick={() => window.location.reload()}>Reload to inspect saved Brief revision</button>
+      </div>
+      {outcomeReview && <section className="brief-outcome-review" aria-label="Saved Brief outcome review">
+        <h3 ref={outcomeHeading} tabIndex={-1}>Saved Brief outcome review</h3>
+        <p>Read saved revision r{outcomeReview.project.revision} and {outcomeReview.events.length} consecutive history {outcomeReview.events.length === 1 ? "record" : "records"}.</p>
         <p>{outcomeReview.matchingValueRevisions.length
           ? "History contains matching values at " + outcomeReview.matchingValueRevisions.map(value => "r" + value).join(", ") + "."
           : "No matching change values occur in the inspected history."}
           {" "}This observation does not identify or acknowledge the earlier request.</p>
-        <dl>{draft.pending.fields.map(field => <div key={field}>
-          <dt>{BRIEF_FIELD_LABELS[field]} · submitted</dt><dd style={{ whiteSpace: "pre-wrap" }}>{fieldText(draft.pending!.values[field]!) || "(empty)"}</dd>
-          <dt>{BRIEF_FIELD_LABELS[field]} · saved now</dt><dd style={{ whiteSpace: "pre-wrap" }}>{fieldText(field === "title"
-            ? outcomeReview.project.title : outcomeReview.project.brief[field]) || "(empty)"}</dd>
-        </div>)}</dl>
-        <details><summary>Inspected revision history</summary><ol>{outcomeReview.events.map(event =>
-          <li key={event.revision}>r{event.revision} · {event.change.type} · {event.created_at}</li>)}</ol></details>
+        {reviewedFields.filter(field => field.highlight).map(renderReviewedField)}
+        {otherReviewedFields.length > 0 && <details className="brief-outcome-history">
+          <summary>{otherReviewedFields.length === reviewedFields.length ? "Submitted fields" : "Other submitted fields"}</summary>
+          {otherReviewedFields.map(renderReviewedField)}
+        </details>}
+        <details className="brief-outcome-history"><summary>Inspected revision history</summary>
+          <ol role="list">{outcomeReview.events.map(event => <li key={event.revision}>
+            <strong>r{event.revision}</strong>
+            <span>{event.change.type.replaceAll("_", " ")}</span>
+            <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</time>
+          </li>)}</ol>
+        </details>
         {!briefOutcomeReviewMatches(draft, project, outcomeReview) && <p role="status">The selected state changed. Read its current history again.</p>}
         <button className="button compact" type="button"
           disabled={pending || reviewingOutcome || !briefOutcomeReviewMatches(draft, project, outcomeReview)}
@@ -388,7 +440,10 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
       </div>)}
       {earlierCopies.length > 0 && <details><summary>{earlierCopies.length} earlier brief recovery {earlierCopies.length === 1 ? "copy" : "copies"}</summary>
         {earlierCopies.map(entry => <div key={entry.key} className="sheet-actions">
-          <span>{new Date(entry.value.updatedAt).toLocaleString()} · {entry.value.draft ? "local draft" : "clean checkpoint, no pending input"}</span>
+          <div className="brief-recovery-copy">
+            <strong>{entry.value.draft ? "Local draft" : "Clean checkpoint"}</strong>
+            <span>{new Date(entry.value.updatedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</span>
+          </div>
           {entry.value.draft && <button className="button compact" type="button" disabled={pending || briefHasUnconfirmedSubmission(draft)} aria-label={"Restore brief draft " + entry.value.sessionId}
             onClick={() => restore(entry)}>Restore copy</button>}
           <button className="button compact" type="button" disabled={pending} aria-label={"Discard brief draft " + entry.value.sessionId}
@@ -398,12 +453,14 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
     </section>}
     {conflicts.length > 0 && <section className="production-notice" role="region" aria-label="Brief conflicts">
       <strong>Review overlapping brief changes</strong><p>Your input has been kept. Resolve only the affected fields; nothing here commits a change.</p>
-      {conflicts.map(conflict => <section key={conflict.field} aria-label={BRIEF_FIELD_LABELS[conflict.field] + " conflict"}>
-        <h3>{BRIEF_FIELD_LABELS[conflict.field]}</h3>
+      {conflicts.map(conflict => <section className="brief-conflict-field" key={conflict.field} aria-label={BRIEF_FIELD_LABELS[conflict.field] + " conflict"}>
+        <h3 id={fieldId(conflict.field) + "-conflict"} tabIndex={-1}>{BRIEF_FIELD_LABELS[conflict.field]}</h3>
         {conflict.futureRevision && <p>This recovered field came from a later revision. Check the current project before choosing its new base.</p>}
-        <dl><dt>Draft started from</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{fieldText(conflict.before) || "(empty)"}</dd>
-          <dt>Saved now · r{project.revision}</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{fieldText(conflict.current) || "(empty)"}</dd>
-          <dt>Your draft</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{draft.fields[conflict.field].raw || "(empty)"}</dd></dl>
+        <dl className="brief-compare-values">
+          <div><dt>Draft started from</dt><dd>{fieldText(conflict.before) || "(empty)"}</dd></div>
+          <div><dt>Saved at r{project.revision}</dt><dd>{fieldText(conflict.current) || "(empty)"}</dd></div>
+          <div><dt>Your draft</dt><dd>{draft.fields[conflict.field].raw || "(empty)"}</dd></div>
+        </dl>
         <div className="sheet-actions">
           <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Keep saved {BRIEF_FIELD_LABELS[conflict.field]}</button>
           <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my draft {BRIEF_FIELD_LABELS[conflict.field]}</button>

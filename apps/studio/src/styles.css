@@ -1819,6 +1819,69 @@ select:focus {
 }
 
 .brief-workspace { container-type: inline-size; }
+.brief-unconfirmed,
+.brief-outcome-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.brief-unconfirmed > strong { font-size: 13px; }
+.brief-unconfirmed p,
+.brief-outcome-review :is(h3, h4),
+.brief-conflict-field h3 { margin: 0; }
+.brief-outcome-review,
+.brief-conflict-field { border-block-start: 1px solid var(--border-soft); padding-block-start: 12px; }
+.brief-outcome-review h3,
+.brief-conflict-field h3 {
+  width: fit-content;
+  font-size: 15px;
+  scroll-margin-block: 12px;
+}
+.brief-outcome-review h3:focus-visible,
+.brief-conflict-field h3:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.brief-outcome-field h4 { margin-block: 4px 6px; font-size: 13px; }
+.brief-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.brief-unconfirmed .button,
+.brief-conflict-field .button {
+  align-self: flex-start;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+.brief-compare-values {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  margin-block: 6px 10px;
+}
+.brief-compare-values > div {
+  min-inline-size: 0;
+  padding: 8px 10px;
+  border-radius: var(--control-radius);
+  background: var(--surface-1);
+}
+.brief-compare-values dt { color: var(--muted); font-size: 12px; font-weight: 550; }
+.brief-compare-values dd { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.brief-outcome-history {
+  border-block: 1px solid var(--border-soft);
+  margin-block: 2px;
+}
+.brief-outcome-history summary { min-block-size: 44px; padding-block: 12px; cursor: pointer; }
+.brief-outcome-history ol { margin: 0 0 8px; padding: 0; list-style: none; }
+.brief-outcome-history li,
+.brief-recovery-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.brief-outcome-history li { padding-block: 4px; }
+.brief-outcome-history time,
+.brief-recovery-copy span { color: var(--muted); font-size: 12px; }
 .brief-recovery-limits { margin-block: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .brief-recovery-limits summary { cursor: pointer; }
 .brief-recovery-limits p { margin: 6px 0 0; }
