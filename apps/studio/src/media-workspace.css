@@ -177,7 +177,9 @@
 }
 .media-detail dl > div:last-child { border-block-end: 1px solid var(--border-soft); }
 .media-detail .media-file-type { font: .75rem var(--font-mono); }
-.media-detail :is(.media-preview-launcher, .media-back, .media-missing-original .button) { min-block-size: 44px; }
+.media-detail :is(.media-preview-launcher, .media-dependency-launcher, .media-back, .media-missing-original .button) {
+  min-block-size: 44px;
+}
 
 @container (max-width: 570px) {
   .media-filters { gap: 8px; }
