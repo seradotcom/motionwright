@@ -72,6 +72,11 @@ export interface FileImportReceipt {
   project: Project;
   replayed: boolean;
 }
+export interface FileImportResult {
+  project: Project;
+  retained: RetainedFileImport;
+  receipt: FileImportReceipt;
+}
 export type FileImportStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 export interface FileImportTransport {
   prepare(request: FileImportPrepareRequest): Promise<unknown>;
@@ -447,7 +452,7 @@ async function currentAfterReceipt(receipt: FileImportReceipt, visible: Project,
 
 export async function importFileWithRetention(
   project: Project, input: FileImportInput, port: FileImportTransport, storage?: FileImportStorage,
-): Promise<{ project: Project; retained: RetainedFileImport }> {
+): Promise<FileImportResult> {
   assertNoFileImport(project.id, storage);
   const originalInput = savedInput(input);
   const request = { ...stamp({ project_id: project.id, generation: project.generation, revision: project.revision }), ...originalInput };
@@ -469,7 +474,7 @@ export async function importFileWithRetention(
     { ...recoveryRequest(original), path: original.preparation.path, effect_grant: token }), original);
   const current = await currentAfterReceipt(receipt, project, port);
   // The caller clears only after its existing mutation coordinator publishes current.
-  return { project: current, retained };
+  return { project: current, retained, receipt };
 }
 
 export async function recoverFileImportWithRetention(
