@@ -49,26 +49,13 @@ function describeVisualGroup(field: VisualDraftField, raw: string): string {
     if (field === "palette" || field === "type_tokens") return (values as VisualToken[])
       .map(token => (token.name || "(unnamed token)") + ": " + (token.value || "(empty value)")).join("\n");
     if (field === "fonts") return (values as FontRight[]).map(font => (font.family || "(unnamed font)")
-      + " · rights: " + font.rights_status + "\n" + (font.source || "No source reference")).join("\n\n");
+      + "\nRights " + font.rights_status + "\n" + (font.source || "No source reference")).join("\n\n");
     return (values as VisualLanguageInput["motion_grammar"]).map(verb => (verb.name || "(unnamed motion)")
-      + " · " + (String(verb.duration_ms) || "(empty duration)") + " ms · reduced motion: "
-      + verb.reduced_motion.replaceAll("_", " ") + "\n" + (verb.meaning || "(empty meaning)")).join("\n\n");
+      + "\nDuration " + (String(verb.duration_ms) ? verb.duration_ms + " ms" : "not entered")
+      + "\nReduced motion " + verb.reduced_motion.replaceAll("_", " ") + "\n" + (verb.meaning || "(empty meaning)")).join("\n\n");
   } catch { return raw; }
 }
 
-const VISUAL_RECOVERY_STYLES = `
-.visual-draft-status {display:grid;gap:8px;font-size:11px;line-height:1.5;overflow-wrap:anywhere;}
-.visual-draft-status p {margin:0;}
-.visual-draft-status .production-notice,.visual-draft-status .production-error {padding:9px;}
-.visual-draft-status details {border:1px solid var(--border);border-radius:6px;padding:8px;background:var(--surface-2);}
-.visual-draft-status summary {cursor:pointer;font-weight:600;}
-.visual-draft-status details>div {border-top:1px solid var(--border-soft);margin-top:8px;padding-top:8px;}
-.visual-draft-status .visual-recovery-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:7px;}
-.visual-draft-status .button {white-space:normal;text-align:left;min-height:30px;}
-.visual-draft-status dl {display:grid;gap:5px;margin:8px 0;}
-.visual-draft-status dt {color:var(--muted);font-size:10px;}
-.visual-draft-status dd {margin:0;white-space:pre-wrap;max-height:180px;overflow:auto;}
-`;
 function recoverVisualDraft(project: Project) {
   const scope = visualDraftScope(project);
   let copies: ReturnType<typeof readVisualRecoveries> = { entries: [], unreadable: [], limited: false };
@@ -371,7 +358,6 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
         </div>
       </div>
 
-      <style>{VISUAL_RECOVERY_STYLES}</style>
       <div className="visual-draft-status">
         {dirty && <p role="status">{pending && buffer.awaiting
           ? "Saving this visual snapshot. You can keep editing."
@@ -409,7 +395,10 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
             </div>
           </div>)}
           {earlier.map(entry => <div key={entry.key}>
-            <p>{new Date(entry.value.updatedAt).toLocaleString()} · {entry.value.draft ? "local visual input" : "clean checkpoint"}</p>
+            <p className="visual-recovery-meta">
+              <strong>{entry.value.draft ? "Local visual input" : "Clean checkpoint"}</strong>
+              <span>{new Date(entry.value.updatedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</span>
+            </p>
             <div className="visual-recovery-actions">
               {entry.value.draft && <button className="button compact" type="button" disabled={pending} onClick={() => restore(entry)}
                 aria-label={"Restore visual draft " + entry.value.writerId}>Restore copy</button>}
@@ -447,12 +436,14 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
           <button className="button compact" type="button" onClick={() => window.location.reload()}>Reload and review saved visual system</button>
         </section>}
         {conflicts.map(conflict => <section className="production-notice" role="region" aria-label={"Visual conflict: " + VISUAL_FIELD_LABELS[conflict.field]} key={conflict.field}>
-          <strong>Review {VISUAL_FIELD_LABELS[conflict.field]}</strong>
+          <strong>{VISUAL_FIELD_LABELS[conflict.field]}</strong>
           <p>{conflict.futureRevision ? "This input came from a later revision. Choose how to apply it to the currently open revision."
             : "The saved project and your draft both changed this group. Choose which values to keep."}</p>
-          <dl><dt>Before</dt><dd>{describeVisualGroup(conflict.field, conflict.before)}</dd>
-            <dt>Saved now</dt><dd>{describeVisualGroup(conflict.field, conflict.current)}</dd>
-            <dt>Your input</dt><dd>{describeVisualGroup(conflict.field, conflict.proposed)}</dd></dl>
+          <dl className="visual-draft-comparison">
+            <div><dt>Before</dt><dd>{describeVisualGroup(conflict.field, conflict.before)}</dd></div>
+            <div><dt>Saved now</dt><dd>{describeVisualGroup(conflict.field, conflict.current)}</dd></div>
+            <div><dt>Your input</dt><dd>{describeVisualGroup(conflict.field, conflict.proposed)}</dd></div>
+          </dl>
           <div className="visual-recovery-actions">
             <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Use saved {VISUAL_FIELD_LABELS[conflict.field]}</button>
             <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my {VISUAL_FIELD_LABELS[conflict.field]}</button>
