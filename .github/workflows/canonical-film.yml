@@ -19,12 +19,21 @@ on:
       - "crates/native/**"
       - ".github/workflows/canonical-film.yml"
   workflow_dispatch:
+    inputs:
+      focused_history_merge:
+        description: Observe one History merge and timing conflict case
+        type: boolean
+        default: false
+      expected_focal_source_sha:
+        description: Exact source for a focused observer run
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   canonical-film:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.focused_history_merge }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -51,3 +60,185 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-native --lib product_hero_native_api_binds_the_selected_definition_and_layout
       - name: Canonical Film clippy
         run: cargo clippy --locked --jobs 2 -p motionwright-native --all-targets -- -D warnings
+
+  focused-history-g0:
+    if: github.event_name == 'workflow_dispatch' && inputs.focused_history_merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: '1.98.1'
+          components: rustfmt
+      - name: Run the existing Studio source and evidence controls
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_focal_source_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = seradotcom/motionwright
+          test "$GITHUB_REF" = refs/heads/verify/history-merge-continuity
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain)"
+          python -B tooling/source_policy.py
+          python -B tooling/acceptance_policy.py
+          python -B tooling/creative_status_policy.py
+          python -B tooling/public_surface_policy.py
+          cargo fmt --all -- --check
+          python -B tooling/ci_test_runner.py --repo . --mode both \
+            --pattern test_ci_canvas_service.py --expected-source "$GITHUB_SHA" \
+            --report "$RUNNER_TEMP/editorial-g0/receipt.json" --require-complete --timeout 600
+          python -B tooling/ci_test_runner.py --repo . --mode discovery \
+            --test-directory tooling/service_readback --pattern test_readback_r3.py \
+            --expected-source "$GITHUB_SHA" --report "$RUNNER_TEMP/editorial-g0/independent-reader.json" \
+            --require-complete --timeout 120
+      - name: Retain original source controls
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: studio-history-merge-g0-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/editorial-g0
+          if-no-files-found: warn
+          retention-days: 14
+
+  focused-history-source:
+    if: github.event_name == 'workflow_dispatch' && inputs.focused_history_merge
+    needs: focused-history-g0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: g
+    permissions:
+      contents: read
+    env:
+      PRODUCT_SHA: b72c59cdbdeb84973d199a7eca1b800c3dcb14a4
+      CASE_TITLE: History saves disjoint scene edits and rejects a concurrent incompatible timing merge
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: g
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: '1.98.1'
+      - name: Bind product and test source before compiling
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          test "$(git diff --name-only "$PRODUCT_SHA" HEAD)" = .github/workflows/canonical-film.yml
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/history-merge-target"
+          printf 'CARGO_TARGET_DIR=%s\nPLAYWRIGHT_JSON_OUTPUT_FILE=%s\n' \
+            "$CARGO_TARGET_DIR" "$RUNNER_TEMP/history-merge-originals/playwright.original.json" >> "$GITHUB_ENV"
+          mkdir -m 700 "$RUNNER_TEMP/history-merge-originals"
+          bash tooling/ci_linux_candidate_apt.sh --no-install-recommends libpipewire-0.3-dev pkg-config clang
+          cargo test --locked --jobs 2 -p motionwright-domain --test history \
+            >"$RUNNER_TEMP/history-merge-originals/history.original.log" 2>&1
+          cargo build --locked --jobs 2 -p motionwright-service --example studio_review_session \
+            >"$RUNNER_TEMP/history-merge-originals/build.stdout" \
+            2>"$RUNNER_TEMP/history-merge-originals/build.stderr"
+          test -x "$CARGO_TARGET_DIR/debug/examples/studio_review_session"
+          git diff --exit-code "$PRODUCT_SHA" HEAD -- Cargo.toml Cargo.lock SOURCE_LOCK.json crates apps/studio/src
+      - name: Run one exact authoring case through Studio and real SQLite
+        working-directory: g/apps/studio
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          export MOTIONWRIGHT_SERVICE_TEST_BIN="$CARGO_TARGET_DIR/debug/examples/studio_review_session"
+          node node_modules/@playwright/test/cli.js test tests/history-merge-service.spec.ts \
+            --project=chromium --workers=1 --retries=0 --repeat-each=1 --forbid-only --reporter=json \
+            --output="$RUNNER_TEMP/history-merge-originals/results" \
+            --grep "^chromium history-merge-service\.spec\.ts $CASE_TITLE$"
+      - name: Read the bounded Playwright and closed Store originals
+        run: |
+          set -euo pipefail
+          python -B -I - <<'PY_HISTORY'
+          import hashlib, json, os
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "history-merge-originals"
+          run = json.loads((root / "playwright.original.json").read_bytes())
+          assert {key: run["stats"][key] for key in ("expected", "unexpected", "flaky", "skipped")} == {
+              "expected": 1, "unexpected": 0, "flaky": 0, "skipped": 0}
+          def specs(suites):
+              return [item for suite in suites for item in suite.get("specs", [])] + [
+                  row for suite in suites for row in specs(suite.get("suites", []))]
+          rows = specs(run["suites"])
+          assert len(rows) == 1 and rows[0]["title"] == os.environ["CASE_TITLE"] and rows[0]["ok"]
+          assert len(rows[0]["tests"]) == 1
+          assert [attempt["status"] for attempt in rows[0]["tests"][0]["results"]] == ["passed"]
+          names = ("closed-store-outcomes.json", "closed-store-service-closure.json",
+                   "history-merge-evidence.json")
+          files = []
+          for name in names:
+              path, = (root / "results").glob("*/" + name)
+              files.append(path)
+          closed, barrier, case = [json.loads(file.read_bytes()) for file in files]
+          assert closed["errors"] == [] and closed["serviceClosure"]["closed"] is True
+          assert closed["oracle"]["journalComplete"] is True and closed["capture"] is not None
+          assert barrier["status"] == "CLOSED"
+          assert hashlib.sha256(files[1].read_bytes()).hexdigest() == closed["serviceClosure"]["receipt_sha256"]
+          assert case["failures"] == [] and case["observations"]["oracle"] == closed["oracle"]
+          observed = case["observations"]
+          assert observed["reopened"] == observed["timing"]["current"] == closed["oracle"]["project"]
+          assert observed["timing"]["current"]["merges"] == observed["disjoint"]["merged"]["merges"]
+          assert len(observed["timing"]["tail"]) == 1
+          assert "semantic merge conflict in: scenes" in observed["timing"]["semanticRefusal"]
+          domain = root / "history.original.log"
+          domain_text = domain.read_text(encoding="utf-8")
+          assert "test result: ok. 5 passed; 0 failed; 0 ignored" in domain_text
+          for test in ("merge_preserves_disjoint_scene_objectives_in_editorial_order",
+                       "branch_merge_rejects_an_objective_protected_after_fork",
+                       "three_way_merge_rejects_same_field_divergence_without_overwriting_target"):
+              assert "test " + test + " ... ok" in domain_text
+          binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/examples/studio_review_session"
+          with binary.open("rb") as stream:
+              binary_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+          receipt = {
+              "product_source": os.environ["PRODUCT_SHA"], "test_source": os.environ["GITHUB_SHA"],
+              "semwright": json.loads(Path("SOURCE_LOCK.json").read_bytes())["dependencies"]["semwright"]["revision"],
+              "suite": os.environ["CASE_TITLE"], "binary_sha256": binary_digest,
+              "run_id": os.environ["GITHUB_RUN_ID"], "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "originals": {str(file.relative_to(root)): hashlib.sha256(file.read_bytes()).hexdigest()
+                            for file in [root / "playwright.original.json", domain, *files]},
+              "scope": "StudioService and SQLite", "native": "NOT_RUN", "product_acceptance": "NOT_RUN",
+          }
+          with (root / "scope.original.json").open("x", encoding="utf-8") as out:
+              json.dump(receipt, out, sort_keys=True)
+              out.write("\n")
+          PY_HISTORY
+      - name: Retain the exact original reports and diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: studio-history-merge-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/history-merge-originals/*.json
+            ${{ runner.temp }}/history-merge-originals/build.*
+            ${{ runner.temp }}/history-merge-originals/history.original.log
+            ${{ runner.temp }}/history-merge-originals/results/*/history-merge-evidence.json
+            ${{ runner.temp }}/history-merge-originals/results/*/closed-store-outcomes.json
+            ${{ runner.temp }}/history-merge-originals/results/*/closed-store-service-closure.json
+            ${{ runner.temp }}/history-merge-originals/results/*/history-after-reopen.png
+          if-no-files-found: warn
+          retention-days: 14
