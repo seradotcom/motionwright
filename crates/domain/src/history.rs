@@ -52,6 +52,34 @@ fn same_scene_except_objective(left: &Scene, right: &Scene) -> bool {
         && *camera == right.camera
 }
 
+fn scene_content_changed(before: &Scene, after: &Scene) -> bool {
+    before.name != after.name
+        || before.objective != after.objective
+        || before.status != after.status
+        || before.nodes.len() != after.nodes.len()
+        || before.nodes.iter().zip(&after.nodes).any(|(left, right)| {
+            left.id != right.id
+                || left.name != right.name
+                || left.kind != right.kind
+                || left.parent_id != right.parent_id
+                || left.text != right.text
+                || left.property_locks != right.property_locks
+        })
+}
+
+fn canvas_style_changed(before: &Scene, after: &Scene) -> bool {
+    let styles: BTreeMap<_, _> = before
+        .nodes
+        .iter()
+        .map(|node| (node.id, &node.style))
+        .collect();
+    after.nodes.iter().any(|node| {
+        styles
+            .get(&node.id)
+            .is_some_and(|style| *style != &node.style)
+    })
+}
+
 fn canvas_layout_changed(before: &Scene, after: &Scene) -> bool {
     before.camera != after.camera
         || before.nodes.len() != after.nodes.len()
@@ -620,8 +648,19 @@ impl Project {
                 for before in &target.scenes {
                     let after = merged_scenes.get(&before.id);
                     let resource = format!("scene:{}", before.id);
-                    if after.is_some_and(|scene| before.objective != scene.objective) {
+                    if after.is_some_and(|scene| before.beats != scene.beats) {
+                        self.ensure_unlocked(&resource, &[LockKind::Content, LockKind::Timing])?;
+                    }
+                    if after.is_some_and(|scene| scene_content_changed(before, scene)) {
                         self.ensure_unlocked(&resource, &[LockKind::Content])?;
+                    }
+                    if target
+                        .locks
+                        .iter()
+                        .any(|lock| lock.resource == resource && lock.kind == LockKind::Style)
+                        && after.is_some_and(|scene| canvas_style_changed(before, scene))
+                    {
+                        self.ensure_unlocked(&resource, &[LockKind::Style])?;
                     }
                     if target
                         .locks

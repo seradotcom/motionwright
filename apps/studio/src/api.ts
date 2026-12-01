@@ -190,6 +190,22 @@ function branchStateEqual(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+function sceneContentChanged(before: BranchState["scenes"][number], after: BranchState["scenes"][number]): boolean {
+  return before.name !== after.name || before.objective !== after.objective || before.status !== after.status
+    || before.nodes.length !== after.nodes.length
+    || before.nodes.some((left, index) => {
+      const right = after.nodes[index];
+      return left.id !== right.id || left.name !== right.name || left.kind !== right.kind
+        || left.parent_id !== right.parent_id || left.text !== right.text
+        || !branchStateEqual(left.property_locks, right.property_locks);
+    });
+}
+
+function canvasStyleChanged(before: BranchState["scenes"][number], after: BranchState["scenes"][number]): boolean {
+  const styles = new Map(before.nodes.map(node => [node.id, node.style]));
+  return after.nodes.some(node => styles.has(node.id) && !branchStateEqual(styles.get(node.id), node.style));
+}
+
 function canvasLayoutChanged(before: BranchState["scenes"][number], after: BranchState["scenes"][number]): boolean {
   return !branchStateEqual(before.camera, after.camera) || before.nodes.length !== after.nodes.length
     || before.nodes.some((left, index) => {
@@ -2927,8 +2943,13 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       for (const before of target.scenes) {
         const after = mergedScenes.get(before.id);
         const resource = sceneResource(before.id);
-        if (after && before.objective !== after.objective)
+        if (after && !branchStateEqual(before.beats, after.beats))
+          assertUnlocked(next, resource, ["content", "timing"]);
+        if (after && sceneContentChanged(before, after))
           assertUnlocked(next, resource, ["content"]);
+        if (after && target.locks.some(lock => lock.resource === resource && lock.kind === "style")
+          && canvasStyleChanged(before, after))
+          assertUnlocked(next, resource, ["style"]);
         if (target.locks.some(lock => lock.resource === resource && lock.kind === "position")
           && (!after || canvasLayoutChanged(before, after)))
           assertUnlocked(next, resource, ["position"]);
