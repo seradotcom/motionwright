@@ -1,7 +1,6 @@
-//! Atomic authority for the two general scene timing operations.
-//! A selected scene is not the only affected resource: reflow can move later
-//! scenes. Compare the complete proposed timing before publishing the clone.
-use crate::{Change, DomainError, LockKind, Project, Result};
+//! Check scene timing authority before direct edits or branch merges are saved.
+//! Reflow can move scenes beyond the one edited by the user.
+use crate::{Change, LockKind, Project, Result, Scene};
 use std::collections::BTreeMap;
 
 impl Project {
@@ -11,20 +10,28 @@ impl Project {
         // Existing target content/timing locks, containment, rational overflow,
         // and all final project validation remain authoritative.
         candidate.apply_change_in_place(change)?;
-        let proposed: BTreeMap<_, _> = candidate
+        self.ensure_scene_timing_unlocked(&candidate.scenes)?;
+        *self = candidate;
+        Ok(())
+    }
+
+    pub(crate) fn ensure_scene_timing_unlocked(&self, candidate: &[Scene]) -> Result<()> {
+        let proposed: BTreeMap<_, _> = candidate.iter().map(|scene| (scene.id, scene)).collect();
+        let changed: Vec<_> = self
             .scenes
             .iter()
-            .map(|scene| (scene.id, scene))
+            .filter(|original| {
+                proposed.get(&original.id).is_none_or(|scene| {
+                    scene.start != original.start || scene.duration != original.duration
+                })
+            })
             .collect();
-        for original in &self.scenes {
-            let changed = proposed.get(&original.id).ok_or_else(|| {
-                DomainError::Invalid("general timing cannot replace a scene identity".into())
-            })?;
-            if changed.start != original.start || changed.duration != original.duration {
-                self.ensure_unlocked(&format!("scene:{}", original.id), &[LockKind::Timing])?;
-            }
+        if candidate.len() != self.scenes.len() || !changed.is_empty() {
+            self.ensure_unlocked(&self.resource_key(), &[LockKind::Timing])?;
         }
-        *self = candidate;
+        for scene in changed {
+            self.ensure_unlocked(&format!("scene:{}", scene.id), &[LockKind::Timing])?;
+        }
         Ok(())
     }
 }

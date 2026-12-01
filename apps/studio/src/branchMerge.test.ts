@@ -60,3 +60,39 @@ describe("browser branch merge", () => {
     expect(timed).toEqual(before);
   });
 });
+
+async function branchesWithRetimedScene() {
+  const project = structuredClone(fixtureProject);
+  const created = await applyChange(project, { type: "create_branch", name: "Retimed alternate" });
+  const sourceId = created.branches.find(branch => branch.name === "Retimed alternate")!.id;
+  const checkout = await applyChange(created, { type: "checkout_branch", branch_id: sourceId });
+  const source = await applyChange(checkout, {
+    type: "set_scene_duration", scene_id: project.scenes[1].id, duration: { num: "8", den: "1" },
+  });
+  const target = await applyChange(source, { type: "checkout_branch", branch_id: project.active_branch });
+  return { sourceId, source, target };
+}
+
+describe("browser branch timing authority", () => {
+  it.each(["edited scene", "rippled scene", "project"])("preserves timing locked on the %s after fork", async scope => {
+    const { sourceId, target } = await branchesWithRetimedScene();
+    const resource = scope === "project" ? "project:" + target.id
+      : "scene:" + target.scenes[scope === "edited scene" ? 1 : 2].id;
+    const locked = await applyChange(target, {
+      type: "set_lock", resource, kind: "timing", note: "Approved timing",
+    });
+    const before = structuredClone(locked);
+    const failure = await applyChange(locked, { type: "merge_branch", source_branch_id: sourceId })
+      .then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain(`resource is locked: ${resource} (timing)`);
+    expect(locked).toEqual(before);
+  });
+
+  it("merges a retimed scene while preserving an unaffected timing lock", async () => {
+    const { sourceId, source, target } = await branchesWithRetimedScene();
+    const merged = await applyChange(target, { type: "merge_branch", source_branch_id: sourceId });
+    expect(merged.scenes).toEqual(source.scenes);
+    expect(merged.locks).toEqual(target.locks);
+  });
+});

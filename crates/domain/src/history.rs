@@ -566,7 +566,6 @@ impl Project {
                         "cannot merge a branch into itself".into(),
                     ));
                 }
-                self.save_active_workspace()?;
                 let source_branch = self
                     .branches
                     .iter()
@@ -596,6 +595,7 @@ impl Project {
                         conflicts.join(", ")
                     ))
                 })?;
+                self.ensure_scene_timing_unlocked(&merged.scenes)?;
                 if target.locks.iter().any(|lock| {
                     lock.kind == LockKind::Content && lock.resource.starts_with("scene:")
                 }) {
@@ -617,6 +617,7 @@ impl Project {
                     }
                 }
                 merged.validate(&self.assets)?;
+                self.save_active_workspace()?;
                 self.restore_branch_state(&merged);
                 self.merges.push(MergeRecord {
                     id: Uuid::now_v7(),

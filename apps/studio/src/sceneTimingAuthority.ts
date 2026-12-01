@@ -1,5 +1,5 @@
 import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
-import type { Change, LockKind, Project, RationalTime } from "./types";
+import type { Change, LockKind, Project, RationalTime, Scene } from "./types";
 
 type TimingChange = Extract<Change, { type: "move_scene" | "set_scene_duration" }>;
 type Fraction = { n: bigint; d: bigint };
@@ -21,6 +21,17 @@ function add(left: RationalTime, right: RationalTime): RationalTime {
 function unlocked(project: Project, resource: string, kinds: LockKind[]) {
   const lock = project.locks.find(entry => entry.resource === resource && kinds.includes(entry.kind));
   if (lock) throw new Error(`resource is locked: ${resource} (${lock.kind})`);
+}
+
+export function assertSceneTimingUnlocked(project: Project, candidate: readonly Scene[]): void {
+  const proposed = new Map(candidate.map(scene => [scene.id, scene]));
+  const changed = project.scenes.filter(original => {
+    const scene = proposed.get(original.id);
+    return !scene || compare(scene.start, original.start) !== 0 || compare(scene.duration, original.duration) !== 0;
+  });
+  if (candidate.length !== project.scenes.length || changed.length > 0)
+    unlocked(project, "project:" + project.id, ["timing"]);
+  for (const scene of changed) unlocked(project, "scene:" + scene.id, ["timing"]);
 }
 
 /** Publish only a complete, exact, lock-checked scene projection. */
@@ -47,14 +58,11 @@ export function applyGeneralSceneTiming(project: Project, change: TimingChange):
     scenes[index] = { ...scene, duration: { ...duration } };
   }
   let cursor: RationalTime = { num: "0", den: "1" };
-  const originals = new Map(project.scenes.map(scene => [scene.id, scene]));
   const proposed = scenes.map(scene => {
     const start = cursor;
     cursor = add(cursor, scene.duration);
-    const original = originals.get(scene.id)!;
-    if (compare(start, original.start) !== 0 || compare(scene.duration, original.duration) !== 0)
-      unlocked(project, "scene:" + scene.id, ["timing"]);
     return { ...scene, start };
   });
+  assertSceneTimingUnlocked(project, proposed);
   project.scenes = proposed;
 }

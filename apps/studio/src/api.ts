@@ -95,7 +95,7 @@ import type {
   WorkflowActionResult,
   WorkflowOverview,
 } from "./types";
-import { applyGeneralSceneTiming } from "./sceneTimingAuthority";
+import { applyGeneralSceneTiming, assertSceneTimingUnlocked } from "./sceneTimingAuthority";
 import { applySceneBeatTimeline, type SceneBeatTimelineChange } from "./sceneBeatTimeline";
 
 const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -2909,6 +2909,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       if (!sourceWorkspace) throw new Error("resource not found: branch:" + change.source_branch_id);
       const target = captureBranchState(next);
       const merged = mergeBranchState(sourceWorkspace.base_state, target, sourceWorkspace.current_state);
+      assertSceneTimingUnlocked(next, merged.scenes);
       const targetObjectives = new Map(target.scenes.map(scene => [scene.id, scene.objective]));
       for (const scene of merged.scenes) {
         const before = targetObjectives.get(scene.id);

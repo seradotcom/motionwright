@@ -1,4 +1,4 @@
-use motionwright_domain::{Change, LockKind, Project, ReviewKind, ReviewStatus};
+use motionwright_domain::{Change, DomainError, LockKind, Project, ReviewKind, ReviewStatus};
 
 fn apply(project: &mut Project, change: Change) {
     let next = project.revision + 1;
@@ -298,4 +298,71 @@ fn branch_merge_rejects_an_objective_protected_after_fork() {
     assert_eq!(project.locks, previous_locks);
     assert_eq!(project.scenes[0].objective, "Protected original");
     assert!(project.merges.is_empty());
+}
+
+#[test]
+fn branch_merge_preserves_timing_locks_added_after_fork() {
+    let mut project = Project::new("Retimed alternate").unwrap();
+    for name in ["Opening", "Conclusion"] {
+        apply(
+            &mut project,
+            Change::AddScene {
+                name: name.into(),
+                objective: "Original objective".into(),
+                duration_seconds: 5,
+            },
+        );
+    }
+    let first = project.scenes[0].id;
+    let second = project.scenes[1].id;
+    let main = project.active_branch;
+    apply(
+        &mut project,
+        Change::CreateBranch {
+            name: "alternate".into(),
+        },
+    );
+    let alternate = project.branches.last().unwrap().id;
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: alternate,
+        },
+    );
+    apply(
+        &mut project,
+        Change::SetSceneDuration {
+            scene_id: first,
+            duration: motionwright_domain::RationalTime { num: 6, den: 1 },
+        },
+    );
+    let proposed = project.scenes.clone();
+    apply(&mut project, Change::CheckoutBranch { branch_id: main });
+    let merge = Change::MergeBranch {
+        source_branch_id: alternate,
+    };
+
+    for resource in [
+        format!("scene:{first}"),
+        format!("scene:{second}"),
+        format!("project:{}", project.id),
+    ] {
+        let mut locked = project.clone();
+        apply(
+            &mut locked,
+            Change::SetLock {
+                resource: resource.clone(),
+                kind: LockKind::Timing,
+                note: "Approved timing".into(),
+            },
+        );
+        let before = serde_json::to_value(&locked).unwrap();
+
+        let error = locked.apply_change(&merge).unwrap_err();
+
+        assert_eq!(error, DomainError::Locked(format!("{resource} (Timing)")));
+        assert_eq!(serde_json::to_value(&locked).unwrap(), before);
+    }
+    apply(&mut project, merge);
+    assert_eq!(project.scenes, proposed);
 }
