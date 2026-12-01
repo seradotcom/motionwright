@@ -565,6 +565,20 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
       expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").byJobReads)).toBe(branch === "by-job" ? 3 : 2);
       expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").effects)).toBe(effectsBefore);
     }
+    if (scenario === "unconfirmed-by-job") {
+      await back.press("Enter");
+      await expect(openSaved).toBeFocused();
+      const allJobs = page.getByRole("button", { name: "Show all jobs", exact: true });
+      const originalJobs = page.getByRole("button", { name: "Show original render jobs", exact: true });
+      const otherReceipt = page.getByRole("button", { name: /^Open receipt for .+\. Reference mc:other$/ });
+      await allJobs.press("Enter");
+      await expect(otherReceipt).toBeVisible();
+      await expect(originalJobRow).toHaveCount(0);
+      await originalJobs.press("Enter");
+      await expect(originalJobRow).toBeVisible();
+      await expect(otherReceipt).toHaveCount(0);
+      expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").effects)).toBe(effectsBefore);
+    }
     await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
     return;
   }

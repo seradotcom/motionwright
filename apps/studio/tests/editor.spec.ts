@@ -883,7 +883,7 @@ test("review time ranges are validated and historical anchors do not imply renew
   );
 });
 
-test("desktop job receipts reread active jobs and preserve explicit manual refresh for terminal receipts", async ({ page }) => {
+test("desktop job receipts reread active jobs and preserve explicit manual refresh for terminal receipts", async ({ page }, info) => {
   // Synthetic Tauri bridge: this tests the UI's read cadence, not actual driver status.
   const job = {
     job_ref: "job-test-42",
@@ -915,9 +915,10 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   await page.addInitScript(({ initialBoot, initialJob }) => {
     const mock = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: {request?: {project_id?:string|null}}) => Promise<unknown> };
-      __TEST_RECEIPTS__: { calls: number; historyReads: number[]; failRecent: boolean; jobs: Array<Record<string, unknown>> };
+      __TEST_RECEIPTS__: { calls: number; historyReads: number[]; failRecent: boolean; failHistory: boolean;
+        releaseRecent?: () => void; jobs: Array<Record<string, unknown>> };
     };
-    mock.__TEST_RECEIPTS__ = { calls: 0, historyReads: [], failRecent: false, jobs: [structuredClone(initialJob)] };
+    mock.__TEST_RECEIPTS__ = { calls: 0, historyReads: [], failRecent: true, failHistory: true, jobs: [structuredClone(initialJob)] };
     mock.__TAURI_INTERNALS__ = {
       invoke: async (command, args) => {
         if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
@@ -926,11 +927,15 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
         if (command === "production_jobs") {
           mock.__TEST_RECEIPTS__.calls += 1;
           if (mock.__TEST_RECEIPTS__.failRecent) throw new Error("Saved receipts are temporarily unavailable.");
+          if (mock.__TEST_RECEIPTS__.calls === 2) {
+            await new Promise<void>(resolve => { mock.__TEST_RECEIPTS__.releaseRecent = resolve; });
+          }
           return structuredClone(mock.__TEST_RECEIPTS__.jobs);
         }
         if (command === "production_jobs_history") {
           const cursor = (args?.request as {cursor?: {offset: number}} | undefined)?.cursor;
           const offset = cursor?.offset ?? 0;
+          if (mock.__TEST_RECEIPTS__.failHistory) throw new Error("Saved history is temporarily unavailable.");
           mock.__TEST_RECEIPTS__.historyReads.push(offset);
           const historical = [
             { ...initialJob, job_ref: "earlier-result", state: "failed",
@@ -978,12 +983,36 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
 
   const ledger = page.getByRole("table", { name: "Canonical production job receipts" });
+  const readError = page.getByRole("alert").filter({ hasText: "Job receipts could not be read." });
+  const refresh = page.getByRole("button", { name: "Refresh production receipts", exact: true });
+  const setRecentFailure = (failRecent: boolean) => page.evaluate(value => {
+    (window as unknown as { __TEST_RECEIPTS__: { failRecent: boolean } }).__TEST_RECEIPTS__.failRecent = value;
+  }, failRecent);
+  await expect(readError).toContainText("Saved receipts are temporarily unavailable.");
+  await expect(page.getByText("0 jobs", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("No canonical render job receipts yet.", { exact: true })).toHaveCount(0);
+  await expect(refresh).toHaveClass(/button-primary/);
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(readError).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("jobs-unavailable-390.png") });
+  await page.setViewportSize(viewport);
+  await setRecentFailure(false);
+  await refresh.press("Enter");
+  await expect(refresh).toHaveAttribute("aria-disabled", "true");
+  await expect(refresh).toBeFocused();
+  await page.evaluate(() => {
+    const state = (window as unknown as { __TEST_RECEIPTS__: { releaseRecent?: () => void } }).__TEST_RECEIPTS__;
+    if (!state.releaseRecent) throw new Error("The refresh reached no pending receipt read");
+    state.releaseRecent();
+  });
   await expect(ledger).toContainText("Running");
+  await expect(refresh).toBeFocused();
   await expect(ledger).toContainText("Progress 12 / 60");
   await expect(ledger).toContainText(boot.project.deliverables[1].name);
   await expect.poll(async () => page.evaluate(() => (
     window as unknown as { __TEST_RECEIPTS__: { calls: number } }
-  ).__TEST_RECEIPTS__.calls)).toBe(1);
+  ).__TEST_RECEIPTS__.calls)).toBe(2);
   const revision = await page.locator(".revision-chip").first().innerText();
 
   await page.evaluate(() => {
@@ -1000,12 +1029,12 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   await expect(ledger).toContainText("Progress 60 / 60");
   await expect.poll(async () => page.evaluate(() => (
     window as unknown as { __TEST_RECEIPTS__: { calls: number } }
-  ).__TEST_RECEIPTS__.calls)).toBe(2);
+  ).__TEST_RECEIPTS__.calls)).toBe(3);
 
   await page.clock.fastForward(25_000);
   expect(await page.evaluate(() => (
     window as unknown as { __TEST_RECEIPTS__: { calls: number } }
-  ).__TEST_RECEIPTS__.calls)).toBe(2);
+  ).__TEST_RECEIPTS__.calls)).toBe(3);
 
   await page.evaluate(() => {
     (window as unknown as {
@@ -1028,13 +1057,8 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   const filter = page.getByRole("searchbox", { name: "Find production jobs", exact: true });
   await expect(preview).toBeVisible();
   await filter.fill(job.job_ref);
-  const setRecentFailure = (failRecent: boolean) => page.evaluate(value => {
-    (window as unknown as { __TEST_RECEIPTS__: { failRecent: boolean } }).__TEST_RECEIPTS__.failRecent = value;
-  }, failRecent);
   await setRecentFailure(true);
-  const refresh = page.getByRole("button", { name: "Refresh production receipts", exact: true });
   await refresh.click();
-  const readError = page.getByRole("alert").filter({ hasText: "Job receipts could not be read." });
   await expect(readError).toContainText("Last successful local receipt snapshot is still shown");
   await preview.press("Enter", { timeout: 5_000 });
   await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
@@ -1053,6 +1077,15 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   const historicalLedger = page.getByRole("table", { name: "Historical production job receipts", exact: true });
   const older = page.getByRole("button", { name: "Load older production jobs", exact: true });
   await expect(history).toBeVisible();
+  const historyError = page.getByRole("alert").filter({ hasText: "Production history could not be read." });
+  await expect(historyError).toContainText("Saved history is temporarily unavailable.");
+  await expect(page.getByText("No historical production jobs in this snapshot.", { exact: true })).toHaveCount(0);
+  await expect(older).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as unknown as { __TEST_RECEIPTS__: { failHistory: boolean } }).__TEST_RECEIPTS__.failHistory = false;
+  });
+  await page.getByRole("button", { name: "Restart history", exact: true }).press("Enter");
+  await expect(historyError).toHaveCount(0);
   await filter.clear();
   const staleRow = historicalLedger.getByRole("row").filter({ hasText: "earlier-result" });
   await expect(staleRow).toContainText("STALE");
