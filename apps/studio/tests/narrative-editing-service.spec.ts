@@ -98,12 +98,54 @@ async function ownCopy(page: Page, project: Project) {
 test("actual editorial reorder preserves UUIDs, unaffected relationships and scenes through closed SQLite reopen", async ({ page }, info) => {
   const service = await setup(info), observations: Record<string, unknown> = {}; let final: Project | undefined, primary: Failure | undefined;
   try {
-    let initial = await seed(service); const ids = names.map(name => initial.narrative.beats.find(beat => beat.label === name)!.id);
+    let initial = (await service.fixtureBootstrap()).project;
+    for (const lock of initial.locks) initial = await service.apply(initial, { type: "remove_lock", lock_id: lock.id });
+    const brief = { objective: "Explain two supplied facts", audience: "New editors",
+      constraints: ["Preserve source versions"], exclusions: ["Do not infer additional facts"] };
+    initial = await service.apply(initial, { type: "set_brief", ...brief });
+    const claims = [
+      { text: "The first published example has one chapter", context: "Opening source",
+        source: { kind: "manual_note", label: "Source excerpt A" } as const, source_revision: "excerpt-a-v3" },
+      { text: "The second published example has two chapters", context: "Comparison source",
+        source: { kind: "manual_note", label: "Source excerpt B" } as const, source_revision: "excerpt-b-v2" },
+    ];
+    for (const claim of claims) initial = await service.apply(initial, { type: "add_claim", ...claim });
+    const claimIds = claims.map(claim => {
+      const stored = initial.brief.claims.filter(item => item.text === claim.text);
+      expect(stored).toHaveLength(1);
+      expect(stored[0]).toMatchObject(claim);
+      return stored[0].id;
+    });
+    const sceneNames = ["Opening source scene", "Comparison source scene"];
+    const sceneIds: string[] = [];
+    for (const [index, name] of sceneNames.entries()) {
+      const objective = "Show the versioned fact for " + name;
+      initial = await service.apply(initial, { type: "add_scene", name, objective, duration_seconds: 4 + index });
+      const stored = initial.scenes.filter(item => item.name === name);
+      expect(stored).toHaveLength(1);
+      expect(stored[0].objective).toBe(objective);
+      sceneIds.push(stored[0].id);
+    }
+    const ids: string[] = [];
+    for (const [index, label] of names.entries()) {
+      const objective = "Authored understanding for " + label;
+      const references = [claimIds[index % claimIds.length]];
+      initial = await service.apply(initial, { type: "add_narrative_beat", label, objective,
+        audience_takeaway: "Takeaway for " + label, claim_ids: references, preferred_duration: null });
+      const stored = initial.narrative.beats.filter(item => item.label === label);
+      expect(stored).toHaveLength(1);
+      expect(stored[0]).toMatchObject({ objective, claim_ids: references });
+      ids.push(stored[0].id);
+    }
+    expect(initial.brief).toMatchObject(brief);
     const changed = { id: randomUUID(), from_beat_id: ids[0], to_beat_id: ids[1], kind: "adjacent" as const, reason: "Question directly prepares evidence" };
     const unchanged = { id: randomUUID(), from_beat_id: ids[2], to_beat_id: ids[3], kind: "precedes" as const, reason: "Independent decision before aftercare" };
     for (const relation of [changed, unchanged]) initial = await service.apply(initial, narrativeEditChange(initial, { kind: "upsert_relation", relation }));
-    for (let i = 0; i < 2; i++) initial = await service.apply(initial, narrativeEditChange(initial, { kind: "upsert_binding",
-      binding: { id: randomUUID(), beat_id: ids[i], target: { kind: "scene", scene_id: initial.scenes[i].id } } }));
+    const bindings = sceneIds.map((sceneId, index) => ({
+      id: randomUUID(), beat_id: ids[index], target: { kind: "scene" as const, scene_id: sceneId },
+    }));
+    for (const binding of bindings) initial = await service.apply(initial,
+      narrativeEditChange(initial, { kind: "upsert_binding", binding }));
     const before = applies(service).length; observations.initial = initial; await attach(page, service, initial);
     await button(page, "Move editorial beat " + names[0] + " later").click();
     await expect(page.getByRole("region", { name: "Editorial narrative editor", exact: true })).toContainText("1 declared relationships change");
@@ -115,8 +157,10 @@ test("actual editorial reorder preserves UUIDs, unaffected relationships and sce
     expect(final.narrative.beats.map(beat => beat.id)).toEqual(expectedOrder);
     for (const beat of initial.narrative.beats) expect(final.narrative.beats.find(value => value.id === beat.id)).toEqual(beat);
     expect(impact.affected_relations.map(relation => relation.relation_id)).toEqual([changed.id]);
-    expect(impact.conflicting_relation_ids).toEqual([changed.id]); expect(impact.affected_binding_ids).toHaveLength(2);
+    expect(impact.conflicting_relation_ids).toEqual([changed.id]);
+    expect(new Set(impact.affected_binding_ids)).toEqual(new Set(bindings.map(value => value.id)));
     expect(narrativeEditingState(final).relations).toEqual(narrativeEditingState(initial).relations);
+    expect(narrativeEditingState(final).bindings).toEqual(narrativeEditingState(initial).bindings);
     expect(unaffected(final)).toEqual(unaffected(initial));
     const journal = await service.history(initial.id, initial.revision); expect(journal).toHaveLength(1);
     expect(journal[0].change).toEqual(applies(service).at(-1)!.request.change);
