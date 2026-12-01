@@ -1247,6 +1247,7 @@ kbd {
 }
 
 .preview-title {
+  margin: 0;
   color: var(--text);
   font-size: 0.8125rem;
 }
@@ -1358,7 +1359,8 @@ kbd {
   line-height: 1.25;
 }
 
-.safe-frame.no-picture .empty-stage strong {
+.safe-frame.no-picture .empty-stage h3 {
+  margin: 0;
   max-inline-size: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1374,8 +1376,7 @@ kbd {
 }
 
 @media (forced-colors: active) {
-  .safe-frame.no-picture .empty-stage strong,
-  .safe-frame.no-picture .empty-stage span { color: CanvasText; }
+  .safe-frame.no-picture .empty-stage :is(h3, span) { color: CanvasText; }
   .safe-frame.no-picture .button:focus-visible { outline: 2px solid Highlight; }
 }
 
@@ -1516,7 +1517,6 @@ kbd {
   inset: 0;
 }
 
-.empty-stage strong,
 .empty-workspace strong {
   color: var(--muted);
 }
