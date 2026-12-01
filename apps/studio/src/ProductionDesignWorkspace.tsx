@@ -4,7 +4,7 @@ import ExpandedStudy from "./ExpandedStudy";
 import NativeInspectionWorkbench from "./NativeInspectionWorkbench";
 import NativeContrastWorkbench from "./NativeContrastWorkbench";
 import type { NativeFindingSource } from "./nativeFindingDraft";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref, type RefObject } from "react";
 import { ArrowLeft, ArrowUpRight, Check, FileBox, FolderOpen, Layers, Plus, RefreshCw, Save } from "lucide-react";
 import type { CanvasNode, Change, Project, Scene, DeliverableProfile, MotionCanvasRenderEvidence, SceneBoundaryContextRequest, SceneBoundaryEndpoint, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
@@ -1061,6 +1061,19 @@ function NativePropertyReview({ project, commit, busy }: { project: Project; com
 }
 type NativeSourceEntry = { capsuleId?: string; origin: "Media" | "Timeline"; onReturn: () => void };
 
+const sourceCatalogCopy = {
+  saved: "Saved project sources",
+  scene: "Scene",
+  sceneUnavailable: "Scene unavailable",
+  fidelity: "Declared fidelity",
+  dimensions: {
+    visual: "Visual",
+    temporal: "Timing",
+    structural: "Structure",
+    editable: "Editability",
+  },
+} as const;
+
 function SourcesWorkbench({project,scene,commitCamera,busy,sourceServices,displayProfile,catalogChoice,nativeSourceEntry,
   sourceReplacementResume,onOpenSourceReplacementMedia}:{
   project:Project;scene:Scene|null;commitCamera:ProductionCommit;busy:boolean;sourceServices:NativeSourceServices;
@@ -1068,6 +1081,7 @@ function SourcesWorkbench({project,scene,commitCamera,busy,sourceServices,displa
   sourceReplacementResume?:SourceReplacementResume;onOpenSourceReplacementMedia?:OpenSourceReplacementMedia;
 }) {
   const capsules = project.production_design?.capsules ?? [];
+  const listHeadingId = useId();
   const sourcePanel = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [entry] = useState(nativeSourceEntry);
@@ -1096,43 +1110,54 @@ function SourcesWorkbench({project,scene,commitCamera,busy,sourceServices,displa
       key={JSON.stringify([project.id,project.generation,project.active_branch,scene.id,displayProfile.id])}
       project={project} scene={scene} profile={displayProfile} busy={busy} commit={commitCamera} refreshProject={sourceServices.refreshProject}/>}
     <SourceAttachmentEditor key={productionScope(project,{kind:"source",sceneId:scene?.id ?? null})} project={project} scene={scene} commitCamera={commitCamera} busy={busy}/>
-    <div className="production-capsule-list">{capsules.map(capsule => {
-      const asset = project.assets.find(item => item.id === capsule.source_asset_id && item.content_sha256 === capsule.source_sha256);
-      const propertyLosses = (capsule.property_fidelity ?? []).filter(({ fidelity }) =>
-        fidelity === "baked" || fidelity === "approximate" || fidelity === "unavailable");
-      return <article key={capsule.id} aria-label={capsule.label}>
-        <header>
-          <div><strong>{capsule.label}</strong>
-            {asset?.name !== capsule.label && <p>{asset?.name ?? sourceRelinkCopy.unavailable}</p>}
-          </div>
-          <div className="production-capsule-renderer">
-            <span>{capsule.fidelity.renderer}</span><span>{capsule.fidelity.renderer_version}</span>
-          </div>
-        </header>
-        <dl className="production-capsule-fidelity" aria-label="Declared fidelity">
-          {(["visual", "temporal", "structural", "editable"] as const).map(dimension => (
-            <div key={dimension}><dt>{dimension}</dt><dd>{capsule.fidelity[dimension]}</dd></div>
-          ))}
-        </dl>
-        {(capsule.fidelity.losses.length > 0 || propertyLosses.length > 0) &&
-          <details className="production-capsule-details">
-            <summary>Fidelity limitations</summary>
-            {capsule.fidelity.losses.map(loss => <p key={loss}>{loss}</p>)}
-            {propertyLosses.length > 0 && (
-              <ul className="production-capsule-property-losses" aria-label="Declared property losses">
-                {propertyLosses.map(property => <li key={property.path}>
-                  <div><code>{property.path}</code><span>{property.fidelity}</span></div>
-                  {property.loss_note && <p>{property.loss_note}</p>}
-                </li>)}
-              </ul>
-            )}
-          </details>}
-        <details className="production-capsule-details source-relink-identity">
-          <summary>{sourceRelinkCopy.identity}</summary>
-          <dl><div><dt>{sourceRelinkCopy.currentDigest}</dt><dd className="mono">{capsule.source_sha256}</dd></div></dl>
-        </details>
-      </article>;
-    })}</div>
+    {capsules.length > 0 && <section className="production-capsule-list" aria-labelledby={listHeadingId}>
+      <h3 id={listHeadingId}>{sourceCatalogCopy.saved}</h3>
+      {capsules.map(capsule => {
+        const asset = project.assets.find(item => item.id === capsule.source_asset_id && item.content_sha256 === capsule.source_sha256);
+        const sourceScene = project.scenes.find(item => item.id === capsule.scene_id);
+        const fidelityLabelId = listHeadingId + "-fidelity-" + capsule.id;
+        const propertyLosses = (capsule.property_fidelity ?? []).filter(({ fidelity }) =>
+          fidelity === "baked" || fidelity === "approximate" || fidelity === "unavailable");
+        return <article key={capsule.id} aria-label={capsule.label}>
+          <header>
+            <div><strong>{capsule.label}</strong>
+              {asset?.name !== capsule.label && <p>{asset?.name ?? sourceRelinkCopy.unavailable}</p>}
+              <p className="production-capsule-scene">{sourceScene
+                ? <>{sourceCatalogCopy.scene} <bdi>{sourceScene.name}</bdi></>
+                : sourceCatalogCopy.sceneUnavailable}</p>
+            </div>
+            <div className="production-capsule-renderer">
+              <span>{capsule.fidelity.renderer}</span><span>{capsule.fidelity.renderer_version}</span>
+            </div>
+          </header>
+          <section className="production-capsule-declaration" aria-labelledby={fidelityLabelId}>
+            <strong id={fidelityLabelId}>{sourceCatalogCopy.fidelity}</strong>
+            <dl className="production-capsule-fidelity">
+              {(["visual", "temporal", "structural", "editable"] as const).map(dimension => (
+                <div key={dimension}><dt>{sourceCatalogCopy.dimensions[dimension]}</dt><dd>{capsule.fidelity[dimension]}</dd></div>
+              ))}
+            </dl>
+          </section>
+          {(capsule.fidelity.losses.length > 0 || propertyLosses.length > 0) &&
+            <details className="production-capsule-details">
+              <summary>Fidelity limitations</summary>
+              {capsule.fidelity.losses.map(loss => <p key={loss}>{loss}</p>)}
+              {propertyLosses.length > 0 && (
+                <ul className="production-capsule-property-losses" aria-label="Declared property losses">
+                  {propertyLosses.map(property => <li key={property.path}>
+                    <div><code>{property.path}</code><span>{property.fidelity}</span></div>
+                    {property.loss_note && <p>{property.loss_note}</p>}
+                  </li>)}
+                </ul>
+              )}
+            </details>}
+          <details className="production-capsule-details source-relink-identity">
+            <summary>{sourceRelinkCopy.identity}</summary>
+            <dl><div><dt>{sourceRelinkCopy.currentDigest}</dt><dd className="mono">{capsule.source_sha256}</dd></div></dl>
+          </details>
+        </article>;
+      })}
+    </section>}
     <NativeSourceRelinkWorkbench key={JSON.stringify([project.id, project.generation, project.active_branch, scene?.id ?? null])}
       project={project} scene={scene} commit={commitCamera} busy={busy} preferredCapsuleId={entry?.capsuleId}
       resume={sourceReplacementResume} onOpenMedia={onOpenSourceReplacementMedia}/>
