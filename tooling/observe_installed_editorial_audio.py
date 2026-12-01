@@ -173,13 +173,9 @@ def observe(args):
     launch = run_probe(args.app_run, args.scratch, seconds=40,
                        window_interaction=interact, ready_check=ready)
     project = result["project"]
-    saved = cold.read_snapshot(args.scratch / "data", storage_cohort=cohort)
-    require((saved.id, saved.generation) == (project.id, project.generation)
-            and saved.revision == project.revision + 2,
-            "Expected precisely one scene edit and one editorial script edit")
     checked = check_closed_project(cold._safe_database(args.scratch / "data"),
                                    project_id=project.id, generation=project.generation,
-                                   revision=saved.revision)
+                                   revision=project.revision + 2)
     return {"launch": launch, "binding": result["binding"], "runtime": result["runtime"],
             "sqlite_observation": checked, "independent_review": "NOT_RUN"}
 
