@@ -1,57 +1,47 @@
-import { ArrowLeftRight, CircleHelp, FileDiff, ShieldAlert } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, CircleHelp } from "lucide-react";
 import { useMemo } from "react";
 import { inspectVariantImpact, type VariantImpact, type VariantImpactReport } from "./deliveryVariantImpact";
 import type { DeliverableProfile, Project } from "./types";
 import "./delivery-variant-impact.css";
 
 const LABEL:Record<VariantImpact,string>={
-  picture:"Picture / native layout",sound:"Narration / mix",
-  captions:"Caption file / burn-in",master:"AV mastering",
-  editorial:"Editorial / metadata",
+  picture:"Picture and layout",sound:"Narration and mix",
+  captions:"Caption files and burn-in",master:"AV mastering",
+  editorial:"Editorial metadata",
 };
-const ORDER:VariantImpact[]=["picture","sound","captions","master","editorial"];
 
 function ImpactComparison({report,label}:{report:VariantImpactReport|null;label:string}) {
   const count=report===null?"Unassessed":
     report.state==="NO_BASELINE"?"No baseline":
     report.state==="UNRESOLVED"?"Needs source review":
     report.count===0?"No field differences":
-    String(report.count)+" changed fields";
+    report.count===1?"1 changed field":report.count+" changed fields";
   return <details className="variant-impact-set">
     <summary>
-      <FileDiff size={15} aria-hidden="true"/>
+      <ChevronRight size={15} aria-hidden="true"/>
       <strong>{label}</strong>
       <span>{count}</span>
     </summary>
     {report===null ? <div className="variant-impact-inner" role="status">
-      Bounded profile comparison could not be completed. No field equivalence
-      or delivery readiness is implied.
+      Studio couldn’t compare these profile fields.
     </div> : <div className="variant-impact-inner">
-      <p className="variant-impact-source mono">
-        r{report.revision} · generation {report.generation.slice(0,8)} · profile {report.profileId.slice(0,8)}
-      </p>
       {report.issues.length>0 && <div className="variant-impact-issues">
         <strong><CircleHelp size={14} aria-hidden="true"/> Unresolved provenance</strong>
         <ul>{report.issues.map(item=><li key={item}>{item}</li>)}</ul>
       </div>}
       {!report.baselineId && <p className="variant-impact-empty">
-        No source baseline is available for this comparison. Select a saved
-        profile or an existing parent; no differences can be certified.
+        Choose a saved profile or an existing parent to compare these fields.
       </p>}
       {report.baselineId && <>
         {report.changes.length===0 ? <p className="variant-impact-empty">
-          No differences among the explicitly compared profile fields.
-          Referenced assets, source code, fonts, provider generation and
-          rendered pixels still require independent checks.
+          The compared profile fields match.
         </p> : <>
-          <div className="variant-impact-scope" aria-label="Potential downstream review">
-            <strong>Potential review stages</strong>
-            <div>
-              {ORDER.map(stage=><span key={stage} className={report.impactedStages.includes(stage)?"flagged":"unchanged"}>
-                {LABEL[stage]} · {report.impactedStages.includes(stage)?"Review":"No field trigger"}
-              </span>)}
-            </div>
-          </div>
+          {report.impactedStages.length>0 && <div className="variant-impact-scope">
+            <strong>Stages to review</strong>
+            <ul aria-label="Stages to review">
+              {report.impactedStages.map(stage=><li key={stage}>{LABEL[stage]}</li>)}
+            </ul>
+          </div>}
           <div className="variant-impact-diff">
             <div className="variant-impact-head">
               <span>Authored field</span><span>Baseline → Current</span>
@@ -72,10 +62,15 @@ function ImpactComparison({report,label}:{report:VariantImpactReport|null;label:
           </div>
         </>}
       </>}
-      <p className="variant-impact-caveat">
-        <ShieldAlert size={14} aria-hidden="true"/>
-        <span>{report.sourceNote} No changed-field count is a verification PASS.</span>
-      </p>
+      <details className="variant-impact-provenance">
+        <summary>Comparison details</summary>
+        <dl>
+          <div><dt>Revision</dt><dd>r{report.revision}</dd></div>
+          <div><dt>Generation</dt><dd><code>{report.generation}</code></dd></div>
+          <div><dt>Profile</dt><dd><code>{report.profileId}</code></dd></div>
+        </dl>
+        <p>{report.sourceNote}</p>
+      </details>
     </div>}
   </details>;
 }
@@ -99,20 +94,12 @@ export default function DeliveryVariantImpactReview({
   },[project,draft,saved]);
   return <section className="delivery-impact-review" aria-label="Delivery variant impact comparison">
     <header className="delivery-impact-heading">
+      <ArrowLeftRight size={17} aria-hidden="true"/>
       <div>
-        <ArrowLeftRight size={17} aria-hidden="true"/>
-        <div>
-          <h3>Variant change impact</h3>
-          <p>What this profile actually changes compared with its sources</p>
-        </div>
+        <h3>Variant change impact</h3>
+        <p>Compare profile edits. Verify frames in Render.</p>
       </div>
-      <span>READ ONLY · NOT RENDER EVIDENCE</span>
     </header>
-    <p className="delivery-impact-intro">
-      Compare this edit against its saved profile and, for derivatives,
-      its parent. Candidate downstream stages are editorial indications,
-      not real cache invalidations or proofs of native pixel fidelity.
-    </p>
     <div className="delivery-impact-ledger">
       <ImpactComparison label="Current draft vs saved profile" report={comparisons.saved}/>
       {comparisons.parent!==undefined &&

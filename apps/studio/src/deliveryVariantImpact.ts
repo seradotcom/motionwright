@@ -66,12 +66,12 @@ function selected(project:Project,profile:DeliverableProfile):string[] {
 function sceneSummary(project:Project,ids:string[]):string {
   const sceneName=new Map(project.scenes.map(scene=>[scene.id,scene.name]));
   const names=ids.slice(0,3).map(id=>asLabel(sceneName.get(id)??"Missing source scene",35));
-  return ids.length+"/"+project.scenes.length+" source scenes"+
-    (names.length ? " · "+names.join(" / ")+(ids.length>3?" / …":"") : "");
+  return ids.length+" of "+project.scenes.length+" source scenes"+
+    (names.length ? "\n"+names.join(", ")+(ids.length>3?", and "+(ids.length-3)+" more":"") : "");
 }
 function overrideSummary(text:string|undefined):string {
   // Do not output private localized copy into logs, evidence or any diff.
-  return text===undefined?"Source text":"Explicit copy · "+Array.from(text).length+" code points";
+  return text===undefined?"Source text":"Explicit copy ("+Array.from(text).length+" code points)";
 }
 function profileBounded(profile:DeliverableProfile):void {
   if(!profile ||
@@ -210,8 +210,8 @@ export function inspectVariantImpact(
     addArray("protected_scene_ids","Protected source scenes",
       baseline.protected_scene_ids,candidate.protected_scene_ids,
       editorial,"Confirm intended protected narrative coverage.",
-      ids=>ids.length+" protected · "+ids.slice(0,3).map(id=>
-        asLabel(project.scenes.find(scene=>scene.id===id)?.name??"Missing source",35)).join(" / "));
+      ids=>[ids.length+" protected", ...ids.slice(0,3).map(id=>
+        asLabel(project.scenes.find(scene=>scene.id===id)?.name??"Missing source",35))].join("\n"));
     addArray("adaptation_notes","Adaptation notes",
       baseline.adaptation_notes,candidate.adaptation_notes,
       editorial,"Operator notes; not a pixel or media edit.",
