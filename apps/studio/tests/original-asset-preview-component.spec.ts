@@ -57,10 +57,19 @@ test("original preview retains its source through React setup and isolates modal
   await page.goto("/");
   await page.getByRole("button",{name:"Media",exact:true}).press("Enter");
   const media=page.getByRole("region",{name:"Media library",exact:true});
-  await media.getByRole("searchbox",{name:"Find assets",exact:true}).fill(asset.name);
+  const search=media.getByRole("searchbox",{name:"Find assets",exact:true});
+  const type=media.getByRole("combobox",{name:"Asset type",exact:true});
+  await search.fill(asset.name);
+  await type.selectOption({label:"Audio"});
+  await expect(media.getByRole("status")).toHaveText("No matching assets.");
+  const clear=media.getByRole("button",{name:"Clear filters",exact:true});
+  await clear.press("Enter");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(type).toHaveValue("");
+  await search.fill(asset.name);
   const launcher=media.getByRole("button",{name:"Preview original "+asset.name,exact:true});
   const dialog=page.getByRole("dialog",{name:"Original imported media",exact:true});
-  const close=dialog.getByRole("button",{name:"Close preview",exact:true});
   const retry=dialog.getByRole("button",{name:"Reopen original media",exact:true});
   const status=dialog.getByRole("status");
   const hold=(value:boolean)=>page.evaluate(value=>{
@@ -79,15 +88,19 @@ test("original preview retains its source through React setup and isolates modal
   await expect(dialog.getByRole("alert")).toContainText("The saved original is unavailable.");
   await hold(true);
   await retry.press("Enter");
-  await expect(close).toBeFocused();
+  await expect(retry).toBeFocused();
+  await expect(retry).toHaveAttribute("aria-disabled","true");
+  await expect(retry).toHaveAttribute("aria-busy","true");
   await expect(status).toHaveText("Checking the saved original…");
+  await retry.press("Enter");
   await expect.poll(pendingCount).toBe(1);
   await finish(false);
   await expect(dialog.getByRole("alert")).toContainText("The saved original is unavailable.");
-  await expect(close).toBeFocused();
+  await expect(retry).toBeFocused();
+  await expect(retry).toHaveAttribute("aria-disabled","false");
 
   await retry.press("Enter");
-  await expect(close).toBeFocused();
+  await expect(retry).toBeFocused();
   await expect.poll(pendingCount).toBe(1);
   await finish(true);
   const video=dialog.locator("video");
@@ -99,8 +112,7 @@ test("original preview retains its source through React setup and isolates modal
     throw error;
   }
   await expect(status).toHaveText("Original media ready.");
-  await expect(close).toBeFocused();
-  await dialog.getByRole("heading",{name:"Original imported media"}).focus();
+  await expect(dialog.getByRole("heading",{name:"Original imported media"})).toBeFocused();
   await page.keyboard.press("Space");
   await expect(page.getByRole("button",{name:"Pause design preview",exact:true})).toHaveCount(0);
   await video.evaluate(async node=>{const v=node as HTMLVideoElement;v.muted=true;await v.play();});
@@ -118,7 +130,7 @@ test("original preview retains its source through React setup and isolates modal
   await expect(retry).toBeVisible();
   await hold(true);
   await retry.press("Enter");
-  await expect(close).toBeFocused();
+  await expect(retry).toBeFocused();
   await expect.poll(pendingCount).toBe(1);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
