@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect,test } from "@playwright/test";
+import { expect,test,type BrowserContext } from "@playwright/test";
 import { ScopedChangeService } from "./support/scopedChangeService";
 import { formatEditorTimecode } from "../src/timecode";
 import { addTimelineTime } from "../src/timelineNavigation";
@@ -154,11 +154,12 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
   }
 });
 
-test("timeline trim previews the ripple and preserves absolute markers through SQLite reopen", async ({ page }, info) => {
+test("timeline trim previews the ripple and preserves absolute markers through SQLite reopen", async ({ page, browser }, info) => {
   const service = await ScopedChangeService.create({
     databasePath: info.outputPath("service", "scene-trim.sqlite3"), desktopInvokeFixture: true,
   });
   let finalized = false;
+  let reopenedContext: BrowserContext | undefined;
   try {
     const boot = await service.fixtureBootstrap();
     const name = "Editable trim scene";
@@ -239,29 +240,59 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     expect((await service.history(base.id, edited.revision, 8)).map(event => event.change.type))
       .toEqual(["reverse_scene_trim", "reverse_scene_trim"]);
 
-    const marker = page.getByRole("button", { name: "Marker: Absolute trim reference", exact: true });
-    const revision = page.locator(".command-bar .revision-chip");
+    const markerName = "Marker: Absolute trim reference";
+    const marker = page.getByRole("button", { name: markerName, exact: true });
     await marker.press("Enter");
     await expect(marker).toHaveAttribute("aria-pressed", "true");
-    await page.setViewportSize({ width: 390, height: 844 });
-    await service.close(); await service.start(); await page.reload();
+    const viewport = { width: 390, height: 844 };
+    await page.setViewportSize(viewport);
+    await page.getByRole("button", { name: "View options", exact: true }).press("Enter");
+    await page.getByLabel("Timeline zoom").selectOption("2");
+    await page.getByLabel("Timeline snapping").selectOption("cues");
+    await page.getByRole("button", { name: "Expand timeline", exact: true }).press("Enter");
+    const separator = page.getByRole("separator", { name: "Resize timeline" });
+    await separator.press("Home");
+    await separator.press("ArrowUp");
+    const height = (await separator.getAttribute("aria-valuenow"))!;
+    const startOfView = await page.getByLabel("Timeline pan").inputValue();
+    expect(Number(startOfView)).toBeGreaterThan(0);
+
+    const studioUrl = page.url();
+    const storageState = await page.context().storageState();
+    await page.close();
+    await service.close(); await service.start();
+    reopenedContext = await browser.newContext({ storageState, viewport });
+    const reopened = await reopenedContext.newPage();
+    await service.attachFixturePage(reopened, base.id);
+    await reopened.goto(studioUrl);
+    const revision = reopened.locator(".command-bar .revision-chip");
     await expect(revision).toHaveText("r" + redone.revision);
-    await expect(marker).toHaveAttribute("aria-pressed", "true");
-    await marker.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: info.outputPath("timeline-marker-reopened-390.png") });
+    await reopened.getByRole("button", { name: "View options", exact: true }).press("Enter");
+    await expect(reopened.getByLabel("Timeline zoom")).toHaveValue("2");
+    await expect(reopened.getByLabel("Timeline snapping")).toHaveValue("cues");
+    await expect(reopened.getByLabel("Timeline pan")).toHaveValue(startOfView);
+    await expect(reopened.getByRole("button", { name: "Compact timeline", exact: true })).toBeVisible();
+    await expect(reopened.getByRole("separator", { name: "Resize timeline" })).toHaveAttribute("aria-valuenow", height);
+    const restoredMarker = reopened.getByRole("button", { name: markerName, exact: true });
+    await expect(restoredMarker).toHaveAttribute("aria-pressed", "true");
+    await restoredMarker.scrollIntoViewIfNeeded();
+    await reopened.screenshot({ path: info.outputPath("timeline-marker-reopened-390.png") });
     expect(await service.project(base.id)).toEqual(redone);
-    await page.getByRole("button", { name: "Marker", exact: true }).click();
+    await reopened.getByRole("button", { name: "Marker", exact: true }).click();
     await expect(revision).toHaveText("r" + (redone.revision + 1));
     const atRestoredTime = await service.project(base.id);
     const authored = atRestoredTime.markers.find(item => !redone.markers.some(savedMarker => savedMarker.id === item.id));
     expect(authored?.at).toEqual(exactAt);
     expect((await service.history(base.id, redone.revision, 8)).map(event => event.change.type)).toEqual(["add_marker"]);
 
-    const closure = await service.finalizeClosedStore(info.outputPath("closed-store"), atRestoredTime, [], [async () => { await page.close(); }]);
+    const closure = await service.finalizeClosedStore(info.outputPath("closed-store"), atRestoredTime, [], [async () => { await reopenedContext?.close(); }]);
     finalized = true;
     expect(closure.oracle?.project).toEqual(atRestoredTime);
   } finally {
     if (!page.isClosed()) await page.close();
-    if (!finalized) await service.close();
+    if (!finalized) {
+      await reopenedContext?.close();
+      await service.close();
+    }
   }
 });

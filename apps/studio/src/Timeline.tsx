@@ -17,6 +17,8 @@ import type { TimelineRangeEntry, TimelineSnap, TimelineView } from "./timelineN
 import "./timeline-navigation.css";
 
 const savedSceneUnavailable = "The saved scene is unavailable in this Timeline view.";
+const timelineViewRestoreWarning = "The prior timeline view could not be restored.";
+const timelineViewSaveWarning = "The timeline view could not be saved for reopening.";
 const compactTimelineWidth = 800;
 const minCompactTimelineHeight = 240;
 
@@ -267,11 +269,22 @@ export default function Timeline({
     if (selectionMissing) setSelection(current => current === selectionIdentity ? null : current);
   }, [selectionIdentity, selectionMissing]);
   const storageKey = "motionwright.timeline-view.v1:" + scope;
+  const viewStorage = desktopMode ? "localStorage" : "sessionStorage";
   const [initialView] = useState(() => {
-    try { return { view: readTimelineView(window.sessionStorage.getItem(storageKey)), warning: "" }; }
-    catch { return { view: defaultTimelineView(), warning: "The prior timeline view could not be restored. Project data is unchanged." }; }
+    let warning = "";
+    const stores = desktopMode ? ["localStorage", "sessionStorage"] as const : ["sessionStorage"] as const;
+    for (const store of stores) {
+      try {
+        const raw = window[store].getItem(storageKey);
+        if (raw !== null) return { view: readTimelineView(raw), warning: "" };
+      } catch {
+        warning = timelineViewRestoreWarning;
+      }
+    }
+    return { view: defaultTimelineView(), warning };
   });
   const [view, setView] = useState(initialView.view);
+  const lastSavedView = useRef(view);
   const timelineBodyId = useId();
   const viewOptionsId = useId();
   const viewOptionsToggle = useRef<HTMLButtonElement>(null);
@@ -359,9 +372,15 @@ export default function Timeline({
   const exactSeek = useRef<ExactSeek | null>(initialSelection?.exactTime ? { at: initialSelection.exactTime, value: playhead } : null);
   const gesture = useRef<TimelineDrag | null>(null);
   useEffect(() => {
-    try { window.sessionStorage.setItem(storageKey, JSON.stringify(view)); }
-    catch { setViewWarning("The timeline view is available in this session but its recovery preference could not be saved."); }
-  }, [storageKey, view]);
+    if (lastSavedView.current === view) return;
+    lastSavedView.current = view;
+    try {
+      window[viewStorage].setItem(storageKey, JSON.stringify(view));
+      setViewWarning(current => current === timelineViewSaveWarning ? "" : current);
+    } catch {
+      setViewWarning(timelineViewSaveWarning);
+    }
+  }, [storageKey, view, viewStorage]);
   useEffect(() => {
     if (!area.current) return;
     const observer = new ResizeObserver(entries => setPixels(entries[0].contentRect.width));
