@@ -4,7 +4,7 @@
  * authenticity, rights, distillation or branch-merge safety. Manual
  * positive/negative judgements remain ordinary revision-anchored reviews.
  */
-import type { BranchState, CanvasNode, Claim, ClaimEditableFields, Project, Scene } from "./types";
+import type { BranchState, CanvasNode, Claim, ClaimEditableFields, Project, RationalTime, Scene } from "./types";
 
 export type CreativeDifferenceKind =
   | "scene_added" | "scene_omitted" | "scene_copy" | "scene_timing"
@@ -12,7 +12,7 @@ export type CreativeDifferenceKind =
   | "node_added" | "node_omitted" | "node_copy" | "node_geometry"
   | "node_style" | "node_motion" | "node_structure"
   | "brief" | "narrative" | "audio" | "visual_language"
-  | "deliverables" | "production_design"
+  | "deliverables" | "production_design" | "markers" | "locks"
   | "claim_added" | "claim_omitted" | "claim_changed";
 export interface CreativeDifference {
   kind: CreativeDifferenceKind;
@@ -20,6 +20,8 @@ export interface CreativeDifference {
   node_id: string | null;
   summary: string;
   claim_id?: string;
+  marker_id?: string;
+  lock_id?: string;
   changed_fields?: Array<keyof ClaimEditableFields>;
   source_comparison?: {
     active: Pick<Claim, "source" | "source_revision">;
@@ -65,6 +67,17 @@ function same(left: unknown,right: unknown):boolean {
 }
 function nodeCounts(scenes:Scene[]):number {
   return scenes.reduce((total,scene)=>total+scene.nodes.length,0);
+}
+function savedRecordsById<T extends {id:string}>(records: T[], kind:"marker"|"lock"): Map<string,T> {
+  const byId=new Map<string,T>();
+  for(const record of records) {
+    if(byId.has(record.id))throw new Error("Duplicate "+kind+" identity in saved branch state.");
+    byId.set(record.id,record);
+  }
+  return byId;
+}
+function markerTime(time: RationalTime): string {
+  return time.num+"/"+time.den+" s";
 }
 function sourceState(project:Project):BranchState {
   return {
@@ -122,7 +135,7 @@ export function inspectCreativeAlternative(
   const differences:CreativeDifference[]=[];
   const counts:Partial<Record<CreativeDifferenceKind,number>>={};
   const add=(kind:CreativeDifferenceKind,summary:string,scene_id:string|null=null,node_id:string|null=null,
-    detail:Pick<CreativeDifference,"claim_id"|"changed_fields"|"source_comparison">={})=>{
+    detail:Pick<CreativeDifference,"claim_id"|"marker_id"|"lock_id"|"changed_fields"|"source_comparison">={})=>{
     if(differences.length>=MAX_DIFFS)throw new Error("The branch edit delta exceeds the bounded review budget.");
     differences.push({kind,summary,scene_id,node_id,...detail});
     counts[kind]=(counts[kind]??0)+1;
@@ -155,6 +168,51 @@ export function inspectCreativeAlternative(
   }
   for(const [id] of candidateScenes)
     if(!sourceScenes.has(id))add("scene_added","Alternative-only source scene was created",id);
+  const sourceMarkers=savedRecordsById(current.markers,"marker");
+  const candidateMarkers=savedRecordsById(other.markers,"marker");
+  for(const [id,marker] of sourceMarkers) {
+    const variant=candidateMarkers.get(id);
+    if(!variant) {
+      add("markers","A saved timeline marker is absent from this alternative",null,null,{marker_id:id});
+      continue;
+    }
+    const moved=!same(marker.at,variant.at);
+    const renamed=marker.label!==variant.label;
+    if(moved) {
+      const summary="Timeline marker time differs from "+markerTime(marker.at)+" to "+markerTime(variant.at);
+      add("markers",renamed?summary+". Marker label also differs":summary,null,null,{marker_id:id});
+    } else if(renamed) {
+      add("markers","Saved timeline marker label differs",null,null,{marker_id:id});
+    }
+  }
+  for(const id of candidateMarkers.keys())
+    if(!sourceMarkers.has(id))add("markers","An alternative-only timeline marker was saved",null,null,{marker_id:id});
+
+  const sourceLocks=savedRecordsById(current.locks,"lock");
+  const candidateLocks=savedRecordsById(other.locks,"lock");
+  const lockScene=(resource:string)=>{
+    const id=resource.startsWith("scene:")?resource.slice("scene:".length):null;
+    return id&&(sourceScenes.has(id)||candidateScenes.has(id))?id:null;
+  };
+  for(const [id,lock] of sourceLocks) {
+    const variant=candidateLocks.get(id);
+    if(!variant) {
+      add("locks","An active "+lock.kind+" lock is absent from this alternative",lockScene(lock.resource),null,{lock_id:id});
+      continue;
+    }
+    const changed=[];
+    if(lock.resource!==variant.resource)changed.push("scope");
+    if(lock.kind!==variant.kind)changed.push("kind ("+lock.kind+" to "+variant.kind+")");
+    if(lock.note!==variant.note)changed.push("recorded reason");
+    if(changed.length) {
+      const sceneId=lock.resource===variant.resource?lockScene(lock.resource):null;
+      add("locks","Saved lock differs in "+changed.join(", "),sceneId,null,{lock_id:id});
+    }
+  }
+  for(const [id,lock] of candidateLocks)
+    if(!sourceLocks.has(id))
+      add("locks","An alternative-only "+lock.kind+" lock was saved",lockScene(lock.resource),null,{lock_id:id});
+
   const currentClaims=new Map(current.brief.claims.map(claim=>[claim.id,claim]));
   const candidateClaims=new Map(other.brief.claims.map(claim=>[claim.id,claim]));
   const claimFields=["text","source","context","source_revision"] as const;

@@ -122,8 +122,10 @@ export default function CreativeAlternativesPanel({
             {report.differences.slice(pageStart,pageStart+DIFFERENCES_PER_PAGE).map((change,i)=><article key={change.kind+change.scene_id+change.node_id+(pageStart+i)}>
               <strong>{change.kind.replaceAll("_"," ")}</strong>
               <p>{change.summary}</p>
-              <span className="mono">{change.claim_id?"claim:"+change.claim_id:change.scene_id?
-                "scene:"+change.scene_id.slice(0,8):"project"}
+              <span className="mono">{change.claim_id?"claim:"+change.claim_id:change.marker_id?
+                "marker:"+change.marker_id:change.lock_id?"lock:"+change.lock_id:
+                change.scene_id?"scene:"+change.scene_id.slice(0,8):"project"}
+                {change.lock_id&&change.scene_id?" · scene:"+change.scene_id.slice(0,8):""}
                 {change.node_id?" · node:"+change.node_id.slice(0,8):""}</span>
               {change.changed_fields&&<p>Changed fields: {change.changed_fields.map(field=>field.replaceAll("_"," ")).join(", ")}.</p>}
               {change.source_comparison&&<dl aria-label={"Claim source comparison "+change.claim_id}>

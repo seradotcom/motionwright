@@ -41,6 +41,34 @@ describe("MW05-E05-04 author-reviewed positive/negative saved source alternative
     expect(result.differences).toEqual([]);
     expect(result.observed_rendered_pixels).toBe(false);
   });
+  it("reports a marker-only timing change by stable identity without exposing its label",()=>{
+    const {project,other,stored}=setup();
+    stored.current_state.scenes[1].objective=project.scenes[1].objective;
+    const marker={id:crypto.randomUUID(),at:{num:"1",den:"8"},label:"Retained production note"};
+    project.markers=[marker];
+    stored.current_state.markers=[{...marker,at:{num:"2",den:"9"}}];
+    const report=inspectCreativeAlternative(project,other.id);
+    expect(report.verdict).toBe("DIFFERENCES_PRESENT");
+    expect(report.differences).toEqual([expect.objectContaining({
+      kind:"markers",marker_id:marker.id,summary:expect.stringContaining("1/8 s"),
+    })]);
+    expect(report.differences[0].summary).toContain("2/9 s");
+    expect(JSON.stringify(report)).not.toContain(marker.label);
+  });
+  it("reports an active-only scene lock by stable identity and omits its note",()=>{
+    const {project,other,stored}=setup();
+    stored.current_state.scenes[1].objective=project.scenes[1].objective;
+    const sceneId=project.scenes[0].id;
+    const lock={id:crypto.randomUUID(),resource:"scene:"+sceneId,kind:"timing" as const,note:"Retained owner reason"};
+    project.locks=[lock];
+    stored.current_state.locks=[];
+    const report=inspectCreativeAlternative(project,other.id);
+    expect(report.verdict).toBe("DIFFERENCES_PRESENT");
+    expect(report.differences).toEqual([expect.objectContaining({
+      kind:"locks",lock_id:lock.id,scene_id:sceneId,summary:expect.stringContaining("timing"),
+    })]);
+    expect(JSON.stringify(report)).not.toContain(lock.note);
+  });
   it("rejects a reference to the current branch or nonexistent one",()=>{
     const {project}=setup();
     expect(()=>inspectCreativeAlternative(project,project.active_branch)).toThrow("different");
