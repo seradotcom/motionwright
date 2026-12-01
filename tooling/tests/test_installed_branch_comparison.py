@@ -5,10 +5,39 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from observe_installed_branch_comparison import BRANCH, authored_inputs, sqlite_state
+from observe_installed_branch_comparison import BRANCH, authored_inputs, fresh_create_button, sqlite_state
+
+
+class BranchCreateControl(unittest.TestCase):
+    def setUp(self):
+        self.label = "Create from r1"
+        self.cached = SimpleNamespace(node=object(), name=self.label, role="button", states={"visible"})
+        self.bridge = Mock()
+
+    def test_stale_disabled_cache_does_not_hide_a_fresh_enabled_control(self):
+        fresh = SimpleNamespace(node=self.cached.node, name=self.label, role="button",
+                                states={"visible", "enabled", "sensitive"})
+        self.bridge.refresh_view.return_value = fresh
+        self.assertIs(fresh_create_button(self.bridge, self.cached, self.label), fresh)
+        self.bridge.refresh_view.assert_called_once_with(self.cached.node)
+
+    def test_fresh_disabled_control_cannot_be_invoked(self):
+        self.bridge.refresh_view.return_value = self.cached
+        self.assertIsNone(fresh_create_button(self.bridge, self.cached, self.label))
+        self.bridge.invoke.assert_not_called()
+
+    def test_fresh_state_from_another_revision_is_rejected(self):
+        self.bridge.refresh_view.return_value = SimpleNamespace(
+            node=self.cached.node, name="Create from r2", role="button",
+            states={"visible", "enabled", "sensitive"},
+        )
+        with self.assertRaisesRegex(ValueError, "create control changed"):
+            fresh_create_button(self.bridge, self.cached, self.label)
 
 
 class BranchComparisonInputs(unittest.TestCase):
