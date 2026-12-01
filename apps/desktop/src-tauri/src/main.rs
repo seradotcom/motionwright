@@ -1700,19 +1700,16 @@ async fn close_original_mlt_project(
                 "Select the original Semwright production connection first.".to_owned()
             })?;
         let original_path = path.clone();
-        let (coordinator, prepared) =
+        let stamp = project.stamp();
+        let (coordinator, prepared, connection) =
             desktop_owner::spawn_blocking(owner.worker_owner(), move || -> Result<_, String> {
                 let connection = ProductionConnection::load(&path).map_err(sanitized)?;
                 let coordinator =
                     ProductionCoordinator::new(service, connection.clone()).map_err(sanitized)?;
                 let prepared = coordinator
-                    .prepare_mlt_close(project_id, &project.stamp(), &selector)
+                    .prepare_mlt_close(project_id, &stamp, &selector)
                     .map_err(sanitized)?;
-                runtime_doctor::require_picked_cli_connection(&path, &project, &connection)
-                    .map_err(|_| {
-                        "The selected production connection changed. Reopen Jobs.".to_owned()
-                    })?;
-                Ok((coordinator, prepared))
+                Ok((coordinator, prepared, connection))
             })
             .await
             .map_err(|_| "The original MLT job could not be read.".to_owned())??;
@@ -1727,6 +1724,8 @@ async fn close_original_mlt_project(
         {
             return Err("The selected production connection changed. Reopen Jobs.".into());
         }
+        runtime_doctor::require_picked_cli_connection(&original_path, &project, &connection)
+            .map_err(|_| "The selected production connection changed. Reopen Jobs.".to_owned())?;
         state.effect_grants.consume(
             request.effect_grant,
             EffectKind::CloseMltProject,
