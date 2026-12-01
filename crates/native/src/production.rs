@@ -3166,6 +3166,8 @@ pub struct ProductionCoordinator {
     #[cfg(all(test, unix))]
     motion_test_stop_after_apply: Option<usize>,
     #[cfg(all(test, unix))]
+    motion_test_stop_after_plan: Option<usize>,
+    #[cfg(all(test, unix))]
     motion_test_stop_after_fonts: bool,
 }
 
@@ -3201,6 +3203,8 @@ impl ProductionCoordinator {
             motion_wait_test_poll_limit: None,
             #[cfg(all(test, unix))]
             motion_test_stop_after_apply: None,
+            #[cfg(all(test, unix))]
+            motion_test_stop_after_plan: None,
             #[cfg(all(test, unix))]
             motion_test_stop_after_fonts: false,
         })
@@ -3980,6 +3984,14 @@ impl ProductionCoordinator {
             "/plan_ref",
             "Motion Canvas composition plan returned no plan reference",
         )?;
+
+        #[cfg(all(test, unix))]
+        if self.motion_test_stop_after_plan == Some(index) {
+            return Err(unconfirmed_started_motion_render(Error::new(
+                ErrorCode::Timeout,
+                "Render interrupted after planning the Film",
+            )));
+        }
 
         let plan_micros = motion_canvas_window::elapsed_micros(phase_started);
         let phase_started = std::time::Instant::now();

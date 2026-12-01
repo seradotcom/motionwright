@@ -41,7 +41,8 @@ FIXTURE = os.environ.get("MOTIONWRIGHT_E2E_FIXTURE", "baseline")
 WAIT_TEST_BIN = os.environ.get("MOTIONWRIGHT_NATIVE_WAIT_TEST_BIN")
 WAIT_CUTOFF = os.environ.get("MOTIONWRIGHT_LIVE_WAIT_CUTOFF", "polled")
 if WAIT_TEST_BIN and (FIXTURE != "baseline" or WAIT_CUTOFF not in {
-    "acknowledged", "polled", "continuation", "first-prepared", "segment-wait", "font-prepared",
+    "acknowledged", "polled", "first-planned", "next-planned", "continuation", "first-prepared",
+    "segment-wait", "font-prepared",
 }):
     raise SystemExit("live render wait requires the baseline fixture and a known cutoff")
 HERO_ASPECTS = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080),
@@ -152,7 +153,7 @@ def verify_live_render_wait(
 ) -> None:
     if WAIT_CUTOFF == "font-prepared":
         case = "live_motion_resumes_after_managed_font_import"
-    elif WAIT_CUTOFF in {"continuation", "first-prepared", "segment-wait"}:
+    elif WAIT_CUTOFF in {"first-planned", "next-planned", "continuation", "first-prepared", "segment-wait"}:
         case = "live_motion_continues_only_unstarted_segments_after_store_reopen"
     else:
         case = "live_motion_wait_recovers_original_job_after_store_reopen"

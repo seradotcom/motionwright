@@ -356,11 +356,16 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
             coordinator.motion_wait_test_poll_limit = Some(0);
             None
         }
-        "first-prepared" => Some(0),
-        "continuation" => Some(1),
+        "first-planned" | "first-prepared" => Some(0),
+        "next-planned" | "continuation" => Some(1),
         _ => panic!("Unsupported live render recovery cutoff"),
     };
-    coordinator.motion_test_stop_after_apply = prepared_index;
+    let after_plan = matches!(cutoff.as_str(), "first-planned" | "next-planned");
+    if after_plan {
+        coordinator.motion_test_stop_after_plan = prepared_index;
+    } else {
+        coordinator.motion_test_stop_after_apply = prepared_index;
+    }
     assert!(
         coordinator
             .render_motion_canvas_segments(project.id, &stamp, &request, profile, &options)
@@ -406,7 +411,8 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
         let apply = reopened
             .original_production_receipt_pair(project.id, &format!("{prefix}:apply"))
             .unwrap();
-        assert_eq!((plan.len(), apply.len()), (2, 2));
+        assert_eq!(plan.len(), 2);
+        assert_eq!(apply.len(), if after_plan { 0 } else { 2 });
         assert!(
             reopened
                 .original_production_receipt_pair(project.id, &format!("{prefix}:render-start"))
@@ -466,12 +472,36 @@ async fn live_motion_continues_only_unstarted_segments_after_store_reopen() {
                 .unwrap(),
             plan
         );
-        assert_eq!(
-            reopened
-                .original_production_receipt_pair(project.id, &format!("{prefix}:apply"))
-                .unwrap(),
-            apply
-        );
+        let applied = reopened
+            .original_production_receipt_pair(project.id, &format!("{prefix}:apply"))
+            .unwrap();
+        if after_plan {
+            assert_eq!(
+                applied
+                    .iter()
+                    .map(|receipt| receipt.stage.as_str())
+                    .collect::<Vec<_>>(),
+                ["dispatching", "completed"]
+            );
+            let plan_ref = plan[1].payload["result"]["data"]["plan_ref"]
+                .as_str()
+                .expect("retained provider plan reference");
+            assert!(!plan_ref.is_empty());
+            assert_eq!(
+                applied[1].payload["result"]["data"]["plan_ref"].as_str(),
+                Some(plan_ref)
+            );
+            assert_eq!(
+                applied[0].request_sha256,
+                request_digest(
+                    "driver.motion-canvas.composition.apply",
+                    &json!({"plan_ref": plan_ref, "dry_run": false}),
+                )
+                .unwrap()
+            );
+        } else {
+            assert_eq!(applied, apply);
+        }
     }
     assert_eq!(
         reopened
