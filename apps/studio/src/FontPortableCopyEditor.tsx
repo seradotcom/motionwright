@@ -1,7 +1,7 @@
 import "./font-portable-copy.css";
 import { useRef } from "react";
 import type { Change, Project } from "./types";
-import { fontCopyCandidates, prepareFontCopyChange, savedFontCopyRaw, type FontCopyRaw } from "./fontPortableCopyDraft";
+import { fontCopyCandidates, fontCopyHasClearedRights, fontCopyRightsRequired, prepareFontCopyChange, savedFontCopyRaw, type FontCopyRaw } from "./fontPortableCopyDraft";
 import { BrandDraftFeedback, useBrandAuthoringDraft } from "./useBrandAuthoringDraft";
 
 export default function FontPortableCopyEditor({ project, commit, busy, desktopMode }: {
@@ -13,6 +13,7 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
   const sources = fontCopyCandidates(project);
   const saved = project.production_design?.font_portable_copies ?? [];
   const hasSource = sources.some(asset => asset.id === raw.assetId);
+  const needsUseRights = hasSource && raw.permission === "allowed" && !fontCopyHasClearedRights(project, raw.assetId);
   const patch = (value: Partial<Omit<FontCopyRaw, "kind">>) => editor.edit(current => {
     if (current.kind !== "font-copy") throw new Error("The selected font editor changed.");
     return { ...current, confirmed: false, ...value };
@@ -63,9 +64,11 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
         <summary>Original SHA-256</summary>
         <code>{raw.contentSha256}</code>
       </details>}
+      {needsUseRights && <p className="font-copy-validation" role="status">{fontCopyRightsRequired}</p>}
       <label className="font-copy-confirmation"><input type="checkbox" checked={raw.confirmed} disabled={editor.working}
         onChange={event => patch({ confirmed: event.target.checked })} /> I confirm this font-copy declaration for these original bytes</label>
-      {invalid && (raw.confirmed || !hasSource) && <p className="font-copy-validation" role="status">{invalid}</p>}
+      {invalid && (raw.confirmed || !hasSource) && (!needsUseRights || invalid !== fontCopyRightsRequired) &&
+        <p className="font-copy-validation" role="status">{invalid}</p>}
       <button type="button" className="button button-primary" disabled={editor.blocked || !!invalid}
         onClick={() => void editor.submit("font-copy")}>Save font copy declaration</button>
     </div>}
@@ -78,16 +81,23 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
       {saved.map(copy => {
         const asset = project.assets.find(value => value.id === copy.asset_id);
         const current = asset?.content_sha256 === copy.content_sha256;
+        const needsRights = current && copy.permission === "allowed" && !fontCopyHasClearedRights(project, copy.asset_id);
+        const status = !current ? "Earlier original" : needsRights ? "Use rights needed"
+          : copy.permission === "allowed" ? "Copy allowed" : "Copy prohibited";
         return <div className="font-copy-record" key={copy.asset_id}>
           <header>
             <strong>{asset?.name ?? "Detached original font"}</strong>
-            <span className={copy.permission === "allowed" ? "copy-allowed" : "copy-prohibited"}>
-              {copy.permission === "allowed" ? "Copy allowed" : "Copy prohibited"}
+            <span className={!current || needsRights ? "font-copy-validation"
+              : copy.permission === "allowed" ? "copy-allowed" : "copy-prohibited"}>
+              {status}
             </span>
           </header>
           <details className="font-copy-details">
             <summary>Source details</summary>
             <dl>
+              {(!current || needsRights) && <div><dt>Recorded permission</dt>
+                <dd>{copy.permission === "allowed" ? "Copy allowed" : "Copy prohibited"}</dd>
+              </div>}
               <div><dt>Origin</dt><dd>{copy.origin || "Not recorded"}</dd></div>
               <div><dt>License or terms</dt><dd>{copy.license || "Not recorded"}</dd></div>
               {copy.note && <div><dt>Note</dt><dd>{copy.note}</dd></div>}
@@ -95,6 +105,8 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
             </dl>
           </details>
           {!current && <p className="portable-runtime-note">Recorded for earlier source bytes.</p>}
+          {needsRights && !(needsUseRights && raw.assetId === copy.asset_id) &&
+            <p className="portable-runtime-note">Record cleared use rights in Visual language to include this font.</p>}
           <div className="font-copy-record-actions">
             {current && <button type="button" className="button compact" disabled={editor.working}
               onClick={() => { choose(copy.asset_id); originalField.current?.focus(); }}>Edit font declaration</button>}

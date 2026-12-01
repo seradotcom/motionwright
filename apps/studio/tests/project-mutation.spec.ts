@@ -1604,6 +1604,47 @@ test.describe("real service imports and portable restore", () => {
       await expect(confirmation).not.toBeChecked();
       await expect(button(page, "Export bundle")).toBeEnabled();
 
+      const allowedFontProject = await source.project(donor.id);
+      const visualLanguage = allowedFontProject.visual_language;
+      const restrictedFontProject = await source.apply(allowedFontProject, { type: "set_visual_language", visual_language: {
+        ...visualLanguage, fonts: visualLanguage.fonts.map(right =>
+          right.source === "asset:" + fontAsset.id ? { ...right, rights_status: "restricted" } : right),
+      } });
+      expect(restrictedFontProject.production_design?.font_portable_copies).toEqual(allowedFontProject.production_design?.font_portable_copies);
+      await page.reload();
+      await button(page, "Deliver").click();
+      const fontStatus = savedFonts.getByText("Use rights needed", { exact: true });
+      await expect(fontStatus).toBeVisible();
+      await expect(savedFonts.getByText("Copy allowed", { exact: true })).not.toBeVisible();
+      await savedFonts.getByText("Source details", { exact: true }).press("Enter");
+      await expect(savedFonts.getByText("Copy allowed", { exact: true })).toBeVisible();
+      await originalFont.selectOption(fontAsset.id);
+      await expect(fontEditor.getByRole("status").filter({ hasText: "Record cleared use rights" })).toBeVisible();
+      await expect(savedFonts.getByText("Record cleared use rights in Visual language to include this font.", { exact: true })).toHaveCount(0);
+      await confirmation.check();
+      await expect(saveFont).toBeDisabled();
+      await field(page, "Portable export path").fill(bundlePath);
+      await expect(button(page, "Export bundle")).toBeDisabled();
+      expect(await source.project(donor.id)).toEqual(restrictedFontProject);
+      const rightsViewport = page.viewportSize()!;
+      await page.setViewportSize({ width: 390, height: 844 });
+      await fontStatus.scrollIntoViewIfNeeded();
+      await expect(fontStatus).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath("font-copy-use-rights-390.png") });
+      await page.setViewportSize(rightsViewport);
+
+      await source.apply(restrictedFontProject, { type: "set_visual_language", visual_language: visualLanguage });
+      await page.reload();
+      await button(page, "Deliver").click();
+      await expect(savedFonts.getByText("Copy allowed", { exact: true })).toBeVisible();
+      await expect(fontStatus).toHaveCount(0);
+      const previousInput = fontEditor.getByRole("region", { name: "font copy source conflict", exact: true });
+      await expect(previousInput).toBeVisible();
+      await previousInput.getByRole("button", { name: "Use saved font copy values", exact: true }).press("Enter");
+      await expect(previousInput).toHaveCount(0);
+      await originalFont.selectOption(fontAsset.id);
+      await field(page, "Portable export path").fill(bundlePath);
+
       await savedFonts.getByRole("button", { name: "Remove font declaration", exact: true }).click();
       await expect(savedFonts).toContainText("No font-copy declarations saved.");
       await expect(button(page, "Export bundle")).toBeDisabled();
@@ -1625,7 +1666,8 @@ test.describe("real service imports and portable restore", () => {
       await expect(savedFonts).toContainText("allowed");
       await expect(confirmation).not.toBeChecked();
       expect(requests(source, "apply_change").slice(beforeFontEdits).map(request => (request.change as Change).type)).toEqual([
-        "upsert_font_portable_copy", "upsert_font_portable_copy", "remove_font_portable_copy", "upsert_font_portable_copy",
+        "upsert_font_portable_copy", "upsert_font_portable_copy", "set_visual_language", "set_visual_language",
+        "remove_font_portable_copy", "upsert_font_portable_copy",
       ]);
       donor = await source.project(donor.id);
       expect(donor.production_design?.font_portable_copies).toEqual([{
