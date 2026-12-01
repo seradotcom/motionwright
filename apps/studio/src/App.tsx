@@ -695,7 +695,7 @@ export function PreviewSurface({
     <section className="preview-wrap" ref={previewPane} aria-label="Program preview" tabIndex={-1} data-scene-form-saved>
       <div className="preview-toolbar">
         <div className="preview-mode">
-          <strong className="preview-title">Program</strong>
+          <h2 className="preview-title">Program</h2>
           {assistant && <button type="button" className="button compact program-assistant-toggle"
             ref={assistant.buttonRef} aria-controls="studio-assistant-panel" aria-label="Assistant for Program"
             aria-expanded={assistant.expanded} onClick={assistant.onToggle}>
@@ -843,7 +843,7 @@ export function PreviewSurface({
             <div className="empty-stage">
               {displayScene ? (
                 <>
-                  <strong>{displayScene.name}</strong>
+                  <h3>{displayScene.name}</h3>
                   <span>{emptyCanvas ? "No Canvas objects yet" : canEditCanvas
                     ? "No Program preview for these objects" : "Preview requires a render"}</span>
                   {canEditCanvas ? onOpenSceneCanvas && (
@@ -854,12 +854,12 @@ export function PreviewSurface({
                 </>
               ) : project.scenes.length === 0 ? (
                 <>
-                  <strong>No scenes yet</strong>
+                  <h3>No scenes yet</h3>
                   {onAddScene && <button type="button" className="button compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</button>}
                 </>
               ) : (
                 <>
-                  <strong>No picture at this time</strong>
+                  <h3>No picture at this time</h3>
                   {Number.isFinite(nextSceneAt) && <span>Next scene at {formatTime(nextSceneAt, rate, mode)}</span>}
                   {scene && <button type="button" className="button compact" onClick={() => {
                     onSeek(seconds(scene.start));

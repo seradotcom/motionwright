@@ -80,7 +80,8 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
 
   await seek("7.6s");
   await expect(source).toHaveText("No picture");
-  await expect(program.getByText("No picture at this time", { exact: true })).toBeVisible();
+  await expect(program.getByRole("heading", { name: "Program", level: 2, exact: true })).toBeVisible();
+  await expect(program.getByRole("heading", { name: "No picture at this time", level: 3, exact: true })).toBeVisible();
   const nextScene = program.getByText("Next scene at 00:16:00", { exact: true });
   await expect(nextScene).toBeVisible();
   await expect(program.locator(".frame-meta")).toHaveCount(0);
@@ -99,7 +100,7 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   await seek("00:27:29");
   await expect(timecode).toHaveText("00:27:29");
   await expect(source).toHaveText("Preview unavailable");
-  await expect(program.locator(".safe-frame")).toContainText(last.name);
+  await expect(program.getByRole("heading", { name: last.name, level: 3, exact: true })).toBeVisible();
   await expect(program.getByRole("button", { name: "Open Render", exact: true })).toBeInViewport({ ratio: 1 });
 
   await seek("29s");

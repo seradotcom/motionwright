@@ -154,6 +154,7 @@ test("empty library creates exact intent, edits Brief and Canvas through several
   await button(page, "Timeline").click();
   const program = page.getByRole("region", { name: "Program preview", exact: true });
   const addScene = button(program, "Add a scene");
+  await expect(program.getByRole("heading", { name: "No scenes yet", level: 3, exact: true })).toBeVisible();
   await expect(addScene).toBeInViewport({ ratio: 1 });
   await addScene.press("Enter");
   await expect(sceneName).toBeFocused();
@@ -168,6 +169,7 @@ test("empty library creates exact intent, edits Brief and Canvas through several
   await sceneName.press("Enter"); await revision(page, 2);
   await expect(program).toBeFocused();
   await expect(program.getByRole("status", { name: "Program source" })).toHaveText("Empty scene");
+  await expect(program.getByRole("heading", { name: "Authored opening", level: 3, exact: true })).toBeVisible();
   await expect(program.getByLabel("Semantic composition representation")).toHaveCount(0);
   const compose = button(program, "Open Canvas");
   await expect(compose).toBeInViewport({ ratio: 1 });
