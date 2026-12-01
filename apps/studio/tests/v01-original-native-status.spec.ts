@@ -69,7 +69,7 @@ test("owner explicitly observes only original native job; no render restart or f
   const row=page.getByRole("row").filter({hasText:job.job_ref});
   await expect(row).toContainText("Outcome unknown");
   await expect(row.getByText("Local wait ended", { exact: true })).toBeVisible();
-  const receipt = row.getByRole("button", { name: `Open receipt ${job.job_ref}`, exact: true });
+  const receipt = row.getByRole("button", { name: "Open receipt for Motion Canvas render. Reference " + job.job_ref, exact: true });
   const reviewWait = page.getByRole("button", { name: "Review original wait", exact: true });
   await expect(reviewWait).toBeInViewport();
   expect((await reviewWait.boundingBox())?.height).toBeGreaterThanOrEqual(44);
@@ -79,7 +79,7 @@ test("owner explicitly observes only original native job; no render restart or f
   await expect(row).toHaveCount(0);
   await reviewWait.press("Enter");
   await expect(search).toHaveValue("");
-  await expect(row.getByRole("heading", { name: job.job_ref, exact: true })).toBeVisible();
+  await expect(row.getByRole("heading", { name: "Motion Canvas render", exact: true })).toBeVisible();
   expect(await page.evaluate(() => Reflect.get(window, "__OWNER_STATUS__").reads)).toBe(0);
   await expect(row).toContainText("Source profile unavailable");
   await expect(row.locator(".job-detail")).toHaveCSS("background-color", "rgb(28, 33, 30)");
@@ -155,7 +155,7 @@ test("foreign response with fake verified media is rejected, never becomes succe
   },{initial:boot,job});
   await page.goto("/");
   await page.getByRole("button",{name:"Jobs",exact:true}).click();
-  await page.getByRole("button", { name: `Open receipt ${job.job_ref}`, exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Open receipt for Motion Canvas render. Reference " + job.job_ref, exact: true }).press("Enter");
   await page.getByRole("button",{name:"Check original native job status"}).press("Enter");
   await expect(page.getByLabel("Original native status read not confirmed")).toBeFocused();
   await expect(page.getByLabel("Original native status read not confirmed")).toContainText(
@@ -211,8 +211,8 @@ test("MLT closure uses the original saved job and fences an unconfirmed outcome"
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
   const originalRow = page.getByRole("row").filter({ hasText: "render:original" });
   const otherRow = page.getByRole("row").filter({ hasText: "render:other" });
-  const originalReceipt = originalRow.getByRole("button", { name: "Open receipt render:original", exact: true });
-  const otherReceipt = otherRow.getByRole("button", { name: "Open receipt render:other", exact: true });
+  const originalReceipt = originalRow.getByRole("button", { name: "Open receipt for MLT render. Reference render:original", exact: true });
+  const otherReceipt = otherRow.getByRole("button", { name: "Open receipt for MLT render. Reference render:other", exact: true });
   await originalReceipt.press("Enter");
   const close = originalRow.getByRole("button", { name: "Request MLT project closure" });
   await expect(close).toBeEnabled();

@@ -390,10 +390,11 @@ for (const difference of ["provider", "generation", "revision"] as const) {
       const originalRow = history.getByRole("row").nth(1);
       const collisionRow = history.getByRole("row").nth(17);
       for (const [row, expected] of [[originalRow, original], [collisionRow, collision]] as const) {
-        const openReceipt = row.getByRole("button", { name: "Open receipt " + expected.job_ref, exact: true });
+        const title = expected.provider === "driver:manim-community" ? "Manim render" : "Motion Canvas render";
+        const openReceipt = row.getByRole("button", { name: "Open receipt for " + title + ". Reference " + expected.job_ref, exact: true });
         await openReceipt.press("Enter");
-        const receipt = row.getByRole("region", { name: expected.job_ref, exact: true });
-        const heading = receipt.getByRole("heading", { name: expected.job_ref, exact: true });
+        const receipt = row.getByRole("region", { name: title, exact: true });
+        const heading = receipt.getByRole("heading", { name: title, exact: true });
         await expect(heading).toBeFocused();
         await expect(receipt.locator("header p")).toContainText("r" + expected.revision);
         await receipt.getByText("Technical references", { exact: true }).press("Enter");
@@ -476,3 +477,50 @@ test("an original Motion Canvas observation never decorates another provider or 
     ].includes(command))).toEqual([]);
     await expect(page.locator(".revision-chip").first()).toHaveText(revision);
   });
+
+test("uses a readable receipt title and preserves its exact reference", async ({ page }, info) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const profile = boot.project.deliverables[0];
+  profile.name = "Vertical 9:16";
+  const original = { ...identityJob(boot), job_ref: "render-3890908809429049810210632",
+    source_profile_id: profile.id, full_motion_render: "final_segment" as const };
+  const historic = { ...original, job_ref: "earlier-render-reference", revision: original.revision - 1,
+    applicability: "stale" as const };
+  await installIdentityBridge(page, boot, [original, historic]);
+  await page.goto("/");
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  const table = page.getByRole("table", { name: "Canonical production job receipts" });
+  const currentRow = table.getByRole("row").nth(1);
+  const historicRow = table.getByRole("row").nth(2);
+  const title = "Vertical 9:16 final segment";
+  const opened = currentRow.getByRole("button", { name: "Open receipt for " + title + ". Reference " + original.job_ref, exact: true });
+  await expect(opened).toBeVisible();
+  await expect(historicRow).toContainText("Motion Canvas final segment");
+  await expect(historicRow).not.toContainText(profile.name);
+  const search = page.getByRole("searchbox", { name: "Find production jobs", exact: true });
+  await search.fill("vertical final");
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(opened).toBeVisible();
+  await opened.press("Enter");
+  const receipt = currentRow.getByRole("region", { name: title, exact: true });
+  await expect(receipt.getByRole("heading", { name: title, exact: true })).toBeFocused();
+  await expect(receipt.getByRole("heading")).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("readable-production-receipt-320.png") });
+  const tech = receipt.getByText("Technical references", { exact: true });
+  await expect(receipt.getByText(original.job_ref, { exact: true })).not.toBeVisible();
+  await tech.press("Enter");
+  await expect(receipt.getByText(original.job_ref, { exact: true })).toBeVisible();
+  expect(await page.locator(".jobs-workspace").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await tech.press("Enter");
+  await receipt.getByRole("button", { name: "Back to receipts", exact: true }).press("Enter");
+  await expect(opened).toBeFocused();
+  await expect(search).toHaveValue("vertical final");
+  await search.fill(original.job_ref);
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(opened).toBeVisible();
+  const bridge = await page.evaluate(() => (window as unknown as { __SCOPED_JOB_IDENTITY__: IdentityBridge }).__SCOPED_JOB_IDENTITY__);
+  expect(bridge.commands.every(name => ["bootstrap", "project_projection_head", "open_project", "production_jobs"].includes(name))).toBe(true);
+  await expect(page.locator(".revision-chip").first()).toHaveText("r" + boot.project.revision);
+});
