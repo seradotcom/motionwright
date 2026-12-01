@@ -523,8 +523,16 @@ test("editable bundled example is created from the empty library, edited and reo
   await expect(sceneToolbar).toContainText("Settle");
   await expect(playhead).toHaveValue(pausedAt);
   await expect(layer).toHaveAttribute("aria-pressed", "true");
+  const activeLayer = page.locator(".canvas-preview-selected");
+  await expect(activeLayer.locator("bdi")).toHaveText(selectedLayer.name);
+  await expect(activeLayer).toBeInViewport({ ratio: 1 });
+  await expect(activeLayer).toHaveCSS("text-transform", "none");
   await page.screenshot({ path: testInfo.outputPath("editor-position-reopened-390.png") });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(activeLayer).toBeInViewport({ ratio: 1 });
   await page.setViewportSize(viewport);
+  await expect(activeLayer).toBeHidden();
+  await expect(layer).toHaveAttribute("aria-pressed", "true");
   expect(calls(service, "apply_change")).toHaveLength(mutationsBeforeReopen);
   expect(await service.project(current.id)).toEqual(current);
   await button(page, "Brief").click();

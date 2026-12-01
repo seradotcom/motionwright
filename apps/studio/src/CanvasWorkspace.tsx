@@ -78,6 +78,8 @@ const canvasPlayheadCopy = {
   duration: (value: string) => "of " + value + " s",
 };
 
+const canvasPreviewCopyEn = { selectedLayer: "Selected layer" };
+
 function canvasSceneSeconds(value: number) {
   return value.toFixed(3).replace(/0$/, "");
 }
@@ -1499,6 +1501,14 @@ export default function CanvasWorkspace({
                   <strong>{canvasPlayheadCopy.sceneEndPose}</strong>
                   <time dateTime={"PT" + sceneEndTime + "S"}>{sceneEndTime} s</time>
                 </span>
+              ) : selectedNode && !selecting ? (
+                <>
+                  <span className="canvas-preview-label">Design preview</span>
+                  <span className="canvas-preview-selected">
+                    <span className="sr-only">{canvasPreviewCopyEn.selectedLayer} </span>
+                    <bdi>{selectedNode.name}</bdi>
+                  </span>
+                </>
               ) : <span>Design preview</span>}
               <span>{PROJECT_WIDTH} × {PROJECT_HEIGHT}</span>
               {viewCamera.sourceId && <span>Camera motion</span>}

@@ -17,6 +17,7 @@
   min-height: 30px; justify-content: flex-start; gap: 5px 12px; flex-wrap: wrap;
   font-size: 11px; letter-spacing: 0; text-transform: none;
 }
+.canvas-preview-selected { display: none; }
 .canvas-stage-header :is(.semantic-footnote, .production-error, .production-help) { margin: 0 0 4px; }
 .canvas-stage-viewport {flex:1;min-height:0;width:100%;display:grid;place-items:center;container-type:size;}
 .canvas-stage-viewport .canvas-stage {width:min(100cqw,calc(100cqh * 16 / 9),920px);height:auto;max-height:none;aspect-ratio:16/9;margin:0;border:0;outline:1px solid var(--border);}
@@ -104,6 +105,21 @@
   .canvas-stage-shell .canvas-stage-header {
     flex: none;
     max-height: none;
+  }
+
+  .canvas-stage-meta .canvas-preview-label { display: none; }
+
+  .canvas-preview-selected {
+    display: block;
+    flex: 1 1 8rem;
+    min-inline-size: 0;
+    color: var(--text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: normal;
+    text-transform: none;
+    overflow-wrap: anywhere;
   }
 
   .canvas-stage-shell .canvas-stage-viewport {
