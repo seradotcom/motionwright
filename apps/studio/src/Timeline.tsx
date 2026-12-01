@@ -259,6 +259,7 @@ export default function Timeline({
     catch { return null; }
   });
   const lastSavedSelection = useRef(initialSelection ? JSON.stringify(initialSelection) : null);
+  const revealInitialSelection = useRef(initialSelection !== null);
   const [selectionIdentity, setSelection] = useState<TimelineSelection | null>(initialSelection?.target ?? null);
   const selection = resolveTimelineSelection(project, selectionIdentity);
   const selectedMarker = selection?.kind === "marker" ? project.markers.find(marker => marker.id === selection.id) : undefined;
@@ -441,6 +442,37 @@ export default function Timeline({
     setReturnNotice(row || item ? "" : "The selected item is unavailable in this Timeline view.");
     setRestored(null);
   }, [restored]);
+  useLayoutEffect(() => {
+    if (!revealInitialSelection.current || hidden) return;
+    if (resume || restored || !selection || selectionIdentity !== initialSelection?.target) {
+      revealInitialSelection.current = false;
+      return;
+    }
+
+    const lanes = body.current;
+    const track = area.current;
+    const ruler = track?.querySelector(".ruler");
+    if (!lanes || !track || !ruler) return;
+    const trackBounds = track.getBoundingClientRect();
+    // Point groups must be laid out at the measured width before choosing their control.
+    if (trackBounds.width <= 0 || Math.abs(trackBounds.width - pixels) > 1) return;
+
+    revealInitialSelection.current = false;
+    const id = CSS.escape(selection.id);
+    const item = track.querySelector<HTMLElement>(
+      '[data-timeline-kind="' + selection.kind + '"][data-source-id="' + id + '"]',
+    ) ?? ((selection.kind === "cue" || selection.kind === "marker")
+      ? track.querySelector<HTMLElement>(".timeline-point-group.selected") : null);
+    if (!item) return;
+
+    const bounds = item.getBoundingClientRect();
+    if (bounds.right <= trackBounds.left || bounds.left >= trackBounds.right) return;
+    const viewport = lanes.getBoundingClientRect();
+    const top = viewport.top + ruler.getBoundingClientRect().height;
+    const bottom = Math.min(viewport.bottom, Math.max(window.innerHeight, top + bounds.height + 4));
+    if (bounds.bottom > bottom) lanes.scrollTop += Math.ceil(bounds.bottom - bottom + 2);
+    else if (bounds.top < top) lanes.scrollTop -= Math.ceil(top - bounds.top + 2);
+  }, [hidden, initialSelection, pixels, restored, resume, selection, selectionIdentity]);
   const duration = useMemo(() => projectTimelineDuration(project), [project]);
   const windowRange = timelineWindow(duration, view);
   useLayoutEffect(() => {

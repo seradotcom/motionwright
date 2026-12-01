@@ -119,6 +119,11 @@ try {
   console.log("windows-studio-library=PASS");
 
   await viewport(390, 844);
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  const timelineOptions = button(timeline, "View options");
+  await timelineOptions.press("Enter");
+  await timeline.getByLabel("Timeline zoom", { exact: true }).selectOption("2");
+  await timelineOptions.press("Enter");
   await button(page, "Storyboard").press("Enter");
   const board = page.getByRole("group", { name: "Scenes in storyboard order" });
   await board.getByRole("button", { name: /Settle/ }).press("Enter");
@@ -141,7 +146,13 @@ try {
   console.log("windows-studio-editor-position=PASS");
 
   await button(header, "Timeline").press("Enter");
+  await timelineOptions.press("Enter");
+  await check(timeline.getByLabel("Timeline zoom", { exact: true })).toHaveValue("2");
+  await timelineOptions.press("Enter");
+  console.log("windows-studio-timeline-view=PASS");
+
   const program = page.getByRole("region", { name: "Program preview", exact: true });
+  await check(program.getByRole("heading", { name: "Program", level: 2, exact: true })).toBeVisible();
   const assistantLauncher = button(program, "Assistant for Program");
   await assistantLauncher.press("Enter");
   const assistant = page.getByRole("complementary", { name: "Assistant", exact: true });
@@ -182,6 +193,14 @@ try {
   await media.getByLabel("Local asset path", { exact: true }).fill(source);
   await button(media, "Import").press("Enter");
   await check(revision).toHaveText("r1");
+  const findAssets = media.getByRole("searchbox", { name: "Find assets", exact: true });
+  await findAssets.fill("Absent original");
+  await check(media.getByRole("status").filter({ hasText: "No matching assets." })).toBeVisible();
+  await button(media, "Clear filters").press("Enter");
+  await check(findAssets).toBeFocused();
+  await check(findAssets).toHaveValue("");
+  console.log("windows-studio-media-filters=PASS");
+
   const preview = button(media, "Preview original studio-smoke-portrait.png");
   await preview.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Original imported media", exact: true });
