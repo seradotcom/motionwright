@@ -1,4 +1,8 @@
-use motionwright_domain::{Change, DomainError, LockKind, Project, ReviewKind, ReviewStatus};
+use motionwright_domain::{
+    Asset, Change, DomainError, Fidelity, FidelityReport, LockKind, NativeCapsule, Project,
+    RendererKind, ReviewKind, ReviewStatus,
+};
+use uuid::Uuid;
 
 fn apply(project: &mut Project, change: Change) {
     let next = project.revision + 1;
@@ -479,4 +483,124 @@ fn branch_merge_keeps_locked_canvas_geometry_and_allows_text_edits() {
     );
     assert_eq!(project.locks.len(), 1);
     assert_eq!(project.locks[0].kind, LockKind::Position);
+}
+
+#[test]
+fn branch_merge_requires_renderer_review_for_native_source_added_after_fork() {
+    let mut project = Project::new("Review the alternate renderer").unwrap();
+    apply(
+        &mut project,
+        Change::AddScene {
+            name: "Opening".into(),
+            objective: "Original objective".into(),
+            duration_seconds: 5,
+        },
+    );
+    let scene_id = project.scenes[0].id;
+    let main = project.active_branch;
+    apply(
+        &mut project,
+        Change::CreateBranch {
+            name: "alternate".into(),
+        },
+    );
+    let alternate = project.branches.last().unwrap().id;
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: alternate,
+        },
+    );
+    apply(
+        &mut project,
+        Change::SetSceneRenderer {
+            scene_id,
+            renderer: RendererKind::ManimCommunity,
+        },
+    );
+    apply(&mut project, Change::CheckoutBranch { branch_id: main });
+    let merge = Change::MergeBranch {
+        source_branch_id: alternate,
+    };
+    let mut empty = project.clone();
+    apply(&mut empty, merge.clone());
+    assert_eq!(empty.scenes[0].renderer, RendererKind::ManimCommunity);
+
+    let mut locked = project.clone();
+    let resource = format!("scene:{scene_id}");
+    apply(
+        &mut locked,
+        Change::SetLock {
+            resource: resource.clone(),
+            kind: LockKind::Renderer,
+            note: "Approved renderer".into(),
+        },
+    );
+    assert_eq!(
+        locked.apply_change(&merge).unwrap_err(),
+        DomainError::Locked(format!("{resource} (Renderer)"))
+    );
+
+    let source_asset_id = Uuid::now_v7();
+    let source_sha256 = "a0".repeat(32);
+    apply(
+        &mut project,
+        Change::AddAsset {
+            asset: Asset {
+                id: source_asset_id,
+                name: "authored.glb".into(),
+                media_type: "model/gltf-binary".into(),
+                content_sha256: Some(source_sha256.clone()),
+                source_revision: None,
+            },
+        },
+    );
+    let capsule = NativeCapsule {
+        id: Uuid::now_v7(),
+        scene_id,
+        source_asset_id,
+        source_sha256,
+        label: "Retained authored object".into(),
+        native_editor_hint: "Use the original source editor".into(),
+        editable_parameters: Vec::new(),
+        property_fidelity: Vec::new(),
+        fidelity: FidelityReport {
+            renderer: "blender".into(),
+            renderer_version: "unverified".into(),
+            structural: Fidelity::Native,
+            visual: Fidelity::Unavailable,
+            temporal: Fidelity::Unavailable,
+            editable: Fidelity::Unavailable,
+            losses: vec!["Source has parameters unavailable in Studio".into()],
+            evidence_sha256: None,
+        },
+    };
+    apply(
+        &mut project,
+        Change::UpsertNativeCapsule {
+            capsule: capsule.clone(),
+        },
+    );
+    let before = serde_json::to_value(&project).unwrap();
+    let error = project.apply_change(&merge).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("review the scene renderer fidelity")
+    );
+    assert_eq!(serde_json::to_value(&project).unwrap(), before);
+
+    let expected = project.stamp();
+    apply(
+        &mut project,
+        Change::SetReviewedSceneRenderer {
+            expected,
+            scene_id,
+            renderer: RendererKind::ManimCommunity,
+            previous_renderer: RendererKind::MotionCanvas,
+        },
+    );
+    apply(&mut project, merge);
+    assert_eq!(project.scenes[0].renderer, RendererKind::ManimCommunity);
+    assert_eq!(project.production_design.capsules, vec![capsule]);
 }

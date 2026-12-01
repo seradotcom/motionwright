@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyChange } from "./api";
 import { fixtureProject } from "./fixture";
+import type { NativeCapsule } from "./creativeProduction";
 
 async function editedBranches(targetIndex?: number) {
   const project = structuredClone(fixtureProject);
@@ -133,5 +134,48 @@ describe("browser branch canvas authority", () => {
     const merged = await applyChange(back, merge);
     expect(merged.scenes[1].nodes[0]).toEqual({ ...node, text });
     expect(merged.locks).toEqual(locked.locks);
+  });
+});
+
+describe("browser branch renderer authority", () => {
+  it("requires fidelity review when the target attached native source after the fork", async () => {
+    const initial = structuredClone(fixtureProject);
+    const project = await applyChange(initial, {
+      type: "add_scene", name: "Empty editorial scene", objective: "Explain the title", duration_seconds: 5,
+    });
+    const sceneId = project.scenes.at(-1)!.id;
+    const branchName = "Alternate renderer";
+    const created = await applyChange(project, { type: "create_branch", name: branchName });
+    const sourceId = created.branches.find(branch => branch.name === branchName)!.id;
+    const checkout = await applyChange(created, { type: "checkout_branch", branch_id: sourceId });
+    const renderer = "manim-community" as const;
+    const switched = await applyChange(checkout, { type: "set_scene_renderer", scene_id: sceneId, renderer });
+    const target = await applyChange(switched, { type: "checkout_branch", branch_id: project.active_branch });
+    const merge = { type: "merge_branch", source_branch_id: sourceId } as const;
+    const empty = await applyChange(target, merge);
+    expect(empty.scenes.at(-1)?.renderer).toBe(renderer);
+
+    const asset = target.assets.find(entry => entry.name === "native-demo.glb")!;
+    const capsule: NativeCapsule = {
+      id: crypto.randomUUID(), scene_id: sceneId, source_asset_id: asset.id, source_sha256: asset.content_sha256!,
+      label: "Retained authored object", native_editor_hint: "Use the original source editor", editable_parameters: [],
+      fidelity: { renderer: "blender", renderer_version: "unverified", structural: "native",
+        visual: "unavailable", temporal: "unavailable", editable: "unavailable",
+        losses: ["The original source contains parameters unavailable in Studio"], evidence_sha256: null },
+    };
+    const authored = await applyChange(target, { type: "upsert_native_capsule", capsule });
+    const before = structuredClone(authored);
+    const failure = await applyChange(authored, merge).then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toMatch(/review the scene renderer fidelity/i);
+    expect(authored).toEqual(before);
+
+    const approved = await applyChange(authored, {
+      type: "set_reviewed_scene_renderer", scene_id: sceneId, renderer, previous_renderer: "motion-canvas",
+      expected: { resource: "project:" + authored.id, generation: authored.generation, revision: authored.revision },
+    });
+    const merged = await applyChange(approved, merge);
+    expect(merged.scenes.at(-1)?.renderer).toBe(renderer);
+    expect(merged.production_design?.capsules[0]).toMatchObject(capsule);
   });
 });

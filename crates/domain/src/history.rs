@@ -611,26 +611,40 @@ impl Project {
                     ))
                 })?;
                 self.ensure_scene_timing_unlocked(&merged.scenes)?;
-                if target.locks.iter().any(|lock| {
-                    lock.resource.starts_with("scene:")
-                        && matches!(lock.kind, LockKind::Content | LockKind::Position)
-                }) {
-                    let merged_scenes: BTreeMap<_, _> = merged
-                        .scenes
+                let merged_scenes: BTreeMap<_, _> = merged
+                    .scenes
+                    .iter()
+                    .map(|scene| (scene.id, scene))
+                    .collect();
+                let fork_capsules = &source_workspace.base_state.production_design.capsules;
+                for before in &target.scenes {
+                    let after = merged_scenes.get(&before.id);
+                    let resource = format!("scene:{}", before.id);
+                    if after.is_some_and(|scene| before.objective != scene.objective) {
+                        self.ensure_unlocked(&resource, &[LockKind::Content])?;
+                    }
+                    if target
+                        .locks
                         .iter()
-                        .map(|scene| (scene.id, scene))
-                        .collect();
-                    for before in &target.scenes {
-                        let after = merged_scenes.get(&before.id);
-                        let resource = format!("scene:{}", before.id);
-                        if after.is_some_and(|scene| before.objective != scene.objective) {
-                            self.ensure_unlocked(&resource, &[LockKind::Content])?;
-                        }
-                        if target.locks.iter().any(|lock| {
-                            lock.resource == resource && lock.kind == LockKind::Position
-                        }) && after.is_none_or(|scene| canvas_layout_changed(before, scene))
+                        .any(|lock| lock.resource == resource && lock.kind == LockKind::Position)
+                        && after.is_none_or(|scene| canvas_layout_changed(before, scene))
+                    {
+                        self.ensure_unlocked(&resource, &[LockKind::Position])?;
+                    }
+                    if let Some(after) = after
+                        && before.renderer != after.renderer
+                    {
+                        self.ensure_unlocked(&resource, &[LockKind::Renderer])?;
+                        let target_capsules = &target.production_design.capsules;
+                        if before
+                            .requires_renderer_fidelity_review(&after.renderer, target_capsules)
+                            && target_capsules.iter().any(|capsule| {
+                                capsule.scene_id == before.id && !fork_capsules.contains(capsule)
+                            })
                         {
-                            self.ensure_unlocked(&resource, &[LockKind::Position])?;
+                            return Err(DomainError::Invalid(
+                                "review the scene renderer fidelity in the target branch before merging".into(),
+                            ));
                         }
                     }
                 }
