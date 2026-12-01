@@ -573,12 +573,18 @@ test("explicit visual conflict resolution keeps disjoint peer decisions and perm
   await reopenSaved(page, winner);
   const conflict = panel(page).getByRole("region", { name: "Visual conflict: Visual language name", exact: true });
   await expect(conflict).toContainText(name); await expect(conflict).toContainText(peerName);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await conflict.scrollIntoViewIfNeeded();
+  const overflows = await conflict.locator("dl").evaluate(comparison => comparison.scrollWidth > comparison.clientWidth);
+  expect(overflows).toBe(false);
+  await page.screenshot({ path: info.outputPath("visual-conflict-390.png") });
   await expect(field(page, "Palette tokens value 1")).toHaveValue(color);
   await expect(field(page, "Anti-slop rule " + winner.visual_language.anti_slop_rules.length)).toHaveValue(peerRule);
   await expect(visualCommit(page)).toBeDisabled();
   expect(applied(proof.service)).toHaveLength(0);
   expect(await proof.service.project(winner.id)).toEqual(winner);
   const keep = conflict.getByRole("button", { name: "Keep my Visual language name", exact: true });
+  expect(await keep.evaluate(action => action.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
   await keep.focus(); await keep.press("Enter");
   await expect(conflict).toHaveCount(0);
   await expect(field(page, "Visual system name")).toBeFocused();
