@@ -121,6 +121,7 @@ jobs:
           path: |
             ${{ runner.temp }}/editorial-audio-desktop/readback.original.json
             ${{ runner.temp }}/editorial-audio-desktop/readback.stderr.original.log
+            ${{ runner.temp }}/editorial-audio-desktop/readback.stdout.original.log
             ${{ runner.temp }}/editorial-audio-desktop/observations/*.json
             ${{ runner.temp }}/editorial-audio-desktop/observations/*.log
             ${{ runner.temp }}/editorial-audio-desktop/observations/*.png

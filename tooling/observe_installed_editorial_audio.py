@@ -80,10 +80,17 @@ def worker(stage, binding, evidence):
         elif stage == "script":
             press("Narrative", "open-narrative")
             field = controls.bring_into_view(bridge, binding, view("Editorial script"))
-            require(field.role in {"entry", "text"}
-                    and {"editable", "enabled", "sensitive"} <= field.states
-                    and {"EditableText", "Text"} <= set(bridge.call(field.node.get_interfaces))
-                    and bridge.read_text(field.node) == "",
+            interfaces = set(bridge.call(field.node.get_interfaces))
+            editable = {"editable", "enabled", "sensitive"} <= field.states
+            bounded_text = "Text" in interfaces
+            focusable = "Component" in interfaces
+            blank = bounded_text and bridge.read_text(field.node) == ""
+            journal.put("script-interface", {"binding": binding, "role": field.role,
+                         "editable": editable, "text": bounded_text, "component": focusable,
+                         "editable_text": "EditableText" in interfaces, "blank": blank})
+            # WebKitGTK may omit EditableText. This observer sends one registry
+            # KEY_STRING to a verified focused field and only needs Text and Component.
+            require(field.role in {"entry", "text"} and editable and bounded_text and focusable and blank,
                     "Expected the blank editable editorial script")
             require(bridge.focus_title(field.node), "Could not focus the exact editorial entry")
             controls.same_window(bridge, binding, field)
@@ -95,6 +102,7 @@ def worker(stage, binding, evidence):
                 return True
 
             controls.wait_for(bridge, read_script, seconds=8)
+            journal.put("type-script-observed", {"exact_readback": True})
             press("Save editorial script", "save-editorial-script")
             screenshot()
         elif stage == "audio":
@@ -191,14 +199,18 @@ def main():
     parser.add_argument("--candidate-checkout", type=Path)
     parser.add_argument("--source-sha")
     parser.add_argument("--scratch", type=Path)
+    parser.add_argument("--result", type=Path)
     args = parser.parse_args()
     if args.worker:
         worker(args.worker, json.loads(args.binding), args.evidence)
     else:
-        require(args.app_run and args.binary and args.scratch and args.candidate_checkout and args.source_sha and
+        require(args.result and args.app_run and args.binary and args.scratch and args.candidate_checkout and args.source_sha and
                 args.binary_sha256 and len(args.binary_sha256) == 64,
                 "Supply the admitted original package paths and binary digest")
-        print(json.dumps(observe(args), sort_keys=True))
+        result = observe(args)
+        with args.result.open("x", encoding="utf-8") as stream:
+            json.dump(result, stream, sort_keys=True)
+            stream.write("\n")
 
 
 if __name__ == "__main__":
