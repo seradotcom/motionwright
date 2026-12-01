@@ -1689,36 +1689,48 @@ async fn close_original_mlt_project(
         }
         let selector = selected.clone();
         let service = state.service.clone();
-        let path = selected_connection_path(&state, project_id)?.ok_or_else(|| {
-            "Select the original Semwright production connection first.".to_owned()
-        })?;
+        let project = service.project(project_id).map_err(sanitized)?;
+        if project.generation != generation || project.revision != revision {
+            return Err("The project changed before MLT closure. Reopen Jobs.".into());
+        }
+        let path = state
+            .runtime_connections
+            .resolve(project_id, generation)?
+            .ok_or_else(|| {
+                "Select the original Semwright production connection first.".to_owned()
+            })?;
         let original_path = path.clone();
         let (coordinator, prepared) =
             desktop_owner::spawn_blocking(owner.worker_owner(), move || -> Result<_, String> {
                 let connection = ProductionConnection::load(&path).map_err(sanitized)?;
                 let coordinator =
-                    ProductionCoordinator::new(service, connection).map_err(sanitized)?;
-                let stamp = RevisionStamp {
-                    resource: format!("project:{project_id}"),
-                    generation,
-                    revision,
-                };
+                    ProductionCoordinator::new(service, connection.clone()).map_err(sanitized)?;
                 let prepared = coordinator
-                    .prepare_mlt_close(project_id, &stamp, &selector)
+                    .prepare_mlt_close(project_id, &project.stamp(), &selector)
                     .map_err(sanitized)?;
+                runtime_doctor::require_picked_cli_connection(&path, &project, &connection)
+                    .map_err(|_| {
+                        "The selected production connection changed. Reopen Jobs.".to_owned()
+                    })?;
                 Ok((coordinator, prepared))
             })
             .await
             .map_err(|_| "The original MLT job could not be read.".to_owned())??;
 
         owner.begin_phase()?;
-        if selected_connection_path(&state, project_id)?.as_ref() != Some(&original_path) {
+        let scope = checked_effect_scope(&state, project_id, generation, revision)?;
+        if state
+            .runtime_connections
+            .resolve(project_id, generation)?
+            .as_ref()
+            != Some(&original_path)
+        {
             return Err("The selected production connection changed. Reopen Jobs.".into());
         }
         state.effect_grants.consume(
             request.effect_grant,
             EffectKind::CloseMltProject,
-            EffectScope::project(project_id, generation, revision),
+            scope,
             &selected,
         )?;
         coordinator
