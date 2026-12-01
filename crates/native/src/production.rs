@@ -7030,6 +7030,63 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn original_motion_status_refuses_ambiguous_acknowledgements_after_reopen() {
+        use crate::owner_reconciliation::authorize_original_motion_status;
+
+        let (service, project, temp) = fixture_service();
+        let job_ref = "motion-render:reused";
+        for (request, generation) in [("first-motion-start", 7), ("second-motion-start", 8)] {
+            let mut start = ProductionReceiptInput {
+                project_id: project.id,
+                generation: project.generation,
+                revision: project.revision,
+                request_id: request.into(),
+                request_sha256: "a".repeat(64),
+                command: "driver.motion-canvas.render.start".into(),
+                stage: "dispatching".into(),
+                payload: json!({"connection": "b".repeat(64), "mutation": true}),
+            };
+            service.append_production_receipt(start.clone()).unwrap();
+            start.stage = "completed".into();
+            start.payload = json!({"result": {
+                "data":{"job_ref":job_ref,"state":"rendering"},
+                "provenance_checked":true,
+                "execution":{"dry_run":false,"provenance":{
+                    "provider":"driver:motion-canvas","provider_generation":generation,
+                    "source":"driver","execution_provider":"driver:motion-canvas","descriptor_sha256":"c".repeat(64),
+                }},
+            }});
+            service.append_production_receipt(start).unwrap();
+        }
+        drop(service);
+
+        let reopened = StudioService::open(&temp.path().join("motionwright.sqlite3")).unwrap();
+        let watermark = reopened.production_receipt_watermark(project.id).unwrap();
+        let jobs = reopened
+            .production_jobs_snapshot(project.id, &watermark)
+            .unwrap();
+        let [job] = jobs.as_slice() else {
+            panic!("Expected one ambiguous job");
+        };
+        assert_eq!(
+            job.state,
+            motionwright_service::ProductionJobState::OutcomeUnknown
+        );
+        assert_eq!(job.provider_generation, None);
+        assert_eq!(job.root_request_id, "first-motion-start");
+        let pair = reopened
+            .original_production_receipt_pair(project.id, &job.root_request_id)
+            .unwrap();
+        assert_eq!(pair.len(), 2);
+
+        let error =
+            authorize_original_motion_status(&project, &project.stamp(), job_ref, job, &pair)
+                .unwrap_err();
+        assert_eq!(error.code, ErrorCode::StaleReference);
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn mlt_owner_close_recovers_the_original_and_fences_a_dispatch_after_reopen() {
         let (service, project, temp) = fixture_service();
