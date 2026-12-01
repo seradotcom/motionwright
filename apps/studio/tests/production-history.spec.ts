@@ -91,6 +91,11 @@ test("history enumerates all local jobs beyond recent-window limit with no drive
   const history = page.getByRole("table", { name: "Historical production job receipts" });
   await expect(history.getByRole("row")).toHaveCount(17);
   const search = page.getByRole("searchbox", { name: "Find production jobs", exact: true });
+  for (const state of ["Completed", "SUCCEEDED"]) {
+    await search.fill("local-job-005 " + state);
+    await expect(history.getByRole("row")).toHaveCount(2);
+    await expect(history.getByText("Completed", { exact: true })).toBeVisible();
+  }
   await search.fill("Motion Canvas local-job-005");
   await expect(history.getByRole("row")).toHaveCount(2);
   await expect(history.getByText("local-job-005", { exact: true })).toBeVisible();
@@ -448,7 +453,7 @@ test("an original Motion Canvas observation never decorates another provider or 
         .toHaveCount(0);
     }
     await expect(recent.getByRole("status", { name: evidenceName })).toHaveCount(1);
-    await expect(recent.getByRole("row").nth(1)).toContainText("OUTCOME UNKNOWN");
+    await expect(recent.getByRole("row").nth(1)).toContainText("Outcome unknown");
 
     await page.getByRole("button", { name: "Browse full production history" }).click();
     const history = page.getByRole("table", { name: "Historical production job receipts" });

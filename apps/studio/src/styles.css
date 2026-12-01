@@ -6211,7 +6211,7 @@ select:focus {
 }
 .job-detail :is(h3, .job-original-result):focus { outline: 2px solid var(--focus); outline-offset: 3px; }
 .job-detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.job-detail-actions .button { min-block-size: 36px; white-space: normal; }
+.job-detail-actions .button { min-block-size: 36px; white-space: normal; scroll-margin-block: 8px; }
 .jobs-profile-context { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 @container (max-width: 500px) {
   .jobs-ledger-row { grid-template-columns: minmax(0, 1fr) minmax(0, 37%); }
@@ -6250,16 +6250,16 @@ select:focus {
 .job-state {
   width: fit-content;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 5px;
   max-inline-size: 100%;
   min-inline-size: 0;
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.3;
-  overflow-wrap: anywhere;
 }
-.job-state svg { flex: none; }
+.job-state > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.job-state svg { flex: none; margin-block-start: 1px; }
 .job-state-running,
 .job-state-queued {
   color: var(--info);

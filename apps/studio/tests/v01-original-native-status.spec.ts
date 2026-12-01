@@ -67,7 +67,7 @@ test("owner explicitly observes only original native job; no render restart or f
   await page.goto("/");
   await page.getByRole("button",{name:"Jobs",exact:true}).click();
   const row=page.getByRole("row").filter({hasText:job.job_ref});
-  await expect(row).toContainText("OUTCOME UNKNOWN");
+  await expect(row).toContainText("Outcome unknown");
   await expect(row.getByText("Local wait ended", { exact: true })).toBeVisible();
   const receipt = row.getByRole("button", { name: `Open receipt ${job.job_ref}`, exact: true });
   const reviewWait = page.getByRole("button", { name: "Review original wait", exact: true });
@@ -110,7 +110,7 @@ test("owner explicitly observes only original native job; no render restart or f
   await expect(receipt).toBeFocused();
   await receipt.press("Enter");
   await expect(originalStatus).toContainText("Provider reports render complete");
-  await expect(row).toContainText("OUTCOME UNKNOWN");
+  await expect(row).toContainText("Outcome unknown");
   await expect(page.locator(".revision-chip").first()).toHaveText(before);
   const info=await page.evaluate(()=>(
     window as unknown as {__OWNER_STATUS__:{reads:number;forbidden:string[];requests:Array<Record<string,unknown>>}}
@@ -161,7 +161,7 @@ test("foreign response with fake verified media is rejected, never becomes succe
   await expect(page.getByLabel("Original native status read not confirmed")).toContainText(
     "Original read-only status was not confirmed"
   );
-  await expect(page.getByRole("table",{name:"Canonical production job receipts"})).toContainText("OUTCOME UNKNOWN");
+  await expect(page.getByRole("table",{name:"Canonical production job receipts"})).toContainText("Outcome unknown");
   await expect(page.getByRole("status",{name:"Original native job status observation"})).toHaveCount(0);
 });
 

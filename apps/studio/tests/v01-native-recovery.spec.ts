@@ -55,7 +55,7 @@ test("v0.1 owner sees explicit UNKNOWN recovery path without any automatic retry
   await expect(warning).toContainText("Do not automatically start a replacement render");
   await expect(warning).toContainText("leave the original result UNKNOWN");
   const table = page.getByRole("table", { name: "Canonical production job receipts" });
-  await expect(table).toContainText("OUTCOME UNKNOWN");
+  await expect(table).toContainText("Outcome unknown");
   await page.getByRole("button", { name: "Refresh production receipts" }).click();
   await expect(warning).toBeVisible();
   await page.getByRole("button", { name: "Browse full production history" }).click();
