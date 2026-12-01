@@ -96,3 +96,42 @@ describe("browser branch timing authority", () => {
     expect(merged.locks).toEqual(target.locks);
   });
 });
+
+describe("browser branch canvas authority", () => {
+  it("protects a locked canvas from alternate transforms without blocking text edits", async () => {
+    const project = structuredClone(fixtureProject);
+    const scene = project.scenes[1];
+    const node = scene.nodes[0];
+    const resource = "scene:" + scene.id;
+    const branchName = "Canvas alternate";
+    const created = await applyChange(project, { type: "create_branch", name: branchName });
+    const sourceId = created.branches.find(branch => branch.name === branchName)!.id;
+    const checkout = await applyChange(created, { type: "checkout_branch", branch_id: sourceId });
+    const moved = await applyChange(checkout, {
+      type: "transform_canvas_node", scene_id: scene.id, node_id: node.id,
+      transform: { x: node.x + 40, y: node.y, width: node.width + 10, height: node.height,
+        rotation_deg: node.rotation_deg, opacity: node.opacity },
+    });
+    const target = await applyChange(moved, { type: "checkout_branch", branch_id: project.active_branch });
+    const locked = await applyChange(target, {
+      type: "set_lock", resource, kind: "position", note: "Approved canvas geometry",
+    });
+    const merge = { type: "merge_branch", source_branch_id: sourceId } as const;
+    const before = structuredClone(locked);
+    const failure = await applyChange(locked, merge).then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe("resource is locked: " + resource + " (position)");
+    expect(locked).toEqual(before);
+
+    const source = await applyChange(locked, { type: "checkout_branch", branch_id: sourceId });
+    const restoredPose = await applyChange(source, {
+      type: "transform_canvas_node", scene_id: scene.id, node_id: node.id, transform: node,
+    });
+    const text = "Revised explanatory text";
+    const edited = await applyChange(restoredPose, { type: "update_canvas_text", scene_id: scene.id, node_id: node.id, text });
+    const back = await applyChange(edited, { type: "checkout_branch", branch_id: project.active_branch });
+    const merged = await applyChange(back, merge);
+    expect(merged.scenes[1].nodes[0]).toEqual({ ...node, text });
+    expect(merged.locks).toEqual(locked.locks);
+  });
+});
