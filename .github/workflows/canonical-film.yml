@@ -24,6 +24,10 @@ on:
         description: Observe two saved branch differences in the retained Linux package
         type: boolean
         default: false
+      comparison_markup_only:
+        description: Inspect static synthetic HTML through WebKitGTK accessibility
+        type: boolean
+        default: false
       expected_observer_sha:
         description: Exact revision of the observation method
         type: string
@@ -33,7 +37,7 @@ permissions:
 
 jobs:
   canonical-film:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.installed_branch_comparison }}
+    if: ${{ github.event_name != 'workflow_dispatch' || (!inputs.installed_branch_comparison && !inputs.comparison_markup_only) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -63,7 +67,7 @@ jobs:
 
 
   installed-branch-comparison:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_branch_comparison }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_branch_comparison && !inputs.comparison_markup_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -159,3 +163,52 @@ jobs:
             ${{ runner.temp }}/branch-comparison-desktop/observations/*.log
             ${{ runner.temp }}/branch-comparison-desktop/observations/comparison.original.png
             ${{ runner.temp }}/branch-comparison-desktop/observations/branch-unavailable.original.png
+
+  comparison-markup:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.comparison_markup_only && !inputs.installed_branch_comparison }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: observer
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: candidate
+          ref: ccda66a85952ff44d8d5a3fd59cf86234af5c595
+          persist-credentials: false
+      - name: Verify the static synthetic selection
+        env:
+          OBSERVER_SHA: ${{ inputs.expected_observer_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = seradotcom/motionwright
+          test "$GITHUB_REF" = refs/heads/verify/installed-branch-comparison
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$OBSERVER_SHA" = "$GITHUB_SHA"
+          test "$(git -C observer rev-parse HEAD)" = "$OBSERVER_SHA"
+          test "$(git -C candidate rev-parse HEAD)" = ccda66a85952ff44d8d5a3fd59cf86234af5c595
+      - name: Prepare an isolated WebKitGTK session
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          bash tooling/ci_linux_candidate_apt.sh --no-install-recommends \
+            python3-gi gir1.2-webkit2-4.1 gir1.2-atspi-2.0 gir1.2-gtk-3.0 at-spi2-core \
+            xvfb xauth dbus-x11
+      - name: Read the two static markup variants
+        run: |
+          set -euo pipefail
+          export GTK_A11Y=always NO_AT_BRIDGE=0
+          xvfb-run -a -s '-screen 0 1440x940x24' dbus-run-session -- \
+            /usr/bin/python3 -B observer/tooling/observe_branch_comparison_markup.py \
+            --candidate-tooling "$GITHUB_WORKSPACE/candidate/tooling" \
+            --css "$GITHUB_WORKSPACE/candidate/apps/studio/src/creative-alternatives.css" \
+            --original "$RUNNER_TEMP/comparison-markup.original.json"
+      - name: Retain the synthetic accessibility tree
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: comparison-markup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/comparison-markup.original.json
