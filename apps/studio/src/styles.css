@@ -5151,7 +5151,11 @@ select:focus {
 .delivery-projection-repair {
   grid-column: 2;
 }
-.delivery-projection-repair { justify-self: start; margin-block-start: 4px; }
+.delivery-projection-repair {
+  justify-self: start;
+  min-block-size: 44px;
+  margin-block-start: 4px;
+}
 .delivery-render-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));

@@ -4131,6 +4131,7 @@ export default function App() {
               onResumed: () => setRuntimeSetupOrigin(null),
             } : activeFilmRepairReturn ? {
               profileId: activeFilmRepairReturn.profileId,
+              focusFilmCheck: true,
               onResumed: () => setFilmRepairReturn(null),
             } : productionOutputResume ? {
               profileId: productionOutputResume.profileId,

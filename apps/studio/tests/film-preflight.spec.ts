@@ -125,7 +125,7 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
   await expect(report).toHaveCount(0);
 });
 
-test("unsupported Film projection prevents native dispatch for unchanged inputs", async ({ page }) => {
+test("unsupported Film projection prevents native dispatch for unchanged inputs", async ({ page }, testInfo) => {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
   const profile = boot.project.deliverables[1];
@@ -174,7 +174,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
           return {
             ...source,
             verdict: "unsupported",
-            reason: 'Layer "Opening title" crosses the safe area. Move the layer or adjust the scene framing.',
+            reason: `Layer "${layer?.name ?? "Unknown"}" crosses the safe area. Move the layer or adjust the scene framing.`,
             repair_target: { scene_id: sceneId, node_id: nodeId },
             segment_count: 0,
             total_frames: 0,
@@ -200,15 +200,19 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await page.getByRole("button", { name: "Check Film projection" }).click();
   const report = page.getByLabel("Native Film preflight result");
   const render = page.getByRole("button", { name: "Render native segments" });
-  await expect(report).toContainText('Layer "Opening title" crosses the safe area.');
-  await expect(report).toHaveAccessibleDescription(/Opening title.*crosses the safe area/);
-  await expect(render).toHaveAccessibleDescription(/Opening title.*crosses the safe area/);
-  const detailText = report.locator("details").getByText('Layer "Opening title" crosses the safe area.');
+  await expect(report.getByText(`Review ${layerToRepair.name} in ${sceneToRepair.name}, then check again.`, { exact: true })).toBeVisible();
+  const reason = `Layer "${layerToRepair.name}" crosses the safe area. Move the layer or adjust the scene framing.`;
+  await expect(report).toHaveAccessibleDescription(reason);
+  await expect(render).toHaveAccessibleDescription(reason);
+  const detailText = report.locator("details").getByText(reason, { exact: true });
   await expect(detailText).toBeHidden();
-  await report.getByText("Projection details", { exact: true }).click();
-  await expect(detailText).toBeVisible();
+  const details = report.getByText("Projection details", { exact: true });
   const openLayer = page.getByRole("button", { name: "Open layer in Canvas" });
   await expect(openLayer).toBeVisible();
+  await openLayer.press("Tab");
+  await expect(details).toBeFocused();
+  await details.press("Enter");
+  await expect(detailText).toBeVisible();
   await expect(render).toBeDisabled();
   await expect(page.getByLabel("First native production readiness")).toHaveCount(0);
 
@@ -220,7 +224,15 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await expect(page.getByRole("button", { name: "Render native segments" })).toBeDisabled();
   await expect(page.getByLabel("First native production readiness")).toContainText("Run the read-only Film projection check");
   const savedRevision = await saveFixtureRecipe(page);
-  await page.getByRole("button", { name: "Check Film projection" }).click();
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("navigation", { name: "Delivery sections" }).getByRole("link", { name: "Render" }).press("Enter");
+  await page.getByRole("button", { name: "Check Film projection" }).press("Enter");
+  await expect(openLayer).toBeInViewport({ ratio: 1 });
+  expect((await openLayer.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await expect(detailText).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("film-repair-notice-390.png") });
+  await page.setViewportSize(viewport);
   await openLayer.press("Enter");
   const objectTree = page.getByRole("complementary", { name: "Canvas object tree" });
   const layer = objectTree.getByRole("button", { name: layerToRepair.name, exact: true });
@@ -234,14 +246,16 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await page.getByRole("button", { name: "Commit transform", exact: true }).click();
   await expect(revision).toHaveText("r" + (savedRevision + 1));
 
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
-  await expect(page.getByRole("region", { name: "Native Motion Canvas production" })).toBeFocused();
   await expect(page.getByRole("list", { name: "Delivery profile index" })
     .getByRole("button", { name: new RegExp(profile.name) })).toHaveAttribute("aria-pressed", "true");
   const checkFilm = page.getByRole("button", { name: "Check Film projection" });
-  await expect(checkFilm).toBeInViewport();
+  await expect(checkFilm).toBeFocused();
+  await expect(checkFilm).toBeInViewport({ ratio: 1 });
   await expect(report).toHaveCount(0);
   await expect(render).toBeDisabled();
+  await page.screenshot({ path: testInfo.outputPath("film-repair-return-390.png") });
   await checkFilm.press("Enter");
   await expect(report).toContainText("384 planned frames at r" + (savedRevision + 1));
   await expect(revision).toHaveText("r" + (savedRevision + 1));

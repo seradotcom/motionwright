@@ -148,6 +148,7 @@ export type DeliveryRenderResume = {
   profileId: string;
   section?: "hybrid";
   motionRequestId?: string;
+  focusFilmCheck?: boolean;
   filmTiming?: { stage: FilmLimitStage; checks: FilmTimingChecks | null };
   onResumed: () => void;
 };
@@ -855,8 +856,8 @@ export default function DeliveryProfiles({
     ? filmTimingRecheck.stage : null;
   const variantFilmRecheck = filmTimingRecheckStage && filmTimingRecheck?.afterVariantSave;
   const repairTarget = currentPreflight?.verdict === "unsupported" ? currentPreflight.repair_target : null;
-  const repairScene = repairTarget && motionScenes.find(scene => scene.id === repairTarget.scene_id
-    && scene.nodes.some(node => node.id === repairTarget.node_id));
+  const repairScene = repairTarget && motionScenes.find(scene => scene.id === repairTarget.scene_id);
+  const repairLayer = repairScene && repairTarget && repairScene.nodes.find(node => node.id === repairTarget.node_id);
   const restoredLimit = multiSourceToken && returnedRenderedLimit?.scope === multiSourceScope ? returnedRenderedLimit : null;
   const mltReport = currentMultiSource ?? restoredLimit ?? currentPreflight;
   const mltObservationBlocked = !mixedRendererCut && masterProfileSupported && mltReport?.within_mlt_observation_budget === false;
@@ -1551,8 +1552,12 @@ export default function DeliveryProfiles({
       : renderResume.section === "hybrid" ? document.getElementById(hybridMasterSectionId) : renderSection.current;
     if (renderResume.motionRequestId && !openOriginalRender.current && checkSavedAttempt && savedAttempt === undefined) return;
     const originalAction = renderResume.motionRequestId ? openOriginalRender.current : null;
+    const filmCheck = filmCheckButton.current;
+    const repairAction = renderResume.focusFilmCheck && filmCheck && !filmCheck.disabled ? filmCheck : null;
     const destination = originalAction?.closest<HTMLElement>(".delivery-render-unconfirmed") ?? target;
-    if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? destination)) renderResume.onResumed();
+    if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? repairAction ?? destination)) {
+      renderResume.onResumed();
+    }
   }, [renderResume, checkSavedAttempt, savedAttempt]);
   const masterSection = mixedRendererCut ? hybridMasterSectionId : "delivery-master";
 
@@ -2123,7 +2128,9 @@ export default function DeliveryProfiles({
                         {projectionBlocked ? (
                           <>
                             <strong>Film projection blocked</strong>
-                            <span>Review the scene framing and output profile, then check again.</span>
+                            {repairScene && repairLayer
+                              ? <span>Review <bdi>{repairLayer.name}</bdi> in <bdi>{repairScene.name}</bdi>, then check again.</span>
+                              : <span>Review the scene framing and output profile, then check again.</span>}
                             <span className="sr-only" id={projectionDetailId}>
                               {currentPreflight.reason ?? "Review the scene framing and output profile."}
                             </span>
@@ -2138,16 +2145,16 @@ export default function DeliveryProfiles({
                           </>
                         )}
                       </p>
+                      {repairScene && repairLayer && <button type="button" className="button delivery-projection-repair"
+                        onClick={() => onOpenCanvas({ kind: "repair", sceneId: repairScene.id, sceneTime: 0, nodeId: repairLayer.id, profileId: selected.id })}>
+                        Open layer in Canvas <ArrowUpRight size={14} aria-hidden="true" />
+                      </button>}
                       {projectionBlocked && currentPreflight.reason && (
                         <details className="delivery-recovery delivery-projection-diagnostics">
                           <summary><ChevronRight size={14} aria-hidden="true" />Projection details</summary>
                           <p>{currentPreflight.reason}</p>
                         </details>
                       )}
-                      {repairTarget && repairScene && <button type="button" className="button compact delivery-projection-repair"
-                        onClick={() => onOpenCanvas({ kind: "repair", sceneId: repairScene.id, sceneTime: 0, nodeId: repairTarget.node_id, profileId: selected.id })}>
-                        Open layer in Canvas <ArrowUpRight size={14} aria-hidden="true" />
-                      </button>}
                     </div>
                   )}
                 </div>
