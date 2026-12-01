@@ -15,6 +15,9 @@ import uuid
 
 BRANCH = "Alternate cut"
 MUTATIONS = ("add_scene", "create_branch", "set_lock", "add_marker")
+COUNT_LABEL = "Showing changes 1–2 of 2. Page 1 of 1."
+MARKER_SUMMARY = "A saved timeline marker is absent from this alternative"
+LOCK_SUMMARY = "An active style lock is absent from this alternative"
 
 
 def require(condition, message):
@@ -118,11 +121,15 @@ def authored_inputs(start, current):
     require(lock["kind"] == changes[2]["kind"] == "style"
             and lock["resource"] == changes[2]["resource"] == "project:" + initial["id"],
             "The persisted style lock disagrees with its journal row")
+    active, = [branch for branch in document["branches"] if branch["id"] == document["active_branch"]]
+    require(active["head_revision"] == document["revision"], "Active branch head differs from the observed revision")
     return {
         "project_id": str(uuid.UUID(initial["id"])),
         "generation": str(uuid.UUID(initial["generation"])),
         "active_branch_id": str(uuid.UUID(initial["active_branch"])),
         "alternative_branch_id": str(uuid.UUID(branch["id"])),
+        "active_base_revision": active["base_revision"],
+        "alternative_base_revision": branch["base_revision"],
         "alternative_head_revision": branch["head_revision"],
         "marker_id": str(uuid.UUID(marker["id"])),
         "lock_id": str(uuid.UUID(lock["id"])),
@@ -130,6 +137,22 @@ def authored_inputs(start, current):
         "document_sha256": current["document_sha256"],
         "authored_events": list(MUTATIONS),
         "authored_receipt_revisions": receipt_revisions,
+    }
+
+
+def comparison_predicates(labels, differences_text, articles, inputs):
+    active = f'Active base/head: r{inputs["active_base_revision"]}/r{inputs["observed_revision"]}'
+    alternative = f'Alternative base/head: r{inputs["alternative_base_revision"]}/r{inputs["alternative_head_revision"]}'
+    lines = (differences_text or "").rstrip("\n").split("\n")
+    marker_row = ["Markers", MARKER_SUMMARY, "marker:" + inputs["marker_id"]]
+    lock_row = ["Locks", LOCK_SUMMARY, "lock:" + inputs["lock_id"]]
+    return {
+        "heading": "Compare editable alternatives" in labels,
+        "active_head": active in labels,
+        "alternative_head": alternative in labels,
+        "pagination": len(lines) == 7 and lines[-1] == COUNT_LABEL and COUNT_LABEL in labels,
+        "marker_row": len(articles) == 2 and set(marker_row[:2]) <= articles[0] and lines[:3] == marker_row,
+        "lock_row": len(articles) == 2 and set(lock_row[:2]) <= articles[1] and lines[3:6] == lock_row,
     }
 
 
@@ -163,16 +186,20 @@ def worker(stage, binding, evidence, revision, inputs):
     def view(label):
         return wait_for(bridge, lambda: exact(bridge, binding, label), seconds=12)
 
+    def bounded_text(node, *, limit):
+        if "Text" in bridge.call(node.get_interfaces):
+            count = bridge.call(bridge.api.Text.get_character_count, node)
+            if type(count) is int and 0 < count <= limit:
+                return bridge.call(bridge.api.Text.get_text, node, 0, count)
+        return None
+
     def read_labels(root):
         values = set()
         for item in ui.walk(bridge, root):
             if "visible" not in item.states or "defunct" in item.states:
                 continue
             values.add(item.name)
-            if "Text" in bridge.call(item.node.get_interfaces):
-                count = bridge.call(bridge.api.Text.get_character_count, item.node)
-                if type(count) is int and 0 < count <= 256:
-                    values.add(bridge.call(bridge.api.Text.get_text, item.node, 0, count))
+            values.add(bounded_text(item.node, limit=256))
         return values
 
     def screenshot(label):
@@ -252,26 +279,30 @@ def worker(stage, binding, evidence, revision, inputs):
             click("Review", "open-review")
         elif stage == "comparison":
             section = bring_into_view(bridge, binding, view("Creative alternatives evidence"))
-            def observe_differences():
-                values = read_labels(section.node)
-                if "Showing changes 1–2 of 2. Page 1 of 1." not in values:
-                    raise ui.NotReady("TWO_COMPARISON_ROWS_NOT_VISIBLE")
-                return values
 
-            values = wait_for(bridge, observe_differences, seconds=12)
-            required = {
-                "Compare editable alternatives",
-                "project r" + str(inputs["observed_revision"]),
-                "A saved timeline marker is absent from this alternative",
-                "An active style lock is absent from this alternative",
-                "marker:" + inputs["marker_id"],
-                "lock:" + inputs["lock_id"],
-            }
-            require(required <= values, "The installed comparison does not report both exact authored differences")
+            def observe_pagination():
+                if COUNT_LABEL not in read_labels(section.node):
+                    raise ui.NotReady("TWO_COMPARISON_ROWS_NOT_VISIBLE")
+
+            wait_for(bridge, observe_pagination, seconds=12)
             same_window(bridge, binding, section)
-            journal.put("comparison-observed", {"binding": binding, "source": inputs,
-                       "exact_labels": sorted(required), "difference_count": 2})
             screenshot("comparison")
+            differences = exact(bridge, binding, "Source alternative differences", within=section.node)
+            same_window(bridge, binding, differences)
+            articles = [
+                node for node in bridge.children(differences.node)
+                if bridge.call(node.get_role) == Atspi.Role.ARTICLE
+            ]
+            require(len(articles) <= 4, "The comparison article roster exceeds its observation budget")
+            article_labels = [read_labels(article) for article in articles]
+            checks = comparison_predicates(
+                read_labels(section.node), bounded_text(differences.node, limit=512), article_labels, inputs,
+            )
+            same_window(bridge, binding, differences)
+            journal.put("comparison-predicates", {"binding": binding, "matches": checks})
+            require(all(checks.values()), "At least one exact comparison predicate did not match")
+            journal.put("comparison-observed", {"binding": binding, "source": inputs,
+                       "predicates": checks, "difference_count": 2})
     finally:
         journal.close()
 

@@ -11,7 +11,42 @@ from unittest.mock import Mock
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from observe_installed_branch_comparison import BRANCH, authored_inputs, fresh_create_button, sqlite_state
+from observe_installed_branch_comparison import (
+    BRANCH, COUNT_LABEL, LOCK_SUMMARY, MARKER_SUMMARY, authored_inputs,
+    comparison_predicates, fresh_create_button, sqlite_state,
+)
+
+
+class ComparisonReadback(unittest.TestCase):
+    def setUp(self):
+        self.inputs = dict(active_base_revision=0, observed_revision=4, alternative_base_revision=1,
+                           alternative_head_revision=1, marker_id=str(UUID(int=1)), lock_id=str(UUID(int=2)))
+        self.labels = {"Compare editable alternatives", "Active base/head: r0/r4",
+                       "Alternative base/head: r1/r1", COUNT_LABEL}
+        self.marker = "marker:" + self.inputs["marker_id"]
+        self.lock = "lock:" + self.inputs["lock_id"]
+        self.articles = [{"Markers", MARKER_SUMMARY}, {"Locks", LOCK_SUMMARY}]
+        self.body = "\n".join(("Markers", MARKER_SUMMARY, self.marker, "Locks",
+                               LOCK_SUMMARY, self.lock, COUNT_LABEL, "", ""))
+
+    def test_full_text_projection_keeps_sibling_article_identity(self):
+        self.assertTrue(all(comparison_predicates(self.labels, self.body, self.articles, self.inputs).values()))
+
+    def test_crossed_ids_do_not_match_their_articles(self):
+        crossed = self.body.replace(self.marker, "{marker}").replace(self.lock, self.marker).replace("{marker}", self.lock)
+        checks = comparison_predicates(self.labels, crossed, self.articles, self.inputs)
+        self.assertFalse(checks["marker_row"])
+        self.assertFalse(checks["lock_row"])
+
+    def test_exact_text_from_another_article_has_no_authority(self):
+        checks = comparison_predicates(self.labels, self.body, self.articles[::-1], self.inputs)
+        self.assertFalse(checks["marker_row"])
+        self.assertFalse(checks["lock_row"])
+
+    def test_full_rows_do_not_excuse_a_stale_revision(self):
+        checks = comparison_predicates(self.labels, self.body, self.articles,
+                                       dict(self.inputs, observed_revision=5))
+        self.assertFalse(checks["active_head"])
 
 
 class BranchCreateControl(unittest.TestCase):
@@ -76,7 +111,8 @@ class BranchComparisonInputs(unittest.TestCase):
         ]
         self.current = dict(
             self.initial, revision=4, scenes=[scene],
-            branches=[{"id": active}, {"id": branch, "name": BRANCH, "parent_branch": active,
+            branches=[{"id": active, "base_revision": 0, "head_revision": 4},
+                      {"id": branch, "name": BRANCH, "parent_branch": active,
                                       "base_revision": 1, "head_revision": 1}],
             branch_workspaces=[{"branch_id": branch, "current_state": {"scenes": [scene], "markers": [], "locks": []}}],
             markers=[{"id": marker, "label": "Marker 1", "at": marker_time}],
