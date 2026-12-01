@@ -113,6 +113,21 @@ try {
   await check(current.locator(".project-library-cover[data-cover-ready] svg.scene-thumbnail-image")).toBeVisible();
   const resume = button(current, "Continue editing");
   await check(resume).toBeInViewport({ ratio: 1 });
+  const librarySearch = projectLibrary.getByRole("searchbox", { name: "Search saved projects", exact: true });
+  await librarySearch.focus();
+  const provisionalSearch = "unfinished search";
+  await cdp.send("Input.imeSetComposition", {
+    text: provisionalSearch, selectionStart: provisionalSearch.length, selectionEnd: provisionalSearch.length,
+  });
+  await check(librarySearch).toHaveValue(provisionalSearch);
+  await check(current).toBeVisible();
+  await cdp.send("Input.insertText", { text: "Motion study" });
+  await check(librarySearch).toHaveValue("Motion study");
+  await check(current).toBeVisible();
+  await button(projectLibrary, "Clear search").press("Escape");
+  await check(librarySearch).toBeFocused();
+  await check(librarySearch).toHaveValue("");
+  console.log("windows-studio-composed-library-search=PASS");
   await resume.press("Enter");
   await check(projectLibrary).toBeHidden();
   await check(revision).toHaveText("r0");

@@ -910,3 +910,60 @@ test("reopening Canvas reveals the saved layer in its own scroll area", async ({
   expect(calls(service, "apply_change")).toHaveLength(before);
   expect(await service.project(current.id)).toEqual(current);
 });
+
+test("Library waits for a composed search and clears it without leaving the dialog", async ({ page, lifecycle }) => {
+  const { service } = lifecycle;
+  const title = "\u672a\u6765\u573a\u666f";
+  await createStored(service, title);
+  await createStored(service, "Opening film");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.clock.install();
+  await page.goto("/");
+  await openLibrary(page);
+  const library = dialog(page);
+  const search = library.getByRole("searchbox", { name: "Search saved projects", exact: true });
+  const saved = library.getByRole("list", { name: "Saved projects" });
+  await expect(saved.getByRole("listitem")).toHaveCount(2);
+  const before = calls(service, "list_projects").length;
+  await search.focus();
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Input.imeSetComposition", { text: "weilai", selectionStart: 6, selectionEnd: 6 });
+    await expect(search).toHaveValue("weilai");
+    await expect(search).toBeFocused();
+    await expect(saved.getByRole("listitem")).toHaveCount(2);
+    await cdp.send("Input.imeSetComposition", { text: "weilaichang", selectionStart: 11, selectionEnd: 11 });
+    await expect(search).toHaveValue("weilaichang");
+    await expect(saved.getByRole("listitem")).toHaveCount(2);
+    await page.clock.runFor(250);
+    expect(calls(service, "list_projects")).toHaveLength(before);
+    await page.keyboard.press("Escape");
+    await expect(library).toBeVisible();
+    await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
+    await expect(search).toHaveValue("");
+    await expect(saved.getByRole("listitem")).toHaveCount(2);
+    await page.clock.runFor(250);
+    expect(calls(service, "list_projects")).toHaveLength(before);
+    await cdp.send("Input.imeSetComposition", { text: "weilai", selectionStart: 6, selectionEnd: 6 });
+    await cdp.send("Input.insertText", { text: "\u672a\u6765" });
+    await expect(search).toHaveValue("\u672a\u6765");
+    await expect(saved.getByRole("listitem")).toHaveCount(1);
+    await expect(saved.getByText(title, { exact: true })).toBeVisible();
+    const after = calls(service, "list_projects");
+    expect(after).toHaveLength(before + 1);
+    expect(after.at(-1)?.payload).toMatchObject({ args: { request: { query: "\u672a\u6765" } } });
+
+    const clear = button(library, "Clear search");
+    await search.press("Tab");
+    await expect(clear).toBeFocused();
+    await clear.press("Escape");
+    await expect(library).toBeVisible();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(saved.getByRole("listitem")).toHaveCount(2);
+    await search.press("Escape");
+    await expect(library).not.toBeVisible();
+  } finally {
+    await cdp.detach();
+  }
+});
