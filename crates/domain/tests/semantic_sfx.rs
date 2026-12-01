@@ -81,6 +81,54 @@ fn exact_48k_stereo_cue_placement_is_editable_and_revisioned() {
         .unwrap();
 }
 #[test]
+fn original_wav_is_retained_for_cues_in_another_branch() {
+    let (mut project, scene, asset) = fixture();
+    let main = project.active_branch;
+    project
+        .apply_change(&Change::CreateBranch {
+            name: "Sound alternate".into(),
+        })
+        .unwrap();
+    let alternate = project.branches.last().unwrap().id;
+    project
+        .apply_change(&Change::CheckoutBranch {
+            branch_id: alternate,
+        })
+        .unwrap();
+    let placed = cue(scene, &asset);
+    project
+        .apply_change(&Change::UpsertSemanticSfx {
+            cue: placed.clone(),
+        })
+        .unwrap();
+    project
+        .apply_change(&Change::CheckoutBranch { branch_id: main })
+        .unwrap();
+    let deletion = Change::RemoveAsset { asset_id: asset.id };
+    let before = project.clone();
+
+    assert!(
+        project
+            .apply_change(&deletion)
+            .unwrap_err()
+            .to_string()
+            .contains("SFX cue")
+    );
+    assert_eq!(project, before);
+    project
+        .apply_change(&Change::CheckoutBranch {
+            branch_id: alternate,
+        })
+        .unwrap();
+    assert_eq!(project.audio.sfx_cues, vec![placed.clone()]);
+    project
+        .apply_change(&Change::RemoveSemanticSfx { cue_id: placed.id })
+        .unwrap();
+    project.apply_change(&deletion).unwrap();
+    assert!(!project.assets.iter().any(|entry| entry.id == asset.id));
+}
+
+#[test]
 fn beat_relative_audio_anchors_have_sample_precise_timing() {
     let (mut p, scene, asset) = fixture();
     let beat = Uuid::new_v4();

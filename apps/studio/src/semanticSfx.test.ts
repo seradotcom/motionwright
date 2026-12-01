@@ -50,6 +50,24 @@ describe("source-bound semantic SFX choreography at 30 fps / 48 kHz",()=>{
     const cleared=await applyChange(removed,{type:"remove_asset",asset_id:assetId});
     expect(cleared.assets.some(a=>a.id===assetId)).toBe(false);
   });
+  it("retains WAV sources used by another saved branch",async()=>{
+    const project=ready();
+    const main=project.active_branch;
+    const fork=await applyChange(project,{type:"create_branch",name:"Sound alternate"});
+    const alternative=fork.branches.find(branch=>branch.name==="Sound alternate")!.id;
+    const checked=await applyChange(fork,{type:"checkout_branch",branch_id:alternative});
+    const authored=await applyChange(checked,{type:"upsert_semantic_sfx",cue:cue()});
+    const inactive=await applyChange(authored,{type:"checkout_branch",branch_id:main});
+    const deletion={type:"remove_asset",asset_id:assetId} as const;
+    const before=structuredClone(inactive);
+    await expect(applyChange(inactive,deletion)).rejects.toThrow(/SFX cue/);
+    expect(inactive).toEqual(before);
+    const reopened=await applyChange(inactive,{type:"checkout_branch",branch_id:alternative});
+    expect(reopened.audio.sfx_cues).toEqual([cue()]);
+    const cleared=await applyChange(reopened,{type:"remove_semantic_sfx",cue_id:cueId});
+    const result=await applyChange(cleared,deletion);
+    expect(result.assets.some(asset=>asset.id===assetId)).toBe(false);
+  });
   it("anchors to explicitly authored beats without inferred clock/time stretch",()=>{
     const p=ready();
     p.scenes[0].beats=[{id:"00000000-0000-4000-8000-0000000000f3",
