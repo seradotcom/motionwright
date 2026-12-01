@@ -831,16 +831,19 @@ class ProjectionNavigationScopeTests(unittest.TestCase):
         self.assertEqual(len(chosen), 1)
         return chosen[0]
 
-    def test_projection_scope_uses_the_six_real_source_cases_and_declares_every_omission(self):
+    def test_projection_scope_covers_all_eight_source_cases_and_preserves_the_default_roster(self):
         label, filename, titles = self.selection()
         source = (PATH.parents[1] / "apps/studio/tests" / filename).read_text(encoding="utf-8")
         declared = tuple(re.findall(r'test\("([^"]+)",', source))
-        self.assertEqual(len(declared), 6)
-        self.assertEqual(len(set(declared)), 6)
+        self.assertEqual(len(declared), 8)
+        self.assertEqual(len(set(declared)), 8)
         self.assertEqual(titles, declared)
+        default = [default_titles for label, _, default_titles in gate.selected_selections("all")
+                   if label == "projection-navigation"]
+        self.assertEqual(default, [declared[:1] + declared[3:]])
         self.assertEqual(filename, "project-projection-service.spec.ts")
         plan = gate.selection_plan(label)
-        self.assertEqual(plan["required_tests"], 6)
+        self.assertEqual(plan["required_tests"], 8)
         self.assertEqual(plan["full_default_tests"], 208)
         self.assertEqual(plan["required"], [{"label": label, "file": filename, "titles": list(declared)}])
         omitted = [(row["file"], title) for row in plan["not_selected"] for title in row["titles"]]
@@ -850,7 +853,7 @@ class ProjectionNavigationScopeTests(unittest.TestCase):
                             for row in plan["not_selected"]))
         self.assertFalse(plan["formal_acceptance"])
         verified = gate.validate_report(selection_report(filename, declared), filename, titles)
-        self.assertEqual(verified, {"passed": 6, "skipped": 0, "retries": 0, "titles": list(declared)})
+        self.assertEqual(verified, {"passed": 8, "skipped": 0, "retries": 0, "titles": list(declared)})
         self.assertEqual(gate.selection_plan("complete-authoring")["required_tests"], 69)
         self.assertEqual(gate.selection_plan("authoring-drafts")["required_tests"], 43)
 
@@ -922,9 +925,10 @@ class ProjectionNavigationScopeTests(unittest.TestCase):
         self.assertEqual(len(declared), 1)
         per_case_ms = int(declared[0].replace("_", ""))
         self.assertEqual(per_case_ms, 180_000)
-        self.assertGreater(gate.SELECTION_TIMEOUTS[label], len(titles) * per_case_ms / 1000 + 120)
+        self.assertGreater(gate.PROJECTION_NAVIGATION_CURRENT_TIMEOUT, len(titles) * per_case_ms / 1000 + 120)
+        self.assertEqual(gate.SELECTION_TIMEOUTS[label], 1260)
         raw = (PATH.parents[1] / ".github/workflows/studio-service-verification.yml").read_bytes()
-        self.assertEqual(gate.hashlib.sha256(raw).hexdigest(), GN1_DEV_WORKFLOW_POST_SHA256)
+        self.assertEqual(gate.hashlib.sha256(raw).hexdigest(), STUDIO_PLAYBACK_COMPILE_POST_SHA256)
         # Validate the complete GN1 delta before comparing the prior selection contract.
         workflow = gn1_previous_workflow(raw).decode("utf-8")
         declared_options = re.findall(r"options: \[([^\]]+)\]", workflow)
@@ -1682,7 +1686,7 @@ class BrowserContractSelectionTests(unittest.TestCase):
 
     def test_browser_workflow_is_manual_closed_and_within_declared_deadlines(self):
         raw = (PATH.parents[1] / ".github/workflows/studio-service-verification.yml").read_bytes()
-        self.assertEqual(gate.hashlib.sha256(raw).hexdigest(), GN1_DEV_WORKFLOW_POST_SHA256)
+        self.assertEqual(gate.hashlib.sha256(raw).hexdigest(), STUDIO_PLAYBACK_COMPILE_POST_SHA256)
         # Validate the complete GN1 delta before comparing the prior selection contract.
         workflow = gn1_previous_workflow(raw).decode("utf-8")
         choices = [item.strip() for item in re.findall(r"options: \[([^\]]+)\]", workflow)[0].split(",")]
@@ -6164,7 +6168,7 @@ class CameraEightSourceTests(unittest.TestCase):
     def test_workflow_only_adds_camera_choice_ninety_minutes_source_depth_and_closed_preflight(self):
         path = Path(__file__).resolve().parents[2] / ".github/workflows/studio-service-verification.yml"
         raw = path.read_bytes()
-        self.assertEqual(gate.hashlib.sha256(raw).hexdigest(), GN1_DEV_WORKFLOW_POST_SHA256)
+        self.assertEqual(gate.hashlib.sha256(raw).hexdigest(), STUDIO_PLAYBACK_COMPILE_POST_SHA256)
         previous = camera_previous_workflow(raw)
         self.assertEqual(gate.hashlib.sha256(previous).hexdigest(), WINDOW_REVIEWED_WORKFLOW_SHA256)
         self.assertEqual(gate.hashlib.sha256(window_previous_workflow(previous)).hexdigest(),
@@ -6734,6 +6738,8 @@ A6_DEV_G0_NEW_STEP_SHA256 = '2dd991fa7a2eaf5c1f2c4911a31f3432b3b25efec527f3e0b2b
 # Source provenance: 77b96a903 (initial) -> 6e6dc4d8d (composed postimage).
 GN1_INITIAL_WORKFLOW_SHA256 = 'b13658bd0837bd84dd0015abe2e8c4648d8680cc15024a1dd6c184cba0745592'
 GN1_DEV_WORKFLOW_POST_SHA256 = '99e58bc0afcf3d7b4fb433a73bdc5bb22972cec91949032b709ba6b021da87fa'
+STUDIO_PLAYBACK_COMPILE_POST_SHA256 = '4fda1980eedcb7986efdd10f93e525a631657e313fecf6dd2ee96a012f26f652'
+STUDIO_PLAYBACK_COMPILE_PACKAGE = b"libgstreamer-plugins-base1.0-dev "
 GN1_COMPOSED_WORKFLOW_REVERT = ((13,
   25,
   b'      graph_case_mode:\n        description: Formal R74 cohort, or one separately authorized '
@@ -6895,6 +6901,13 @@ GN1_DEV_WORKFLOW_REVERT_PAIRS = ((b'        options: [studio-service-68, phase1-
 
 def gn1_initial_workflow(raw):
     """Reverse composed extensions to the original pinned GN1 postimage."""
+    if gate.hashlib.sha256(raw).hexdigest() == STUDIO_PLAYBACK_COMPILE_POST_SHA256:
+        # a227acb6 adds one Linux development library to the Desktop compile step.
+        if raw.count(STUDIO_PLAYBACK_COMPILE_PACKAGE) != 1:
+            raise ValueError("Studio playback compile dependency is missing or duplicated")
+        raw = raw.replace(STUDIO_PLAYBACK_COMPILE_PACKAGE, b"", 1)
+        if gate.hashlib.sha256(raw).hexdigest() != GN1_DEV_WORKFLOW_POST_SHA256:
+            raise ValueError("Studio playback prerequisite changed an unreviewed byte")
     if gate.hashlib.sha256(raw).hexdigest() == GN1_DEV_WORKFLOW_POST_SHA256:
         lines = raw.splitlines(keepends=True)
         for start, end, added, previous in reversed(GN1_COMPOSED_WORKFLOW_REVERT):
@@ -6927,7 +6940,7 @@ def gn1_previous_workflow(raw):
 class GraphDevelopmentWorkflowSourceDeltaTests(unittest.TestCase):
     def test_integrated_development_and_consent_delta_restores_exact_historical_workflow(self):
         raw = (PATH.parents[1] / gate.STUDIO68_WORKFLOW).read_bytes()
-        self.assertEqual(gate.hashlib.sha256(raw).hexdigest(), GN1_DEV_WORKFLOW_POST_SHA256)
+        self.assertEqual(gate.hashlib.sha256(raw).hexdigest(), STUDIO_PLAYBACK_COMPILE_POST_SHA256)
         restored = gn1_previous_workflow(raw)
         self.assertEqual(gate.hashlib.sha256(restored).hexdigest(), A6_DEV_G0_POST_SHA256)
         self.assertNotIn(b"development-first-save", restored)
@@ -6942,7 +6955,8 @@ class GraphDevelopmentWorkflowSourceDeltaTests(unittest.TestCase):
             with self.subTest(delta_start=start), self.assertRaises(ValueError):
                 gn1_previous_workflow(b"".join(lines))
         for changed in (raw + b"\n", raw.replace(b"default: deny\n",
-                b"default: allow-one-original-save\n", 1)):
+                b"default: allow-one-original-save\n", 1),
+                raw.replace(STUDIO_PLAYBACK_COMPILE_PACKAGE, b"libgstreamer1.0-dev ", 1)):
             self.assertNotEqual(changed, raw)
             with self.assertRaises(ValueError):
                 gn1_previous_workflow(changed)

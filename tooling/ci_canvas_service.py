@@ -518,6 +518,16 @@ PROJECTION_NAVIGATION_TITLES = (
     'a genuinely missing selected head preserves preference and allows an explicit healthy page choice',
 )
 
+# The focused navigation lane also exercises the two later automatic-opening
+# regressions. The default and historical service rosters retain their exact scope.
+PROJECTION_NAVIGATION_CURRENT_TITLES = (
+    PROJECTION_NAVIGATION_TITLES[0],
+    'remembered one-scene project above the byte budget opens in saved pages',
+    'automatic opening refuses a larger revision committed after its saved head',
+    *PROJECTION_NAVIGATION_TITLES[1:],
+)
+PROJECTION_NAVIGATION_CURRENT_TIMEOUT = 1620
+
 SELECTIONS = (
     ("canvas", "canvas-draft-service.spec.ts", CANVAS_TITLES),
     ("ink", "visual-language-draft-service.spec.ts", (INK_TITLE,)),
@@ -4326,6 +4336,8 @@ def selected_selections(selection):
             "service catalogue differs from its closed historical and composed scopes")
     if selection == "all":
         return SELECTIONS
+    if selection == "projection-navigation":
+        return ((selection, "project-projection-service.spec.ts", PROJECTION_NAVIGATION_CURRENT_TITLES),)
     if selection == "project-authoring-core":
         require(SELECTION_GROUPS.get(selection) == {
             "labels": tuple(row[0] for row in PROJECT_AUTHORING_SELECTIONS if row[0] != "review"),
@@ -6407,7 +6419,9 @@ def run_service_observation(args, *, deadline=None):
                 command = execute(argv, repo / "apps/studio", case_env, output, label,
                                   CAMERA_EIGHT_TIMEOUTS[label] if camera_mode else
                                   PHASE1_SERVICE47_TIMEOUTS[label] if phase1_mode else
-                                  PARTIAL_ORACLE_TIMEOUTS[label] if partial_mode else SELECTION_TIMEOUTS[label],
+                                  PARTIAL_ORACLE_TIMEOUTS[label] if partial_mode else
+                                  PROJECTION_NAVIGATION_CURRENT_TIMEOUT if args.selection == "projection-navigation" else
+                                  SELECTION_TIMEOUTS[label],
                                   **({"deadline": deadline} if deadline is not None else {}))
             except UnknownObservation as error:
                 if camera_mode:
