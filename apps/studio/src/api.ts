@@ -190,6 +190,26 @@ function branchStateEqual(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+function mergeSceneObjectives(
+  base: BranchState["scenes"], target: BranchState["scenes"], source: BranchState["scenes"],
+): BranchState["scenes"] | null {
+  if (base.length !== target.length || base.length !== source.length) return null;
+
+  const merged: BranchState["scenes"] = [];
+  for (const [index, baseScene] of base.entries()) {
+    const targetScene = target[index], sourceScene = source[index];
+    const objective = baseScene.objective;
+    // Comparing every other field preserves the scene identities, order and timing.
+    if (!branchStateEqual(baseScene, { ...targetScene, objective }) ||
+        !branchStateEqual(baseScene, { ...sourceScene, objective })) return null;
+    const targetEdited = targetScene.objective !== objective;
+    const sourceEdited = sourceScene.objective !== objective;
+    if (targetEdited && sourceEdited && targetScene.objective !== sourceScene.objective) return null;
+    merged.push({ ...targetScene, objective: sourceEdited ? sourceScene.objective : targetScene.objective });
+  }
+  return merged;
+}
+
 function mergeBranchState(base: BranchState, target: BranchState, source: BranchState): BranchState {
   const fields: Array<keyof BranchState> = [
     "scenes", "markers", "locks", "deliverables", "brief", "narrative",
@@ -204,9 +224,16 @@ function mergeBranchState(base: BranchState, target: BranchState, source: Branch
     if (branchStateEqual(sourceValue, baseValue) || branchStateEqual(sourceValue, targetValue)) continue;
     if (branchStateEqual(targetValue, baseValue)) {
       Object.assign(result, { [field]: structuredClone(sourceValue) });
-    } else {
-      conflicts.push(field);
+      continue;
     }
+    if (field === "scenes") {
+      const scenes = mergeSceneObjectives(base.scenes, target.scenes, source.scenes);
+      if (scenes !== null) {
+        result.scenes = structuredClone(scenes);
+        continue;
+      }
+    }
+    conflicts.push(field);
   }
   if (conflicts.length) throw new Error("semantic merge conflict in: " + conflicts.join(", "));
   return result;
@@ -2880,11 +2907,14 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       }
       const sourceWorkspace = next.branch_workspaces.find((entry) => entry.branch_id === change.source_branch_id);
       if (!sourceWorkspace) throw new Error("resource not found: branch:" + change.source_branch_id);
-      const merged = mergeBranchState(
-        sourceWorkspace.base_state,
-        captureBranchState(next),
-        sourceWorkspace.current_state,
-      );
+      const target = captureBranchState(next);
+      const merged = mergeBranchState(sourceWorkspace.base_state, target, sourceWorkspace.current_state);
+      const targetObjectives = new Map(target.scenes.map(scene => [scene.id, scene.objective]));
+      for (const scene of merged.scenes) {
+        const before = targetObjectives.get(scene.id);
+        if (before !== undefined && before !== scene.objective)
+          assertUnlocked(next, sceneResource(scene.id), ["content"]);
+      }
       restoreBranchState(next, merged);
       next.merges.push({
         id: crypto.randomUUID(),
