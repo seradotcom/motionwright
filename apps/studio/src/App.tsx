@@ -213,9 +213,25 @@ type Workspace =
   | "Deliver";
 
 type Theme = "dark" | "light";
+type EditorialPosition = { sceneId: string | null; playhead: number };
 
 const THEME_STORAGE_KEY = "motionwright.theme";
 const DELIVERY_PROFILE_PREFERENCE_PREFIX = "motionwright.delivery-profile-selection.v1:";
+const EDITORIAL_POSITION_PREFIX = "motionwright.editorial-position.v1:";
+
+function readEditorialPosition(project: Project, scope: string): EditorialPosition {
+  const fallback = { sceneId: project.scenes[0]?.id ?? null, playhead: 0 };
+  try {
+    const raw = window.localStorage.getItem(EDITORIAL_POSITION_PREFIX + scope);
+    if (raw === null) return fallback;
+    const saved: Partial<EditorialPosition> | null = JSON.parse(raw);
+    if (typeof saved?.sceneId !== "string" || !project.scenes.some(scene => scene.id === saved.sceneId) ||
+        typeof saved.playhead !== "number" || !Number.isFinite(saved.playhead) || saved.playhead < 0) return fallback;
+    return { sceneId: saved.sceneId, playhead: Math.min(saved.playhead, projectTimelineDuration(project)) };
+  } catch {
+    return fallback;
+  }
+}
 
 function preferredTheme(): Theme {
   if (typeof window === "undefined") return "dark";
@@ -2248,29 +2264,43 @@ export default function App() {
   const shellSdkRef = useRef<Bootstrap["native_sdk"] | null>(null);
   const selectionRef = useRef<ProjectSelectionRead | null>(null);
   const desktopBridge = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const lastEditorialPosition = useRef<({ scope: string } & EditorialPosition) | null>(null);
+  const restoreEditorialPosition = useCallback((next: Project) => {
+    const scope = timelineSelectionScope(next);
+    const position = desktopBridge ? readEditorialPosition(next, scope)
+      : { sceneId: next.scenes[0]?.id ?? null, playhead: 0 };
+    lastEditorialPosition.current = { scope, ...position };
+    setSelectedSceneId(position.sceneId);
+    setPlayhead(position.playhead);
+  }, [desktopBridge, setPlayhead]);
 
   const publishOpenedProject = useCallback((next: Project, nativeSdk: Bootstrap["native_sdk"]) => {
     const previous = bootRef.current?.project;
-    const sameScope = previous?.id === next.id && previous.generation === next.generation;
+    const sameProject = previous?.id === next.id && previous.generation === next.generation;
+    const sameScope = sameProject && previous.active_branch === next.active_branch;
     const value: Bootstrap = { project: next, native_sdk: nativeSdk };
     bootRef.current = value;
     shellSdkRef.current = nativeSdk;
     setBoot(value);
     setBootReady(true);
     setBootError(null);
-    setSelectedSceneId(selected => sameScope && selected && next.scenes.some(scene => scene.id === selected)
-      ? selected : next.scenes[0]?.id ?? null);
-    setPlayhead(at => sameScope ? Math.min(at, projectTimelineDuration(next)) : 0);
+    if (sameScope) {
+      setSelectedSceneId(selected => selected && next.scenes.some(scene => scene.id === selected)
+        ? selected : next.scenes[0]?.id ?? null);
+      setPlayhead(at => Math.min(at, projectTimelineDuration(next)));
+    } else {
+      restoreEditorialPosition(next);
+    }
     setPlaying(false);
-    setTimebaseProfileId(selected => sameScope && next.deliverables.some(profile => profile.id === selected)
+    setTimebaseProfileId(selected => sameProject && next.deliverables.some(profile => profile.id === selected)
       ? selected : next.deliverables[0]?.id ?? null);
-    if (!sameScope) setTimecodeMode("ndf");
+    if (!sameProject) setTimecodeMode("ndf");
     setNativeRenderReceipt(null);
     setRequestedFrameToken(undefined);
     setNativeAvReceipt(null);
     setNativeMultiAvReceipt(null);
     setNativeExportReceipt(null);
-  }, [setBoot]);
+  }, [restoreEditorialPosition, setBoot, setPlayhead]);
 
   const publishOpenedView = useCallback((next: StudioProjectView) => {
     if (next.kind === "full") {
@@ -2279,6 +2309,7 @@ export default function App() {
     }
     // A saved-page observation has no complete Project or editable branch.
     bootRef.current = null;
+    lastEditorialPosition.current = null;
     viewRef.current = next;
     shellSdkRef.current = next.native_sdk;
     setView(next);
@@ -2551,6 +2582,19 @@ export default function App() {
     setAssistantOpen(true);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  useEffect(() => {
+    const previous = lastEditorialPosition.current;
+    if (!desktopBridge || !deliveryScope || previous?.scope !== deliveryScope || playing || playheadMediaClock ||
+        !selectedSceneId || !project?.scenes.some(scene => scene.id === selectedSceneId)) return;
+    const position = { sceneId: selectedSceneId, playhead: Math.min(playhead, editorialDuration) };
+    if (previous.sceneId === position.sceneId && previous.playhead === position.playhead) return;
+    lastEditorialPosition.current = { scope: deliveryScope, ...position };
+    try {
+      window.localStorage.setItem(EDITORIAL_POSITION_PREFIX + deliveryScope, JSON.stringify(position));
+    } catch {
+      // The current editor position remains available in this session.
+    }
+  }, [deliveryScope, desktopBridge, editorialDuration, playhead, playheadMediaClock, playing, project, selectedSceneId]);
   const activeSceneForm = sceneForm?.scope === deliveryScope ? sceneForm : null;
   useLayoutEffect(() => {
     const returning = sceneFormReturn.current;
@@ -2990,13 +3034,18 @@ export default function App() {
         const updated = { ...current, project: next };
         bootRef.current = updated;
         setBoot(updated);
-        setSelectedSceneId(selected => selected && next.scenes.some(scene => scene.id === selected)
-          ? selected : next.scenes[0]?.id ?? null);
+        if (timelineSelectionScope(source) !== timelineSelectionScope(next)) {
+          restoreEditorialPosition(next);
+          setPlaying(false);
+        } else {
+          setSelectedSceneId(selected => selected && next.scenes.some(scene => scene.id === selected)
+            ? selected : next.scenes[0]?.id ?? null);
+        }
       },
       setBusy,
       "update", expectedActiveBranch,
     );
-  }, [boot]);
+  }, [boot, restoreEditorialPosition]);
 
   // Deliver has its own error boundary and must observe a rejected CAS before
   // selecting newly authored profiles. Other editor controls retain their
