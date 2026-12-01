@@ -20,6 +20,7 @@ const scenario=(count=65)=>{
   }));
   for(const workspace of project.branch_workspaces){
     workspace.current_state.scenes=structuredClone(project.scenes);
+    workspace.current_state.locks=structuredClone(project.locks);
     if(workspace.branch_id!==project.active_branch&&count)
       workspace.current_state.scenes.forEach((scene,index)=>{scene.objective="Alternative scene "+(index+1);});
   }
@@ -138,4 +139,26 @@ test("same-copy claim source changes remain identifiable and both branch context
   expect(request.change.body).not.toContain(claim.text);
   expect(request.change.body).toContain("No automatic preference, source quality, native render or reusable component distillation is claimed.");
   expect((await observed(page)).project).toEqual(source);
+});
+
+test("review shows a moved marker and a scene lock without copying author notes",async({page})=>{
+  const source=scenario(0);
+  const alternative=source.branch_workspaces.find(workspace=>workspace.branch_id!==source.active_branch)!;
+  const scene=source.scenes[0];
+  const marker={id:"e0000001-0000-4000-8000-000000000002",at:{num:"1",den:"8"},label:"A private marker label"};
+  const lock={id:"e0000001-0000-4000-8000-000000000003",resource:"scene:"+scene.id,
+    kind:"timing" as const,note:"A private lock reason"};
+  source.markers=[marker];
+  source.locks=[lock];
+  alternative.current_state.markers=[{...marker,at:{num:"2",den:"9"}}];
+
+  await open(page,source);
+  const entries=differences(page).locator("article");
+  await expect(entries).toHaveCount(2);
+  await expect(entries.filter({hasText:"marker:"+marker.id})).toContainText("1/8 s to 2/9 s");
+  await expect(entries.filter({hasText:"lock:"+lock.id})).toContainText("An active timing lock is absent from this alternative");
+  await expect(entries.filter({hasText:"lock:"+lock.id})).toContainText("scene:"+scene.id.slice(0,8));
+  await expect(differences(page)).not.toContainText(marker.label);
+  await expect(differences(page)).not.toContainText(lock.note);
+  expect(await observed(page)).toEqual({project:source,requests:[]});
 });
