@@ -384,6 +384,7 @@ test("a reopened over-limit capture carries its verified limit through Timeline 
   await checkSources.press("Enter");
   const renderLimit = page.locator("#delivery-render-limit");
   await expect(renderLimit).toContainText(total + " frames");
+  await expect(renderLimit).toContainText("Capacity from the rendered source check.");
   const fromRender = renderLimit.getByRole("button", { name: "Review scene timing", exact: true });
   await expect(fromRender).toBeVisible();
   const masterLimit = page.locator("#delivery-master-limit");
@@ -394,6 +395,7 @@ test("a reopened over-limit capture carries its verified limit through Timeline 
   await expect(fromMaster).toBeFocused();
   await expect(fromMaster).toBeInViewport({ ratio: 1 });
   await expect(masterLimit).toContainText("204 frames");
+  await expect(masterLimit).toContainText("Capacity from the last source check.");
   await expect(page.getByLabel("Multi-segment source preflight result", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Assemble multi-segment MP4", exact: true })).toBeDisabled();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + boot.project.revision);

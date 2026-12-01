@@ -5,7 +5,7 @@ import {
 import CommandPalette, { type EditorCommand } from "./CommandPalette";
 import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
-import MediaWorkspace, { type AssetDescription } from "./MediaWorkspace";
+import MediaWorkspace, { type AssetDescription, type ImportedMedia } from "./MediaWorkspace";
 import type { MediaAssetSelection, MediaDependencySelection } from "./MediaWorkspace";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
@@ -1752,8 +1752,8 @@ function describeProjectAssets(assets: Project["assets"], design: Project["produ
 }
 
 function ProjectAssetImportForm({ ingestAsset, onImported }: {
-  ingestAsset: (path: string) => Promise<void>;
-  onImported: () => void;
+  ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
+  onImported: (asset: ImportedMedia | undefined) => void;
 }) {
   const [path, setPath] = useState("");
   const [operation, setOperation] = useState<"choose" | "import" | null>(null);
@@ -1781,8 +1781,7 @@ function ProjectAssetImportForm({ ingestAsset, onImported }: {
       const source = path.trim();
       if (!source) return;
       void run("import", async () => {
-        await ingestAsset(source);
-        onImported();
+        onImported(await ingestAsset(source));
       });
     }}>
       <input aria-label="Local asset path" value={path} disabled={operation !== null}
@@ -1823,7 +1822,7 @@ function ProjectRail({
   selectScene: (id: string) => void;
   commit: (change: Change) => Promise<void>;
   commitRequired: (change: Change) => Promise<void>;
-  ingestAsset: (path: string) => Promise<void>;
+  ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
   desktopMode: boolean;
   collapsed: boolean;
   setCollapsed: (value: boolean) => void;
@@ -2088,6 +2087,7 @@ export default function App() {
     target: SourceReplacementTarget;
     destination: "Media" | "Production";
     problem?: string;
+    incompatibleImport?: string;
   } | null>(null);
   const [captureNavigation, setCaptureNavigation] = useState<{
     scope: string; destination: "Media" | "Production"; draft: CaptureSourceDraft; boardOrigin?: SourceBoardOrigin;
@@ -3207,8 +3207,15 @@ export default function App() {
     return published;
   }, [transactProject, cleanConfirmedFileImport]);
 
-  const ingestAsset = useCallback(async (path: string) => {
-    await ingestFile(source => importAssetFile(source, path));
+  const ingestAsset = useCallback(async (path: string): Promise<ImportedMedia | undefined> => {
+    let imported: ImportedMedia | undefined;
+    await ingestFile(async source => {
+      const result = await importAssetFile(source, path);
+      const intent = result.retained.copy.preparation.intent;
+      if (intent.kind === "asset") imported = { name: intent.name, mediaType: intent.media_type };
+      return result;
+    });
+    return imported;
   }, [ingestFile]);
 
   const ingestVoice = useCallback(async (path: string, label?: string) => {
@@ -3471,18 +3478,21 @@ export default function App() {
     return { scope: timelineSelectionScope(project), sceneId: selectedScene?.id ?? null,
       sceneTime, profileId: selectedProfile?.id ?? null };
   };
-  const sourceReplacementStillMatches = (current: Project, target: SourceReplacementTarget) =>
-    current.scenes.some(scene => scene.id === target.sceneId) &&
-    current.production_design?.capsules.some(capsule => capsule.scene_id === target.sceneId
-      && capsule.id === target.capsuleId && capsule.source_asset_id === target.assetId && capsule.source_sha256 === target.sha256) &&
-    current.assets.some(asset => asset.id === target.assetId && asset.content_sha256 === target.sha256);
-  const returnToSourceReplacement = activeSourceReplacement?.destination === "Media" ? () => {
+  const currentSourceReplacementAsset = (current: Project, target: SourceReplacementTarget) => {
+    if (!current.scenes.some(scene => scene.id === target.sceneId) ||
+        !current.production_design?.capsules.some(capsule => capsule.scene_id === target.sceneId
+          && capsule.id === target.capsuleId && capsule.source_asset_id === target.assetId && capsule.source_sha256 === target.sha256)) return;
+    return current.assets.find(asset => asset.id === target.assetId && asset.content_sha256 === target.sha256);
+  };
+  const returnToSourceReplacement = activeSourceReplacement?.destination === "Media" ? (imported?: ImportedMedia) => {
     const current = bootRef.current?.project;
     if (!current || timelineSelectionScope(current) !== activeSourceReplacement.position.scope) return;
-    const problem = sourceReplacementStillMatches(current, activeSourceReplacement.target) ? undefined
+    const original = currentSourceReplacementAsset(current, activeSourceReplacement.target);
+    const problem = original ? undefined
       : "The original capsule or its saved source changed while Media was open. Review the current source before replacing it.";
+    const incompatibleImport = original && imported && original.media_type !== imported.mediaType ? imported.name : undefined;
     restoreProductionPosition(activeSourceReplacement.position);
-    setSourceReplacementNavigation({ ...activeSourceReplacement, destination: "Production", problem });
+    setSourceReplacementNavigation({ ...activeSourceReplacement, destination: "Production", problem, incompatibleImport });
     setWorkspace("Production");
   } : undefined;
   const returnToMeasured = activeMeasured && activeMeasured.destination !== "Production" ? () => {
@@ -3731,12 +3741,12 @@ export default function App() {
             : undefined}
           sourceReplacementResume={activeSourceReplacement?.destination === "Production"
             ? { capsuleId: activeSourceReplacement.target.capsuleId, problem: activeSourceReplacement.problem,
-                onRevealed: () => setSourceReplacementNavigation(null) }
+                incompatibleImport: activeSourceReplacement.incompatibleImport, onRevealed: () => setSourceReplacementNavigation(null) }
             : undefined}
           onOpenSourceReplacementMedia={boot.native_sdk.mode === "tauri" ? target => {
             const current = bootRef.current?.project;
             if (!current || !sameProjectRevision(current, project) || selectedScene?.id !== target.sceneId
-                || !sourceReplacementStillMatches(current, target)) return;
+                || !currentSourceReplacementAsset(current, target)) return;
             setSourceReplacementNavigation({ position: rememberProductionPosition(), target, destination: "Media" });
             setPlaying(false);
             setTimelineEditorRequest(null);
