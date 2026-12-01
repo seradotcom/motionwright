@@ -359,7 +359,10 @@ pub(crate) fn recover_saved_mux_review(
             .ok_or_else(|| UNAVAILABLE.to_owned())?;
         let source = playback.0.resolve(project, token)?;
         let descriptor = playback.1.prepare(&source, token)?;
-        Ok(descriptor.with_saved_hybrid_timing(original.saved_hybrid_timing()))
+        Ok(descriptor.with_saved_master_readback(
+            original.saved_hybrid_timing(),
+            original.technical_readback().clone(),
+        ))
     })
     .map_err(|_| UNAVAILABLE.to_owned())?
 }
