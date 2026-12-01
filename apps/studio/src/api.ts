@@ -2546,8 +2546,14 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         throw new Error("Asset is referenced by an immutable capture provenance record.");
       if(next.production_design?.measured_tables?.some(table=>table.source_asset_id===change.asset_id))
         throw new Error("Asset remains bound to a measured table; relink data before deleting source.");
-      if(next.audio.sfx_cues?.some(cue=>cue.source_asset_id===change.asset_id))
+      const referencesSfxAsset = (audio: Project["audio"]) =>
+        audio.sfx_cues?.some(cue => cue.source_asset_id === change.asset_id);
+      if (referencesSfxAsset(next.audio) || next.branch_workspaces.some(workspace =>
+        referencesSfxAsset(workspace.base_state.audio) ||
+        (workspace.branch_id !== next.active_branch && referencesSfxAsset(workspace.current_state.audio))
+      )) {
         throw new Error("Asset is referenced by a semantic SFX cue; remove the event before deleting its WAV.");
+      }
       if (
         next.audio.voice_tracks.some((track) => track.asset_id === change.asset_id) ||
         next.brief.claims.some((claim) => claim.source?.kind === "asset" && claim.source.asset_id === change.asset_id)

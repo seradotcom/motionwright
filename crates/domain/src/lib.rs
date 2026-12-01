@@ -2614,11 +2614,19 @@ impl Project {
                 {
                     return Err(DomainError::Invalid("asset remains bound to a measured table; relink data before deleting source".into()));
                 }
-                if self
-                    .audio
-                    .sfx_cues
-                    .iter()
-                    .any(|cue| cue.source_asset_id == *asset_id)
+                let references_sfx_asset = |audio: &AudioState| {
+                    audio
+                        .sfx_cues
+                        .iter()
+                        .any(|cue| cue.source_asset_id == *asset_id)
+                };
+                // The active workspace's saved head is replaced at checkout.
+                if references_sfx_asset(&self.audio)
+                    || self.branch_workspaces.iter().any(|workspace| {
+                        references_sfx_asset(&workspace.base_state.audio)
+                            || (workspace.branch_id != self.active_branch
+                                && references_sfx_asset(&workspace.current_state.audio))
+                    })
                 {
                     return Err(DomainError::Invalid(
                         "asset is referenced by an authored SFX cue; detach before deleting source"
