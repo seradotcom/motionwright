@@ -3051,9 +3051,14 @@ export default function App() {
 
   useEffect(() => {
     if (!playing || !project) return;
+    let lastTick = performance.now();
     const timer = window.setInterval(() => {
+      // Keep the redraw cadence separate from elapsed editorial time.
+      const now = performance.now();
+      const elapsed = (now - lastTick) / 1000;
+      lastTick = now;
       setPlayhead((current) => {
-        const next = Math.min(editorialDuration, current + 0.1);
+        const next = Math.min(editorialDuration, current + elapsed);
         const scene = sceneAtTimelineTime(project, next, editorialDuration);
         if (scene) setSelectedSceneId(scene.id);
         if (next >= editorialDuration) setPlaying(false);
