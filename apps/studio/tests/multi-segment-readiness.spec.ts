@@ -1,5 +1,6 @@
 import { expect, test } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
+import { defaultOriginalMix } from "../src/deliveryRecipe";
 import type { Page as RecipeFixturePage } from "@playwright/test";
 import { applyChange as applySyntheticFixtureChange } from "../src/api";
 import type { Change as RecipeFixtureChange, Project as RecipeFixtureProject } from "../src/types";
@@ -292,6 +293,121 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await expect(alternateProfile).toHaveAttribute("aria-pressed", "true");
   await expect(region).toHaveCount(0);
   await expect(report).toHaveCount(0);
+});
+
+test("a reopened over-limit capture carries its verified limit through Timeline without enabling mastering", async ({ page }, info) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const profile = boot.project.deliverables[0];
+  const scenes = boot.project.scenes.filter(scene => scene.renderer === "motion-canvas").slice(0, 2);
+  for (const scene of boot.project.scenes) scene.status = "draft";
+  boot.project.locks = [];
+  profile.included_scene_ids = scenes.map(scene => scene.id);
+  const segments = scenes.map((scene, index) => ({
+    segment_id: "saved-" + index, scene_ids: [scene.id],
+    frame_count: Number(scene.duration.num) * 30 / Number(scene.duration.den),
+  }));
+  const total = segments.reduce((sum, segment) => sum + segment.frame_count, 0);
+  expect(segments.every(segment => segment.frame_count > 204)).toBe(true);
+  boot.project = await applySyntheticFixtureChange(boot.project, {
+    type: "set_delivery_recipe", deliverable_profile_id: profile.id,
+    recipe: { schema: "motionwright.delivery-recipe/1", original_mix: defaultOriginalMix(), scene_intents: scenes.map(scene => ({
+      scene_id: scene.id, role: "mechanism", archetype: "statement",
+    })) },
+  });
+  const receipt = {
+    receipt_id: "11111111-1111-4111-8111-111111111111",
+    capture_sha256: "a".repeat(64), segment_count: segments.length, frame_count: total, fps_num: 30, fps_den: 1,
+  };
+  await page.addInitScript(({ initial, profileId, segments, receipt }) => {
+    const current = initial.project;
+    const calls: string[] = [];
+    let sourceReads = 0;
+    Reflect.set(window, "__SAVED_LIMIT_CALLS__", calls);
+    Reflect.set(window, "__TAURI_INTERNALS__", { invoke: async (command: string, args?: Record<string, unknown>) => {
+      calls.push(command);
+      const request = args?.request as Record<string, unknown> | undefined;
+      const scope = { project_id: current.id, generation: current.generation, revision: current.revision, deliverable_id: profileId };
+      if (["bootstrap", "project_projection_head", "open_project"].includes(command)) {
+        return window.__SYNTHETIC_PROJECT_READ__(command, args, initial);
+      }
+      if (command === "native_production_admission") return { ...request, blocked: null };
+      if (command === "production_runtime_status") return {
+        status: "ready", reason: null, expected_version: "1.0.0", observed_version: "1.0.0",
+        version_compatible: true, executable_sha256: "a".repeat(64), connection_identity: "b".repeat(64),
+        pinned_revision: "c".repeat(40),
+      };
+      const token = (index: number) => "22222222-2222-4222-8222-22222222222" + index;
+      if (command === "saved_motion_capture_inventory") {
+        return { schema: "motionwright.saved-motion-inventory/1", ...scope, capture: receipt };
+      }
+      if (command === "recover_saved_motion_capture") {
+        return {
+          receipt_id: receipt.receipt_id, capture_sha256: receipt.capture_sha256,
+          project_resource: "project:" + current.id, generation: current.generation,
+          revision: current.revision, deliverable_id: profileId, frame_rate: { num: 30, den: 1 },
+          segments: segments.map((segment, index) => ({
+            ...segment, plan_ref: "saved-plan-" + index, fingerprint: "b".repeat(64), job_ref: "saved-job-" + index,
+            artifact: { frame_count: segment.frame_count, manifest_sha256: "c".repeat(64) }, verification: {},
+          })),
+          preview: segments.map((segment, index) => ({ ...segment, token: token(index) })),
+        };
+      }
+      if (command === "preflight_multi_segment_mlt_readiness") {
+        if (request?.preview_token !== token(0)) throw new Error("Original preview token is required");
+        const mismatched = ++sourceReads > 1;
+        let start = 0;
+        return {
+          project_resource: "project:" + current.id, generation: current.generation, revision: current.revision,
+          deliverable_id: profileId, verdict: "source_manifest_ready", mlt_profile: "h264-1080p",
+          within_mlt_observation_budget: false, mlt_observation_frame_limit: 204, total_frames: receipt.frame_count,
+          segments: segments.map((segment, index) => {
+            const current = { ...segment, start_frame: start,
+              segment_id: mismatched && index === 0 ? "unrelated-segment" : segment.segment_id };
+            start += segment.frame_count;
+            return current;
+          }),
+          evidence_scope: "manifest-digest-verified-not-composited-mp4",
+        };
+      }
+      if (command === "project_history") return [];
+      throw new Error("Unexpected command " + command);
+    } });
+  }, { initial: boot, profileId: profile.id, segments, receipt });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await page.getByRole("button", { name: "Find saved capture", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Reopen saved capture", exact: true }).press("Enter");
+  const checkSources = page.getByRole("button", { name: "Check native multi-segment sources", exact: true });
+  await checkSources.press("Enter");
+  const renderLimit = page.locator("#delivery-render-limit");
+  await expect(renderLimit).toContainText(total + " frames");
+  const fromRender = renderLimit.getByRole("button", { name: "Review scene timing", exact: true });
+  await expect(fromRender).toBeVisible();
+  const masterLimit = page.locator("#delivery-master-limit");
+  const fromMaster = masterLimit.getByRole("button", { name: "Review scene timing", exact: true });
+  await fromMaster.press("Enter");
+  await expect(page.getByRole("button", { name: "Trim scene end", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Back to delivery check", exact: true }).press("Enter");
+  await expect(fromMaster).toBeFocused();
+  await expect(fromMaster).toBeInViewport({ ratio: 1 });
+  await expect(masterLimit).toContainText("204 frames");
+  await expect(page.getByLabel("Multi-segment source preflight result", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Assemble multi-segment MP4", exact: true })).toBeDisabled();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + boot.project.revision);
+  const calls = await page.evaluate(() => Reflect.get(window, "__SAVED_LIMIT_CALLS__") as string[]);
+  expect(calls.filter(call => call === "preflight_multi_segment_mlt_readiness")).toHaveLength(1);
+  expect(calls).not.toContain("motion_canvas_preflight");
+  expect(calls).not.toContain("issue_effect_grant");
+  expect(calls).not.toContain("render_motion_canvas");
+  await page.screenshot({ path: info.outputPath("reopened-master-limit-390.png") });
+  await checkSources.press("Enter");
+  const sourceError = page.getByRole("region", { name: "Multi-segment native MLT source readiness" }).getByRole("alert");
+  await expect(sourceError).toContainText("The verification belongs to a different saved cut.");
+  await expect(masterLimit).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Assemble multi-segment MP4", exact: true })).toBeDisabled();
 });
 
 test("Browser demo has no native multi-segment readiness source", async ({ page }) => {

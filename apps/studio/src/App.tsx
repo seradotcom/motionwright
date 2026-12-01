@@ -4051,7 +4051,7 @@ export default function App() {
             renderResume={activeFilmTiming?.returning ? {
               profileId: activeFilmTiming.target.profileId,
               filmTiming: { stage: activeFilmTiming.target.stage,
-                preflight: activeFilmTiming.revision === project.revision ? activeFilmTiming.target.preflight : null },
+                checks: activeFilmTiming.revision === project.revision ? activeFilmTiming.target.checks : null },
               onResumed: () => setFilmTimingNavigation(null),
             } : activeDeliveryOrigin ? {
               profileId: activeDeliveryOrigin.destination === "Jobs" ? activeDeliveryOrigin.returnProfileId : activeDeliveryOrigin.profileId,
