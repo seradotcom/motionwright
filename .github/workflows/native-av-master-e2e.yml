@@ -360,7 +360,7 @@ jobs:
           test -x "$test_bin"
           cutoffs=()
           if [[ "$VERIFY_RENDER_WAIT" == true ]]; then
-            cutoffs+=(acknowledged polled continuation first-prepared segment-wait)
+            cutoffs+=(acknowledged polled first-planned next-planned continuation first-prepared segment-wait)
           fi
           if [[ "$VERIFY_FONT_RECOVERY" == true ]]; then
             owner_case=production::brand_font_staging::tests::queued_future_after_owner_close_refuses_before_capture_then_releases_known_entry
