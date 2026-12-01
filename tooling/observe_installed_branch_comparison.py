@@ -50,6 +50,39 @@ def sqlite_state(database):
     }
 
 
+def authored_receipt_revisions(start, current, events):
+    before = {row[:2]: row for row in start["receipts"]}
+    after = {row[:2]: row for row in current["receipts"]}
+    require(all(after.get(key) == row for key, row in before.items()),
+            "Original receipt identity or bytes changed")
+    new_rows = [row for key, row in after.items() if key not in before]
+    require(len(new_rows) == len(events),
+            f"Expected {len(events)} new apply receipts; observed {len(new_rows)}")
+
+    project = start["document"]
+    events_by_revision = {row[2]: row for row in events}
+    seen = set()
+    for project_id, request_id, request_sha, encoded, _, version, binding in new_rows:
+        outcome = json.loads(encoded)
+        result = outcome["project"]
+        revision = result["revision"]
+        require(version == 1 and isinstance(binding, str) and bool(binding)
+                and project_id == project["id"]
+                and (result["id"], result["generation"], result["active_branch"])
+                == (project_id, project["generation"], project["active_branch"])
+                and type(revision) is int and revision in events_by_revision and revision not in seen
+                and outcome["previous_revision"] == revision - 1
+                and outcome["request_id"] == request_id and outcome["replayed"] is False,
+                "Apply receipt result is not bound to its unique project revision")
+        # Store serializes the typed Change both here and in the original event.
+        # Preserve those exact bytes when reconstructing serde's (UUID, Change) tuple.
+        event_json = events_by_revision[revision][4]
+        expected = hashlib.sha256(f'["{project_id}",{event_json}]'.encode()).hexdigest()
+        require(request_sha == expected, "Apply receipt does not match its authored event digest")
+        seen.add(revision)
+    return sorted(seen)
+
+
 def authored_inputs(start, current):
     initial, document = start["document"], current["document"]
     require((document["id"], document["generation"], document["active_branch"])
@@ -62,9 +95,7 @@ def authored_inputs(start, current):
             and [row[2] for row in appended] == list(range(revision + 1, document["revision"] + 1))
             and all(row[1] == initial["id"] and row[3] == "change" for row in appended),
             "Expected four contiguous authored changes")
-    require(current["receipts"][:len(start["receipts"])] == start["receipts"]
-            and len(current["receipts"]) == len(start["receipts"]) + len(MUTATIONS),
-            "Expected one durable receipt per authored change")
+    receipt_revisions = authored_receipt_revisions(start, current, appended)
     changes = [json.loads(row[4]) for row in appended]
     require(tuple(change["type"] for change in changes) == MUTATIONS,
             "The actual journal has other mutations")
@@ -98,6 +129,7 @@ def authored_inputs(start, current):
         "observed_revision": document["revision"],
         "document_sha256": current["document_sha256"],
         "authored_events": list(MUTATIONS),
+        "authored_receipt_revisions": receipt_revisions,
     }
 
 
@@ -306,6 +338,11 @@ def observe(args):
                 raise ValueError("An authored operation did not commit to SQLite")
 
         inputs = authored_inputs(start, before)
+        journal = ui.DiskJournal(args.evidence)
+        try:
+            journal.put("authored-differences", {"binding": binding, "source": inputs})
+        finally:
+            journal.close()
         step("review")
         step("comparison", inputs=inputs)
         require(sqlite_state(database) == before, "Comparing editable alternatives wrote to the project")

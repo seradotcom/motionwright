@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 import sqlite3
 import sys
@@ -50,13 +51,19 @@ class BranchComparisonInputs(unittest.TestCase):
             PRAGMA journal_mode=WAL;
             CREATE TABLE projects(id, generation, revision, document_json);
             CREATE TABLE events(event_id, project_id, revision, kind, payload_json, created_at);
-            CREATE TABLE receipts(project_id, request_id, result_json);
+            CREATE TABLE receipts(project_id, request_id, request_sha256, result_json, created_at,
+                                  apply_binding_version, apply_binding_json,
+                                  PRIMARY KEY(project_id, request_id));
             CREATE TABLE production_receipts(receipt_id);
         """)
         project, generation, active, branch, marker, lock = [str(UUID(int=i)) for i in range(1, 7)]
         self.initial = dict(id=project, generation=generation, active_branch=active, revision=0)
         self.writer.execute("INSERT INTO projects VALUES (?, ?, 0, ?)",
                             (project, generation, json.dumps(self.initial)))
+        self.writer.execute(
+            "INSERT INTO receipts VALUES (?, ?, ?, ?, 'synthetic', 0, NULL)",
+            (project, "project-create/1:" + str(UUID(int=10)), "0" * 64, '{"format":"v1"}'),
+        )
         self.writer.commit()
         self.start = sqlite_state(self.database)
         scene = {"name": "Scene 1"}
@@ -80,13 +87,25 @@ class BranchComparisonInputs(unittest.TestCase):
             "INSERT INTO events VALUES(?, ?, ?, 'change', ?, 'synthetic')",
             [(rev, project, rev, json.dumps(change)) for rev, change in enumerate(self.changes, 1)],
         )
-        self.writer.executemany("INSERT INTO receipts VALUES (?, ?, 'synthetic')",
-                                [(project, "request-" + str(rev)) for rev in range(1, 5)])
+        for revision, change in enumerate(self.changes, 1):
+            request_id = str(UUID(int=20 + revision))
+            result = {
+                "request_id": request_id, "replayed": False, "previous_revision": revision - 1,
+                "project": dict(self.current, revision=revision),
+            }
+            event = json.dumps(change)
+            request_sha = hashlib.sha256(f'["{project}",{event}]'.encode()).hexdigest()
+            self.writer.execute(
+                "INSERT INTO receipts VALUES (?, ?, ?, ?, 'synthetic', 1, '{}')",
+                (project, request_id, request_sha, json.dumps(result)),
+            )
         self.writer.commit()
 
     def test_live_wal_and_closed_readback_identify_the_same_edit(self):
         before = sqlite_state(self.database)
+        self.assertEqual(before["receipts"][-1], self.start["receipts"][0])
         self.assertEqual(authored_inputs(self.start, before)["observed_revision"], 4)
+        self.assertEqual(authored_inputs(self.start, before)["authored_receipt_revisions"], [1, 2, 3, 4])
         self.assertEqual(authored_inputs(self.start, before)["marker_id"], self.current["markers"][0]["id"])
         self.assertEqual(authored_inputs(self.start, before)["lock_id"], self.current["locks"][0]["id"])
         self.writer.close()
@@ -100,9 +119,28 @@ class BranchComparisonInputs(unittest.TestCase):
 
     def test_journal_must_identify_the_same_authored_inputs(self):
         self.changes[2]["resource"] = "project:" + str(UUID(int=8))
-        self.writer.execute("UPDATE events SET payload_json=? WHERE revision=3", (json.dumps(self.changes[2]),))
+        event = json.dumps(self.changes[2])
+        self.writer.execute("UPDATE events SET payload_json=? WHERE revision=3", (event,))
+        project = self.initial["id"]
+        request_sha = hashlib.sha256(f'["{project}",{event}]'.encode()).hexdigest()
+        self.writer.execute("UPDATE receipts SET request_sha256=? WHERE request_id=?",
+                            (request_sha, str(UUID(int=23))))
         self.writer.commit()
         with self.assertRaisesRegex(ValueError, "style lock disagrees"):
+            authored_inputs(self.start, sqlite_state(self.database))
+
+    def test_same_count_receipts_with_a_different_event_digest_are_rejected(self):
+        self.writer.execute("UPDATE receipts SET request_sha256=? WHERE request_id=?",
+                            ("f" * 64, str(UUID(int=21))))
+        self.writer.commit()
+        with self.assertRaisesRegex(ValueError, "receipt does not match its authored event"):
+            authored_inputs(self.start, sqlite_state(self.database))
+
+    def test_creation_receipt_bytes_must_be_preserved(self):
+        prior_key = self.start["receipts"][0][1]
+        self.writer.execute("UPDATE receipts SET result_json=? WHERE request_id=?", ('{}', prior_key))
+        self.writer.commit()
+        with self.assertRaisesRegex(ValueError, "Original receipt identity or bytes changed"):
             authored_inputs(self.start, sqlite_state(self.database))
 
     def test_unexpected_native_receipt_is_rejected(self):
