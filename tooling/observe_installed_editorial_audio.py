@@ -1,0 +1,209 @@
+"""Drive a fresh packaged Linux desktop through one synthetic editorial-audio observation."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from synthetic_editorial_audio_sqlite import SCRIPT, check_closed_project, require
+
+
+def exact_labels(bridge, node):
+    import linux_first_use_accessible as ui
+
+    labels = set()
+    for view in ui.walk(bridge, node):
+        if "visible" not in view.states or "defunct" in view.states:
+            continue
+        if view.name:
+            labels.add(view.name)
+        if view.role in {"text", "section", "other"} and "Text" in bridge.call(view.node.get_interfaces):
+            count = bridge.call(bridge.api.Text.get_character_count, view.node)
+            if type(count) is int and 0 < count <= 768:
+                labels.add(bridge.call(bridge.api.Text.get_text, view.node, 0, count))
+    return labels
+
+
+def worker(stage, binding, evidence):
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import Atspi, Gdk, GdkX11, GLib
+
+    import linux_first_use_accessible as ui
+    import linux_installed_aac31 as controls
+
+    require(Atspi.init() in (0, 1), "Could not initialize the Linux accessibility observer")
+    deadline = time.monotonic() + 40
+    bridge = controls.ReviewBridge(Atspi, deadline=deadline, glib=GLib)
+    require(ui.x11_identity(deadline=deadline) == binding, "The installed window changed")
+    journal = ui.DiskJournal(evidence)
+
+    def view(label, *, within=None, button=False, enabled=False):
+        return controls.wait_for(bridge, lambda: controls.exact(
+            bridge, binding, label, within=within, button=button, enabled=enabled,
+        ), seconds=12)
+
+    def press(label, step):
+        controls.press(bridge, binding, label, journal, step, seconds=12)
+
+    def labels(region):
+        anchor = view(region)
+        controls.same_window(bridge, binding, anchor)
+        result = exact_labels(bridge, anchor.node)
+        controls.same_window(bridge, binding, anchor)
+        return result
+
+    def screenshot():
+        require(ui.x11_identity(deadline=deadline) == binding, "Capture window changed")
+        display = Gdk.Display.open(os.environ["DISPLAY"])
+        require(display is not None, "The isolated X11 display is unavailable")
+        window = GdkX11.X11Window.foreign_new_for_display(display, int(binding["window"], 16))
+        require(window is not None, "The bound X11 window is unavailable")
+        width, height = window.get_width(), window.get_height()
+        require(320 <= width <= 1920 and 180 <= height <= 1080, "Capture resolution is outside bounds")
+        pixbuf = Gdk.pixbuf_get_from_window(window, 0, 0, width, height)
+        require(pixbuf is not None and ui.x11_identity(deadline=deadline) == binding,
+                "The original X11 pixels could not be captured")
+        require(pixbuf.savev(str(evidence / (stage + ".original.png")), "png", [], []),
+                "Failed to retain the original screenshot")
+
+    try:
+        if stage == "scene":
+            press("Add scene", "open-scene-creation")
+            press("Add", "add-one-scene")
+        elif stage == "script":
+            press("Narrative", "open-narrative")
+            field = controls.bring_into_view(bridge, binding, view("Editorial script"))
+            require(field.role in {"entry", "text"}
+                    and {"editable", "enabled", "sensitive"} <= field.states
+                    and {"EditableText", "Text"} <= set(bridge.call(field.node.get_interfaces))
+                    and bridge.read_text(field.node) == "",
+                    "Expected the blank editable editorial script")
+            require(bridge.focus_title(field.node), "Could not focus the exact editorial entry")
+            controls.same_window(bridge, binding, field)
+            journal.put("type-script-intent", {"binding": binding, "automatic_retry": False})
+            require(bridge.type_text(field.node, SCRIPT) is True, "The single script input is unconfirmed")
+            def read_script():
+                if bridge.read_text(field.node) != SCRIPT:
+                    raise ui.NotReady("EDITORIAL_SCRIPT_NOT_OBSERVED")
+                return True
+
+            controls.wait_for(bridge, read_script, seconds=8)
+            press("Save editorial script", "save-editorial-script")
+            screenshot()
+        elif stage == "audio":
+            press("Audio", "open-audio")
+            screenshot()
+            meter_region = view("Audio measurements")
+            controls.same_window(bridge, binding, meter_region)
+            rows = [exact_labels(bridge, child) for child in bridge.children(meter_region.node)]
+            for name, value in (("Active take", "NONE"), ("Loudness", "UNKNOWN"),
+                                ("True peak", "UNKNOWN"), ("Alignment", "NONE")):
+                matches = sum({name, value} <= row or bool(
+                    {name + value, name + " " + value} & row
+                ) for row in rows)
+                require(matches == 1, "No unique unavailable reading for " + name)
+            controls.same_window(bridge, binding, meter_region)
+            require("No active measured take. No waveform is synthesized."
+                    in labels("Measured sample peak waveform"),
+                    "The product did not acknowledge absence of a measured waveform")
+            journal.put("audio-evidence", {"binding": binding, "measured_take": False,
+                                          "level": "UNKNOWN", "synthesized_waveform": False})
+        elif stage == "delivery":
+            press("Deliver", "open-deliver")
+            panel = view("Canonical audiovisual mastering")
+            button = view("Assemble native AV master", within=panel.node, button=True)
+            button = controls.bring_into_view(bridge, binding, button)
+            screenshot()
+            require(not {"enabled", "sensitive"} & button.states,
+                    "The product enabled mastering without a source take")
+            require("Bind one saved, imported measured 48 kHz stereo WAV voice take to the output profile."
+                    in labels("Canonical audiovisual mastering"),
+                    "The product did not show the explicit source take requirement")
+            journal.put("delivery-evidence", {"binding": binding, "native_master_enabled": False,
+                                             "measured_take_required": True})
+    finally:
+        journal.close()
+
+
+def observe(args):
+    import linux_cold_start as cold
+    import linux_first_use_accessible as ui
+    from linux_gui_probe import run_probe
+    from native_host_installed_shared_state import executing_desktop
+    from storage_schema_contract import admit_checkout
+
+    cohort = admit_checkout(args.candidate_checkout, args.source_sha)
+
+    args.evidence.mkdir(mode=0o700)
+    args.scratch.mkdir(mode=0o700)
+    result = {}
+
+    def interact(root):
+        return cold._first_project_window_interaction(root, storage_cohort=cohort)
+
+    def ready(root):
+        if not cold._bootstrap_committed(root, storage_cohort=cohort):
+            return False
+        starting = cold.read_snapshot(root / "data", storage_cohort=cohort)
+        binding = ui.x11_identity(deadline=time.monotonic() + 5)
+        runtime = executing_desktop(binding, args.binary)
+        require(runtime["sha256"] == args.binary_sha256,
+                "The process does not execute the admitted AppImage binary")
+        for stage in ("scene", "script", "audio", "delivery"):
+            log = args.evidence / (stage + ".worker.log")
+            # Workers have separate AT-SPI caches. A timeout does not replay a gesture.
+            with log.open("xb") as stream:
+                subprocess.run(
+                    [sys.executable, "-B", __file__, "--worker", stage,
+                     "--binding", json.dumps(binding), "--evidence", str(args.evidence)],
+                    stdout=stream, stderr=subprocess.STDOUT, timeout=50, check=True,
+                )
+        require(ui.x11_identity(deadline=time.monotonic() + 5) == binding,
+                "The original X11 window changed after the observation")
+        result.update({"project": starting, "binding": binding, "runtime": runtime})
+        return True
+
+    launch = run_probe(args.app_run, args.scratch, seconds=40,
+                       window_interaction=interact, ready_check=ready)
+    project = result["project"]
+    saved = cold.read_snapshot(args.scratch / "data", storage_cohort=cohort)
+    require((saved.id, saved.generation) == (project.id, project.generation)
+            and saved.revision == project.revision + 2,
+            "Expected precisely one scene edit and one editorial script edit")
+    checked = check_closed_project(cold._safe_database(args.scratch / "data"),
+                                   project_id=project.id, generation=project.generation,
+                                   revision=saved.revision)
+    return {"launch": launch, "binding": result["binding"], "runtime": result["runtime"],
+            "sqlite_observation": checked, "independent_review": "NOT_RUN"}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--worker", choices=("scene", "script", "audio", "delivery"))
+    parser.add_argument("--binding")
+    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--app-run", type=Path)
+    parser.add_argument("--binary", type=Path)
+    parser.add_argument("--binary-sha256")
+    parser.add_argument("--candidate-checkout", type=Path)
+    parser.add_argument("--source-sha")
+    parser.add_argument("--scratch", type=Path)
+    args = parser.parse_args()
+    if args.worker:
+        worker(args.worker, json.loads(args.binding), args.evidence)
+    else:
+        require(args.app_run and args.binary and args.scratch and args.candidate_checkout and args.source_sha and
+                args.binary_sha256 and len(args.binary_sha256) == 64,
+                "Supply the admitted original package paths and binary digest")
+        print(json.dumps(observe(args), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
