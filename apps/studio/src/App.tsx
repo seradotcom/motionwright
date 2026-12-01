@@ -214,10 +214,26 @@ type Workspace =
 
 type Theme = "dark" | "light";
 type EditorialPosition = { sceneId: string | null; playhead: number; canvasNodeId: string | null };
+type EditorTimebase = { profileId: string; mode: TimecodeMode };
 
 const THEME_STORAGE_KEY = "motionwright.theme";
 const DELIVERY_PROFILE_PREFERENCE_PREFIX = "motionwright.delivery-profile-selection.v1:";
 const EDITORIAL_POSITION_PREFIX = "motionwright.editorial-position.v1:";
+const EDITOR_TIMEBASE_PREFERENCE_PREFIX = "motionwright.editor-timebase.v1:";
+
+function readEditorTimebase(project: Project, scope: string): EditorTimebase | null {
+  try {
+    const raw = window.localStorage.getItem(EDITOR_TIMEBASE_PREFERENCE_PREFIX + scope);
+    if (raw === null) return null;
+    const saved: Partial<EditorTimebase> | null = JSON.parse(raw);
+    const profile = project.deliverables.find(profile => profile.id === saved?.profileId);
+    if (!profile) return null;
+    const mode = saved?.mode === "df" && supportsDropFrame(profile.frame_rate) ? "df" : "ndf";
+    return { profileId: profile.id, mode };
+  } catch {
+    return null;
+  }
+}
 
 function readEditorialPosition(project: Project, scope: string): EditorialPosition {
   const fallback = { sceneId: project.scenes[0]?.id ?? null, playhead: 0, canvasNodeId: null };
@@ -2271,7 +2287,7 @@ export default function App() {
   const selectionRef = useRef<ProjectSelectionRead | null>(null);
   const desktopBridge = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const lastEditorialPosition = useRef<({ scope: string } & EditorialPosition) | null>(null);
-  const restoreEditorialPosition = useCallback((next: Project) => {
+  const restoreEditorialPosition = useCallback((next: Project, keepCurrentTimebase: boolean) => {
     const scope = timelineSelectionScope(next);
     const position = desktopBridge ? readEditorialPosition(next, scope)
       : { sceneId: next.scenes[0]?.id ?? null, playhead: 0, canvasNodeId: null };
@@ -2281,6 +2297,11 @@ export default function App() {
     const scene = next.scenes.find(scene => scene.id === position.sceneId);
     setCanvasSelection(scene && position.canvasNodeId
       ? { scope: scopedDraftScope(next, scene), nodeId: position.canvasNodeId } : null);
+    const timebase = desktopBridge ? readEditorTimebase(next, scope) : null;
+    setTimebaseProfileId(selected => timebase?.profileId ?? (
+      keepCurrentTimebase && next.deliverables.some(profile => profile.id === selected)
+        ? selected : next.deliverables[0]?.id ?? null));
+    if (timebase || !keepCurrentTimebase) setTimecodeMode(timebase?.mode ?? "ndf");
   }, [desktopBridge, setPlayhead]);
 
   const publishOpenedProject = useCallback((next: Project, nativeSdk: Bootstrap["native_sdk"]) => {
@@ -2297,13 +2318,12 @@ export default function App() {
       setSelectedSceneId(selected => selected && next.scenes.some(scene => scene.id === selected)
         ? selected : next.scenes[0]?.id ?? null);
       setPlayhead(at => Math.min(at, projectTimelineDuration(next)));
+      setTimebaseProfileId(selected => next.deliverables.some(profile => profile.id === selected)
+        ? selected : next.deliverables[0]?.id ?? null);
     } else {
-      restoreEditorialPosition(next);
+      restoreEditorialPosition(next, sameProject);
     }
     setPlaying(false);
-    setTimebaseProfileId(selected => sameProject && next.deliverables.some(profile => profile.id === selected)
-      ? selected : next.deliverables[0]?.id ?? null);
-    if (!sameProject) setTimecodeMode("ndf");
     setNativeRenderReceipt(null);
     setRequestedFrameToken(undefined);
     setNativeAvReceipt(null);
@@ -2778,6 +2798,24 @@ export default function App() {
     ? selectedProfile.frame_rate : DEFAULT_EDITOR_RATE;
   // Rate alone does not select DF; operators must choose that display policy.
   const displayMode = supportsDropFrame(timebaseRate) ? timecodeMode : "ndf";
+  const selectEditorTimebase = (profileId: string, mode: TimecodeMode) => {
+    const current = bootRef.current?.project;
+    if (!current || !deliveryScope || timelineSelectionScope(current) !== deliveryScope) return;
+    const profile = current.deliverables.find(profile => profile.id === profileId);
+    if (!profile) return;
+    const numbering = mode === "df" && supportsDropFrame(profile.frame_rate) ? "df" : "ndf";
+    setPlaying(false);
+    setTimebaseProfileId(profile.id);
+    setTimecodeMode(numbering);
+    if (desktopBridge) {
+      try {
+        const preference: EditorTimebase = { profileId: profile.id, mode: numbering };
+        window.localStorage.setItem(EDITOR_TIMEBASE_PREFERENCE_PREFIX + deliveryScope, JSON.stringify(preference));
+      } catch {
+        // Keep the chosen clock for this session when local storage is unavailable.
+      }
+    }
+  };
   const selectedScene = useMemo(
     () => project?.scenes.find((scene) => scene.id === selectedSceneId) ?? null,
     [project, selectedSceneId],
@@ -3049,7 +3087,7 @@ export default function App() {
         bootRef.current = updated;
         setBoot(updated);
         if (timelineSelectionScope(source) !== timelineSelectionScope(next)) {
-          restoreEditorialPosition(next);
+          restoreEditorialPosition(next, true);
           setPlaying(false);
         } else {
           setSelectedSceneId(selected => selected && next.scenes.some(scene => scene.id === selected)
@@ -4588,18 +4626,13 @@ export default function App() {
         rate={timebaseRate}
         mode={displayMode}
         selectedProfileId={selectedProfile?.id ?? null}
-        onSelectProfile={(id) => {
-          setPlaying(false);
-          setTimebaseProfileId(id);
-          setTimecodeMode("ndf");
-        }}
+        onSelectProfile={id => selectEditorTimebase(id, "ndf")}
         rendererLabels={rendererLabels}
         onEditSelection={openTimelineEditor}
         resume={timelineResume?.scope === deliveryScope ? timelineResume?.position : undefined}
         onResumed={finishTimelineResume}
-        onSelectMode={(mode) => {
-          setPlaying(false);
-          setTimecodeMode(mode);
+        onSelectMode={mode => {
+          if (selectedProfile) selectEditorTimebase(selectedProfile.id, mode);
         }}
       />
     </main>

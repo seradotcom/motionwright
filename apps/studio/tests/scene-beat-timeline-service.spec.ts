@@ -240,8 +240,15 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     expect((await service.history(base.id, edited.revision, 8)).map(event => event.change.type))
       .toEqual(["reverse_scene_trim", "reverse_scene_trim"]);
 
+    const ntscClock = { ...redone.deliverables[0], id: randomUUID(), name: "NTSC edit", frame_rate: { num: "30000", den: "1001" } };
+    const withNtscClock = await service.apply(redone, { type: "upsert_deliverable", profile: ntscClock });
+    await page.reload();
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + withNtscClock.revision);
     const markerName = "Marker: Absolute trim reference";
     const marker = page.getByRole("button", { name: markerName, exact: true });
+    await page.getByLabel("Editor preview timebase").selectOption(ntscClock.id);
+    await expect(page.getByLabel("Timecode numbering")).toHaveValue("ndf");
+    await page.getByLabel("Timecode numbering").selectOption("df");
     await marker.press("Enter");
     await expect(marker).toHaveAttribute("aria-pressed", "true");
     const viewport = { width: 390, height: 844 };
@@ -266,7 +273,9 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     await service.attachFixturePage(reopened, base.id);
     await reopened.goto(studioUrl);
     const revision = reopened.locator(".command-bar .revision-chip");
-    await expect(revision).toHaveText("r" + redone.revision);
+    await expect(revision).toHaveText("r" + withNtscClock.revision);
+    await expect(reopened.getByLabel("Editor preview timebase")).toHaveValue(ntscClock.id);
+    await expect(reopened.getByLabel("Timecode numbering")).toHaveValue("df");
     await reopened.getByRole("button", { name: "View options", exact: true }).press("Enter");
     await expect(reopened.getByLabel("Timeline zoom")).toHaveValue("2");
     await expect(reopened.getByLabel("Timeline snapping")).toHaveValue("cues");
@@ -277,17 +286,24 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     await expect(restoredMarker).toHaveAttribute("aria-pressed", "true");
     await restoredMarker.scrollIntoViewIfNeeded();
     await reopened.screenshot({ path: info.outputPath("timeline-marker-reopened-390.png") });
-    expect(await service.project(base.id)).toEqual(redone);
+    expect(await service.project(base.id)).toEqual(withNtscClock);
     await reopened.getByRole("button", { name: "Marker", exact: true }).click();
-    await expect(revision).toHaveText("r" + (redone.revision + 1));
+    await expect(revision).toHaveText("r" + (withNtscClock.revision + 1));
     const atRestoredTime = await service.project(base.id);
     const authored = atRestoredTime.markers.find(item => !redone.markers.some(savedMarker => savedMarker.id === item.id));
     expect(authored?.at).toEqual(exactAt);
-    expect((await service.history(base.id, redone.revision, 8)).map(event => event.change.type)).toEqual(["add_marker"]);
+    expect((await service.history(base.id, withNtscClock.revision, 8)).map(event => event.change.type)).toEqual(["add_marker"]);
 
-    const closure = await service.finalizeClosedStore(info.outputPath("closed-store"), atRestoredTime, [], [async () => { await reopenedContext?.close(); }]);
+    const withoutNtscClock = await service.apply(atRestoredTime, { type: "remove_deliverable", profile_id: ntscClock.id });
+    await reopened.reload();
+    await expect(revision).toHaveText("r" + withoutNtscClock.revision);
+    await expect(reopened.getByLabel("Editor preview timebase")).toHaveValue(withoutNtscClock.deliverables[0].id);
+    await expect(reopened.getByLabel("Timecode numbering")).toHaveCount(0);
+    expect(await service.project(base.id)).toEqual(withoutNtscClock);
+
+    const closure = await service.finalizeClosedStore(info.outputPath("closed-store"), withoutNtscClock, [], [async () => { await reopenedContext?.close(); }]);
     finalized = true;
-    expect(closure.oracle?.project).toEqual(atRestoredTime);
+    expect(closure.oracle?.project).toEqual(withoutNtscClock);
   } finally {
     if (!page.isClosed()) await page.close();
     if (!finalized) {
