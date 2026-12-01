@@ -49,7 +49,7 @@ export default function HyperframesSourceWorkbench({ project, desktopMode }: { p
       if (current()) { inFlight.current = false; setPhase(null); }
     }
   };
-  return <section className="portable-project" aria-label="HyperFrames editable source">
+  return <section className="portable-project hyperframes-source" aria-label="HyperFrames editable source">
     <header className="portable-heading"><div>
       <strong><FileCode2 size={17} aria-hidden="true"/> HyperFrames editable source</strong>
       <span>Export the saved composition as native HTML or its editable JSON source.</span>
@@ -72,7 +72,7 @@ export default function HyperframesSourceWorkbench({ project, desktopMode }: { p
       <div><span>Composition</span><strong>{inspected.width} × {inspected.height}, {inspected.frame_count} frames at 30 fps</strong></div>
       <div><span>Native format</span><strong>HyperFrames {inspected.hyperframes_version}</strong></div>
       <details><summary>Source identity</summary><p className="mono">{inspected.fingerprint}</p>
-        <p>HTML: {inspected.html_bytes} bytes · JSON: {inspected.source_bytes} bytes</p></details>
+        <p>HTML {inspected.html_bytes} bytes</p><p>JSON {inspected.source_bytes} bytes</p></details>
     </div>}
     <fieldset className="portable-operation" disabled={!desktopMode || phase !== null || !inspected}>
       <legend>Export one native source file</legend>

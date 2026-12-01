@@ -79,6 +79,15 @@ function result(request: Request, state: ObservedState = "completed") {
       if (loseNext) { loseNext = false; throw new Error("Synthetic original acknowledgement lost after completion."); }
       return result(args.request);
     }
+    if (command === "hyperframes_render_admission") {
+      const original = JSON.parse(sessionStorage.getItem("hf-fixture-original") ?? "null") as Request | null;
+      const state = sessionStorage.getItem("hf-fixture-retained-state");
+      const blocked = original && state !== "completed" && state !== "failed_known" ? { original: {
+        request_id: original.request_id, source: original.source, fingerprint: original.expected_fingerprint,
+        runtime_lock_sha256: original.runtime_lock_sha256, retention: "dispatched",
+      } } : null;
+      return { ...args.request, blocked };
+    }
     if (command === "hyperframes_render_history") {
       const original = JSON.parse(sessionStorage.getItem("hf-fixture-original") ?? "null") as Request | null;
       return { schema:"motionwright.hyperframes-render-history/1", project_id:project.id,

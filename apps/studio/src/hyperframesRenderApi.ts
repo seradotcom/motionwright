@@ -111,6 +111,31 @@ export function prepareHyperframesRender(project: Project, snapshot: Hyperframes
 function desktop() {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) throw new Error("Native HyperFrames rendering requires Motionwright Desktop.");
 }
+export interface HyperframesRenderAdmission {
+  blocked: { original: HyperframesRenderIntent | null } | null;
+}
+
+export async function readHyperframesRenderAdmission(project: Project): Promise<HyperframesRenderAdmission> {
+  desktop();
+  const request = {
+    project_id: project.id, generation: project.generation, branch_id: project.active_branch, revision: project.revision,
+  };
+  const value = object(await invoke<unknown>("hyperframes_render_admission", { request }),
+    ["project_id", "generation", "branch_id", "revision", "blocked"]);
+  if (value.project_id !== request.project_id || value.generation !== request.generation
+    || value.branch_id !== request.branch_id || value.revision !== request.revision) {
+    throw new Error("Saved HyperFrames admission does not match the selected project.");
+  }
+  if (value.blocked === null) return { blocked: null };
+  const blocker = object(value.blocked, ["original"]);
+  if (blocker.original === null) return { blocked: { original: null } };
+  const original = parseIntent(blocker.original, project);
+  if (original.retention !== "dispatched" || original.source.revision > project.revision) {
+    throw new Error("Saved HyperFrames admission contains an invalid original request.");
+  }
+  return { blocked: { original } };
+}
+
 export interface HyperframesRenderHistory {
   items: HyperframesRenderIntent[];
   next: string | null;

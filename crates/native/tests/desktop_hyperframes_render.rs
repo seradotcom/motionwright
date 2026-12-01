@@ -28,7 +28,9 @@ mod desktop_render_tests {
             HyperframesSourceEvidence, read_recorded_hyperframes_job_observation,
         },
     };
-    use motionwright_service::{ProductionReceiptInput, StudioService};
+    use motionwright_service::{
+        NativeProductionAdmissionScope, ProductionReceiptInput, StudioService,
+    };
     use serde_json::{Value, json};
     use sha2::{Digest, Sha256};
     use std::{collections::BTreeSet, fs, path::Path};
@@ -463,9 +465,57 @@ mod desktop_render_tests {
         let (dir, service, p) = fixture();
         let grants = EffectGrantRegistry::default();
         let r = request(&p, &grants);
-        begin(&service, &grants, &r, &"2".repeat(64)).unwrap();
+        let mut scope = NativeProductionAdmissionScope {
+            project_id: p.id,
+            generation: p.generation,
+            branch_id: p.active_branch,
+            revision: p.revision,
+        };
+        let clear = serde_json::to_value(read_render_admission(&service, scope).unwrap()).unwrap();
+        assert!(clear["blocked"].is_null());
+        let intent = begin(&service, &grants, &r, &"2".repeat(64)).unwrap();
+        // A pending original can be older than the visible history page.
+        for index in 0..34 {
+            service
+                .append_production_receipt(ProductionReceiptInput {
+                    project_id: p.id,
+                    generation: p.generation,
+                    revision: p.revision,
+                    request_id: format!("read-fixture-{index}"),
+                    request_sha256: "a".repeat(64),
+                    command: "driver.hyperframes.project.inspect".into(),
+                    stage: "completed".into(),
+                    payload: json!({"mutation":false}),
+                })
+                .unwrap();
+        }
+        let watermark = service.production_receipt_watermark(p.id).unwrap();
         drop(service);
         let service = StudioService::open(dir.path().join("original.sqlite3")).unwrap();
+        let page = read_render_history(
+            &service,
+            &HistoryRequest {
+                project_id: p.id,
+                generation: p.generation,
+                revision: p.revision,
+                before: None,
+            },
+        )
+        .unwrap();
+        let page = serde_json::to_value(page).unwrap();
+        assert_eq!(page["items"], json!([]));
+        assert!(page["next"].is_string());
+        let blocked =
+            serde_json::to_value(read_render_admission(&service, scope).unwrap()).unwrap();
+        assert_eq!(blocked["blocked"]["original"]["request_id"], r.request_id);
+        assert_eq!(
+            blocked["blocked"]["original"]["source"]["deliverable_id"],
+            r.source.deliverable_id.to_string()
+        );
+        assert_eq!(
+            service.production_receipt_watermark(p.id).unwrap(),
+            watermark
+        );
         let recovery = read_attempt(&service, &read(&p, &r)).unwrap();
         assert_eq!(recovery.view.state, "outcome_unknown");
         assert!(recovery.evidence.is_none());
@@ -481,7 +531,23 @@ mod desktop_render_tests {
             .unwrap()
             .project;
         let fresh = request(&next, &grants);
+        assert!(read_render_admission(&service, scope).is_err());
+        scope.revision = next.revision;
+        let pending =
+            serde_json::to_value(read_render_admission(&service, scope).unwrap()).unwrap();
+        assert_eq!(pending["blocked"]["original"]["request_id"], r.request_id);
         assert!(begin(&service, &grants, &fresh, &"2".repeat(64)).is_err());
+        finish(
+            &service,
+            &intent,
+            &Err(semwright_native_sdk::Error::new(
+                semwright_native_sdk::ErrorCode::PermissionDenied,
+                "The original invocation ended before its effect.",
+            )),
+        )
+        .unwrap();
+        let clear = serde_json::to_value(read_render_admission(&service, scope).unwrap()).unwrap();
+        assert!(clear["blocked"].is_null());
         assert_eq!(service.project(p.id).unwrap(), next);
     }
 

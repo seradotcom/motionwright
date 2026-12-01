@@ -5495,6 +5495,22 @@ async fn render_hyperframes_source(
 }
 
 #[tauri::command]
+async fn hyperframes_render_admission(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: motionwright_service::NativeProductionAdmissionScope,
+) -> Result<hyperframes_render::RenderAdmission, String> {
+    let service = state.service.clone();
+    let admission = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        hyperframes_render::read_render_admission(&service, request)
+    })
+    .await
+    .map_err(|_| "Saved HyperFrames renders could not be checked.".to_string())??;
+    owner.begin_phase()?;
+    Ok(admission)
+}
+
+#[tauri::command]
 async fn hyperframes_render_history(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
@@ -5968,6 +5984,7 @@ fn main() {
             export_native_capsule_source,
             native_hyperframes_source,
             render_hyperframes_source,
+            hyperframes_render_admission,
             hyperframes_render_history,
             read_original_hyperframes_render,
             observe_original_hyperframes_job,
