@@ -68,6 +68,7 @@ xvfb-run -a -s '-screen 0 1440x940x24' dbus-run-session -- \
   --app-run "$output/squashfs-root/AppRun" --binary "$binary" \
   --binary-sha256 "$binary_sha" --candidate-checkout "$checkout" --source-sha "$source_sha" \
   --scratch "$output/profile" --evidence "$output/observations" \
-  >"$output/readback.original.json" 2>"$output/readback.stderr.original.log"
+  --result "$output/readback.original.json" \
+  >"$output/readback.stdout.original.log" 2>"$output/readback.stderr.original.log"
 test "$(sha256sum -- "$package" | cut -d ' ' -f 1)" = "$appimage_sha"
 test "$(sha256sum -- "$binary" | cut -d ' ' -f 1)" = "$binary_sha"
