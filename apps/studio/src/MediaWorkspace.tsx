@@ -9,6 +9,7 @@ import "./media-workspace.css";
 type MediaFileSelection = { query: string; assetType: string; assetId: string };
 export type MediaAssetSelection = MediaFileSelection & { capsuleId: string };
 export type MediaDependencySelection = MediaFileSelection & { launcher: "notice" | "preview" };
+export type ImportedMedia = { name: string; mediaType: string };
 
 export interface AssetDescription {
   asset: Asset;
@@ -37,9 +38,9 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   assets: readonly AssetDescription[];
   busy: boolean;
   desktopMode: boolean;
-  renderImport: (close: () => void) => ReactNode;
+  renderImport: (close: (asset: ImportedMedia | undefined) => void) => ReactNode;
   onReturnToCapture?: () => void;
-  returnToProduction?: {label: string; action: () => void};
+  returnToProduction?: {label: string; action: (lastImported?: ImportedMedia) => void};
   openImporter?: boolean;
   originalAssetId?: string | null;
   onOpenNativeSource?: (selection: MediaAssetSelection) => void;
@@ -60,6 +61,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   const importLauncher = useRef<HTMLButtonElement>(null);
   const returnLauncher = useRef<HTMLButtonElement>(null);
   const focusAfterImport = useRef(false);
+  const lastImported = useRef<ImportedMedia | undefined>(undefined);
   const restoredLauncher = useRef<HTMLButtonElement>(null);
   const dependencyLauncher = useRef<HTMLButtonElement>(null);
   const previewLauncher = useRef<HTMLButtonElement>(null);
@@ -120,7 +122,8 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
           aria-expanded={importOpen} onClick={() => setImportOpen(open => !open)}>
           {importOpen ? <X size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Import asset
         </button>}
-        {returnToProduction && <button type="button" className="button" ref={returnLauncher} disabled={busy} onClick={returnToProduction.action}>
+        {returnToProduction && <button type="button" className="button" ref={returnLauncher} disabled={busy}
+          onClick={() => returnToProduction.action(lastImported.current)}>
           <ArrowLeft size={15} aria-hidden="true" /> {returnToProduction.label}
         </button>}
         {onReturnToCapture && <button type="button" className="button" disabled={busy} onClick={onReturnToCapture}>
@@ -129,7 +132,8 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
       </div>}
     </header>
     {desktopMode && importOpen && <div ref={importer} className="media-import">
-      {renderImport(() => {
+      {renderImport(asset => {
+        lastImported.current = asset;
         focusAfterImport.current = true;
         setImportOpen(false);
       })}

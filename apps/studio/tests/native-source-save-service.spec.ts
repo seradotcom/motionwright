@@ -866,3 +866,91 @@ test("another window's changed import bytes and independent intent survive while
   observations.originalAuthoredDraft = draft; observations.submittedCheckpoint = submittedCheckpoint;
   observations.reloadedDraft = reloaded; observations.behaviorAssertionsCompleted = true;
 });
+
+test("explains an imported wrong file type when returning to the same capsule", async ({ page, sources }, info) => {
+  const { service, project, observations } = sources;
+  const scene = project.scenes[0];
+  const original = await ownSource(info, "source-original.json", 1);
+  const replacement = await ownSource(info, "source-replacement.json", 2);
+  const incompatibleName = "lighting-notes.txt";
+  const bytes = Buffer.from("Editorial lighting notes. This file is not a native source.\n");
+  const incompatible = { path: info.outputPath(incompatibleName), bytes,
+    sha256: createHash("sha256").update(bytes).digest("hex") };
+  await writeFile(incompatible.path, bytes);
+  await page.goto("/");
+  await sourcesUi(page, scene.id);
+  const fields = authoredFields(original, "Opening source capsule");
+  await fillSource(page, fields);
+  const id = (await nativeDraft(page, project, scene.id)).draft.capsuleId;
+  await button(page, "Save source and capsule").click();
+  await revision(page, project.revision + 1);
+  const saved = await service.project(project.id);
+  const originalCapsule = capsule(saved, id);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const relink = page.getByRole("region", { name: "Relink saved source", exact: true });
+  const back = button(page, "Back to source replacement");
+  const path = page.getByRole("textbox", { name: "Local asset path", exact: true });
+  await expect(relink.getByRole("status")).toHaveText(/No matching replacement/);
+  await button(page, "Open Media").press("Enter");
+  await expect(path).toBeFocused();
+  await path.fill(incompatible.path);
+  await button(page, "Import").press("Enter");
+  await revision(page, saved.revision + 1);
+  const imported = await service.project(project.id);
+  expect(imported.assets.find(asset => asset.content_sha256 === incompatible.sha256))
+    .toMatchObject({ name: incompatibleName, media_type: "text/plain" });
+  expect(capsule(imported, id)).toEqual(originalCapsule);
+  await expect(back).toBeFocused();
+  await back.press("Enter");
+  const notice = relink.getByRole("status").filter({ hasText: "Different file type" });
+  await expect(notice).toContainText(incompatibleName);
+  await expect(notice).toContainText("was saved in Media");
+  await expect(notice).toBeFocused();
+  await expect(notice).toBeInViewport();
+  await expect(relink.locator(".source-relink-current")).toHaveText("Current source: " + fields.name);
+  await expect(relink.getByRole("combobox", { name: "Replacement retained source" })).toHaveCount(0);
+  await expect(button(page, "Relink saved source")).toHaveCount(0);
+  expect(await service.project(project.id)).toEqual(imported);
+  await page.screenshot({ path: info.outputPath("source-replacement-type-390.png") });
+  await expectReplacementActionFits(page, relink);
+  const retry = button(page, "Import another file");
+  await notice.press("Tab");
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+  await expect(path).toBeFocused();
+  await path.fill(replacement.path);
+  await button(page, "Import").press("Enter");
+  await revision(page, imported.revision + 1);
+  await expect(back).toBeFocused();
+  await back.press("Enter");
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: fields.label, exact: true })).toBeFocused();
+  const candidates = relink.getByRole("combobox", { name: "Replacement retained source" });
+  await expect(candidates.locator("option")).toHaveCount(2);
+  await expect(candidates).toHaveValue("");
+  const ready = await service.project(project.id);
+  const replacementAsset = ready.assets.find(asset => asset.content_sha256 === replacement.sha256)!;
+  await candidates.selectOption(replacementAsset.id);
+  await button(page, "Relink saved source").press("Enter");
+  await revision(page, ready.revision + 1);
+  const committed = await service.project(project.id);
+  expect(capsule(committed, id).source_asset_id).toBe(replacementAsset.id);
+  expect(capsule(committed, id).source_sha256).toBe(replacement.sha256);
+  await service.close();
+  await service.start();
+  expect(await service.project(project.id)).toEqual(committed);
+  await expectCas(service, original);
+  await expectCas(service, incompatible);
+  await expectCas(service, replacement);
+  observations.behaviorAssertionsCompleted = true;
+});
+
+async function expectReplacementActionFits(page: Page, relink: ReturnType<Page["getByRole"]>) {
+  for (const width of [320, 1440, 390]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    const expectedWidth = await page.locator("html").evaluate(element => element.scrollWidth - innerWidth);
+    expect(expectedWidth).toBeLessThanOrEqual(0);
+    const action = relink.getByRole("button", { name: "Import another file", exact: true });
+    expect((await action.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  }
+}

@@ -163,6 +163,8 @@ const filmTimingText = {
   shortest: "Scene to review",
   action: "Review scene timing",
   stale: "This cut changed. Check Film again for the saved revision.",
+  renderedCapacity: "Capacity from the rendered source check.",
+  retainedCapacity: "Capacity from the last source check.",
 };
 
 function filmTimingCandidate(
@@ -932,6 +934,8 @@ export default function DeliveryProfiles({
             <div><dt>{filmTimingText.resolution}</dt><dd>{selected.width} × {selected.height}</dd></div>
           </dl>
         : <p>{mltLimitMessage}</p>}
+      {currentMultiSource || restoredLimit ? <p>{currentMultiSource
+        ? filmTimingText.renderedCapacity : filmTimingText.retainedCapacity}</p> : null}
       {timingCandidate && <>
         <p>{filmTimingText.fullScenesTooLong}</p>
         <dl><div><dt>{filmTimingText.shortest}</dt><dd><bdi>{timingCandidate.scene.name}</bdi> {filmTimingText.frames(timingCandidate.frames)}</dd></div></dl>

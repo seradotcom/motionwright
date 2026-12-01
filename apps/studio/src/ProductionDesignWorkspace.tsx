@@ -903,7 +903,9 @@ function SourceAttachmentEditor({project,scene,commitCamera,busy}:{project:Proje
 }
 
 export type SourceReplacementTarget = { sceneId: string; capsuleId: string; assetId: string; sha256: string };
-type SourceReplacementResume = { capsuleId: string; problem?: string; onRevealed: () => void };
+type SourceReplacementResume = {
+  capsuleId: string; problem?: string; incompatibleImport?: string; onRevealed: () => void;
+};
 type OpenSourceReplacementMedia = (target: SourceReplacementTarget) => void;
 
 const sourceRelinkCopy = {
@@ -913,16 +915,21 @@ const sourceRelinkCopy = {
   currentDigest: "Saved source SHA-256",
   replacementDigest: "Replacement SHA-256",
   noReplacement: "No matching replacement",
+  wrongType: "Different file type",
+  wrongTypeHelp: "was saved in Media. Choose a file of the original type.",
+  importAgain: "Import another file",
   importFromMedia: "Import a file of the same type.",
   openMedia: "Open Media",
   reviewCurrent: "Review current source",
   effects: "Both files stay in the project. Replacement clears editable parameters and property reviews. Review fidelity again for the new source.",
 } as const;
 
-function NativeSourceRelinkEditor({ project, target, commit, busy, onOpenMedia, currentSourceRef }: {
+function NativeSourceRelinkEditor({ project, target, commit, busy, onOpenMedia, currentSourceRef, incompatibleImport, importNoticeRef }: {
   project: Project; target: Extract<ProductionTarget, { kind: "relink" }>; commit: ProductionCommit; busy: boolean;
   onOpenMedia?: OpenSourceReplacementMedia;
   currentSourceRef: Ref<HTMLParagraphElement>;
+  incompatibleImport?: string;
+  importNoticeRef: Ref<HTMLDivElement>;
 }) {
   const editor = useProductionEditor(project, target, commit, busy);
   const input = editor.draft.input as ProductionRelinkInput;
@@ -942,14 +949,16 @@ function NativeSourceRelinkEditor({ project, target, commit, busy, onOpenMedia, 
     {!capsule && target.capsuleId && <p role="alert" className="production-error">The earlier capsule is unavailable. Its recovery copy remains scoped to the original identity.</p>}
     {capsule && <p ref={current ? currentSourceRef : undefined} tabIndex={current ? -1 : undefined}
       className="source-relink-current">{sourceRelinkCopy.current} <strong>{current?.name ?? sourceRelinkCopy.unavailable}</strong></p>}
-    {capsule && !candidates.length && <div className="source-relink-empty">
-      <div role="status"><strong>{sourceRelinkCopy.noReplacement}</strong>
-        {onOpenMedia && <p>{sourceRelinkCopy.importFromMedia}</p>}
+    {capsule && (!candidates.length || incompatibleImport) && <div className="source-relink-empty">
+      <div role="status" ref={incompatibleImport ? importNoticeRef : undefined} tabIndex={incompatibleImport ? -1 : undefined}>
+        <strong>{incompatibleImport ? sourceRelinkCopy.wrongType : sourceRelinkCopy.noReplacement}</strong>
+        {incompatibleImport ? <p><bdi>{incompatibleImport}</bdi> {sourceRelinkCopy.wrongTypeHelp}</p>
+          : onOpenMedia && <p>{sourceRelinkCopy.importFromMedia}</p>}
       </div>
-      {onOpenMedia && current && <button type="button" className="secondary-button source-relink-open"
+      {onOpenMedia && current && !candidates.length && <button type="button" className="secondary-button source-relink-open"
         disabled={editor.busy || productionUnconfirmed(editor.draft)}
         onClick={() => onOpenMedia({ sceneId: capsule.scene_id, capsuleId: capsule.id, assetId: current.id, sha256: capsule.source_sha256 })}>
-        <FolderOpen size={15} aria-hidden="true"/> {sourceRelinkCopy.openMedia}
+        <FolderOpen size={15} aria-hidden="true"/> {incompatibleImport ? sourceRelinkCopy.importAgain : sourceRelinkCopy.openMedia}
       </button>}
     </div>}
     {canChooseReplacement && <label className="production-field"><span>Replacement retained source</span>
@@ -982,19 +991,21 @@ function NativeSourceRelinkWorkbench({ project, scene, commit, busy, preferredCa
   const capsules = project.production_design?.capsules.filter(c => c.scene_id === scene?.id) ?? [];
   const [id, setId] = useState(resume?.capsuleId ?? preferredCapsuleId ?? capsules[0]?.id ?? "");
   const [returnNotice, setReturnNotice] = useState(resume?.problem);
+  const [incompatibleImport, setIncompatibleImport] = useState(resume?.incompatibleImport);
   const [returnedCapsuleId] = useState(resume?.capsuleId);
   const selected = capsules.find(c => c.id === id);
   const heading = useRef<HTMLHeadingElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
+  const importNotice = useRef<HTMLDivElement>(null);
   const currentSource = useRef<HTMLParagraphElement>(null);
   const revealCurrentSource = useRef(false);
   const returnFocused = useRef(false);
   useLayoutEffect(() => {
     if (!resume || returnFocused.current) return;
     returnFocused.current = true;
-    const destination = notice.current ?? heading.current;
+    const destination = notice.current ?? importNotice.current ?? heading.current;
     destination?.focus({ preventScroll: true });
-    destination?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    (destination?.closest(".source-relink-empty") ?? destination)?.scrollIntoView({ block: "nearest", inline: "nearest" });
     resume.onRevealed();
   }, [resume]);
   useLayoutEffect(() => {
@@ -1011,7 +1022,7 @@ function NativeSourceRelinkWorkbench({ project, scene, commit, busy, preferredCa
     <h3 ref={heading} tabIndex={-1}>{selected && selected.id === returnedCapsuleId ? selected.label : "Relink an existing capsule"}</h3>
     {returnNotice && <p ref={notice} tabIndex={-1} role="status" className="production-notice">{returnNotice}</p>}
     <label className="production-field"><span>Capsule to relink</span><select aria-label="Capsule to relink" value={id} disabled={busy || !capsules.length}
-      onChange={event => { setId(event.target.value); setReturnNotice(undefined); }}>
+      onChange={event => { setId(event.target.value); setReturnNotice(undefined); setIncompatibleImport(undefined); }}>
       {!id && <option value="">No capsule selected</option>}
       {id && !selected && <option value={id}>Earlier capsule unavailable</option>}
       {capsules.map(c => <option value={c.id} key={c.id}>{c.label}</option>)}
@@ -1019,7 +1030,8 @@ function NativeSourceRelinkWorkbench({ project, scene, commit, busy, preferredCa
     {returnNotice && selected ? <button type="button" className="secondary-button" disabled={busy}
       onClick={() => { revealCurrentSource.current = true; setReturnNotice(undefined); }}>{sourceRelinkCopy.reviewCurrent}</button>
       : <NativeSourceRelinkEditor key={productionScope(project,target)} project={project} target={target}
-        commit={commit} busy={busy} onOpenMedia={returnNotice ? undefined : onOpenMedia} currentSourceRef={currentSource}/>}
+        commit={commit} busy={busy} onOpenMedia={returnNotice ? undefined : onOpenMedia} currentSourceRef={currentSource}
+        incompatibleImport={incompatibleImport} importNoticeRef={importNotice}/>}
   </section>;
 }
 
