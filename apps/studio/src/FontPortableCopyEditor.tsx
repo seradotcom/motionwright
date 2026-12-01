@@ -1,16 +1,32 @@
 import "./font-portable-copy.css";
-import { useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
+import { revealDeliverySection } from "./deliveryNavigation";
 import type { Change, Project } from "./types";
 import { fontCopyCandidates, fontCopyHasClearedRights, fontCopyRightsRequired, prepareFontCopyChange, savedFontCopyRaw, type FontCopyRaw } from "./fontPortableCopyDraft";
 import { BrandDraftFeedback, useBrandAuthoringDraft } from "./useBrandAuthoringDraft";
 
-export default function FontPortableCopyEditor({ project, commit, busy, desktopMode }: {
+const reviewCopyEn = {
+  title: "Review original font",
+  shared: "These files share the same original.",
+  missing: "The original changed. Check the export requirements again.",
+  edit: (file: string) => "Edit declaration for " + file,
+  back: "Back to export",
+};
+
+export default function FontPortableCopyEditor({ project, commit, busy, desktopMode, reviewRequest, onBackToExport }: {
   project: Project; commit: (change: Change) => Promise<Project>; busy: boolean; desktopMode: boolean;
+  reviewRequest?: { digest: string }; onBackToExport?: () => void;
 }) {
   const originalField = useRef<HTMLSelectElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const reviewHeadingId = useId();
+  useLayoutEffect(() => {
+    if (reviewRequest && reviewHeading.current) revealDeliverySection(reviewHeading.current);
+  }, [reviewRequest]);
   const editor = useBrandAuthoringDraft(project, "font-copy", commit, busy || !desktopMode);
   const raw = editor.draft.raw as FontCopyRaw;
   const sources = fontCopyCandidates(project);
+  const reviewSources = reviewRequest ? sources.filter(asset => asset.content_sha256 === reviewRequest.digest) : [];
   const saved = project.production_design?.font_portable_copies ?? [];
   const hasSource = sources.some(asset => asset.id === raw.assetId);
   const needsUseRights = hasSource && raw.permission === "allowed" && !fontCopyHasClearedRights(project, raw.assetId);
@@ -28,6 +44,18 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
       <p>Choose which imported fonts can travel with this project.</p>
     </header>
     {!desktopMode && <p className="portable-runtime-note">Open the original project in Desktop to save declarations.</p>}
+    {reviewRequest && <section className="font-copy-review" aria-labelledby={reviewHeadingId}>
+      <h4 ref={reviewHeading} id={reviewHeadingId} tabIndex={-1}>{reviewCopyEn.title}</h4>
+      {reviewSources.length > 1 && <p>{reviewCopyEn.shared}</p>}
+      {reviewSources.length ? <ul>{reviewSources.map(asset => <li key={asset.id}>
+        <button type="button" className="button" aria-label={reviewCopyEn.edit(asset.name)} disabled={editor.working}
+          onClick={() => {
+            if (raw.assetId !== asset.id) choose(asset.id);
+            if (originalField.current) revealDeliverySection(originalField.current);
+          }}>{asset.name}</button>
+      </li>)}</ul> : <p>{reviewCopyEn.missing}</p>}
+      <button type="button" className="button compact" onClick={onBackToExport}>{reviewCopyEn.back}</button>
+    </section>}
     <BrandDraftFeedback editor={editor} project={project} compactRecovery />
     {!sources.length && <p className="portable-runtime-note">Import a font in Assets to start. Record cleared use rights in Visual language to allow its copy.</p>}
     {(sources.length > 0 || raw.assetId) && <div className="font-copy-fields">

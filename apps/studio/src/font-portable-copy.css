@@ -14,6 +14,33 @@
 .font-copy-editor p { margin: 0; }
 
 .font-copy-heading { display: grid; gap: 4px; }
+.portable-font-blocker,
+.font-copy-review {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.portable-font-blocker { margin-block: 8px; }
+.portable-font-blocker > div { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.portable-project .portable-font-blocker strong { font-size: 13px; }
+.portable-font-blocker .button,
+.font-copy-review .button { min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
+.font-copy-review {
+  padding: 12px;
+  border-inline-start: 2px solid var(--border);
+  background: var(--surface-1);
+}
+.font-copy-review ul { display: grid; justify-self: stretch; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.font-copy-review li > .button {
+  inline-size: 100%;
+  justify-content: flex-start;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.font-copy-review p { color: var(--muted); font-size: 13px; }
+.font-copy-review h4 { scroll-margin-block: 8px; }
+.font-copy-review h4:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .font-copy-heading h3 { font-size: 16px; font-weight: 650; }
 .font-copy-heading p,
 .font-copy-records > p,

@@ -1537,6 +1537,90 @@ test.describe("real service imports and portable restore", () => {
     }
   });
 
+
+  test("portable export leads to the exact original and restores the export destination", async ({ page }, testInfo) => {
+    const service = await ScopedChangeService.create({
+      databasePath: testInfo.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true,
+    });
+    const name = "Retained title font.ttf";
+    const aliasName = "Title font from the brand pack.ttf";
+    let donor: Project | undefined;
+    try {
+      donor = (await service.fixtureBootstrap()).project;
+      const path = join(process.cwd(), "../../crates/service/tests/fixtures/managed-font-source.ttf");
+      const digest = hash(await readFile(path));
+      donor = await service.importAsset(donor, path, name, "font/ttf");
+      const asset = donor.assets.find(candidate => candidate.content_sha256 === digest && candidate.name === name)!;
+      expect(asset).toBeDefined();
+      donor = await service.importAsset(donor, path, aliasName, "font/ttf");
+      expect(donor.assets.filter(candidate => candidate.content_sha256 === digest)).toHaveLength(2);
+      donor = await service.apply(donor, { type: "set_visual_language", visual_language: {
+        ...donor.visual_language, fonts: [...donor.visual_language.fonts,
+          { family: "COLRv1 Static Test Glyphs", source: "asset:" + asset.id, rights_status: "cleared" }],
+      } });
+      await service.attachFixturePage(page);
+      await page.goto("/");
+      await page.setViewportSize({ width: 320, height: 568 });
+      await button(page, "Deliver").press("Enter");
+      const destination = field(page, "Portable export path");
+      const bundle = testInfo.outputPath("blocked-font-original.motionwright");
+      await destination.fill(bundle);
+      const exportBundle = button(page, "Export bundle");
+      await expect(exportBundle).toBeDisabled();
+      const editor = page.getByRole("region", { name: "Portable font copy declarations", exact: true });
+      const original = editor.getByRole("combobox", { name: "Original portable font", exact: true });
+      const review = page.getByRole("button", { name: "Review font copies for COLRv1 Static Test Glyphs", exact: true });
+      const section = editor.getByRole("region", { name: "Review original font", exact: true });
+      const heading = section.getByRole("heading", { name: "Review original font", exact: true });
+      const back = section.getByRole("button", { name: "Back to export", exact: true });
+      const changes = requests(service, "apply_change").length;
+      await expect(review).toBeVisible();
+      await review.press("Enter");
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(original).toHaveValue("");
+      await expect(destination).toHaveValue(bundle);
+      await expect(section.getByRole("button", { name: "Edit declaration for " + name, exact: true })).toBeVisible();
+      await expect(section.getByRole("button", { name: "Edit declaration for " + aliasName, exact: true })).toBeVisible();
+      await expect(section.getByText("These files share the same original.", { exact: true })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath("portable-original-review-320.png") });
+      await back.press("Enter");
+      await expect(review).toBeFocused();
+      await expect(section).toHaveCount(0);
+      await review.press("Enter");
+      await section.getByRole("button", { name: "Edit declaration for " + name, exact: true }).press("Enter");
+      await expect(original).toBeFocused();
+      await expect(original).toHaveValue(asset.id);
+      expect(await service.project(donor.id)).toEqual(donor);
+      expect(requests(service, "apply_change")).toHaveLength(changes);
+      expect(requests(service, "export_project_bundle")).toHaveLength(0);
+
+      await editor.getByRole("combobox", { name: "Portable font copy permission", exact: true }).selectOption("allowed");
+      await editor.getByRole("textbox", { name: "Font original origin", exact: true }).fill("Local test fixture");
+      await editor.getByRole("textbox", { name: "Font copy license or terms", exact: true }).fill("Apache-2.0");
+      const note = editor.getByRole("textbox", { name: "Font copy note", exact: true });
+      await note.fill("Draft note for the original");
+      await back.press("Enter");
+      await expect(review).toBeFocused();
+      await review.press("Enter");
+      await section.getByRole("button", { name: "Edit declaration for " + name, exact: true }).press("Enter");
+      await expect(original).toBeFocused();
+      await expect(note).toHaveValue("Draft note for the original");
+      await editor.getByRole("checkbox", { name: "I confirm this font-copy declaration for these original bytes" }).check();
+      await button(page, "Save font copy declaration").press("Enter");
+      await expect(exportBundle).toBeEnabled();
+      await expect(review).toHaveCount(0);
+      await back.press("Enter");
+      await expect(destination).toBeFocused();
+      await expect(destination).toHaveValue(bundle);
+      await expect(section).toHaveCount(0);
+      expect(requests(service, "apply_change")).toHaveLength(changes + 1);
+      expect(requests(service, "export_project_bundle")).toHaveLength(0);
+    } finally {
+      const final = donor ? await service.project(donor.id) : undefined;
+      await service.finalizeClosedStore(testInfo.outputPath("closed-store"), final, [], [() => page.close()]);
+    }
+  });
   test("real portable export and verified restore rotate generation, preserve CAS and serialize the next Brief edit", async ({ page, browser }, testInfo) => {
     const source = await ScopedChangeService.create({
       databasePath: testInfo.outputPath("source-service", "studio.sqlite3"), desktopInvokeFixture: true,
