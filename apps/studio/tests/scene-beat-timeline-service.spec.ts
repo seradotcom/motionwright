@@ -276,16 +276,23 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     await expect(revision).toHaveText("r" + withNtscClock.revision);
     await expect(reopened.getByLabel("Editor preview timebase")).toHaveValue(ntscClock.id);
     await expect(reopened.getByLabel("Timecode numbering")).toHaveValue("df");
+    const restoredMarker = reopened.getByRole("button", { name: markerName, exact: true });
+    await expect(restoredMarker).toHaveAttribute("aria-pressed", "true");
+    await expect(restoredMarker).toBeInViewport({ ratio: 1 });
+    await expect(restoredMarker).not.toBeFocused();
+    await expect.poll(() => restoredMarker.evaluate(marker => {
+      const lanes = marker.closest(".timeline-body")!;
+      const ruler = lanes.querySelector(".ruler")!;
+      const bounds = marker.getBoundingClientRect();
+      return bounds.top >= ruler.getBoundingClientRect().bottom && bounds.bottom <= lanes.getBoundingClientRect().bottom;
+    })).toBe(true);
+    await reopened.screenshot({ path: info.outputPath("timeline-marker-reopened-390.png") });
     await reopened.getByRole("button", { name: "View options", exact: true }).press("Enter");
     await expect(reopened.getByLabel("Timeline zoom")).toHaveValue("2");
     await expect(reopened.getByLabel("Timeline snapping")).toHaveValue("cues");
     await expect(reopened.getByLabel("Timeline pan")).toHaveValue(startOfView);
     await expect(reopened.getByRole("button", { name: "Compact timeline", exact: true })).toBeVisible();
     await expect(reopened.getByRole("separator", { name: "Resize timeline" })).toHaveAttribute("aria-valuenow", height);
-    const restoredMarker = reopened.getByRole("button", { name: markerName, exact: true });
-    await expect(restoredMarker).toHaveAttribute("aria-pressed", "true");
-    await restoredMarker.scrollIntoViewIfNeeded();
-    await reopened.screenshot({ path: info.outputPath("timeline-marker-reopened-390.png") });
     expect(await service.project(base.id)).toEqual(withNtscClock);
     await reopened.getByRole("button", { name: "Marker", exact: true }).click();
     await expect(revision).toHaveText("r" + (withNtscClock.revision + 1));
@@ -294,7 +301,18 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     expect(authored?.at).toEqual(exactAt);
     expect((await service.history(base.id, withNtscClock.revision, 8)).map(event => event.change.type)).toEqual(["add_marker"]);
 
-    const withoutNtscClock = await service.apply(atRestoredTime, { type: "remove_deliverable", profile_id: ntscClock.id });
+    let crowded = atRestoredTime;
+    for (let index = 1; index <= 12; index++) {
+      crowded = await service.apply(crowded, { type: "add_marker", label: "Nearby marker " + index, at: exactAt });
+    }
+    await reopened.reload();
+    await expect(revision).toHaveText("r" + crowded.revision);
+    const restoredGroup = reopened.locator(".timeline-point-group.selected");
+    await expect(restoredGroup).toHaveAccessibleName(/^Browse \d+ cues and markers$/);
+    await expect(restoredGroup).toBeInViewport({ ratio: 1 });
+    await expect(restoredGroup).not.toBeFocused();
+
+    const withoutNtscClock = await service.apply(crowded, { type: "remove_deliverable", profile_id: ntscClock.id });
     await reopened.reload();
     await expect(revision).toHaveText("r" + withoutNtscClock.revision);
     await expect(reopened.getByLabel("Editor preview timebase")).toHaveValue(withoutNtscClock.deliverables[0].id);
