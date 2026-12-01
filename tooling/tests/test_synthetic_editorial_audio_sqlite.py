@@ -74,11 +74,32 @@ class ClosedProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Native receipt"):
             self.observe()
 
-    def test_refuses_a_live_wal(self):
+    def test_refuses_a_malformed_wal(self):
         self.write()
         self.db.with_name(self.db.name + "-wal").write_bytes(b"still open")
         with self.assertRaisesRegex(ValueError, "WAL"):
             self.observe()
+
+    def test_reads_the_committed_wal_without_modifying_either_original(self):
+        captured = self.db.with_name("captured.sqlite3")
+        live_wal = self.db.with_name(self.db.name + "-wal")
+        captured_wal = captured.with_name(captured.name + "-wal")
+        with closing(sqlite3.connect(self.db)) as writer:
+            writer.execute("PRAGMA journal_mode=WAL")
+            writer.execute("PRAGMA wal_autocheckpoint=0")
+            writer.execute("INSERT INTO projects VALUES (?, ?, ?, ?)", (
+                str(PROJECT), str(GENERATION), 3, json.dumps(self.project),
+            ))
+            writer.commit()
+            captured.write_bytes(self.db.read_bytes())
+            captured_wal.write_bytes(live_wal.read_bytes())
+        before = (captured.read_bytes(), captured_wal.read_bytes())
+        report = check_closed_project(
+            captured, project_id=PROJECT, generation=GENERATION, revision=3,
+        )
+        self.assertEqual(report["wal_sha256"], hashlib.sha256(before[1]).hexdigest())
+        self.assertEqual((captured.read_bytes(), captured_wal.read_bytes()), before)
+        self.assertFalse(captured.with_name(captured.name + "-shm").exists())
 
 
 if __name__ == "__main__":
