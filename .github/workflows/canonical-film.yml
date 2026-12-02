@@ -387,7 +387,7 @@ jobs:
           assert not controls.intersection(result["missing"])
           assert controls.union(result["missing"]) == {"fixture-" + name for name in (
               "name", "width", "height", "locale", "voice", "lock", "include-slide",
-              "include-settle", "sidecar", "destination",
+              "include-settle", "sidecar", "destination", "explicit-locale", "explicit-voice",
           )}
           print("Static synthetic profile observation captured")
           PY_RESULT

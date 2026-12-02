@@ -33,10 +33,26 @@ class SyntheticPathInputTests(unittest.TestCase):
         roster.feed(Path(fixture.__file__).with_name("controlled_variant_delivery.html").read_text(encoding="utf-8"))
         self.assertEqual(set(roster.controls), {"fixture-" + name for name in (
             "name", "width", "height", "locale", "voice", "lock", "include-slide", "include-settle",
-            "sidecar", "destination",
+            "sidecar", "destination", "explicit-locale", "explicit-voice",
         )})
         self.assertEqual(roster.controls["fixture-voice"][0], "select")
-        self.assertTrue(all("aria-label" not in attrs for _, attrs in roster.controls.values()))
+        self.assertEqual({key: attrs.get("aria-label") for key, (_, attrs) in roster.controls.items()
+                          if "aria-label" in attrs},
+                         {"fixture-explicit-locale": "Language / locale", "fixture-explicit-voice": "Voice take"})
+
+    def test_accessible_name_classification_preserves_distinct_causes(self):
+        names = {"Language / locale"}
+        for value, expected in (
+            ("Language / locale", "exact"),
+            ("\tLanguage /\u00a0locale\n", "whitespace"),
+            ("LANGUAGE / LOCALE", "uppercase"),
+            ("Language / locale \ufffc", "embedded-object"),
+            ("Language / locale en", "composed"),
+            ("Language / formatter", "different"),
+            ("", "empty"),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(fixture.classify_label(value, names), expected)
 
     def test_fixture_html_accepts_only_closed_mode_and_inline_bundle(self):
         document = fixture.fixture_html("void 0", "controlled")

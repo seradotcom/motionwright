@@ -49,6 +49,23 @@ def fixture_window(child):
     return xid
 
 
+def classify_label(value, expected):
+    if not value:
+        return "empty"
+    if value in expected:
+        return "exact"
+    folded = " ".join(value.split())
+    if folded in expected:
+        return "whitespace"
+    if folded in {name.upper() for name in expected}:
+        return "uppercase"
+    if "\ufffc" in value:
+        return "embedded-object"
+    if any(name in folded or name.upper() in folded for name in expected):
+        return "composed"
+    return "different"
+
+
 def profile_markup(child, state):
     import gi
 
@@ -81,6 +98,8 @@ def profile_markup(child, state):
         "fixture-height": ("entry", {"Height"}),
         "fixture-locale": ("entry", {"Language / locale"}),
         "fixture-voice": ("combo box", {"Voice take"}),
+        "fixture-explicit-locale": ("entry", {"Language / locale"}),
+        "fixture-explicit-voice": ("combo box", {"Voice take"}),
         "fixture-lock": ("check box", {"Lock source timing",
                                         "Lock source timing Reject changed measured VO duration instead of silently stretching it."}),
         "fixture-include-slide": ("check box", {"Include"}),
@@ -122,15 +141,16 @@ def profile_markup(child, state):
         linked = [bridge.call(labelled_by[0].get_target, i) for i in range(target_count)]
         require(all(node is not None for node in linked), "Missing fixture accessibility label")
         selection_nodes = [child for child in walk(bridge, item.node)
-                           if "Selection" in bridge.call(child.node.get_interfaces)] if key == "fixture-voice" else []
+                           if "Selection" in bridge.call(child.node.get_interfaces)] if key in {
+                               "fixture-voice", "fixture-explicit-voice",
+                           } else []
         option_rosters = []
         for selection in selection_nodes:
             options = bridge.children(selection.node)
             if len(options) <= 6:
                 option_rosters.append([bridge.call(option.get_name) for option in options])
         summaries[key] = {
-            "name_matches": item.name in names,
-            "name_empty": not item.name,
+            "name_class": classify_label(item.name, names),
             "role_matches": item.role == expected_role,
             "visible": "visible" in item.states,
             "showing": "showing" in item.states,
@@ -139,7 +159,8 @@ def profile_markup(child, state):
                 "Unbound / single transcript only", "Parent timing fixture · 6/1s", "Localized timing fixture · 12/1s",
             ] in option_rosters,
             "label_target_count": target_count,
-            "label_relation_matches": any(bool(labels(node) & names) for node in linked),
+            "label_relation_classes": sorted({classify_label(value, names)
+                                              for node in linked for value in labels(node)}),
         }
 
     require(child.poll() is None and xdotool("getwindowpid", str(xid)) == binding

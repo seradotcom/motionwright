@@ -7,6 +7,7 @@
   .delivery-field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .delivery-field-grid label, .caption-path { display: grid; gap: 5px; }
   .span-2 { grid-column: 1 / -1; }
+  .field-label { display: block; text-transform: uppercase; }
 </style>
 <section aria-label="Delivery profiles">
   <fieldset aria-label="Output profile settings">
@@ -25,6 +26,16 @@
       </label>
       <label><span class="field-label">Voice take</span>
         <select id="fixture-voice">
+          <option value="">Unbound / single transcript only</option>
+          <option value="source">Parent timing fixture · 6/1s</option>
+          <option value="locale">Localized timing fixture · 12/1s</option>
+        </select>
+      </label>
+      <label><span class="field-label">Language / locale</span>
+        <input id="fixture-explicit-locale" aria-label="Language / locale" value="en" maxlength="64">
+      </label>
+      <label><span class="field-label">Voice take</span>
+        <select id="fixture-explicit-voice" aria-label="Voice take">
           <option value="">Unbound / single transcript only</option>
           <option value="source">Parent timing fixture · 6/1s</option>
           <option value="locale">Localized timing fixture · 12/1s</option>
