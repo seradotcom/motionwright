@@ -5045,8 +5045,10 @@ async fn export_otio(
 ) -> Result<OtioExportResponse, String> {
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
-    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        project_export::export_otio(&service, &grants, request)
+    let worker = owner.worker_owner();
+    let publisher = worker.clone();
+    desktop_owner::spawn_blocking(worker, move || {
+        project_export::export_otio(&service, &grants, request, || publisher.phase())
     })
     .await
     .map_err(export_worker_error)?

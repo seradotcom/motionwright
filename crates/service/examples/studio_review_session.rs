@@ -897,6 +897,7 @@ impl Session {
                 &self.service,
                 &self.grants,
                 request(args)?,
+                || Ok(()),
             )?),
             "export_portable_otio_media_bundle" => encoded(otio_bridge::export_portable(
                 &self.service,
