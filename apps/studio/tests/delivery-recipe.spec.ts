@@ -324,12 +324,54 @@ async function closeAndSeal(proof: CaseProof) {
 test("two profiles retain both canonical groups through explicit saves, clear and fresh-process reopen", async ({ page }, info) => scenario(info, async proof => {
   const service = await proof.create("service");
   const initial = await setup(proof, service, true);
-  let project = initial.project;
+  let project = await service.apply(initial.project, { type: "set_visual_language", visual_language: {
+    ...initial.project.visual_language,
+    palette: [{ name: "text", value: "#f7f7f7" }, { name: "background", value: "#101010" }],
+  } });
+  for (const scene of project.scenes) {
+    for (const node of scene.nodes) {
+      if (node.kind !== "text" || node.style.font_family === null || node.style.font_family === "Instrument Sans Variable") continue;
+      project = await service.apply(project, { type: "update_canvas_style", scene_id: scene.id, node_id: node.id,
+        style: { ...node.style, font_family: "Instrument Sans Variable" } });
+    }
+  }
   const { a, b, music, sfx } = initial;
+  const beforeRecipes = project.revision;
   const unrelated = outsideRecipes(project);
+  await page.setViewportSize({ width: 390, height: 844 });
   await proof.attach(service, page);
+  await film(page, a);
+  const render = page.getByRole("region", { name: "Native Motion Canvas production", exact: true });
+  const checkFilm = button(render, "Check Film projection");
+  const finishScenes = button(render, "Complete scene setup");
+  const [firstScene] = project.scenes;
+  const firstRole = page.getByRole("combobox", { name: firstScene.name + " narrative role", exact: true });
+  const firstMotion = page.getByRole("combobox", { name: firstScene.name + " motion archetype", exact: true });
+  await expect(checkFilm).toBeDisabled();
+  await expect(finishScenes).toBeVisible();
+  await finishScenes.focus();
+  await page.screenshot({ path: info.outputPath("delivery-scene-setup-390.png") });
+  await finishScenes.press("Enter");
+  await expect(firstRole).toBeFocused();
+  await expect(firstRole).toBeInViewport({ ratio: 1 });
+  await firstRole.selectOption("hook");
+  await button(page, "Audio").click();
+  await film(page, a);
+  await finishScenes.press("Enter");
+  await expect(firstMotion).toBeFocused();
+  await expect(firstRole).toHaveValue("hook");
+  await expect(checkFilm).toBeDisabled();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + project.revision);
   await authorFilm(page, project, a);
-  project = await save(page, service, project.id, "Save scene intent");
+  const saveSceneSetup = button(page, "Save scene intent");
+  await saveSceneSetup.press("Enter");
+  await revision(page, project.revision + 1);
+  await expect(checkFilm).toBeFocused();
+  await expect(checkFilm).toBeInViewport({ ratio: 1 });
+  expect(requests(service, "motion_canvas_preflight")).toHaveLength(0);
+  expect(requests(service, "render_motion_canvas")).toHaveLength(0);
+  project = await service.project(project.id);
+  await expect(button(render, "Review scene setup")).toBeVisible();
   const filmA = structuredClone(recipeFor(project, a)!.scene_intents);
   let panel = await mix(page, a);
   await panel.getByLabel("Original music asset", { exact: true }).selectOption(music!);
@@ -371,7 +413,7 @@ test("two profiles retain both canonical groups through explicit saves, clear an
   expect(recipeFor(project, a)).toBeNull();
   expect(recipeFor(project, b)).toEqual(recipeB);
   expect(outsideRecipes(project)).toEqual(unrelated);
-  expect((await service.history(project.id, initial.project.revision)).map(event => event.change.type)).toEqual(Array(6).fill("set_delivery_recipe"));
+  expect((await service.history(project.id, beforeRecipes)).map(event => event.change.type)).toEqual(Array(6).fill("set_delivery_recipe"));
   await reopenExact(service, project);
   proof.observations.authoredBothGroups = authored;
   proof.observations.explicitlyClearedOnlyA = project;
@@ -715,11 +757,14 @@ test("Film and PCM guards use saved options and expose unsupported combinations 
     ...initial.project.visual_language,
     palette: [{ name: "text", value: "#f7f7f7" }, { name: "background", value: "#101010" }],
   } });
-  await proof.attach(service, page); await authorFilm(page, project, a);
+  await proof.attach(service, page); await film(page, a);
+  await button(page, "Complete scene setup").press("Enter");
+  await authorFilm(page, project, a);
   await expect(button(page, "Check Film projection")).toBeDisabled();
   expect(requests(service, "motion_canvas_preflight")).toHaveLength(0);
   project = await save(page, service, project.id, "Save scene intent");
   await expect(button(page, "Check Film projection")).toBeDisabled();
+  await expect(page.getByRole("region", { name: "Native Motion Canvas production", exact: true })).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: "more than one saved primary font" })).toBeVisible();
   expect(requests(service, "motion_canvas_preflight")).toHaveLength(0);
   expect(requests(service, "render_motion_canvas")).toHaveLength(0);

@@ -5354,6 +5354,23 @@ select:focus {
   font-weight: 650;
   line-height: 1.3;
 }
+.delivery-scene-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.delivery-scene-setup:has(p) {
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: var(--control-radius);
+}
+.delivery-scene-setup p { flex: 1 1 220px; margin: 0; font-size: 13px; color: var(--muted); }
+.delivery-scene-setup .button { min-block-size: 36px; font-size: 12px; white-space: normal; }
+@media (max-width: 660px) {
+  .delivery-scene-setup .button { min-block-size: 44px; }
+}
+.delivery-scene-setup-heading { margin: 0; font-size: 0.95rem; }
 .delivery-render-controls {
   display: grid;
   gap: 12px;
@@ -5393,7 +5410,8 @@ select:focus {
 }
 .film-limit-notice h3 { margin: 0; color: var(--warning); font-size: 15px; }
 .film-limit-notice p, .film-limit-notice dl { margin: 0; }
-.delivery-render-actions > .button[aria-disabled="true"] {
+.delivery-render-actions > .button[aria-disabled="true"],
+.recipe-draft-review .button[aria-disabled="true"] {
   color: var(--disabled-ink);
   background: var(--disabled-fill);
   cursor: default;

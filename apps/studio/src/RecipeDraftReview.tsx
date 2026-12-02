@@ -1,5 +1,6 @@
 import { ChevronRight, Save, Trash2 } from "lucide-react";
-import { useRef, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent, type Ref } from "react";
+import type { Project } from "./types";
 import { recipeHasWork, type useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
 
 type RecipeDraftController = ReturnType<typeof useDeliveryRecipeDraft>;
@@ -14,6 +15,7 @@ export function containRecipeKeyboard(event: KeyboardEvent<HTMLElement>) {
 /** Shared review of local inputs. Only the existing commit path changes a recipe. */
 export function RecipeDraftReview({
   controller, title, revision, fields, saveLabel, clearLabel, hasSavedGroup, blockedReason, onDraftAction,
+  saveButtonRef, onOriginalSaved,
 }: {
   controller: RecipeDraftController;
   title: string;
@@ -24,9 +26,12 @@ export function RecipeDraftReview({
   hasSavedGroup: boolean;
   blockedReason?: string | null;
   onDraftAction?: () => void;
+  saveButtonRef?: Ref<HTMLButtonElement>;
+  onOriginalSaved?: (receipt: Project, launcher: HTMLButtonElement) => void;
 }) {
   const review = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
+  const saving = useRef(false);
   const label = (field: string) => fields[field]?.label ?? field.replaceAll("_", " ");
   const afterAction = (action: () => void, field?: string) => {
     onDraftAction?.();
@@ -44,6 +49,15 @@ export function RecipeDraftReview({
   const pendingControls = Object.keys(controller.edits).filter(field => fields[field]?.controlId
     && !controller.conflicts.includes(field));
   const cannotSave = !controller.canSave || Boolean(blockedReason);
+  const save = async (launcher: HTMLButtonElement) => {
+    if (cannotSave || saving.current) return;
+    saving.current = true;
+    onDraftAction?.();
+    try {
+      const receipt = await controller.save();
+      if (receipt && document.activeElement === launcher) onOriginalSaved?.(receipt, launcher);
+    } finally { saving.current = false; }
+  };
   const cannotReplace = controller.dirty || controller.awaiting || controller.pending
     || controller.recoveryBlocked || controller.sourceBehind;
   const showValue = (value: string | undefined) => value === "" || value === undefined ? "Not set" : value;
@@ -143,8 +157,9 @@ export function RecipeDraftReview({
       </div>)}
     </details>}
     <div className="delivery-editor-actions">
-      <button type="button" className="button button-primary" disabled={cannotSave}
-        onClick={() => { onDraftAction?.(); void controller.save(); }}><Save size={14} aria-hidden="true" />
+      <button ref={saveButtonRef} type="button" className="button button-primary"
+        disabled={cannotSave && !onOriginalSaved} aria-disabled={onOriginalSaved ? cannotSave : undefined}
+        onClick={event => void save(event.currentTarget)}><Save size={14} aria-hidden="true" />
         {controller.pending ? "Saving recipe…" : saveLabel}
       </button>
       <button type="button" className="button"
