@@ -4,7 +4,7 @@
 use super::*;
 use motionwright_domain::Project;
 use semwright_native_sdk::types::Execution;
-use std::collections::HashSet;
+use std::collections::{HashMap, hash_map::Entry};
 
 mod delivery;
 mod technical_readback;
@@ -435,6 +435,35 @@ pub struct HistoricalSavedMasterInventory {
     pub truncated: bool,
 }
 
+struct SavedMasterCandidate {
+    position: usize,
+    deliverable_id: Uuid,
+    request_sha256: String,
+    context_sha256: String,
+    master: SavedMasterReceiptHint,
+    has_dispatch: bool,
+}
+
+impl SavedMasterCandidate {
+    fn matches_dispatch(&self, receipt: &ProductionReceipt, connection: &str) -> bool {
+        receipt.command == COMMAND
+            && receipt.request_sha256 == self.request_sha256
+            && is_original_mux_dispatch(receipt, connection)
+            && matches!(
+                SavedMasterReceiptContext::from_receipt(receipt),
+                Ok(Some(context))
+                    if request_digest(CONTEXT_KEY, &context.payload())
+                        .is_ok_and(|digest| digest == self.context_sha256)
+            )
+    }
+}
+
+fn is_original_mux_dispatch(receipt: &ProductionReceipt, connection: &str) -> bool {
+    receipt.stage == "dispatching"
+        && receipt.payload.get("connection").and_then(Value::as_str) == Some(connection)
+        && receipt.payload.get("mutation").and_then(Value::as_bool) == Some(true)
+}
+
 fn hint(
     receipt: &ProductionReceipt,
     context: &SavedMasterReceiptContext,
@@ -622,25 +651,45 @@ impl ProductionCoordinator {
     ) -> NativeResult<(Vec<HistoricalSavedMasterHint>, bool)> {
         let project_digest = source_digest(project)?;
         let connection_identity = self.client.connection().identity()?;
-        let mut items = Vec::new();
-        let mut truncated = false;
-        let mut seen = HashSet::new();
+        // The bounded snapshot is visited newest first. Keep only hint data and
+        // identity digests, so discovery needs one scan and no open media files.
+        let mut requests: HashMap<String, Option<SavedMasterCandidate>> = HashMap::new();
         audio_analysis::receipt_history::visit_history(
             &self.service,
             project.id,
             true,
             |receipt| {
-                if receipt.command == COMMAND
-                    && (receipt.request_id.is_empty()
-                        || receipt.request_id.len() > 256
-                        || receipt.request_id.chars().any(char::is_control))
+                if receipt.request_id.is_empty()
+                    || receipt.request_id.len() > 256
+                    || receipt.request_id.chars().any(char::is_control)
                 {
-                    return Err(invalid(
-                        "Original mux request identity exceeds discovery bounds",
-                    ));
+                    return if receipt.command == COMMAND {
+                        Err(invalid(
+                            "Original mux request identity exceeds discovery bounds",
+                        ))
+                    } else {
+                        Ok(())
+                    };
                 }
+                let position = requests.len();
+                let state = match requests.entry(receipt.request_id.clone()) {
+                    Entry::Occupied(mut entry) => {
+                        if let Some(candidate) = entry.get_mut() {
+                            if candidate.has_dispatch
+                                || receipt.generation != project.generation
+                                || receipt.revision != project.revision
+                                || !candidate.matches_dispatch(receipt, &connection_identity)
+                            {
+                                entry.insert(None);
+                            } else {
+                                candidate.has_dispatch = true;
+                            }
+                        }
+                        return Ok(());
+                    }
+                    Entry::Vacant(entry) => entry.insert(None),
+                };
                 if receipt.command != COMMAND
-                    || !seen.insert(receipt.request_id.clone())
                     || receipt.generation != project.generation
                     || receipt.revision != project.revision
                     || receipt.stage != "completed"
@@ -657,24 +706,40 @@ impl ProductionCoordinator {
                     return Ok(());
                 }
                 context.check_source(project, &project_digest, &connection_identity)?;
-                let master = hint(receipt, &context)?;
-                if items.len() == MAX_HINTS {
-                    truncated = true;
-                } else {
-                    let profile = project
-                        .deliverables
-                        .iter()
-                        .find(|profile| profile.id == context.deliverable_id)
-                        .ok_or_else(|| invalid("Original media output profile is unavailable"))?;
-                    items.push(HistoricalSavedMasterHint {
-                        deliverable_id: profile.id,
-                        profile_name: profile.name.clone(),
-                        master,
-                    });
-                }
+                *state = Some(SavedMasterCandidate {
+                    position,
+                    deliverable_id: context.deliverable_id,
+                    request_sha256: receipt.request_sha256.clone(),
+                    context_sha256: request_digest(CONTEXT_KEY, &context.payload())?,
+                    master: hint(receipt, &context)?,
+                    has_dispatch: false,
+                });
                 Ok(())
             },
         )?;
+        let mut confirmed: Vec<_> = requests
+            .into_values()
+            .flatten()
+            .filter(|candidate| candidate.has_dispatch)
+            .collect();
+        confirmed.sort_unstable_by_key(|candidate| candidate.position);
+        let truncated = confirmed.len() > MAX_HINTS;
+        let items = confirmed
+            .into_iter()
+            .take(MAX_HINTS)
+            .map(|candidate| {
+                let profile = project
+                    .deliverables
+                    .iter()
+                    .find(|profile| profile.id == candidate.deliverable_id)
+                    .ok_or_else(|| invalid("Original media output profile is unavailable"))?;
+                Ok(HistoricalSavedMasterHint {
+                    deliverable_id: profile.id,
+                    profile_name: profile.name.clone(),
+                    master: candidate.master,
+                })
+            })
+            .collect::<NativeResult<_>>()?;
         let latest = master_source_project(self, project.id, expected, project.revision)?;
         if source_digest(&latest)? != project_digest {
             return Err(invalid("Original media source changed during discovery"));
@@ -813,10 +878,7 @@ impl ProductionCoordinator {
                 }
                 match receipt.stage.as_str() {
                     "dispatching"
-                        if receipt.payload.get("connection").and_then(Value::as_str)
-                            == Some(context.connection_identity.as_str())
-                            && receipt.payload.get("mutation").and_then(Value::as_bool)
-                                == Some(true) =>
+                        if is_original_mux_dispatch(receipt, &context.connection_identity) =>
                     {
                         dispatches += 1
                     }

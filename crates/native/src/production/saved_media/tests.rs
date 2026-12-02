@@ -532,6 +532,15 @@ fn saved_master_unknown_is_not_settled_by_a_later_claimed_completion() {
     );
     let later = f.append("completed", selected.payload);
     let prior = f.service.production_receipts(f.project.id, 256).unwrap();
+    let inventory = f
+        .coordinator
+        .saved_master_receipt_inventory(
+            f.project.id,
+            &f.project.stamp(),
+            f.project.deliverables[0].id,
+        )
+        .unwrap();
+    assert!(inventory.items.is_empty());
     let error = f.recover(later.id).err().unwrap();
     assert!(!error.outcome_known);
     assert_eq!(
@@ -597,10 +606,43 @@ fn saved_master_discovery_is_empty_before_production_and_stops_at_latest_unknown
     assert!(discover().items.is_empty());
     let selected = f.seed(|_, _| {});
     assert_eq!(discover().items[0].mux_receipt_id, selected.id);
+    let dispatched = f
+        .service
+        .production_receipts(f.project.id, 256)
+        .unwrap()
+        .into_iter()
+        .find(|receipt| receipt.stage == "dispatching")
+        .unwrap();
+    let orphan = f.append_for("orphan", "completed", selected.payload.clone());
+    let mut foreign = dispatched.payload.clone();
+    foreign[CONTEXT_KEY]["project_sha256"] = json!("0".repeat(64));
+    f.append_for("foreign-intent", "dispatching", foreign);
+    let foreign = f.append_for("foreign-intent", "completed", selected.payload.clone());
+
+    f.append_for("valid-newer", "dispatching", dispatched.payload);
+    let newer = f.append_for("valid-newer", "completed", selected.payload.clone());
+
+    let prior = f.service.production_receipts(f.project.id, 256).unwrap();
+    let discovered: Vec<_> = discover()
+        .items
+        .iter()
+        .map(|item| item.mux_receipt_id)
+        .collect();
+    assert_eq!(discovered, [newer.id, selected.id]);
+    assert!(f.recover(orphan.id).is_err());
+    assert!(f.recover(foreign.id).is_err());
+    assert_eq!(
+        f.service.production_receipts(f.project.id, 256).unwrap(),
+        prior
+    );
+    assert_eq!(f.coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
+
     f.append(
         "outcome_unknown",
         json!({"error":"synthetic original unknown"}),
     );
+    assert_eq!(discover().items[0].mux_receipt_id, newer.id);
+    f.append_for("valid-newer", "outcome_unknown", json!({}));
     assert!(discover().items.is_empty());
 }
 
