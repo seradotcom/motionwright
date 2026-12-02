@@ -9,45 +9,44 @@ export { default as RichBriefView } from "./BriefWorkspace";
 
 export { default as RichNarrativeView } from "./NarrativeWorkspace";
 
-function proposalSetsForScene(sets: ProposalSet[], scene: Scene | null) {
-  if (!scene) return [];
-  const beatsByReference = new Map(scene.beats.flatMap(beat => [
+function visibleProposalSets(sets: ProposalSet[], scene: Scene | null) {
+  const beatsByReference = new Map((scene?.beats ?? []).flatMap(beat => [
     ["beat:" + beat.id, beat], ["narrative-beat:" + beat.id, beat],
   ]));
-  const sceneReference = "scene:" + scene.id;
   return [...sets].reverse().flatMap(set => {
     const scope = set.scope;
-    if (scope.kind === "project") return [];
+    if (scope.kind === "project") return [{ set, label: "Project" }];
+    if (!scene) return [];
+    const sceneLabel = "Scene · " + scene.name;
     if (scope.kind === "scene") {
-      return scope.scene_id === scene.id ? [{ set, label: scene.name }] : [];
+      return scope.scene_id === scene.id ? [{ set, label: sceneLabel }] : [];
     }
     const beats = [...new Set(scope.resource_refs.flatMap(ref => {
       const beat = beatsByReference.get(ref);
       return beat ? [beat] : [];
     }))];
     if (beats.length) return [{ set, label: "Beat · " + beats[0].label + (beats.length > 1 ? " +" + (beats.length - 1) : "") }];
-    return scope.resource_refs.includes(sceneReference) ? [{ set, label: scene.name }] : [];
+    return scope.resource_refs.includes("scene:" + scene.id) ? [{ set, label: sceneLabel }] : [];
   });
 }
 
 export function RichAlternativesView({ project, scene, commit }: { project: Project; scene: Scene | null; commit: Commit }) {
   const scope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id]);
   const [choice, setChoice] = useState<{ scope: string; setId: string } | null>(null);
-  const savedSets = useMemo(() => proposalSetsForScene(project.proposal_sets, scene), [project.proposal_sets, scene]);
+  const savedSets = useMemo(() => visibleProposalSets(project.proposal_sets, scene), [project.proposal_sets, scene]);
   const requested = choice?.scope === scope ? savedSets.find(item => item.set.id === choice.setId) : undefined;
-  const proposalSet = (requested ?? savedSets[0])?.set;
+  const activeSet = requested ?? savedSets.find(item => item.set.scope.kind !== "project") ?? savedSets[0];
 
-  if (!scene) {
-    return (
-      <div className="empty-workspace">
-        <Sparkles size={24} />
-        <strong>No comparison target</strong>
-        <span>Select a scene before comparing structural alternatives.</span>
-      </div>
-    );
-  }
-
-  if (!proposalSet) {
+  if (!activeSet) {
+    if (!scene) {
+      return (
+        <div className="empty-workspace">
+          <Sparkles size={24} />
+          <strong>No comparison target</strong>
+          <span>Select a scene before comparing its structural alternatives.</span>
+        </div>
+      );
+    }
     return (
       <div className="workspace-scroll alternatives-view">
         <header className="workspace-heading">
@@ -66,6 +65,7 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
     );
   }
 
+  const { set: proposalSet, label: scopeLabel } = activeSet;
   const stale = proposalSet.base_revision + 1 !== project.revision;
   return (
     <div className="workspace-scroll alternatives-view">
@@ -78,13 +78,13 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
           {stale ? "STALE SET" : "base r" + proposalSet.base_revision}
         </span>
       </header>
-      <ModelContextInspector project={project} scene={scene} />
-      {savedSets.length > 1 && <label>
+      {scene && <ModelContextInspector project={project} scene={scene} />}
+      {savedSets.length > 1 ? <label>
         Saved proposal set
         <select value={proposalSet.id} onChange={event => setChoice({ scope, setId: event.target.value })}>
           {savedSets.map(({ set, label }) => <option key={set.id} value={set.id}>{label} · base r{set.base_revision}</option>)}
         </select>
-      </label>}
+      </label> : <p className="field-label">Scope · {scopeLabel}</p>}
       <div className="proposal-budget">
         <span>Candidate budget <strong>{proposalSet.search_budget.candidates}</strong></span>
         <span>Model calls <strong>{proposalSet.search_budget.model_calls}</strong></span>
