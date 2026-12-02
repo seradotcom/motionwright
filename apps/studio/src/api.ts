@@ -100,7 +100,7 @@ import type {
 } from "./types";
 import { applyGeneralSceneTiming, assertSceneTimingUnlocked } from "./sceneTimingAuthority";
 import { applySceneBeatTimeline, compareBeatTimelineTime, type SceneBeatTimelineChange } from "./sceneBeatTimeline";
-import { formatBeatTime, inspectBeatTiming } from "./sceneBeatTiming";
+import { addTimelineTime, formatBeatTime, inspectBeatTiming } from "./sceneBeatTiming";
 import { assertSceneBeatEditUnlocked, assertSceneBeatRosterUnlocked } from "./sceneBeatLocks";
 
 const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -2205,13 +2205,19 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       break;
     case "add_scene": {
       assertUnlocked(next, projectResource(next), ["content", "timing"]);
-      const start = next.scenes.reduce((total, scene) => total + Number(scene.duration.num) / Number(scene.duration.den), 0);
+      if (!Number.isInteger(change.duration_seconds) || change.duration_seconds <= 0 || change.duration_seconds > 86_400) {
+        throw new Error("scene duration is out of bounds");
+      }
+      const previous = next.scenes.at(-1);
+      const start = previous ? addTimelineTime(previous.start, previous.duration) : { num: "0", den: "1" };
+      const duration = { num: String(change.duration_seconds), den: "1" };
+      addTimelineTime(start, duration);
       next.scenes.push({
         id: crypto.randomUUID(),
         name: change.name,
         objective: change.objective,
-        start: { num: String(start), den: "1" },
-        duration: { num: String(change.duration_seconds), den: "1" },
+        start,
+        duration,
         renderer: "motion-canvas",
         status: "draft",
         beats: [],

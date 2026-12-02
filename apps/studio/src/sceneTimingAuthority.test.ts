@@ -63,6 +63,35 @@ describe("general scene timing respects affected resource authority", () => {
     expect(locked).toEqual(before);
   });
 
+  it("appends a scene at the exact saved end after a fractional gap", async () => {
+    const project = original();
+    const last = project.scenes.at(-1)!;
+    last.start = { num: "143", den: "3" };
+    last.duration = { num: "8", den: "1" };
+    const before = structuredClone(project);
+    const saved = await applyChange(project, {
+      type: "add_scene", name: "Closing", objective: "Close on the saved clock", duration_seconds: 2,
+    });
+    expect(saved.scenes.slice(0, -1)).toEqual(before.scenes);
+    expect(saved.scenes.at(-1)?.start).toEqual({ num: "167", den: "3" });
+    expect(project).toEqual(before);
+  });
+
+  it.each(["9223372036854775807", "9223372036854775806"])(
+    "refuses an append outside the saved rational range from %s", async start => {
+      const project = original();
+      const last = project.scenes.at(-1)!;
+      last.start = { num: start, den: "1" };
+      last.duration = { num: "1", den: "1" };
+      const before = structuredClone(project);
+      const verdict = await applyChange(project, {
+        type: "add_scene", name: "Closing", objective: "No wrap", duration_seconds: 1,
+      }).then(() => "accepted", (error: unknown) => String(error));
+      expect(verdict).toMatch(/exact input range/);
+      expect(project).toEqual(before);
+    },
+  );
+
   it("a lock on an unchanged suffix does not prohibit reordering earlier scenes", async () => {
     const source = original();
     const locked = await applyChange(source, { type: "set_lock", resource: "scene:" + source.scenes[2].id, kind: "timing", note: "Suffix" });
