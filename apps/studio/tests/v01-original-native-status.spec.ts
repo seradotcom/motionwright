@@ -124,6 +124,9 @@ test("owner explicitly observes only original native job; no render restart or f
 
   await button.press("Enter");
   await expect(button).toHaveAttribute("aria-busy", "true");
+  await expect(button).toBeFocused();
+  await expect(originalStatus).toHaveCount(0);
+  await expect(row).toContainText("Outcome unknown");
   await search.focus();
   await page.evaluate(() => Reflect.get(window, "__FINISH_OWNER_STATUS__")());
   await expect(page.getByRole("status").filter({ hasText: "Original provider status updated for" })).toHaveCount(1);
