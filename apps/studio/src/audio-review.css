@@ -1,7 +1,9 @@
-.audio-review-transport{flex:none;min-width:0;padding:10px 18px;border-top:1px solid var(--border,#34404d);background:var(--panel,#181d24)}
-.audio-review-heading,.audio-review-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.audio-review-heading>div{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;min-width:0}
-.audio-review-heading span{font-size:12px;overflow-wrap:anywhere}
-.audio-review-controls{justify-content:flex-start;margin-top:8px}
+.audio-review-transport{flex:none;min-width:0;padding:10px 14px;border-top:1px solid var(--border);background:var(--surface-2);color:var(--text)}
+.audio-review-heading,.audio-review-controls{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.audio-review-transport h2{margin:0;font-size:14px;font-weight:620;scroll-margin-block:8px}
+.audio-review-transport h2:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.audio-review-heading span{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.audio-review-controls{margin-top:6px}
 .audio-review-controls audio{width:min(100%,480px);height:36px}
-.audio-review-transport .production-help{margin:6px 0 0;font-size:12px}
+.audio-review-transport .button.compact,.audio-linked-review-action{min-block-size:44px;white-space:normal}
+.audio-review-transport .production-help{margin:6px 0 0;font-size:12px;overflow-wrap:anywhere}

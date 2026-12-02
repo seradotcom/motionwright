@@ -7,7 +7,12 @@ import { deriveVoiceCut, isOriginalVoiceMontage } from "./voiceCut";
  * boundaries are accumulated before conversion to the browser's media clock. */
 export type AudioReviewSource = { kind: "voice" | "mix"; sourceId: string };
 export type AudioReviewRequest = AudioReviewSource & { scope: string; label: string; wav: Blob };
-export type AudioReviewActions = { open: (request: AudioReviewRequest) => void; invalidate: (source: AudioReviewSource) => void };
+export type AudioReviewActions = {
+  active?: AudioReviewSource;
+  focus?: () => void;
+  open: (request: AudioReviewRequest, launcher?: HTMLButtonElement) => void;
+  invalidate: (source: AudioReviewSource) => void;
+};
 type Fraction = { n: bigint; d: bigint };
 export type AudioReviewSpan = { outputStart: Fraction; outputEnd: Fraction; projectStart: Fraction; projectEnd: Fraction };
 export type AudioReviewClock = { sampleRate: number; sampleCount: number; spans: AudioReviewSpan[] };
