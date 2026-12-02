@@ -1715,13 +1715,14 @@ export default function DeliveryProfiles({
   }, [frameRateEntry, selected?.id]);
   const captionReviewSection = useRef<HTMLElement>(null);
   const variantReviewEntry = useRef<HTMLAnchorElement>(null);
-  const offerVariantReview = !emptyCustomCut && Boolean(dirty || draft?.parent_profile_id);
+  const variantReviewBasis = draft && !emptyCustomCut
+    ? dirty ? "saved" : draft.parent_profile_id ? "parent" : undefined
+    : undefined;
   const openVariantReview = (event: MouseEvent<HTMLAnchorElement>) => {
     jumpToDeliverySection(event);
     if (!event.defaultPrevented) return;
     const target = document.getElementById(event.currentTarget.hash.slice(1));
-    const basis = dirty ? "saved" : "parent";
-    const details = target?.querySelector<HTMLDetailsElement>('[data-variant-basis="' + basis + '"]');
+    const details = target?.querySelector<HTMLDetailsElement>('[data-variant-basis="' + variantReviewBasis + '"]');
     const summary = details?.querySelector("summary");
     if (target && details && summary) {
       details.open = true;
@@ -1900,7 +1901,8 @@ export default function DeliveryProfiles({
             <DeliveryFramingComparison project={project} active={selected} scene={scene}
               playhead={playhead} resume={framingResume} outputStatus={outputStatus}
               onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
-              onInspectImpact={offerVariantReview ? openVariantReview : undefined}
+              onInspectImpact={variantReviewBasis ? openVariantReview : undefined}
+              impactBasis={variantReviewBasis}
               impactLauncherRef={variantReviewEntry}
               audioFormat={audioCodecLabel[selected.audio_codec] + ", " + selected.audio_sample_rate_hz / 1000 + " kHz"} />
 
@@ -2171,7 +2173,7 @@ export default function DeliveryProfiles({
             {!emptyCustomCut && <>
               <VariantContinuityReview project={project} profile={draft} saved={selected} />
               <DeliveryVariantImpactReview project={project} draft={draft} saved={selected}
-                onBack={offerVariantReview ? returnFromVariantReview : undefined} />
+                returnBasis={variantReviewBasis} onBack={returnFromVariantReview} />
               {selected && <DeliveryFamilyWorkbench key={JSON.stringify([project.id, project.generation, project.active_branch, project.revision, selected.id])}
                 project={project} source={selected} blocked={profileDraftBlocked || recipeDraftBlocked || busy !== null}
                 currentProjectState={currentProjectState} commit={change => { noteNativeInput(); liveFilm.current.ready = false; return commitRecipe(change); }} /> }

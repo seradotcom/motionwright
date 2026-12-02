@@ -15,10 +15,6 @@ type Props = {
   resume?: DeliveryFramingResume;
 };
 
-const overviewCopy = {
-  impact: "See affected outputs",
-};
-
 function scenePreviewTime(scene: Scene, playhead: number) {
   const time = playhead - seconds(scene.start);
   return time >= 0 && time < seconds(scene.duration) ? Math.round(time * 1000) / 1000 : 0;
@@ -32,12 +28,13 @@ function aspectLabel(width: number, height: number) {
 }
 
 export default function DeliveryFramingComparison({
-  outputStatus, audioFormat, onInspectImpact, impactLauncherRef, ...props
+  outputStatus, audioFormat, onInspectImpact, impactLauncherRef, impactBasis, ...props
 }: Props & {
   outputStatus: string;
   audioFormat: string;
   onInspectImpact?: MouseEventHandler<HTMLAnchorElement>;
   impactLauncherRef?: Ref<HTMLAnchorElement>;
+  impactBasis?: "saved" | "parent";
 }) {
   const { project, scene, active, playhead } = props;
   const [open, setOpen] = useState(Boolean(props.resume));
@@ -61,7 +58,7 @@ export default function DeliveryFramingComparison({
         </dl>
         {onInspectImpact && <div className="delivery-overview-actions">
           <a ref={impactLauncherRef} className="delivery-cut-link" href="#delivery-variant-impact"
-            onClick={onInspectImpact}>{overviewCopy.impact}</a>
+            onClick={onInspectImpact}>{impactBasis === "parent" ? "Compare with parent profile" : "Review draft changes"}</a>
         </div>}
       </div>
       {(!open || !canCompare) && <figure className="delivery-profile-preview">

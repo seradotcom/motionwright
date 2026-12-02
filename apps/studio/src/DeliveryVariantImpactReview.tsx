@@ -63,11 +63,12 @@ function SceneOrder({ order, labels }: {
   </div>;
 }
 
-function ImpactComparison({ report, basis, profile, kind }: {
+function ImpactComparison({ report, basis, profile, kind, onBack }: {
   report: VariantImpactReport | null;
   basis: DeliverableProfile | null;
   profile: DeliverableProfile;
   kind: VariantBaseline;
+  onBack?: () => void;
 }) {
   const labels = variantComparisonCopyEn[kind];
   const count=report===null?"Unassessed":
@@ -95,6 +96,9 @@ function ImpactComparison({ report, basis, profile, kind }: {
         </dd>}
       </div>
     </dl>
+    {onBack && <button type="button" className="button compact delivery-impact-return" onClick={onBack}>
+      {variantComparisonCopyEn.back}
+    </button>}
     {report===null ? <div className="variant-impact-inner" role="status">
       Studio couldn’t compare these profile fields.
     </div> : <div className="variant-impact-inner">
@@ -151,9 +155,10 @@ function ImpactComparison({ report, basis, profile, kind }: {
 }
 
 export default function DeliveryVariantImpactReview({
-  project,draft,saved,onBack,
+  project,draft,saved,returnBasis,onBack,
 }:{
   project:Project;draft:DeliverableProfile;saved:DeliverableProfile|null;
+  returnBasis?: VariantBaseline;
   onBack?: () => void;
 }) {
   const comparisons=useMemo(()=>{
@@ -168,20 +173,19 @@ export default function DeliveryVariantImpactReview({
       parent:draft.parent_profile_id?{ basis: parent, report: build(parent,"parent") }:undefined,
     };
   },[project,draft,saved]);
-  return <section id="delivery-variant-impact" className="delivery-impact-review" tabIndex={-1} aria-label="Delivery variant impact comparison">
+  return <section id="delivery-variant-impact" className="delivery-impact-review" tabIndex={-1} aria-labelledby="delivery-variant-impact-title">
     <header className="delivery-impact-heading">
       <div>
-        <h3>Variant change impact</h3>
-        <p>Compare profile edits. Verify frames in Render.</p>
+        <h3 id="delivery-variant-impact-title">Profile comparison</h3>
+        <p>Compare profile settings. Verify frames in Render.</p>
       </div>
     </header>
-    {onBack && <button type="button" className="button compact delivery-impact-return" onClick={onBack}>
-      {variantComparisonCopyEn.back}
-    </button>}
     <div className="delivery-impact-ledger">
-      <ImpactComparison kind="saved" report={comparisons.saved} basis={saved} profile={draft}/>
+      <ImpactComparison kind="saved" report={comparisons.saved} basis={saved} profile={draft}
+        onBack={returnBasis === "saved" ? onBack : undefined}/>
       {comparisons.parent!==undefined &&
-        <ImpactComparison kind="parent" {...comparisons.parent} profile={draft}/>}
+        <ImpactComparison kind="parent" {...comparisons.parent} profile={draft}
+          onBack={returnBasis === "parent" ? onBack : undefined}/>}
     </div>
   </section>;
 }
