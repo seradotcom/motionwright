@@ -1,6 +1,6 @@
 import { describe,expect,it } from "vitest";
 import { defaultTimelineView,packTimelineRanges,projectTimelineEnd,readTimelineView,snapTimelineTime,
-  timelineExtraTracks,timelineTicks,timelineWindow,zoomTimeline } from "./timelineNavigation";
+  stepTimelineFrame,timelineExtraTracks,timelineTicks,timelineWindow,zoomTimeline } from "./timelineNavigation";
 import { fixtureProject } from "./fixture";
 import { resolveTimelineSelection } from "./timelineSelection";
 import type { TimelineRangeEntry } from "./timelineNavigation";
@@ -30,6 +30,21 @@ describe("shared Timeline viewport and saved-source lanes",()=>{
     project.markers[0].at = { num: "37", den: "1" };
     project.audio.cues[0].at = cue; // 37 plus one denominator unit.
     expect(projectTimelineEnd(project).at).toEqual(cue);
+  });
+  it("steps back into the partial final frame at an exact NTSC out point", () => {
+    const project = structuredClone(fixtureProject);
+    const end = { num: "3", den: "1" };
+    project.scenes = [{ ...project.scenes[0], duration: end }];
+    project.markers = [];
+    project.reviews = [];
+    project.audio.cues = [];
+    project.audio.voice_tracks = [];
+    project.audio.transcript = [];
+    const partial = stepTimelineFrame(project, { value: 3, at: end }, rate, -1);
+    expect(partial).toEqual({ value: 89089 / 30000, at: { num: "89089", den: "30000" } });
+    expect(stepTimelineFrame(project, partial, rate, -1))
+      .toEqual({ value: 88088 / 30000, at: { num: "11011", den: "3750" } });
+    expect(stepTimelineFrame(project, partial, rate, 1)).toEqual({ value: 3, at: end });
   });
   it("bounds ruler density while every displayed tick remains on the chosen frame grid",()=>{
     const ticks=timelineTicks(100.05,1.25,1200,rate);
