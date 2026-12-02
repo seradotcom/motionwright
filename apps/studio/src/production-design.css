@@ -58,6 +58,14 @@
   }
   .production-tool-select label { display: grid; min-inline-size: 0; gap: 3px; }
   .production-tool-select select { min-block-size: 44px; }
+  .production-tool-select .production-visible-tool {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    margin: 0;
+  }
 }
 @container (max-width: 272px) {
   .production-tool-select { grid-template-columns: minmax(0, 1fr); }
