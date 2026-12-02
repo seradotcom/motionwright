@@ -4,7 +4,11 @@ use motionwright_domain::{CaptionFormat, caption_sidecar};
 use motionwright_service::StudioService;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fs::OpenOptions, io::Write, path::PathBuf};
+use std::{
+    fs::{File, OpenOptions},
+    io::{self, Read, Seek, Write},
+    path::PathBuf,
+};
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +66,7 @@ pub fn export_caption_sidecar(
         return Err("Caption export directory must already exist.".into());
     }
     let mut file = OpenOptions::new()
+        .read(true)
         .write(true)
         .create_new(true)
         .open(&destination)
@@ -81,6 +86,12 @@ pub fn export_caption_sidecar(
         "The caption sidecar could not be finalized. A file may exist at the chosen destination; inspect it before another export."
             .to_string()
     })?;
+    // Read through the same open file so a second path lookup cannot substitute
+    // a different file for the one created by this request.
+    let sidecar_sha256 = read_written_sidecar(&mut file, sidecar.body.as_bytes()).map_err(|_| {
+        "The caption sidecar could not be verified. A file may exist at the chosen destination; inspect it before another export."
+            .to_string()
+    })?;
     // A later edit cannot invalidate an already written historical sidecar or
     // justify deleting it. Return its exact source even if rechecking fails.
     let source_current = open_project(service, OpenProjectRequest::latest(request.project_id))
@@ -94,9 +105,33 @@ pub fn export_caption_sidecar(
         generation: project.generation,
         revision: project.revision.to_string(),
         profile_id: request.profile_id,
-        sidecar_sha256: format!("{:x}", Sha256::digest(sidecar.body.as_bytes())),
+        sidecar_sha256,
         source_current,
     })
+}
+
+fn read_written_sidecar(file: &mut File, expected: &[u8]) -> io::Result<String> {
+    file.rewind()?;
+    let mut bytes = [0; 16 * 1024];
+    let mut sha = Sha256::new();
+    for expected_chunk in expected.chunks(bytes.len()) {
+        let observed = &mut bytes[..expected_chunk.len()];
+        file.read_exact(observed)?;
+        if observed != expected_chunk {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "caption bytes changed",
+            ));
+        }
+        sha.update(observed);
+    }
+    if file.read(&mut [0])? != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "caption file grew",
+        ));
+    }
+    Ok(format!("{:x}", sha.finalize()))
 }
 
 fn absolute_caption_path(value: &str, format: CaptionFormat) -> Result<PathBuf, String> {
@@ -123,4 +158,31 @@ fn absolute_caption_path(value: &str, format: CaptionFormat) -> Result<PathBuf, 
         ));
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_written_caption_sidecar_before_confirming_its_digest() {
+        let expected = b"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nExample\n";
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(expected).unwrap();
+
+        assert_eq!(
+            read_written_sidecar(&mut file, expected).unwrap(),
+            format!("{:x}", Sha256::digest(expected))
+        );
+    }
+
+    #[test]
+    fn refuses_changed_caption_sidecar_bytes_after_write() {
+        let expected = b"WEBVTT\n\n";
+        for actual in [b"WEBVTT\nX".as_slice(), b"WEBVTT\n", b"WEBVTT\n\nX"] {
+            let mut file = tempfile::tempfile().unwrap();
+            file.write_all(actual).unwrap();
+            assert!(read_written_sidecar(&mut file, expected).is_err());
+        }
+    }
 }
