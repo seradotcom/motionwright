@@ -1170,7 +1170,7 @@ test("project rail width follows the viewport and survives reopening the editor"
 });
 
 test("project explorer keeps the selected scene and keyboard focus while saving its order", async ({ page, lifecycle }, testInfo) => {
-  const { service } = lifecycle;
+  const { service, peers } = lifecycle;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await createFromUi(page, "Scene order project");
@@ -1180,15 +1180,27 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
   const expand = button(rail, "Open project rail");
   if (await expand.isVisible()) await expand.press("Enter");
   await expect(rail.getByText("No scenes yet", { exact: true })).toBeVisible();
+  const addScene = button(rail, "Add scene");
+  const nameInput = rail.getByRole("textbox", { name: "New scene name" });
+  await addScene.press("Enter");
+  await nameInput.fill("Discarded scene");
+  await nameInput.press("Escape");
+  await expect(addScene).toBeFocused();
+  await expect(nameInput).toHaveCount(0);
+  await revision(page, 0);
+
   const opening = "Set the opening";
   const ending = "Show the result";
   for (const [index, name] of [opening, ending].entries()) {
-    await button(rail, "Add scene").press("Enter");
-    const nameInput = rail.getByRole("textbox", { name: "New scene name" });
+    await addScene.press("Enter");
     await expect(nameInput).toBeFocused();
+    await expect(nameInput).toHaveValue("New scene");
     await nameInput.fill(name);
     await nameInput.press("Enter");
     await revision(page, index + 1);
+    const created = button(rail, name);
+    await expect(created).toBeFocused();
+    await expect(created).toHaveAttribute("aria-pressed", "true");
   }
 
   const openingRow = button(rail, opening);
@@ -1242,9 +1254,22 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
   expect((await service.history(project.id, 0)).map(event => event.change.type))
     .toEqual(["add_scene", "add_scene", "move_scene"]);
 
+  const peer = await service.peer();
+  peers.push(peer);
+  const renamed = await peer.apply(saved, { type: "rename_project", title: "Title from another window" });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await options.press("Enter");
+  await earlier.press("Enter");
+  await expect(order.getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await expect(earlier).toBeFocused();
+  await expect(openingRow).toHaveAttribute("aria-pressed", "true");
+  await revision(page, 3);
+  expect(await service.project(project.id)).toEqual(renamed);
+  expect((await service.history(project.id, 3)).map(event => event.change.type)).toEqual(["rename_project"]);
+
   await service.close();
   await service.start();
   await page.reload();
-  await revision(page, 3);
-  expect(await service.project(project.id)).toEqual(saved);
+  await revision(page, renamed.revision);
+  expect(await service.project(project.id)).toEqual(renamed);
 });
