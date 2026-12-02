@@ -93,6 +93,35 @@ test("reuses a concept across two scenes and reopens its replaced representation
       .rejects.toThrow();
     expect(await service.project(saved.id)).toEqual(saved);
 
+    const mutations = () => service.transcript.filter(entry => entry.direction === "request" && "command" in entry.payload
+      && ["issue_effect_grant", "apply_change"].includes(entry.payload.command)).length;
+    const beforeRemoval = mutations();
+    async function openQuotedObject() {
+      await page.getByRole("button", { name: "Canvas", exact: true }).click();
+      const sceneRow = page.locator(".tree-row").filter({ has: page.getByText(evidence.name, { exact: true }) });
+      await sceneRow.click();
+      await expect(sceneRow).toHaveClass(/selected/);
+      await page.locator(".canvas-tree-row").filter({ has: page.getByText(quotation.name, { exact: true }) }).click();
+      await expect(page.locator(".canvas-selection-title strong")).toHaveText(quotation.name);
+    }
+    await openQuotedObject();
+    const remove = page.getByRole("button", { name: "Remove object", exact: true });
+    await expect(remove).toBeDisabled();
+    await expect(page.getByText("Unlink this object's concept appearance in Narrative before removing it.", { exact: true })).toBeVisible();
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    const objectText = page.getByLabel("Canvas text", { exact: true });
+    const localDraft = "An independent draft of the quotation.";
+    await objectText.fill(localDraft);
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Narrative", exact: true }).click();
+    await openQuotedObject();
+    await expect(objectText).toHaveValue(localDraft);
+    await expect(remove).toBeDisabled();
+    expect(mutations()).toBe(beforeRemoval);
+    expect(await service.project(saved.id)).toEqual(saved);
+
     await page.reload();
     await page.getByRole("button", { name: "Narrative", exact: true }).click();
     const appearances = editor.getByRole("list", { name: "Saved concept appearances", exact: true });
