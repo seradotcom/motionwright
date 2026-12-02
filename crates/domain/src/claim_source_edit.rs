@@ -1,6 +1,9 @@
 //! In-place claim identity with an exact reviewed preimage.
 //! The existing Project/Store revision and receipt remain the write authority.
-use crate::{Brief, Claim, DomainError, LockKind, Project, Result, RetiredClaim, SourceReference};
+use crate::{
+    Brief, Claim, CreativeReview, DomainError, GraphCausalBasis, GraphContent, GraphSubjectRef,
+    GraphTargetBinding, LockKind, Project, Result, RetiredClaim, ReviewKind, SourceReference,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -144,6 +147,67 @@ impl Project {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn review_of_archived_unreferenced_claim(&self, review: &CreativeReview) -> bool {
+        let anchor = &review.anchor;
+        if review.kind != ReviewKind::Editorial
+            || anchor.branch_id != self.active_branch
+            || anchor.start.is_some()
+            || anchor.end.is_some()
+            || anchor.locale.is_some()
+            || anchor.profile_id.is_some()
+            || !anchor.claim_binding_sha256.as_ref().is_some_and(|digest| {
+                digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            })
+        {
+            return false;
+        }
+        let Some(claim_id) = anchor
+            .resource
+            .strip_prefix("claim:")
+            .and_then(|id| Uuid::parse_str(id).ok())
+        else {
+            return false;
+        };
+        if anchor.resource != format!("claim:{claim_id}")
+            || !self
+                .brief
+                .retired_claims
+                .iter()
+                .any(|entry| entry.claim.id == claim_id)
+            || self.brief.claims.iter().any(|claim| claim.id == claim_id)
+            || self
+                .narrative
+                .beats
+                .iter()
+                .any(|beat| beat.claim_ids.contains(&claim_id))
+            || self.production_design.plan.as_ref().is_some_and(|plan| {
+                plan.shots
+                    .iter()
+                    .any(|shot| shot.claim_ids.contains(&claim_id))
+            })
+            || self
+                .production_design
+                .captures
+                .iter()
+                .any(|capture| capture.claim_id == claim_id)
+        {
+            return false;
+        }
+        !self.production_design.semantic_graphs.iter().any(|graph| {
+            matches!(&graph.subject_ref, GraphSubjectRef::Claim { claim_id: linked, .. } if *linked == claim_id)
+                || graph.content.vertices().iter().any(|vertex| {
+                    matches!(&vertex.target, Some(GraphTargetBinding::Claim { claim_id: linked, .. }) if *linked == claim_id)
+                })
+                || matches!(&graph.content, GraphContent::CausalDiagram { edges, .. }
+                    if edges.iter().any(|edge| {
+                        matches!(&edge.basis, GraphCausalBasis::ClaimReference { claim_id: linked, .. } if *linked == claim_id)
+                    }))
+        })
     }
 
     pub(crate) fn update_claim_source(

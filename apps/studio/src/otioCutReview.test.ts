@@ -2,6 +2,8 @@ import {describe,expect,it} from "vitest";
 import {createElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
+import { applyChange } from "./api";
+import { claimFields } from "./claimSourceDraft";
 import {
   inspectOtioCutPreview, otioHasAbsoluteAnchors, readOtioCutProposalFile,
   reconcileOtioMediaBindings,
@@ -37,6 +39,40 @@ describe("OTIO original media selection follows the saved project", () => {
 });
 
 describe("source-bound OTIO cut review is a non-executable proposal",()=>{
+  it("keeps active reviews blocking and exempts only an unscoped editorial review of a retired claim", async () => {
+    let project = reviewableOtioProject();
+    project = await applyChange(project, { type: "add_claim", text: "A now obsolete feature",
+      source: { kind: "manual_note", label: "Earlier manual" }, context: "Original feature documentation", source_revision: "v1" });
+    const claim = project.brief.claims.at(-1)!;
+    project = await applyChange(project, { type: "add_review", kind: "editorial",
+      resource: "claim:" + claim.id, body: "Review the original feature",
+      start: null, end: null, locale: null, profile_id: null });
+    const inspect = (input: typeof project) => inspectOtioCutPreview(input, JSON.stringify(sampleOtioPreview(input)));
+    expect(() => inspect(project)).toThrow(/resolve existing creative review/i);
+    const retired = await applyChange(project, { type: "retire_claim", claim_id: claim.id,
+      expected: claimFields(claim), reason: "The feature is no longer present" });
+    const originalReview = retired.reviews.at(-1)!;
+    expect(originalReview.status).toBe("open");
+    expect(inspect(retired).edit_imported).toBe(false);
+    expect(retired.reviews.at(-1)).toEqual(originalReview);
+
+    for (const mutate of [
+      (input: typeof retired) => { input.reviews.at(-1)!.kind = "technical"; },
+      (input: typeof retired) => { input.reviews.at(-1)!.anchor.locale = "es-MX"; },
+      (input: typeof retired) => { input.reviews.at(-1)!.anchor.claim_binding_sha256 = undefined; },
+      (input: typeof retired) => { input.brief.retired_claims = []; },
+      (input: typeof retired) => { input.narrative.beats.push({ id: crypto.randomUUID(), label: "Live",
+        objective: "Keep an active claim", audience_takeaway: "", claim_ids: [claim.id], preferred_duration: null }); },
+    ]) {
+      const invalid = structuredClone(retired);
+      mutate(invalid);
+      expect(() => inspect(invalid)).toThrow(/resolve existing creative review/i);
+    }
+    const withOther = await applyChange(retired, { type: "add_review", kind: "creative",
+      resource: "project:" + retired.id, body: "Unresolved release note",
+      start: null, end: null, locale: null, profile_id: null });
+    expect(() => inspect(withOther)).toThrow(/resolve existing creative review/i);
+  });
   it("admits only an exact reviewed reordering and end trim, never marks imported",()=>{
     const project=reviewableOtioProject();
     const original=structuredClone(project);
