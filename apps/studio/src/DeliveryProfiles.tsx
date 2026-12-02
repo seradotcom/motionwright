@@ -252,6 +252,12 @@ const motionArchetypes: Array<{ value: MotionCanvasArchetype; label: string }> =
   { value: "endcard", label: "End card" },
 ];
 
+function firstMissingSceneIntentField(values: Record<string, string>, sceneId: string): string | null {
+  const role = sceneId + ":role", motion = sceneId + ":archetype";
+  if (!narrativeRoles.some(option => option.value === values[role])) return role;
+  return motionArchetypes.some(option => option.value === values[motion]) ? null : motion;
+}
+
 function freshProfile(index: number): DeliverableProfile {
   return {
     id: crypto.randomUUID(),
@@ -528,6 +534,13 @@ export default function DeliveryProfiles({
   const [busy, setBusy] = useState<"save" | "remove" | "caption" | "otio" | "render" | "preflight" | "multi-source" | "recheck-render" | "master" | "multi-master" | "export-master" | "verify-media" | "recover-capture" | "continue-capture" | "hybrid-preflight" | "hybrid-render" | "new" | null>(null);
   const projectionDetailId = useId();
   const filmCheckButton = useRef<HTMLButtonElement>(null);
+  const sceneSetupHeading = useRef<HTMLHeadingElement>(null);
+  const saveSceneSetup = useRef<HTMLButtonElement>(null);
+  const sceneSetupOrigin = useRef<string | null>(null);
+  const [sceneSetupReturn, setSceneSetupReturn] = useState<{
+    receipt: Project; scope: string; launcher: HTMLButtonElement;
+  } | null>(null);
+  const sceneSetupScope = JSON.stringify([project.id, project.generation, project.active_branch, selected?.id]);
   const [preflight, setPreflight] = useState<FilmPreflightSnapshot | null>(renderResume?.filmTiming?.checks?.preflight ?? null);
   const [returnedRenderedLimit, setReturnedRenderedLimit] = useState<RenderedTimingLimit | null>(
     renderResume?.filmTiming?.checks?.renderedLimit ?? null);
@@ -638,9 +651,8 @@ export default function DeliveryProfiles({
   const dissolveDraftBlocked = dissolveDraft.dirty || dissolveDraft.awaiting || dissolveDraft.pending
     || dissolveDraft.conflicts.length > 0 || dissolveDraft.recoveryBlocked || dissolveDraft.sourceBehind;
   const recipeDraftBlocked = filmDraftBlocked || targetsDraftBlocked || dissolveDraftBlocked;
-  const renderIntentsComplete = motionScenes.length > 0 && motionScenes.every((scene) =>
-    narrativeRoles.some(option => option.value === filmDraft.savedValues[scene.id + ":role"])
-      && motionArchetypes.some(option => option.value === filmDraft.savedValues[scene.id + ":archetype"]));
+  const missingSavedSceneIntents = motionScenes.filter(scene => firstMissingSceneIntentField(filmDraft.savedValues, scene.id)).length;
+  const renderIntentsComplete = motionScenes.length > 0 && missingSavedSceneIntents === 0;
   const filmFields: Record<string, RecipeFieldDescription> = Object.fromEntries(project.scenes.flatMap(scene => {
     const visible = motionScenes.some(item => item.id === scene.id);
     return [
@@ -648,6 +660,19 @@ export default function DeliveryProfiles({
       [scene.id + ":archetype", { label: scene.name + " motion archetype", ...(visible ? { controlId: "film-" + selected?.id + "-" + scene.id + "-archetype" } : {}) }],
     ];
   }));
+  const openSceneSetup = () => {
+    const heading = sceneSetupHeading.current;
+    if (!heading) return;
+    sceneSetupOrigin.current = sceneSetupScope;
+    const field = motionScenes.map(scene => firstMissingSceneIntentField(filmDraft.values, scene.id))
+      .find(candidate => candidate !== null);
+    const controlId = field ? filmFields[field]?.controlId : null;
+    const control = controlId ? document.getElementById(controlId) as HTMLSelectElement | null : null;
+    const save = saveSceneSetup.current;
+    const target = control && !control.disabled ? control
+      : !field && save?.getAttribute("aria-disabled") === "false" ? save : heading;
+    revealDeliverySection(target);
+  };
   const nativePaletteReady = useMemo(() => {
     const names = new Set(project.visual_language.palette.map((token) => token.name.toLowerCase()));
     return (names.has("text") || names.has("ink")) &&
@@ -1607,6 +1632,17 @@ export default function DeliveryProfiles({
       renderResume.onResumed();
     }
   }, [renderResume, checkSavedAttempt, savedAttempt]);
+  useLayoutEffect(() => {
+    if (!sceneSetupReturn) return;
+    const { receipt, scope, launcher } = sceneSetupReturn;
+    if (scope === sceneSetupScope && project.revision < receipt.revision && document.activeElement === launcher) return;
+    setSceneSetupReturn(null);
+    if (scope !== sceneSetupScope || !sameProjectRevision(project, receipt) || document.activeElement !== launcher) return;
+    const check = filmCheckButton.current;
+    const target = check && !check.disabled ? check : renderSection.current;
+    if (target) revealDeliverySection(target);
+  }, [project, sceneSetupReturn, sceneSetupScope]);
+
   const masterSection = mixedRendererCut ? hybridMasterSectionId : "delivery-master";
 
   useEffect(() => {
@@ -2116,6 +2152,15 @@ export default function DeliveryProfiles({
                 </button>}
               </header>
 
+              {motionScenes.length > 0 && <div className="delivery-scene-setup">
+                {missingSavedSceneIntents > 0 && <p id="delivery-scene-setup-status">{missingSavedSceneIntents === 1
+                  ? "1 Motion Canvas scene needs" : missingSavedSceneIntents + " Motion Canvas scenes need"} a role or motion archetype.</p>}
+                <button type="button" className={missingSavedSceneIntents > 0 ? "button button-primary compact" : "button compact"}
+                  onClick={openSceneSetup}
+                  aria-describedby={missingSavedSceneIntents > 0 ? "delivery-scene-setup-status" : undefined}>
+                  {missingSavedSceneIntents > 0 ? "Complete scene setup" : "Review scene setup"}
+                </button>
+              </div>}
               <div className="delivery-render-controls">
                 <div className="delivery-editor-actions delivery-render-actions">
                   <button
@@ -2157,7 +2202,8 @@ export default function DeliveryProfiles({
                   </button>
                 </div>
                 <div className="delivery-render-status" role="status" aria-atomic="true">
-                  {!useProjectionReason && (!firstRenderReady || (admissionReady && !renderError && !originalRender && !currentMotion)) && (
+                  {!useProjectionReason && !(missingSavedSceneIntents > 0 && firstRenderGate.code === "SCENE_INTENT_INCOMPLETE")
+                    && (!firstRenderReady || (admissionReady && !renderError && !originalRender && !currentMotion)) && (
                     <div className={"delivery-truth-note " + (firstRenderReady ? "" : "warning")}
                       role="group" aria-label="First native production readiness">
                       {firstRenderReady
@@ -2388,7 +2434,7 @@ export default function DeliveryProfiles({
               <div className="portable-project">
                 <header className="portable-heading">
                   <div>
-                    <strong>Scene intent</strong>
+                    <h3 ref={sceneSetupHeading} className="delivery-scene-setup-heading" tabIndex={-1}>Scene intent</h3>
                     {!renderIntentsComplete && <span>Choose a role and archetype for each scene.</span>}
                   </div>
                   {(filmDraftBlocked || !renderIntentsComplete) && <span className="status-pill status-unknown">
@@ -2433,6 +2479,12 @@ export default function DeliveryProfiles({
                   );
                 })}
                 <RecipeDraftReview controller={filmDraft} title="Scene intent" revision={project.revision}
+                  saveButtonRef={saveSceneSetup}
+                  onOriginalSaved={(receipt, launcher) => {
+                    if (sceneSetupOrigin.current !== sceneSetupScope) return;
+                    sceneSetupOrigin.current = null;
+                    setSceneSetupReturn({ receipt, scope: sceneSetupScope, launcher });
+                  }}
                   onDraftAction={noteNativeInput}
                   fields={filmFields} saveLabel="Save scene intent" clearLabel="Clear saved scene intent"
                   hasSavedGroup={Object.values(filmDraft.savedValues).some(Boolean)}

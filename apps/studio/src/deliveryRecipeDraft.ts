@@ -651,6 +651,7 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
       session.message = "Saved recipe at revision r" + receipt.revision + "."
         + (recipeHasWork(acknowledged) ? " Your later typing is still retained." : "");
       replace(session, acknowledged);
+      if (!recipeHasWork(acknowledged)) return receipt;
     } catch (failure) {
       const diagnostic = explain(failure);
       session.error = diagnostic; replace(session, retainRecipeFailure(session.state, id, diagnostic));
