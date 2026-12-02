@@ -353,7 +353,7 @@ def main():
     return observe_first_use(source, run, ROOT, app, ROOT / "ci-evidence/macos-dmg-smoke.json", output)
 
 
-def observe_first_use(source, run, product, app, inspected, output, *, provenance=None):
+def observe_first_use(source, run, product, app, inspected, output, *, provenance=None, cold_window=None):
     result = {"schema": "motionwright.macos-installed-first-use/1",
               "source_sha": source, "run_id": run, "run_attempt": 1, "status": "NOT_VERIFIED",
               "human_install_acceptance": "NOT_RUN", "release_published": False}
@@ -417,6 +417,7 @@ def observe_first_use(source, run, product, app, inspected, output, *, provenanc
         })
 
         stage = "launch_cold"
+        cold_timeout = None
         second_ax = Accessibility()
         try:
             with launch(app, binary, editor_pid_executable) as (second_pid, guard):
@@ -425,7 +426,21 @@ def observe_first_use(source, run, product, app, inspected, output, *, provenanc
                 second_ax.attach(second_pid)
                 stage = "observe_reopened_project"
                 ui = EditorUI(second_ax, guard)
-                observe_cold_reopen(ui, guard, result)
+                try:
+                    observe_cold_reopen(ui, guard, result)
+                except TimeoutError as error:
+                    if cold_window is None:
+                        raise
+                    cold_timeout = error
+                    try:
+                        result["cold_window"] = {"status": "REVIEW_REQUIRED", **cold_window(second_pid, guard)}
+                    except (OSError, ValueError, TimeoutError, subprocess.SubprocessError) as capture_error:
+                        detail = str(capture_error)
+                        result["cold_window"] = {
+                            "status": "UNAVAILABLE",
+                            "error": (detail if re.fullmatch(r"macos_retained_[a-z_]+", detail)
+                                      else type(capture_error).__name__),
+                        }
         finally:
             second_ax.close()
         stage = "verify_reopened_sqlite"
@@ -433,7 +448,11 @@ def observe_first_use(source, run, product, app, inspected, output, *, provenanc
         persistence = attest_persistence(initial, reopened)
         require(regular_file(binary, 512 * 1024 * 1024)["sha256"] == result["binary_sha256"]
                 and admit_checkout(product, source) == cohort, "macos_first_use_original_changed")
-        result.update(status="PASS", persistence=persistence)
+        result["persistence"] = persistence
+        if cold_timeout is not None:
+            stage = "observe_reopened_project"
+            raise cold_timeout
+        result["status"] = "PASS"
         return 0
     except (ValueError, OSError, TimeoutError, subprocess.SubprocessError, KeyError, TypeError) as error:
         result.update(failed_stage=stage, error_kind=type(error).__name__)

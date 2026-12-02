@@ -111,12 +111,41 @@ def prepare_app(members, work):
     return app
 
 
+def capture_window(probe, output, pid, guard):
+    guard()
+    image = output / "cold-window.png"
+    pending = output / "cold-window.unverified.png"
+    require(not os.path.lexists(image) and not os.path.lexists(pending), "macos_retained_window_image_exists")
+    result = subprocess.run(
+        [str(probe), str(pid), str(pending)], capture_output=True, timeout=15, check=False)
+    guard()
+    require(result.returncode != 2, "macos_retained_screen_capture_unavailable")
+    require(result.returncode == 0 and 0 < len(result.stdout) <= 4096,
+            "macos_retained_window_capture_failed")
+    receipt = json.loads(result.stdout)
+    require(set(receipt) == {"pid", "window_id", "width", "height"} and receipt["pid"] == pid
+            and type(receipt["window_id"]) is int and receipt["window_id"] > 0
+            and all(type(receipt[key]) is int and 1 <= receipt[key] <= 1600
+                    for key in ("width", "height")), "macos_retained_window_identity")
+    identity = regular_file(pending, 8 * 1024 * 1024)
+    with pending.open("rb") as stream:
+        header = stream.read(24)
+        require(header[:16] == bytes.fromhex("89504e470d0a1a0a0000000d49484452")
+                and int.from_bytes(header[16:20], "big") == receipt["width"]
+                and int.from_bytes(header[20:24], "big") == receipt["height"],
+                "macos_retained_window_format")
+    os.link(pending, image, follow_symlinks=False)
+    pending.unlink()
+    return {**receipt, "image": identity}
+
+
 def main():
     head, run = admit_runner(os.environ, platform.system(), platform.machine())
     workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
     require(ROOT == workspace / "observer", "macos_retained_observer_checkout_path")
     source_observation(ROOT, head, (WORKFLOW, "tooling/macos_retained_first_use.py",
-                                    "tooling/macos_installed_first_use.py"))
+                                    "tooling/macos_installed_first_use.py",
+                                    "tooling/macos_candidate_window.swift"))
     product = workspace / "product"
     source_observation(product, PRODUCT_SOURCE, ("SOURCE_LOCK.json",))
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
@@ -152,7 +181,10 @@ def main():
                                       "error_kind": type(error).__name__})
         print(f"Retained macOS candidate intake stopped ({type(error).__name__})", file=sys.stderr)
         return 1
-    return observe_first_use(PRODUCT_SOURCE, run, product, app, smoke, output, provenance=provenance)
+    probe = temp / "motionwright-candidate-window"
+    return observe_first_use(
+        PRODUCT_SOURCE, run, product, app, smoke, output, provenance=provenance,
+        cold_window=lambda pid, guard: capture_window(probe, output, pid, guard))
 
 
 if __name__ == "__main__":
