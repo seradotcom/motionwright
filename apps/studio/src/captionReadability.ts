@@ -184,6 +184,17 @@ export function inspectCaptionReadability(
         "Caption segment has negative or non-increasing exact source timestamps.",segment);
       continue;
     }
+    if (segment.alignment.kind === "unknown") {
+      flag("UNKNOWN_ALIGNMENT", "block",
+        "Resolve unknown timing for the selected voice before deciding whether the cue belongs to this cut.", segment);
+      continue;
+    }
+    if (segment.alignment.kind === "measured" &&
+        segment.alignment.source_sha256 !== matchingVoice?.source_sha256) {
+      flag("STALE_MEASURED_SOURCE", "block",
+        "Measured alignment does not match the currently admitted voice source digest.", segment);
+      continue;
+    }
     let retainedStart=from,retainedEnd=to;
     if(reflow) {
       const intersecting=windows.filter(window=>
@@ -216,14 +227,6 @@ export function inspectCaptionReadability(
     }
     if(!segment.text.trim())
       flag("EMPTY_CAPTION","block","Caption text is blank.",segment,from);
-    if(segment.alignment.kind==="unknown")
-      flag("UNKNOWN_ALIGNMENT","block",
-        "Caption timestamps have no admitted manual or measured alignment.",segment,from);
-    if(segment.alignment.kind==="measured" && (
-      !matchingVoice ||
-      segment.alignment.source_sha256!==matchingVoice.source_sha256))
-      flag("STALE_MEASURED_SOURCE","block",
-        "Measured alignment does not match the currently admitted voice source digest.",segment,from);
     const duration=sub(retainedEnd,retainedStart);
     if(compare(duration,{n:3n,d:4n})<0)
       flag("BRIEF_DISPLAY","review",
@@ -243,6 +246,9 @@ export function inspectCaptionReadability(
       flag("FAST_READING","review",
         "Source text exceeds 20 non-whitespace Unicode code points per second; verify natural-language reading speed.",segment,from);
     timed.push({segment,start:retainedStart,end:retainedEnd});
+  }
+  if (matching.length > 0 && omitted === matching.length) {
+    flag("NO_CUES_IN_CUT", "block", "The selected delivery cut contains no timed caption cues.");
   }
   timed.sort((a,b)=>compare(a.start,b.start));
   for(let i=1;i<timed.length;i++) {

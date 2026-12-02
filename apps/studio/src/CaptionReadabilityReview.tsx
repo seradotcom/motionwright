@@ -1,6 +1,5 @@
 import { AlertTriangle, BookOpenText, CircleHelp, FileText, ShieldAlert } from "lucide-react";
-import { useMemo } from "react";
-import { inspectCaptionReadability } from "./captionReadability";
+import type { CaptionReadabilityReport } from "./captionReadability";
 import type { DeliverableProfile, Project } from "./types";
 import "./caption-readability.css";
 
@@ -9,7 +8,7 @@ const LABEL:Record<string,string>={
   VOICE_TRANSCRIPT_MISSING:"Voice transcript missing",
   VOICE_SOURCE_NOT_ADMITTED:"Voice source not found",
   UNKNOWN_CUT_SCENE:"Missing cut scene", DUPLICATE_CUT_SCENE:"Duplicate scene",
-  REORDERED_CUT:"Cut order", EMPTY_CUT:"Empty cut",
+  REORDERED_CUT:"Cut order", EMPTY_CUT:"Empty cut", NO_CUES_IN_CUT:"No cues in cut",
   INVALID_TIMING:"Invalid time", CROSSES_CUT:"Cut boundary",
   OUTSIDE_SCENES:"Outside scene", EMPTY_CAPTION:"Empty caption",
   UNKNOWN_ALIGNMENT:"Unknown alignment", STALE_MEASURED_SOURCE:"Voice source changed",
@@ -21,15 +20,11 @@ const LABEL:Record<string,string>={
 };
 
 export default function CaptionReadabilityReview({
-  project, profile, saved, onOpenAudio,
+  project, profile, saved, report, onOpenAudio,
 }:{
   project:Project; profile:DeliverableProfile;
-  saved:DeliverableProfile|null; onOpenAudio:()=>void;
+  saved:DeliverableProfile|null; report:CaptionReadabilityReport|null; onOpenAudio:()=>void;
 }) {
-  const report=useMemo(()=>{
-    try {return inspectCaptionReadability(project,profile);}
-    catch {return null;}
-  },[project,profile]);
   const dirty=!!saved && JSON.stringify(profile)!==JSON.stringify(saved);
   const verdict=report?.verdict==="CAPTIONS_DISABLED"?"Disabled":
     report?.verdict==="STRUCTURAL_BLOCKERS"?"Needs correction":

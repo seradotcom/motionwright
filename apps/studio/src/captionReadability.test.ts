@@ -167,6 +167,34 @@ describe("source-bound caption legibility preflight",()=>{
     expect(result.selectedSegments).toBe(2);
     expect(result.verdict).toBe("NO_AUTOMATED_FLAGS");
   });
+
+  it("requires timing authority for every cue before deciding what the cut omits", () => {
+    const {project,profile,segment}=fixture();
+    profile.included_scene_ids=[project.scenes[1].id];
+    const kept=segment("kept",8,10,"One retained caption");
+    const excluded=segment("excluded",1,3,"A cue with nominal times outside the cut");
+    const cases: [TranscriptSegment["alignment"], string][] = [
+      [{kind:"unknown"}, "UNKNOWN_ALIGNMENT"],
+      [{kind:"measured",engine:"fixture",source_sha256:"a".repeat(64),confidence_millis:900},
+        "STALE_MEASURED_SOURCE"],
+    ];
+    for (const [alignment, code] of cases) {
+      project.audio.transcript=[{...excluded,alignment},kept];
+      const report=inspectCaptionReadability(project,profile);
+      expect(report).toMatchObject({verdict:"STRUCTURAL_BLOCKERS",inspectedSegments:1,omittedSegments:0});
+      expect(report.findings).toContainEqual(expect.objectContaining({code,segmentId:excluded.id}));
+    }
+  });
+
+  it("blocks a requested sidecar when the cut retains no known cues", () => {
+    const {project,profile,segment}=fixture();
+    profile.included_scene_ids=[project.scenes[1].id];
+    project.audio.transcript=[segment("excluded",1,3,"A known cue before the delivered scene")];
+    const report=inspectCaptionReadability(project,profile);
+    expect(report).toMatchObject({verdict:"STRUCTURAL_BLOCKERS",inspectedSegments:0,omittedSegments:1});
+    expect(report.findings).toContainEqual(expect.objectContaining({code:"NO_CUES_IN_CUT",severity:"block"}));
+  });
+
   it("does not overlap distant source segments that become adjacent after scene rebase",()=>{
     const {project,profile,segment}=fixture();
     profile.included_scene_ids=[project.scenes[1].id,project.scenes[3].id];
