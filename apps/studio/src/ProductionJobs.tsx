@@ -154,6 +154,15 @@ function JobRow({
       ? String(job.progress.completed)
       : job.progress.completed + " / " + job.progress.total
     : null;
+  const originalProviderObserved = ownerObservation?.broker_observed === true
+    && ownerObservation.provider_generation_matches_original_start;
+  const observedState = originalProviderObserved ? ownerObservation.provider_state : "unknown";
+  const observedTerminal = observedState === "succeeded_unverified"
+    || observedState === "failed_unverified" || observedState === "cancelled_unverified";
+  const receiptTerminal = job.state === "succeeded" || job.state === "failed" || job.state === "cancelled";
+  const cancellationSettled = observedTerminal || receiptTerminal
+    || cancelDisposition === "cancelled" || cancelDisposition === "finished";
+  const pendingDisposition = cancelDisposition === "requested" || cancelDisposition === "outcome_unknown";
 
   return (
     <div className="jobs-ledger-row" role="row">
@@ -171,9 +180,10 @@ function JobRow({
       <div role="cell">
         <span className={"job-state job-state-" + job.state}>
           <StateMark state={job.state} />
+          {observedTerminal && !receiptTerminal && "Saved receipt · "}
           {stateLabels[job.state]}
         </span>
-        {job.cancellation_requested && job.state !== "cancelled" && (
+        {job.cancellation_requested && !cancellationSettled && !cancelDisposition && (
           <span className="job-secondary-state">Cancellation is not confirmed</span>
         )}
         {desktopMode && job.applicability === "current"
@@ -193,7 +203,7 @@ function JobRow({
             {cancelPending ? "Waiting for confirmation…" : "Request render cancellation"}
           </button>
         )}
-        {cancelDisposition && (
+        {cancelDisposition && !(pendingDisposition && cancellationSettled) && (
           <span role="status" className="job-secondary-state">{motionCancelLabels[cancelDisposition]}</span>
         )}
         {desktopMode && onCloseMlt && canCloseMlt(job) && (
@@ -211,8 +221,8 @@ function JobRow({
         {ownerObservation && (
           <span role="status" aria-label="Original native job status observation"
             className="job-secondary-state">
-            Broker observation: {ownerObservation.provider_state.replaceAll("_", " ")}.
-            {ownerObservation.broker_observed
+            Broker observation: {observedState.replaceAll("_", " ")}.
+            {originalProviderObserved
               ? " Original provider generation and job identity matched."
               : ownerObservation.diagnostic === "original_connection_changed"
                 ? " Select the original Semwright connection to check this job."

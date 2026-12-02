@@ -197,8 +197,10 @@ for (const result of ["requested", "lost", "declined"] as const) {
             String(Number(sessionStorage.getItem("fixture-status-invokes") ?? "0") + 1));
           return {
             schema: "motionwright.v01-owner-native-status/1", job_ref: original.job_ref,
-            provider_state: "rendering", diagnostic: "original_native_job_status_read_only",
-            provider_generation_matches_original_start: true, source_authority_checked: true,
+            provider_state: sessionStorage.getItem("fixture-original-provider-state") ?? "rendering",
+            diagnostic: "original_native_job_status_read_only",
+            provider_generation_matches_original_start: sessionStorage.getItem("fixture-foreign-provider-generation") !== "true",
+            source_authority_checked: true,
             broker_observed: true, read_only: true,
             native_result_verified: false, output_bytes_verified: false, automatic_retry_permitted: false,
           };
@@ -216,6 +218,23 @@ for (const result of ["requested", "lost", "declined"] as const) {
     if (result === "requested") {
       await expect(row).toContainText("CANCEL REQUESTED");
       await expect(row).not.toContainText("CANCELLED");
+      await expect(cancel).toHaveCount(0);
+      await expect(row).toContainText("The original renderer has not confirmed termination.");
+      await page.evaluate(() => {
+        sessionStorage.setItem("fixture-original-provider-state", "cancelled_unverified");
+        sessionStorage.setItem("fixture-foreign-provider-generation", "true");
+      });
+      const checkStatus = row.getByRole("button", { name: "Check original native job status" });
+      const observation = row.getByRole("status", { name: "Original native job status observation" });
+      await checkStatus.click();
+      await expect(observation).toContainText("Broker observation: unknown.");
+      await expect(row).toContainText("The original renderer has not confirmed termination.");
+      await page.evaluate(() => sessionStorage.removeItem("fixture-foreign-provider-generation"));
+      await checkStatus.click();
+      await expect(observation).toContainText("cancelled unverified");
+      await expect(row).toContainText("Saved receipt · CANCEL REQUESTED");
+      await expect(row).not.toContainText("The original renderer has not confirmed termination.");
+      await expect(row).not.toContainText("Cancellation is not confirmed");
       await expect(cancel).toHaveCount(0);
       await page.evaluate(() => sessionStorage.setItem("fixture-runtime-state", "cancelled"));
       await page.getByRole("button", { name: "Refresh production receipts" }).click();
