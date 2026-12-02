@@ -1,4 +1,4 @@
-import { assertEditorialReceipt, editorialFieldBase, narrativeEditingScope, narrativeEditingSource, narrativeEditingState,
+import { assertAcyclicEditorialRelation, assertEditorialReceipt, editorialFieldBase, narrativeEditingScope, narrativeEditingSource, narrativeEditingState,
   sameEditorialValue } from "./narrativeEditing";
 import type { NarrativeEditingChange, NarrativeEditSource } from "./narrativeEditing";
 import type { Project, ProjectEvent } from "./types";
@@ -280,6 +280,9 @@ export function prepareEditorialSubmission(session: EditorialSession, project: P
     throw new Error("UNKNOWN is retained. Read the current project/history before creating a separate explicit operation.");
   for (const key of usedFields) if (editorialFieldConflict(session.draft, project, key)) throw new Error("Saved editorial input changed: " + key + ". Compare and choose its base explicitly.");
   if (change.type === "edit_narrative" && !sameEditorialValue(change.expected, narrativeEditingSource(project))) throw new Error("Editorial source changed before submission.");
+  if (change.type === "edit_narrative" && change.edit.kind === "upsert_relation") {
+    assertAcyclicEditorialRelation(narrativeEditingState(project).relations, change.edit.relation);
+  }
   const sentFields: Record<string, EditorialField> = {};
   for (const key of usedFields) if (session.draft.fields[key]) sentFields[key] = { ...session.draft.fields[key] };
   const pending: EditorialPending = { id, source: narrativeEditingSource(project), changeJson: JSON.stringify(change), sentFields,

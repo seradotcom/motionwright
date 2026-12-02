@@ -6,6 +6,37 @@ export type NarrativeRealizationTarget = { kind: "scene"; scene_id: string }
   | { kind: "scene_beat"; scene_id: string; scene_beat_id: string };
 export interface NarrativeRealizationBinding { id: string; beat_id: string; target: NarrativeRealizationTarget }
 export interface NarrativeRelation { id: string; from_beat_id: string; to_beat_id: string; kind: "precedes" | "adjacent"; reason: string }
+/** Check the direction of a new or moved editorial edge without changing its saved order. */
+export function assertAcyclicEditorialRelation(relations: NarrativeRelation[], proposed: NarrativeRelation): void {
+  if (relations.some(edge => edge.id === proposed.id
+    && edge.from_beat_id === proposed.from_beat_id && edge.to_beat_id === proposed.to_beat_id)) return;
+  const outgoing = new Map<string, NarrativeRelation[]>();
+  for (const edge of relations) {
+    if (edge.id === proposed.id) continue;
+    const neighbors = outgoing.get(edge.from_beat_id) ?? [];
+    neighbors.push(edge);
+    outgoing.set(edge.from_beat_id, neighbors);
+  }
+  const queue = [proposed.to_beat_id];
+  const visited = new Set(queue);
+  const predecessor = new Map<string, NarrativeRelation>();
+  for (let i = 0; i < queue.length; i++) {
+    const beat = queue[i];
+    if (beat === proposed.from_beat_id) {
+      const path = [];
+      for (let edge = predecessor.get(beat); edge; edge = predecessor.get(edge.from_beat_id)) path.push(edge.id);
+      path.push(proposed.id);
+      throw new Error("Editorial relation cycle: " + path.reverse().join(" → "));
+    }
+    for (const edge of outgoing.get(beat) ?? []) {
+      if (visited.has(edge.to_beat_id)) continue;
+      visited.add(edge.to_beat_id);
+      predecessor.set(edge.to_beat_id, edge);
+      queue.push(edge.to_beat_id);
+    }
+  }
+}
+
 export interface NarrativeMinimumHold { beat_id: string; duration: RationalTime }
 export interface EditorialScriptApproval {
   id: string; script_id: string; script_version: number; script_sha256: string;

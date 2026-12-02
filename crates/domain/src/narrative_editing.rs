@@ -5,7 +5,7 @@
 //! guarded Change::SetSceneDuration as every other authoritative edit.
 use crate::*;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub const NARRATIVE_EDITING_VERSION: u32 = 1;
 pub const MAX_EDITORIAL_SCRIPT_BYTES: usize = 128_000;
@@ -115,6 +115,55 @@ impl NarrativeRelation {
         })
     }
 }
+fn require_acyclic_relation(
+    relations: &[NarrativeRelation],
+    proposed: &NarrativeRelation,
+) -> Result<()> {
+    if relations.iter().any(|previous| {
+        previous.id == proposed.id
+            && previous.from_beat_id == proposed.from_beat_id
+            && previous.to_beat_id == proposed.to_beat_id
+    }) {
+        return Ok(());
+    }
+
+    // Both adjacency and precedence require the from-beat to come first.
+    // Only the proposed endpoints can introduce a new cycle. The old edge is
+    // absent when its ID is reused to replace it.
+    let mut outgoing = BTreeMap::<Uuid, Vec<&NarrativeRelation>>::new();
+    for edge in relations.iter().filter(|edge| edge.id != proposed.id) {
+        outgoing.entry(edge.from_beat_id).or_default().push(edge);
+    }
+    let start = proposed.to_beat_id;
+    let mut queue = VecDeque::from([start]);
+    let mut visited = BTreeSet::from([start]);
+    let mut predecessor = BTreeMap::new();
+    while let Some(beat) = queue.pop_front() {
+        if beat == proposed.from_beat_id {
+            let mut current = beat;
+            let mut path = Vec::new();
+            while let Some((previous, relation)) = predecessor.get(&current).copied() {
+                path.push(relation);
+                current = previous;
+            }
+            path.push(proposed.id);
+            path.reverse();
+            let ids = path.iter().map(Uuid::to_string).collect::<Vec<_>>();
+            return Err(DomainError::Invalid(format!(
+                "Editorial relation cycle: {}",
+                ids.join(" → ")
+            )));
+        }
+        for edge in outgoing.get(&beat).into_iter().flatten() {
+            if visited.insert(edge.to_beat_id) {
+                predecessor.insert(edge.to_beat_id, (beat, edge.id));
+                queue.push_back(edge.to_beat_id);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NarrativeMinimumHold {
@@ -1046,6 +1095,7 @@ impl Project {
             NarrativeEdit::UpsertRelation { relation } => {
                 self.narrative_beat_unlocked(relation.from_beat_id, &[LockKind::Content])?;
                 self.narrative_beat_unlocked(relation.to_beat_id, &[LockKind::Content])?;
+                require_acyclic_relation(&state.relations, relation)?;
                 if let Some(previous) = state
                     .relations
                     .iter_mut()
@@ -1395,6 +1445,69 @@ mod tests {
             },
         )
         .unwrap();
+    }
+
+    #[test]
+    fn editorial_rejects_an_impossible_order_and_names_its_cycle() {
+        let mut project = sample();
+        let ids: Vec<_> = project.narrative.beats.iter().map(|beat| beat.id).collect();
+        let first = project.narrative.editing.as_ref().unwrap().relations[0].clone();
+        let next = NarrativeRelation {
+            id: Uuid::now_v7(),
+            from_beat_id: ids[1],
+            to_beat_id: ids[2],
+            kind: NarrativeRelationKind::Precedes,
+            reason: "B explains C".into(),
+        };
+        edit(
+            &mut project,
+            NarrativeEdit::UpsertRelation {
+                relation: next.clone(),
+            },
+        )
+        .unwrap();
+        let mut closing = NarrativeRelation {
+            id: Uuid::now_v7(),
+            from_beat_id: ids[2],
+            to_beat_id: ids[0],
+            kind: NarrativeRelationKind::Precedes,
+            reason: "A cycle cannot be scheduled".into(),
+        };
+        let saved = project.clone();
+        let error = edit(
+            &mut project,
+            NarrativeEdit::UpsertRelation {
+                relation: closing.clone(),
+            },
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("{} → {} → {}", closing.id, first.id, next.id))
+        );
+        assert_eq!(project, saved);
+
+        // Reversing the stored edge removes it before testing the new order.
+        closing.id = first.id;
+        closing.from_beat_id = ids[1];
+        edit(
+            &mut project,
+            NarrativeEdit::UpsertRelation {
+                relation: closing.clone(),
+            },
+        )
+        .unwrap();
+        let persisted: Project =
+            serde_json::from_slice(&serde_json::to_vec(&project).unwrap()).unwrap();
+        assert!(
+            persisted
+                .narrative
+                .editing
+                .unwrap()
+                .relations
+                .contains(&closing)
+        );
     }
 
     #[test]
