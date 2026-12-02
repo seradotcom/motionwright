@@ -82,6 +82,79 @@ test("Storyboard displays only a scoped saved preview with its source revision",
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+revision);
 });
 
+test("Storyboard reports reordered transitions and retains the declared shared appearance", async ({ page }, info) => {
+  const { id, generation, active_branch, revision, scenes, deliverables } = fixtureBootstrap.project;
+  const [previous, selected, later] = scenes;
+  const boundaryId = randomUUID();
+  const predecessorId = randomUUID();
+  const source = {
+    project_id: id, generation, branch_id: active_branch, authored_revision: revision,
+    deliverable_profile_id: deliverables[0].id, dependencies_sha256: "a".repeat(64),
+    film_options: { frame_rate: { num: 30, den: 1 }, font_family: "Inter", mono_font_family: "Inter", role: "hook", archetype: "statement" },
+  };
+  const declarations = [
+    {
+      version: 1, id: predecessorId, scene_id: previous.id, input: { kind: "self_contained" },
+      definition: { kind: "explicit", source, entry: { nodes: previous.nodes, camera: previous.camera, assets: [] },
+        exit: { nodes: previous.nodes, camera: previous.camera, assets: [] } },
+    },
+    {
+      version: 1, id: boundaryId, scene_id: selected.id,
+      input: { kind: "predecessor", scene_id: previous.id, boundary_id: predecessorId, exit_sha256: "b".repeat(64),
+        appearances: [{ predecessor_node_id: previous.nodes[0].id, successor_node_id: selected.nodes[0].id }] },
+      definition: { kind: "explicit", source, entry: { nodes: selected.nodes, camera: selected.camera, assets: [] },
+        exit: { nodes: selected.nodes, camera: selected.camera, assets: [] } },
+    },
+  ];
+  const initial = structuredClone(fixtureBootstrap.project);
+  initial.locks = [];
+  initial.schema_version = 2;
+  await page.route("**/src/fixture.ts*", async route => {
+    const response = await route.fetch(), body = await response.text();
+    await route.fulfill({ response, body: body + "\nfixtureBootstrap.project = " + JSON.stringify({
+      ...initial,
+      production_design: { plan: null, heroes: [], capsules: [], scene_boundaries: declarations },
+    }) + ";\n" });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Storyboard", exact: true }).click();
+  const card = page.locator(".story-card").filter({ hasText: selected.name });
+  await card.click();
+  await expect(page.getByRole("region", { name: "Scene order impact" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Move selected scene later" }).click();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (revision + 1));
+  const impact = page.getByRole("region", { name: "Scene order impact" });
+  await expect(impact).toContainText(selected.name + " · " + previous.name + " → " + later.name);
+  await expect(impact).toContainText("Continuity needs review");
+  await expect(impact).toContainText(previous.nodes[0].name + " → " + selected.nodes[0].name);
+  await page.setViewportSize({ width: 860, height: 900 });
+  expect(await impact.evaluate(region => region.scrollWidth <= region.clientWidth)).toBe(true);
+  await impact.screenshot({ path: info.outputPath("storyboard-order-impact-860.png") });
+  const saved = await page.evaluate(async () => {
+    const path = "/src/api.ts";
+    return (await (await import(path)).bootstrap()).project as import("../src/types").Project;
+  });
+  expect(saved.production_design?.scene_boundaries).toEqual(declarations);
+  expect(saved.reviews.map(review => review.id)).toEqual(initial.reviews.map(review => review.id));
+  expect(saved.scenes.map(scene => scene.id)).toEqual([previous.id, later.id, selected.id, ...scenes.slice(3).map(scene => scene.id)]);
+
+  await page.unroute("**/src/fixture.ts*");
+  await page.route("**/src/fixture.ts*", async route => {
+    const response = await route.fetch(), body = await response.text();
+    await route.fulfill({ response, body: body + "\nfixtureBootstrap.project = " + JSON.stringify(saved) + ";\n" });
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Storyboard", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Scene order impact" })).toContainText("Continuity needs review");
+  await expect(page.getByRole("region", { name: "Scene order impact" })).toContainText(previous.nodes[0].name + " → " + selected.nodes[0].name);
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await card.click();
+  await page.getByRole("button", { name: "Move selected scene earlier" }).click();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (revision + 2));
+  await expect(impact.getByText("Continuity needs review", { exact: true })).toHaveCount(0);
+  await expect(impact.getByText("Changed incoming transitions", { exact: true })).toBeVisible();
+});
+
 test("project heading and revision remain visible in compact editor windows", async ({ page }, testInfo) => {
   await page.goto("/");
   const header = page.locator(".command-bar");

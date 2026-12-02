@@ -8,6 +8,7 @@ import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import { audioReviewScope, audioSampleToProject, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
 import SceneInspector from "./SceneInspector";
+import { sceneOrderChanges, StoryboardOrderImpact, type SceneOrderChange } from "./StoryboardOrderImpact";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { addTimelineTime, formatBeatTime, subtractTimelineTime } from "./sceneBeatTiming";
 import { compareBeatTimelineTime } from "./sceneBeatTimeline";
@@ -745,6 +746,7 @@ function StoryboardView({
   mode,
   onEditTiming,
   profile,
+  orderChanges,
 }: {
   project: Project;
   selectedSceneId: string | null;
@@ -753,6 +755,7 @@ function StoryboardView({
   mode: TimecodeMode;
   onEditTiming: () => void;
   profile: Project["deliverables"][number] | null;
+  orderChanges: readonly SceneOrderChange[];
 }) {
   const previewKey = JSON.stringify([project.id, project.generation, project.active_branch, project.revision, profile?.id]);
   const [retained, setRetained] = useState<{ key: string; frames: ReadonlyMap<string, StoryboardFrame> } | null>(null);
@@ -776,6 +779,7 @@ function StoryboardView({
         <button className="secondary-button" disabled={!selectedSceneId} onClick={onEditTiming}>Edit beat timeline</button>
         <span className="count-label">{project.scenes.length} scenes</span>
       </header>
+      <StoryboardOrderImpact project={project} changes={orderChanges} />
       <div className="storyboard-strip">
         {project.scenes.map((scene, index) => {
           const frame = frames?.get(scene.id);
@@ -1646,6 +1650,7 @@ export default function App() {
     setView(accepted);
   }, []);
   const [workspace, setWorkspace] = useState<Workspace>("Timeline");
+  const [orderImpact, setOrderImpact] = useState<{ scope: string; revision: number; changes: SceneOrderChange[] } | null>(null);
   const [timelineEditorRequest, setTimelineEditorRequest] = useState<TimelineEditorRequest | null>(null);
   const [craftAudioRequest, setCraftAudioRequest] = useState<{scope:string;target:CraftAudioTarget}|null>(null);
   const consumeCraftAudioRequest = useCallback(() => setCraftAudioRequest(null), []);
@@ -2125,11 +2130,15 @@ export default function App() {
   const commit = useCallback(async (change: Change) => {
     setError(null);
     try {
-      await commitRequired(change);
+      const saved = await commitCamera(change);
+      if (change.type === "move_scene" && boot) {
+        setOrderImpact({ scope: timelineSelectionScope(saved), revision: saved.revision,
+          changes: sceneOrderChanges(boot.project.scenes, saved.scenes) });
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
-  }, [commitRequired]);
+  }, [boot, commitCamera]);
 
   // Brief retains the original rejected outcome for recovery and also reports
   // it in the shared project notice. Reporting never acknowledges or retries it.
@@ -2396,7 +2405,8 @@ export default function App() {
           onClose={()=>setBeatTimelineOpen(false)} playhead={playhead} rate={timebaseRate} onSeek={seekTo}
           request={timelineEditorRequest} onRequestHandled={consumeTimelineEditorRequest}/>
           : <StoryboardView project={project} selectedSceneId={selectedSceneId} onSelect={selectScene} profile={selectedProfile}
-            rate={timebaseRate} mode={displayMode} onEditTiming={()=>setBeatTimelineOpen(true)} />;
+            rate={timebaseRate} mode={displayMode} onEditTiming={()=>setBeatTimelineOpen(true)}
+            orderChanges={orderImpact?.scope === timelineSelectionScope(project) && orderImpact.revision === project.revision ? orderImpact.changes : []} />;
       case "Production":
         return <ProductionDesignWorkspace timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest} project={project} scene={selectedScene} commit={commit} commitCamera={commitCamera}
           sourceServices={{
