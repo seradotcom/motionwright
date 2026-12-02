@@ -1465,7 +1465,7 @@ export default function DeliveryProfiles({
             </section>
 
             {!emptyCustomCut && <>
-              <VariantContinuityReview project={project} profile={draft} saved={selected} />
+              <VariantContinuityReview project={project} profile={draft} saved={selected} captionReport={captionReport} />
               <DeliveryVariantImpactReview project={project} draft={draft} saved={selected} />
               {selected && <DeliveryFamilyWorkbench key={JSON.stringify([project.id, project.generation, project.active_branch, project.revision, selected.id])}
                 project={project} source={selected} blocked={profileDraftBlocked || recipeDraftBlocked || busy !== null}

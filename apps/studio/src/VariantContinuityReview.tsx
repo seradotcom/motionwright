@@ -1,16 +1,18 @@
 import { useMemo } from "react";
 import { FileText, GitCompareArrows, ShieldAlert } from "lucide-react";
+import type { CaptionReadabilityReport } from "./captionReadability";
 import type { DeliverableProfile, Project } from "./types";
 import { inspectVariantContinuity } from "./variantContinuity";
 import "./variant-continuity.css";
 
-export default function VariantContinuityReview({project,profile,saved}:{
+export default function VariantContinuityReview({project,profile,saved,captionReport}:{
   project:Project;profile:DeliverableProfile;saved:DeliverableProfile|null;
+  captionReport:CaptionReadabilityReport|null;
 }) {
   const preview=useMemo(()=>{
-    try {return inspectVariantContinuity(project,profile);}
+    try {return inspectVariantContinuity(project,profile,captionReport);}
     catch {return null;}
-  },[project,profile]);
+  },[project,profile,captionReport]);
   if(!preview) return <section className="variant-continuity" aria-label="Narrative cut continuity review">
     <h3>Continuity not assessed</h3>
     <p className="variant-continuity-intro" role="status">The source data exceeded this bounded
@@ -34,7 +36,7 @@ export default function VariantContinuityReview({project,profile,saved}:{
     </header>
     <p className="variant-continuity-intro">
       {dirty?"Reviewing unsaved variant choices. ":"Reviewing the current delivery profile. "}
-      Missing source scenes, dropped authored claims and caption-boundary conflicts are surfaced before export.
+      Missing source scenes, dropped authored claims and caption timing conflicts are surfaced before export.
       The analysis does not generate images, grant a renderer or approve the narrative.
     </p>
     <div className="variant-continuity-metrics">

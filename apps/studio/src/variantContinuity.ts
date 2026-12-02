@@ -1,6 +1,7 @@
 /** Read-only narrative coverage and source trace for a delivery cut.
  * Editing and saving variants still use the canonical Semwright Native SDK.
  */
+import { inspectCaptionReadability, type CaptionReadabilityReport } from "./captionReadability";
 import type { DeliverableProfile, Project, RationalTime, Scene } from "./types";
 
 export type ContinuitySeverity = "block" | "review";
@@ -27,6 +28,10 @@ export interface VariantContinuityReview {
 type Fraction = {n:bigint;d:bigint};
 const integer = /^-?[0-9]+$/;
 const sourceDigest = /^[a-f0-9]{64}$/;
+const captionContinuityBlockers = new Set([
+  "SELECT_VOICE", "NO_TRANSCRIPT", "VOICE_TRANSCRIPT_MISSING", "INVALID_TIMING",
+  "UNKNOWN_ALIGNMENT", "STALE_MEASURED_SOURCE", "CROSSES_CUT", "NO_CUES_IN_CUT",
+]);
 function rational(value:RationalTime):Fraction {
   if(!integer.test(value.num)||!integer.test(value.den)||BigInt(value.den)<=0n)
     throw new Error("Invalid rational edit clock.");
@@ -50,7 +55,7 @@ function keptScenes(project:Project,profile:DeliverableProfile):Scene[] {
   return project.scenes.filter(s=>selected.has(s.id));
 }
 export function inspectVariantContinuity(
-  project:Project, profile:DeliverableProfile,
+  project:Project, profile:DeliverableProfile, captionReport?: CaptionReadabilityReport | null,
 ):VariantContinuityReview {
   if(project.scenes.length>4096 || project.brief.claims.length>1024 ||
      (project.production_design?.plan?.shots.length??0)>4096 ||
@@ -145,24 +150,25 @@ export function inspectVariantContinuity(
       flag("SCENE_DURATION","block","A retained scene has an invalid duration.",scene.id);
     total=add(total,duration);
   }
-  if(profile.captions && profile.included_scene_ids.length>0){
-    const transcript=profile.voice_track_id
-      ?project.audio.transcript.filter(s=>s.voice_track_id===profile.voice_track_id)
-      :project.audio.transcript;
-    if(transcript.length*retained.length>100_000)
-      flag("CAPTION_BUDGET","review","Transcript/cut review exceeds the inspection budget.");
-    else {
-      let partial=0;
-      for(const segment of transcript){
-        const from=rational(segment.start),to=rational(segment.end);
-        for(const scene of retained){
-          const start=rational(scene.start),end=add(start,rational(scene.duration));
-          if(cmp(from,end)<0 && cmp(to,start)>0 &&
-             (cmp(from,start)<0 || cmp(to,end)>0)){partial++;break;}
+  if (profile.captions) {
+    let report = captionReport;
+    if (report === undefined) {
+      try { report = inspectCaptionReadability(project, profile); }
+      catch { report = null; }
+    }
+    if (!report || report.projectId !== project.id || report.generation !== project.generation ||
+        report.revision !== project.revision || report.profileId !== profile.id ||
+        report.verdict === "CAPTIONS_DISABLED") {
+      flag("CAPTION_BUDGET", "review", "Caption source and timing are not assessed in this cut review.");
+    } else {
+      for (const finding of report.findings) {
+        if (captionContinuityBlockers.has(finding.code)) {
+          flag("CAPTION_" + finding.code, "block", finding.detail);
         }
       }
-      if(partial)flag("CAPTION_CROSSES_CUT","block",
-        partial+" transcript segment(s) cross retained scene boundaries; native caption reflow requires an explicit timing correction.");
+      if (report.findingsTruncated) {
+        flag("CAPTION_BUDGET", "review", "The bounded caption review omitted some findings. Review the transcript in Audio.");
+      }
     }
   }
   if(project.narrative.protected_sections.length)
