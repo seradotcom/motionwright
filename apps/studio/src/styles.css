@@ -5333,6 +5333,13 @@ select:focus {
   opacity: 1;
 }
 .deliver-view .portable-project .button { text-decoration: none; }
+.portable-inspection-review h3 { margin: 0; font-size: 14px; }
+.portable-inspection-review h3:focus-visible,
+.portable-inspection-recovery [role="alert"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.portable-inspection-recovery .portable-message { display: grid; gap: 3px; font-size: 12px; overflow-wrap: anywhere; }
+.portable-inspection-recovery .portable-message strong { font-size: 13px; }
+.portable-inspection-recovery .button, .portable-import-confirm .button { min-block-size: 44px; }
+.portable-inspection-recovery .button { margin-block-start: 8px; }
 .portable-export-feedback { grid-column: 1 / -1; min-inline-size: 0; }
 .portable-export-feedback[data-has-result="false"] { display: contents; }
 .portable-export-feedback .button { margin-block-start: 8px; }
