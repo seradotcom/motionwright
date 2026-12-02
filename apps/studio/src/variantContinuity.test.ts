@@ -320,6 +320,11 @@ describe("MW05-E14-02 source-bound narrative variant continuity",()=>{
     profile.included_scene_ids=[explanation.id,opening.id];
     expect(inspectVariantContinuity(project,profile).total_duration).toEqual({num:"30",den:"1"});
     expect(hasConflict()).toBe(true);
+    // Film compacts the ordered cut. Nonmonotonic source start stamps cannot
+    // change which scene plays first in the new deliverable.
+    opening.start={num:"0",den:"1"};
+    explanation.start={num:"32",den:"1"};
+    expect(hasConflict()).toBe(true);
     project.narrative.editing.bindings.push({...premiseBinding,id:crypto.randomUUID(),
       target:{kind:"scene",scene_id:explanation.id}});
     expect(hasConflict()).toBe(false);

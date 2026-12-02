@@ -181,13 +181,13 @@ const wire = (v: Q): RationalTime => ({ num: String(v.n), den: String(v.d) });
 function interval(target: NarrativeRealizationTarget, scenes: Scene[]): [Q, Q] {
   const scene = scenes.find(value => value.id === target.scene_id);
   if (!scene) throw new Error("Missing realization scene: " + target.scene_id);
-  return intervalInScene(target, scene);
+  return intervalInScene(target, scene, q(scene.start));
 }
-function intervalInScene(target: NarrativeRealizationTarget, scene: Scene): [Q, Q] {
-  if (target.kind === "scene") return [q(scene.start), add(q(scene.start), q(scene.duration))];
+function intervalInScene(target: NarrativeRealizationTarget, scene: Scene, origin: Q): [Q, Q] {
+  if (target.kind === "scene") return [origin, add(origin, q(scene.duration))];
   const beat = scene.beats.find(value => value.id === target.scene_beat_id);
   if (!beat) throw new Error("Missing realization SceneBeat: " + target.scene_beat_id);
-  const start = add(q(scene.start), q(beat.start));
+  const start = add(origin, q(beat.start));
   return [start, add(start, q(beat.duration))];
 }
 /** Report only disproven order. Overlapping realization windows do not say
@@ -202,24 +202,29 @@ export function reversedProtectedCutRelations(
   const relations = editing.relations.filter(relation => relation.kind === "precedes" && protectedBeats.has(relation.from_beat_id));
   if (!relations.length) return [];
   const relevant = new Set(relations.flatMap(relation => [relation.from_beat_id, relation.to_beat_id]));
-  const included = new Set(includedSceneIds);
-  const retained = new Map(project.scenes.filter(scene => included.has(scene.id)).map(scene => [scene.id, scene]));
-  const earliest = new Map<string, {start:Q; end:Q}>();
+  // The cut compacts its scenes in selection order. Rank and local time
+  // preserve the same order without summing the preceding scene durations.
+  const order = new Map(includedSceneIds.map((id, rank) => [id, rank]));
+  const retained = new Map(project.scenes.filter(scene => order.has(scene.id)).map(scene => [scene.id, scene]));
+  type Position = { rank: number; offset: Q };
+  const compare = (left: Position, right: Position) => left.rank - right.rank || cmp(left.offset, right.offset);
+  const earliest = new Map<string, { start: Position; end: Position }>();
   for (const {beat_id, target} of editing.bindings) {
     if (!relevant.has(beat_id)) continue;
-    const scene = retained.get(target.scene_id);
-    if (!scene) continue;
-    const [start, end] = intervalInScene(target, scene);
+    const scene = retained.get(target.scene_id), rank = order.get(target.scene_id);
+    if (!scene || rank === undefined) continue;
+    const [localStart, localEnd] = intervalInScene(target, scene, { n: 0n, d: 1n });
+    const start = { rank, offset: localStart }, end = { rank, offset: localEnd };
     const previous = earliest.get(beat_id);
     earliest.set(beat_id, {
-      start: previous && cmp(previous.start, start) < 0 ? previous.start : start,
-      end: previous && cmp(previous.end, end) < 0 ? previous.end : end,
+      start: previous && compare(previous.start, start) < 0 ? previous.start : start,
+      end: previous && compare(previous.end, end) < 0 ? previous.end : end,
     });
   }
   return relations.filter(relation => {
     const premise = earliest.get(relation.from_beat_id);
     const conclusion = earliest.get(relation.to_beat_id);
-    return premise && conclusion && cmp(premise.start, conclusion.end) >= 0;
+    return premise && conclusion && compare(premise.start, conclusion.end) >= 0;
   });
 }
 
