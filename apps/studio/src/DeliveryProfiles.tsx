@@ -862,6 +862,11 @@ export default function DeliveryProfiles({
     ? { requestId: blockingRequestId, openJobs: () => onInspectDeliveryJobs(blockingProfileId, blockingRequestId, selected.id) }
     : undefined;
   const renderSection = useRef<HTMLElement>(null);
+  const dissolveHeading = useRef<HTMLHeadingElement>(null);
+  const dissolveBoundaryField = useRef<HTMLSelectElement>(null);
+  const dissolveDurationField = useRef<HTMLInputElement>(null);
+  const dissolveBlockerAction = useRef<HTMLButtonElement>(null);
+  const [dissolveReviewScope, setDissolveReviewScope] = useState<string | null>(null);
   const savedAttemptRetry = useRef<HTMLButtonElement>(null);
   const nativeRenderButton = useRef<HTMLButtonElement>(null);
   const openOriginalRender = useRef<HTMLButtonElement>(null);
@@ -1011,8 +1016,34 @@ export default function DeliveryProfiles({
       window.history.replaceState(window.history.state, "", "#" + stage);
     }
   };
+  const openDissolveReview = () => {
+    const heading = dissolveHeading.current;
+    if (!heading || !selected) return;
+    const directEdit = !dissolveDraft.awaiting && !dissolveDraft.pending && !dissolveDraft.recoveryBlocked
+      && !dissolveDraft.sourceBehind && !dissolveDraft.conflicts.length;
+    const duration = dissolveDurationField.current;
+    const boundary = dissolveBoundaryField.current;
+    const preferred = dissolveDraft.edits.duration_frames && duration && !duration.disabled ? duration : boundary;
+    const target = directEdit && preferred && !preferred.disabled ? preferred : heading;
+    if (!revealDeliverySection(heading, target)) return;
+    setDissolveReviewScope(sceneSetupScope);
+  };
+  const returnFromDissolveReview = () => {
+    const section = renderSection.current;
+    if (!section) return;
+    const film = filmCheckButton.current;
+    const target = dissolveBlockerAction.current ??
+      (film && !film.disabled && film.getAttribute("aria-disabled") !== "true" ? film : section.querySelector("h2") ?? section);
+    revealDeliverySection(section, target);
+    setDissolveReviewScope(null);
+  };
   const goToFilmCheck = (event: MouseEvent<HTMLAnchorElement>) => {
     jumpToDeliverySection(event);
+    const dissolveAction = dissolveBlockerAction.current;
+    if (event.defaultPrevented && dissolveAction && renderSection.current) {
+      revealDeliverySection(renderSection.current, dissolveAction);
+      return;
+    }
     const check = filmCheckButton.current;
     if (event.defaultPrevented && check && !check.disabled && check.getAttribute("aria-disabled") !== "true") {
       revealDeliverySection(check);
@@ -2230,6 +2261,15 @@ export default function DeliveryProfiles({
                 </button>}
               </header>
 
+              {dissolveDraftBlocked && <div className="delivery-scene-setup">
+                <p id="delivery-dissolve-blocking">{dissolveDraft.unconfirmed
+                  ? "The scene dissolve save is unconfirmed. Check the original result."
+                  : dissolveDraft.pending ? "Waiting for the scene dissolve save."
+                    : "Save or resolve the scene dissolve before checking Film."}</p>
+                <button type="button" className="button compact" ref={dissolveBlockerAction}
+                  aria-describedby="delivery-dissolve-blocking" onClick={openDissolveReview}>Review scene dissolve</button>
+              </div>}
+
               {motionScenes.length > 0 && <div className="delivery-scene-setup">
                 {missingSavedSceneIntents > 0 && <p id="delivery-scene-setup-status">{missingSavedSceneIntents === 1
                   ? "1 Motion Canvas scene needs" : missingSavedSceneIntents + " Motion Canvas scenes need"} a role or motion archetype.</p>}
@@ -2280,7 +2320,8 @@ export default function DeliveryProfiles({
                   </button>
                 </div>
                 <div className="delivery-render-status" role="status" aria-atomic="true">
-                  {!useProjectionReason && !(missingSavedSceneIntents > 0 && firstRenderGate.code === "SCENE_INTENT_INCOMPLETE")
+                  {!(dissolveDraftBlocked && (showHybridReadiness || firstRenderGate.code === "FILM_PREFLIGHT_REQUIRED"))
+                    && !useProjectionReason && !(missingSavedSceneIntents > 0 && firstRenderGate.code === "SCENE_INTENT_INCOMPLETE")
                     && (!firstRenderReady || (admissionReady && !renderError && !originalRender && !currentMotion)) && (
                     <div className={"delivery-truth-note " + (firstRenderReady ? "" : "warning")}
                       role="group" aria-label="First native production readiness">
@@ -2585,14 +2626,14 @@ export default function DeliveryProfiles({
             <section className="caption-export-panel" aria-label="Native MLT dissolve intent">
               <header>
                 <div>
-                  <strong>Scene dissolve</strong>
+                  <h3 className="delivery-scene-setup-heading" tabIndex={-1} ref={dissolveHeading}>Scene dissolve</h3>
                   <span>Dissolve from Motion Canvas to Manim without changing the cut length.</span>
                 </div>
               </header>
               <div className="delivery-field-grid">
                 <label>
                   <span className="field-label">Dissolve boundary</span>
-                  <select id={"dissolve-boundary-" + selected.id} value={dissolveDraft.values.boundary}
+                  <select ref={dissolveBoundaryField} id={"dissolve-boundary-" + selected.id} value={dissolveDraft.values.boundary}
                     disabled={dissolveDraft.locked || dissolveDraft.sourceBehind}
                     onChange={event => { noteNativeInput(); liveFilm.current.ready = false; dissolveDraft.set("boundary", event.target.value); }}>
                     <option value="">No dissolve</option>
@@ -2605,7 +2646,7 @@ export default function DeliveryProfiles({
                 </label>
                 <label>
                   <span className="field-label">Dissolve frames</span>
-                  <input id={"dissolve-duration-" + selected.id} inputMode="numeric" value={dissolveDraft.values.duration_frames}
+                  <input ref={dissolveDurationField} id={"dissolve-duration-" + selected.id} inputMode="numeric" value={dissolveDraft.values.duration_frames}
                     disabled={!dissolveDraft.values.boundary || dissolveDraft.locked || dissolveDraft.sourceBehind}
                     onChange={event => { noteNativeInput(); liveFilm.current.ready = false; dissolveDraft.set("duration_frames", event.target.value); }} />
                 </label>
@@ -2620,6 +2661,9 @@ export default function DeliveryProfiles({
                 blockedReason={profileDraftBlocked ? "Save or resolve the delivery profile before saving its dissolve."
                   : busy !== null ? "Wait for the current delivery operation before saving the dissolve." : null}
                 onDraftAction={noteNativeInput} />
+              {dissolveReviewScope === sceneSetupScope && <div className="delivery-scene-setup">
+                <button type="button" className="button compact" onClick={returnFromDissolveReview}>Back to Render</button>
+              </div>}
             </section>
 
             {mixedRendererCut && selected && <HybridNativeDelivery
