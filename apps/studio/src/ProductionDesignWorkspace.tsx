@@ -1438,7 +1438,8 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   const openCapturesFromBoard = () => {
     const scene = props.scene;
     const sceneTime = scene ? Math.min(Math.max(0, props.playhead-seconds(scene.start)), lastFramingTime(seconds(scene.duration))) : 0;
-    setBoardOrigin({ scope: boardScope, sceneId: scene?.id ?? null, sceneTime, profileId: props.displayProfile?.id ?? null });
+    setBoardOrigin({ scope: boardScope, sceneId: scene?.id ?? null, sceneTime,
+      profileId: props.displayProfile?.id ?? null, playhead: props.playhead });
     setTab("captures");
   };
   const enteredFromSource = useRef(Boolean(props.restoredCraft || props.captureResumeDraft || props.nativeSourceEntry || props.sourceReplacementResume || props.resumeProcedural || props.resumeMeasured || props.resumeGeneration || props.resumeIdentity || props.resumeStage || props.resumeComponent));

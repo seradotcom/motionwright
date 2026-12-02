@@ -13,7 +13,7 @@ import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test as base, type Page, type TestInfo } from "@playwright/test";
 import type { NativeCapsule } from "../src/creativeProduction";
-import type { EffectGrantReceipt, Project } from "../src/types";
+import { seconds, type EffectGrantReceipt, type Project } from "../src/types";
 import {
   FILE_IMPORT_PREFIX, fileImportKey, type FileImportCopy, type FileImportReceipt,
   type NativeCapsuleSourceSpec7, type PreparedFileImport,
@@ -553,7 +553,10 @@ test("replacement keeps capsule identity and the previous asset while resetting 
 for (const concurrent of [false, true]) {
   test(concurrent ? "focuses the updated source after a concurrent capsule replacement" :
     "imports a replacement in Media and returns to the same saved capsule before relinking", async ({ page, sources }, info) => {
-    const { service, project, observations } = sources;
+    const { service, project: base, observations } = sources;
+    const pictureEnd = Math.max(...base.scenes.map(scene => seconds(scene.start) + seconds(scene.duration)));
+    const editorialTail = Math.ceil(pictureEnd) + 2;
+    const project = await service.apply(base, { type: "add_marker", at: { num: String(editorialTail), den: "1" }, label: "Review beyond the cut" });
     const scene = project.scenes[0];
     const original = await ownSource(info, "source-original.json", 1);
     const replacement = await ownSource(info, "source-replacement.json", 2);
@@ -567,6 +570,12 @@ for (const concurrent of [false, true]) {
     const saved = await service.project(project.id);
     const originalCapsule = capsule(saved, id);
     await page.setViewportSize({ width: 390, height: 844 });
+    const clock = page.getByTitle("Go to timecode", { exact: true });
+    await clock.press("Enter");
+    const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+    await address.fill(editorialTail + "s");
+    await address.press("Enter");
+    const editorialTime = await clock.innerText();
 
     const relink = page.getByRole("region", { name: "Relink saved source", exact: true });
     await expect(relink.getByLabel("Replacement retained source")).toHaveCount(0);
@@ -600,6 +609,7 @@ for (const concurrent of [false, true]) {
     const back = button(page, "Back to source replacement");
     await expect(back).toBeFocused();
     await back.press("Enter");
+    await expect(clock).toHaveText(editorialTime);
     if (concurrent) {
       const notice = page.getByRole("status").filter({ hasText: "The original capsule or its saved source changed" });
       await expect(notice).toBeFocused();
