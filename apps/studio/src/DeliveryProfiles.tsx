@@ -164,7 +164,9 @@ export function RecipeDraftReview({
         : controller.dirty ? Object.keys(controller.edits).length + " recipe field(s) have pending input."
         : "Showing saved recipe values at revision r" + revision + "."}
     </p>
-    {controller.locked && <p className="portable-message error">The project content lock blocks recipe changes.</p>}
+    {controller.lockScope && <p className="portable-message error">{controller.lockScope === "project"
+      ? "The project content lock blocks recipe changes."
+      : "This delivery profile is locked. Derive a new version to save changes."}</p>}
     {controller.sourceBehind && <p className="portable-message error">This draft was edited against a newer project revision. Reopen the current saved project before changing or saving these inputs.</p>}
     {blockedReason && <p className="production-help">{blockedReason}</p>}
     {controller.error && <p className="portable-message error" role="alert">{controller.error}</p>}
@@ -242,7 +244,7 @@ export function RecipeDraftReview({
         {controller.pending ? "Saving recipe…" : saveLabel}
       </button>
       <button type="button" className="button"
-        disabled={!hasSavedGroup || cannotReplace || controller.locked || Boolean(blockedReason)}
+        disabled={!hasSavedGroup || cannotReplace || controller.lockScope !== null || Boolean(blockedReason)}
         onClick={() => afterAction(controller.clearGroup)}><Trash2 size={14} aria-hidden="true" />{clearLabel}</button>
       <button type="button" className="button" onClick={() => afterAction(controller.download)}>
         Download {title.toLowerCase()} author input
@@ -873,7 +875,7 @@ export default function DeliveryProfiles({
   };
 
   const removeProfile = () => {
-    if (!selected || profileDraftBlocked || recipeDraftBlocked) return;
+    if (!selected || profileDraft.locked || profileDraftBlocked || recipeDraftBlocked) return;
     void run("remove", async () => {
       await commit({ type: "remove_deliverable", profile_id: selected.id });
     });
@@ -1166,7 +1168,9 @@ export default function DeliveryProfiles({
                   : dirty ? Object.keys(profileDraft.edits).length + " output field(s) have pending input."
                   : "Showing saved output values at revision r" + project.revision + "."}
               </p>
-              {profileDraft.locked && <p className="portable-message error">The project content lock blocks profile changes.</p>}
+              {profileDraft.lockScope && <p className="portable-message error">{profileDraft.lockScope === "project"
+                ? "The project content lock blocks profile changes."
+                : "This delivery profile is locked. Derive a new version to save changes."}</p>}
               {profileDraft.sourceBehind && <p className="portable-message error">This draft refers to a newer saved revision. Open the current project before saving or resolving it.</p>}
               {profileDraft.error && <p className="portable-message error" role="alert">{profileDraft.error}</p>}
               {profileDraft.message && <p className="production-help" role="status">{profileDraft.message}</p>}
@@ -1527,7 +1531,7 @@ export default function DeliveryProfiles({
                 onClick={saveProfile}>
                 <Save size={14} /> {busy === "save" ? "Saving…" : "Save profile"}
               </button>
-              <button type="button" className="button" disabled={project.deliverables.length <= 1 || busy !== null || profileDraftBlocked || recipeDraftBlocked} onClick={removeProfile}>
+              <button type="button" className="button" disabled={project.deliverables.length <= 1 || busy !== null || profileDraft.locked || profileDraftBlocked || recipeDraftBlocked} onClick={removeProfile}>
                 <Trash2 size={14} /> Remove
               </button>
             </div>

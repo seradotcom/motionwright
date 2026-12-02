@@ -244,3 +244,45 @@ test("profile recovery budget blocks actual transport without evicting any retai
     expect(applies(service)).toHaveLength(applyCount);
   });
 });
+
+test("a locked delivery profile keeps local inputs and blocks new write intent before any grant", async ({ page }, info) => {
+  await withProfile(page, info, async ({ service, baseline, profile, observe }) => {
+    const other = { ...profile, id: crypto.randomUUID(), name: "Another saved profile" };
+    const withOther = await service.apply(baseline, { type: "upsert_deliverable", profile: other });
+    const withRecipe = await service.apply(withOther, { type: "set_delivery_recipe", deliverable_profile_id: profile.id,
+      recipe: { schema: "motionwright.delivery-recipe/1", scene_intents: [], original_mix: null,
+        motion_canvas_audio_cues: "preserve_authored_time" } });
+    const locked = await service.apply(withRecipe, { type: "set_lock", resource: "deliverable:" + profile.id,
+      kind: "renderer", note: "Keep the saved delivery unchanged" });
+    await page.reload(); await revision(page, locked.revision); await openProfile(page, profile.id);
+    const before = { requests: applies(service).length, grants: grants(service) };
+    await expect(button(page, "Remove")).toBeDisabled();
+    await expect(button(page, "Clear saved scene intent")).toBeDisabled();
+
+    const cueTiming = page.getByRole("combobox", {name: "Motion Canvas audio cue timing", exact: true});
+    await expect(cueTiming).toHaveValue("preserve_authored_time");
+    await cueTiming.selectOption("");
+    await expect(cueTiming).toHaveValue("");
+    await expect(button(page, "Save scene intent")).toBeDisabled();
+    await field(page, "Profile name").fill("Local draft for a next version");
+    await expect(button(page, "Save profile")).toBeDisabled();
+    expect((await ownCopy(page, locked, profile.id)).value.awaiting).toBeFalsy();
+    expect(applies(service)).toHaveLength(before.requests);
+    expect(grants(service)).toBe(before.grants);
+    expect(await observe("locked inputs stayed local")).toEqual(locked);
+
+    await page.reload(); await revision(page, locked.revision); await openProfile(page, profile.id);
+    await expect(field(page, "Profile name")).toHaveValue("Local draft for a next version");
+    await expect(cueTiming).toHaveValue("");
+    await expect(button(page, "Derive selected")).toBeEnabled();
+    await button(page, "Derive selected").click();
+    await revision(page, locked.revision + 1);
+    const saved = await observe("one new derivative with the locked original preserved");
+    const derived = saved.deliverables.find(candidate => candidate.parent_profile_id === profile.id);
+    expect(derived).toMatchObject({ name: profile.name + " variant", source_revision: locked.revision });
+    expect(saved.deliverables.find(candidate => candidate.id === profile.id)).toEqual(profile);
+    expect(saved.production_design?.delivery_recipes?.[profile.id]).toEqual(locked.production_design?.delivery_recipes?.[profile.id]);
+    expect(applies(service)).toHaveLength(before.requests + 1);
+    expect(grants(service)).toBe(before.grants + 1);
+  });
+});
