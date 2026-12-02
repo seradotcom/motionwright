@@ -1,5 +1,6 @@
 import { sameEditorialValue } from "./narrativeEditing";
-import type { Brief, Change, Project } from "./types";
+import type { GraphProject } from "./semanticGraph";
+import type { Brief, Change, CreativeReview, Project } from "./types";
 
 export type ClaimRetirementChange = Extract<Change, { type: "retire_claim" }>;
 
@@ -12,6 +13,24 @@ export function claimRetirementReferences(project: Project, id: string) {
     beats: project.narrative.beats.filter(beat => beat.claim_ids.includes(id)),
     shots: (project.production_design?.plan?.shots ?? []).filter(shot => shot.claim_ids.includes(id)),
   };
+}
+
+export function reviewOfArchivedUnreferencedClaim(project: Project, review: CreativeReview): boolean {
+  const { anchor } = review;
+  if (review.kind !== "editorial" || anchor.branch_id !== project.active_branch
+    || anchor.start !== null || anchor.end !== null || anchor.locale !== null || anchor.profile_id !== null
+    || !anchor.claim_binding_sha256 || !/^[0-9a-f]{64}$/.test(anchor.claim_binding_sha256)) return false;
+  const archived = project.brief.retired_claims?.find(entry => "claim:" + entry.claim.id === anchor.resource);
+  if (!archived) return false;
+  const id = archived.claim.id;
+  const { beats, shots } = claimRetirementReferences(project, id);
+  if (project.brief.claims.some(claim => claim.id === id) || beats.length || shots.length
+    || project.production_design?.captures?.some(capture => capture.claim_id === id)) return false;
+  return !(project as GraphProject).production_design?.semantic_graphs?.some(graph =>
+    (graph.subject_ref.kind === "claim" && graph.subject_ref.claim_id === id)
+    || graph.content.vertices.some(vertex => vertex.target?.kind === "claim" && vertex.target.claim_id === id)
+    || (graph.content.kind === "causal_diagram" && graph.content.edges.some(edge =>
+      edge.basis.kind === "claim_reference" && edge.basis.claim_id === id)));
 }
 
 export function claimRetirementBlocker(project: Project, id: string): string | null {

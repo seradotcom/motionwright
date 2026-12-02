@@ -300,7 +300,7 @@ impl Project {
                 matches!(
                     review.status,
                     ReviewStatus::Open | ReviewStatus::NeedsRecheck
-                )
+                ) && !self.review_of_archived_unreferenced_claim(review)
             })
         {
             return Err(DomainError::Invalid(

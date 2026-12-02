@@ -1,3 +1,4 @@
+import { reviewOfArchivedUnreferencedClaim } from "./claimRetirement";
 /** Source-bound, non-executable OTIO review contract. The Python bridge
  * verifies external media separately; JSON in Studio is only a proposal. */
 import type { OtioOriginalMediaExportBinding } from "./api";
@@ -212,7 +213,8 @@ export function inspectOtioCutPreview(project:Project, text:string):OtioEditPrev
   });
   if(!exactSequence)return invalid("OTIO operations are reordered, nonminimal, duplicated or changed.");
   if(project.scenes.some(scene=>scene.status==="approved" || scene.status==="review") ||
-      project.reviews?.some(review=>review.status==="open" || review.status==="needs_recheck"))
+      project.reviews?.some(review=>(review.status==="open" || review.status==="needs_recheck") &&
+        !reviewOfArchivedUnreferencedClaim(project,review)))
     return invalid("Resolve existing creative review and scene approval before applying an external cut.");
   if(project.locks?.some(lock=>lock.resource===("project:"+project.id) &&
       ["content","timing"].includes(lock.kind)))

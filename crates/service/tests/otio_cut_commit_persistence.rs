@@ -137,6 +137,101 @@ fn review(project: &Project) -> OtioOwnerCutReview {
 }
 
 #[test]
+fn otio_ignores_only_unscoped_reviews_of_inactive_retired_claims() {
+    use motionwright_domain::{ClaimEditableFields, ReviewKind, SourceReference};
+
+    let temp = tempfile::tempdir().unwrap();
+    let store = StudioService::open(temp.path().join("retired-claim-otio.sqlite3")).unwrap();
+    let mut project = source(&store);
+    let apply = |project: &Project, request, change| {
+        store
+            .apply(project.id, &project.stamp(), request, &change)
+            .unwrap()
+            .project
+    };
+    project = apply(
+        &project,
+        "retired-otio:claim",
+        Change::AddClaim {
+            text: "The old documentation references the feature".into(),
+            source: Some(SourceReference::ManualNote {
+                label: "Archived manual".into(),
+            }),
+            context: "Original description".into(),
+            source_revision: Some("manual-r1".into()),
+        },
+    );
+    let claim = project.brief.claims[0].clone();
+    project = apply(
+        &project,
+        "retired-otio:review",
+        Change::AddReview {
+            kind: ReviewKind::Editorial,
+            resource: format!("claim:{}", claim.id),
+            body: "Check the original documentation".into(),
+            start: None,
+            end: None,
+            locale: None,
+            profile_id: None,
+        },
+    );
+    let open = project.reviews[0].clone();
+    let blocked = Change::ApplyOtioOwnerCutReview {
+        review: Box::new(review(&project)),
+    };
+    let error = store
+        .apply(
+            project.id,
+            &project.stamp(),
+            "retired-otio:active-blocked",
+            &blocked,
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("unresolved project review"));
+    assert_eq!(store.project(project.id).unwrap(), project);
+    project = apply(
+        &project,
+        "retired-otio:retirement",
+        Change::RetireClaim {
+            claim_id: claim.id,
+            expected: ClaimEditableFields::from(&claim),
+            reason: "Feature removed".into(),
+        },
+    );
+    assert_eq!(project.reviews, vec![open.clone()]);
+    let valid = review(&project);
+    for case in ["locale", "technical", "project", "unbound"] {
+        let mut protected = project.clone();
+        let anchor = &mut protected.reviews[0];
+        match case {
+            "locale" => anchor.anchor.locale = Some("es-MX".into()),
+            "technical" => anchor.kind = ReviewKind::Technical,
+            "project" => anchor.anchor.resource = format!("project:{}", project.id),
+            "unbound" => anchor.anchor.claim_binding_sha256 = None,
+            _ => unreachable!(),
+        }
+        let before = protected.clone();
+        let error = protected.apply_otio_owner_cut_review(&valid).unwrap_err();
+        assert!(
+            error.to_string().contains("unresolved project review"),
+            "{case}"
+        );
+        assert_eq!(protected, before);
+    }
+    let accepted = apply(
+        &project,
+        "retired-otio:reviewed-cut",
+        Change::ApplyOtioOwnerCutReview {
+            review: Box::new(valid),
+        },
+    );
+    assert_eq!(accepted.revision, project.revision + 1);
+    assert_eq!(accepted.scenes[0].id, project.scenes[2].id);
+    assert_eq!(accepted.brief, project.brief);
+    assert_eq!(accepted.reviews, vec![open]);
+}
+
+#[test]
 fn one_owner_authorized_review_commits_both_cut_operations_with_one_sqlite_cas() {
     let temp = tempfile::tempdir().unwrap();
     let db = temp.path().join("owner-reviewed-otio.sqlite3");
