@@ -2189,17 +2189,103 @@ select:focus {
 .workspace-filter-row button[aria-pressed="true"] { color: var(--accent); background: var(--accent-wash); }
 .dependencies-integrity .workspace-heading { flex-wrap: wrap; gap: 10px 24px; }
 .dependencies-focused .workspace-heading { align-items: center; }
-.dependencies-focused .workspace-heading .button { min-block-size: 44px; }
-.dependencies-focused .asset-audit { margin-block: 16px 0; }
-.dependencies-focused .dependency-row {
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.8fr) minmax(0, .8fr);
+.dependencies-focused .workspace-heading .button,
+.dependencies-focused .dependency-file-check { min-block-size: 44px; }
+.dependencies-focused .workspace-heading .button { max-inline-size: 100%; white-space: normal; }
+.dependency-file-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--border-soft);
 }
-.dependencies-focused .asset-audit-head .button { min-block-size: 44px; }
-.asset-audit-head .button[aria-disabled="true"] { cursor: progress; }
-.dependencies-focused .dependency-row:focus-visible {
+.dependency-file-icon {
+  min-inline-size: 34px;
+  min-block-size: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--control-radius);
+  background: var(--surface-3);
+  color: var(--accent);
+}
+.dependency-file-heading > div { min-inline-size: 0; }
+.dependency-file-heading h3,
+.dependency-file-audit h4,
+.dependency-file-references h4 { margin: 0; }
+.dependency-file-heading h3 { font-size: 17px; overflow-wrap: anywhere; }
+.dependency-file-heading h3:focus-visible,
+.dependency-file-details summary:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: 3px;
+  border-radius: 2px;
 }
+.dependencies-focused :is(.dependency-file-heading, .dependency-file-audit) p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dependencies-focused .dependency-file-qualifier { color: var(--text); font-weight: 600; }
+.dependency-file-audit {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface-1);
+  min-inline-size: 0;
+}
+.dependency-file-audit > header p { font-variant-numeric: tabular-nums; }
+.dependency-file-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: 8px 9px;
+  border-inline-start: 2px solid var(--border);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.dependency-file-result > svg { flex: none; }
+.dependency-file-result[data-tone="verified"] { border-inline-start-color: var(--accent); }
+.dependency-file-result[data-tone="verified"] > svg { color: var(--accent); }
+.dependency-file-result[data-tone="problem"] { border-inline-start-color: var(--danger); }
+.dependency-file-result[data-tone="problem"] :is(svg, strong) { color: var(--danger); }
+.dependency-file-check { max-inline-size: 100%; white-space: normal; }
+.asset-audit-head .button[aria-disabled="true"],
+.dependency-file-check[aria-disabled="true"] { cursor: progress; }
+.dependency-file-details {
+  inline-size: 100%;
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--border-soft);
+}
+.dependency-file-details summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  inline-size: fit-content;
+  min-block-size: 44px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+.dependency-file-details summary::-webkit-details-marker { display: none; }
+.dependency-file-details[open] summary svg { transform: rotate(90deg); }
+.dependency-file-details dl { display: grid; gap: 7px; margin: 0; font-size: 12px; }
+.dependency-file-details dt { color: var(--muted); }
+.dependency-file-details dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.dependency-file-references {
+  margin-block-start: 12px;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: 13px;
+}
+.dependency-file-references h4 { margin-block-end: 5px; color: var(--text); }
+.dependency-file-references .asset-reference-link { min-block-size: 44px; }
 .dependency-row .dependency-source { font-weight: 650; }
 @container (max-width: 560px) {
   .dependencies-integrity .dependency-row:not(.data-head) {
@@ -2220,7 +2306,6 @@ select:focus {
   .dependency-source, .dependency-uses, .dependency-revision { grid-column: 1 / -1; }
   .dependency-row .asset-audit-result { grid-column: 2; grid-row: 1; justify-self: end; text-align: end; }
   .dependency-row .dependency-source { grid-column: 1; grid-row: 1; }
-  .dependencies-focused .dependency-row .dependency-source { grid-column: 1 / -1; }
   .dependency-revision { color: var(--dim); font-size: 11px; }
 }
 .dependency-row {

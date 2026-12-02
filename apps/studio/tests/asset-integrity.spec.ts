@@ -144,12 +144,16 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   await expect(media.getByText("Original file unavailable.")).toBeVisible();
   await expect(inspectDependency).toBeVisible();
   await inspectDependency.press("Enter");
-  const savedAsset = page.getByRole("row", { name: "Asset imported-extra-0.png", exact: true });
+  const savedAsset = page.getByRole("heading", { name: "imported-extra-0.png", exact: true });
+  const focusedAudit = page.getByRole("region", { name: "File integrity", exact: true });
+  const savedReferences = page.getByRole("region", { name: "Saved references", exact: true });
   await expect(savedAsset).toBeFocused();
-  await expect(page.getByLabel("Local asset SHA-256 integrity").getByRole("status")).toHaveText("Not checked");
+  await expect(focusedAudit.getByRole("status")).toContainText("Not checked");
   await expect(savedAsset).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("media-saved-dependency-390.png") });
-  const linkedScene = savedAsset.getByRole("button", { name: "Open scene " + scene.name });
+  await page.keyboard.press("Tab");
+  await expect(focusedAudit.getByRole("button", { name: "Check this file", exact: true })).toBeFocused();
+  const linkedScene = savedReferences.getByRole("button", { name: "Open scene " + scene.name });
   await linkedScene.press("Enter");
   const linkedProgram = page.getByRole("region", { name: "Program preview", exact: true });
   await expect(linkedProgram).toBeFocused();
@@ -165,7 +169,8 @@ test("Dependencies shows bounded integrity results and keeps saved references di
 
   await media.getByRole("button", { name: /imported-extra-1\.png/ }).press("Enter");
   await inspectDependency.press("Enter");
-  await expect(page.getByRole("row", { name: "Asset imported-extra-1.png" })).toContainText("No saved references");
+  await expect(page.getByRole("heading", { name: "imported-extra-1.png", exact: true })).toBeFocused();
+  await expect(savedReferences).toContainText("No saved references");
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + boot.project.revision);
 
   await page.getByRole("button", { name: "Back to Media", exact: true }).press("Enter");
@@ -175,9 +180,9 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   const dialog = page.getByRole("dialog", { name: "Original imported media" });
   await expect(dialog.getByRole("alert")).toContainText("original imported media is unavailable");
   await dialog.getByRole("button", { name: "Inspect saved dependency" }).press("Enter");
-  const unavailable = page.getByRole("row", { name: "Asset imported-extra-2.png", exact: true });
+  const unavailable = page.getByRole("heading", { name: "imported-extra-2.png", exact: true });
   await expect(unavailable).toBeFocused();
-  await expect(page.getByLabel("Local asset SHA-256 integrity").getByRole("status")).toHaveText("Not checked");
+  await expect(focusedAudit.getByRole("status")).toContainText("Not checked");
   await page.getByRole("button", { name: "Back to Media", exact: true }).press("Enter");
   await expect(preview).toBeFocused();
   await expect(dialog).toHaveCount(0);
@@ -186,14 +191,20 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   await lastAsset.press("Enter");
   await media.getByRole("button", { name: /^Preview original imported-extra-6\.png/ }).press("Enter");
   await dialog.getByRole("button", { name: "Inspect saved dependency" }).press("Enter");
-  const focusedFile = page.getByRole("row", { name: "Asset imported-extra-6.png", exact: true });
+  const focusedFile = page.getByRole("heading", { name: "imported-extra-6.png", exact: true });
   await expect(focusedFile).toBeFocused();
-  const focusedAudit = page.getByRole("region", { name: "Local asset SHA-256 integrity" });
   const checkFile = focusedAudit.getByRole("button", { name: "Check this file" });
   await expect(checkFile).toBeVisible();
   await checkFile.press("Enter");
-  await expect(focusedAudit.getByRole("status")).toHaveText("SHA-256 verified");
+  await expect(focusedAudit.getByRole("status")).toContainText("Local file verified");
+  await expect(focusedAudit.getByRole("status")).toContainText("Preview availability is separate");
   await expect(focusedAudit.getByRole("button", { name: "Check again" })).toBeFocused();
+  const details = focusedAudit.locator("summary");
+  const digest = focusedAudit.getByText(boot.project.assets[9].content_sha256!, { exact: true });
+  await expect(digest).not.toBeVisible();
+  await details.press("Enter");
+  await expect(digest).toBeVisible();
+  await details.press("Enter");
   await expect(focusedAudit.getByRole("button", { name: "Check next local asset page" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("focused-asset-integrity-390.png") });
   await page.setViewportSize({ width: 320, height: 568 });

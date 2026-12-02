@@ -671,7 +671,9 @@ test("Media reveals the exact imported asset after a concurrent same-name import
   peers.push(peer);
   const invoke = service.invoke.bind(service);
   let originalReceipt: FileImportReceipt | undefined;
+  let integrityReader: ScopedChangeService | undefined;
   service.invoke = async <T>(command: string, args: Record<string, unknown> = {}) => {
+    if (command === "asset_integrity_page" && integrityReader) return integrityReader.invoke<T>(command, args);
     const result = await invoke<T>(command, args);
     if (command === "import_asset_file" && !originalReceipt) {
       originalReceipt = result as FileImportReceipt;
@@ -717,9 +719,40 @@ test("Media reveals the exact imported asset after a concurrent same-name import
   const dependencies = selected.getByRole("button", { name: "View dependencies", exact: true });
   await expect(dependencies).toBeVisible();
   await dependencies.press("Enter");
-  const reference = page.getByRole("row", { name: "Asset " + name, exact: true });
-  await expect(reference).toBeFocused();
-  await expect(reference).toContainText("No saved references");
+  const file = page.getByRole("heading", { name, exact: true });
+  await expect(file).toBeFocused();
+  await expect(file).toHaveAccessibleDescription("Asset 2");
+  await expect(file).toBeInViewport({ ratio: 1 });
+  const references = page.getByRole("region", { name: "Saved references", exact: true });
+  await expect(references).toContainText("No saved references");
+  await page.keyboard.press("Tab");
+  const integrity = page.getByRole("region", { name: "File integrity", exact: true });
+  const check = integrity.getByRole("button", { name: "Check this file", exact: true });
+  await expect(check).toBeFocused();
+  await peer.close();
+  expect(await service.rawRequest({ command: "prepare_read_only_handoff", args: null }))
+    .toMatchObject({ ok: true, result: { read_only_handoff: true, journal_mode: "delete" } });
+  await service.close();
+  try {
+    integrityReader = await ScopedChangeService.createReadOnly({
+      binaryPath: service.binaryPath, databasePath: service.databasePath, seedFixture: false,
+    });
+    expect(await integrityReader.project(project.id)).toEqual(saved);
+    await check.press("Enter");
+    await expect(integrity.getByRole("status")).toContainText("Local file verified");
+    const checkAgain = integrity.getByRole("button", { name: "Check again", exact: true });
+    await expect(checkAgain).toBeFocused();
+    const verificationDetails = integrity.locator("summary");
+    await verificationDetails.press("Enter");
+    await expect(integrity.locator("code")).toHaveText(importedDigest);
+    await verificationDetails.press("Enter");
+    await checkAgain.focus();
+    await page.screenshot({ path: info.outputPath("same-name-dependency-320.png") });
+  } finally {
+    await integrityReader?.close();
+    integrityReader = undefined;
+    await service.start();
+  }
   await button(page, "Back to Media").press("Enter");
   await expect(dependencies).toBeFocused();
   await selected.getByText("Source digest", { exact: true }).press("Enter");
