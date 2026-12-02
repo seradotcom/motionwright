@@ -1,5 +1,5 @@
 import type { Change, Project, ProjectEvent, RationalTime } from "./types";
-import { rationalSeconds } from "./types";
+import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
 import { decodeTranscriptEmphasis, encodeTranscriptEmphasis, sameTranscriptEmphasis, trimTranscriptEmphasis, validateTranscriptEmphasis } from "./transcriptEmphasis";
 
 /** Editor buffers only. The Project, service grants and SQLite CAS retain authority. */
@@ -42,7 +42,7 @@ export const audioFields = (group: AudioDraftGroup): string[] => group.kind === 
   : ["at", "label", "sourceSegmentId"];
 export const audioDraftScope = (project: Project, group: AudioDraftGroup) =>
   JSON.stringify([project.id, project.generation, project.active_branch, group]);
-const seconds = (time: RationalTime) => String(Number(time.num) / Number(time.den));
+const isTimingField = (field: string) => field === "at" || field === "start" || field === "end";
 const isNew = (group: AudioDraftGroup) => group.kind.startsWith("new-");
 export function audioCanonicalFields(project: Project, group: AudioDraftGroup): Record<string, string> | null {
   if (group.kind === "active-voice") return { trackId: project.audio.active_voice_track_id ?? "" };
@@ -54,11 +54,11 @@ export function audioCanonicalFields(project: Project, group: AudioDraftGroup): 
   };
   if (group.kind === "transcript") {
     const segment = project.audio.transcript.find(item => item.id === group.id && item.voice_track_id === group.voiceId);
-    return segment ? { start: seconds(segment.start), end: seconds(segment.end), speaker: segment.speaker ?? "", text: segment.text,
+    return segment ? { start: formatBeatTime(segment.start), end: formatBeatTime(segment.end), speaker: segment.speaker ?? "", text: segment.text,
       emphasis: encodeTranscriptEmphasis(validateTranscriptEmphasis(segment.text, segment.emphasis)) } : null;
   }
   const cue = project.audio.cues.find(item => group.kind === "cue" && item.id === group.id);
-  return cue ? { at: seconds(cue.at), label: cue.label, sourceSegmentId: cue.source_segment_id ?? "" } : null;
+  return cue ? { at: formatBeatTime(cue.at), label: cue.label, sourceSegmentId: cue.source_segment_id ?? "" } : null;
 }
 export function parseAudioNumber(raw: string): number {
   const value = raw.trim();
@@ -73,9 +73,20 @@ function comparable(field: string, raw: string): string {
   if (field === "sourceSegmentId") return raw;
   if (["targetLufs", "targetPeak"].includes(field) && !raw.trim()) return "";
   try {
-    const value = parseAudioNumber(raw);
-    return String(["voiceGain", "musicGain", "targetLufs", "targetPeak"].includes(field) ? Math.fround(value) : value);
+    if (isTimingField(field)) {
+      const time = parseBeatTime(raw);
+      return time.num + "/" + time.den;
+    }
+    return String(Math.fround(parseAudioNumber(raw)));
   } catch { return "invalid:" + raw; }
+}
+function matchesSavedBase(field: string, input: AudioFieldDraft, current: string, revision: number): boolean {
+  if (comparable(field, current) === comparable(field, input.base)) return true;
+  if (!isTimingField(field) || input.baseRevision !== revision || !current) return false;
+  // Older copies displayed the saved rational through Number. At the same
+  // revision the saved time can recover that approximation's exact baseline.
+  const time = parseBeatTime(current);
+  return input.base === String(Number(time.num) / Number(time.den));
 }
 export const audioFieldHasInput = (field: AudioFieldDraft) => field.intent === true || field.raw !== field.base;
 export const audioDraftHasWork = (draft: AudioDraft) => !!draft.awaiting || Object.values(draft.fields).some(audioFieldHasInput);
@@ -100,7 +111,7 @@ export function audioConflicts(draft: AudioDraft, project: Project) {
   return audioFields(draft.group).flatMap(field => {
     const input = draft.fields[field], current = source?.[field] ?? "(removed)";
     return audioFieldHasInput(input) && (!source || input.baseRevision > project.revision
-      || (comparable(field, current) !== comparable(field, input.base) && comparable(field, current) !== comparable(field, input.raw)))
+      || (!matchesSavedBase(field, input, current, project.revision) && comparable(field, current) !== comparable(field, input.raw)))
       ? [{ field, before: input.base, current, proposed: input.raw, futureRevision: input.baseRevision > project.revision }] : [];
   });
 }
@@ -112,7 +123,7 @@ export function reconcileAudioDraft(draft: AudioDraft, project: Project): AudioD
   for (const field of audioFields(draft.group)) {
     const input = fields[field], dirty = audioFieldHasInput(input), current = source[field];
     if (dirty && input.baseRevision > project.revision) continue;
-    if (!dirty || comparable(field, current) === comparable(field, input.base) || comparable(field, current) === comparable(field, input.raw)) {
+    if (!dirty || matchesSavedBase(field, input, current, project.revision) || comparable(field, current) === comparable(field, input.raw)) {
       fields[field] = { ...input, raw: dirty ? input.raw : current, base: current, baseRevision: project.revision };
     }
   }
@@ -128,9 +139,9 @@ export function resolveAudioField(draft: AudioDraft, project: Project, field: st
   } } };
 }
 function authoredTime(raw: string): RationalTime {
-  const value = parseAudioNumber(raw);
-  if (value < 0 || !Number.isSafeInteger(Math.round(value * 1000))) throw new Error("Manual timing must be non-negative and fit exact milliseconds.");
-  return rationalSeconds(value);
+  const time = parseBeatTime(raw);
+  if (BigInt(time.num) < 0n) throw new Error("Manual timing must be non-negative.");
+  return time;
 }
 const timeEqual = (left: RationalTime, right: RationalTime) => BigInt(left.num) * BigInt(right.den) === BigInt(right.num) * BigInt(left.den);
 const timeBefore = (left: RationalTime, right: RationalTime) => BigInt(left.num) * BigInt(right.den) < BigInt(right.num) * BigInt(left.den);
@@ -169,10 +180,10 @@ export function prepareAudioSubmission(input: AudioDraft, project: Project): Aud
     if (!old && project.audio.transcript.some(segment => segment.id === draft.creationId)) throw new Error("The pending segment already exists in the saved project. Review that segment; this draft cannot silently overwrite it.");
     const voiceId = group.voiceId;
     if (!voiceId || !project.audio.voice_tracks.some(track => track.id === voiceId)) throw new Error("Select a measured voice before adding a transcript segment.");
-    // Preserve exact existing rationals when only text/speaker changes. Manual time inputs use milliseconds.
+    // Preserve saved endpoints when editing text, speaker or emphasis.
     const start = old && !audioFieldHasInput(draft.fields.start) ? old.start : authoredTime(raw.start);
     const end = old && !audioFieldHasInput(draft.fields.end) ? old.end : authoredTime(raw.end);
-    if (!timeBefore(start, end)) throw new Error("Transcript end must be after its start at millisecond precision.");
+    if (!timeBefore(start, end)) throw new Error("Transcript end must be after its start.");
     const text = bounded(raw.text, 8000, true, "Transcript");
     const emphasis = trimTranscriptEmphasis(raw.text, decodeTranscriptEmphasis(raw.emphasis, raw.text));
     change = { type: "upsert_transcript_segment", segment: { id: old?.id ?? draft.creationId, voice_track_id: voiceId,

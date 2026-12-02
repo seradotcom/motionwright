@@ -346,7 +346,7 @@ function NewTranscript({ project, commit, voiceId }: { project: Project; commit:
     <TranscriptEmphasisEditor id={fieldId("emphasis")} text={editor.fields.text.raw} raw={editor.fields.emphasis.raw}
       disabled={editor.sourceProtected} onChange={raw => editor.edit("emphasis", raw)}/>
     <button type="button" className="button" disabled={!editor.canSave} onClick={() => void editor.save()}><Plus size={14}/> Add manual segment</button>
-    <span>Edited times use milliseconds. Existing unedited rational timings remain exact.</span>
+    <span>Enter times in seconds as decimals or fractions.</span>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
   </div>;
 }
@@ -355,7 +355,7 @@ function NewCue({ project, commit }: { project: Project; commit: Commit }) {
   const group: AudioDraftGroup = { kind: "new-cue" }, editor = useAudioEditor(project, group, commit);
   const fieldId = (field: string) => "new-cue-" + field;
   return <div className="audio-cue-new" aria-label="New cue draft">
-    <input id={fieldId("at")} aria-label="New cue time" disabled={editor.sourceProtected} value={editor.fields.at.raw} inputMode="decimal" placeholder="time s" onChange={event => editor.edit("at", event.target.value)}/>
+    <input id={fieldId("at")} aria-label="New cue time" disabled={editor.sourceProtected} value={editor.fields.at.raw} inputMode="decimal" placeholder="Seconds or fraction" onChange={event => editor.edit("at", event.target.value)}/>
     <input id={fieldId("label")} aria-label="New cue label" disabled={editor.sourceProtected} value={editor.fields.label.raw} maxLength={512} placeholder="Cue label" onChange={event => editor.edit("label", event.target.value)}/>
     <button type="button" className="button" disabled={!editor.canSave} onClick={() => void editor.save()}><Plus size={14}/> Add cue</button>
     <CueTranscriptAnchor project={project} editor={editor} id={fieldId("sourceSegmentId")} label="New cue transcript anchor"/>
