@@ -363,7 +363,7 @@ interface NativeWindowEditorState {
 type NativeWindowEditors = Record<string, NativeWindowEditorState>;
 type UpdateNativeWindowEditors = (update: (current: NativeWindowEditors) => NativeWindowEditors) => void;
 
-type SceneFormOrigin = { workspace: "Timeline" | "Storyboard" | "Canvas"; railCollapsed: boolean };
+type SceneFormOrigin = { workspace: Workspace; railCollapsed: boolean; paletteLauncher?: HTMLElement | null };
 
 type DeliveryJobsOrigin = {
   destination: "Jobs";
@@ -2399,6 +2399,8 @@ export default function App() {
   const consumeTimelineEditorRequest = useCallback((nonce: number) => setTimelineEditorRequest(current => current?.nonce === nonce ? null : current), []);
   const [reviewSelection, setReviewSelection] = useState<{ owner: string; resource: string } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteDestination = useRef<"workspace" | "project-search" | "timeline-seek" | null>(null);
+  const [appearanceRequest, setAppearanceRequest] = useState<{ origin: HTMLElement | null } | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [{ seconds: playhead, mediaClock: playheadMediaClock, scrubPreview }, setPlayheadPosition] =
     useState<{ seconds: number; mediaClock: symbol | null; scrubPreview: boolean }>({
@@ -2471,7 +2473,7 @@ export default function App() {
   const assistantPanel = useRef<HTMLElement>(null);
   const requestedPanelFocus = useRef<"inspector" | "inspector-tab" | "assistant" | "assistant-review-launcher" | "program-assistant" | "change-files-launcher" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
-  const changeFilesLauncher = useRef<HTMLButtonElement | null>(null);
+  const changeFilesLauncher = useRef<HTMLElement | null>(null);
   const [changeFilesRequest, setChangeFilesRequest] = useState<{ scope: string; workspace: Workspace } | null>(null);
   const returnToChangeFilesLauncher = () => {
     requestedPanelFocus.current = "change-files-launcher";
@@ -2522,8 +2524,29 @@ export default function App() {
     }
   }, [assistantOpen, changeFilesRequest, inspectorOpen, proposalReview, compactProgramAssistant, workspace]);
   const editorShellRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const destination = paletteDestination.current;
+    if (paletteOpen || !destination) return;
+    paletteDestination.current = null;
+    const shell = editorShellRef.current;
+    if (destination === "timeline-seek") {
+      const clock = shell?.querySelector<HTMLButtonElement>(".timeline-seek-trigger");
+      if (clock?.getAttribute("aria-expanded") === "false") clock.click();
+      return;
+    }
+    const target = destination === "project-search"
+      ? shell?.querySelector<HTMLElement>('#studio-project-rail input[type="search"]')
+      : shell?.querySelector<HTMLElement>(".workspace-stage h2, .workspace-stage h1")
+        ?? shell?.querySelector<HTMLElement>(".workspace-stage");
+    if (!target) return;
+    if (destination === "workspace" && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [paletteOpen, railCollapsed, workspace]);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
-  const [productionOutputRequest, setProductionOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
+  const [productionOutputRequest, setProductionOutputRequest] = useState<{
+    scope: string; profileId: string; focusHeading?: boolean;
+  } | null>(null);
   const [inspectionOrigin, setInspectionOrigin] = useState<{ scope: string; profileId: string; sceneId: string; sceneTime: number } | null>(null);
   const [captionNavigation, setCaptionNavigation] = useState<{
     position: SourceBoardOrigin; target: DeliveryCaptionTarget; returning: boolean;
@@ -2954,22 +2977,29 @@ export default function App() {
     sceneFormReturn.current = null;
     if (returning.scope !== deliveryScope || returning.origin.workspace !== workspace) return;
     setRailCollapsed(returning.origin.railCollapsed);
+    const launcher = returning.origin.paletteLauncher;
+    if (launcher !== undefined) {
+      const target = launcher?.isConnected ? launcher : editorShellRef.current?.querySelector<HTMLElement>(".quick-command-trigger");
+      target?.focus();
+      return;
+    }
     const target = returning.created ? "[data-scene-form-saved]" : "[data-scene-form-launcher]";
     editorShellRef.current?.querySelector<HTMLElement>(target)?.focus();
   }, [activeSceneForm, deliveryScope, setRailCollapsed, workspace]);
   const closeSceneForm = (created: boolean) => {
-    sceneFormReturn.current = activeSceneForm?.origin
-      ? { scope: activeSceneForm.scope, origin: activeSceneForm.origin, created } : null;
+    const origin = activeSceneForm?.origin;
+    sceneFormReturn.current = activeSceneForm && origin && (!created || origin.paletteLauncher === undefined)
+      ? { scope: activeSceneForm.scope, origin, created } : null;
     setSceneForm(current => current === activeSceneForm ? null : current);
   };
-  const openSceneForm = (origin: SceneFormOrigin["workspace"]) => {
+  const openSceneForm = (origin: Workspace, paletteLauncher?: HTMLElement | null) => {
     if (!deliveryScope || !project || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
     setPlaying(false);
     if (activeSceneForm && !railCollapsed) {
       editorShellRef.current?.querySelector<HTMLInputElement>(".add-scene-form input")?.focus();
       return;
     }
-    setSceneForm({ scope: deliveryScope, origin: { workspace: origin, railCollapsed } });
+    setSceneForm({ scope: deliveryScope, origin: { workspace: origin, railCollapsed, paletteLauncher } });
     setRailCollapsed(false);
   };
   const activeMediaDependency = mediaDependency && mediaDependency.scope === deliveryScope
@@ -3124,10 +3154,10 @@ export default function App() {
     if (inspectionOrigin && !activeInspectionOrigin) setInspectionOrigin(null);
     if (inspectionReturnScope) setInspectionReturnScope(null);
   }, [productionOutputRequest, productionOutputResume, inspectionOrigin, activeInspectionOrigin, inspectionReturnScope]);
-  const openProductionRender = (profileId: string) => {
+  const openProductionRender = (profileId: string, focusHeading?: boolean) => {
     if (!deliveryScope || !project?.deliverables.some(profile => profile.id === profileId)) return;
     setPlaying(false);
-    setProductionOutputRequest({ scope: deliveryScope, profileId });
+    setProductionOutputRequest({ scope: deliveryScope, profileId, focusHeading });
     setWorkspace("Deliver");
   };
   const activeFrameRateOrigin = frameRateOrigin && workspace === "Deliver" &&
@@ -3307,7 +3337,7 @@ export default function App() {
   useEffect(() => {
     if (changeFilesRequest && !changeFilesOpen) setChangeFilesRequest(null);
   }, [changeFilesOpen, changeFilesRequest]);
-  const openChangeFiles = (launcher: HTMLButtonElement) => {
+  const openChangeFiles = (launcher: HTMLElement | null) => {
     if (!proposalScope || !selectedScene?.nodes.length) return;
     changeFilesLauncher.current = launcher;
     setChangeFilesRequest({ scope: proposalScope, workspace });
@@ -4671,6 +4701,7 @@ export default function App() {
               onResumed: () => setFilmRepairReturn(null),
             } : productionOutputResume ? {
               profileId: productionOutputResume.profileId,
+              focusRenderHeading: productionOutputResume.focusHeading,
               onResumed: () => setProductionOutputRequest(null),
             } : undefined}
             onReturnToNativeInspection={activeInspectionOrigin ? () => {
@@ -4790,8 +4821,52 @@ export default function App() {
       description: "Open the " + name + " workspace",
       keywords: name.toLowerCase() + " open page switch",
       icon,
-      run: () => setWorkspace(name),
+      movesFocus: true,
+      run: () => {
+        paletteDestination.current = "workspace";
+        setWorkspace(name);
+      },
     })),
+    {
+      id: "find-project", group: "Navigate", label: "Find in project",
+      description: "Search saved scenes, files, and branches", keywords: "explorer search rail",
+      icon: Search, movesFocus: true,
+      run: () => {
+        if (workspace === "Jobs") setWorkspace("Timeline");
+        setRailCollapsed(false);
+        paletteDestination.current = "project-search";
+      },
+    },
+    {
+      id: "add-scene", group: "Navigate", label: "Add scene",
+      description: "Open the scene name form", keywords: "new create scene",
+      icon: Plus, movesFocus: true, disabled: busy,
+      run: origin => {
+        openSceneForm(workspace === "Jobs" ? "Timeline" : workspace, origin);
+        if (workspace === "Jobs") setWorkspace("Timeline");
+      },
+    },
+    {
+      id: "change-files", group: "Navigate", label: "Change files",
+      description: "Open the change file dialog for the selection", keywords: "proposal open paste import json",
+      icon: FileText, movesFocus: true, disabled: !selectedScene?.nodes.length,
+      run: origin => openChangeFiles(origin ?? editorShellRef.current?.querySelector<HTMLElement>(".quick-command-trigger") ?? null),
+    },
+    {
+      id: "prepare-render", group: "Navigate", label: "Prepare render",
+      description: "Open Render for the current output profile", keywords: "deliver film production preflight",
+      icon: FileOutput, movesFocus: true, disabled: !selectedProfile,
+      run: () => { if (selectedProfile) openProductionRender(selectedProfile.id, true); },
+    },
+    {
+      id: "goto-timecode", group: "Transport", label: "Go to timecode",
+      description: "Enter a position in the shared timeline", keywords: "clock seek time jump",
+      icon: Clock3, movesFocus: true,
+      run: () => {
+        paletteDestination.current = "timeline-seek";
+        setWorkspace("Timeline");
+      },
+    },
     {
       id: "transport-toggle", group: "Transport",
       label: playing ? "Pause design preview" : "Play design preview",
@@ -4817,6 +4892,12 @@ export default function App() {
       shortcut: "→", icon: SkipForward,
       disabled: project.scenes.length === 0,
       run: () => stepFrame(1),
+    },
+    {
+      id: "appearance-settings", group: "View", label: "Open appearance settings",
+      description: "Open the theme selector", keywords: "dark light color preferences",
+      icon: Settings2, movesFocus: true,
+      run: origin => setAppearanceRequest({ origin }),
     },
     {
       id: "view-theme", group: "View",
@@ -4895,7 +4976,8 @@ export default function App() {
               <PanelRight size={16} aria-hidden="true" />
             </button>}
           </div>
-          <StudioOptions theme={theme} onAppearance={setTheme} busy={busy} onBrowseSaved={desktopBridge ? () => {
+          <StudioOptions theme={theme} onAppearance={setTheme} busy={busy}
+            appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
             void openLibraryProject(project.id, "pages").catch(reason => {
               if (!(reason instanceof ProjectReadSupersededError)) {
                 setError(reason instanceof Error ? reason.message : String(reason));
@@ -4976,7 +5058,7 @@ export default function App() {
           collapsed={railCollapsed}
           setCollapsed={setRailCollapsed}
           addingScene={activeSceneForm !== null}
-          contextualSceneForm={Boolean(activeSceneForm?.origin)}
+          contextualSceneForm={Boolean(activeSceneForm?.origin && activeSceneForm.origin.paletteLauncher === undefined)}
           onSceneFormChange={open => {
             if (open && deliveryScope) setSceneForm({ scope: deliveryScope });
             else closeSceneForm(false);
