@@ -706,9 +706,28 @@ impl Project {
                     .iter()
                     .map(|profile| (profile.id, profile))
                     .collect();
+                let voice_context_changed =
+                    target.audio != merged.audio || target.deliverables != merged.deliverables;
                 for profile in &merged.deliverables {
-                    if target_profiles.get(&profile.id).copied() != Some(profile) {
+                    let updated = target_profiles.get(&profile.id).copied() != Some(profile);
+                    if updated {
                         crate::validate_protected_narrative_cut(&merged.narrative, profile)?;
+                    }
+                    if (updated || voice_context_changed)
+                        && let Err(conflict) =
+                            crate::delivery::validate_localized_voice_authority_for_state(
+                                &merged.audio,
+                                &merged.deliverables,
+                                profile,
+                            )
+                        && (updated
+                            || crate::delivery::validate_localized_voice_authority_for_state(
+                                &target.audio,
+                                &target.deliverables,
+                                profile,
+                            ) != Err(conflict.clone()))
+                    {
+                        return Err(conflict);
                     }
                 }
                 merged.validate(&self.assets)?;

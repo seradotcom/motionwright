@@ -2981,9 +2981,16 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         }
       }
       const targetProfiles = new Map(target.deliverables.map(profile => [profile.id, profile]));
+      const voiceContextChanged = !branchStateEqual(target.audio, merged.audio)
+        || !branchStateEqual(target.deliverables, merged.deliverables);
       for (const profile of merged.deliverables) {
-        if (!sameValue(profile, targetProfiles.get(profile.id))) {
-          assertProtectedNarrativeCut(merged.narrative, profile.included_scene_ids);
+        const updated = !sameValue(profile, targetProfiles.get(profile.id));
+        if (updated) assertProtectedNarrativeCut(merged.narrative, profile.included_scene_ids);
+        if (updated || voiceContextChanged) {
+          const conflict = localizedVoiceConflict(merged, profile);
+          if (conflict && (updated || localizedVoiceConflict(target, profile)?.code !== conflict.code)) {
+            throw new Error(conflict.detail);
+          }
         }
       }
       restoreBranchState(next, merged);

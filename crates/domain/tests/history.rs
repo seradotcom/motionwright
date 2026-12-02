@@ -11,6 +11,146 @@ fn apply(project: &mut Project, change: Change) {
 }
 
 #[test]
+fn branch_merge_rejects_localized_timing_conflict_with_target_voice() {
+    use motionwright_domain::{RationalTime, VoiceTrack, validate_deliverable_voice_authority};
+
+    let mut project = Project::new("Localized branch").unwrap();
+    let target_id = project.active_branch;
+    let mut voice_ids = Vec::new();
+    for (index, seconds) in [9, 6, 6].into_iter().enumerate() {
+        let asset_id = Uuid::now_v7();
+        let voice_id = Uuid::now_v7();
+        let source_sha256 = format!("{:064x}", index + 1);
+        apply(
+            &mut project,
+            Change::ImportMeasuredVoice {
+                asset: Asset {
+                    id: asset_id,
+                    name: format!("voice-{index}.wav"),
+                    media_type: "audio/wav".into(),
+                    content_sha256: Some(source_sha256.clone()),
+                    source_revision: None,
+                },
+                track: VoiceTrack {
+                    id: voice_id,
+                    asset_id,
+                    label: format!("Measured voice {index}"),
+                    sample_rate_hz: 48_000,
+                    channels: 2,
+                    measured_duration: RationalTime::new(seconds, 1).unwrap(),
+                    source_sha256,
+                    loudness_lufs: None,
+                    true_peak_dbfs: None,
+                },
+            },
+        );
+        voice_ids.push(voice_id);
+    }
+    let parent = project.deliverables[0].clone();
+    assert_eq!(parent.voice_track_id, None);
+    assert_eq!(project.audio.active_voice_track_id, Some(voice_ids[2]));
+    apply(
+        &mut project,
+        Change::CreateBranch {
+            name: "Localized cut".into(),
+        },
+    );
+    let source_branch_id = project.branches.last().unwrap().id;
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: source_branch_id,
+        },
+    );
+    let mut localized = parent.clone();
+    localized.id = Uuid::now_v7();
+    localized.name = "Localized output".into();
+    localized.language = "es-MX".into();
+    localized.voice_track_id = Some(voice_ids[1]);
+    localized.parent_profile_id = Some(parent.id);
+    localized.source_revision = Some(project.revision);
+    localized.adaptation_notes = vec!["Separate measured take".into()];
+    localized.timing_locked = true;
+    apply(
+        &mut project,
+        Change::UpsertDeliverable {
+            profile: localized.clone(),
+        },
+    );
+    validate_deliverable_voice_authority(&project, localized.id).unwrap();
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: target_id,
+        },
+    );
+
+    let mut same_authority = project.clone();
+    apply(
+        &mut same_authority,
+        Change::MergeBranch { source_branch_id },
+    );
+    assert!(same_authority.deliverables.contains(&localized));
+
+    apply(
+        &mut project,
+        Change::SetActiveVoiceTrack {
+            track_id: voice_ids[0],
+        },
+    );
+    let target = project.clone();
+    assert!(matches!(
+        project.apply_change(&Change::MergeBranch { source_branch_id }),
+        Err(DomainError::Invalid(message)) if message.contains("cannot keep source timing")
+    ));
+    assert_eq!(project, target);
+
+    // An older project may already contain this unresolved timing conflict.
+    // It must still reopen, and an unrelated gain edit must remain mergeable.
+    let mut historical = same_authority;
+    apply(
+        &mut historical,
+        Change::SetActiveVoiceTrack {
+            track_id: voice_ids[0],
+        },
+    );
+    let historical = serde_json::to_vec(&historical).unwrap();
+    let mut historical: Project = serde_json::from_slice(&historical).unwrap();
+    historical.validate().unwrap();
+    assert!(validate_deliverable_voice_authority(&historical, localized.id).is_err());
+    apply(
+        &mut historical,
+        Change::CreateBranch {
+            name: "Separate gain decision".into(),
+        },
+    );
+    let gain_branch_id = historical.branches.last().unwrap().id;
+    apply(
+        &mut historical,
+        Change::CheckoutBranch {
+            branch_id: gain_branch_id,
+        },
+    );
+    let mut mix = historical.audio.mix.clone();
+    mix.voice_gain_db = -3.0;
+    apply(&mut historical, Change::SetMixIntent { mix });
+    apply(
+        &mut historical,
+        Change::CheckoutBranch {
+            branch_id: target_id,
+        },
+    );
+    apply(
+        &mut historical,
+        Change::MergeBranch {
+            source_branch_id: gain_branch_id,
+        },
+    );
+    assert_eq!(historical.audio.mix.voice_gain_db, -3.0);
+    assert!(historical.deliverables.contains(&localized));
+}
+
+#[test]
 fn creative_branch_checkout_isolates_state_and_three_way_merge_applies_child_change() {
     let mut project = Project::new("Branching").unwrap();
     apply(

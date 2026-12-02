@@ -39,6 +39,43 @@ it("retains assets cited by claims in another saved branch", async () => {
   expect(reopened.assets).toContainEqual(asset);
 });
 
+
+it("rejects a merge that binds localized timing to a different implicit parent voice", async () => {
+  const seed = structuredClone(fixtureProject);
+  const restoreId = seed.active_branch;
+  const voices = [9, 6, 6].map((seconds, index) => {
+    const asset = { id: crypto.randomUUID(), name: "voice-" + index + ".wav", media_type: "audio/wav",
+      content_sha256: String(index + 1).repeat(64), source_revision: null };
+    const track = { id: crypto.randomUUID(), asset_id: asset.id, label: asset.name,
+      sample_rate_hz: 48000, channels: 2, measured_duration: { num: String(seconds), den: "1" },
+      source_sha256: asset.content_sha256, loudness_lufs: null, true_peak_dbfs: null };
+    seed.assets.push(asset);
+    seed.audio.voice_tracks.push(track);
+    return track.id;
+  });
+  seed.audio.active_voice_track_id = voices[2];
+  const fork = await applyChange(seed, { type: "create_branch", name: "Localized cut" });
+  const branchId = fork.branches.at(-1)!.id;
+  const checkout = await applyChange(fork, { type: "checkout_branch", branch_id: branchId });
+  const parent = checkout.deliverables[0];
+  const profile = {
+    ...parent, id: crypto.randomUUID(), name: "Localized output", language: "es-MX",
+    voice_track_id: voices[1], timing_locked: true, parent_profile_id: parent.id, source_revision: checkout.revision,
+    adaptation_notes: ["Separate measured take"], text_overrides: Object.fromEntries(
+      checkout.scenes.flatMap(scene => scene.nodes.filter(node => node.kind === "text")
+        .map(node => [node.id, "Traducción independiente"]))),
+  };
+  const published = await applyChange(checkout, { type: "upsert_deliverable", profile });
+  const checkedIn = await applyChange(published, { type: "checkout_branch", branch_id: restoreId });
+  const accepted = await applyChange(checkedIn, { type: "merge_branch", source_branch_id: branchId });
+  expect(accepted.deliverables).toContainEqual(profile);
+  const differentVoice = await applyChange(checkedIn, { type: "set_active_voice_track", track_id: voices[0] });
+  const expected = structuredClone(differentVoice);
+  await expect(applyChange(differentVoice, { type: "merge_branch", source_branch_id: branchId }))
+    .rejects.toThrow("cannot keep source timing when measured voice duration changes");
+  expect(differentVoice).toEqual(expected);
+});
+
 describe("browser branch merge", () => {
   it("merges independently edited scenes into one new revision", async () => {
     const { sourceId, source, target } = await editedBranches(1);
