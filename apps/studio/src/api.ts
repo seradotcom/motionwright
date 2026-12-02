@@ -2554,10 +2554,12 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       )) {
         throw new Error("Asset is referenced by a semantic SFX cue; remove the event before deleting its WAV.");
       }
-      if (
-        next.audio.voice_tracks.some((track) => track.asset_id === change.asset_id) ||
-        next.brief.claims.some((claim) => claim.source?.kind === "asset" && claim.source.asset_id === change.asset_id)
-      ) {
+      const referencesSourceAsset = ({audio, brief}: Pick<Project, "audio" | "brief">) =>
+        audio.voice_tracks.some(track => track.asset_id === change.asset_id) ||
+        brief.claims.some(claim => claim.source?.kind === "asset" && claim.source.asset_id === change.asset_id);
+      if (referencesSourceAsset(next) || next.branch_workspaces.some(workspace =>
+        referencesSourceAsset(workspace.base_state) || referencesSourceAsset(workspace.current_state)
+      )) {
         throw new Error("asset is still referenced by project state");
       }
       if (!next.assets.some((asset) => asset.id === change.asset_id)) {

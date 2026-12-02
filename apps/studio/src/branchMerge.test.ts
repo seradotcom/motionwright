@@ -20,6 +20,25 @@ async function editedBranches(targetIndex?: number) {
   return { sourceId, source, target };
 }
 
+it("retains assets cited by claims in another saved branch", async () => {
+  const project = structuredClone(fixtureProject);
+  const asset = project.assets[1];
+  const fork = await applyChange(project, {type: "create_branch", name: "Sourced alternative"});
+  const branchId = fork.branches.find(branch => branch.name === "Sourced alternative")!.id;
+  const editor = await applyChange(fork, {type: "checkout_branch", branch_id: branchId});
+  const source = {kind: "asset", asset_id: asset.id} as const;
+  const authored = await applyChange(editor, {type: "add_claim", text: "The graphic identifies the source",
+    source, context: "Verify source custody", source_revision: null});
+  const main = await applyChange(authored, {type: "checkout_branch", branch_id: project.active_branch});
+  const before = structuredClone(main);
+  await expect(applyChange(main, {type: "remove_asset", asset_id: asset.id}))
+    .rejects.toThrow(/still referenced by project state/);
+  expect(main).toEqual(before);
+  const reopened = await applyChange(main, {type: "checkout_branch", branch_id: branchId});
+  expect(reopened.brief.claims.at(-1)?.source).toEqual(source);
+  expect(reopened.assets).toContainEqual(asset);
+});
+
 describe("browser branch merge", () => {
   it("merges independently edited scenes into one new revision", async () => {
     const { sourceId, source, target } = await editedBranches(1);
