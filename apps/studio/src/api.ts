@@ -1208,6 +1208,7 @@ export async function workflowAction(
   args: Record<string, unknown> = {},
   requestId?: string,
   beforeDispatch?: () => void,
+  connectionIdentity: string | null = null,
 ): Promise<WorkflowActionResult> {
   if (!isTauri()) {
     throw new WorkflowNotDispatchedError(requestId ?? null, "Canonical workflow actions require the Motionwright desktop runtime.");
@@ -1218,7 +1219,12 @@ export async function workflowAction(
     payload = readWorkflowPayload({ project_id: project.id, generation: project.generation, revision: project.revision,
       request_id: requestId, action, args });
     if (action !== "proposal_plan") {
-      const grant = await issueEffectGrant("workflow_mutation", project, workflowCommand(action));
+      if (typeof connectionIdentity !== "string" || connectionIdentity.length !== 64
+          || !/^[0-9a-f]{64}$/.test(connectionIdentity)) {
+        throw new Error("Refresh the workflow connection before requesting permission.");
+      }
+      const subject = workflowCommand(action) + ":" + connectionIdentity;
+      const grant = await issueEffectGrant("workflow_mutation", project, subject);
       effectGrant = workflowGrantToken(grant, payload);
     }
     // The original local copy, pointer and selected source must still match

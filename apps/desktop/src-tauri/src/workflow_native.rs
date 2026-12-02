@@ -172,7 +172,7 @@ fn observe_receipt<Phase: Send>(
 
 /// The selected path comes from the backend registry. It is not accepted from
 /// the WebView request. Current project scope and the connection are checked
-/// before consuming the existing one-time mutation grant.
+/// before consuming the one-time grant bound to the presented connection.
 ///
 /// The phase factory is mandatory. Desktop supplies its native owner's phase
 /// admission; this shared helper does not manufacture an owner or a permit.
@@ -258,6 +258,12 @@ pub async fn execute_workflow_action<Phase: Send>(
             "The canonical workflow connection belongs to another resource.",
         ));
     }
+    let connection_identity = connection.identity().map_err(|error| {
+        observed_rejection(
+            error.code,
+            "The canonical workflow connection identity could not be verified.",
+        )
+    })?;
     let coordinator =
         ProductionCoordinator::with_receipt_custody(service.clone(), connection, custody).map_err(
             |error| {
@@ -290,12 +296,12 @@ pub async fn execute_workflow_action<Phase: Send>(
                 token,
                 EffectKind::WorkflowMutation,
                 EffectScope::project(request.project_id, request.generation, request.revision),
-                command,
+                &format!("{command}:{connection_identity}"),
             )
             .map_err(|_| {
                 observed_rejection(
                     ErrorCode::PermissionDenied,
-                    "The workflow effect grant is missing, consumed, expired, or outside its scope.",
+                    "The workflow grant is missing, consumed, expired, or outside the current project and connection scope. Refresh Workflow to inspect the connection.",
                 )
             })?;
     } else if request.effect_grant.is_some() {

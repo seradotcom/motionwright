@@ -278,6 +278,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
 
   async function runAction(action: WorkflowActionName, args: Record<string, unknown>) {
     const current = currentProject.current;
+    const connectionIdentity = overview?.connection_identity ?? null;
     if (!available || overviewSource !== workflowStamp(current) || actionBlocked || session.inFlight
       || workflowScope(current) !== session.draft.scope || (action !== "proposal_plan" && !writesEnabled)) return;
     session.inFlight = true; session.error = null; session.notify?.();
@@ -302,7 +303,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
       const next = await workflowAction(current, action, submission.request.args, submission.request.request_id, () => {
         if (!mounted.current) throw new Error("The workflow editor was left before dispatch. Its original input was retained.");
         guardWorkflowDispatch(session, original, currentProject.current, workflowStorage, workflowPointers);
-      });
+      }, connectionIdentity);
       session.receipt = acknowledgeWorkflowSubmission(session, original, next);
       backupWorkflow(session);
       if (mounted.current) setRefresh(value => value + 1);

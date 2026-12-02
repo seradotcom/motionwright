@@ -223,9 +223,15 @@ mod routed {
         }
     }
 
+    fn grant_subject(path: &Path, action: WorkflowAction) -> String {
+        let connection = ProductionConnection::load(path).unwrap();
+        format!("{}:{}", action.command(), connection.identity().unwrap())
+    }
+
     fn request(
         project: &Project,
         grants: &EffectGrantRegistry,
+        connection: &Path,
         key: &str,
         action: WorkflowAction,
         with_grant: bool,
@@ -235,7 +241,7 @@ mod routed {
                 .issue(
                     EffectKind::WorkflowMutation,
                     EffectScope::project(project.id, project.generation, project.revision),
-                    action.command(),
+                    &grant_subject(connection, action),
                 )
                 .unwrap()
                 .token
@@ -272,6 +278,7 @@ mod routed {
         let mut original = request(
             &f.project,
             &f.grants,
+            &f.connection,
             "closed-before-project-read",
             WorkflowAction::RecordStart,
             true,
@@ -311,7 +318,7 @@ mod routed {
                 grant,
                 EffectKind::WorkflowMutation,
                 EffectScope::project(f.project.id, f.project.generation, f.project.revision),
-                WorkflowAction::RecordStart.command(),
+                &grant_subject(&f.connection, WorkflowAction::RecordStart),
             )
             .unwrap();
     }
@@ -349,6 +356,7 @@ mod routed {
                 request(
                     &f.project,
                     &f.grants,
+                    &f.connection,
                     "close-during-original-dispatch",
                     WorkflowAction::RecordStart,
                     true,
@@ -414,6 +422,7 @@ mod routed {
         let original_request = request(
             &f.project,
             &f.grants,
+            &f.connection,
             key,
             WorkflowAction::RecordStart,
             true,
@@ -453,6 +462,7 @@ mod routed {
         let mut consumed = request(
             &f.project,
             &f.grants,
+            &f.connection,
             key,
             WorkflowAction::RecordStart,
             false,
@@ -487,6 +497,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 key,
                 WorkflowAction::RecordStart,
                 true,
@@ -503,6 +514,7 @@ mod routed {
         let mut changed = request(
             &f.project,
             &f.grants,
+            &f.connection,
             key,
             WorkflowAction::RecordStart,
             true,
@@ -550,6 +562,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 key,
                 WorkflowAction::RecordStart,
                 true,
@@ -573,6 +586,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 key,
                 WorkflowAction::RecordStart,
                 true,
@@ -605,6 +619,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 "known-refusal",
                 WorkflowAction::RecordStart,
                 true,
@@ -633,6 +648,59 @@ mod routed {
     }
 
     #[tokio::test]
+    async fn replacing_the_presented_connection_refuses_the_workflow_before_dispatch() {
+        let f = fixture(WorkflowAction::RecordStart, Reply::Success, false);
+        let original = request(
+            &f.project,
+            &f.grants,
+            &f.connection,
+            "reviewed-connection-replaced",
+            WorkflowAction::RecordStart,
+            true,
+        );
+        let mut replacement = ProductionConnection::load(&f.connection).unwrap();
+        let original_identity = replacement.identity().unwrap();
+        replacement.output_root = f._temp.path().join("replacement-output");
+        fs::create_dir(&replacement.output_root).unwrap();
+        mode(&replacement.output_root, 0o700);
+        assert_ne!(original_identity, replacement.identity().unwrap());
+        fs::write(&f.connection, serde_json::to_vec(&replacement).unwrap()).unwrap();
+        assert_eq!(
+            ProductionConnection::load(&f.connection)
+                .unwrap()
+                .identity()
+                .unwrap(),
+            replacement.identity().unwrap()
+        );
+
+        let result = execute_workflow_action(
+            &admit_fixture_phase,
+            &f.service,
+            &f.grants,
+            &f.custody,
+            Ok(Some(f.connection.clone())),
+            original,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(result.code, ErrorCode::PermissionDenied);
+        assert!(result.outcome_known);
+        assert!(matches!(
+            result.receipt,
+            WorkflowReceiptObservation::NotObserved
+        ));
+        assert_eq!(count(&f.calls), 0);
+        assert_eq!(count(&f.effects), 0);
+        assert!(
+            f.service
+                .production_receipts(f.project.id, 20)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(f.service.project(f.project.id).unwrap(), f.project);
+    }
+
+    #[tokio::test]
     async fn invalid_grant_and_stale_scope_are_rejected_before_dispatch() {
         let f = fixture(WorkflowAction::RecordStart, Reply::Success, false);
         let missing = execute_workflow_action(
@@ -644,6 +712,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 "missing-grant",
                 WorkflowAction::RecordStart,
                 false,
@@ -657,6 +726,7 @@ mod routed {
         let mut wrong = request(
             &f.project,
             &f.grants,
+            &f.connection,
             "wrong-grant",
             WorkflowAction::RecordStop,
             true,
@@ -678,6 +748,7 @@ mod routed {
             let mut stale = request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 "stale-scope",
                 WorkflowAction::RecordStart,
                 true,
@@ -722,6 +793,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 "foreign-resource",
                 WorkflowAction::RecordStart,
                 true,
@@ -745,6 +817,7 @@ mod routed {
                 request(
                     &f.project,
                     &f.grants,
+                    &f.connection,
                     &key,
                     WorkflowAction::RecordStart,
                     false,
@@ -773,6 +846,7 @@ mod routed {
         let original = request(
             &f.project,
             &f.grants,
+            &f.connection,
             key,
             WorkflowAction::RecordStart,
             true,
@@ -818,6 +892,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 key,
                 WorkflowAction::RecordStart,
                 true,
@@ -858,6 +933,7 @@ mod routed {
                 request(
                     &f.project,
                     &f.grants,
+                    &f.connection,
                     key,
                     WorkflowAction::RecordStart,
                     true,
@@ -919,6 +995,7 @@ mod routed {
                 request(
                     &f.project,
                     &f.grants,
+                    &f.connection,
                     key,
                     WorkflowAction::RecordStart,
                     true,
@@ -952,6 +1029,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 "plan-has-grant",
                 WorkflowAction::ProposalPlan,
                 true,
@@ -970,6 +1048,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 "plan-original",
                 WorkflowAction::ProposalPlan,
                 false,
@@ -1014,6 +1093,7 @@ mod routed {
             request(
                 &f.project,
                 &f.grants,
+                &f.connection,
                 key,
                 WorkflowAction::RecordStart,
                 true,
@@ -1074,6 +1154,7 @@ mod routed {
                 request(
                     &f.project,
                     &f.grants,
+                    &f.connection,
                     key,
                     WorkflowAction::RecordStart,
                     true,
@@ -1134,6 +1215,7 @@ mod routed {
                 request(
                     &f.project,
                     &f.grants,
+                    &f.connection,
                     key,
                     WorkflowAction::RecordStart,
                     true,
