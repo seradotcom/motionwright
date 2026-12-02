@@ -27,7 +27,7 @@ function source(): Project {
   return project;
 }
 function variant(project:Project):DeliverableProfile {
-  return structuredClone(project.deliverables[0]);
+  return { ...structuredClone(project.deliverables[0]), captions: false };
 }
 function addedClaim(project:Project,sceneIndex:number,kind:"manual"|"source"="manual") {
   const claimId=crypto.randomUUID();
@@ -160,6 +160,7 @@ describe("MW05-E14-02 source-bound narrative variant continuity",()=>{
   });
   it("reports a transcript that overlaps an included scene boundary without clipping it",()=>{
     const p=source(),profile=variant(p);
+    profile.captions = true;
     profile.included_scene_ids=[p.scenes[0].id,p.scenes[2].id];
     p.audio.transcript=[{
       id:crypto.randomUUID(),voice_track_id:crypto.randomUUID(),
@@ -171,6 +172,56 @@ describe("MW05-E14-02 source-bound narrative variant continuity",()=>{
     expect(report.findings.map(f=>f.code)).toContain("CAPTION_CROSSES_CUT");
     expect(p.audio.transcript).toEqual(before);
   });
+
+  it("uses caption timing on an implicit cut that compacts an authored gap", () => {
+    const p = source(), profile = variant(p);
+    profile.captions = true;
+    p.scenes = p.scenes.slice(0, 2);
+    p.scenes[1].start = {num:"8", den:"1"};
+    p.audio.transcript = [{
+      id: crypto.randomUUID(), voice_track_id: crypto.randomUUID(),
+      start: {num:"6", den:"1"}, end: {num:"9", den:"1"},
+      text: "This authored cue crosses the gap", speaker: null, alignment: {kind:"manual"},
+    }];
+    const result = inspectVariantContinuity(p, profile);
+    expect(result.verdict).toBe("STRUCTURAL_BLOCKERS");
+    expect(result.findings.map(finding => finding.code)).toContain("CAPTION_CROSSES_CUT");
+  });
+
+  it("reports both unresolved timing and an empty caption projection without relaxing the cut", () => {
+    const p = source(), profile = variant(p);
+    profile.captions = true;
+    profile.included_scene_ids = [p.scenes[1].id];
+    const cue = {
+      id: crypto.randomUUID(), voice_track_id: crypto.randomUUID(),
+      start: {num:"1", den:"1"}, end: {num:"2", den:"1"}, text: "First scene only", speaker: null,
+    };
+    p.audio.transcript = [{...cue, alignment: {kind:"unknown"}}];
+    let result = inspectVariantContinuity(p, profile);
+    expect(result.verdict).toBe("STRUCTURAL_BLOCKERS");
+    expect(result.findings.map(finding => finding.code)).toContain("CAPTION_UNKNOWN_ALIGNMENT");
+    p.audio.transcript[0].alignment = {kind:"manual"};
+    result = inspectVariantContinuity(p, profile);
+    expect(result.verdict).toBe("STRUCTURAL_BLOCKERS");
+    expect(result.findings.map(finding => finding.code)).toContain("CAPTION_NO_CUES_IN_CUT");
+  });
+
+  it("keeps caption analysis limits and reading guidance advisory", () => {
+    const p = source(), profile = variant(p);
+    profile.captions = true;
+    const segment: Project["audio"]["transcript"][number] = {
+      id: crypto.randomUUID(), voice_track_id: crypto.randomUUID(),
+      start: {num:"1", den:"1"}, end: {num:"3", den:"2"},
+      text: "Editorial reading speed is not a cut failure.", speaker: null, alignment: {kind:"manual"},
+    };
+    p.audio.transcript = [segment];
+    expect(inspectVariantContinuity(p, profile).verdict).toBe("NO_AUTOMATED_FLAGS");
+    p.audio.transcript = Array(769).fill(segment);
+    const result = inspectVariantContinuity(p, profile);
+    expect(result.verdict).toBe("EDITOR_REVIEW_REQUIRED");
+    expect(result.findings).toContainEqual(expect.objectContaining({code:"CAPTION_BUDGET", severity:"review"}));
+  });
+
   it("preserves rational duration exactly without floating-point scene drift",()=>{
     const p=source();p.scenes[0].duration={num:"1001",den:"30000"};
     p.scenes[1].duration={num:"1001",den:"30000"};

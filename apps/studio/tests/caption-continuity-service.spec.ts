@@ -422,6 +422,9 @@ test("a caption-enabled silent cut blocks sidecar export before requesting a gra
     const before = writes().length;
     const panel = page.getByRole("region", { name: "Caption sidecar export", exact: true });
     await expect(panel.getByText("The selected delivery cut contains no timed caption cues.", {exact: true}).first()).toBeVisible();
+    const continuity = page.getByRole("region", { name: "Narrative cut continuity review", exact: true });
+    await expect(continuity.getByText("BLOCKED CUT", {exact: true})).toBeVisible();
+    await expect(continuity).toContainText("The selected delivery cut contains no timed caption cues.");
     await expect(button(page, "Export sidecar")).toBeDisabled();
     expect(writes()).toHaveLength(before);
     expect(await service.project(silent.id)).toEqual(silent);
@@ -430,6 +433,7 @@ test("a caption-enabled silent cut blocks sidecar export before requesting a gra
     const captioned = await service.apply(silent, { type: "upsert_deliverable",
       profile: { ...profile, included_scene_ids: [silent.scenes[0].id] } });
     await open(captioned);
+    await expect(continuity.getByText("BLOCKED CUT", {exact: true})).toHaveCount(0);
     await expect(button(page, "Export sidecar")).toBeEnabled();
     expect(writes().filter(entry => "command" in entry.payload && entry.payload.command === "export_caption_sidecar")).toEqual([]);
   } finally {
