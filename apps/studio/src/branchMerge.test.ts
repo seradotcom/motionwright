@@ -154,6 +154,28 @@ describe("browser branch timing authority", () => {
   });
 });
 
+it("refuses a direct or merged deletion of a locked target node", async () => {
+  const project = structuredClone(fixtureProject);
+  const scene = project.scenes[1], node = scene.nodes[0];
+  const lock = { type: "set_node_property_lock", scene_id: scene.id, node_id: node.id, property: "text" } as const;
+  const remove = { type: "remove_canvas_node", scene_id: scene.id, node_id: node.id } as const;
+  const protectedProject = await applyChange(project, { ...lock, locked: true });
+  const direct = await applyChange(protectedProject, remove).then(() => null, reason => String(reason));
+
+  const fork = await applyChange(protectedProject, { type: "create_branch", name: "Cut without title" });
+  const sourceId = fork.branches.find(branch => branch.name === "Cut without title")!.id;
+  const source = await applyChange(fork, { type: "checkout_branch", branch_id: sourceId });
+  const considered = await applyChange(await applyChange(source, { ...lock, locked: false }), remove);
+  expect(considered.scenes[1].nodes.some(candidate => candidate.id === node.id)).toBe(false);
+  const target = await applyChange(considered, { type: "checkout_branch", branch_id: project.active_branch });
+  const before = structuredClone(target);
+  const merged = await applyChange(target, { type: "merge_branch", source_branch_id: sourceId })
+    .then(() => null, reason => String(reason));
+  const refusal = expect.stringContaining("node:" + node.id);
+  expect([direct, merged]).toEqual([refusal, refusal]);
+  expect(target).toEqual(before);
+});
+
 describe("browser branch canvas authority", () => {
   it("protects a locked canvas from alternate transforms without blocking text edits", async () => {
     const project = structuredClone(fixtureProject);

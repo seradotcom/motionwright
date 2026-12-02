@@ -688,6 +688,22 @@ impl Project {
                 for before in &target.scenes {
                     let after = merged_scenes.get(&before.id);
                     let resource = format!("scene:{}", before.id);
+                    if before
+                        .nodes
+                        .iter()
+                        .any(|node| !node.property_locks.is_empty())
+                    {
+                        let retained: HashSet<_> = after
+                            .into_iter()
+                            .flat_map(|scene| &scene.nodes)
+                            .map(|node| node.id)
+                            .collect();
+                        for node in &before.nodes {
+                            if !retained.contains(&node.id) {
+                                node.ensure_removable()?;
+                            }
+                        }
+                    }
                     if after.is_some_and(|scene| before.beats != scene.beats) {
                         self.ensure_unlocked(&resource, &[LockKind::Content, LockKind::Timing])?;
                     }

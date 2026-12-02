@@ -209,6 +209,16 @@ pub struct CanvasNode {
 }
 
 impl CanvasNode {
+    fn ensure_removable(&self) -> Result<()> {
+        if !self.property_locks.is_empty() {
+            return Err(DomainError::Locked(format!(
+                "node:{} has locked properties; unlock them before removal",
+                self.id
+            )));
+        }
+        Ok(())
+    }
+
     /// Share exact field and property-lock validation between standalone moves
     /// and a scoped transform + complete track replacement.
     fn apply_transform(&mut self, transform: &CanvasTransform) -> Result<()> {
@@ -2071,9 +2081,12 @@ impl Project {
                     .iter_mut()
                     .find(|scene| scene.id == *scene_id)
                     .ok_or(DomainError::NotFound(resource))?;
-                if !scene.nodes.iter().any(|node| node.id == *node_id) {
-                    return Err(DomainError::NotFound(format!("node:{node_id}")));
-                }
+                let node = scene
+                    .nodes
+                    .iter()
+                    .find(|node| node.id == *node_id)
+                    .ok_or_else(|| DomainError::NotFound(format!("node:{node_id}")))?;
+                node.ensure_removable()?;
                 if scene
                     .nodes
                     .iter()

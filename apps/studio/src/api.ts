@@ -19,7 +19,7 @@ import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReview
 export { nativePaidGenerationJournal, nativePaidGenerationPreflight, nativePaidGenerationReservePreflight } from "./generationJournalApi";
 export {nativeNarrationSourceSnapshot,nativeNarrationReplacementImpact} from "./narrationReviewApi";
 import { appendCreativePatchRecord, previewCreativePatchUndo } from "./creativeUndo";
-import { proposeCanvasReparent } from "./canvasWorkspaceDraft";
+import { canvasRemovalLockIssue, proposeCanvasReparent } from "./canvasWorkspaceDraft";
 import { staticNativeGroupParent } from "./nativeGroupHierarchy";
 import { browserCreativeDoctor } from "./creativeDoctor";
 import { applyMusicCutToProject, inspectMusicCut, inspectMusicConform, applyMusicConformToProject } from "./musicClock";
@@ -2340,7 +2340,10 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       assertUnlocked(next, sceneResource(change.scene_id), ["content", "position"]);
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       if (!scene) throw new Error("resource not found: scene:" + change.scene_id);
-      if (!scene.nodes.some((node) => node.id === change.node_id)) throw new Error("resource not found: node:" + change.node_id);
+      const node = scene.nodes.find((node) => node.id === change.node_id);
+      if (!node) throw new Error("resource not found: node:" + change.node_id);
+      const locked = canvasRemovalLockIssue(node);
+      if (locked) throw new Error(locked);
       if (scene.nodes.some((node) => node.parent_id === change.node_id)) throw new Error("canvas node still has children; reparent them before removal");
       if (scene.nodes.some((node) => node.relations.some((relation) => relation.target_id === change.node_id))) {
         throw new Error("canvas node still has incoming relations; remove them before removal");
@@ -3024,6 +3027,13 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       for (const before of target.scenes) {
         const after = mergedScenes.get(before.id);
         const resource = sceneResource(before.id);
+        if (before.nodes.some(node => node.property_locks.length)) {
+          const retained = new Set(after?.nodes.map(node => node.id));
+          for (const node of before.nodes) {
+            const locked = !retained.has(node.id) && canvasRemovalLockIssue(node);
+            if (locked) throw new Error(locked);
+          }
+        }
         if (after && !branchStateEqual(before.beats, after.beats))
           assertUnlocked(next, resource, ["content", "timing"]);
         assertSceneBeatRosterUnlocked(next, before.beats, after?.beats ?? []);

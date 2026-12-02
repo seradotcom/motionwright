@@ -655,6 +655,12 @@ export function prepareCanvasRelationSubmission(
       node_id: current.nodeId, relations } };
 }
 
+export function canvasRemovalLockIssue(node: CanvasNode): string | null {
+  return node.property_locks.length
+    ? "node:" + node.id + " has locked properties; unlock them before removal"
+    : null;
+}
+
 /** Local removal tracking shares the existing Canvas recovery and mutation
  * gate. It holds intent, not an effect grant or a native request receipt. */
 export function prepareCanvasRemovalSubmission(
@@ -663,6 +669,8 @@ export function prepareCanvasRemovalSubmission(
   const current = reconcileCanvasDraft(draft, project);
   if (canvasDraftHasWork(current)) throw new Error("Commit or review the retained Canvas draft before removing this object.");
   const node = canvasDraftNode(current, project);
+  const locked = canvasRemovalLockIssue(node);
+  if (locked) throw new Error(locked);
   const submission: CanvasSubmission = { id, scope: current.scope, revision: project.revision,
     group: "removal", context: nodeContext(node), fields: {} };
   return { draft: { ...current, awaiting: submission }, submission,
