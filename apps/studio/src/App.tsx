@@ -2383,10 +2383,9 @@ export default function App() {
     problem?: string;
     incompatibleImport?: string;
   } | null>(null);
-  const [captureNavigation, setCaptureNavigation] = useState<{
-    scope: string; destination: "Media" | "Production"; draft: CaptureSourceDraft; boardOrigin?: SourceBoardOrigin;
-    sceneId: string | null; sceneTime: number; profileId: string | null;
-  } | null>(null);
+  const [captureNavigation, setCaptureNavigation] = useState<(SourceBoardOrigin & {
+    destination: "Media" | "Production"; draft: CaptureSourceDraft; boardOrigin?: SourceBoardOrigin;
+  }) | null>(null);
   const [craftNavigation, setCraftNavigation] = useState<{
     scope: string; destination: "Audio" | "Canvas" | "Production"; returning: boolean;
     selection: CraftLibrarySelection; pattern: string; sceneId: string | null;
@@ -3929,7 +3928,7 @@ export default function App() {
     invalidate: source => setAudioReviewSession(current => current?.request.kind===source.kind &&
       current.request.sourceId===source.sourceId?null:current),
   };
-  const restoreProductionPosition = (origin: SourceBoardOrigin, absolutePlayhead?: number) => {
+  const restoreProductionPosition = (origin: SourceBoardOrigin, absolutePlayhead = origin.playhead) => {
     if (origin.scope !== deliveryScope) return;
     const scene = project.scenes.find(scene => scene.id === origin.sceneId);
     if (scene) selectScene(scene.id, false);
@@ -3943,11 +3942,11 @@ export default function App() {
     setTimelineEditorRequest(null);
   };
 
-  const rememberProductionPosition = (): SourceBoardOrigin => {
+  const rememberProductionPosition = (anchor: "scene" | "timeline" = "scene"): SourceBoardOrigin => {
     const sceneTime = selectedScene
       ? Math.min(Math.max(0, playhead-seconds(selectedScene.start)), lastFramingTime(seconds(selectedScene.duration))) : 0;
     return { scope: timelineSelectionScope(project), sceneId: selectedScene?.id ?? null,
-      sceneTime, profileId: selectedProfile?.id ?? null };
+      sceneTime, profileId: selectedProfile?.id ?? null, playhead: anchor === "timeline" ? playhead : undefined };
   };
   const currentSourceReplacementAsset = (current: Project, target: SourceReplacementTarget) => {
     if (!current.scenes.some(scene => scene.id === target.sceneId) ||
@@ -4246,7 +4245,7 @@ export default function App() {
           desktopMode={boot.native_sdk.mode === "tauri"}
           onOpenCaptureMedia={(draft,boardOrigin) => {
             if (!deliveryScope) return;
-            setCaptureNavigation({ ...rememberProductionPosition(), destination: "Media", draft, boardOrigin });
+            setCaptureNavigation({ ...rememberProductionPosition("timeline"), destination: "Media", draft, boardOrigin });
             setPlaying(false);
             setTimelineEditorRequest(null);
             setWorkspace("Media");
@@ -4262,7 +4261,7 @@ export default function App() {
             const current = bootRef.current?.project;
             if (!current || !sameProjectRevision(current, project) || selectedScene?.id !== target.sceneId
                 || !currentSourceReplacementAsset(current, target)) return;
-            setSourceReplacementNavigation({ position: rememberProductionPosition(), target, destination: "Media" });
+            setSourceReplacementNavigation({ position: rememberProductionPosition("timeline"), target, destination: "Media" });
             setPlaying(false);
             setTimelineEditorRequest(null);
             setWorkspace("Media");
@@ -4315,7 +4314,7 @@ export default function App() {
           resumeIdentity={activeIdentity?.view}
           onIdentityResumed={() => setIdentityNavigation(null)}
           onOpenIdentityMedia={view => {
-            setIdentityNavigation({ position: rememberProductionPosition(), view, destination: "Media" });
+            setIdentityNavigation({ position: rememberProductionPosition("timeline"), view, destination: "Media" });
             setPlaying(false);
             setTimelineEditorRequest(null);
             setWorkspace("Media");
@@ -4323,7 +4322,7 @@ export default function App() {
           resumeGeneration={activeGeneration?.view}
           onGenerationResumed={() => setGenerationNavigation(null)}
           onOpenGenerationMedia={view => {
-            setGenerationNavigation({ position: rememberProductionPosition(), view, destination: "Media" });
+            setGenerationNavigation({ position: rememberProductionPosition("timeline"), view, destination: "Media" });
             setPlaying(false);
             setTimelineEditorRequest(null);
             setWorkspace("Media");
@@ -4331,7 +4330,7 @@ export default function App() {
           resumeMeasured={activeMeasured?.view}
           onMeasuredResumed={() => setMeasuredNavigation(null)}
           onOpenMeasuredMedia={view => {
-            setMeasuredNavigation({ position: rememberProductionPosition(), view, destination: "Media" });
+            setMeasuredNavigation({ position: rememberProductionPosition("timeline"), view, destination: "Media" });
             setPlaying(false);
             setTimelineEditorRequest(null);
             setWorkspace("Media");

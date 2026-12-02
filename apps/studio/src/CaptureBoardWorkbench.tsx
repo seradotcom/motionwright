@@ -14,7 +14,7 @@ type Props={project:Project;scene:Scene|null;displayProfile:DeliverableProfile|n
   busy:boolean;playhead:number;onSeek:(time:number)=>void;onOpenRender:()=>void;preferredMode?:CaptureBoardMode;
   onOpenCaptures?:()=>void;restoreLauncher?:boolean;onRestored?:()=>void};
 
-export type SourceBoardOrigin={scope:string;sceneId:string|null;sceneTime:number;profileId:string|null};
+export type SourceBoardOrigin={scope:string;sceneId:string|null;sceneTime:number;profileId:string|null;playhead?:number};
 const studyId="00000000-0000-4000-8000-000000000005";
 export default function CaptureBoardWorkbench(props:Props){
   return <BoardEditor key={workbenchScope(props.project,{kind:"capture_board",sceneId:props.scene?.id??null})} {...props}/>;
