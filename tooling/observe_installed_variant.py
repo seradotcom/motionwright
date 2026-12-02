@@ -371,17 +371,18 @@ def sidecar_profile_views(bridge, owner, *, max_nodes, max_depth):
     # These named subtrees in the admitted App/DeliveryProfiles cannot own
     # any of the required scopes. Unknown branches remain strict.
     outside_panel = {
-        ("navigation", "Workspaces"),
         ("section", "OTIO owner cut review"),
         ("section", "HyperFrames editable source"),
         ("section", "Portable project"),
     }
     outside_scopes = {("section", name) for name in (
-        "Retained output profile drafts", "Variant content", "Localized text",
-        "Delivery text overrides", "Native MLT dissolve intent",
-        "Native Motion Canvas production", "Canonical audiovisual mastering",
-        "Verified native MP4 delivery", "Verify portable MP4 integrity", "OpenTimelineIO export",
-    )} | {(role, "Output profile settings") for role in ("section", "panel", "grouping")}
+        "Retained output profile drafts", "Output profile settings", "Variant content",
+        "Narrative cut continuity review", "Delivery variant impact comparison",
+        "Propagate saved delivery setting", "Localized text", "Delivery text overrides",
+        "Native MLT dissolve intent", "Native Motion Canvas production",
+        "Canonical audiovisual mastering", "Verified native MP4 delivery",
+        "Verify portable MP4 integrity", "OpenTimelineIO export",
+    )}
     visited = 0
 
     def read(root, targets=None, excluded=()):
