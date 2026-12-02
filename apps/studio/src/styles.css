@@ -1462,6 +1462,14 @@ kbd {
   overflow-wrap: anywhere;
 }
 .preview-wrap:has(> .review-framing) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.preview-wrap:has(.safe-frame:not(.no-picture)) {
+  --program-picture-min: 152px;
+  grid-template-rows: auto minmax(var(--program-picture-min), 1fr) auto;
+  overflow-y: auto;
+}
+.preview-wrap:has(.safe-frame:not(.no-picture)):has(> .review-framing) {
+  grid-template-rows: auto auto minmax(var(--program-picture-min), 1fr) auto;
+}
 .preview-wrap > .review-framing { border-block-end: 1px solid var(--border-soft); }
 .canvas-stage-shell > .review-framing { flex: none; }
 .review-framing-profiles { display: flex; flex-wrap: wrap; gap: 6px 18px; }
@@ -1599,6 +1607,26 @@ kbd {
   overflow: hidden;
   background: #0d1014;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+}
+
+@supports (container-type: size) {
+  .preview-stage:has(> .safe-frame:not(.no-picture)) { container-type: size; }
+  .preview-stage > .safe-frame:not(.no-picture) {
+    width: min(88%, 980px, calc(100cqh * 16 / 9));
+    max-height: none;
+  }
+  .preview-stage > .safe-frame:has(> .program-design-study) {
+    width: min(88%, 980px, calc(max(1px, 100cqh - 32px) * 16 / 9));
+  }
+  @media (max-width: 860px) {
+    .assistant-after-program .preview-stage:has(> .safe-frame:not(.no-picture)) { container-type: normal; }
+    .assistant-after-program .preview-stage > .safe-frame:not(.no-picture) { width: min(88%, 980px); }
+  }
+}
+.safe-frame:has(> .program-design-study) {
+  display: grid;
+  grid-template-rows: 28px auto 2px;
+  aspect-ratio: auto;
 }
 
 :root[data-theme="light"] .safe-frame:not(.no-picture) {
@@ -8571,8 +8599,8 @@ select:focus {
 /* SOURCE Canvas in Program is an editorial object study, never the verified
  * media stage. Native frame and AV modes retain their separate opt-in gates. */
 .program-design-study {
-  position: absolute;
-  inset: 28px 0 2px;
+  position: relative;
+  aspect-ratio: 16 / 9;
   display: grid;
   place-items: center;
   min-width: 0;
