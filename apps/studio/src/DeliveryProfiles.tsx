@@ -602,6 +602,7 @@ export default function DeliveryProfiles({
   } | null>(null);
   const sceneSetupScope = JSON.stringify([project.id, project.generation, project.active_branch, selected?.id]);
   const [filmProfileReviewScope, setFilmProfileReviewScope] = useState<string | null>(null);
+  const filmProfileReviewHint = useId();
   const reviewingFilmProfile = filmProfileReviewScope === sceneSetupScope;
   useEffect(() => {
     if (filmProfileReviewScope && !reviewingFilmProfile) setFilmProfileReviewScope(null);
@@ -1095,6 +1096,14 @@ export default function DeliveryProfiles({
     else if (reviewingFilmProfile && section) revealDeliverySection(section, section.querySelector("h2") ?? section);
     if (reviewingFilmProfile) setFilmProfileReviewScope(null);
   };
+  const jumpToDeliveryStage = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
+    if (reviewingFilmProfile && id === "delivery-render") {
+      goToFilmCheck(event);
+      return;
+    }
+    jumpToDeliverySection(event);
+    if (reviewingFilmProfile && id !== "delivery-profile-settings" && event.defaultPrevented) setFilmProfileReviewScope(null);
+  };
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
     && hybridSource?.key === preflightKey ? hybridSource.report : null;
   const hybridAttemptKey = mixedRendererCut && selected ? hybridDeliveryAttemptKey(project, selected.id) : null;
@@ -1344,6 +1353,7 @@ export default function DeliveryProfiles({
     if (!selected || !renderReady) return;
     const key = preflightKey;
     void run("preflight", async () => {
+      setFilmProfileReviewScope(null);
       const report = await preflightMotionCanvas(project, selected.id, filmOptions());
       if (!liveFilm.current.mounted || liveFilm.current.key !== key || !liveFilm.current.ready) return;
       if (!filmPreflightMatchesProject(report, project, selected.id)) {
@@ -1692,8 +1702,11 @@ export default function DeliveryProfiles({
     jumpToDeliverySection(event);
     if (!event.defaultPrevented) return;
     setFilmProfileReviewScope(sceneSetupScope);
-    if (profileHeading.current) revealDeliverySection(profileHeading.current);
+    if (reviewingFilmProfile && profileHeading.current) revealDeliverySection(profileHeading.current);
   };
+  useLayoutEffect(() => {
+    if (reviewingFilmProfile && profileHeading.current) revealDeliverySection(profileHeading.current);
+  }, [reviewingFilmProfile]);
   useLayoutEffect(() => {
     if (!profileCreationFocus || profileCreationFocus.profileId !== selected?.id) return;
     const { launcher, allowBody } = profileCreationFocus;
@@ -1819,7 +1832,7 @@ export default function DeliveryProfiles({
           ["Profile", "delivery-profile-settings"], ["Render", "delivery-render"],
           ["Master", masterSection], ["Export", "delivery-export"],
         ] as const).map(([label, id]) => <a key={id} href={"#" + id}
-          aria-current={activeSection === id ? "location" : undefined} onClick={jumpToDeliverySection}>{label}</a>)}
+          aria-current={activeSection === id ? "location" : undefined} onClick={event => jumpToDeliveryStage(event, id)}>{label}</a>)}
       </nav>}
       <RetainedProfileDrafts project={project} />
 
@@ -1886,7 +1899,7 @@ export default function DeliveryProfiles({
         {draft && selected && (
           <div className="delivery-profile-editor" id="delivery-profile-settings" tabIndex={-1}>
             <div className="delivery-profile-editor-head">
-              <h3 ref={profileHeading} tabIndex={-1}>{selected.name}</h3>
+              <h3 ref={profileHeading} tabIndex={-1} aria-describedby={reviewingFilmProfile ? filmProfileReviewHint : undefined}>{selected.name}</h3>
               {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>Back to jobs</button>}
               {profileDraftBlocked && <span className="status-pill status-stale">
                 {profileDraft.awaiting ? "Save unconfirmed" : "Draft"}
@@ -1895,6 +1908,9 @@ export default function DeliveryProfiles({
 
 
             <div className="delivery-overview-actions">
+              {reviewingFilmProfile && <p id={filmProfileReviewHint} className="delivery-film-profile-hint">
+                Review the framing below. Film checks the saved output profile.
+              </p>}
               <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>
                 {reviewingFilmProfile ? projectionRepairLabelsEn.returnToFilm : "Prepare render"}
               </a>

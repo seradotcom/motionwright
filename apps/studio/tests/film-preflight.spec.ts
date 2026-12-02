@@ -155,6 +155,13 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
   await expect(page.getByRole("heading", { name: "Render the cut", exact: true })).toBeFocused();
   await expect(profileName).toHaveValue(savedName + " draft");
   await profileName.fill(savedName);
+
+  await reviewProfile.press("Enter");
+  const sections = page.getByRole("navigation", { name: "Delivery sections", exact: true });
+  await sections.getByRole("link", { name: "Render", exact: true }).press("Enter");
+  await expect(backToFilm).toHaveCount(0);
+  await expect(checkFilm).toBeFocused();
+  await expect(checkFilm).toBeInViewport({ ratio: 1 });
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(originalRevision);
   const requests = await page.evaluate(() =>
     (window as unknown as { __PREFLIGHT__: { calls: unknown[]; renders: number } }).__PREFLIGHT__);
