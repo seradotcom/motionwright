@@ -32,6 +32,10 @@ on:
         description: Observe saved localized variant timing and captions in the retained Linux package
         type: boolean
         default: false
+      localized_variant_input_fixture:
+        description: Compare input delivery in two disposable WebKitGTK fixtures
+        type: boolean
+        default: false
       expected_observer_sha:
         description: Exact revision of the observation method
         type: string
@@ -41,7 +45,7 @@ permissions:
 
 jobs:
   canonical-film:
-    if: ${{ github.event_name != 'workflow_dispatch' || (!inputs.installed_branch_comparison && !inputs.comparison_markup_only && !inputs.installed_localized_variant) }}
+    if: ${{ github.event_name != 'workflow_dispatch' || (!inputs.installed_branch_comparison && !inputs.comparison_markup_only && !inputs.installed_localized_variant && !inputs.localized_variant_input_fixture) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -71,7 +75,7 @@ jobs:
 
 
   installed-branch-comparison:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_branch_comparison && !inputs.comparison_markup_only && !inputs.installed_localized_variant }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_branch_comparison && !inputs.comparison_markup_only && !inputs.installed_localized_variant && !inputs.localized_variant_input_fixture }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -169,7 +173,7 @@ jobs:
             ${{ runner.temp }}/branch-comparison-desktop/observations/branch-unavailable.original.png
 
   installed-localized-variant:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_localized_variant && !inputs.installed_branch_comparison && !inputs.comparison_markup_only }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_localized_variant && !inputs.installed_branch_comparison && !inputs.comparison_markup_only && !inputs.localized_variant_input_fixture }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     permissions:
@@ -280,7 +284,7 @@ jobs:
             ${{ runner.temp }}/localized-variant-desktop/session/fixtures/localized-square.vtt
 
   comparison-markup:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.comparison_markup_only && !inputs.installed_branch_comparison && !inputs.installed_localized_variant }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.comparison_markup_only && !inputs.installed_branch_comparison && !inputs.installed_localized_variant && !inputs.localized_variant_input_fixture }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -327,3 +331,89 @@ jobs:
         with:
           name: comparison-markup-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/comparison-markup.original.json
+
+  localized-variant-input-fixture:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.localized_variant_input_fixture && !inputs.installed_localized_variant && !inputs.installed_branch_comparison && !inputs.comparison_markup_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_SOURCE: ${{ inputs.expected_observer_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Bind the first synthetic run to its exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = seradotcom/motionwright
+          test "$GITHUB_REF" = refs/heads/verify/installed-localized-variant
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$EXPECTED_SOURCE" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          test -z "$(git status --porcelain)"
+          /usr/bin/python3 -B -m unittest tooling.tests.test_ci_linux_variant_path_input
+      - name: Install standalone GTK and keyboard fixture dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-atspi-2.0 at-spi2-core libatk-adaptor libglib2.0-bin xvfb dbus-x11 x11-utils xauth xdotool openbox
+      - name: Compare two single input attempts on separate disposable displays
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          scope="$RUNNER_TEMP/synthetic-path-input-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 "$scope" "$scope/xdotool" "$scope/registry"
+          script="$GITHUB_WORKSPACE/tooling/ci_linux_variant_path_input.py"
+          xdotool_exit=0
+          registry_exit=0
+          timeout -k 5s 65s xvfb-run -a -s "-screen 0 1440x940x24" dbus-run-session -- \
+            /usr/bin/python3 -B -E -s "$script" --method xdotool --directory "$scope/xdotool" || xdotool_exit=$?
+          timeout -k 5s 65s xvfb-run -a -s "-screen 0 1440x940x24" dbus-run-session -- bash -c '
+            set -euo pipefail
+            openbox --sm-disable >"$1/window-manager.original.log" 2>&1 &
+            wm=$!
+            trap "kill $wm 2>/dev/null || true" EXIT
+            sleep 1
+            /usr/bin/python3 -B -E -s "$2" --method registry --directory "$1/registry"
+          ' bash "$scope" "$script" || registry_exit=$?
+          /usr/bin/python3 -B - "$scope" "$GITHUB_SHA" "$xdotool_exit" "$registry_exit" <<'PY_RESULTS'
+          import json
+          from pathlib import Path
+          import sys
+
+          scope, sha, xdotool_exit, registry_exit = sys.argv[1:]
+          for method, exit_code in (("xdotool", xdotool_exit), ("registry", registry_exit)):
+              path = Path(scope) / method / "result.original.json"
+              with path.open("rb") as stream:
+                  raw = stream.read(4097)
+              assert 0 < len(raw) <= 4096
+              result = json.loads(raw)
+              assert result["schema"] == "motionwright.synthetic-path-input/1"
+              assert result["method"] == method and result["source_sha"] == sha
+              assert result["product_executed"] is False
+              assert (result["status"], exit_code) in (("TEXT_VERIFIED_NO_CREATE", "0"), ("NOT_VERIFIED", "2"))
+              readback = result.get("readback")
+              if readback is not None:
+                  assert all(readback[key] in ("exact", "empty", "prefix", "other") for key in ("immediate", "observed"))
+                  assert (readback["observed"] == "exact") == (exit_code == "0")
+                  print(method, readback["immediate"], readback["observed"])
+              else:
+                  assert exit_code == "2" and result["stage"] in (
+                      "start", "window", "accessibility", "focus", "input", "readback")
+                  print(method, result["stage"], "unconfirmed")
+          PY_RESULTS
+      - name: Retain only the fixture classifications
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: synthetic-path-input-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/synthetic-path-input-${{ github.run_id }}-${{ github.run_attempt }}/xdotool/result.original.json
+            ${{ runner.temp }}/synthetic-path-input-${{ github.run_id }}-${{ github.run_attempt }}/registry/result.original.json
+          if-no-files-found: warn
+          retention-days: 14
