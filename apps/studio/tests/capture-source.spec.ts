@@ -42,6 +42,10 @@ test("Capture source panel requires imported original evidence and never invents
   await expect(area).toHaveValue("plan");
   await expect(tool).toHaveValue("");
   await expect(tool).toHaveAccessibleDescription("Current tool Capture sources");
+  await area.press("Tab");
+  await expect(tool).toBeFocused();
+  await expect(tool).toHaveCSS("outline-offset", "-2px");
+  await expect(claim).not.toHaveCSS("outline-offset", "-2px");
   await expect(page.locator(".production-tool-select").getByText("Current tool", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 720 });
   await expect.poll(async () => (await area.boundingBox())?.height).toBeGreaterThanOrEqual(44);
