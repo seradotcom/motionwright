@@ -1975,6 +1975,12 @@ mod tests {
             status.clone(),
         ]);
         assert_eq!(job.state, ProductionJobState::Cancelled);
+        // The pinned Driver can observe a Host cancellation before it ever
+        // reports a cancellation request in its own snapshot.
+        status.payload["result"]["data"]["cancellation_requested"] = json!(false);
+        let job = project(&[dispatch.clone(), start.clone(), status.clone()]);
+        assert_eq!(job.state, ProductionJobState::Cancelled);
+        assert!(!job.cancellation_requested);
         status.payload["result"]["data"]["project_revision"] = json!("r20");
         let job = project(&[dispatch.clone(), start.clone(), attempt.clone(), status]);
         assert_eq!(job.state, ProductionJobState::OutcomeUnknown);
@@ -1986,8 +1992,18 @@ mod tests {
         let data = &mut terminal.payload["result"]["data"];
         data["state"] = json!("succeeded");
         data["completed_at_ms"] = json!(200);
-        data["artifact"] = json!({"path":"fixture-visual.mkv"});
-        data["media"] = json!({"frames":2});
+        data["artifact"] =
+            json!({"root":"output","path":"fixture-visual.mkv","sha256":"c".repeat(64),"bytes":42});
+        data["media"] = json!({"frames":2,"video":true,"audio":false});
+        let mut foreign_artifact = terminal.clone();
+        foreign_artifact.payload["result"]["data"]["artifact"]["path"] = json!("other-visual.mkv");
+        let job = project(&[
+            dispatch.clone(),
+            start.clone(),
+            attempt.clone(),
+            foreign_artifact,
+        ]);
+        assert_eq!(job.state, ProductionJobState::OutcomeUnknown);
         let job = project(&[dispatch, start, attempt, terminal]);
         assert_eq!(job.state, ProductionJobState::Succeeded);
         assert!(!job.artifact_available && !job.result_available);
