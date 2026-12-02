@@ -209,6 +209,30 @@ class InstalledVariantObserverTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Profile control ancestry is cyclic"):
             observer.within_profile(bridge, leaf, root)
 
+    def test_selected_profile_requires_a_bijective_roster_and_one_pressed_target(self):
+        parent = {"id": "12345678-2400-4000-8000-000000000001", "title": "Source profile",
+                  "format": "640 × 360 · EN-US", "codec": "H.264"}
+        variant = {"id": "abcdef12-2400-4000-8000-000000000002", "title": "Square localized cut",
+                   "format": "1080 × 1080 · ES-MX", "codec": "H.264"}
+        roster = [parent, variant]
+        rows = [[item["title"], item["format"], item["codec"]] for item in roster]
+        self.assertEqual(observer.selected_profile_index(rows, roster, variant["id"], [False, True]), 1)
+        self.assertEqual(observer.selected_profile_index(rows[::-1], roster, variant["id"], [True, False]), 0)
+        self.assertEqual(observer.selected_profile_index(rows[:1], roster[:1], parent["id"], [True]), 0)
+        cases = (
+            ([rows[0], rows[0]], roster, variant["id"], [False, True]),
+            (rows, [parent, {**parent, "id": variant["id"]}], variant["id"], [False, True]),
+            (rows, roster, "foreign", [False, True]),
+            (rows, roster, variant["id"], [True, True]),
+            (rows, roster, variant["id"], [True, False]),
+            (rows, roster, variant["id"], [False, False]),
+            ([rows[0] + [rows[1][0]], rows[1][1:]], roster, variant["id"], [False, True]),
+        )
+        for observed, durable, target, pressed in cases:
+            with self.subTest(observed=observed, target=target, pressed=pressed):
+                with self.assertRaises(ValueError):
+                    observer.selected_profile_index(observed, durable, target, pressed)
+
     def test_profile_diagnostic_reports_distinct_label_and_selected_row_flags(self):
         saved = {"id": "abcdef12-2400-4000-8000-000000000002",
                  "title": "Square localized cut", "format": "1080 × 1080 · ES-MX", "codec": "H.264"}

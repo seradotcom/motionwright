@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       installed_localized_variant:
-        description: Observe profile accessibility in the retained Linux package without editing
+        description: Observe saved localized variant timing and captions in the retained Linux package
         type: boolean
         default: false
       localized_variant_input_fixture:
@@ -263,12 +263,12 @@ jobs:
           bash tooling/ci_linux_candidate_apt.sh --no-install-recommends \
             libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libgtk-3-0t64 \
             python3-gi gir1.2-atspi-2.0 at-spi2-core xvfb xauth x11-utils dbus-x11 xdotool
-      - name: Observe the installed factory profile without editing
+      - name: Observe one localized cut in the installed desktop
         run: |
           set -euo pipefail
           bash observer/tooling/run_installed_localized_variant.sh \
             "$RUNNER_TEMP/original-localized-variant-candidate.zip" "$GITHUB_WORKSPACE/candidate" \
-            "$RUNNER_TEMP/localized-variant-desktop" --profile-diagnostic
+            "$RUNNER_TEMP/localized-variant-desktop"
       - name: Retain bounded synthetic observations
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -281,6 +281,7 @@ jobs:
             ${{ runner.temp }}/localized-variant-desktop/session/observations/*.log
             ${{ runner.temp }}/localized-variant-desktop/session/observations/*/*.log
             ${{ runner.temp }}/localized-variant-desktop/session/observations/*/*.json
+            ${{ runner.temp }}/localized-variant-desktop/session/fixtures/localized-square.vtt
 
   comparison-markup:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.comparison_markup_only && !inputs.installed_branch_comparison && !inputs.installed_localized_variant && !inputs.localized_variant_input_fixture }}
