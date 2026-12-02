@@ -347,7 +347,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
       await button(page, "Open scoped changes").click();
     };
     await button(page, "Assistant").click();
-    await page.getByLabel("Editing scope").selectOption("object:" + target.id);
+    await page.getByRole("combobox", { name: "Editing scope", exact: true }).selectOption("object:" + target.id);
     const proposal = JSON.stringify({
       schema: "motionwright.assistant-proposal/1",
       source: {
@@ -357,12 +357,15 @@ test("assistant checks the original saved proposal after a lost reply and a late
       rationale: "Replace the body with its reviewed line.",
       edits: [{ kind: "text", node_id: target.id, text }],
     });
-    const pasted = page.getByRole("textbox", { name: "Proposal JSON", exact: true });
+    const dock = page.getByRole("complementary", { name: "Assistant", exact: true });
+    await button(dock, "Change files").press("Enter");
+    const changeFiles = page.getByRole("dialog", { name: "Change files", exact: true });
+    const pasted = changeFiles.getByRole("textbox", { name: "Change file contents", exact: true });
     await expect(pasted).toBeHidden();
-    await button(page, "Go to proposal JSON").press("Enter");
+    await changeFiles.getByText("Paste change text", { exact: true }).press("Enter");
     const pastedDraft = "Keep this unfinished pasted draft";
     await pasted.fill(pastedDraft);
-    const openFile = button(page, "Open proposal file");
+    const openFile = button(changeFiles, "Open change file");
     const pick = async (name: string, bytes: Buffer) => {
       const [picker] = await Promise.all([page.waitForEvent("filechooser"), openFile.press("Enter")]);
       await picker.setFiles({ name, mimeType: "application/json", buffer: bytes });
@@ -374,14 +377,16 @@ test("assistant checks the original saved proposal after a lost reply and a late
     await expect(fileReview).toHaveAccessibleDescription(/reviewed-proposal\.json/);
     await expect(pasted).toHaveValue(pastedDraft);
     await page.screenshot({ path: testInfo.outputPath("assistant-proposal-file-390.png") });
-    const scope = page.getByLabel("Editing scope");
+    await changeFiles.getByText("Change editing scope", { exact: true }).press("Enter");
+    const scope = changeFiles.getByRole("combobox", { name: "Editing scope", exact: true });
     await scope.selectOption("object:" + other.id);
     await expect(fileReview).toBeDisabled();
     await scope.selectOption("object:" + target.id);
     await expect(fileReview).toBeEnabled();
 
     await pick("unreadable-proposal.json", Buffer.from([0xc3, 0x28]));
-    await expect(page.getByRole("alert").filter({ hasText: "Choose a readable UTF-8 proposal file." })).toBeVisible();
+    const invalidFile = changeFiles.getByRole("alert").filter({ hasText: "Choose a readable UTF-8 proposal file." });
+    await expect(invalidFile).toContainText("unreadable-proposal.json");
     await expect(openFile).toBeFocused();
     await expect(fileReview).toHaveAccessibleDescription(/reviewed-proposal\.json/);
     await expect(pasted).toHaveValue(pastedDraft);
@@ -406,7 +411,8 @@ test("assistant checks the original saved proposal after a lost reply and a late
     await expect(pasted).toBeFocused();
 
     await fileReview.press("Enter");
-    await button(page, "Back to Assistant").press("Enter");
+    await button(page, "Back to Change files").press("Enter");
+    await expect(changeFiles).toBeVisible();
     await expect(fileReview).toBeFocused();
     await expect(fileReview).toBeInViewport({ ratio: 1 });
     await expect(pasted).toHaveValue(pastedDraft);
@@ -452,7 +458,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
     expect(await peer.project(initial.id)).toEqual(final);
     await button(page, "Return to editor").click();
     await button(page, "Assistant").click();
-    await page.getByLabel("Editing scope").selectOption("object:" + target.id);
+    await page.getByRole("combobox", { name: "Editing scope", exact: true }).selectOption("object:" + target.id);
     await button(page, "Review comments").click();
     await page.getByLabel("Review comment", { exact: true }).fill(body);
     const commentRevision = final.revision;

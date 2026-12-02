@@ -470,6 +470,7 @@ export function PreviewSurface({
   requestedFrameToken,
   onFrameRequestUsed,
   assistant,
+  onOpenChangeFiles,
 }: {
   scene: Scene | null;
   project: Project;
@@ -502,6 +503,7 @@ export function PreviewSurface({
   requestedFrameToken?: string;
   onFrameRequestUsed?: () => void;
   assistant?: { buttonRef: Ref<HTMLButtonElement>; expanded: boolean; onToggle: () => void };
+  onOpenChangeFiles?: (launcher: HTMLButtonElement) => void;
 }) {
   const sourceLauncher = useRef<HTMLButtonElement>(null);
   const previewPane = useRef<HTMLElement>(null);
@@ -706,11 +708,15 @@ export function PreviewSurface({
       <div className="preview-toolbar">
         <div className="preview-mode">
           <h2 className="preview-title">Program</h2>
-          {assistant && <button type="button" className="button compact program-assistant-toggle"
-            ref={assistant.buttonRef} aria-controls="studio-assistant-panel" aria-label="Assistant for Program"
-            aria-expanded={assistant.expanded} onClick={assistant.onToggle}>
-            <AssistantEntryIcon /> Assistant
-          </button>}
+          {(assistant || onOpenChangeFiles) && <div className="program-assistant-actions">
+            {assistant && <button type="button" className="button compact program-assistant-toggle"
+              ref={assistant.buttonRef} aria-controls="studio-assistant-panel" aria-label="Assistant for Program"
+              aria-expanded={assistant.expanded} onClick={assistant.onToggle}>
+              <AssistantEntryIcon /> Assistant
+            </button>}
+            {onOpenChangeFiles && <button type="button" className="button compact program-change-files"
+              aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>Change files</button>}
+          </div>}
           <span className="preview-source" role="status" aria-label="Program source">
             <span>{sourceLabel}</span>
             {sourceDetail && <span className="preview-source-detail">{sourceDetail}</span>}
@@ -2308,14 +2314,21 @@ export default function App() {
   const inspectorTab = useRef<HTMLButtonElement>(null);
   const assistantOrigin = useRef<"command" | "inspector" | "program">("command");
   const assistantPanel = useRef<HTMLElement>(null);
-  const requestedPanelFocus = useRef<"inspector" | "inspector-tab" | "assistant" | "assistant-review-launcher" | "program-assistant" | null>(null);
+  const requestedPanelFocus = useRef<"inspector" | "inspector-tab" | "assistant" | "assistant-review-launcher" | "program-assistant" | "change-files-launcher" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
+  const changeFilesLauncher = useRef<HTMLButtonElement | null>(null);
+  const [changeFilesRequest, setChangeFilesRequest] = useState<{ scope: string; workspace: Workspace } | null>(null);
+  const returnToChangeFilesLauncher = () => {
+    requestedPanelFocus.current = "change-files-launcher";
+    setChangeFilesRequest(null);
+  };
   const proposalReviewHeading = useRef<HTMLHeadingElement>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [canvasSelection, setCanvasSelection] = useState<{ scope: string; nodeId: string | null } | null>(null);
   const [proposalReview, setProposalReview] = useState<{
     scope: string; workspace: Workspace; draft?: ScopedChangeDraft;
     nodeId: string | null; playhead: number; sceneTime: number; revision: number;
+    fromFiles: boolean; assistantWasOpen: boolean;
   } | null>(null);
   const editorInspectorOpen = compactWorkspace ? compactInspectorOpen : wideInspectorOpen;
   const setEditorInspectorOpen = compactWorkspace ? setCompactInspectorOpen : setWideInspectorOpen;
@@ -2345,7 +2358,14 @@ export default function App() {
     if (target === "program-assistant" && !assistantOpen) {
       (programAssistantToggle.current ?? assistantToggle.current)?.focus({ preventScroll: true });
     }
-  }, [assistantOpen, inspectorOpen, proposalReview, compactProgramAssistant, workspace]);
+    if (target === "change-files-launcher") {
+      const launcher = changeFilesLauncher.current;
+      const programLauncher = editorShellRef.current?.querySelector<HTMLButtonElement>(".program-change-files");
+      const destination = launcher?.isConnected && launcher.getClientRects().length ? launcher
+        : launcher?.classList.contains("program-change-files") ? programLauncher : assistantToggle.current;
+      destination?.focus();
+    }
+  }, [assistantOpen, changeFilesRequest, inspectorOpen, proposalReview, compactProgramAssistant, workspace]);
   const editorShellRef = useRef<HTMLElement>(null);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [productionOutputRequest, setProductionOutputRequest] = useState<{ scope: string; profileId: string } | null>(null);
@@ -3090,6 +3110,15 @@ export default function App() {
     current={selectedProfile} canvas={activeReviewNavigation?.destination === "Canvas"} />;
 
   const proposalScope = project ? scopedDraftScope(project, selectedScene) : null;
+  const changeFilesOpen = changeFilesRequest?.scope === proposalScope && changeFilesRequest.workspace === workspace;
+  useEffect(() => {
+    if (changeFilesRequest && !changeFilesOpen) setChangeFilesRequest(null);
+  }, [changeFilesOpen, changeFilesRequest]);
+  const openChangeFiles = (launcher: HTMLButtonElement) => {
+    if (!proposalScope || !selectedScene?.nodes.length) return;
+    changeFilesLauncher.current = launcher;
+    setChangeFilesRequest({ scope: proposalScope, workspace });
+  };
   const externalReviewResource = project && reviewSelection?.owner === reviewOwner(project) ? reviewSelection.resource : null;
   const activeProposalReview = proposalReview?.scope === proposalScope && proposalReview?.workspace === workspace ? proposalReview : null;
   const compactReviewOwnsInspectorSpace = compactWorkspace && Boolean(activeProposalReview);
@@ -4203,8 +4232,9 @@ export default function App() {
           restoringNativeSources={Boolean(activeNativeSource?.returning)}
           onNativeSourcesRestored={() => setNativeSourceNavigation(null)}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest}
-          assistant={compactProgramAssistant ? { buttonRef: programAssistantToggle, expanded: assistantOpen,
-            onToggle: () => toggleAssistantPanel("program") } : undefined} />;
+          assistant={{ buttonRef: programAssistantToggle, expanded: assistantOpen,
+            onToggle: () => toggleAssistantPanel("program") }}
+          onOpenChangeFiles={selectedScene?.nodes.length ? openChangeFiles : undefined} />;
       case "Jobs":
         return (
           <ProductionJobsWorkspace
@@ -4761,13 +4791,18 @@ export default function App() {
                   <button type="button" className="button compact" onClick={() => {
                     setPlaying(false);
                     setPlayhead(activeProposalReview.playhead);
-                    requestedPanelFocus.current = "assistant-review-launcher";
+                    if (!activeProposalReview.fromFiles) requestedPanelFocus.current = "assistant-review-launcher";
                     setProposalReview(null);
-                    setAssistantOpen(true);
-                  }}><ArrowLeft size={14} aria-hidden="true" /> Back to Assistant</button>
+                    setAssistantOpen(activeProposalReview.fromFiles ? activeProposalReview.assistantWasOpen : true);
+                  }}><ArrowLeft size={14} aria-hidden="true" /> {activeProposalReview.fromFiles ? "Back to Change files" : "Back to Assistant"}</button>
                   <button type="button" className="button compact" onClick={() => {
                     setProposalReview(null);
-                    closeAssistantPanel();
+                    if (activeProposalReview.fromFiles) {
+                      setPlaying(false);
+                      setPlayhead(activeProposalReview.playhead);
+                      setAssistantOpen(activeProposalReview.assistantWasOpen);
+                      returnToChangeFilesLauncher();
+                    } else closeAssistantPanel();
                   }}>Return to editor</button>
                 </div>
                 <h2 ref={proposalReviewHeading} tabIndex={-1}>Proposal review</h2>
@@ -4840,7 +4875,8 @@ export default function App() {
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
               onClose={closeAssistantPanel}
-              onReview={({ draft, nodeId, launcher }) => {
+              filesOpen={changeFilesOpen} onOpenFiles={openChangeFiles} onCloseFiles={returnToChangeFilesLauncher}
+              onReview={({ draft, nodeId, launcher, fromFiles = false }) => {
                 if (!proposalScope || !selectedScene || busy) return;
                 assistantReviewLauncher.current = launcher;
                 setPlaying(false);
@@ -4848,7 +4884,8 @@ export default function App() {
                 const sceneTime = Math.min(lastFramingTime(seconds(selectedScene.duration)), Math.max(0, playhead - start));
                 setPlayhead(start + sceneTime);
                 setProposalReview({ scope: proposalScope, workspace, draft, nodeId,
-                  playhead: start + sceneTime, sceneTime, revision: project.revision });
+                  playhead: start + sceneTime, sceneTime, revision: project.revision,
+                  fromFiles, assistantWasOpen: assistantOpen });
                 setAssistantOpen(false);
               }} />
           </div>

@@ -901,6 +901,65 @@ textarea:focus-visible {
 .assistant-file-candidate p { display: grid; gap: 4px; min-inline-size: 0; overflow-wrap: anywhere; }
 .assistant-file-candidate p > span { color: var(--muted); font-size: 12px; }
 
+.program-assistant-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: auto; }
+.preview-mode .program-assistant-actions > .button { min-block-size: 44px; margin-inline-start: 0; }
+.assistant-context-actions { gap: 6px; }
+.assistant-request-help { margin: 0; }
+.assistant-requests { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.assistant-requests:empty { display: none; }
+.assistant-requests li {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding: 10px;
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+}
+.assistant-requests li p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-request-scope { color: var(--muted); overflow-wrap: anywhere; font-size: 12px; }
+.assistant-composer-frame {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+}
+.assistant-prepare-request { justify-self: end; min-inline-size: 44px; }
+.assistant-requests li button { max-inline-size: 100%; }
+.assistant-change-files {
+  max-block-size: calc(100dvh - 24px);
+  inline-size: min(436px, calc(100vw - 24px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--surface-1);
+  overflow: auto;
+}
+.assistant-change-files::backdrop { background: rgb(0 0 0 / 45%); }
+.assistant-change-files > header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-block-end: 1px solid var(--border-soft);
+  background: var(--surface-1);
+}
+.assistant-change-files h2 { margin: 0; font-size: 18px; }
+.assistant-change-file-body { display: grid; gap: 10px; padding: 12px 14px 16px; }
+.assistant-change-file-body p { margin: 0; }
+.assistant-change-scope { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.assistant-change-scope > div { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 12px; }
+.assistant-change-files > header .button,
+.assistant-change-file-body .button { min-block-size: 44px; }
+.assistant-change-files .assistant-proposal { padding-block-start: 0; border: 0; }
+.assistant-change-files .assistant-paste-exchange > summary { min-block-size: 44px; align-content: center; }
+
 .assistant-review-heading {
   display: grid;
   gap: 12px;
