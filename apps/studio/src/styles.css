@@ -1924,6 +1924,63 @@ kbd {
   letter-spacing: 0.075em;
 }
 
+/* Shared compact pickers in Media and Production. */
+.app-shell :is(.media-filters, .production-tool-select) select:focus-visible {
+  border-color: transparent;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  @media (forced-colors: none) {
+    .app-shell :is(.media-filters, .production-tool-select) select:not([multiple]):not([size]) {
+      -webkit-appearance: base-select;
+      appearance: base-select;
+      display: inline-flex;
+      align-items: center;
+      background-image: none;
+      padding-inline-end: 10px;
+    }
+    .app-shell :is(.media-filters, .production-tool-select) select::picker(select) { appearance: base-select; }
+    .app-shell :is(.media-filters, .production-tool-select) select::picker-icon { color: var(--muted); }
+    .app-shell :is(.media-filters, .production-tool-select) select::picker(select) {
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block;
+      inline-size: max(10.75rem, anchor-size(width));
+      min-inline-size: 0;
+      max-inline-size: calc(100vi - 24px);
+      margin-block-start: 6px;
+      padding: 4px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--surface-1);
+      color: var(--text);
+      box-shadow: 0 8px 24px rgb(0 0 0 / .24);
+    }
+    .app-shell :is(.media-filters, .production-tool-select) select option {
+      min-block-size: 44px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      line-height: 1.25;
+      cursor: pointer;
+    }
+    .app-shell :is(.media-filters, .production-tool-select) select option:disabled { color: var(--disabled-ink); cursor: default; }
+    .app-shell :is(.media-filters, .production-tool-select) select option:checked:not(:disabled) {
+      background: var(--accent-wash);
+      font-weight: 650;
+    }
+    .app-shell :is(.media-filters, .production-tool-select) select option:hover:not(:checked, :disabled) { background: var(--tool-hover); }
+    .app-shell :is(.media-filters, .production-tool-select) select option:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: -2px;
+    }
+  }
+}
+@media (forced-colors: active) {
+  .app-shell :is(.media-filters, .production-tool-select) select:focus-visible { outline-color: Highlight; }
+}
+
 input,
 textarea,
 select,
