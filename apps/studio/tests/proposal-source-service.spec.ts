@@ -138,3 +138,109 @@ test("a saved scene edit rejects the exact stale proposal without choosing a rep
   }
   if (failures.length) throw new AggregateError(failures, "Proposal scenario or closed-store evidence failed");
 });
+
+test("saved beat strategies are selectable from the owning scene and survive SQLite reopen", async ({ page }, info) => {
+  const service = await ScopedChangeService.create({
+    databasePath: info.outputPath("beat-store", "studio.sqlite3"),
+    desktopInvokeFixture: true,
+  });
+  const failures: unknown[] = [];
+  let final: Project | undefined;
+  try {
+    let project = (await service.fixtureBootstrap()).project;
+    final = project;
+    for (const lock of project.locks) {
+      project = await service.apply(project, { type: "remove_lock", lock_id: lock.id });
+      final = project;
+    }
+    const otherScene = project.scenes[0].name;
+    const name = "Propagation strategy";
+    project = await service.apply(project, {
+      type: "add_scene", name, duration_seconds: 4, objective: "Communicate how the change propagates",
+    });
+    final = project;
+    const scene = project.scenes.find(item => item.name === name)!;
+    const beat = {
+      id: randomUUID(), label: "Propagation beat", objective: "Explain causal propagation without rewriting the voice",
+      start: { num: "0", den: "1" }, duration: { num: "3", den: "1" },
+    };
+    project = await service.apply(project, { type: "upsert_scene_beat", scene_id: scene.id, beat });
+    final = project;
+    const sceneProposal: ProposalSet = {
+      id: randomUUID(), base_revision: project.revision, scope: { kind: "scene", scene_id: scene.id },
+      search_budget: { candidates: 2, model_calls: 0, max_tokens: 0 },
+      proposals: ["Scene-level comparison", "Scene-level counterexample"].map(title => ({
+        id: randomUUID(), title, rationale: "Show a broader structural alternative",
+        structure: [title], edits: [{ kind: "scene_objective", scene_id: scene.id, objective: title }],
+      })),
+      selected: null,
+    };
+    project = await service.apply(project, { type: "add_proposal_set", proposal_set: sceneProposal });
+    final = project;
+    const strategies = [
+      { title: "Follow a branching tree", structure: ["Show the root", "Follow a split", "Trace downstream branches"] },
+      { title: "Compare moving wavefronts", structure: ["Locate the boundary", "Compare two arrivals"] },
+    ];
+    const beatProposal: ProposalSet = {
+      id: randomUUID(), base_revision: project.revision, scope: { kind: "selection", resource_refs: ["beat:" + beat.id] },
+      search_budget: { candidates: 2, model_calls: 0, max_tokens: 0 },
+      proposals: strategies.map(strategy => ({ ...strategy, id: randomUUID(),
+        rationale: "A distinct representation of the existing propagation objective",
+        edits: [{ kind: "beat_rewrite", beat_id: beat.id, objective: strategy.title }],
+      })),
+      selected: null,
+    };
+    const offered = await service.apply(project, { type: "add_proposal_set", proposal_set: beatProposal });
+    final = offered;
+    expect(offered.proposal_sets.at(-1)).toEqual(beatProposal);
+    await service.attachFixturePage(page, offered.id);
+    await page.goto("/");
+    const selectScene = (title: string) => page.locator(".tree-row")
+      .filter({ has: page.getByText(title, { exact: true }) }).click();
+    await selectScene(name);
+    await page.getByRole("button", { name: "Alternatives", exact: true }).click();
+    for (const { title } of strategies) await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    expect(await service.project(offered.id)).toEqual(offered);
+
+    await selectScene(otherScene);
+    await expect(page.getByRole("heading", { name: strategies[0].title, exact: true })).toHaveCount(0);
+    await selectScene(name);
+    const sets = page.getByRole("combobox", { name: "Saved proposal set", exact: true });
+    await sets.selectOption(sceneProposal.id);
+    await expect(page.getByRole("heading", { name: "Scene-level comparison", exact: true })).toBeVisible();
+    await expect(page.getByText("STALE SET", { exact: true })).toBeVisible();
+    await sets.selectOption(beatProposal.id);
+    const option = page.locator("article.stored-alternative")
+      .filter({ has: page.getByRole("heading", { name: strategies[0].title, exact: true }) });
+    await option.getByRole("button", { name: "Select for review", exact: true }).click();
+    await expect(option.getByRole("button", { name: "Selected", exact: true })).toBeVisible();
+    const saved = await service.project(offered.id);
+    final = saved;
+    expect(saved.revision).toBe(offered.revision + 1);
+    expect(saved.scenes).toEqual(offered.scenes);
+    expect(saved.audio).toEqual(offered.audio);
+    expect(saved.model_invocations).toEqual(offered.model_invocations);
+    expect(saved.proposal_sets.find(set => set.id === sceneProposal.id)).toEqual(sceneProposal);
+    expect(saved.proposal_sets.find(set => set.id === beatProposal.id)?.selected).toBe(beatProposal.proposals[0].id);
+    expect((await service.history(saved.id, offered.revision)).map(event => event.change)).toEqual([{
+      type: "select_proposal", proposal_set_id: beatProposal.id, proposal_id: beatProposal.proposals[0].id,
+    }]);
+
+    await service.close();
+    await service.start();
+    await page.reload();
+    await page.getByRole("button", { name: "Alternatives", exact: true }).click();
+    await selectScene(name);
+    await expect(option.getByRole("button", { name: "Selected", exact: true })).toBeVisible();
+    expect(await service.project(saved.id)).toEqual(saved);
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    try {
+      await service.finalizeClosedStore(info.outputPath("closed-beat-store"), final, [], [() => page.close()]);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, "Beat proposals or closed-store evidence failed");
+});

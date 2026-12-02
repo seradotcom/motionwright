@@ -1,7 +1,7 @@
 import { LockKeyhole, Sparkles } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import ModelContextInspector from "./ModelContextInspector";
-import type { Change, Project, Scene } from "./types";
+import type { Change, Project, ProposalSet, Scene } from "./types";
 
 type Commit = (change: Change) => Promise<void>;
 
@@ -9,11 +9,33 @@ export { default as RichBriefView } from "./BriefWorkspace";
 
 export { default as RichNarrativeView } from "./NarrativeWorkspace";
 
+function proposalSetsForScene(sets: ProposalSet[], scene: Scene | null) {
+  if (!scene) return [];
+  const beatsByReference = new Map(scene.beats.flatMap(beat => [
+    ["beat:" + beat.id, beat], ["narrative-beat:" + beat.id, beat],
+  ]));
+  const sceneReference = "scene:" + scene.id;
+  return [...sets].reverse().flatMap(set => {
+    const scope = set.scope;
+    if (scope.kind === "project") return [];
+    if (scope.kind === "scene") {
+      return scope.scene_id === scene.id ? [{ set, label: scene.name }] : [];
+    }
+    const beats = [...new Set(scope.resource_refs.flatMap(ref => {
+      const beat = beatsByReference.get(ref);
+      return beat ? [beat] : [];
+    }))];
+    if (beats.length) return [{ set, label: "Beat · " + beats[0].label + (beats.length > 1 ? " +" + (beats.length - 1) : "") }];
+    return scope.resource_refs.includes(sceneReference) ? [{ set, label: scene.name }] : [];
+  });
+}
+
 export function RichAlternativesView({ project, scene, commit }: { project: Project; scene: Scene | null; commit: Commit }) {
-  const proposalSet = useMemo(() => {
-    if (!scene) return null;
-    return [...project.proposal_sets].reverse().find((set) => set.scope.kind === "scene" && set.scope.scene_id === scene.id) ?? null;
-  }, [project.proposal_sets, scene]);
+  const scope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id]);
+  const [choice, setChoice] = useState<{ scope: string; setId: string } | null>(null);
+  const savedSets = useMemo(() => proposalSetsForScene(project.proposal_sets, scene), [project.proposal_sets, scene]);
+  const requested = choice?.scope === scope ? savedSets.find(item => item.set.id === choice.setId) : undefined;
+  const proposalSet = (requested ?? savedSets[0])?.set;
 
   if (!scene) {
     return (
@@ -57,6 +79,12 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
         </span>
       </header>
       <ModelContextInspector project={project} scene={scene} />
+      {savedSets.length > 1 && <label>
+        Saved proposal set
+        <select value={proposalSet.id} onChange={event => setChoice({ scope, setId: event.target.value })}>
+          {savedSets.map(({ set, label }) => <option key={set.id} value={set.id}>{label} · base r{set.base_revision}</option>)}
+        </select>
+      </label>}
       <div className="proposal-budget">
         <span>Candidate budget <strong>{proposalSet.search_budget.candidates}</strong></span>
         <span>Model calls <strong>{proposalSet.search_budget.model_calls}</strong></span>
