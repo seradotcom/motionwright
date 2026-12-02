@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { applyChange } from "./api";
 import { claimFields } from "./claimSourceDraft";
+import { planContentDigest, type ProductionPlan } from "./creativeProduction";
 import { fixtureProject } from "./fixture";
 import type { Change } from "./types";
 
@@ -39,4 +40,45 @@ it("retires one active claim while keeping its source and historical review", as
   const after = await applyChange(retired, { type: "rename_project", title: "Another revision" });
   expect(after.reviews.at(-1)).toEqual(savedReview);
   expect(after.brief.retired_claims).toEqual(retired.brief.retired_claims);
+});
+
+
+it("withdraws approval only from the plan whose shot links actually changed", async () => {
+  let project = structuredClone(fixtureProject);
+  project.locks = [];
+  project.brief.claims = [];
+  for (const text of ["Obsolete plan evidence", "Still supported by its source"]) {
+    project = await applyChange(project, { type: "add_claim", text, context: "Documented example",
+      source: { kind: "manual_note", label: "Original plan source" }, source_revision: "v2" });
+  }
+  const [obsolete, valid] = project.brief.claims;
+  const [affected, unaffected] = project.scenes;
+  const plan: ProductionPlan = {
+    objective: "Explain the supported product behavior", audience: "Editors", concept: "Source-bound example",
+    reference_constraints: [], exclusions: [], clock: { kind: "timeline" }, approval: null,
+    shots: [
+      { scene_id: affected.id, purpose: "Opening evidence", claim_ids: [obsolete.id, valid.id], asset_ids: [], evidence_kind: "graphic_study" },
+      { scene_id: unaffected.id, purpose: "Independent evidence", claim_ids: [valid.id], asset_ids: [], evidence_kind: "graphic_study" },
+    ],
+  };
+  async function approve(content: ProductionPlan) {
+    return applyChange(project, { type: "set_production_plan", plan: {
+      ...content, approval: { reviewer: "Original owner", note: "Reviewed exact plan",
+        content_sha256: await planContentDigest(content) },
+    } });
+  }
+  const approved = await approve(plan);
+  const retire: Change = { type: "retire_claim", claim_id: obsolete.id, expected: claimFields(obsolete), reason: "Feature removed" };
+  const locked = await applyChange(approved, { type: "set_lock", resource: "scene:" + affected.id, kind: "content", note: "Keep the approved evidence" });
+  const before = structuredClone(locked);
+  await expect(applyChange(locked, retire)).rejects.toThrow(/locked/);
+  expect(locked).toEqual(before);
+  const retired = await applyChange(approved, retire);
+  expect(retired.production_design?.plan).toEqual({ ...plan, approval: null,
+    shots: [{ ...plan.shots[0], claim_ids: [valid.id] }, plan.shots[1]],
+  });
+
+  const unrelated = await approve({ ...plan, shots: [plan.shots[1]] });
+  const unchanged = await applyChange(unrelated, retire);
+  expect(unchanged.production_design?.plan).toEqual(unrelated.production_design?.plan);
 });
