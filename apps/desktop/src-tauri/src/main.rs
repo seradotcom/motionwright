@@ -4885,7 +4885,7 @@ async fn choose_bundle_export_destination(
 
 fn confirm_private_creative_export(
     window: &tauri::WebviewWindow,
-    destination: &Path,
+    destination: &std::path::Path,
     revision: u64,
 ) -> bool {
     confirm_local_owner(
