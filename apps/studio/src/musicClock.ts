@@ -339,8 +339,9 @@ export function inspectMusicConform(
     selected.set(target.scene_id,{beat:target.beat_index,at:fraction(mapMusicSourceBeat(clock.beats[target.beat_index],origin))});
     previous=pos;
   }
-  let cursor:Fraction=ZERO;
+  let ripple:Fraction=ZERO;
   let originalEnd:Fraction=ZERO;
+  let conformedEnd:Fraction=ZERO;
   let earliest:Fraction|null=null;
   const changes:MusicConformSceneChange[]=[];
   for(const scene of project.scenes){
@@ -348,7 +349,9 @@ export function inspectMusicConform(
     const oldEnd=add(beforeStart,beforeDuration);
     originalEnd=oldEnd;
     const selectedBoundary=selected.get(scene.id);
-    const duration=selectedBoundary?subtract(selectedBoundary.at,cursor):beforeDuration;
+    // Offset from the authored start to retain the original gap between scenes.
+    const start=add(beforeStart,ripple);
+    const duration=selectedBoundary?subtract(selectedBoundary.at,start):beforeDuration;
     if(compare(duration,ZERO)<=0||compare(duration,MAX_DURATION)>0)
       throw new Error("Music conform requires positive bounded scene durations.");
     if(selectedBoundary) {
@@ -359,20 +362,21 @@ export function inspectMusicConform(
         compare(add(fraction(beat.start),fraction(beat.duration)),duration)>0))
         throw new Error("Music conform would strand an authored scene beat.");
     }
-    const newEnd=add(cursor,duration);
+    const newEnd=add(start,duration);
     if(selectedBoundary&&compare(newEnd,selectedBoundary.at)!==0)
       throw new Error("Conformed scene end does not equal the selected beat.");
     if(selectedBoundary&&compare(newEnd,oldEnd)!==0){
       const boundary=compare(newEnd,oldEnd)<0?newEnd:oldEnd;
       if(!earliest||compare(boundary,earliest)<0)earliest=boundary;
     }
-    const changed=compare(cursor,beforeStart)!==0||compare(duration,beforeDuration)!==0;
+    const changed=compare(start,beforeStart)!==0||compare(duration,beforeDuration)!==0;
     changes.push({
-      scene_id:scene.id,old_start:asTime(beforeStart),new_start:asTime(cursor),
+      scene_id:scene.id,old_start:asTime(beforeStart),new_start:asTime(start),
       old_duration:asTime(beforeDuration),new_duration:asTime(duration),
       beat_index:selectedBoundary?.beat??null,changed,
     });
-    cursor=newEnd;
+    if(selectedBoundary)ripple=subtract(newEnd,oldEnd);
+    conformedEnd=newEnd;
   }
   const affected=changes.filter(change=>change.changed);
   if(!affected.length)throw new Error("All selected music cuts already match.");
@@ -411,7 +415,7 @@ export function inspectMusicConform(
     asset_id:source.id,source_sha256:expectedDigest,
     targets:targets.map(target=>({...target})),scenes:changes,
     changed_scene_count:affected.length,
-    original_duration:asTime(originalEnd),conformed_duration:asTime(cursor),
+    original_duration:asTime(originalEnd),conformed_duration:asTime(conformedEnd),
     affected_cue_count:cues,affected_sfx_cue_count:affectedSfx,
     affected_marker_count:markers,
     affected_transcript_count:transcript,approval_invalidated:!!plan.approval,

@@ -141,8 +141,9 @@ impl Project {
             selected.insert(target.scene_id, (target.beat_index, mapped));
         }
 
-        let mut cursor = RationalTime::ZERO;
+        let mut ripple = RationalTime::ZERO;
         let mut source_end = RationalTime::ZERO;
+        let mut conformed_end = RationalTime::ZERO;
         let mut changes = Vec::with_capacity(self.scenes.len());
         let mut earliest_cut_change: Option<RationalTime> = None;
         for scene in &self.scenes {
@@ -151,8 +152,13 @@ impl Project {
             })?;
             source_end = original_end;
             let chosen = selected.get(&scene.id);
+            // Apply the preceding cut's offset to the authored start, preserving its gap.
+            let new_start = scene
+                .start
+                .checked_add(ripple)
+                .map_err(|_| DomainError::Invalid("multi-scene music clock overflows".into()))?;
             let duration = if let Some((_, beat)) = chosen {
-                beat.checked_sub(cursor).map_err(|_| {
+                beat.checked_sub(new_start).map_err(|_| {
                     DomainError::Invalid("music grid boundary overflows rational clock".into())
                 })?
             } else {
@@ -185,7 +191,7 @@ impl Project {
                     ));
                 }
             }
-            let new_end = cursor
+            let new_end = new_start
                 .checked_add(duration)
                 .map_err(|_| DomainError::Invalid("multi-scene music clock overflows".into()))?;
             if let Some((_, target_beat)) = chosen {
@@ -194,6 +200,9 @@ impl Project {
                         "conformed scene end is not the selected beat".into(),
                     ));
                 }
+                ripple = new_end.checked_sub(original_end).map_err(|_| {
+                    DomainError::Invalid("multi-scene music clock overflows".into())
+                })?;
                 if new_end != original_end {
                     let first = if new_end < original_end {
                         new_end
@@ -205,17 +214,17 @@ impl Project {
                     }));
                 }
             }
-            let changed = cursor != scene.start || duration != scene.duration;
+            let changed = new_start != scene.start || duration != scene.duration;
             changes.push(MusicConformSceneChange {
                 scene_id: scene.id,
                 old_start: scene.start,
-                new_start: cursor,
+                new_start,
                 old_duration: scene.duration,
                 new_duration: duration,
                 beat_index: chosen.map(|(index, _)| *index),
                 changed,
             });
-            cursor = new_end;
+            conformed_end = new_end;
         }
         let changed_count = changes.iter().filter(|item| item.changed).count();
         if changed_count == 0 {
@@ -297,7 +306,7 @@ impl Project {
             scenes: changes,
             changed_scene_count: changed_count,
             original_duration: source_end,
-            conformed_duration: cursor,
+            conformed_duration: conformed_end,
             affected_cue_count: self
                 .audio
                 .cues
