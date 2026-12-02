@@ -92,6 +92,7 @@ class PortabilityContractTests(unittest.TestCase):
                     self.assertLess(worker, consume)
                     self.assertLess(consume, call)
                 elif command in (
+                    "export_otio",
                     "export_project_bundle",
                     "export_otio_source_snapshot",
                     "export_portable_otio_media_bundle",

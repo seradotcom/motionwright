@@ -344,13 +344,14 @@ pub fn export_native_capsule_source(
     })
 }
 
-pub fn export_otio(
+pub fn export_otio<P>(
     service: &StudioService,
     grants: &EffectGrantRegistry,
     request: ExportOtioRequest,
+    admit_publication: impl FnOnce() -> Result<P, String>,
 ) -> Result<OtioExportResponse, String> {
     let prepared = prepare_project_export(service, grants, request)?;
-    execute_otio_export(service, prepared)
+    execute_otio_export(prepared, admit_publication)
 }
 
 /// Capture the exact owner-authorized *current* saved Project for the OTIO
@@ -391,10 +392,9 @@ fn execute_otio_source_snapshot<P>(
     if body.is_empty() || body.len() > MAX_OTIO_SOURCE_SNAPSHOT_BYTES {
         return Err("The current Project exceeds the OTIO bridge source budget.".into());
     }
-    // Hold the owner's authority through the existing no-clobber publication.
-    let _permit =
-        admit_publication().map_err(|_| "The OTIO source export is no longer authorized.")?;
-    publish_otio(&destination, &body)?;
+    publish_otio(&destination, &body, || {
+        admit_publication().map_err(|_| "The OTIO source export is no longer authorized.".into())
+    })?;
     Ok(OtioSourceSnapshotResponse {
         path: destination.display().to_string(),
         source_sha256: format!("{:x}", Sha256::digest(&body)),
@@ -405,9 +405,9 @@ fn execute_otio_source_snapshot<P>(
     })
 }
 
-fn execute_otio_export(
-    _service: &StudioService,
+fn execute_otio_export<P>(
     prepared: PreparedProjectExport,
+    admit_publication: impl FnOnce() -> Result<P, String>,
 ) -> Result<OtioExportResponse, String> {
     let project = prepared.project;
     let interchange = otio_interchange(&project).map_err(sanitized)?;
@@ -418,7 +418,7 @@ fn execute_otio_export(
     if !parent.is_dir() {
         return Err("OTIO export directory must already exist.".into());
     }
-    publish_otio(&destination, interchange.body.as_bytes())?;
+    publish_otio(&destination, interchange.body.as_bytes(), admit_publication)?;
 
     Ok(OtioExportResponse {
         path: destination.display().to_string(),
@@ -427,8 +427,12 @@ fn execute_otio_export(
     })
 }
 
-fn publish_otio(destination: &Path, body: &[u8]) -> Result<(), String> {
-    publish_otio_with(destination, |file| {
+fn publish_otio<P>(
+    destination: &Path,
+    body: &[u8],
+    admit_publication: impl FnOnce() -> Result<P, String>,
+) -> Result<(), String> {
+    publish_otio_with(destination, admit_publication, |file| {
         file.write_all(body)
             .map_err(|_| "Motionwright could not write the OTIO export.".to_string())?;
         file.sync_all()
@@ -444,8 +448,9 @@ fn otio_create_error(error: std::io::Error) -> String {
     }
 }
 
-fn publish_otio_with(
+fn publish_otio_with<P>(
     destination: &Path,
+    admit_publication: impl FnOnce() -> Result<P, String>,
     write_and_sync: impl FnOnce(&mut File) -> Result<(), String>,
 ) -> Result<(), String> {
     let parent = destination
@@ -456,6 +461,7 @@ fn publish_otio_with(
         .tempfile_in(parent)
         .map_err(otio_create_error)?;
     write_and_sync(staging.as_file_mut())?;
+    let _permit = admit_publication()?;
     staging
         .persist_noclobber(destination)
         .map_err(|error| otio_create_error(error.error))?;
@@ -1021,7 +1027,7 @@ mod tests {
         let expected = otio_interchange(&f.project).unwrap();
         let changed = peer_edit(&f);
         assert_ne!(expected.body, otio_interchange(&changed).unwrap().body);
-        let response = execute_otio_export(&f.service, prepared).unwrap();
+        let response = execute_otio_export(prepared, || Ok(())).unwrap();
         assert!(consume_again(&grants, &f.project, &destination, token).is_err());
         assert_eq!(f.service.project(f.project.id).unwrap(), changed);
         assert_eq!(response.path, destination.to_str().unwrap());
@@ -1233,7 +1239,7 @@ mod tests {
         let req = request(&f, &grants, &destination);
         let token = req.effect_grant;
         let expected = otio_interchange(&f.project).unwrap();
-        let response = export_otio(&f.service, &grants, req).unwrap();
+        let response = export_otio(&f.service, &grants, req, || Ok(())).unwrap();
         assert_eq!(response.path, destination.to_str().unwrap());
         assert_eq!(response.scene_count, expected.scene_count);
         assert_eq!(response.loss_report, expected.loss_report);
@@ -1282,7 +1288,7 @@ mod tests {
             let rejected = if bundle {
                 export_project_bundle(&f.service, &grants, req, |_, _| false, || Ok(())).is_err()
             } else {
-                export_otio(&f.service, &grants, req).is_err()
+                export_otio(&f.service, &grants, req, || Ok(())).is_err()
             };
             assert!(rejected);
             assert!(files(&area) == before, "foreign destination bytes changed");
@@ -1328,20 +1334,24 @@ mod tests {
         let body = otio_interchange(&f.project).unwrap().body;
         assert!(body.len() > 7);
         let mut visible_during_write = None;
-        let result = publish_otio_with(&destination, |file| {
-            let bytes = if finalization {
-                body.as_bytes()
-            } else {
-                &body.as_bytes()[..7]
-            };
-            file.write_all(bytes).unwrap();
-            visible_during_write = fs::read(&destination).ok();
-            Err(if finalization {
-                "injected finalization failure after complete real write".to_string()
-            } else {
-                "injected write failure after a real prefix".to_string()
-            })
-        });
+        let result = publish_otio_with(
+            &destination,
+            || Ok(()),
+            |file| {
+                let bytes = if finalization {
+                    body.as_bytes()
+                } else {
+                    &body.as_bytes()[..7]
+                };
+                file.write_all(bytes).unwrap();
+                visible_during_write = fs::read(&destination).ok();
+                Err(if finalization {
+                    "injected finalization failure after complete real write".to_string()
+                } else {
+                    "injected write failure after a real prefix".to_string()
+                })
+            },
+        );
         assert!(result.is_err());
         assert!(
             visible_during_write.is_none(),
@@ -1369,6 +1379,36 @@ mod tests {
     }
 
     #[test]
+    fn revoked_owner_cannot_publish_a_staged_otio_timeline() {
+        let f = fixture();
+        let grants = EffectGrantRegistry::default();
+        let area = f.root.path().join("exports");
+        let destination = area.join("revoked.otio");
+        fs::write(area.join("foreign.txt"), b"untouched foreign export").unwrap();
+        let before = files(&area);
+        let expected_body = otio_interchange(&f.project).unwrap().body;
+        let request = request(&f, &grants, &destination);
+        let token = request.effect_grant;
+
+        let error = export_otio(&f.service, &grants, request, || {
+            assert!(!destination.exists());
+            assert!(
+                files(&area).iter().any(|(path, bytes)| path
+                    .to_string_lossy()
+                    .starts_with(".motionwright-otio-")
+                    && bytes == expected_body.as_bytes()),
+                "publication admission must occur after staging"
+            );
+            Err::<(), _>("The desktop owner is unavailable.".into())
+        })
+        .expect_err("a revoked owner published its staged timeline");
+        assert_eq!(error, "The desktop owner is unavailable.");
+        assert_eq!(files(&area), before);
+        assert!(consume_again(&grants, &f.project, &destination, token).is_err());
+        assert_eq!(f.service.project(f.project.id).unwrap(), f.project);
+    }
+
+    #[test]
     fn late_otio_competitor_is_preserved_and_staging_is_removed() {
         let f = fixture();
         let area = f.root.path().join("exports");
@@ -1383,20 +1423,24 @@ mod tests {
             PathBuf::from("contended.otio"),
             winner_body.as_bytes().to_vec(),
         );
-        let result = publish_otio_with(&destination, |staging| {
-            staging.write_all(losing_body.as_bytes()).unwrap();
-            staging.sync_all().unwrap();
-            assert!(!destination.exists());
-            let mut winner = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&destination)
-                .unwrap();
-            winner.write_all(winner_body.as_bytes()).unwrap();
-            winner.sync_all().unwrap();
-            drop(winner);
-            Ok(())
-        });
+        let result = publish_otio_with(
+            &destination,
+            || Ok(()),
+            |staging| {
+                staging.write_all(losing_body.as_bytes()).unwrap();
+                staging.sync_all().unwrap();
+                assert!(!destination.exists());
+                let mut winner = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&destination)
+                    .unwrap();
+                winner.write_all(winner_body.as_bytes()).unwrap();
+                winner.sync_all().unwrap();
+                drop(winner);
+                Ok(())
+            },
+        );
         assert_eq!(
             result,
             Err(otio_create_error(std::io::Error::from(

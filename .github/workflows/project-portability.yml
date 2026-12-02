@@ -1452,17 +1452,27 @@ jobs:
               cases = [
                   ("desktop-otio-export", ["-p", "motionwright-service", "--test", "desktop_project_export", "project_export::tests::"], {
                       "project_export::tests::bundle_peer_revision_after_consumption_cannot_publish_a_later_snapshot",
-                      "project_export::tests::otio_peer_revision_after_consumption_never_replaces_the_captured_project",
+                      "project_export::tests::changed_destination_subject_is_rejected_before_any_export",
                       "project_export::tests::exact_bundle_command_exports_verified_project_journal_and_original_blob",
                       "project_export::tests::exact_otio_command_preserves_the_existing_response_and_document",
-                      "project_export::tests::occupied_destinations_preserve_foreign_files_and_consume_only_the_original_grant",
-                      "project_export::tests::changed_destination_subject_is_rejected_before_any_export",
-                      "project_export::tests::failed_otio_write_never_exposes_or_retains_a_partial_destination",
                       "project_export::tests::failed_otio_finalization_never_exposes_or_retains_unconfirmed_bytes",
+                      "project_export::tests::failed_otio_write_never_exposes_or_retains_a_partial_destination",
                       "project_export::tests::late_otio_competitor_is_preserved_and_staging_is_removed",
+                      "project_export::tests::native_source_export_cannot_overwrite_an_existing_file_or_switch_capsule",
+                      "project_export::tests::native_source_export_rejects_a_peer_revision_before_creating_the_destination",
+                      "project_export::tests::native_source_export_rejects_same_revision_branch_asset_and_digest_substitution_before_effect",
+                      "project_export::tests::native_source_export_then_reimport_preserves_both_original_versions_and_reopens_store",
+                      "project_export::tests::native_source_exports_exact_original_bytes_without_launch_or_replay",
+                      "project_export::tests::occupied_destinations_preserve_foreign_files_and_consume_only_the_original_grant",
+                      "project_export::tests::otio_current_project_snapshot_exports_exact_bridge_bytes_and_reopens_store",
+                      "project_export::tests::otio_current_project_snapshot_rejects_bad_extension_and_foreign_destination",
+                      "project_export::tests::otio_current_project_snapshot_rejects_later_peer_revision_before_publish",
+                      "project_export::tests::otio_peer_revision_after_consumption_never_replaces_the_captured_project",
+                      "project_export::tests::private_otio_source_snapshot_requires_owner_consent_and_preserves_original_bytes",
+                      "project_export::tests::revoked_owner_cannot_publish_a_staged_otio_timeline",
                   }),
               ]
-              if len(cases) != 1 or len(cases[0][2]) != 9:
+              if len(cases) != 1 or len(cases[0][2]) != 19:
                   raise SystemExit("otio-export-selection-incomplete")
           elif selection == "bundle_export":
               names = {
