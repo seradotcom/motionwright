@@ -366,6 +366,7 @@ mod tests {
             state: ProductionJobState::OutcomeUnknown,
             cancellation_requested: false,
             motion_cancellation_attempted: false,
+            manim_cancellation_attempted: false,
             applicability: ProductionJobApplicability::Current,
             last_command: "driver.motion-canvas.render.status".into(),
             created_at: start.created_at.clone(),

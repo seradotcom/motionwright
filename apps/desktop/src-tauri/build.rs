@@ -42,6 +42,7 @@ fn main() {
             "read_original_native_job_status",
             "close_original_mlt_project",
             "cancel_original_motion_job",
+            "cancel_original_manim_job",
             "production_jobs_history",
             "native_blender_product_source",
             "prepare_blender_product_cycle",

@@ -17,6 +17,7 @@ const AUDIO_PROVIDER: &str = "driver:mlt-video";
 const AUDIO_DERIVE: &str = "driver.mlt-video.audio.derive";
 pub(super) const MLT_CLOSE: &str = "driver.mlt-video.project.close";
 pub(super) const MOTION_CANCEL: &str = "driver.motion-canvas.render.cancel";
+pub(super) const MANIM_CANCEL: &str = "driver.manim-community.render.cancel";
 
 // Fixed internal specializations. No Deserialize, provider string, extension
 // trait or caller-supplied command set can construct a different profile.
@@ -26,12 +27,14 @@ enum BindingProfile {
     AudioDerivative,
     MltClose,
     MotionCancel,
+    ManimCancel,
 }
 
 impl BindingProfile {
     fn root(self) -> &'static str {
         match self {
             Self::MltClose | Self::MotionCancel => "output",
+            Self::ManimCancel => "manim-output",
             Self::Fonts | Self::AudioDerivative => "media",
         }
     }
@@ -40,6 +43,7 @@ impl BindingProfile {
         match self {
             Self::Fonts | Self::MotionCancel => PROVIDER,
             Self::AudioDerivative | Self::MltClose => AUDIO_PROVIDER,
+            Self::ManimCancel => "driver:manim-community",
         }
     }
 
@@ -55,7 +59,8 @@ impl BindingProfile {
             )
             | (Self::AudioDerivative, AUDIO_DERIVE)
             | (Self::MltClose, MLT_CLOSE)
-            | (Self::MotionCancel, MOTION_CANCEL) => Ok(true),
+            | (Self::MotionCancel, MOTION_CANCEL)
+            | (Self::ManimCancel, MANIM_CANCEL) => Ok(true),
             _ => Err(Error::new(
                 ErrorCode::Unsupported,
                 "Provider-bound command is outside its closed handoff profile",
@@ -69,6 +74,7 @@ impl BindingProfile {
             Self::AudioDerivative => "motionwright.provider-bound-audio-derive/1",
             Self::MltClose => "motionwright.provider-bound-mlt-close/1",
             Self::MotionCancel => "motionwright.provider-bound-motion-cancel/1",
+            Self::ManimCancel => "motionwright.provider-bound-manim-cancel/1",
         }
     }
 
@@ -78,6 +84,7 @@ impl BindingProfile {
             Self::AudioDerivative => "provider_bound_audio_derive",
             Self::MltClose => "provider_bound_mlt_close",
             Self::MotionCancel => "provider_bound_motion_cancel",
+            Self::ManimCancel => "provider_bound_manim_cancel",
         }
     }
 
@@ -87,12 +94,13 @@ impl BindingProfile {
             Self::AudioDerivative => "audio_derive_qualification",
             Self::MltClose => "mlt_close_qualification",
             Self::MotionCancel => "motion_cancel_qualification",
+            Self::ManimCancel => "manim_cancel_qualification",
         }
     }
 
     fn transport_budget_secs(self) -> u64 {
         match self {
-            Self::Fonts | Self::MotionCancel => super::DEFAULT_DEADLINE_SECS,
+            Self::Fonts | Self::MotionCancel | Self::ManimCancel => super::DEFAULT_DEADLINE_SECS,
             Self::AudioDerivative | Self::MltClose => super::MLT_DEADLINE_SECS,
         }
     }
@@ -394,7 +402,9 @@ impl BoundMediaContext {
             || mount.mount.write
                 != matches!(
                     profile,
-                    BindingProfile::MltClose | BindingProfile::MotionCancel
+                    BindingProfile::MltClose
+                        | BindingProfile::MotionCancel
+                        | BindingProfile::ManimCancel
                 )
             || mount.mount.execute
         {
@@ -679,6 +689,14 @@ impl ProductionClient {
         generation: u64,
     ) -> NativeResult<BoundMediaContext> {
         self.bind_output(BindingProfile::MotionCancel, generation)
+            .await
+    }
+
+    pub(super) async fn bind_manim_cancel(
+        &self,
+        generation: u64,
+    ) -> NativeResult<BoundMediaContext> {
+        self.bind_output(BindingProfile::ManimCancel, generation)
             .await
     }
 

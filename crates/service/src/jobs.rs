@@ -60,6 +60,8 @@ pub struct ProductionJobProjection {
     pub cancellation_requested: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub motion_cancellation_attempted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manim_cancellation_attempted: bool,
     pub applicability: ProductionJobApplicability,
     pub last_command: String,
     pub created_at: String,
@@ -85,9 +87,17 @@ enum RenderCommand {
 fn classify(command: &str) -> Option<(&'static str, RenderCommand)> {
     let provider = if command.starts_with("driver.motion-canvas.render.") {
         "driver:motion-canvas"
-    } else if command.starts_with("driver.manim-community.render.")
-        || command == "driver.manim-community.camera.render.start"
-    {
+    } else if matches!(
+        command,
+        "driver.manim-community.render.start"
+            | "driver.manim-community.static.render.start"
+            | "driver.manim-community.editable.render.start"
+            | "driver.manim-community.camera.render.start"
+            | "driver.manim-community.graph.render.start"
+            | "driver.manim-community.render.status"
+            | "driver.manim-community.render.cancel"
+            | "driver.manim-community.render.result"
+    ) {
         "driver:manim-community"
     } else if command.starts_with("driver.hyperframes.render.") {
         "driver:hyperframes"
@@ -114,14 +124,35 @@ const MOTION_CANCEL: &str = "driver.motion-canvas.render.cancel";
 const MOTION_START: &str = "driver.motion-canvas.render.start";
 const MOTION_CANCEL_PREFIX: &str = "motion-canvas.cancel:";
 
-fn is_bound_motion_cancel_attempt(
+const MANIM_CANCEL: &str = "driver.manim-community.render.cancel";
+const MANIM_CANCEL_PREFIX: &str = "manim-community.cancel:";
+
+fn is_bound_cancel_attempt(
     attempt: &ProductionReceipt,
     start: &ProductionReceipt,
     dispatch: &ProductionReceipt,
     job_ref: &str,
+    provider: &str,
 ) -> bool {
-    start.command == MOTION_START
-        && dispatch.command == MOTION_START
+    let prefix = match (provider, attempt.command.as_str()) {
+        ("driver:motion-canvas", MOTION_CANCEL) if start.command == MOTION_START => {
+            MOTION_CANCEL_PREFIX
+        }
+        ("driver:manim-community", MANIM_CANCEL)
+            if classify(&start.command) == Some((provider, RenderCommand::Start)) =>
+        {
+            MANIM_CANCEL_PREFIX
+        }
+        _ => return false,
+    };
+    let binding = &attempt.payload["provider_binding"];
+    if provider == "driver:manim-community"
+        && (binding["schema"].as_str() != Some("motionwright.provider-bound-manim-cancel/1")
+            || binding["provider"].as_str() != Some(provider))
+    {
+        return false;
+    }
+    dispatch.command == start.command
         && dispatch.request_id == start.request_id
         && dispatch.request_sha256 == start.request_sha256
         && [attempt, dispatch].iter().all(|receipt| {
@@ -129,7 +160,7 @@ fn is_bound_motion_cancel_attempt(
                 && receipt.generation == start.generation
                 && receipt.revision == start.revision
         })
-        && attempt.request_id == format!("{MOTION_CANCEL_PREFIX}{}", dispatch.id)
+        && attempt.request_id == format!("{prefix}{}", dispatch.id)
         && attempt.payload.get("start_dispatch") == Some(&serde_json::json!(dispatch.id))
         && attempt.payload.get("start_request").and_then(Value::as_str)
             == Some(start.request_id.as_str())
@@ -152,9 +183,10 @@ fn is_bound_motion_cancel_attempt(
             })
 }
 
-fn bound_motion_cancel_outcome(
+fn bound_cancel_outcome(
     receipt: &ProductionReceipt,
     intent: Option<&ProductionReceipt>,
+    provider: &str,
 ) -> Result<bool, ()> {
     let intent = intent.ok_or(())?;
     if receipt.project_id != intent.project_id
@@ -187,7 +219,7 @@ fn bound_motion_cancel_outcome(
         || result
             .pointer("/execution/provenance/execution_provider")
             .and_then(Value::as_str)
-            != Some("driver:motion-canvas")
+            != Some(provider)
         || result
             .pointer("/execution/dry_run")
             .and_then(Value::as_bool)
@@ -201,11 +233,20 @@ fn bound_motion_cancel_outcome(
     {
         return Err(());
     }
-    match (
-        receipt.payload["cancellation"].as_str(),
-        result.pointer("/data/state").and_then(Value::as_str),
-    ) {
-        (Some("requested"), Some("queued" | "starting" | "rendering")) => Ok(true),
+    let state = result.pointer("/data/state").and_then(Value::as_str);
+    if provider == "driver:manim-community"
+        && matches!(state, Some("cancelling" | "cancelled"))
+        && result.pointer("/data/artifact") != Some(&Value::Null)
+    {
+        return Err(());
+    }
+    match (receipt.payload["cancellation"].as_str(), state) {
+        (Some("requested"), Some("cancelling")) if provider == "driver:manim-community" => Ok(true),
+        (Some("requested"), Some("queued" | "starting" | "rendering"))
+            if provider == "driver:motion-canvas" =>
+        {
+            Ok(true)
+        }
         (Some("cancelled"), Some("cancelled"))
         | (Some("finished"), Some("succeeded" | "failed")) => Ok(false),
         _ => Err(()),
@@ -405,13 +446,17 @@ pub(crate) fn derive_production_jobs_all(
         let Some((provider, kind)) = classify(&receipt.command) else {
             continue;
         };
-        let typed_motion_cancel = receipt.command == MOTION_CANCEL
-            && receipt.request_id.starts_with(MOTION_CANCEL_PREFIX);
+        let typed_cancel = (receipt.command == MOTION_CANCEL
+            && receipt.request_id.starts_with(MOTION_CANCEL_PREFIX))
+            || (receipt.command == MANIM_CANCEL
+                && receipt.request_id.starts_with(MANIM_CANCEL_PREFIX));
         if receipt.stage == "dispatching" {
-            if receipt.command == MOTION_START {
+            if (provider == "driver:motion-canvas" || provider == "driver:manim-community")
+                && matches!(kind, RenderCommand::Start)
+            {
                 motion_start_intents
                     .insert((receipt.project_id, receipt.request_id.as_str()), receipt);
-            } else if typed_motion_cancel
+            } else if typed_cancel
                 && let Some(job_ref) = job_ref_from_receipt(receipt)
                 && let Some(start) = acknowledged_starts
                     .get(&(
@@ -431,9 +476,13 @@ pub(crate) fn derive_production_jobs_all(
                     job_ref.to_owned(),
                 ))
                 && job.root_request_id == start.request_id
-                && is_bound_motion_cancel_attempt(receipt, start, dispatch, job_ref)
+                && is_bound_cancel_attempt(receipt, start, dispatch, job_ref, provider)
             {
-                job.motion_cancellation_attempted = true;
+                if provider == "driver:manim-community" {
+                    job.manim_cancellation_attempted = true;
+                } else {
+                    job.motion_cancellation_attempted = true;
+                }
                 job.last_observation = ProductionObservationState::OutcomeUnknown;
                 if !job.state.definitive_terminal() {
                     job.state = ProductionJobState::OutcomeUnknown;
@@ -486,30 +535,55 @@ pub(crate) fn derive_production_jobs_all(
                 .and_then(|roots| roots.first())
                 .and_then(|(generation, _)| *generation)
                 .is_some_and(|expected| wrapper.and_then(provider_generation) != Some(expected));
-        let motion_cancel_observation = if typed_motion_cancel {
-            bound_motion_cancel_outcome(
+        let foreign_manim_plan = provider == "driver:manim-community"
+            && receipt.stage == "completed"
+            && !matches!(kind, RenderCommand::Start)
+            && original_start
+                .and_then(completed_wrapper)
+                .map(driver_data)
+                .is_some_and(|start| {
+                    ["plan_sha256", "profile", "source_file"]
+                        .into_iter()
+                        .any(|key| {
+                            start.get(key).is_some_and(|expected| {
+                                data.and_then(|value| value.get(key)) != Some(expected)
+                            })
+                        })
+                });
+        let bound_cancellation = if typed_cancel {
+            bound_cancel_outcome(
                 receipt,
                 motion_cancel_intents
                     .get(&(receipt.project_id, receipt.request_id.as_str()))
                     .copied(),
+                provider,
             )
         } else {
             Ok(false)
         };
-        let unbound_observation = motion_cancel_observation.is_err()
+        let unbound_observation = bound_cancellation.is_err()
             || matches!(observation_source, Some(Err(())))
             || ambiguous_original
             || foreign_returned_job
             || foreign_provider
+            || foreign_manim_plan
             || provider_generation_drift;
+        let manim_cancelling = provider == "driver:manim-community"
+            && data
+                .and_then(|value| value.get("state"))
+                .and_then(Value::as_str)
+                == Some("cancelling");
         let cancellation_requested = !unbound_observation
-            && (motion_cancel_observation == Ok(true)
+            && (bound_cancellation == Ok(true)
+                || manim_cancelling
                 || data
                     .and_then(|value| value.get("cancellation_requested"))
                     .and_then(Value::as_bool)
                     .unwrap_or(false));
         let observed_state = if unbound_observation {
             Some(ProductionJobState::OutcomeUnknown)
+        } else if manim_cancelling {
+            Some(ProductionJobState::CancelRequested)
         } else {
             data.and_then(state_from_data).or_else(|| {
                 if receipt.stage == "outcome_unknown" {
@@ -551,6 +625,7 @@ pub(crate) fn derive_production_jobs_all(
                         state: initial_state,
                         cancellation_requested,
                         motion_cancellation_attempted: false,
+                        manim_cancellation_attempted: false,
                         applicability: ProductionJobApplicability::Current,
                         last_command: receipt.command.clone(),
                         created_at: root_receipt.created_at.clone(),
@@ -611,7 +686,11 @@ pub(crate) fn derive_production_jobs_all(
                         entry.progress =
                             progress_from_data(data).or_else(|| entry.progress.clone());
                     }
-                    entry.artifact_available |= artifact_available(data);
+                    // A cancellation may race a successful render. Only an original
+                    // Manim status/result may advertise an available artifact.
+                    if provider != "driver:manim-community" || kind != RenderCommand::Cancel {
+                        entry.artifact_available |= artifact_available(data);
+                    }
                 }
                 if matches!(kind, RenderCommand::Result) {
                     entry.result_available = true;
@@ -1494,13 +1573,25 @@ mod tests {
         );
     }
     #[test]
-    fn camera_start_uses_manim_provider_without_admitting_other_camera_commands() {
-        assert_eq!(
-            classify("driver.manim-community.camera.render.start"),
-            Some(("driver:manim-community", RenderCommand::Start))
-        );
+    fn exact_manim_render_commands_do_not_admit_similar_names() {
         for (command, kind) in [
             ("driver.manim-community.render.start", RenderCommand::Start),
+            (
+                "driver.manim-community.static.render.start",
+                RenderCommand::Start,
+            ),
+            (
+                "driver.manim-community.editable.render.start",
+                RenderCommand::Start,
+            ),
+            (
+                "driver.manim-community.camera.render.start",
+                RenderCommand::Start,
+            ),
+            (
+                "driver.manim-community.graph.render.start",
+                RenderCommand::Start,
+            ),
             (
                 "driver.manim-community.render.status",
                 RenderCommand::Status,
@@ -1522,6 +1613,10 @@ mod tests {
             "driver.manim-community.camera.render.result",
             "driver.manim-community.camera.other.render.start",
             "driver.manim-community.camera.render.start.extra",
+            "driver.manim-community.render.camera.render.start",
+            "driver.manim-community.static.render.cancel",
+            "driver.manim-community.editable.render.status",
+            "driver.manim-community.graph.render.result",
         ] {
             assert_eq!(classify(command), None);
         }
@@ -1582,6 +1677,150 @@ mod tests {
         let ambiguous = derive_production_jobs(&[start, duplicate, result], generation, 7, 16);
         assert_eq!(ambiguous[0].state, ProductionJobState::OutcomeUnknown);
         assert!(!ambiguous[0].artifact_available && !ambiguous[0].result_available);
+    }
+
+    #[test]
+    fn manim_source_jobs_keep_the_original_plan_and_confirm_cancellation_from_status() {
+        let generation = Uuid::now_v7();
+        for command in [
+            "driver.manim-community.static.render.start",
+            "driver.manim-community.editable.render.start",
+            "driver.manim-community.graph.render.start",
+        ] {
+            let payload = |state| {
+                let mut value = camera_job_payload("manim-original", state);
+                value["result"]["data"]["plan_sha256"] = json!("a".repeat(64));
+                value["result"]["data"]["profile"] = json!({"rate":30,"frame_count":2});
+                value
+            };
+            let start = receipt(
+                generation,
+                7,
+                "hybrid-manim:start",
+                command,
+                "completed",
+                payload("rendering"),
+                "2026-10-20T01:00:00Z",
+            );
+            let status = |id, value| {
+                receipt(
+                    generation,
+                    7,
+                    id,
+                    "driver.manim-community.render.status",
+                    "completed",
+                    value,
+                    "2026-10-20T01:00:01Z",
+                )
+            };
+            let requesting = status("hybrid-manim:status:1", payload("cancelling"));
+            let jobs =
+                derive_production_jobs(&[start.clone(), requesting.clone()], generation, 7, 16);
+            assert_eq!(jobs.len(), 1);
+            assert_eq!(jobs[0].root_request_id, start.request_id);
+            assert_eq!(jobs[0].state, ProductionJobState::CancelRequested);
+            assert!(jobs[0].cancellation_requested);
+            assert!(!jobs[0].artifact_available && !jobs[0].result_available);
+
+            for field in ["plan_sha256", "profile"] {
+                let mut wrong = payload("cancelled");
+                wrong["result"]["data"][field] = Value::Null;
+                let jobs = derive_production_jobs(
+                    &[
+                        start.clone(),
+                        requesting.clone(),
+                        status("hybrid-manim:status:2", wrong),
+                    ],
+                    generation,
+                    7,
+                    16,
+                );
+                assert_eq!(jobs[0].state, ProductionJobState::OutcomeUnknown);
+                assert!(!jobs[0].artifact_available && !jobs[0].result_available);
+            }
+            let jobs = derive_production_jobs(
+                &[
+                    start,
+                    requesting,
+                    status("hybrid-manim:status:2", payload("cancelled")),
+                ],
+                generation,
+                7,
+                16,
+            );
+            assert_eq!(jobs[0].state, ProductionJobState::Cancelled);
+        }
+    }
+
+    #[test]
+    fn bound_manim_cancellation_separates_attempt_request_and_terminal() {
+        let generation = Uuid::now_v7();
+        let connection = "a".repeat(64);
+        let source = "hybrid-manim:start";
+        let start = receipt(
+            generation,
+            7,
+            source,
+            "driver.manim-community.editable.render.start",
+            "completed",
+            camera_job_payload("manim-original", "rendering"),
+            "2026-10-20T01:00:00Z",
+        );
+        let mut dispatch = start.clone();
+        dispatch.id = Uuid::now_v7();
+        dispatch.stage = "dispatching".into();
+        dispatch.payload = json!({"mutation":true,"connection":connection});
+        let request = format!("{MANIM_CANCEL_PREFIX}{}", dispatch.id);
+        let attempt = receipt(
+            generation,
+            7,
+            &request,
+            MANIM_CANCEL,
+            "dispatching",
+            json!({
+                "job_ref":"manim-original","mutation":true,"connection":connection,
+                "start_dispatch":dispatch.id,"start_request":source,"provider_binding":{
+                    "schema":"motionwright.provider-bound-manim-cancel/1","binding_ref":"binding",
+                    "provider":"driver:manim-community","provider_generation":17,"connection_identity":connection,
+                }
+            }),
+            "2026-10-20T01:00:01Z",
+        );
+        let mut terminal = attempt.clone();
+        terminal.id = Uuid::now_v7();
+        terminal.stage = "completed".into();
+        terminal.payload["cancellation"] = json!("requested");
+        terminal.payload["result"] =
+            camera_job_payload("manim-original", "cancelling")["result"].clone();
+        terminal.payload["result"]["data"]["artifact"] = Value::Null;
+        terminal.payload["result"]["execution"]["dry_run"] = json!(false);
+        terminal.payload["result"]["execution"]["provenance"]["source"] = json!("driver");
+        terminal.payload["result"]["execution"]["provenance"]["execution_provider"] =
+            json!("driver:manim-community");
+        terminal.payload["result"]["provenance_checked"] = json!(true);
+        terminal.payload["result"]["provider_bound"] =
+            json!({"original":{"data":{"binding_ref":"binding"}}});
+
+        let project = |rows| derive_production_jobs(rows, generation, 7, 16).remove(0);
+        let unknown = project(&[dispatch.clone(), start.clone(), attempt.clone()]);
+        assert!(unknown.manim_cancellation_attempted && !unknown.motion_cancellation_attempted);
+        assert_eq!(unknown.state, ProductionJobState::OutcomeUnknown);
+        let orphan = project(&[dispatch.clone(), start.clone(), terminal.clone()]);
+        assert!(!orphan.manim_cancellation_attempted);
+        assert_eq!(orphan.state, ProductionJobState::OutcomeUnknown);
+        let requested = project(&[
+            dispatch.clone(),
+            start.clone(),
+            attempt.clone(),
+            terminal.clone(),
+        ]);
+        assert!(requested.manim_cancellation_attempted && requested.cancellation_requested);
+        assert_eq!(requested.state, ProductionJobState::CancelRequested);
+        assert!(!requested.artifact_available && !requested.result_available);
+        terminal.payload["provider_binding"]["binding_ref"] = json!("foreign");
+        let foreign = project(&[dispatch, start, attempt, terminal]);
+        assert_eq!(foreign.state, ProductionJobState::OutcomeUnknown);
+        assert!(!foreign.cancellation_requested && !foreign.artifact_available);
     }
 
     #[test]
