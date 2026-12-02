@@ -30,6 +30,50 @@ pub(crate) fn shifted_scene_starts(
         .collect()
 }
 
+/// Reorder adjacent slots while keeping their original spacing and the
+/// exact start and end of the affected range.
+pub(crate) fn move_scene_in_saved_clock(
+    scenes: &mut [Scene],
+    from: usize,
+    to: usize,
+) -> Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    let affected = &mut scenes[from.min(to)..=from.max(to)];
+    let slots: Vec<_> = affected
+        .iter()
+        .map(|scene| (scene.start, scene.duration))
+        .collect();
+    if from < to {
+        affected.rotate_left(1);
+    } else {
+        affected.rotate_right(1);
+    }
+
+    // Each slot retains its gap. Only the change in accumulated scene
+    // duration shifts its start from the saved clock.
+    let invalid_time =
+        |_| DomainError::Invalid("Scene reorder exceeds the saved project clock".into());
+    let mut shift = RationalTime::ZERO;
+    for (scene, (saved_start, saved_duration)) in affected.iter_mut().zip(slots) {
+        let start = saved_start.checked_add(shift).map_err(invalid_time)?;
+        if start < RationalTime::ZERO {
+            return Err(DomainError::Invalid(
+                "Scene reorder puts a scene before the project clock".into(),
+            ));
+        }
+        start.checked_add(scene.duration).map_err(invalid_time)?;
+        let duration_change = scene
+            .duration
+            .checked_sub(saved_duration)
+            .map_err(invalid_time)?;
+        shift = shift.checked_add(duration_change).map_err(invalid_time)?;
+        scene.start = start;
+    }
+    Ok(())
+}
+
 impl Project {
     pub(crate) fn apply_general_scene_timing(&mut self, change: &Change) -> Result<()> {
         self.ensure_unlocked(&self.resource_key(), &[LockKind::Timing])?;
