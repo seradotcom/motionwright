@@ -106,6 +106,28 @@ describe("responsive procedural composition in the existing profile path", () =>
     expect(sample.nodes[0].x).toBeLessThan(0);
     expect(p).toEqual(source);
   });
+  it("reports authored localized line height overflow inside the safe area and admits the exact edge", async () => {
+    const p = base(), scene = p.scenes[0];
+    const original = fixtureProject.scenes.flatMap(candidate => candidate.nodes).find(node => node.kind === "text")!;
+    const node = { ...structuredClone(original), x: 710, y: 510, width: 500, height: 64,
+      parent_id: null, opacity: 1, rotation_deg: 0, text: "Original source", relations: [], keyframes: [],
+      style: { ...original.style, font_size: 25, line_height: 1.2 } };
+    scene.nodes = [node];
+    const localized = "Première idée\nDeuxième idée";
+    const target = { ...profile(p), language: "fr-FR", text_overrides: { [node.id]: localized } };
+    expect(sampleProfileLayout(p, scene, target, 0).boundaryIssues).toEqual([]);
+    await expect(reflowSceneForProfile(p, scene, target)).rejects.toThrow(/exceed the output text box/i);
+    expect(node.text).toBe("Original source");
+    node.height = 65;
+    expect((await reflowSceneForProfile(p, scene, target)).nodes[0].text).toBe(localized);
+
+    target.text_overrides[node.id] += "\n";
+    node.height = 89;
+    await expect(reflowSceneForProfile(p, scene, target)).rejects.toThrow(/exceed the output text box/i);
+    node.height = 90;
+    expect((await reflowSceneForProfile(p, scene, target)).nodes[0].text).toBe(localized + "\n");
+  });
+
   it("checks profile and generation budgets before realization", async () => {
     for (const [width, height] of [[319, 1080], [1080, 7681], [NaN, 1080], [1080.5, 1920]])
       await expect(realizeProceduralFieldForOutput(ID, config(), width, height)).rejects.toThrow("dimensions");
