@@ -28,6 +28,10 @@ on:
         description: Inspect static synthetic HTML through WebKitGTK accessibility
         type: boolean
         default: false
+      installed_localized_variant:
+        description: Observe saved localized variant timing and captions in the retained Linux package
+        type: boolean
+        default: false
       expected_observer_sha:
         description: Exact revision of the observation method
         type: string
@@ -37,7 +41,7 @@ permissions:
 
 jobs:
   canonical-film:
-    if: ${{ github.event_name != 'workflow_dispatch' || (!inputs.installed_branch_comparison && !inputs.comparison_markup_only) }}
+    if: ${{ github.event_name != 'workflow_dispatch' || (!inputs.installed_branch_comparison && !inputs.comparison_markup_only && !inputs.installed_localized_variant) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -67,7 +71,7 @@ jobs:
 
 
   installed-branch-comparison:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_branch_comparison && !inputs.comparison_markup_only }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_branch_comparison && !inputs.comparison_markup_only && !inputs.installed_localized_variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -164,8 +168,119 @@ jobs:
             ${{ runner.temp }}/branch-comparison-desktop/observations/comparison.original.png
             ${{ runner.temp }}/branch-comparison-desktop/observations/branch-unavailable.original.png
 
+  installed-localized-variant:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_localized_variant && !inputs.installed_branch_comparison && !inputs.comparison_markup_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: observer
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: candidate
+          ref: 533945d81d92fef1a09b9afb7b954c874dfa0856
+          persist-credentials: false
+      - name: Validate the admitted source and readback method
+        env:
+          OBSERVER_SHA: ${{ inputs.expected_observer_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = seradotcom/motionwright
+          test "$GITHUB_REF" = refs/heads/verify/installed-localized-variant
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$OBSERVER_SHA" = "$GITHUB_SHA"
+          test "$(git -C observer rev-parse HEAD)" = "$OBSERVER_SHA"
+          test -z "$(git -C observer status --porcelain)"
+          test -z "$(git -C candidate status --porcelain)"
+          (
+            cd candidate
+            python3 -B tooling/source_policy.py
+            python3 -B tooling/public_surface_policy.py
+          )
+          (
+            cd observer
+            python3 -B -m unittest tooling.tests.test_observe_installed_variant \
+              tooling.tests.test_linux_installed_variant_oracle
+            bash -n tooling/run_installed_localized_variant.sh
+          )
+      - name: Authenticate the original Linux package archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -B - <<'PY_ARTIFACT'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          def metadata(route):
+              return json.loads(subprocess.run(
+                  ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/{route}"],
+                  capture_output=True, timeout=30, check=True,
+              ).stdout)
+
+          source = "533945d81d92fef1a09b9afb7b954c874dfa0856"
+          run = metadata("runs/46842416226")
+          if (run["id"], run["run_attempt"], run["head_sha"], run["head_branch"], run["event"],
+              run["conclusion"], run["path"]) != (
+                  46842416226, 1, source, "integrate/phase1-final-composition-20261027",
+                  "workflow_dispatch", "success", ".github/workflows/package-candidate.yml"):
+              raise SystemExit("The original retaining run did not match")
+          job = metadata("jobs/143326773633")
+          if (job["id"], job["run_id"], job["name"], job["conclusion"]) != (
+                  143326773633, 46842416226, "linux", "success"):
+              raise SystemExit("The exact Linux package job did not succeed")
+          artifact = metadata("artifacts/15585667489")
+          if (artifact["id"], artifact["name"], artifact["expired"], artifact["size_in_bytes"],
+              artifact["digest"], artifact["workflow_run"]["id"], artifact["workflow_run"]["head_sha"]) != (
+                  15585667489, "motionwright-linux-candidate", False, 215469416,
+                  "sha256:62ebc1dafbe5bf336c9e7ee3895090fb15584b0e3859062e5673fc8fa1c094b1",
+                  46842416226, source):
+              raise SystemExit("The retained artifact metadata did not match")
+          archive = Path(os.environ["RUNNER_TEMP"]) / "original-localized-variant-candidate.zip"
+          with archive.open("xb") as stream:
+              subprocess.run(
+                  ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/15585667489/zip"],
+                  stdout=stream, timeout=180, check=True,
+              )
+          PY_ARTIFACT
+      - name: Prepare isolated desktop observation prerequisites
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          bash tooling/ci_linux_candidate_apt.sh --no-install-recommends \
+            libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libgtk-3-0t64 \
+            python3-gi gir1.2-atspi-2.0 at-spi2-core xvfb xauth x11-utils dbus-x11 xdotool
+      - name: Observe one localized cut in the installed desktop
+        run: |
+          set -euo pipefail
+          bash observer/tooling/run_installed_localized_variant.sh \
+            "$RUNNER_TEMP/original-localized-variant-candidate.zip" "$GITHUB_WORKSPACE/candidate" \
+            "$RUNNER_TEMP/localized-variant-desktop"
+      - name: Retain bounded synthetic observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installed-localized-variant-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/localized-variant-desktop/observer.stdout.original.log
+            ${{ runner.temp }}/localized-variant-desktop/observer.stderr.original.log
+            ${{ runner.temp }}/localized-variant-desktop/session/terminal.json
+            ${{ runner.temp }}/localized-variant-desktop/session/observations/*.log
+            ${{ runner.temp }}/localized-variant-desktop/session/observations/*/*.log
+            ${{ runner.temp }}/localized-variant-desktop/session/observations/*/*.json
+            ${{ runner.temp }}/localized-variant-desktop/session/fixtures/localized-square.vtt
+
   comparison-markup:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.comparison_markup_only && !inputs.installed_branch_comparison }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.comparison_markup_only && !inputs.installed_branch_comparison && !inputs.installed_localized_variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
