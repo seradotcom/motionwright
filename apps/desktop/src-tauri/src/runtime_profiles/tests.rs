@@ -214,7 +214,14 @@ fn exact_grant_scope_manifest_and_expiry_reject_before_package_writes() {
         let mut request = f.request(&plan);
         match change {
             "grant" => request.effect_grant = Uuid::new_v4(),
-            "subject" => request.effect_grant = f.grant("runtime-profile-install|other"),
+            "subject" => {
+                let rollback = plan.effect_subject.replacen(
+                    crate::effect_grants::RUNTIME_INSTALL_SUBJECT,
+                    crate::effect_grants::RUNTIME_ROLLBACK_SUBJECT,
+                    1,
+                );
+                request.effect_grant = f.grant(&rollback);
+            }
             "generation" => request.scope.generation = Uuid::new_v4(),
             "revision" => request.scope.revision += 1,
             "manifest" => request.manifest_sha256 = "a".repeat(64),

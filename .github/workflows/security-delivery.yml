@@ -941,10 +941,15 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-domain --test production_design "$plan" -- --exact --test-threads=1 2>&1 | tee "$log"
           grep -F "test $plan ... ok" "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
-          authority=persisted_aesthetic_approval_never_issues_or_converts_external_effect_grants
-          cargo test --locked --jobs 2 -p motionwright-native --test creative_approval_authority "$authority" -- --exact --test-threads=1 2>&1 | tee "$log"
-          grep -F "test $authority ... ok" "$log"
-          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          authority_cases=(
+            persisted_aesthetic_approval_never_issues_or_converts_external_effect_grants
+            effect_grants::tests::runtime_grant_requires_a_canonical_local_operation_subject
+          )
+          cargo test --locked --jobs 2 -p motionwright-native --test creative_approval_authority -- --exact --test-threads=1 "${authority_cases[@]}" 2>&1 | tee "$log"
+          for authority in "${authority_cases[@]}"; do
+            grep -F "test $authority ... ok" "$log"
+          done
+          grep -F '2 passed; 0 failed; 0 ignored;' "$log"
       - name: Build the exact-source StudioService test transport
         run: cargo build --locked --jobs 2 -p motionwright-service --example studio_review_session
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

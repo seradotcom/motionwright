@@ -166,7 +166,6 @@ fn persisted_aesthetic_approval_never_issues_or_converts_external_effect_grants(
         EffectKind::RemoteEgress,
         EffectKind::UploadExternal,
         EffectKind::PublishExternal,
-        EffectKind::InstallRuntime,
     ] {
         let refusal =
             effect_authority::issue_effect_grant(&service, &grants, request(external)).unwrap_err();
@@ -192,6 +191,22 @@ fn persisted_aesthetic_approval_never_issues_or_converts_external_effect_grants(
             );
         }
     }
+
+    let install = effect_authority::issue_effect_grant(
+        &service,
+        &grants,
+        request(EffectKind::InstallRuntime),
+    )
+    .unwrap_err();
+    assert!(install.contains("reviewed install or rollback subject"));
+    let local =
+        effect_authority::issue_effect_grant(&service, &grants, request(EffectKind::ProjectEdit))
+            .unwrap();
+    assert!(
+        grants
+            .consume(local.token, EffectKind::InstallRuntime, scope, &subject)
+            .is_err()
+    );
 
     let edit =
         effect_authority::issue_effect_grant(&service, &grants, request(EffectKind::ProjectEdit))
