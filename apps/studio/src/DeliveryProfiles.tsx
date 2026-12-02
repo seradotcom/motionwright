@@ -1,5 +1,5 @@
 import { CircleCheck, CircleDashed, FileOutput, Play, Plus, Save, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
 import HybridNativeDelivery,{type HybridDeliveryAttempt} from "./HybridNativeDelivery";
@@ -407,6 +407,7 @@ export default function DeliveryProfiles({
   exportEvidence: MasterExportReceipt | null;
   onExportEvidence: (receipt: MasterExportReceipt) => void;
 }) {
+  const timingLockHelpId = useId();
   const [nativeInputSerial, setNativeInputSerial] = useState(0);
   const nativeInputSerialRef = useRef(0);
   const noteNativeInput = useCallback(() => {
@@ -1255,19 +1256,19 @@ export default function DeliveryProfiles({
             <div className="delivery-field-grid">
               <label className="span-2">
                 <span className="field-label">Profile name</span>
-                <input value={profileDraft.values.name} maxLength={160} onChange={(event) => setProfileField("name", event.target.value)} />
+                <input aria-label="Profile name" value={profileDraft.values.name} maxLength={160} onChange={(event) => setProfileField("name", event.target.value)} />
               </label>
               <label>
                 <span className="field-label">Width</span>
-                <input type="text" inputMode="numeric" value={profileDraft.values.width} onChange={(event) => setProfileField("width", event.target.value)} />
+                <input type="text" inputMode="numeric" aria-label="Width" value={profileDraft.values.width} onChange={(event) => setProfileField("width", event.target.value)} />
               </label>
               <label>
                 <span className="field-label">Height</span>
-                <input type="text" inputMode="numeric" value={profileDraft.values.height} onChange={(event) => setProfileField("height", event.target.value)} />
+                <input type="text" inputMode="numeric" aria-label="Height" value={profileDraft.values.height} onChange={(event) => setProfileField("height", event.target.value)} />
               </label>
               <label>
                 <span className="field-label">Language / locale</span>
-                <input value={profileDraft.values.language} maxLength={64} onChange={(event) => setProfileField("language", event.target.value)} />
+                <input aria-label="Language / locale" value={profileDraft.values.language} maxLength={64} onChange={(event) => setProfileField("language", event.target.value)} />
               </label>
               <label>
                 <span className="field-label">Framing</span>
@@ -1349,6 +1350,7 @@ export default function DeliveryProfiles({
               <label>
                 <span className="field-label">Voice take</span>
                 <select
+                  aria-label="Voice take"
                   value={draft.voice_track_id ?? ""}
                   onChange={(event) => setDraft({ ...draft, voice_track_id: event.target.value || null })}
                 >
@@ -1369,10 +1371,12 @@ export default function DeliveryProfiles({
               <label className="delivery-inline-check">
                 <input
                   type="checkbox"
+                  aria-label="Lock source timing"
+                  aria-describedby={timingLockHelpId}
                   checked={draft.timing_locked}
                   onChange={(event) => setDraft({ ...draft, timing_locked: event.target.checked })}
                 />
-                <span><strong>Lock source timing</strong><small>Reject changed measured VO duration instead of silently stretching it.</small></span>
+                <span><strong>Lock source timing</strong><small id={timingLockHelpId}>Reject changed measured VO duration instead of silently stretching it.</small></span>
               </label>
               <label className="delivery-inline-check">
                 <input
@@ -2202,6 +2206,7 @@ export default function DeliveryProfiles({
                 <label className="caption-path">
                   <span className="field-label">Destination · absolute path</span>
                   <input
+                    aria-label="Destination · absolute path"
                     value={sidecarPath}
                     disabled={!desktopMode || !draft.captions}
                     placeholder={draft.caption_format === "srt" ? "/absolute/path/captions.srt" : "/absolute/path/captions.vtt"}
