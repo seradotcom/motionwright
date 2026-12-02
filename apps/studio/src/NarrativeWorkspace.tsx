@@ -1,6 +1,6 @@
 import NarrativeEditingPanel from "./NarrativeEditingPanel";
 import { Type } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { bootstrap, projectHistory } from "./api";
 import {
   acknowledgeNarrativeDraft, createNarrativeDraft, decodeNarrativeCopy, decodeNarrativeFile, editNarrativeDraft,
@@ -156,17 +156,40 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
   projectRef.current = project;
   const [review, setReview] = useState<NarrativeOutcomeReview | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  const [outcomeReadError, setOutcomeReadError] = useState<string | null>(null);
+  const outcomeTitleId = useId();
+  const outcomeHeading = useRef<HTMLHeadingElement>(null);
+  const outcomeLauncher = useRef<HTMLButtonElement | null>(null);
+  const conflictHeading = useRef<HTMLHeadingElement>(null);
+  const editorInput = useRef<HTMLTextAreaElement>(null);
+  const resumeEditor = useRef(false);
   const [readingFile, setReadingFile] = useState(false);
   const fileReadEpoch = useRef(0);
   const label = narrativeLabel(target), short = target.kind === "premise" ? "premise" : "objective";
   const { draft } = session;
   const busy = projectBusy(project);
   const conflict = narrativeConflict(draft, project);
+  const unconfirmed = narrativeUnconfirmed(draft);
   const saved = narrativeValue(project, target);
   const locked = project.locks.some(lock => lock.kind === "content" && (lock.resource === "project:" + project.id
     || (target.kind === "objective" && lock.resource === "scene:" + target.sceneId)));
-  const blocked = busy || locked || session.backupError !== null || session.recoveryProblem !== null || narrativeUnconfirmed(draft) || conflict
+  const blocked = busy || locked || session.backupError !== null || session.recoveryProblem !== null || unconfirmed || conflict
     || proposedNarrativeValue(draft) === saved || (target.kind === "objective" && !draft.raw.trim());
+  const reviewCurrent = review !== null && narrativeOutcomeMatches(draft, project, review);
+
+  useLayoutEffect(() => {
+    let destination: HTMLElement | null = null;
+    if (resumeEditor.current) {
+      resumeEditor.current = false;
+      destination = conflictHeading.current ?? editorInput.current;
+    } else if (review && outcomeLauncher.current) {
+      const launcher = outcomeLauncher.current;
+      outcomeLauncher.current = null;
+      if (document.activeElement === launcher) destination = outcomeHeading.current;
+    }
+    destination?.focus({ preventScroll: true });
+    destination?.scrollIntoView({ block: "start", inline: "nearest" });
+  }, [draft, review]);
 
   useEffect(() => {
     mounted.current = true;
@@ -226,9 +249,10 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       replace(session, retainNarrativeFailure(session.draft, id, diagnostic));
     } finally { session.inFlight = false; notify(session); }
   }
-  async function readOutcome() {
+  async function readOutcome(launcher: HTMLButtonElement) {
     if (busy || reviewing || !narrativeUnconfirmed(session.draft)) return;
-    setReviewing(true); setReview(null); session.error = null; notify(session);
+    const startedWithFocus = document.activeElement === launcher;
+    setReviewing(true); setReview(null); setOutcomeReadError(null); session.error = null; notify(session);
     try {
       const observed = await inspectNarrativeOutcome(session.draft, projectRef.current, {
         readProject: async id => {
@@ -241,9 +265,10 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       if (!mounted.current) return;
       if (!narrativeOutcomeMatches(session.draft, projectRef.current, observed))
         throw new Error("The selected Narrative state changed during inspection. Read its current history again.");
+      if (startedWithFocus) outcomeLauncher.current = launcher;
       setReview(observed);
     } catch (reason) {
-      if (mounted.current) { session.error = reason instanceof Error ? reason.message : String(reason); notify(session); }
+      if (mounted.current) setOutcomeReadError(reason instanceof Error ? reason.message : String(reason));
     } finally { if (mounted.current) setReviewing(false); }
   }
   function continueAfterReview() {
@@ -255,6 +280,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
         session.draft, next, session.custody, crypto.randomUUID());
       session.custody = custody; session.backupError = null; session.error = null;
       session.notice = "The earlier unconfirmed attempt remains in a separate recovery copy. Nothing was retried or acknowledged; save a new intent explicitly.";
+      resumeEditor.current = true;
       replace(session, next, false); setReview(null); refreshCopies(session); notify(session);
     } catch (reason) {
       session.backupError = reason instanceof Error ? reason.message : String(reason);
@@ -270,6 +296,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       forkWriter(session); session.error = null;
       session.notice = choice === "saved" ? "Kept the saved " + short + ". Your earlier input remains in a recovery copy."
         : "Kept your " + short + " draft against the current saved revision. Commit it explicitly when ready.";
+      if (conflict) resumeEditor.current = true;
       replace(session, next); setReview(null);
     } catch (reason) { session.error = reason instanceof Error ? reason.message : String(reason); notify(session); }
   }
@@ -392,7 +419,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       <h3>{target.kind === "premise" ? "Project premise" : project.scenes.find(scene => scene.id === target.sceneId)?.name}</h3>
       {target.kind === "objective" && <p>Scene objective</p>}
     </header>
-    <textarea aria-label={label} rows={8} value={draft.raw} aria-invalid={conflict}
+    <textarea ref={editorInput} aria-label={label} rows={8} value={draft.raw} aria-invalid={conflict && !unconfirmed}
       onChange={event => { session.error = null; session.notice = null; setReview(null);
         replace(session, editNarrativeDraft(session.draft, event.target.value)); }} />
     <div className="sheet-actions"><span>{target.kind === "premise" ? project.narrative.beats.length + " narrative beats"
@@ -428,31 +455,54 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       <strong>Local recovery needs attention.</strong><p>{session.backupError}</p>
       <button type="button" className="button compact" disabled={busy} onClick={retryBackup}>Retry {short} backup</button></section>}
     {draft.pending?.outcome === "NOT_SENT" && <p role="status">This {short} preparation was not sent. Confirm its backup before a separate explicit save.</p>}
-    {narrativeUnconfirmed(draft) && draft.pending && <section className="production-notice" role="region" aria-label={"Unconfirmed " + short + " submission"}>
+    {unconfirmed && draft.pending && <section className="production-notice narrative-recovery-notice" role="region" aria-label={"Unconfirmed " + short + " submission"}>
       <strong>Unconfirmed {short} change from r{draft.pending.revision}</strong>
-      <p>The original result is unconfirmed. The saved project may contain the change. Your submitted value and later input are retained; nothing is replayed automatically.</p>
+      <p>Compare the saved {short} before sending another change. Your submitted text and later edits are kept.</p>
       {draft.pending.diagnostic && <p>{draft.pending.diagnostic}</p>}
-      <button type="button" className="button compact" disabled={busy || reviewing} onClick={() => window.location.reload()}>Reload to inspect saved {short}</button>
-      <button type="button" className="button compact" disabled={busy || reviewing} onClick={() => void readOutcome()}>Read saved {short} and history</button>
-      {review && <section aria-label={"Saved " + short + " outcome review"}>
-        <p>Read saved revision r{review.project.revision} and {review.events.length} consecutive history records.</p>
+      <div className="editor-review-actions">
+        <button type="button" className="button compact" disabled={busy} aria-disabled={reviewing}
+          onClick={event => void readOutcome(event.currentTarget)}>
+          {reviewing ? "Reading saved " + short + "…" : "Read saved " + short + " and history"}
+        </button>
+        <button type="button" className="button compact" disabled={busy || reviewing}
+          onClick={() => window.location.reload()}>Reload to inspect saved {short}</button>
+      </div>
+      {outcomeReadError && <p className="production-error" role="alert">{outcomeReadError}</p>}
+      {review && <section className="editor-outcome-review" aria-labelledby={outcomeTitleId}>
+        <h3 id={outcomeTitleId} ref={outcomeHeading} tabIndex={-1}>Saved {short} outcome review</h3>
+        <p>Read saved revision r{review.project.revision} and {review.events.length} consecutive history {review.events.length === 1 ? "record" : "records"}.</p>
+        <dl className="editor-compare-values">
+          <div><dt>Submitted</dt><dd>{draft.pending.value || "(empty)"}</dd></div>
+          <div><dt>Saved now</dt><dd>{narrativeValue(review.project, target) || "(empty)"}</dd></div>
+        </dl>
         <p>{review.matchingValueRevisions.length ? "History contains matching values at " + review.matchingValueRevisions.map(value => "r" + value).join(", ") + "."
           : "No matching change values occur in the inspected history."} This observation does not identify or acknowledge the earlier request.</p>
-        <dl><dt>Submitted</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{draft.pending.value || "(empty)"}</dd>
-          <dt>Saved now</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{narrativeValue(review.project, target) || "(empty)"}</dd></dl>
-        <details><summary>Inspected revision history</summary><ol>{review.events.map(event => <li key={event.revision}>r{event.revision} {event.change.type.replaceAll("_", " ")} ({event.created_at})</li>)}</ol></details>
-        <button type="button" className="button compact" disabled={busy || reviewing || !narrativeOutcomeMatches(draft, project, review)}
+        {review.events.length > 0 && <details className="editor-outcome-history"><summary>Inspected revision history</summary>
+          <ol role="list">{review.events.map(event => <li key={event.revision}>
+            <strong>r{event.revision}</strong><span>{event.change.type.replaceAll("_", " ")}</span>
+            <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</time>
+          </li>)}</ol>
+        </details>}
+        {!reviewCurrent && <p role="status">The selected state changed. Read its current history again.</p>}
+        <button type="button" className="button compact" disabled={busy || reviewing || !reviewCurrent}
           onClick={continueAfterReview}>Keep earlier {short} attempt and continue editing</button>
       </section>}
     </section>}
-    {conflict && <section className="production-notice" role="region" aria-label={label + " conflict"}>
-      <strong>Review overlapping {short} changes</strong><p>Your input was kept. Choose the saved value or keep your draft against this revision.</p>
+    {conflict && !unconfirmed && <section className="production-notice narrative-recovery-notice" role="region" aria-label={label + " conflict"}>
+      <h3 ref={conflictHeading} tabIndex={-1} className="narrative-conflict-heading">Review overlapping {short} changes</h3>
+      <p>Your input was kept. Choose the saved value or keep your draft against this revision.</p>
       {draft.baseRevision > project.revision && <p>This recovery came from a later revision. Review the current project before choosing a new base.</p>}
-      <dl><dt>Draft started from</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{draft.base || "(empty)"}</dd>
-        <dt>Saved at r{project.revision}</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{saved || "(empty)"}</dd>
-        <dt>Your draft</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{draft.raw || "(empty)"}</dd></dl>
-      <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)} onClick={() => choose("saved")}>Keep saved {label}</button>
-      <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)} onClick={() => choose("draft")}>Keep my draft {label}</button>
+      <dl className="editor-compare-values">
+        <div><dt>Draft started from</dt><dd>{draft.base || "(empty)"}</dd></div>
+        <div><dt>Saved at r{project.revision}</dt><dd>{saved || "(empty)"}</dd></div>
+        <div><dt>Your draft</dt><dd>{draft.raw || "(empty)"}</dd></div>
+      </dl>
+      <div className="editor-review-actions">
+        <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
+          onClick={() => choose("saved")}>Keep saved {label}</button>
+        <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
+          onClick={() => choose("draft")}>Keep my draft {label}</button>
+      </div>
     </section>}
     {(earlierCopies.length > 0 || session.limited) && <details role="region" aria-label={label + " recovery"}>
       <summary>Local {short} recovery copies</summary><p>These copies belong to this project generation, branch, and field. Restoring a copy never commits it.</p>
