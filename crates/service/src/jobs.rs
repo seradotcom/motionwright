@@ -1801,7 +1801,8 @@ mod tests {
         terminal.payload["result"]["provider_bound"] =
             json!({"original":{"data":{"binding_ref":"binding"}}});
 
-        let project = |rows| derive_production_jobs(rows, generation, 7, 16).remove(0);
+        let project =
+            |rows: &[ProductionReceipt]| derive_production_jobs(rows, generation, 7, 16).remove(0);
         let unknown = project(&[dispatch.clone(), start.clone(), attempt.clone()]);
         assert!(unknown.manim_cancellation_attempted && !unknown.motion_cancellation_attempted);
         assert_eq!(unknown.state, ProductionJobState::OutcomeUnknown);
