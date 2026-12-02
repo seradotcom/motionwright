@@ -38,10 +38,11 @@ pub struct CaptionExportResponse {
 /// One desktop effect boundary shared with the opt-in service test transport.
 /// Derive the sidecar from the same immutable Project whose stamp was checked.
 /// No second project load may substitute a newer caption decision after consent.
-pub fn export_caption_sidecar(
+pub fn export_caption_sidecar<P>(
     service: &StudioService,
     grants: &EffectGrantRegistry,
     request: ExportCaptionRequest,
+    admit_publication: impl FnOnce() -> Result<P, String>,
 ) -> Result<CaptionExportResponse, String> {
     let project = open_project(service, OpenProjectRequest::latest(request.project_id))?;
     if project.generation != request.generation || project.revision != request.revision {
@@ -59,7 +60,7 @@ pub fn export_caption_sidecar(
     let sidecar =
         caption_sidecar(&project, request.profile_id).map_err(|error| error.to_string())?;
     let destination = absolute_caption_path(&request.path, sidecar.format)?;
-    let sidecar_sha256 = publish_caption_with(&destination, |file| {
+    let sidecar_sha256 = publish_caption_with(&destination, admit_publication, |file| {
         file.write_all(sidecar.body.as_bytes())
             .map_err(|_| "The caption sidecar could not be fully written.".to_string())?;
         file.sync_all()
@@ -86,8 +87,9 @@ pub fn export_caption_sidecar(
     })
 }
 
-fn publish_caption_with(
+fn publish_caption_with<P>(
     destination: &Path,
+    admit_publication: impl FnOnce() -> Result<P, String>,
     write_and_verify: impl FnOnce(&mut File) -> Result<String, String>,
 ) -> Result<String, String> {
     let parent = destination
@@ -101,6 +103,7 @@ fn publish_caption_with(
         .tempfile_in(parent)
         .map_err(|_| "Motionwright could not prepare the caption sidecar.")?;
     let digest = write_and_verify(staged.as_file_mut())?;
+    let _permit = admit_publication()?;
     staged.persist_noclobber(destination).map_err(|error| {
         if error.error.kind() == io::ErrorKind::AlreadyExists {
             "Caption export destination already exists; Motionwright will not overwrite it."
@@ -170,12 +173,42 @@ mod tests {
     fn failed_caption_write_leaves_no_final_sidecar() {
         let root = tempfile::tempdir().unwrap();
         let destination = root.path().join("captions.vtt");
-        let failure = publish_caption_with(&destination, |file| {
-            file.write_all(b"WEBVTT\n\npartial cue").unwrap();
-            Err("Controlled write failure".to_owned())
-        });
+        let failure = publish_caption_with(
+            &destination,
+            || Ok(()),
+            |file| {
+                file.write_all(b"WEBVTT\n\npartial cue").unwrap();
+                Err("Controlled write failure".to_owned())
+            },
+        );
         assert_eq!(failure.unwrap_err(), "Controlled write failure");
         assert!(!destination.exists(), "Partial captions were published");
+        assert_eq!(root.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn revoked_owner_cannot_publish_a_verified_caption_sidecar() {
+        let root = tempfile::tempdir().unwrap();
+        let destination = root.path().join("captions.vtt");
+        let expected = b"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nExample\n";
+        let verified = std::cell::Cell::new(false);
+        let failure = publish_caption_with(
+            &destination,
+            || {
+                assert!(verified.get());
+                assert!(!destination.exists());
+                Err::<(), _>("The desktop owner is unavailable.".into())
+            },
+            |file| {
+                file.write_all(expected).unwrap();
+                file.sync_all().unwrap();
+                let digest = read_written_sidecar(file, expected).unwrap();
+                verified.set(true);
+                Ok(digest)
+            },
+        );
+        assert_eq!(failure.unwrap_err(), "The desktop owner is unavailable.");
+        assert!(!destination.exists());
         assert_eq!(root.path().read_dir().unwrap().count(), 0);
     }
 
@@ -184,20 +217,28 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let destination = root.path().join("captions.srt");
         let expected = b"1\n00:00:00,000 --> 00:00:01,000\nExample\n";
-        let digest = publish_caption_with(&destination, |file| {
-            assert!(!destination.exists());
-            file.write_all(expected).unwrap();
-            file.sync_all().unwrap();
-            Ok(read_written_sidecar(file, expected).unwrap())
-        })
+        let digest = publish_caption_with(
+            &destination,
+            || Ok(()),
+            |file| {
+                assert!(!destination.exists());
+                file.write_all(expected).unwrap();
+                file.sync_all().unwrap();
+                Ok(read_written_sidecar(file, expected).unwrap())
+            },
+        )
         .unwrap();
         assert_eq!(std::fs::read(&destination).unwrap(), expected);
         assert_eq!(digest, format!("{:x}", Sha256::digest(expected)));
 
-        let result = publish_caption_with(&destination, |file| {
-            file.write_all(b"replacement").unwrap();
-            Ok(read_written_sidecar(file, b"replacement").unwrap())
-        });
+        let result = publish_caption_with(
+            &destination,
+            || Ok(()),
+            |file| {
+                file.write_all(b"replacement").unwrap();
+                Ok(read_written_sidecar(file, b"replacement").unwrap())
+            },
+        );
         assert!(result.unwrap_err().contains("will not overwrite"));
         assert_eq!(std::fs::read(&destination).unwrap(), expected);
         assert_eq!(root.path().read_dir().unwrap().count(), 1);

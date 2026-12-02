@@ -543,7 +543,8 @@ jobs:
           grep -F 'refuses_changed_caption_sidecar_bytes_after_write ... ok' "$log"
           grep -F 'failed_caption_write_leaves_no_final_sidecar ... ok' "$log"
           grep -F 'verified_caption_publication_preserves_an_occupied_destination ... ok' "$log"
-          grep -F '4 passed; 0 failed; 0 ignored' "$log"
+          grep -F 'revoked_owner_cannot_publish_a_verified_caption_sidecar ... ok' "$log"
+          grep -F '5 passed; 0 failed; 0 ignored' "$log"
       - name: Original workflow completion read and durable no-replay regressions
         if: inputs.verification_scope == 'desktop-workflow'
         run: |
@@ -1941,6 +1942,7 @@ jobs:
                   "project_export::tests::native_source_exports_exact_original_bytes_without_launch_or_replay",
                   "project_export::tests::native_source_export_cannot_overwrite_an_existing_file_or_switch_capsule",
                   "project_export::tests::native_source_export_rejects_a_peer_revision_before_creating_the_destination",
+                  "project_export::tests::native_source_export_revoked_owner_cannot_publish_a_staged_copy",
                   "project_export::tests::native_source_export_then_reimport_preserves_both_original_versions_and_reopens_store",
                   "project_export::tests::native_source_export_rejects_same_revision_branch_asset_and_digest_substitution_before_effect",
               },

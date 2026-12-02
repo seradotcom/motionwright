@@ -721,6 +721,7 @@ impl Session {
                 &self.service,
                 &self.grants,
                 request(args)?,
+                || Ok(()),
             )?),
             "bootstrap" => {
                 let selection_request = match args.get("request") {
@@ -889,6 +890,7 @@ impl Session {
                     &self.service,
                     &self.grants,
                     request(args)?,
+                    || Ok(()),
                 )?)
             }
             // Identical implementation and single-use grant to the real
