@@ -720,6 +720,31 @@ pub fn transcript_for_profile(
             "caption export requires known transcript timing evidence".into(),
         ));
     }
+    if profile.captions {
+        // A measured cue from another take cannot locate speech on this source,
+        // including when its nominal times would fall outside the selected cut.
+        let selected_voice_sha256 = segments
+            .first()
+            .and_then(|segment| {
+                project
+                    .audio
+                    .voice_tracks
+                    .iter()
+                    .find(|track| track.id == segment.voice_track_id)
+            })
+            .map(|track| track.source_sha256.as_str());
+        if segments.iter().any(|segment| {
+            matches!(
+                &segment.alignment,
+                AlignmentEvidence::Measured { source_sha256, .. }
+                    if Some(source_sha256.as_str()) != selected_voice_sha256
+            )
+        }) {
+            return Err(DomainError::Invalid(
+                "Measured caption alignment must match the selected voice source digest".into(),
+            ));
+        }
+    }
     segments.sort_by(|left, right| {
         rational_cmp(left.start, right.start)
             .then(rational_cmp(left.end, right.end))
@@ -1040,6 +1065,11 @@ pub fn caption_sidecar(project: &Project, profile_id: Uuid) -> Result<CaptionSid
         ));
     }
     let segments = transcript_for_profile(project, profile)?;
+    if segments.is_empty() {
+        return Err(DomainError::Invalid(
+            "The selected delivery cut contains no timed caption cues".into(),
+        ));
+    }
     if profile.caption_format == CaptionFormat::SubRip
         && segments.iter().any(|segment| !segment.emphasis.is_empty())
     {
@@ -1321,11 +1351,12 @@ mod tests {
 
     #[test]
     fn subrip_is_portable_and_numbered() {
-        let mut project = fixture(AlignmentEvidence::Measured {
+        let mut project = fixture(AlignmentEvidence::Manual);
+        project.audio.transcript[0].alignment = AlignmentEvidence::Measured {
             engine: "fixture-aligner".into(),
-            source_sha256: "cd".repeat(32),
+            source_sha256: project.audio.voice_tracks[0].source_sha256.clone(),
             confidence_millis: Some(990),
-        });
+        };
         project.deliverables[0].caption_format = CaptionFormat::SubRip;
         let sidecar = caption_sidecar(&project, project.deliverables[0].id).unwrap();
         assert!(
@@ -1685,6 +1716,60 @@ mod tests {
         assert!(!sidecar.body.contains("Opening line"));
         assert!(sidecar.body.contains("Proof line"));
         assert!(sidecar.body.contains("00:00:00.500 --> 00:00:02.000"));
+    }
+
+    #[test]
+    fn stale_measured_caption_alignment_never_authorizes_delivery() {
+        let project = fixture(AlignmentEvidence::Measured {
+            engine: "fixture-aligner".into(),
+            source_sha256: "ef".repeat(32),
+            confidence_millis: Some(990),
+        });
+        let original = project.clone();
+        project.validate().unwrap();
+        assert!(
+            caption_sidecar(&project, project.deliverables[0].id)
+                .unwrap_err()
+                .to_string()
+                .contains("selected voice source digest")
+        );
+        assert_eq!(project, original);
+    }
+
+    #[test]
+    fn caption_sidecar_rejects_a_cut_with_no_retained_cues_in_each_format() {
+        let mut project = fixture(AlignmentEvidence::Manual);
+        for name in ["Captioned opening", "Silent ending"] {
+            project
+                .apply_change(&crate::Change::AddScene {
+                    name: name.into(),
+                    objective: name.into(),
+                    duration_seconds: 3,
+                })
+                .unwrap();
+        }
+        let profile_id = project.deliverables[0].id;
+        let mut profile = project.deliverables[0].clone();
+        profile.included_scene_ids = vec![project.scenes[1].id];
+        for format in [CaptionFormat::WebVtt, CaptionFormat::SubRip] {
+            profile.caption_format = format;
+            project
+                .apply_change(&crate::Change::UpsertDeliverable {
+                    profile: profile.clone(),
+                })
+                .unwrap();
+            assert!(
+                transcript_for_profile(&project, &profile)
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(
+                caption_sidecar(&project, profile_id)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("no timed caption cues")
+            );
+        }
     }
 
     #[test]

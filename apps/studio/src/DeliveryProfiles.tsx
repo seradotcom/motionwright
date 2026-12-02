@@ -548,13 +548,18 @@ export default function DeliveryProfiles({
     () => profileTranscript.filter((segment) => segment.alignment.kind === "unknown").length,
     [profileTranscript],
   );
-  const captionStyleIssue = useMemo(() => {
-    if (!draft?.captions) return null;
-    try { return inspectCaptionReadability(project, draft).findings.find(finding =>
-      finding.code === "EMPHASIS_FORMAT_UNSUPPORTED" || finding.code === "EMPHASIS_SOURCE_CONFLICT")?.detail ?? null; }
-    catch { return profileTranscript.some(segment => (segment.emphasis?.length ?? 0) > 0)
-      ? "Caption emphasis cannot be checked against this source clock. Resolve caption timing before exporting." : null; }
-  }, [project, draft, profileTranscript]);
+  const captionReport = useMemo(() => {
+    if (!draft) return null;
+    try { return inspectCaptionReadability(project, draft); }
+    catch { return null; }
+  }, [project, draft]);
+  const captionStyleIssue = captionReport
+    ? captionReport.findings.find(finding =>
+      finding.code === "EMPHASIS_FORMAT_UNSUPPORTED" || finding.code === "EMPHASIS_SOURCE_CONFLICT")?.detail ?? null
+    : draft?.captions && profileTranscript.some(segment => (segment.emphasis?.length ?? 0) > 0)
+      ? "Caption emphasis cannot be checked against this source clock. Resolve caption timing before exporting." : null;
+  const captionTimingBlocker = captionReport?.findings.find(finding =>
+    ["NO_CUES_IN_CUT", "UNKNOWN_ALIGNMENT", "STALE_MEASURED_SOURCE", "CROSSES_CUT"].includes(finding.code));
   const parentProfile = draft?.parent_profile_id
     ? project.deliverables.find((profile) => profile.id === draft.parent_profile_id) ?? null
     : null;
@@ -565,7 +570,8 @@ export default function DeliveryProfiles({
   const captionReady = Boolean(
     draft?.captions &&
     profileTranscript.length > 0 &&
-    unknownTimings === 0 && !captionStyleIssue &&
+    !captionStyleIssue &&
+    (captionReport ? captionReport.blocks === 0 : unknownTimings === 0) &&
     (draft.voice_track_id !== null || transcriptTrackCount <= 1),
   );
   const filmDraftBlocked = filmDraft.dirty || filmDraft.awaiting || filmDraft.pending
@@ -2228,13 +2234,14 @@ export default function DeliveryProfiles({
               {draft.captions && !draft.voice_track_id && transcriptTrackCount > 1 && (
                 <div className="delivery-truth-note warning"><CircleDashed size={14} /> Multiple transcript tracks exist. Bind this profile to one voice take before exporting captions.</div>
               )}
-              {draft.captions && unknownTimings > 0 && (
+              {draft.captions && !captionReport && unknownTimings > 0 && (
                 <div className="delivery-truth-note warning"><CircleDashed size={14} /> {unknownTimings} transcript segment{unknownTimings === 1 ? "" : "s"} still have UNKNOWN timing.</div>
               )}
+              {captionTimingBlocker && <div className="delivery-truth-note warning" role="status">{captionTimingBlocker.detail}</div>}
               {captionStyleIssue && <div className="delivery-truth-note warning" role="status" aria-label="Caption style format conflict">{captionStyleIssue}</div>}
               {profileDraftBlocked && <div className="delivery-truth-note">Save or resolve the profile before exporting its sidecar.</div>}
               <CaptionReadabilityReview
-                project={project} profile={draft} saved={selected}
+                project={project} profile={draft} saved={selected} report={captionReport}
                 onOpenAudio={onOpenAudio}
               />
             </section>

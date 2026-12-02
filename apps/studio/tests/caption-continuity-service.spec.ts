@@ -393,3 +393,46 @@ for (const target of [
     }
   });
 }
+
+test("a caption-enabled silent cut blocks sidecar export before requesting a grant", async ({ page }, info) => {
+  const service = await ScopedChangeService.create({ databasePath: info.outputPath("source", "studio.sqlite3"), desktopInvokeFixture: true });
+  try {
+    const synthetic = info.outputPath("authored-timing.wav");
+    await writeFile(synthetic, timingPcm());
+    let project = (await service.fixtureBootstrap()).project;
+    project = await service.importVoice(project, synthetic, "Synthetic caption clock");
+    const track = project.audio.voice_tracks.at(-1)!;
+    const cue = { id: randomUUID(), voice_track_id: track.id, start: { num: "1", den: "5" },
+      end: { num: "9", den: "10" }, text: "First scene caption", speaker: null, alignment: { kind: "manual" as const } };
+    project = await service.apply(project, { type: "upsert_transcript_segment", segment: cue });
+    const profile = { ...project.deliverables[0], voice_track_id: track.id, captions: true,
+      included_scene_ids: [project.scenes[1].id] };
+    const silent = await service.apply(project, { type: "upsert_deliverable", profile });
+    await service.attachFixturePage(page, silent.id);
+    const open = async (saved: Project) => {
+      await page.goto("/");
+      await revision(page, saved.revision);
+      await button(page, "Deliver").click();
+      await page.locator('[data-profile-id="' + profile.id + '"]').click();
+      await field(page, "Destination · absolute path").fill(info.outputPath("never-exported.vtt"));
+    };
+    await open(silent);
+    const writes = () => service.transcript.filter(entry => entry.direction === "request" && "command" in entry.payload
+      && ["issue_effect_grant", "export_caption_sidecar"].includes(entry.payload.command));
+    const before = writes().length;
+    const panel = page.getByRole("region", { name: "Caption sidecar export", exact: true });
+    await expect(panel.getByText("The selected delivery cut contains no timed caption cues.", {exact: true}).first()).toBeVisible();
+    await expect(button(page, "Export sidecar")).toBeDisabled();
+    expect(writes()).toHaveLength(before);
+    expect(await service.project(silent.id)).toEqual(silent);
+    await expect(access(info.outputPath("never-exported.vtt"))).rejects.toMatchObject({code: "ENOENT"});
+
+    const captioned = await service.apply(silent, { type: "upsert_deliverable",
+      profile: { ...profile, included_scene_ids: [silent.scenes[0].id] } });
+    await open(captioned);
+    await expect(button(page, "Export sidecar")).toBeEnabled();
+    expect(writes().filter(entry => "command" in entry.payload && entry.payload.command === "export_caption_sidecar")).toEqual([]);
+  } finally {
+    await finish(info, [service], [page], { operation: "readiness_only" });
+  }
+});
