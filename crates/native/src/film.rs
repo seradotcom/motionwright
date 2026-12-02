@@ -8787,6 +8787,9 @@ mod tests {
         let opening = project.scenes[0].id;
         let closing = project.scenes[1].id;
         project.deliverables[0].included_scene_ids = vec![opening, closing];
+        // An imported source can have a different absolute scene clock.
+        // The exported cut still begins with the scene selected first.
+        project.scenes[0].start = RationalTime::new(9, 1).unwrap();
         project
             .apply_change(&Change::AddNarrativeBeat {
                 label: "Dependent conclusion".into(),
