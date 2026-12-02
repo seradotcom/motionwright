@@ -8,7 +8,9 @@ import { ScopedChangeService, type StoreFinalization } from "./support/scopedCha
 // The JSONL invoke bridge does not certify Tauri, Film, mastering or human quality.
 const test = base.extend<{ audio: { service: ScopedChangeService; peers: ScopedChangeService[]; initial: Project; segmentId: string; cueId: string } }>({
   audio: async ({ page }, use, testInfo) => {
-    const service = await ScopedChangeService.create({ databasePath: testInfo.outputPath("service", "studio.sqlite3") });
+    const service = await ScopedChangeService.create({
+      databasePath: testInfo.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true,
+    });
     const peers: ScopedChangeService[] = [];
     let initial: Project | undefined;
     try {
@@ -25,7 +27,7 @@ const test = base.extend<{ audio: { service: ScopedChangeService; peers: ScopedC
       initial = await service.apply(initial, { type: "upsert_audio_cue", cue: {
         id: cueId, label: "Original cue", at: { num: "1", den: "3" }, source_segment_id: segmentId, evidence: "manual",
       } });
-      await service.attachFixturePage(page); await page.goto("/"); await button(page, "Audio").click();
+      await service.attachFixturePage(page, initial.id); await page.goto("/"); await button(page, "Audio").click();
       await expect(page.getByRole("region", { name: "Audio workspace", exact: true })).toBeVisible();
       await use({ service, peers, initial, segmentId, cueId });
     } finally {
@@ -152,7 +154,7 @@ test("real CAS rejection, reload and per-field conflict choices preserve other i
 });
 
 test("new transcript and cue forms clear only confirmed values while retaining later typing", async ({ page, audio }) => {
-  const { service, initial } = audio;
+  const { service, initial, segmentId } = audio;
   await field(page, "New transcript start").fill("0"); await field(page, "New transcript end").fill("0.5");
   await field(page, "New transcript text").fill("The new segment sent to the service."); await field(page, "New transcript speaker").fill("Author");
   await field(page, "New cue time").fill("1.5"); await field(page, "New cue label").fill("An independent new cue");
@@ -163,10 +165,38 @@ test("new transcript and cue forms clear only confirmed values while retaining l
     await field(page, "New transcript text").fill("A second segment still being written."); gate.release(); await revision(page, initial.revision + 1);
     await expect(field(page, "New transcript text")).toHaveValue("A second segment still being written.");
     await expect(field(page, "New transcript start")).toHaveValue(""); await expect(field(page, "New transcript speaker")).toHaveValue("");
-    await expect(field(page, "New cue label")).toHaveValue("An independent new cue"); await button(page, "Add cue").click(); await revision(page, initial.revision + 2);
-    await expect(field(page, "New cue label")).toHaveValue(""); await expect(field(page, "New transcript text")).toHaveValue("A second segment still being written.");
-    const final = await service.project(initial.id); expect(final.audio.transcript).toHaveLength(initial.audio.transcript.length + 1); expect(final.audio.cues).toHaveLength(initial.audio.cues.length + 1);
+    await expect(field(page, "New cue label")).toHaveValue("An independent new cue");
+    const beforeCue = await service.project(initial.id);
+    const newSegment = beforeCue.audio.transcript.find(item => item.text === "The new segment sent to the service.")!;
+    const newCue = page.getByLabel("New cue draft", { exact: true });
+    await newCue.getByText("Transcript anchor", { exact: true }).click();
+    await field(page, "New cue transcript anchor").selectOption(newSegment.id);
+    await button(page, "Add cue").click(); await revision(page, initial.revision + 2);
+    await expect(field(page, "New cue label")).toHaveValue("");
+    await expect(field(page, "New cue transcript anchor")).toHaveValue("");
+    await expect(field(page, "New transcript text")).toHaveValue("A second segment still being written.");
+    const withCue = await service.project(initial.id);
+    const authoredCue = withCue.audio.cues.find(item => item.label === "An independent new cue")!;
+    expect(authoredCue).toMatchObject({ source_segment_id: newSegment.id, at: { num: "3", den: "2" }, evidence: "manual" });
+    const removal = transcriptRow(page, newSegment.id).getByTitle("Remove transcript segment", { exact: true });
+    await expect(removal).toBeDisabled();
+    await expect(removal).toHaveAccessibleDescription("Move or unlink the cues anchored to this segment before removing it.");
+    const row = cueRow(page, authoredCue.id);
+    await row.getByText("Transcript anchor", { exact: true }).click();
+    await field(page, "Cue transcript anchor " + authoredCue.id).selectOption(segmentId);
+    await row.getByTitle("Save cue", { exact: true }).click(); await revision(page, initial.revision + 3);
+    const migrated = await service.project(initial.id);
+    expect(migrated.audio.transcript).toEqual(beforeCue.audio.transcript);
+    expect(migrated.audio.cues.find(item => item.id === authoredCue.id)).toEqual({ ...authoredCue, source_segment_id: segmentId });
+    await expect(removal).toBeEnabled();
+    await removal.click(); await revision(page, initial.revision + 4);
+    const final = await service.project(initial.id);
+    expect(final.audio.transcript).toEqual(initial.audio.transcript);
+    expect(final.audio.cues).toEqual(migrated.audio.cues);
+    expect(await service.reopen(final.id)).toEqual(final);
     await openAudioAfterReload(page); await expect(field(page, "New transcript text")).toHaveValue("A second segment still being written.");
+    await cueRow(page, authoredCue.id).getByText("Transcript anchor", { exact: true }).click();
+    await expect(field(page, "Cue transcript anchor " + authoredCue.id)).toHaveValue(segmentId);
   } finally { gate.restore(); }
 });
 

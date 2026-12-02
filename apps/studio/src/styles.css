@@ -4409,6 +4409,15 @@ select:focus {
   padding: 10px;
   background: var(--surface-2);
 }
+.audio-cue-anchor {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.audio-cue-anchor input,
+.audio-cue-anchor select {
+  width: 100%;
+  min-width: 0;
+}
 .audio-mix-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(110px, 1fr)) auto;

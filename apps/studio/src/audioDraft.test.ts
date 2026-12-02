@@ -90,6 +90,19 @@ describe("audio draft field preservation (unit; no service or native claim)", ()
     else if (attempt.change.type === "upsert_audio_cue") { expect(attempt.change.cue.at).toEqual({ num: "1", den: "3" }); expect(attempt.change.cue.source_segment_id).toBe(segmentId); }
     else throw new Error("Unexpected unit fixture change");
   });
+  it("uses an explicit transcript ID for an anchor migration while preserving the cue clock", () => {
+    const p = project(), replacement = { ...p.audio.transcript[0], id: crypto.randomUUID(), text: "Different words" };
+    p.audio.transcript.push(replacement);
+    const draft = editAudioField(createAudioDraft(p, cue), "sourceSegmentId", replacement.id);
+    const attempt = prepareAudioSubmission(draft, p);
+    expect(attempt.change).toEqual({ type: "upsert_audio_cue",
+      cue: { ...p.audio.cues[0], source_segment_id: replacement.id, evidence: "manual" } });
+    const moved = structuredClone(p); moved.revision++; moved.audio.transcript.pop();
+    expect(() => prepareAudioSubmission(draft, moved)).toThrow(/anchor.*no longer saved/i);
+    const peer = structuredClone(p); peer.revision++; peer.audio.cues[0].source_segment_id = null;
+    expect(audioConflicts(draft, peer).map(conflict => conflict.field)).toEqual(["sourceSegmentId"]);
+    expect(() => prepareAudioSubmission(draft, peer)).toThrow(/overlapping/);
+  });
   it("keeps invalid raw timing without manufacturing a zero or a valid interval", () => {
     const p = project(); let draft = editAudioField(createAudioDraft(p, segment), "start", " ");
     expect(() => prepareAudioSubmission(draft, p)).toThrow("blank");
@@ -132,6 +145,20 @@ describe("bounded audio recovery", () => {
     const storage = new MemoryStorage(), value = recovery(draft); writeAudioRecovery(storage, value);
     expect(readAudioRecoveries(storage, draft.scope, mix).copies[0].value).toEqual(value);
     expect(() => prepareAudioSubmission(readAudioRecoveries(storage, draft.scope, mix).copies[0].value!.draft, p)).toThrow("previous save");
+  });
+  it("reads a pending legacy linked cue without inventing an anchor edit or changing the retained operation", () => {
+    const p = project();
+    const draft = editAudioField(createAudioDraft(p, cue), "label", "New words");
+    const attempt = prepareAudioSubmission(draft, p);
+    const value = recovery(retainAudioSubmission(draft, attempt));
+    delete value.draft.fields.sourceSegmentId;
+    delete value.draft.awaiting!.raw.sourceSegmentId;
+    const decoded = decodeAudioRecovery(JSON.stringify(value), draft.scope, cue, writer).draft;
+    expect(decoded.fields.sourceSegmentId.raw).toBe(segmentId);
+    expect(decoded.awaiting!.change).toEqual(attempt.change);
+    expect(observeAudioDraft(decoded, saved(p, attempt)).draft.fields.sourceSegmentId.raw).toBe(segmentId);
+    decoded.awaiting!.raw.sourceSegmentId = crypto.randomUUID();
+    expect(() => decodeAudioRecovery(JSON.stringify(recovery(decoded)), draft.scope, cue, writer)).toThrow(/cue/i);
   });
   it("preserves corrupt owned bytes and refuses an overwrite", () => {
     const p = project(), draft = editAudioField(createAudioDraft(p, mix), "voiceGain", "-3"), storage = new MemoryStorage(), key = audioRecoveryKey(draft.scope, writer);
