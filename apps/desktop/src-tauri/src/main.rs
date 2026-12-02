@@ -74,14 +74,17 @@ use motionwright_native::{
     build_application,
     creative_doctor::{CliEvidence, require_doctor_scope},
     film::{FilmBuildOptions, MotionCanvasAudioCueAlignment, build_motion_canvas_segments},
-    owner_reconciliation::{OwnerMotionStatusObservation, authorize_original_motion_status},
+    owner_reconciliation::{
+        AuthorizedMotionStatusOrigin, OwnerMotionStatusObservation,
+        authorize_original_motion_status,
+    },
     production::{
-        MltAvMasterEvidence, MltAvMasterRequest, MltCloseDisposition,
+        AuthorizedManimStatusOrigin, MltAvMasterEvidence, MltAvMasterRequest, MltCloseDisposition,
         MltMultisegmentAvMasterRequest, MotionCancelDisposition, MotionCanvasRenderEvidence,
         MotionCanvasWindowRequest, MotionCanvasWindowSummary, NativeGraphRecipeClient,
         ProductionClient, ProductionConnection, ProductionCoordinator,
         ProductionFontInvocationKind, ProductionFontStagingCustody, ProductionFontStagingOwner,
-        ProductionFontStagingScope, ProductionReceiptCustody,
+        ProductionFontStagingScope, ProductionReceiptCustody, authorize_original_manim_status,
     },
 };
 use motionwright_service::{
@@ -219,6 +222,19 @@ struct ProductionJobsHistoryPage {
     complete: bool,
 }
 
+#[derive(Debug, Default, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OriginalStatusRenderer {
+    #[default]
+    MotionCanvas,
+    ManimCommunity,
+}
+
+enum OriginalStatusOrigin {
+    Motion(AuthorizedMotionStatusOrigin),
+    Manim(AuthorizedManimStatusOrigin),
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OwnerNativeStatusRequest {
@@ -226,6 +242,8 @@ struct OwnerNativeStatusRequest {
     generation: Uuid,
     revision: u64,
     job_ref: String,
+    #[serde(default)]
+    renderer: OriginalStatusRenderer,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1895,6 +1913,11 @@ async fn read_original_native_job_status(
     let generation = request.generation;
     let revision = request.revision;
     let selected = request.job_ref.clone();
+    let renderer = request.renderer;
+    let provider = match renderer {
+        OriginalStatusRenderer::MotionCanvas => "driver:motion-canvas",
+        OriginalStatusRenderer::ManimCommunity => "driver:manim-community",
+    };
     let service = state.service.clone();
 
     // Derive trust from a fixed receipt watermark, never from the WebView's
@@ -1915,13 +1938,13 @@ async fn read_original_native_job_status(
                     "Source-bound native job history could not be confirmed.".to_owned()
                 })?;
             // A job_ref can recur under another provider or Project stamp.
-            // Select the original Motion Canvas row from this trusted snapshot
-            // before applying the existing native authority validator.
+            // Select the exact original renderer from this trusted snapshot
+            // before validating the original start and provider authority.
             let job = jobs
                 .iter()
                 .find(|job| {
                     job.job_ref == selected
-                        && job.provider == "driver:motion-canvas"
+                        && job.provider == provider
                         && job.generation == generation
                         && job.revision == revision
                 })
@@ -1936,9 +1959,30 @@ async fn read_original_native_job_status(
                 generation,
                 revision,
             };
-            let origin =
-                authorize_original_motion_status(&project, &expected, &selected, job, &start)
-                    .map_err(|_| "Native original start authority cannot be proven.".to_owned())?;
+            let origin = match renderer {
+                OriginalStatusRenderer::MotionCanvas => {
+                    authorize_original_motion_status(&project, &expected, &selected, job, &start)
+                        .map(OriginalStatusOrigin::Motion)
+                }
+                OriginalStatusRenderer::ManimCommunity => {
+                    let [intent, acknowledgement] = start.as_slice() else {
+                        return Err("The original Manim start pair cannot be proven.".into());
+                    };
+                    if !service
+                        .production_receipt_committed_before(
+                            project_id,
+                            intent.id,
+                            acknowledgement.id,
+                        )
+                        .map_err(sanitized)?
+                    {
+                        return Err("The original Manim receipt order cannot be proven.".into());
+                    }
+                    authorize_original_manim_status(&project, &expected, &selected, job, &start)
+                        .map(OriginalStatusOrigin::Manim)
+                }
+            }
+            .map_err(|_| "Native original start authority cannot be proven.".to_owned())?;
             if service
                 .production_receipt_watermark(project_id)
                 .map_err(sanitized)?
@@ -1969,10 +2013,13 @@ async fn read_original_native_job_status(
 
     // Exactly ONE read-only status query; never retry render.start, cancel,
     // result, or provider initialization after an unavailable generation.
-    let status = client
-        .observe_original_motion_status(&origin)
-        .await
-        .map_err(sanitized)?;
+    let status = match origin {
+        OriginalStatusOrigin::Motion(origin) => {
+            client.observe_original_motion_status(&origin).await
+        }
+        OriginalStatusOrigin::Manim(origin) => client.observe_original_manim_status(&origin).await,
+    }
+    .map_err(sanitized)?;
 
     owner.begin_phase()?;
     let current = state.service.project(project_id).map_err(sanitized)?;

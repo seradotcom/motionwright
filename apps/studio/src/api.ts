@@ -1402,6 +1402,7 @@ export async function cancelOriginalRenderJob(
 export async function readOriginalNativeJobStatus(
   project: Project,
   jobRef: string,
+  renderer?: "manim_community",
 ): Promise<OwnerMotionStatusObservation> {
   if (!isTauri()) throw new Error("Original native job status requires installed desktop authority.");
   if (!jobRef || jobRef.length > 512 || !/^[\x21-\x7e]+$/.test(jobRef)) {
@@ -1413,6 +1414,7 @@ export async function readOriginalNativeJobStatus(
       generation: project.generation,
       revision: project.revision,
       job_ref: jobRef,
+      ...(renderer === "manim_community" ? { renderer } : {}),
     },
   });
 }

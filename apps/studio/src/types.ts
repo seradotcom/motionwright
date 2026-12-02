@@ -475,7 +475,7 @@ export interface MltCleanupInventory {
 export interface OwnerMotionStatusObservation {
   schema: "motionwright.v01-owner-native-status/1";
   job_ref: string;
-  provider_state: "unknown" | "queued" | "starting" | "rendering"
+  provider_state: "unknown" | "queued" | "starting" | "rendering" | "cancelling"
     | "succeeded_unverified" | "failed_unverified" | "cancelled_unverified";
   diagnostic: string;
   provider_generation_matches_original_start: boolean;
