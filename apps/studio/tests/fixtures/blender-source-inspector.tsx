@@ -85,7 +85,12 @@ function litReply(command: string, request: unknown) {
       return { ...litSource, token: assetId, effect: "render_local", one_time: true };
     case "start_blender_lit_still":
       if (original) throw new Error("Synthetic render dispatched twice.");
-      litOriginal = (request as { intent: BlenderLitIntent }).intent;
+      const intent = (request as { intent: BlenderLitIntent }).intent;
+      const sentKey = "motionwright.blender-original.v1:" + intent.source.project_id + ":lit:" + intent.request_id;
+      const saved = JSON.parse(localStorage.getItem(sentKey) ?? "null");
+      if (saved?.state !== "sent" || saved.intent.request_id !== intent.request_id)
+        throw new Error("Synthetic transport did not observe the retained sent original.");
+      litOriginal = intent;
       throw new Error("Synthetic reply lost after the original dispatch.");
     case "read_original_blender_lit_still":
       if (!original || (request as { attempt_key: string }).attempt_key !== litKey) return null;

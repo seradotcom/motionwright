@@ -10,6 +10,7 @@ export type BlenderOperation = {
   state: "prepared" | "sent" | "unconfirmed" | "completed" | "failed_known";
 };
 const PREFIX = "motionwright.blender-original.v1:";
+const RELEASED_PREPARATION_PREFIX = "motionwright.blender-released-preparation.v1:";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH = /^[0-9a-f]{64}$/;
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
@@ -37,47 +38,96 @@ function parse(value: unknown): BlenderOperation {
 function storageKey(value: BlenderOperation) {
   return PREFIX + value.intent.source.project_id + ":" + value.kind + ":" + value.intent.request_id;
 }
-export function readBlenderOperations(projectId: string): BlenderOperation[] {
+function releasedPreparationKey(value: BlenderOperation): string {
+  return RELEASED_PREPARATION_PREFIX + storageKey(value).slice(PREFIX.length);
+}
+
+const MAX_RETAINED_OPERATIONS = 64;
+// Allow the historical roster's final admission to have raced a second window.
+const MAX_RELEASE_MARKERS = MAX_RETAINED_OPERATIONS + 1;
+const MAX_PROJECT_COPIES = MAX_RETAINED_OPERATIONS + MAX_RELEASE_MARKERS;
+const RELEASED = "released";
+
+function readOperationIndex(projectId: string) {
   if (!uuid(projectId)) throw new Error("The Blender operation project identity is invalid.");
   const storage = window.localStorage;
   if (storage.length > 8192) throw new Error("The local operation index exceeds its bounded reader.");
-  const prefix = PREFIX + projectId + ":", rows: BlenderOperation[] = [];
+  const prefix = PREFIX + projectId + ":";
+  const releasePrefix = RELEASED_PREPARATION_PREFIX + projectId + ":";
+  const rows: BlenderOperation[] = [];
+  let copies = 0, releaseMarkers = 0;
   for (let index = 0; index < storage.length; index++) {
     const key = storage.key(index);
+    if (key?.startsWith(releasePrefix)) releaseMarkers++;
     if (!key?.startsWith(prefix)) continue;
-    if (rows.length >= 64) throw new Error("Read the retained Blender operation copies before adding more.");
+    if (++copies > MAX_PROJECT_COPIES) throw new Error("The retained Blender copies exceed their bounded reader.");
     const raw = storage.getItem(key);
     if (!raw || raw.length > 8192) throw new Error("An original Blender operation copy cannot be read.");
     const row = parse(JSON.parse(raw));
     if (storageKey(row) !== key) throw new Error("A Blender operation copy belongs to another original identity.");
+    if (row.state === "prepared" && storage.getItem(releasedPreparationKey(row)) === RELEASED) continue;
     rows.push(row);
   }
+  return { rows, copies, releaseMarkers };
+}
+
+export function readBlenderOperations(projectId: string): BlenderOperation[] {
+  const { rows } = readOperationIndex(projectId);
   return rows.sort((a, b) => a.intent.source.revision - b.intent.source.revision || a.intent.request_id.localeCompare(b.intent.request_id));
 }
-export function discardBlenderPreparation(value: BlenderOperation & { state: "prepared" }): void {
+
+/** The immutable operation key identifies the preparation. A release never
+ * mutates that key, so an already-crossed barrier remains readable as sent. */
+export function releaseBlenderPreparation(value: BlenderOperation & { state: "prepared" }): boolean {
   const planned = parse(value), storage = window.localStorage, key = storageKey(planned);
+  const marker = releasedPreparationKey(planned);
   const before = storage.getItem(key);
-  if (before !== null && before.length <= 8192
-      && sameValue(parse(JSON.parse(before)), planned) && storage.getItem(key) === before) {
-    storage.removeItem(key);
-  }
+  if (planned.state !== "prepared" || !before || before.length > 8192
+    || !sameValue(parse(JSON.parse(before)), planned) || storage.getItem(marker) !== null) return false;
+  if (readOperationIndex(planned.intent.source.project_id).releaseMarkers >= MAX_RELEASE_MARKERS)
+    throw new Error("The local Blender preparation release index is full.");
+  if (storage.getItem(key) !== before) return false;
+  storage.setItem(marker, RELEASED);
+  return storage.getItem(marker) === RELEASED && storage.getItem(key) === before;
+}
+
+function availableDispatch(value: BlenderOperation & { state: "sent" }) {
+  const row = parse(value), key = storageKey(row);
+  if (row.state !== "sent" || window.localStorage.getItem(key) !== null)
+    throw new Error("Prepare a new Blender operation before dispatch.");
+  const { rows, copies } = readOperationIndex(row.intent.source.project_id);
+  if (rows.length >= MAX_RETAINED_OPERATIONS || copies >= MAX_PROJECT_COPIES)
+    throw new Error("The local Blender operation index is full.");
+  return { row, key };
+}
+
+export function assertBlenderDispatchAvailable(value: BlenderOperation & { state: "sent" }) {
+  availableDispatch(value);
+}
+
+export function beginBlenderDispatch(value: BlenderOperation & { state: "sent" }) {
+  const { row, key } = availableDispatch(value);
+  writeOperation(row, key, null);
 }
 
 export function retainBlenderOperation(value: BlenderOperation): void {
   const row = parse(value), storage = window.localStorage, key = storageKey(row);
-  const originals = readBlenderOperations(row.intent.source.project_id), before = storage.getItem(key);
-  if (!before && originals.length >= 64) throw new Error("The local Blender operation index is full.");
-  if (before) {
-    const prior = parse(JSON.parse(before));
-    if (prior.kind !== row.kind || !sameValue(prior.intent, row.intent)) throw new Error("An original Blender request cannot change its source.");
-    if (prior.state !== row.state) {
-      const allowed: Record<BlenderOperation["state"], BlenderOperation["state"][]> = {
-        prepared: ["sent"], sent: ["unconfirmed", "completed", "failed_known"],
-        unconfirmed: ["completed", "failed_known"], completed: [], failed_known: [],
-      };
-      if (!allowed[prior.state].includes(row.state)) throw new Error("The original Blender operation cannot return to a dispatchable state.");
-    }
-  } else if (row.state !== "prepared") throw new Error("Retain the original Blender intent before dispatch.");
+  const before = storage.getItem(key);
+  if (!before || before.length > 8192) throw new Error("Retain the original Blender dispatch before recording its result.");
+  const prior = parse(JSON.parse(before));
+  if (prior.kind !== row.kind || !sameValue(prior.intent, row.intent))
+    throw new Error("An original Blender request cannot change its source.");
+  const allowed: Record<BlenderOperation["state"], readonly BlenderOperation["state"][]> = {
+    prepared: [], sent: ["sent", "unconfirmed", "completed", "failed_known"],
+    unconfirmed: ["unconfirmed", "completed", "failed_known"], completed: ["completed"], failed_known: ["failed_known"],
+  };
+  if (!allowed[prior.state].includes(row.state))
+    throw new Error("The original Blender operation cannot return to a dispatchable state.");
+  writeOperation(row, key, before);
+}
+
+function writeOperation(row: BlenderOperation, key: string, before: string | null) {
+  const storage = window.localStorage;
   const encoded = JSON.stringify(row);
   if (encoded.length > 8192 || storage.getItem(key) !== before) throw new Error("The original Blender operation copy changed.");
   storage.setItem(key, encoded);

@@ -14,15 +14,25 @@ test("Blender still recovery selects the dispatched intent after a permission de
   await prepare.click();
   await start.click();
   await expect(panel.getByRole("alert")).toContainText("Owner declined this synthetic render permission.");
+  const recover = panel.getByRole("button", { name: /Release unused preparation/ });
+  await expect(recover).toHaveCount(1);
+  expect(await page.evaluate(() => Object.keys(localStorage)
+    .filter(key => key.startsWith("motionwright.blender-original.v1:")))).toHaveLength(1);
   await prepare.click();
+  await expect(start).toBeEnabled();
+  await recover.click();
+  await expect(panel.getByText("Unused Blender preparation released.", { exact: true })).toBeVisible();
+  await expect(recover).toHaveCount(0);
+  await expect(start).toBeEnabled();
   await start.click();
   await expect(panel.getByRole("alert")).toContainText("The original Blender still is unconfirmed.");
   await page.evaluate(() => window.__BLENDER_SOURCE__.reopen());
   await panel.getByRole("button", { name: "Read original Blender result", exact: true }).click();
   await expect(panel.getByText("Original still: outcome unknown", { exact: true })).toBeVisible({ timeout: 3000 });
   await expect(panel.getByLabel("Original Blender operation").getByRole("option")).toHaveCount(1);
-  const retained = await page.evaluate(() => Object.values(localStorage)
-    .filter(value => value.includes("motionwright.blender.original-operation/1")).map(value => JSON.parse(value).state));
+  const retained = await page.evaluate(() => Object.keys(localStorage)
+    .filter(key => key.startsWith("motionwright.blender-original.v1:"))
+    .map(key => JSON.parse(localStorage.getItem(key)!).state));
   expect(retained.sort()).toEqual(["prepared", "unconfirmed"]);
   const requests = await page.evaluate(() => window.__BLENDER_SOURCE__.requests());
   expect(requests.map(read => read.command)).toEqual([

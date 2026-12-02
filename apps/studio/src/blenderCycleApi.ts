@@ -117,7 +117,7 @@ export async function startBlenderCycle(
   desktop();
   const submitted = structuredClone(intent);
   const prepared = validateBlenderCyclePlan(project, submitted, plan);
-  beforeDispatch(); // Caller persists original intent before grant acquisition.
+  beforeDispatch(); // Check the saved selection and local capacity before grant acquisition.
   const grant: unknown = await invoke("issue_effect_grant", { request: {
     effect: "render_local", project_id: prepared.source.project_id, generation: prepared.source.generation,
     revision: prepared.source.revision, subject: prepared.effect_subject,
@@ -125,7 +125,7 @@ export async function startBlenderCycle(
   if (!record(grant) || !uuid(grant.token) || grant.effect !== "render_local" || grant.one_time !== true
       || grant.project_id !== prepared.source.project_id || grant.generation !== prepared.source.generation
       || grant.revision !== prepared.source.revision) throw new Error("The Blender effect grant does not match its preparation.");
-  beforeDispatch(); // A later project or UI change must stop before Native dispatch.
+  beforeDispatch(); // Retain the original and recheck the saved selection before Native dispatch.
   let result: unknown;
   try {
     result = await invoke("start_blender_product_cycle", { request: {
