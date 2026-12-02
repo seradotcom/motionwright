@@ -1577,33 +1577,17 @@ impl StudioService {
                         "Production job enumeration exceeds the bounded 20,000-receipt safety budget; no complete claim was made",
                     ));
                 }
-                let mut receipts = Vec::with_capacity(expected.count as usize);
-                let mut before = None;
-                if let Some(head) = expected.latest_id {
-                    loop {
-                        let batch =
-                            store.production_receipts_before(project_id, head, before, 256)?;
-                        if batch.is_empty() {
-                            break;
-                        }
-                        before = batch.last().map(|item| item.id);
-                        let full_page = batch.len() == 256;
-                        receipts.extend(batch);
-                        if !full_page {
-                            break;
-                        }
+                let (receipts, dispatch_roots) = match expected.latest_id {
+                    Some(head) => {
+                        let snapshot = store.production_job_snapshot(project_id, head)?;
+                        (snapshot.receipts, snapshot.dispatch_roots)
                     }
-                }
+                    None => (Vec::new(), Default::default()),
+                };
                 if receipts.len() as u64 != expected.count {
                     return Err(StorageError::ReceiptStreamChanged);
                 }
-                let roots = match expected.latest_id {
-                    Some(head) => store.production_render_dispatch_roots(project_id, head)?,
-                    None => Default::default(),
-                };
-                // Storage pages in the full history are newest-first.
-                receipts.reverse();
-                (receipts, roots)
+                (receipts, dispatch_roots)
             }
         };
         if store.production_receipt_watermark(project_id)? != *expected {
