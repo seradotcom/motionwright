@@ -476,7 +476,7 @@ impl Project {
         Ok(())
     }
 
-    fn claim_review_binding(&self, resource: &str) -> Result<Option<String>> {
+    pub(crate) fn claim_review_binding(&self, resource: &str) -> Result<Option<String>> {
         let Some(claim_id) = resource.strip_prefix("claim:") else {
             return Ok(None);
         };
@@ -721,7 +721,7 @@ impl Project {
                 let project_resource = self.resource_key();
                 if target.brief != merged.brief {
                     self.ensure_unlocked(&project_resource, &[LockKind::Content])?;
-                    self.ensure_claim_retirement_merge(&target.brief, &merged.brief)?;
+                    self.ensure_claim_retirement_merge(&target.brief, &merged)?;
                     let merged_claims: BTreeMap<_, _> = merged
                         .brief
                         .claims

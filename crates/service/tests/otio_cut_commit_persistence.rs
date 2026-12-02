@@ -189,15 +189,31 @@ fn otio_ignores_only_unscoped_reviews_of_inactive_retired_claims() {
         .unwrap_err();
     assert!(error.to_string().contains("unresolved project review"));
     assert_eq!(store.project(project.id).unwrap(), project);
-    project = apply(
-        &project,
-        "retired-otio:retirement",
-        Change::RetireClaim {
-            claim_id: claim.id,
-            expected: ClaimEditableFields::from(&claim),
-            reason: "Feature removed".into(),
-        },
+    let retire = Change::RetireClaim {
+        claim_id: claim.id,
+        expected: ClaimEditableFields::from(&claim),
+        reason: "Feature removed".into(),
+    };
+    let mut scoped = project.clone();
+    scoped.reviews[0].kind = ReviewKind::Technical;
+    let before = scoped.clone();
+    let error = scoped.apply_change(&retire).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Resolve the pending claim review before retiring")
     );
+    assert_eq!(scoped, before);
+    scoped
+        .apply_change(&Change::ResolveReview {
+            review_id: open.id,
+            resolution: "The original technical note was resolved".into(),
+        })
+        .unwrap();
+    let resolved = scoped.reviews.clone();
+    scoped.apply_change(&retire).unwrap();
+    assert_eq!(scoped.reviews, resolved);
+    project = apply(&project, "retired-otio:retirement", retire);
     assert_eq!(project.reviews, vec![open.clone()]);
     let valid = review(&project);
     for case in ["locale", "technical", "project", "unbound"] {

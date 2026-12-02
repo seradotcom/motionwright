@@ -1,3 +1,4 @@
+import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReviewBinding";
 import { sameEditorialValue } from "./narrativeEditing";
 import type { GraphProject } from "./semanticGraph";
 import type { Brief, Change, CreativeReview, Project } from "./types";
@@ -8,14 +9,16 @@ export function retiredClaimResource(brief: Brief, resource: string): boolean {
   return brief.retired_claims?.some(entry => "claim:" + entry.claim.id === resource) ?? false;
 }
 
-export function claimRetirementReferences(project: Project, id: string) {
+type ClaimRetirementState = Pick<Project, "active_branch" | "brief" | "narrative" | "production_design">;
+
+export function claimRetirementReferences(project: ClaimRetirementState, id: string) {
   return {
     beats: project.narrative.beats.filter(beat => beat.claim_ids.includes(id)),
     shots: (project.production_design?.plan?.shots ?? []).filter(shot => shot.claim_ids.includes(id)),
   };
 }
 
-export function reviewOfArchivedUnreferencedClaim(project: Project, review: CreativeReview): boolean {
+export function reviewOfArchivedUnreferencedClaim(project: ClaimRetirementState, review: CreativeReview): boolean {
   const { anchor } = review;
   if (review.kind !== "editorial" || anchor.branch_id !== project.active_branch
     || anchor.start !== null || anchor.end !== null || anchor.locale !== null || anchor.profile_id !== null
@@ -31,6 +34,20 @@ export function reviewOfArchivedUnreferencedClaim(project: Project, review: Crea
     || graph.content.vertices.some(vertex => vertex.target?.kind === "claim" && vertex.target.claim_id === id)
     || (graph.content.kind === "causal_diagram" && graph.content.edges.some(edge =>
       edge.basis.kind === "claim_reference" && edge.basis.claim_id === id)));
+}
+
+export async function requireClaimReviewsCanRetire(project: Project, next: ClaimRetirementState, id: string): Promise<void> {
+  const resource = "claim:" + id;
+  const pending = project.reviews.filter(review => review.anchor.resource === resource
+    && review.anchor.branch_id === project.active_branch && !!review.anchor.claim_binding_sha256
+    && (review.status === "open" || review.status === "needs_recheck")
+    && !reviewOfArchivedUnreferencedClaim(next, review));
+  if (!pending.length) return;
+  const input = claimReviewBindingInput(project, resource);
+  if (!input) return;
+  const binding = await claimReviewBindingDigest(input);
+  if (pending.some(review => review.anchor.claim_binding_sha256 === binding))
+    throw new Error("Resolve the pending claim review before retiring its claim.");
 }
 
 export function claimRetirementBlocker(project: Project, id: string): string | null {

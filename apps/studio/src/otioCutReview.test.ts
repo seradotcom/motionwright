@@ -49,8 +49,15 @@ describe("source-bound OTIO cut review is a non-executable proposal",()=>{
       start: null, end: null, locale: null, profile_id: null });
     const inspect = (input: typeof project) => inspectOtioCutPreview(input, JSON.stringify(sampleOtioPreview(input)));
     expect(() => inspect(project)).toThrow(/resolve existing creative review/i);
-    const retired = await applyChange(project, { type: "retire_claim", claim_id: claim.id,
-      expected: claimFields(claim), reason: "The feature is no longer present" });
+    const retire = { type: "retire_claim", claim_id: claim.id,
+      expected: claimFields(claim), reason: "The feature is no longer present" } as const;
+    const scoped = structuredClone(project);
+    scoped.reviews.at(-1)!.kind = "technical";
+    await expect(applyChange(scoped, retire)).rejects.toThrow(/resolve the pending claim review before retiring/i);
+    const resolved = await applyChange(scoped, { type: "resolve_review",
+      review_id: scoped.reviews.at(-1)!.id, resolution: "The original technical note was resolved" });
+    expect((await applyChange(resolved, retire)).reviews.at(-1)).toEqual(resolved.reviews.at(-1));
+    const retired = await applyChange(project, retire);
     const originalReview = retired.reviews.at(-1)!;
     expect(originalReview.status).toBe("open");
     expect(inspect(retired).edit_imported).toBe(false);

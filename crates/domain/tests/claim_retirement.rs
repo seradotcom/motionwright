@@ -137,6 +137,49 @@ fn retirement_detaches_an_active_claim_and_preserves_its_provenance_and_review()
     assert_eq!(reopened.brief.claims, initial.brief.claims);
     assert_eq!(reopened.narrative.beats, initial.narrative.beats);
     assert!(reopened.brief.retired_claims.is_empty());
+
+    // A new target review still has authority when the retirement is imported
+    // from a branch which never observed that review.
+    let mut target = initial;
+    let main = target.active_branch;
+    apply(&mut target, Change::CheckoutBranch { branch_id: earlier });
+    apply(&mut target, retire);
+    apply(&mut target, Change::CheckoutBranch { branch_id: main });
+    apply(
+        &mut target,
+        Change::AddReview {
+            kind: ReviewKind::Technical,
+            resource: format!("claim:{}", old.id),
+            body: "Resolve this open technical issue while the claim is active".into(),
+            start: None,
+            end: None,
+            locale: None,
+            profile_id: None,
+        },
+    );
+    let merge = Change::MergeBranch {
+        source_branch_id: earlier,
+    };
+    let before = target.clone();
+    let error = target.apply_change(&merge).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Resolve the pending claim review before retiring")
+    );
+    assert_eq!(target, before);
+    let review_id = target.reviews.last().unwrap().id;
+    apply(
+        &mut target,
+        Change::ResolveReview {
+            review_id,
+            resolution: "Resolved at the current source".into(),
+        },
+    );
+    let reviews = target.reviews.clone();
+    apply(&mut target, merge);
+    assert_eq!(target.brief.retired_claims[0].claim, old);
+    assert_eq!(target.reviews, reviews);
 }
 
 #[test]
