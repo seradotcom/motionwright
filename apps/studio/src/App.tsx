@@ -14,7 +14,7 @@ import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
 import { resolveTimelineSelection, timelineSelectionScope, type TimelineReturnPosition, type TimelineEditorRequest } from "./timelineSelection";
-import Timeline from "./Timeline";
+import Timeline, { EditorPlaybackControls } from "./Timeline";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
 import { projectTimelineDuration, sceneAtTimelineTime } from "./timelineNavigation";
@@ -456,6 +456,7 @@ export function PreviewSurface({
   onMediaSeek,
   onPauseEditorial,
   editorialPlaying,
+  editorialPlayback,
   desktopMode = false,
   windowEditors,
   onWindowEditors,
@@ -489,6 +490,7 @@ export function PreviewSurface({
   onMediaSeek?: (seconds: number, mediaClock: symbol) => void;
   onPauseEditorial: () => void;
   editorialPlaying: boolean;
+  editorialPlayback?: { togglePlayback: () => void; stepFrame: (direction: -1 | 1) => void };
   desktopMode?: boolean;
   windowEditors?: NativeWindowEditors;
   onWindowEditors?: UpdateNativeWindowEditors;
@@ -774,7 +776,7 @@ export function PreviewSurface({
           onClick={() => selectPreviewSource(showingWindow ? "design" : "window")}>
           {showingWindow ? "Show design" : "Show window frames"}
         </button>}
-        <div className="timecode">{formatTime(playhead, rate, mode)}</div>
+        {!editorialPlayback && <div className="timecode">{formatTime(playhead, rate, mode)}</div>}
         {onWindowEditors && <details style={{ flex: "1 1 100%", minWidth: 0, paddingBottom: 6 }}>
           <summary>Native window preview</summary>
           <div role="region" aria-label="Native window controls" style={{ display: "grid", gap: 6, minWidth: 0, overflowWrap: "anywhere", paddingTop: 7 }}>
@@ -927,6 +929,10 @@ export function PreviewSurface({
         </div>
       </div>
       <footer className="preview-footer">
+        {editorialPlayback && <div className="program-playback">
+          <div className="timecode" role="timer" aria-label="Program timecode">{formatTime(playhead, rate, mode)}</div>
+          <EditorPlaybackControls playing={editorialPlaying} {...editorialPlayback} inProgram />
+        </div>}
         <span>{profile ? "Profile " + profile.width + " × " + profile.height : "No output profile selected"}</span>
         <span>{timebaseLabel(rate, mode)} (editorial)</span>
         {!noScene && <>
@@ -4535,6 +4541,7 @@ export default function App() {
           onSeek={seekTo} onMediaSeek={seekFromMedia} playheadMediaClock={playheadMediaClock}
           onPauseEditorial={() => setPlaying(false)}
           editorialPlaying={playing} desktopMode={boot.native_sdk.mode === "tauri"}
+          editorialPlayback={{ togglePlayback: () => setPlaying(current => !current), stepFrame }}
           windowEditors={nativeWindowEditors} onWindowEditors={setNativeWindowEditors}
           onInspectWindow={() => setWorkspace("Jobs")}
           onReturnToReview={returnToReview} reviewFraming={reviewFraming}
@@ -5307,6 +5314,7 @@ export default function App() {
         key={timelineSelectionScope(project)}
         hidden={optionalTimeline && !optionalTimelineOpen}
         assistantReferences={assistantOpen}
+        playbackInProgram={workspace === "Timeline" && !activeProposalReview}
         project={project}
         selectedSceneId={selectedSceneId}
         selectScene={selectScene}

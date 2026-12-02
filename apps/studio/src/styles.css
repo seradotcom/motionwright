@@ -1552,6 +1552,14 @@ kbd {
   border-top: 1px solid var(--border);
 }
 
+.editor-playback-controls { display: flex; align-items: center; gap: 4px; }
+.program-playback { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; margin-inline-end: auto; }
+.program-playback .timecode { color: var(--text); font-size: 11px; }
+.program-playback-controls > .icon-button { inline-size: 44px; min-inline-size: 44px; }
+.program-playback-controls > :is(.icon-button, .program-play-button) { min-block-size: 44px; }
+.program-play-button { padding-inline: 12px; font-size: 12px; }
+@media (max-width: 660px) { .program-playback { flex-basis: 100%; min-inline-size: 0; } }
+
 .preview-mode,
 .preview-source,
 .preview-revisions,
