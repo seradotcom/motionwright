@@ -289,7 +289,7 @@ mod svg_bundle_admission_tests {
     #[test]
     fn default_bundle_export_keeps_retired_private_taste_out_of_the_destination() {
         let root = tempfile::tempdir().unwrap();
-        let service = StudioService::open(&root.path().join("live.sqlite3")).unwrap();
+        let service = StudioService::open(root.path().join("live.sqlite3")).unwrap();
         let project = service.create_project("Private preferences").unwrap();
         let saved = service
             .apply(
