@@ -207,6 +207,19 @@ test("scene selection and timeline seeking share one playhead context", async ({
   await expect(timelineTimecode).toHaveText("00:35:29");
   await expect(page.locator(".tree-row").filter({ hasText: "One revision graph" })).toHaveClass(/selected/);
   await expect(timelineSurface).toHaveAttribute("data-view-end", "36");
+  const desktopViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ruler = timelineSurface.locator(".ruler");
+  await expect(ruler.getByText("00:35:00", { exact: true })).toHaveCount(1);
+  await expect.poll(() => ruler.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const labels = [...element.querySelectorAll(":scope > span")];
+    return labels.every(label => {
+      const text = label.getBoundingClientRect();
+      return text.left >= bounds.left && text.right <= bounds.right;
+    });
+  })).toBe(true);
+  await page.setViewportSize(desktopViewport);
   await timelineSurface.press("Home");
   await expect(timelineTimecode).toHaveText("00:00:00");
   await expect(timelineSurface).toHaveAttribute("data-view-start", "0");
@@ -219,7 +232,7 @@ test("scene selection and timeline seeking share one playhead context", async ({
   await expect(page.locator(".tree-row").filter({ hasText: "One revision graph" })).toHaveClass(/selected/);
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await expect(page.getByRole("region", { name: "Program preview" }).getByText("No picture at this time")).toBeVisible();
-  const endTick = timelineSurface.locator(".timeline-tick-end");
+  const endTick = timelineSurface.locator(".ruler > span").last();
   await expect(endTick).toHaveText("00:36:00");
   await expect(endTick).toBeInViewport({ ratio: 1 });
   const line = timelineSurface.locator(".splice-line");
