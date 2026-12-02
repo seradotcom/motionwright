@@ -1462,6 +1462,7 @@ jobs:
                       "project_export::tests::native_source_export_rejects_a_peer_revision_before_creating_the_destination",
                       "project_export::tests::native_source_export_rejects_same_revision_branch_asset_and_digest_substitution_before_effect",
                       "project_export::tests::native_source_export_then_reimport_preserves_both_original_versions_and_reopens_store",
+                      "project_export::tests::native_source_export_revoked_owner_cannot_publish_a_staged_copy",
                       "project_export::tests::native_source_exports_exact_original_bytes_without_launch_or_replay",
                       "project_export::tests::occupied_destinations_preserve_foreign_files_and_consume_only_the_original_grant",
                       "project_export::tests::otio_current_project_snapshot_exports_exact_bridge_bytes_and_reopens_store",
@@ -1472,7 +1473,7 @@ jobs:
                       "project_export::tests::revoked_owner_cannot_publish_a_staged_otio_timeline",
                   }),
               ]
-              if len(cases) != 1 or len(cases[0][2]) != 19:
+              if len(cases) != 1 or len(cases[0][2]) != 20:
                   raise SystemExit("otio-export-selection-incomplete")
           elif selection == "bundle_export":
               names = {
@@ -1612,6 +1613,7 @@ jobs:
                   "crates/service/Cargo.toml",
                   "crates/service/tests/desktop_project_export.rs",
                   "apps/desktop/src-tauri/Cargo.toml",
+                  "apps/desktop/src-tauri/src/caption_export.rs",
                   "apps/desktop/src-tauri/src/effect_grants.rs",
                   "apps/desktop/src-tauri/src/local_error.rs",
                   "apps/desktop/src-tauri/src/project_export.rs",

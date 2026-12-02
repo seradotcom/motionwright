@@ -205,10 +205,11 @@ fn native_source_subject(request: &NativeSourceExportRequest) -> String {
 /// Export only the exact saved CAS source for one selected native capsule.
 /// The deliver grant binds project/revision, capsule UUID and destination path.
 /// This does not launch a native editor or treat imported bytes as executable.
-pub fn export_native_capsule_source(
+pub fn export_native_capsule_source<P>(
     service: &StudioService,
     grants: &EffectGrantRegistry,
     request: NativeSourceExportRequest,
+    admit_publication: impl FnOnce() -> Result<P, String>,
 ) -> Result<NativeSourceExportResponse, String> {
     if request.scene_id.is_nil()
         || request.capsule_id.is_nil()
@@ -327,6 +328,7 @@ pub fn export_native_capsule_source(
         .as_file_mut()
         .sync_all()
         .map_err(|_| "Could not finalize the native source export.".to_string())?;
+    let _permit = admit_publication()?;
     staging.persist_noclobber(&destination).map_err(|error| {
         if error.error.kind() == std::io::ErrorKind::AlreadyExists {
             "Destination already exists; the original file was not overwritten.".to_string()
@@ -817,6 +819,7 @@ mod tests {
             &f.service,
             &grants,
             native_request(&first, scene_id, capsule_id, &grants, &export_v1),
+            || Ok(()),
         )
         .unwrap();
         assert_eq!(receipt_v1.source_sha256, first_digest);
@@ -839,6 +842,7 @@ mod tests {
             &f.service,
             &grants,
             native_request(&second, scene_id, capsule_id, &grants, &export_v2),
+            || Ok(()),
         )
         .unwrap();
         assert_eq!(receipt_v2.source_sha256, second_capsule.source_sha256);
@@ -878,7 +882,7 @@ mod tests {
         let request = native_request(&saved, scene_id, capsule_id, &grants, &destination);
         let token = request.effect_grant;
         let subject = native_source_subject(&request);
-        let result = export_native_capsule_source(&f.service, &grants, request).unwrap();
+        let result = export_native_capsule_source(&f.service, &grants, request, || Ok(())).unwrap();
         assert_eq!(fs::read(&destination).unwrap(), CONTENT);
         assert_eq!(result.path, destination.to_str().unwrap());
         assert_eq!(result.capsule_id, capsule_id);
@@ -921,7 +925,7 @@ mod tests {
                 "noncanonical_digest" => request.expected_source_sha256 = "A".repeat(64),
                 _ => unreachable!(),
             }
-            let result = export_native_capsule_source(&f.service, &grants, request);
+            let result = export_native_capsule_source(&f.service, &grants, request, || Ok(()));
             assert!(
                 result.is_err(),
                 "same-revision {mismatch} substitution was admitted"
@@ -949,23 +953,49 @@ mod tests {
         let destination = f.root.path().join("exports/occupied.bin");
         fs::write(&destination, b"private foreign original").unwrap();
         let request = native_request(&saved, scene_id, capsule_id, &grants, &destination);
-        assert!(export_native_capsule_source(&f.service, &grants, request).is_err());
+        assert!(export_native_capsule_source(&f.service, &grants, request, || Ok(())).is_err());
         assert_eq!(fs::read(&destination).unwrap(), b"private foreign original");
         let elsewhere = f.root.path().join("exports/other.bin");
         let mut swapped = native_request(&saved, scene_id, capsule_id, &grants, &elsewhere);
         swapped.capsule_id = Uuid::new_v4();
-        assert!(export_native_capsule_source(&f.service, &grants, swapped).is_err());
+        assert!(export_native_capsule_source(&f.service, &grants, swapped, || Ok(())).is_err());
         assert!(!elsewhere.exists());
         let authorized = f.root.path().join("exports/authorized.bin");
         let changed_path = f.root.path().join("exports/ungranted.bin");
         let mut swapped_path = native_request(&saved, scene_id, capsule_id, &grants, &authorized);
         swapped_path.path = changed_path.to_str().unwrap().to_string();
-        assert!(export_native_capsule_source(&f.service, &grants, swapped_path).is_err());
+        assert!(
+            export_native_capsule_source(&f.service, &grants, swapped_path, || Ok(())).is_err()
+        );
         assert!(!authorized.exists() && !changed_path.exists());
         let wrong_extension = f.root.path().join("exports/not-a-source.txt");
         let request = native_request(&saved, scene_id, capsule_id, &grants, &wrong_extension);
-        assert!(export_native_capsule_source(&f.service, &grants, request).is_err());
+        assert!(export_native_capsule_source(&f.service, &grants, request, || Ok(())).is_err());
         assert!(!wrong_extension.exists());
+        assert_eq!(f.service.project(saved.id).unwrap(), saved);
+    }
+
+    #[test]
+    fn native_source_export_revoked_owner_cannot_publish_a_staged_copy() {
+        let f = fixture();
+        let grants = EffectGrantRegistry::default();
+        let (saved, scene_id, capsule_id) = native_source_fixture(&f);
+        let area = f.root.path().join("exports");
+        let destination = area.join("revoked.bin");
+        let request = native_request(&saved, scene_id, capsule_id, &grants, &destination);
+
+        let error = export_native_capsule_source(&f.service, &grants, request, || {
+            assert!(!destination.exists());
+            assert!(
+                files(&area)
+                    .values()
+                    .any(|bytes| bytes.as_slice() == CONTENT)
+            );
+            Err::<(), _>("The desktop owner is unavailable.".into())
+        })
+        .expect_err("a revoked owner published its staged Native source");
+        assert_eq!(error, "The desktop owner is unavailable.");
+        assert!(files(&area).is_empty());
         assert_eq!(f.service.project(saved.id).unwrap(), saved);
     }
 
@@ -988,7 +1018,7 @@ mod tests {
             )
             .unwrap()
             .project;
-        assert!(export_native_capsule_source(&f.service, &grants, request).is_err());
+        assert!(export_native_capsule_source(&f.service, &grants, request, || Ok(())).is_err());
         assert!(!destination.exists());
         assert_eq!(f.service.project(saved.id).unwrap(), newer);
     }

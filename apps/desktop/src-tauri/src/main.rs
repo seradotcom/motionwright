@@ -5015,8 +5015,12 @@ async fn export_native_capsule_source(
 ) -> Result<NativeSourceExportResponse, String> {
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
-    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        project_export::export_native_capsule_source(&service, &grants, request)
+    let worker = owner.worker_owner();
+    let publisher = worker.clone();
+    desktop_owner::spawn_blocking(worker, move || {
+        project_export::export_native_capsule_source(&service, &grants, request, || {
+            publisher.phase()
+        })
     })
     .await
     .map_err(export_worker_error)?
@@ -5030,8 +5034,10 @@ async fn export_caption_sidecar(
 ) -> Result<CaptionExportResponse, String> {
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
-    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        caption_export::export_caption_sidecar(&service, &grants, request)
+    let worker = owner.worker_owner();
+    let publisher = worker.clone();
+    desktop_owner::spawn_blocking(worker, move || {
+        caption_export::export_caption_sidecar(&service, &grants, request, || publisher.phase())
     })
     .await
     .map_err(export_worker_error)?
