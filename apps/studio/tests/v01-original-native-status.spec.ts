@@ -305,6 +305,17 @@ test("Manim cancellation handles a lost reply and accepts only the original term
         sessionStorage.setItem("manim-fixture-calls", JSON.stringify([...requests, request]));
         throw Error("IPC disconnected without an acknowledgement.");
       }
+      if (command === "read_original_native_job_status") {
+        const request = args?.request as Record<string, unknown>;
+        sessionStorage.setItem("manim-fixture-status", JSON.stringify(request));
+        return {
+          schema: "motionwright.v01-owner-native-status/1", job_ref: original.job_ref,
+          provider_state: "cancelled_unverified", diagnostic: "original_native_job_status_read_only",
+          provider_generation_matches_original_start: request.renderer === "manim_community",
+          source_authority_checked: true, broker_observed: true, read_only: true,
+          native_result_verified: false, output_bytes_verified: false, automatic_retry_permitted: false,
+        };
+      }
       sessionStorage.setItem("manim-unexpected-command", command);
       throw Error("Unexpected command");
     }};
@@ -327,6 +338,13 @@ test("Manim cancellation handles a lost reply and accepts only the original term
   await expect(row).toContainText("CANCEL REQUESTED");
   await expect(row).not.toContainText("CANCELLED");
   await expect(cancel).toHaveCount(0);
+  await row.getByRole("button", { name: "Check original native job status" }).click();
+  await expect(row.getByRole("status", { name: "Original native job status observation" })).toContainText("cancelled unverified");
+  await expect(row).toContainText("Saved receipt · CANCEL REQUESTED");
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("manim-fixture-status") ?? "null"))).toEqual({
+    project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision,
+    job_ref: job.job_ref, renderer: "manim_community",
+  });
   await page.evaluate(() => sessionStorage.setItem("manim-fixture-state", "cancelled"));
   await refresh.click();
   await expect(row).toContainText("CANCELLED");

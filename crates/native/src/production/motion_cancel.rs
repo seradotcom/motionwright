@@ -3,7 +3,10 @@ use super::{
     provider_binding::{MANIM_CANCEL, MOTION_CANCEL},
     *,
 };
-use crate::owner_reconciliation::{AuthorizedMotionStatusOrigin, authorize_original_motion_cancel};
+use crate::owner_reconciliation::{
+    AuthorizedMotionStatusOrigin, OwnerMotionStatusObservation, authorize_original_motion_cancel,
+    original_status_response,
+};
 use motionwright_service::{
     ProductionJobApplicability, ProductionJobProjection, ProductionJobState,
 };
@@ -48,7 +51,6 @@ impl CancelRenderer {
 }
 
 struct ManimCancelOrigin {
-    start_command: &'static str,
     plan_sha256: String,
     profile: Value,
     source_file: String,
@@ -84,31 +86,32 @@ pub struct PreparedMotionCancel {
     request_sha256: String,
 }
 
+fn matching_manim_data<'a>(origin: &CancelOrigin, result: &'a Value) -> Option<&'a Value> {
+    let manim = origin.manim.as_ref()?;
+    let data = result.get("data")?;
+    (result
+        .pointer("/execution/dry_run")
+        .and_then(Value::as_bool)
+        == Some(false)
+        && result
+            .pointer("/execution/provenance/provider_generation")
+            .and_then(Value::as_u64)
+            == Some(origin.generation)
+        && data.get("job_ref").and_then(Value::as_str) == Some(origin.job_ref.as_str())
+        && data.get("plan_sha256").and_then(Value::as_str) == Some(manim.plan_sha256.as_str())
+        && data.get("profile") == Some(&manim.profile)
+        && data.get("source_file").and_then(Value::as_str) == Some(manim.source_file.as_str()))
+    .then_some(data)
+}
+
 fn classify_cancel_reply(
     origin: &CancelOrigin,
     result: &Value,
 ) -> NativeResult<MotionCancelDisposition> {
-    if let Some(manim) = &origin.manim {
-        if result
-            .pointer("/execution/dry_run")
-            .and_then(Value::as_bool)
-            != Some(false)
-        {
-            return Err(backend("Manim cancellation has no original execution").uncertain());
-        }
-        let observation = json!({"result": result});
-        let data = require_acknowledged_manim_observation(
-            &observation,
-            &origin.job_ref,
-            origin.generation,
-            &manim.plan_sha256,
-            &manim.profile,
-            manim.start_command,
-            "cancellation",
-        )?;
-        if data.get("source_file").and_then(Value::as_str) != Some(manim.source_file.as_str()) {
-            return Err(backend("Manim cancellation returned a different source file").uncertain());
-        }
+    if origin.manim.is_some() {
+        let data = matching_manim_data(origin, result).ok_or_else(|| {
+            backend("Manim cancellation does not identify the original execution").uncertain()
+        })?;
         let without_artifact = data.get("artifact") == Some(&Value::Null);
         return match data.get("state").and_then(Value::as_str) {
             Some("cancelling") if without_artifact => Ok(MotionCancelDisposition::Requested),
@@ -134,7 +137,7 @@ fn classify_cancel_reply(
     }
 }
 
-fn authorize_manim_cancel(
+fn authorize_original_manim_job(
     project: &Project,
     job: &ProductionJobProjection,
     pair: &[ProductionReceipt],
@@ -149,22 +152,17 @@ fn authorize_manim_cancel(
     let [intent, start] = pair else {
         return Err(invalid("The original Manim start pair is missing"));
     };
-    let start_command = STARTS
-        .iter()
-        .copied()
-        .find(|command| *command == start.command.as_str())
-        .ok_or_else(|| invalid("The selected job is not a Manim render start"))?;
+    if !STARTS.contains(&start.command.as_str()) {
+        return Err(invalid("The selected job is not a Manim render start"));
+    }
     let result = start.payload.get("result").unwrap_or(&Value::Null);
     let provider = CancelRenderer::Manim.provider();
     let reference = job.job_ref.strip_prefix("manim-");
     if !reference.is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
         || job.applicability != ProductionJobApplicability::Current
-        || job.manim_cancellation_attempted
-        || job.cancellation_requested
-        || !matches!(
-            job.state,
-            ProductionJobState::Queued | ProductionJobState::Running
-        )
+        || job.provider != provider
+        || job.generation != project.generation
+        || job.revision != project.revision
         || job.root_request_id != start.request_id
         || intent.id == start.id
         || intent.command != start.command
@@ -203,9 +201,7 @@ fn authorize_manim_cancel(
         || result.pointer("/data/job_ref").and_then(Value::as_str) != Some(job.job_ref.as_str())
         || result.pointer("/data/state").and_then(Value::as_str) != Some("rendering")
     {
-        return Err(invalid(
-            "Select one authenticated active original Manim render",
-        ));
+        return Err(invalid("Select one authenticated original Manim render"));
     }
     let generation = result
         .pointer("/execution/provenance/provider_generation")
@@ -237,12 +233,119 @@ fn authorize_manim_cancel(
         generation,
         connection: connection.to_owned(),
         manim: Some(ManimCancelOrigin {
-            start_command,
             plan_sha256: plan_sha256.to_owned(),
             profile: profile.clone(),
             source_file: source_file.to_owned(),
         }),
     })
+}
+
+pub struct AuthorizedManimStatusOrigin {
+    resource: String,
+    job: CancelOrigin,
+}
+
+pub fn authorize_original_manim_status(
+    project: &Project,
+    expected: &RevisionStamp,
+    requested_ref: &str,
+    job: &ProductionJobProjection,
+    original_pair: &[ProductionReceipt],
+) -> NativeResult<AuthorizedManimStatusOrigin> {
+    let unresolved = matches!(
+        job.state,
+        ProductionJobState::OutcomeUnknown | ProductionJobState::CancelRequested
+    ) || (job.manim_cancellation_attempted
+        && matches!(
+            job.state,
+            ProductionJobState::Queued | ProductionJobState::Running
+        ));
+    if project.stamp() != *expected || requested_ref != job.job_ref.as_str() || !unresolved {
+        return Err(invalid("Select one unresolved original Manim render"));
+    }
+    Ok(AuthorizedManimStatusOrigin {
+        resource: expected.resource.clone(),
+        job: authorize_original_manim_job(project, job, original_pair)?,
+    })
+}
+
+impl ProductionClient {
+    pub async fn observe_original_manim_status(
+        &self,
+        origin: &AuthorizedManimStatusOrigin,
+    ) -> NativeResult<OwnerMotionStatusObservation> {
+        if self.connection().resource != origin.resource
+            || self.connection().identity()? != origin.job.connection
+        {
+            return Ok(original_status_response(
+                &origin.job.job_ref,
+                "unknown",
+                "original_connection_changed",
+                false,
+                false,
+            ));
+        }
+        let reply = self
+            .execute(
+                "driver.manim-community.render.status",
+                json!({"job_ref": origin.job.job_ref}),
+                false,
+            )
+            .await;
+        Ok(classify_original_manim_status(
+            &origin.job,
+            reply.as_ref().ok().map(|reply| &reply.value),
+        ))
+    }
+}
+
+fn classify_original_manim_status(
+    origin: &CancelOrigin,
+    reply: Option<&Value>,
+) -> OwnerMotionStatusObservation {
+    let unknown = |diagnostic, generation_matches| {
+        original_status_response(
+            &origin.job_ref,
+            "unknown",
+            diagnostic,
+            generation_matches,
+            false,
+        )
+    };
+    let Some(reply) = reply else {
+        return unknown("broker_status_unavailable", false);
+    };
+    if reply.get("provenance_checked").and_then(Value::as_bool) != Some(true)
+        || reply
+            .pointer("/execution/provenance/provider")
+            .and_then(Value::as_str)
+            != Some(CancelRenderer::Manim.provider())
+    {
+        return unknown("native_job_identity_unconfirmed", false);
+    }
+    let Some(data) = matching_manim_data(origin, reply) else {
+        return unknown("native_job_identity_unconfirmed", false);
+    };
+    let state = match data.get("state").and_then(Value::as_str) {
+        Some("rendering") => "rendering",
+        Some("cancelling") if data.get("artifact") == Some(&Value::Null) => "cancelling",
+        Some("succeeded") => "succeeded_unverified",
+        Some("failed") => "failed_unverified",
+        Some("cancelled")
+            if data.get("artifact") == Some(&Value::Null)
+                && data.get("original_error") == Some(&Value::Null) =>
+        {
+            "cancelled_unverified"
+        }
+        _ => return unknown("native_state_unrecognized", true),
+    };
+    original_status_response(
+        &origin.job_ref,
+        state,
+        "original_native_job_status_read_only",
+        true,
+        true,
+    )
 }
 
 impl ProductionCoordinator {
@@ -316,7 +419,20 @@ impl ProductionCoordinator {
             CancelRenderer::MotionCanvas => {
                 authorize_original_motion_cancel(&project, stamp, job_ref, job, &pair)?.into()
             }
-            CancelRenderer::Manim => authorize_manim_cancel(&project, job, &pair)?,
+            CancelRenderer::Manim => {
+                if job.manim_cancellation_attempted
+                    || job.cancellation_requested
+                    || !matches!(
+                        job.state,
+                        ProductionJobState::Queued | ProductionJobState::Running
+                    )
+                {
+                    return Err(invalid(
+                        "Only an active original Manim render can be cancelled",
+                    ));
+                }
+                authorize_original_manim_job(&project, job, &pair)?
+            }
         };
         if origin.connection != self.client.connection().identity()? {
             return Err(invalid("The original production connection changed"));
@@ -554,14 +670,12 @@ impl ProductionCoordinator {
 mod tests {
     use super::*;
 
-    #[test]
-    fn manim_cancel_ack_requires_the_same_source_plan_profile_and_generation() {
+    fn manim_reply_fixture() -> (CancelOrigin, Value) {
         let origin = CancelOrigin {
             job_ref: "manim-0123456789abcdef0123456789abcdef".into(),
             generation: 7,
             connection: "b".repeat(64),
             manim: Some(ManimCancelOrigin {
-                start_command: "driver.manim-community.static.render.start",
                 plan_sha256: "a".repeat(64),
                 profile: json!({"frame_rate":30,"first_frame":0,"end_frame_exclusive":10}),
                 source_file: "source.py".into(),
@@ -573,8 +687,15 @@ mod tests {
                 "job_ref":origin.job_ref,"state":"cancelling","artifact":null,"original_error":null,
                 "plan_sha256":manim.plan_sha256,"profile":manim.profile,"source_file":manim.source_file,
             },
-            "execution":{"dry_run":false,"provenance":{"provider_generation":origin.generation}},
+            "provenance_checked":true,
+            "execution":{"dry_run":false,"provenance":{"provider":"driver:manim-community","provider_generation":origin.generation}},
         });
+        (origin, requested)
+    }
+
+    #[test]
+    fn manim_cancel_ack_requires_the_same_source_plan_profile_and_generation() {
+        let (origin, requested) = manim_reply_fixture();
         assert_eq!(
             classify_cancel_reply(&origin, &requested).unwrap(),
             MotionCancelDisposition::Requested
@@ -608,6 +729,50 @@ mod tests {
                 !classify_cancel_reply(&origin, &rejected)
                     .unwrap_err()
                     .outcome_known
+            );
+        }
+    }
+
+    #[test]
+    fn manim_status_read_keeps_foreign_observations_unknown_and_verifies_no_artifact() {
+        let (origin, mut reply) = manim_reply_fixture();
+        assert_eq!(
+            classify_original_manim_status(&origin, Some(&reply)).provider_state,
+            "cancelling"
+        );
+        reply["data"]["state"] = json!("cancelled");
+        let status = classify_original_manim_status(&origin, Some(&reply));
+        assert_eq!(status.job_ref, origin.job_ref);
+        assert_eq!(status.provider_state, "cancelled_unverified");
+        assert!(
+            status.read_only
+                && status.broker_observed
+                && status.provider_generation_matches_original_start
+        );
+        assert!(
+            !status.native_result_verified
+                && !status.output_bytes_verified
+                && !status.automatic_retry_permitted
+        );
+        for (pointer, replacement) in [
+            ("/execution/provenance/provider_generation", json!(8)),
+            (
+                "/execution/provenance/provider",
+                json!("driver:motion-canvas"),
+            ),
+            ("/provenance_checked", json!(false)),
+            ("/data/profile", json!({})),
+            ("/data/source_file", json!("other.py")),
+            ("/data/artifact", json!({"forged":true})),
+        ] {
+            let mut foreign = reply.clone();
+            *foreign.pointer_mut(pointer).unwrap() = replacement;
+            let status = classify_original_manim_status(&origin, Some(&foreign));
+            assert_eq!(status.provider_state, "unknown");
+            assert!(
+                !status.broker_observed
+                    && !status.native_result_verified
+                    && !status.output_bytes_verified
             );
         }
     }

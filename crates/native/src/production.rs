@@ -65,7 +65,10 @@ mod mlt_multisegment_av;
 mod mlt_timeline;
 mod motion_cancel;
 mod motion_canvas_window;
-pub use motion_cancel::{MotionCancelDisposition, PreparedMotionCancel};
+pub use motion_cancel::{
+    AuthorizedManimStatusOrigin, MotionCancelDisposition, PreparedMotionCancel,
+    authorize_original_manim_status,
+};
 mod saved_media;
 mod saved_motion;
 mod saved_workflow;

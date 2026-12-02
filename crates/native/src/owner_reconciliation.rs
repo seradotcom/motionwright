@@ -247,9 +247,25 @@ fn response(
     generation_matches: bool,
     broker_observed: bool,
 ) -> OwnerMotionStatusObservation {
+    original_status_response(
+        &origin.job_ref,
+        state,
+        diagnostic,
+        generation_matches,
+        broker_observed,
+    )
+}
+
+pub(crate) fn original_status_response(
+    job_ref: &str,
+    state: &str,
+    diagnostic: &str,
+    generation_matches: bool,
+    broker_observed: bool,
+) -> OwnerMotionStatusObservation {
     OwnerMotionStatusObservation {
         schema: "motionwright.v01-owner-native-status/1".into(),
-        job_ref: origin.job_ref.clone(),
+        job_ref: job_ref.into(),
         provider_state: state.into(),
         diagnostic: diagnostic.into(),
         provider_generation_matches_original_start: generation_matches,

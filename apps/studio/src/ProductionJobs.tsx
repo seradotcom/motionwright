@@ -112,9 +112,10 @@ const mltCloseLabels: Record<MltCloseDisposition, string> = {
   outcome_unknown: "Closure could not be confirmed. Reconcile the original request with the Broker before any further action.",
 };
 
-function canObserveMotionStatus(job: ProductionJobProjection): boolean {
+function canObserveOriginalJob(job: ProductionJobProjection): boolean {
+  if (job.provider !== "driver:motion-canvas" && job.provider !== "driver:manim-community") return false;
   return job.state === "outcome_unknown" || job.state === "cancel_requested"
-    || (job.motion_cancellation_attempted === true && (job.state === "queued" || job.state === "running"));
+    || (renderCancellationAttempted(job) && (job.state === "queued" || job.state === "running"));
 }
 
 const renderCancelLabels: Record<MotionCancelDisposition, string> = {
@@ -182,8 +183,7 @@ function JobRow({
           <span className="job-secondary-state">Cancellation is not confirmed</span>
         )}
         {desktopMode && job.applicability === "current"
-          && job.provider === "driver:motion-canvas"
-          && canObserveMotionStatus(job) && (
+          && canObserveOriginalJob(job) && (
             <button type="button" className="button compact"
               aria-label="Check original native job status"
               disabled={ownerReadBusy}
@@ -200,7 +200,7 @@ function JobRow({
         )}
         {cancelDisposition && !(pendingDisposition && cancellationSettled) && (
           <span role="status" className="job-secondary-state">{
-            job.provider === "driver:manim-community" && cancelDisposition === "outcome_unknown"
+            job.provider === "driver:manim-community" && cancelDisposition === "outcome_unknown" && !canObserveOriginalJob(job)
               ? "Cancellation outcome is unknown. Refresh Jobs to read the original render receipts."
               : renderCancelLabels[cancelDisposition]
           }</span>
@@ -490,16 +490,16 @@ export default function ProductionJobsWorkspace({
   // receipt projections or retry a native mutation.
   async function readOwnerOriginal(job: ProductionJobProjection) {
     if (!desktopMode || ownerReadBusy || job.applicability !== "current"
-      || job.provider !== "driver:motion-canvas"
       || job.generation !== project.generation || job.revision !== project.revision
-      || !canObserveMotionStatus(job)) return;
+      || !canObserveOriginalJob(job)) return;
     const currentKey = historyKey;
     const selectedJobKey = productionJobKey(project.id, job);
     const observationKey = originalJobObservationKey(project.id, job);
     setOwnerReadBusy(selectedJobKey);
     setOwnerReadFailure(null);
     try {
-      const observation = await readOriginalNativeJobStatus(project, job.job_ref);
+      const renderer = job.provider === "driver:manim-community" ? "manim_community" : undefined;
+      const observation = await readOriginalNativeJobStatus(project, job.job_ref, renderer);
       if (historyKeyRef.current !== currentKey) return;
       if (observation.job_ref !== job.job_ref
         || observation.schema !== "motionwright.v01-owner-native-status/1"
