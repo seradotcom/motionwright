@@ -33,6 +33,14 @@ type PreparedRequest = { text: string; raw: string; scene: string; scope: string
 export type AssistantComposer = { intention: string; requests: PreparedRequest[]; references: ComposerReference[] };
 export const emptyAssistantComposer: AssistantComposer = { intention: "", requests: [], references: [] };
 
+const assistantPrepareCopy = {
+  short: "Prepare",
+  action: "Prepare request",
+  attach: "Attach",
+  attachSelection: "Attach selection",
+  guidance: "Enter prepares a local request. Shift + Enter adds a line.",
+};
+
 export default function AssistantDock({ project, open, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
   const [{ intention, requests, references }, setComposer] = useState(initialComposer);
@@ -79,6 +87,7 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
   const proposalInput = useRef<HTMLTextAreaElement>(null);
   const filesTitleId = useId();
   const instructionId = useId();
+  const instructionHelpId = useId();
   const pastedContentsId = useId();
   const filesVisible = filesOpen && !reviewing;
   useLayoutEffect(() => {
@@ -305,7 +314,7 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
           </ul>}
           <div className="production-field">
             <label htmlFor={instructionId}>Editing instruction</label>
-            <textarea id={instructionId} ref={instructionInput} rows={3} maxLength={4000} value={intention} onChange={event => {
+            <textarea id={instructionId} ref={instructionInput} rows={3} enterKeyHint="done" maxLength={4000} value={intention} onChange={event => {
               const next = event.target.value;
               updateComposer({ intention: next, requests, references });
               if (error?.field === "instruction") setError(null);
@@ -314,19 +323,21 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
               event.preventDefault();
               prepare();
             }} aria-invalid={error?.field === "instruction" || undefined}
-            aria-describedby={error?.field === "instruction" ? errorId : undefined}
+            aria-describedby={error?.field === "instruction" ? instructionHelpId + " " + errorId : instructionHelpId}
             placeholder="Describe a change to the cut" />
           </div>
+          <p id={instructionHelpId} className="assistant-prepare-help">{assistantPrepareCopy.guidance}</p>
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
           <div className="assistant-composer-actions">
             <button type="button" className="button compact" ref={addReferenceButton}
+              aria-label={assistantPrepareCopy.attachSelection} title={assistantPrepareCopy.attachSelection}
               aria-describedby={referenceHelpId} onClick={() => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null })}>
-              <Plus size={15} aria-hidden="true" /> Attach selection
+              <Plus size={15} aria-hidden="true" /><span>{assistantPrepareCopy.attach}</span>
             </button>
             <span id={referenceHelpId} className="sr-only">Attach the selection as context, or drag a scene or layer into the composer.</span>
             <button type="submit" className="button button-primary assistant-prepare-request"
-              aria-label="Prepare request" title="Prepare request" disabled={!scopeAvailable || !intention.trim()}>
-              <ArrowUp size={17} aria-hidden="true" />
+              aria-label={assistantPrepareCopy.action} disabled={!scopeAvailable || !intention.trim()}>
+              <ArrowUp size={17} aria-hidden="true" /><span>{assistantPrepareCopy.short}</span>
             </button>
           </div>
           <p className={referenceNotice.visible ? "assistant-request-help production-help" : "sr-only"} role="status">{referenceNotice.text}</p>
