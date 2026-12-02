@@ -97,6 +97,54 @@ fn unchanged_locked_prefix_allows_an_unlocked_later_duration() {
 }
 
 #[test]
+fn direct_duration_preview_and_save_keep_authored_gaps_around_a_locked_prefix() {
+    let mut project = project();
+    project.scenes[0].start = time(1, 2);
+    project.scenes[1].start = time(9, 1);
+    project.scenes[2].start = time(20, 1);
+    let prefix_id = project.scenes[0].id;
+    let target = project.scenes[1].id;
+    let downstream = project.scenes[2].id;
+    project
+        .apply_change(&Change::SetLock {
+            resource: format!("scene:{prefix_id}"),
+            kind: LockKind::Timing,
+            note: "Keep the original lead-in".into(),
+        })
+        .unwrap();
+    let before = project.clone();
+    let duration = time(19, 2);
+    let preview = project
+        .inspect_narrative_duration(target, duration)
+        .unwrap();
+    assert!(preview.command_allowed, "{:?}", preview.rejection);
+    assert_eq!(project, before);
+    assert_eq!(
+        preview
+            .scene_changes
+            .iter()
+            .map(|change| change.scene_id)
+            .collect::<Vec<_>>(),
+        vec![target, downstream],
+    );
+    project
+        .apply_change(&Change::SetSceneDuration {
+            scene_id: target,
+            duration,
+        })
+        .unwrap();
+    assert_eq!(project.scenes[0], before.scenes[0]);
+    assert_eq!(project.scenes[1].start, time(9, 1));
+    assert_eq!(project.scenes[1].duration, duration);
+    assert_eq!(project.scenes[2].start, time(41, 2));
+    assert_eq!(project.audio, before.audio);
+    assert_eq!(project.locks, before.locks);
+    let reopened: Project = serde_json::from_slice(&serde_json::to_vec(&project).unwrap()).unwrap();
+    reopened.validate().unwrap();
+    assert_eq!(reopened, project);
+}
+
+#[test]
 fn unchanged_locked_suffix_allows_an_earlier_reorder() {
     let mut project = project();
     project

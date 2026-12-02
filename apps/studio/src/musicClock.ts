@@ -7,6 +7,7 @@
 import type { Project, RationalTime } from "./types";
 import { validateSfxProject } from "./semanticSfx";
 import { MAX_MUSIC_SOURCE_SAMPLE_FRAMES, selectedAudioScenes, validateAudioRecipeCut } from "./audioRecipeContract";
+import { shiftSceneStart } from "./sceneTimingAuthority";
 
 type Fraction = { n: bigint; d: bigint };
 const MAX_TIME = 86_400n;
@@ -181,11 +182,9 @@ function stageMusicCut(project: Project, index: number, duration: RationalTime, 
   projected.scenes[index].duration = duration;
   projected.scenes[index].status = "draft";
   // Keep the authored gaps. Every downstream scene moves by the same exact delta.
+  const shift = asTime(ripple);
   for (const scene of projected.scenes.slice(index + 1)) {
-    const start = add(fraction(scene.start), ripple);
-    if (compare(start, ZERO) < 0) throw new Error("Music cut ripple puts a downstream scene before the project clock.");
-    add(start, fraction(scene.duration));
-    scene.start = asTime(start);
+    scene.start = shiftSceneStart(scene, shift);
     scene.status = "draft";
   }
   return projected;

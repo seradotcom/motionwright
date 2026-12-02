@@ -18,6 +18,12 @@ function add(left: RationalTime, right: RationalTime): RationalTime {
   const a = fraction(left), b = fraction(right);
   return parseBeatTime(`${a.n * b.d + b.n * a.d}/${a.d * b.d}`);
 }
+export function shiftSceneStart(scene: Scene, ripple: RationalTime): RationalTime {
+  const start = add(scene.start, ripple);
+  if (BigInt(start.num) < 0n) throw new Error("Scene timing ripple puts a downstream scene before the project clock.");
+  add(start, scene.duration); // Refuse an end outside the canonical rational range.
+  return start;
+}
 function unlocked(project: Project, resource: string, kinds: LockKind[]) {
   const lock = project.locks.find(entry => entry.resource === resource && kinds.includes(entry.kind));
   if (lock) throw new Error(`resource is locked: ${resource} (${lock.kind})`);
@@ -41,12 +47,18 @@ export function applyGeneralSceneTiming(project: Project, change: TimingChange):
   unlocked(project, resource, change.type === "move_scene" ? ["content", "timing"] : ["timing"]);
   const index = project.scenes.findIndex(scene => scene.id === change.scene_id);
   if (index < 0) throw new Error("resource not found: " + resource);
-  const scenes = [...project.scenes];
+  let scenes = [...project.scenes];
   if (change.type === "move_scene") {
     if (!Number.isInteger(change.to_index) || change.to_index < 0 || change.to_index >= scenes.length)
       throw new Error("scene destination index is out of bounds");
     const [moved] = scenes.splice(index, 1);
     scenes.splice(change.to_index, 0, moved);
+    let cursor: RationalTime = { num: "0", den: "1" };
+    scenes = scenes.map(scene => {
+      const start = cursor;
+      cursor = add(cursor, scene.duration);
+      return { ...scene, start };
+    });
   } else {
     const duration = change.duration, scene = scenes[index];
     if (compare(duration, { num: "0", den: "1" }) <= 0 || compare(duration, { num: "86400", den: "1" }) > 0)
@@ -55,14 +67,13 @@ export function applyGeneralSceneTiming(project: Project, change: TimingChange):
       throw new Error("scene duration would strand an authored keyframe");
     if (scene.beats.some(beat => compare(add(beat.start, beat.duration), duration) > 0))
       throw new Error("scene duration would strand an authored beat");
+    add(scene.start, duration);
+    const ripple = add(duration, { num: (-BigInt(scene.duration.num)).toString(), den: scene.duration.den });
     scenes[index] = { ...scene, duration: { ...duration } };
+    for (let i = index + 1; i < scenes.length; i++) {
+      scenes[i] = { ...scenes[i], start: shiftSceneStart(scenes[i], ripple) };
+    }
   }
-  let cursor: RationalTime = { num: "0", den: "1" };
-  const proposed = scenes.map(scene => {
-    const start = cursor;
-    cursor = add(cursor, scene.duration);
-    return { ...scene, start };
-  });
-  assertSceneTimingUnlocked(project, proposed);
-  project.scenes = proposed;
+  assertSceneTimingUnlocked(project, scenes);
+  project.scenes = scenes;
 }
