@@ -122,19 +122,32 @@ def observe_keyboard_text(expected, guard, read, pump):
     return {"immediate": initial, "observed": latest, "reads": reads}
 
 
-def saved_profile_binding(snapshot, index):
+def saved_profile_roster(snapshot):
     profiles = snapshot["document"]["deliverables"]
-    require(1 <= len(profiles) <= 2 and 0 <= index < len(profiles), "The saved profile roster differs")
+    require(1 <= len(profiles) <= 2, "The saved profile roster differs")
     ids = [profile["id"] for profile in profiles]
-    require(all(str(uuid.UUID(value)) == value for value in ids), "The saved profile identity is invalid")
-    require(len({value[:8] for value in ids}) == len(ids), "The profile editor markers are not unique")
-    profile = profiles[index]
-    require(profile["video_codec"] == "h264", "The synthetic profile codec differs")
-    return {
+    require(len(set(ids)) == len(ids) and all(str(uuid.UUID(value)) == value for value in ids),
+            "The saved profile identity is invalid")
+    require(all(profile["video_codec"] == "h264" for profile in profiles), "The synthetic profile codec differs")
+    return [{
         "id": profile["id"], "title": profile["name"],
         "format": f'{profile["width"]} × {profile["height"]} · {profile["language"].upper()}',
         "codec": "H.264",
-    }
+    } for profile in profiles]
+
+
+def saved_profile_binding(snapshot, index):
+    profiles = saved_profile_roster(snapshot)
+    require(0 <= index < len(profiles), "The saved profile index differs")
+    require(len({profile["id"][:8] for profile in profiles}) == len(profiles),
+            "The profile editor markers are not unique")
+    return profiles[index]
+
+
+def profile_stage_binding(snapshot, index):
+    profiles = saved_profile_roster(snapshot)
+    require(0 <= index < len(profiles), "The saved profile index differs")
+    return {"profiles": profiles, "selected_id": profiles[index]["id"]}
 
 
 def profile_matching_indices(scopes, expected):
@@ -169,6 +182,22 @@ def profile_index_flags(rows, pressed, roster):
         "exact_matches": [len(indices) for indices in matches], "pressed": pressed,
         "factory_selection": len(roster) == len(rows) == 1 and matches == [[0]] and pressed == [True],
     }
+
+
+def selected_profile_index(rows, roster, target_id, pressed=None):
+    require(1 <= len(rows) == len(roster) <= 2, "The observed and durable profile rosters differ")
+    identities = [profile["id"] for profile in roster]
+    require(len(set(identities)) == len(identities) and target_id in identities,
+            "The selected profile is outside the durable roster")
+    matches = [profile_matching_indices(rows, (profile["title"], profile["format"], profile["codec"]))
+               for profile in roster]
+    require(all(len(indices) == 1 for indices in matches)
+            and len({indices[0] for indices in matches}) == len(rows),
+            "The observed rows do not match the durable roster one-to-one")
+    target = matches[identities.index(target_id)][0]
+    require(pressed is None or pressed == [index == target for index in range(len(rows))],
+            "The exact durable target is not the only pressed profile")
+    return target
 
 
 def exact_profile_view(views, label, within=None, role=None):
@@ -238,17 +267,23 @@ def profile_editor_matches(bridge, draft, pid, expected):
                                              (expected["title"], "profile:" + expected["id"][:8])) == 0
 
 
-def profile_index_match(bridge, listing, expected, guard):
-    from linux_first_use_accessible import unique, walk
+def profile_index_buttons(bridge, listing, count, guard):
+    from linux_first_use_accessible import unique
 
-    rows = [bridge.view(node) for node in bridge.children(listing.node)]
-    require(len(rows) == 2 and all(row.role == "list item" for row in rows),
-            "The saved profile index differs from the two authored rows")
-    buttons = [unique([item for item in walk(bridge, row.node)
-                          if item.role == "button" and "visible" in item.states],
-                         "PROFILE_INDEX_ROW_BUTTON") for row in rows]
+    nodes = bridge.children(listing.node)
+    rows = [bridge.view(node) for node in nodes]
+    require(len(rows) == count and all(row.role == "list item" for row in rows),
+            "The observed row roster differs from the saved profiles")
+    buttons = [unique([item for item in bounded_profile_views(bridge, row.node, 24)
+                       if item.role == "button" and "visible" in item.states and "defunct" not in item.states],
+                      "PROFILE_INDEX_ROW_BUTTON") for row in rows]
     for item in buttons:
         guard(item)
+    return nodes, buttons
+
+
+def profile_index_match(bridge, listing, expected, guard):
+    _, buttons = profile_index_buttons(bridge, listing, 2, guard)
     match = profile_scope_index([labels_in(bridge, item.node, limit=24) for item in buttons],
                                 (expected["title"], expected["format"], expected["codec"]))
     require(match is not None, "The exact saved variant row was not found")
@@ -548,10 +583,14 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
 
 
     def profile_stage():
-        require(isinstance(inputs, dict) and set(inputs) == {"id", "title", "format", "codec"},
+        require(isinstance(inputs, dict) and set(inputs) == {"profiles", "selected_id"}
+                and isinstance(inputs["profiles"], list) and 1 <= len(inputs["profiles"]) <= 2,
                 "The profile stage is missing its exact SQLite binding")
+        roster, target_id = inputs["profiles"], inputs["selected_id"]
+        profile = next((candidate for candidate in roster if candidate["id"] == target_id), None)
+        require(profile is not None, "The exact target is outside the durable profile roster")
         if stage == "reopen":
-            require(inputs["title"] == "Square localized cut", "The saved variant binding differs")
+            require(profile["title"] == "Square localized cut", "The saved variant binding differs")
             press("Deliver", "open-deliver")
         # The installed view can exhaust its very next full tree walk. Reuse
         # this one snapshot, and read fresh state only on the chosen controls.
@@ -565,26 +604,51 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
                                       lambda node: within_profile(bridge, node, scope.node), role)
 
         draft = control("Output profile draft review", role="section")
+        listing = control("Delivery profile index", role="list")
+        guard_control(listing, panel)
+        row_nodes, buttons = profile_index_buttons(bridge, listing, len(roster),
+                                                   lambda item: guard_control(item, listing))
+
+        def current_profile(*, require_pressed=True, pending=False):
+            guard_control(panel)
+            guard_control(listing, panel)
+            visible_draft = bridge.refresh_view(draft.node)
+            guard_control(visible_draft, panel)
+            require((visible_draft.name, visible_draft.role) == ("Output profile draft review", "section")
+                    and "defunct" not in visible_draft.states, "The bound profile editor is no longer current")
+            require(bridge.children(listing.node) == row_nodes, "The admitted profile rows changed")
+            labels, pressed = [], []
+            for row, button in zip(row_nodes, buttons, strict=True):
+                current = bridge.refresh_view(button.node)
+                guard_control(current, listing)
+                require(current.role == "button" and "visible" in current.states
+                        and "defunct" not in current.states and within_profile(bridge, current.node, row),
+                        "The exact profile button no longer belongs to its row")
+                if any(profile_matching_indices([{current.name}], (item["title"], item["format"], item["codec"]))
+                       for item in roster):
+                    labels.append({current.name})
+                else:
+                    labels.append(labels_in(bridge, current.node, limit=24))
+                pressed.append(bridge.call(current.node.get_state_set).contains(Atspi.StateType.PRESSED))
+            enforce_pressed = require_pressed and not pending
+            index = selected_profile_index(labels, roster, target_id, pressed if enforce_pressed else None)
+            if pending and pressed != [i == index for i in range(len(buttons))]:
+                raise ui.NotReady("EXACT_PROFILE_SELECTION_NOT_CURRENT")
+            return buttons[index]
 
         def verify_editor():
-            guard_control(panel)
-            current = bridge.refresh_view(draft.node)
-            guard_control(current, panel)
-            require((current.name, current.role) == ("Output profile draft review", "section")
-                    and "defunct" not in current.states
-                    and profile_editor_matches(bridge, current, binding["pid"], inputs),
-                    "The bound profile editor is no longer current")
+            current_profile()
 
         if stage == "reopen":
-            listing = control("Delivery profile index", role="list")
-            guard_control(listing, panel)
-            row = profile_index_match(bridge, listing, inputs, lambda item: guard_control(item, listing))
+            row = current_profile(require_pressed=False)
             invoke(bridge, binding, row, journal, "select-saved-variant")
-            verify_editor()
-            journal.put("cold-variant-observed", {"binding": binding, "profile_id": inputs["id"]})
+            wait_for(bridge, lambda: current_profile(pending=True), seconds=4)
+            journal.put("cold-variant-observed", {"binding": binding, "profile_id": target_id})
             return
 
         verify_editor()
+        journal.put("profile-selection-observed", {"binding": binding, "profile_id": target_id,
+                                                   "roster_size": len(roster)})
         if stage == "derive":
             press("Derive selected", "derive-one-profile", control("Derive selected", role="button"), panel)
             return
@@ -601,13 +665,16 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         save = control("Save profile", settings, "button")
 
         def edit(label, value):
+            verify_editor()
             fill(label, value, control(label, settings, "entry"), settings)
 
         lock_labels = {"Lock source timing"}
         if stage == "parent-profile":
             captions = control("Caption sidecar export", role="section")
             edit("Language / locale", "en-US")
+            verify_editor()
             select_voice(PARENT, control("Voice take", settings, "combo box"), settings)
+            verify_editor()
             checkbox({"Sidecar"}, True, "enable-sidecar", views=snapshot, scope=captions)
             verify_editor()
             press("Save profile", "save-parent-profile", save, settings)
@@ -618,8 +685,11 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
             edit("Width", "1080")
             edit("Height", "1080")
             edit("Language / locale", "es-MX")
+            verify_editor()
             select_voice(LOCALE, control("Voice take", settings, "combo box"), settings)
+            verify_editor()
             press("Customize cut", "customize-cut", control("Customize cut", content, "button"), content)
+            verify_editor()
             checkbox({"Include"}, False, "omit-settle", views=snapshot, scope=content, index=1)
             checkbox(lock_labels, True, views=snapshot, scope=settings)
             verify_editor()
@@ -775,17 +845,17 @@ def observe(args):
             step(stage, binding)
             original = wait_revision(database, original, operation)
         step("deliver", binding)
-        step("parent-profile", binding, saved_profile_binding(original, 0))
+        step("parent-profile", binding, profile_stage_binding(original, 0))
         parent = wait_revision(database, original, "upsert_deliverable")
-        step("derive", binding, saved_profile_binding(parent, 0))
+        step("derive", binding, profile_stage_binding(parent, 0))
         before = wait_revision(database, parent, "upsert_deliverable")
-        variant = saved_profile_binding(before, 1)
+        variant = profile_stage_binding(before, 1)
         step("locked-save", binding, variant)
         blocked = sqlite_state(database)
         require(blocked == before, "The locked save mutated the project")
         step("unlocked-save", binding, variant)
         saved = wait_revision(database, before, "upsert_deliverable")
-        step("sidecar", binding, saved_profile_binding(saved, 1))
+        step("sidecar", binding, profile_stage_binding(saved, 1))
         deadline = time.monotonic() + 12
         vtt = fixture_dir / "localized-square.vtt"
         while not vtt.is_file():
@@ -806,7 +876,7 @@ def observe(args):
         binding = process_binding()
         require(binding["pid"] != first["binding"]["pid"], "The cold process reused the original PID")
         cold_binding.update(binding)
-        step("reopen", binding, saved_profile_binding(first["saved"], 1))
+        step("reopen", binding, profile_stage_binding(first["saved"], 1))
         return True
 
     try:
