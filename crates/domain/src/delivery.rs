@@ -582,11 +582,18 @@ pub(crate) fn validate_localized_voice_authority(
     project: &Project,
     profile: &DeliverableProfile,
 ) -> Result<()> {
+    validate_localized_voice_authority_for_state(&project.audio, &project.deliverables, profile)
+}
+
+pub(crate) fn validate_localized_voice_authority_for_state(
+    audio: &crate::AudioState,
+    deliverables: &[DeliverableProfile],
+    profile: &DeliverableProfile,
+) -> Result<()> {
     let Some(parent_id) = profile.parent_profile_id else {
         return Ok(());
     };
-    let parent = project
-        .deliverables
+    let parent = deliverables
         .iter()
         .find(|candidate| candidate.id == parent_id)
         .ok_or_else(|| DomainError::Invalid("deliverable parent profile does not exist".into()))?;
@@ -594,8 +601,7 @@ pub(crate) fn validate_localized_voice_authority(
         return Ok(());
     }
 
-    let mut transcript_tracks = project
-        .audio
+    let mut transcript_tracks = audio
         .transcript
         .iter()
         .map(|segment| segment.voice_track_id);
@@ -604,10 +610,10 @@ pub(crate) fn validate_localized_voice_authority(
         first_transcript_track.filter(|first| transcript_tracks.all(|track_id| track_id == *first));
     let parent_voice_id = parent
         .voice_track_id
-        .or(project.audio.active_voice_track_id)
+        .or(audio.active_voice_track_id)
         .or(sole_transcript_track);
     if profile.voice_track_id.is_none()
-        && (parent_voice_id.is_some() || !project.audio.transcript.is_empty())
+        && (parent_voice_id.is_some() || !audio.transcript.is_empty())
     {
         return Err(DomainError::Invalid(
             "localized deliverable requires an explicit locale voice track".into(),
@@ -617,7 +623,7 @@ pub(crate) fn validate_localized_voice_authority(
     // transcript source. Neither may silently override a different authority.
     if parent.voice_track_id.is_none()
         && matches!(
-            (project.audio.active_voice_track_id, sole_transcript_track),
+            (audio.active_voice_track_id, sole_transcript_track),
             (Some(audio), Some(captions)) if audio != captions
         )
     {
@@ -636,8 +642,7 @@ pub(crate) fn validate_localized_voice_authority(
     match (parent_voice_id, profile.voice_track_id) {
         (Some(parent_track_id), Some(localized_track_id)) => {
             let track = |id| {
-                project
-                    .audio
+                audio
                     .voice_tracks
                     .iter()
                     .find(|track| track.id == id)
@@ -653,7 +658,7 @@ pub(crate) fn validate_localized_voice_authority(
                 ));
             }
         }
-        (None, Some(_)) if !project.audio.transcript.is_empty() => {
+        (None, Some(_)) if !audio.transcript.is_empty() => {
             return Err(DomainError::Invalid(
                 "localized deliverable with locked timing requires an explicit parent voice selection".into(),
             ));
