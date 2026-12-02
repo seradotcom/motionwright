@@ -230,6 +230,8 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   await expect(diagnostic).toHaveCount(0);
   await expect(focusedAudit.getByRole("status")).toContainText("Preview availability is separate");
   await expect(focusedAudit.getByRole("button", { name: "Check again" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(focusedAudit.getByRole("button", { name: "Back to Media", exact: true })).toBeFocused();
   await details.press("Enter");
   const digest = focusedAudit.getByText(boot.project.assets[9].content_sha256!, { exact: true });
   await expect(digest).not.toBeVisible();

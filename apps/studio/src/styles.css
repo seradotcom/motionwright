@@ -2569,7 +2569,7 @@ select:focus {
 .dependencies-integrity .workspace-heading { flex-wrap: wrap; gap: 10px 24px; }
 .dependencies-focused .workspace-heading { align-items: center; }
 .dependencies-focused .workspace-heading .button,
-.dependencies-focused .dependency-file-check { min-block-size: 44px; }
+.dependency-file-actions .button { min-block-size: 44px; }
 .dependencies-focused .workspace-heading .button { max-inline-size: 100%; white-space: normal; }
 .dependency-file-heading {
   display: flex;
@@ -2633,7 +2633,8 @@ select:focus {
 .dependency-file-result[data-tone="verified"] > svg { color: var(--accent); }
 .dependency-file-result[data-tone="problem"] { border-inline-start-color: var(--danger); }
 .dependency-file-result[data-tone="problem"] :is(svg, strong) { color: var(--danger); }
-.dependency-file-check { max-inline-size: 100%; white-space: normal; }
+.dependency-file-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.dependency-file-actions .button { max-inline-size: 100%; white-space: normal; }
 .asset-audit-head .button[aria-disabled="true"],
 .dependency-file-check[aria-disabled="true"] { cursor: progress; }
 .dependency-file-details {

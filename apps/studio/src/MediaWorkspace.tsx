@@ -62,6 +62,9 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   const [query, setQuery] = useState(restoredSelection?.query ?? "");
   const [type, setType] = useState(restoredSelection?.assetType ?? "");
   const [selectedId, setSelectedId] = useState<string | null>(restoredSelection ? restoredSelection.assetId : entryAssetId ?? null);
+  const restoredDependencyId = useRef(restoredDependency?.assetId).current;
+  const returnedFileMissing = restoredDependencyId !== undefined && selectedId === restoredDependencyId
+    && !assets.some(({ asset }) => asset.id === restoredDependencyId);
   const [importOpen, setImportOpen] = useState(desktopMode && (openImporter || originalAssetId === null) && !restoredSelection);
   const importer = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -89,7 +92,8 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     entered.current = true;
     const launcher = restoredDependency?.launcher === "details" ? dependencyLauncher.current
       : restoredDependency?.launcher === "preview" ? previewLauncher.current : restoredLauncher.current;
-    const target = restoredBrowse && restoredSelection === restoredBrowse ? componentsLauncher.current ?? heading.current
+    const target = returnedFileMissing ? searchInput.current ?? heading.current
+      : restoredBrowse && restoredSelection === restoredBrowse ? componentsLauncher.current ?? heading.current
       : restoredSelection ? launcher ?? selectedRow.current ?? heading.current
       : openImporter ? importer.current?.querySelector("input") ?? heading.current
       : entryAssetId && assets.some(({ asset }) => asset.id === entryAssetId) ? detailHeading.current : heading.current;
@@ -99,7 +103,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     else if (restoredSource) onRestoredSource?.();
     else if (restoredBrowse) onBrowseRestored?.();
   }, [openImporter, entryAssetId, assets, restoredSelection, restoredDependency, restoredSource, restoredBrowse,
-    onRestoredSource, onRestoredDependency, onBrowseRestored]);
+    onRestoredSource, onRestoredDependency, onBrowseRestored, returnedFileMissing]);
   useLayoutEffect(() => {
     if (!revealDetail.current) return;
     revealDetail.current = false;
@@ -117,7 +121,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   }, [assets, currentType, query]);
   const explorerAssetMissing = explorerSelection && !assets.some(({ asset }) => asset.id === explorerSelection.assetId);
   const selected = visible.find(item => item.asset.id === selectedId)
-    ?? (explorerAssetMissing && selectedId === explorerSelection?.assetId ? undefined : visible[0]);
+    ?? (returnedFileMissing || (explorerAssetMissing && selectedId === explorerSelection?.assetId) ? undefined : visible[0]);
   useLayoutEffect(() => {
     if (explorerSelection === lastExplorerSelection.current) return;
     lastExplorerSelection.current = explorerSelection;
@@ -208,7 +212,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
       })}
     </div>}
     {!desktopMode && <p className="media-note">Open the desktop app to import or preview original files.</p>}
-    {explorerAssetMissing && <p className="media-note" role="status">This project file is no longer available.</p>}
+    {(explorerAssetMissing || returnedFileMissing) && <p className="media-note" role="status">This project file is no longer available.</p>}
     {assets.length === 0 ? <div className="media-empty-results">
       <p className="media-note">No assets saved in this project.</p>
       {desktopMode && !importOpen && importButton}
