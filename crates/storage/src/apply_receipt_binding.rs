@@ -225,6 +225,33 @@ fn binding_digest(binding: &VerifiedApplyReceiptV1) -> Result<String> {
     ))
 }
 
+/// Reuse the exact encoded project that the apply transaction writes to projects.
+pub(super) fn encode_result(
+    outcome: &ApplyOutcome,
+    document: &serde_json::value::RawValue,
+) -> Result<String> {
+    #[derive(Serialize)]
+    struct OriginalResult<'a> {
+        project: &'a serde_json::value::RawValue,
+        previous_revision: u64,
+        request_id: &'a str,
+        replayed: bool,
+    }
+
+    let ApplyOutcome {
+        project: _,
+        previous_revision,
+        request_id,
+        replayed,
+    } = outcome;
+    Ok(serde_json::to_string(&OriginalResult {
+        project: document,
+        previous_revision: *previous_revision,
+        request_id,
+        replayed: *replayed,
+    })?)
+}
+
 /// Serialize the binding for the same INSERT that persists this exact result text.
 pub(super) fn create_binding(
     base: &ApplyBase,

@@ -1791,7 +1791,7 @@ impl Store {
             read_verified_blob_from_root(&blob_root, &application.source_sha256, 8 * 1024 * 1024)?;
         }
         project.commit_revision(result_revision, change)?;
-        let project_json = serde_json::to_string(&project)?;
+        let project_json = serde_json::value::to_raw_value(&project)?;
         let _permit = if captured.is_some() {
             Some(admit_publication()?)
         } else {
@@ -1807,7 +1807,7 @@ impl Store {
                 project.generation.to_string(),
                 result_sql_revision,
                 project.title,
-                project_json,
+                project_json.get(),
                 project.updated_at.to_rfc3339(),
                 previous_sql_revision,
             ],
@@ -1843,7 +1843,7 @@ impl Store {
             request_id: request_id.to_owned(),
             replayed: false,
         };
-        let result_json = serde_json::to_string(&outcome)?;
+        let result_json = apply_receipt_binding::encode_result(&outcome, &project_json)?;
         let binding_json = apply_receipt_binding::create_binding(
             &base,
             request_id,

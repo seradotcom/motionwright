@@ -60,6 +60,35 @@ fn known_request() -> KnownRequest {
     }
 }
 
+#[test]
+fn new_apply_stores_the_same_project_bytes_in_the_row_and_canonical_receipt() {
+    let mut known = known_request();
+    let base = &known.original.project;
+    let request_id = r#"quoted "request" \ café"#;
+    let outcome = known
+        .store
+        .apply(
+            base.id,
+            &base.stamp(),
+            request_id,
+            &Change::RenameProject {
+                title: r#"An "exact" project \ café"#.into(),
+            },
+        )
+        .unwrap();
+    let oracle = fixture::open_v6_writer(known.store.path());
+    let (document, receipt): (String, String) = oracle
+        .query_row(
+            "SELECT p.document_json,r.result_json FROM projects p
+             JOIN receipts r ON r.project_id=p.id WHERE p.id=?1 AND r.request_id=?2",
+            params![base.id.to_string(), request_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(document, serde_json::to_string(&outcome.project).unwrap());
+    assert_eq!(receipt, serde_json::to_string(&outcome).unwrap());
+}
+
 fn reject_replaced_result(edit: impl FnOnce(&mut ApplyOutcome, &mut Store)) {
     let mut fixture = known_request();
     let mut replaced = fixture.original.clone();
