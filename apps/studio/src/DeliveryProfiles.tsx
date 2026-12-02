@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { findPartialOpacityKey, jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
+import { findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { validEditorRate } from "./timecode";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
@@ -153,7 +153,7 @@ export type DeliveryRenderResume = {
   onResumed: () => void;
 };
 
-const projectionRepairLabelsEn = { layer: "Layer", scene: "Scene" };
+const projectionRepairLabelsEn = { layer: "Layer", scene: "Scene", keyTime: "Key time" };
 
 const filmTimingText = {
   heading: "Native master exceeds the verification limit",
@@ -2189,6 +2189,9 @@ export default function DeliveryProfiles({
                         <dl className="delivery-projection-target">
                           <div><dt>{projectionRepairLabelsEn.layer}</dt><dd><bdi>{repairLayer.name}</bdi></dd></div>
                           <div><dt>{projectionRepairLabelsEn.scene}</dt><dd><bdi>{repairScene.name}</bdi></dd></div>
+                          {repairOpacityKey && <div>
+                            <dt>{projectionRepairLabelsEn.keyTime}</dt><dd>{formatSceneKeyTime(repairOpacityKey.at)}</dd>
+                          </div>}
                         </dl>
                         <button type="button" className="button delivery-projection-repair"
                           onClick={() => onOpenCanvas({ kind: "repair", sceneId: repairScene.id, sceneTime: 0,
