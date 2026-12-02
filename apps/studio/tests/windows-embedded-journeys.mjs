@@ -449,9 +449,13 @@ try {
   await button(header, "Timeline").press("Enter");
   const beforeExplorer = await savedClock.innerText();
   const projectRail = page.locator(".project-rail");
-  const openRail = button(projectRail, "Open project rail");
-  if (await openRail.isVisible()) await openRail.press("Enter");
+  const commands = button(header, "Open command palette");
+  const commandSearch = page.getByRole("combobox", { name: "Search editor commands", exact: true });
+  await commands.press("Enter");
+  await commandSearch.fill("Find in project");
+  await commandSearch.press("Enter");
   const projectSearch = projectRail.getByRole("searchbox", { name: "Find in project", exact: true });
+  await check(projectSearch).toBeFocused();
   await projectSearch.fill("studio-smoke-portrait");
   const portraitRow = button(projectRail, "Open studio-smoke-portrait.png in Media");
   await portraitRow.press("Enter");
@@ -465,6 +469,15 @@ try {
   await check(revision).toHaveText("r1");
   await projectSearch.press("Escape");
   await button(projectRail, "Collapse project rail").press("Enter");
+  await commands.press("Enter");
+  await commandSearch.fill("Open appearance settings");
+  await commandSearch.press("Enter");
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await check(settings.getByRole("combobox", { name: "Appearance", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await check(settings).toHaveCount(0);
+  await check(commands).toBeFocused();
+  await check(revision).toHaveText("r1");
   console.log("windows-studio-explorer-file=PASS");
 
   const rail = page.getByRole("separator", { name: "Resize project rail", exact: true });

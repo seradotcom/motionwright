@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
-test("palette navigates workspaces without mutating the shared project", async ({ page }) => {
+test("palette navigates workspaces without mutating the shared project", async ({ page }, info) => {
   await page.goto("/");
   const revision = await page.locator(".revision-chip").innerText();
   const projectSearch = page.getByRole("searchbox", { name: "Find in project" });
@@ -48,6 +48,7 @@ test("palette navigates workspaces without mutating the shared project", async (
   await page.getByRole("button", { name: "Hide inspector" }).click();
   await expect(inspector).toBeHidden();
   await expect(page.locator(".revision-chip")).toHaveText(revision);
+  await test.step("Open existing editor controls from command search", () => verifyEditorCommands(page, info));
 });
 
 test("global shortcut works in focused fields, and Escape restores focus", async ({ page }) => {
@@ -119,6 +120,7 @@ test("palette view actions can toggle light theme without a content edit", async
 });
 
 test("keyboard selection follows visible grouped results rather than hidden search-score order", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Open command palette" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open command palette" })).toBeEnabled();
@@ -132,6 +134,11 @@ test("keyboard selection follows visible grouped results rather than hidden sear
   await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
   await search.press("ArrowUp");
   await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await search.fill("");
+  await search.press("ArrowUp");
+  await expect(options.last()).toHaveAttribute("aria-selected", "true");
+  await expect(options.last()).toBeInViewport({ ratio: 1 });
+  await expect(search).toBeFocused();
 });
 
 test("palette footer and help stay reachable at desktop and compact viewport heights", async ({ page }) => {
@@ -153,7 +160,7 @@ test("palette footer and help stay reachable at desktop and compact viewport hei
   }
 });
 
-test("palette opens existing editor controls and keeps the active project and time", async ({ page }, info) => {
+async function verifyEditorCommands(page: Page, info: TestInfo) {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto("/");
   const launcher = page.getByRole("button", { name: "Open command palette", exact: true });
@@ -226,4 +233,4 @@ test("palette opens existing editor controls and keeps the active project and ti
   await expect(title).toBeFocused();
   await expect(clock).toHaveText(current);
   await expect(page.locator(".revision-chip")).toHaveText(revision);
-});
+}

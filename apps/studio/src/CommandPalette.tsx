@@ -37,6 +37,7 @@ export default function CommandPalette({ commands, onClose }: Props) {
   const [showGuide, setShowGuide] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLElement | null>(null);
   const restoreOrigin = useRef(true);
   const labelId = useId();
@@ -80,6 +81,8 @@ export default function CommandPalette({ commands, onClose }: Props) {
       index = (index + direction + filtered.length) % filtered.length;
       if (!filtered[index].disabled) {
         setSelectedIndex(index);
+        dialogRef.current?.ownerDocument.getElementById(optionId(filtered[index].id))
+          ?.scrollIntoView({ block: "nearest", inline: "nearest" });
         return;
       }
     }
@@ -161,7 +164,11 @@ export default function CommandPalette({ commands, onClose }: Props) {
                 aria-expanded="true"
                 aria-activedescendant={activeCommand ? optionId(activeCommand.id) : undefined}
                 value={query}
-                onChange={(event) => { setQuery(event.target.value); setSelectedIndex(0); }}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setSelectedIndex(0);
+                  if (resultsRef.current) resultsRef.current.scrollTop = 0;
+                }}
                 onKeyDown={onSearchKeyDown}
                 placeholder="Search workspace or action…"
                 autoComplete="off"
@@ -169,7 +176,7 @@ export default function CommandPalette({ commands, onClose }: Props) {
               />
               <span className="command-palette-count">{filtered.length} commands</span>
             </div>
-            <div className="command-palette-results" id={listId} role="listbox" aria-label="Editor commands">
+            <div className="command-palette-results" ref={resultsRef} id={listId} role="listbox" aria-label="Editor commands">
               {filtered.length === 0 ? (
                 <div className="command-palette-empty" role="status">
                   <Search size={20} aria-hidden="true" />
