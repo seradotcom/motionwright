@@ -482,10 +482,12 @@ pub(crate) fn reversed_protected_cut_relation<'a>(
         .iter()
         .map(|section| section.beat_id)
         .collect();
-    let mut relations = editing.relations.iter().filter(|relation| {
-        relation.kind == NarrativeRelationKind::Precedes
-            && protected.contains(&relation.from_beat_id)
-    });
+    // Both declared relation kinds put the source first. Only the direction
+    // is assessed against realized time, including for Adjacent.
+    let mut relations = editing
+        .relations
+        .iter()
+        .filter(|relation| protected.contains(&relation.from_beat_id));
     let relevant: BTreeSet<_> = relations
         .clone()
         .flat_map(|relation| [relation.from_beat_id, relation.to_beat_id])
