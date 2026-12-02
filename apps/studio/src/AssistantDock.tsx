@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Ref } from "react";
-import { ArrowDown, Download, FileUp, MessageSquareText, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowUp, Download, FileUp, MessageSquareText, X } from "lucide-react";
 import { createAssistantRequest, MAX_ASSISTANT_EXCHANGE_BYTES, readAssistantProposal } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import { seconds, type Project, type Scene } from "./types";
@@ -15,17 +16,24 @@ interface Props {
   playhead: number;
   busy: boolean;
   reviewing: boolean;
+  filesOpen: boolean;
   onClose: () => void;
-  onReview: (input: { nodeId: string | null; launcher: HTMLButtonElement; draft?: ScopedChangeDraft }) => void;
+  onOpenFiles: (launcher: HTMLButtonElement) => void;
+  onCloseFiles: () => void;
+  onReview: (input: { nodeId: string | null; launcher: HTMLButtonElement; draft?: ScopedChangeDraft; fromFiles?: boolean }) => void;
   onOpenReview: (nodeId: string | null) => void;
 }
 
 type ProposalFile = { name: string; raw: string; revision: number; nodeId: string | null };
 
-export default function AssistantDock({ project, open, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, onClose, onReview, onOpenReview }: Props) {
+export default function AssistantDock({ project, open, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
   const [intention, setIntention] = useState("");
   const [rawProposal, setRawProposal] = useState("");
+  const [requests, setRequests] = useState<Array<{ text: string; raw: string; scope: string }>>([]);
+  const filesDialog = useRef<HTMLDialogElement>(null);
+  const filesHeading = useRef<HTMLHeadingElement>(null);
+  const returnToFileAction = useRef<HTMLButtonElement | null>(null);
   const [proposalFile, setProposalFile] = useState<ProposalFile | null>(null);
   const [error, setError] = useState<{ field: "instruction" | "proposal"; message: string } | null>(null);
   const [proposalFileError, setProposalFileError] = useState<string | null>(null);
@@ -39,7 +47,29 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
   const errorId = useId();
   const instructionInput = useRef<HTMLTextAreaElement>(null);
   const proposalInput = useRef<HTMLTextAreaElement>(null);
-  const pasteExchange = useRef<HTMLDetailsElement>(null);
+  const filesTitleId = useId();
+  const instructionId = useId();
+  const pastedContentsId = useId();
+  const filesVisible = filesOpen && !reviewing;
+  useLayoutEffect(() => {
+    const dialog = filesDialog.current;
+    if (!dialog) return;
+    if (!filesOpen) returnToFileAction.current = null;
+    if (filesVisible && !dialog.open) {
+      dialog.showModal();
+      const target = returnToFileAction.current;
+      returnToFileAction.current = null;
+      if (target?.isConnected && !target.disabled) target.focus();
+      else filesHeading.current?.focus();
+    } else if (!filesVisible && dialog.open) {
+      dialog.close();
+    }
+  }, [filesOpen, filesVisible]);
+  const closeFiles = () => {
+    returnToFileAction.current = null;
+    filesDialog.current?.close();
+    onCloseFiles();
+  };
   useLayoutEffect(() => {
     if (!error) return;
     const input = error.field === "proposal" ? proposalInput.current : instructionInput.current;
@@ -53,7 +83,7 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
     ? proposalFile : null;
   useLayoutEffect(() => {
     return () => { fileRead.current = null; };
-  }, [open, reviewing, project.revision, nodeId]);
+  }, [filesVisible, project.revision, nodeId]);
   useLayoutEffect(() => {
     setProposalFileError(null);
   }, [project.revision, nodeId]);
@@ -61,32 +91,38 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
     if (!focusAcceptedFile.current) return;
     focusAcceptedFile.current = false;
     const launcher = fileReviewButton.current;
-    if (open && launcher && !launcher.disabled && document.activeElement === proposalFileButton.current) {
+    if (filesVisible && launcher && !launcher.disabled && document.activeElement === proposalFileButton.current) {
       launcher.focus({ preventScroll: true });
       launcher.scrollIntoView({ block: "center", inline: "nearest" });
     }
-  }, [open, proposalFile]);
+  }, [filesVisible, proposalFile]);
   const changeScope = (value: string) => {
     setScope(value === "selection" ? undefined : { nodeId: value === "scene" ? null : value.slice(7) });
     setError(null);
   };
-  const download = () => {
-    if (!scene || !scopeAvailable) return;
+  const scopeLabel = nodeId ? scene?.nodes.find(node => node.id === nodeId)?.name ?? "Object unavailable" : "All scene objects";
+  const prepare = () => {
+    if (!open || !scene || !scopeAvailable || !intention.trim()) return;
     setError(null);
     try {
       const raw = createAssistantRequest(project, scene, nodeId, playhead, intention);
-      const url = URL.createObjectURL(new Blob([raw], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "motionwright-assistant-request.json";
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setRequests(current => [...current, { text: intention.trim(), raw, scope: scopeLabel }]);
+      setIntention("");
+      instructionInput.current?.focus();
     } catch (reason) {
       setError({ field: "instruction", message: reason instanceof Error ? reason.message : String(reason) });
     }
   };
+  const download = (raw: string) => {
+    const url = URL.createObjectURL(new Blob([raw], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "motionwright-assistant-request.json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const loadProposalFile = async (file: File) => {
-    if (!open || !scene || !scopeAvailable || reviewing) return;
+    if (!filesVisible || !scene || !scopeAvailable) return;
     const read = Symbol();
     fileRead.current = read;
     setProposalFileError(null);
@@ -104,7 +140,8 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
       setProposalFile({ name: file.name, raw, revision: project.revision, nodeId });
     } catch (reason) {
       if (fileRead.current === read) {
-        setProposalFileError(reason instanceof Error ? reason.message : "The proposal file could not be opened.");
+        const detail = reason instanceof Error ? reason.message : "Check the file and try again.";
+        setProposalFileError("Could not open " + file.name + ". " + detail);
       }
     }
   };
@@ -117,7 +154,9 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
     if (fromFile) setProposalFileError(null);
     else setError(null);
     try {
-      onReview({ nodeId, launcher, draft: readAssistantProposal(raw, project, scene, nodeId) });
+      const draft = readAssistantProposal(raw, project, scene, nodeId);
+      returnToFileAction.current = launcher;
+      onReview({ nodeId, launcher, draft, fromFiles: true });
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
       if (fromFile) setProposalFileError(message);
@@ -125,7 +164,15 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
     }
   };
 
-  return <aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Assistant">
+  const scopePicker = scene && <label className="production-field"><span>Editing scope</span>
+          <select value={!scope ? (selectedNodeId ? "selection" : "scene") : scope.nodeId === null ? "scene" : "object:" + scope.nodeId} onChange={event => changeScope(event.target.value)}>
+            {selectedNodeId && <option value="selection">{scene.nodes.find(node => node.id === selectedNodeId)?.name ?? "Selected object"} (Canvas selection)</option>}
+            <option value="scene">All scene objects</option>
+            {scope?.nodeId && !scopeAvailable && <option value={"object:" + scope.nodeId}>Object unavailable</option>}
+            {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
+          </select>
+        </label>;
+  return <><aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Assistant">
     {showHeader && <header className="inspector-heading">
       <h2><MessageSquareText size={14} aria-hidden="true" /> Assistant</h2>
       <button type="button" className="icon-button" onClick={onClose} aria-label="Close assistant"><X size={14} aria-hidden="true" /></button>
@@ -136,35 +183,67 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
         <span>{sceneTime.toFixed(3)} s <span className="assistant-source-revision">Saved at r{project.revision}</span></span>
       </div>
       {scene.nodes.length > 0 ? <>
-        <label className="production-field"><span>Editing scope</span>
-          <select value={!scope ? (selectedNodeId ? "selection" : "scene") : scope.nodeId === null ? "scene" : "object:" + scope.nodeId} onChange={event => changeScope(event.target.value)}>
-            {selectedNodeId && <option value="selection">{scene.nodes.find(node => node.id === selectedNodeId)?.name ?? "Selected object"} (Canvas selection)</option>}
-            <option value="scene">All scene objects</option>
-            {scope?.nodeId && !scopeAvailable && <option value={"object:" + scope.nodeId}>Object unavailable</option>}
-            {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
-          </select>
-        </label>
-        <button type="button" className="button compact assistant-proposal-jump" onClick={() => {
-          if (pasteExchange.current) pasteExchange.current.open = true;
-          proposalInput.current?.focus({ preventScroll: true });
-          proposalInput.current?.scrollIntoView({ block: "center", inline: "nearest" });
-        }}><ArrowDown size={14} aria-hidden="true" /> Go to proposal JSON</button>
-        <section className="assistant-exchange-step" aria-label="Prepare context">
-        <h3>Prepare context</h3>
-        <label className="production-field"><span>Editing instruction</span>
-          <textarea ref={instructionInput} rows={3} maxLength={4000} value={intention} onChange={event => {
-            setIntention(event.target.value);
-            if (error?.field === "instruction") setError(null);
-          }} aria-invalid={error?.field === "instruction" || undefined}
+        {scopePicker}
+        <p className="production-help assistant-request-help">Prepare a request here and download it for your model.</p>
+        <ol className="assistant-requests" aria-label="Prepared requests" aria-live="polite">
+          {requests.map((request, index) => <li key={index}>
+            <span className="assistant-request-scope">{request.scope}</span>
+            <p dir="auto">{request.text}</p>
+            <button className="button compact" type="button" onClick={() => download(request.raw)}>
+              <Download size={14} aria-hidden="true" /> Download context
+            </button>
+          </li>)}
+        </ol>
+        <form className="assistant-composer-frame" onSubmit={event => { event.preventDefault(); prepare(); }}>
+          <div className="production-field">
+            <label htmlFor={instructionId}>Editing instruction</label>
+            <textarea id={instructionId} ref={instructionInput} rows={3} maxLength={4000} value={intention} onChange={event => {
+              setIntention(event.target.value);
+              if (error?.field === "instruction") setError(null);
+            }} onKeyDown={event => {
+              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              prepare();
+            }} aria-invalid={error?.field === "instruction" || undefined}
             aria-describedby={error?.field === "instruction" ? errorId : undefined}
-            placeholder="Describe the change you want to review." />
-        </label>
-        {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
-        <button type="button" className="button" disabled={!scopeAvailable || !intention.trim()} onClick={download}><Download size={14} aria-hidden="true" /> Download context</button>
-        <p className="production-help">Use the downloaded file with your chosen model.</p>
-        </section>
-        <section className="assistant-exchange-step assistant-proposal" aria-label="Review a proposal">
-          <div className="assistant-file-exchange" role="group" aria-label="Proposal file">
+            placeholder="Describe a change to the cut" />
+          </div>
+          {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
+          <button type="submit" className="button button-primary assistant-prepare-request"
+            aria-label="Prepare request" title="Prepare request" disabled={!scopeAvailable || !intention.trim()}>
+            <ArrowUp size={17} aria-hidden="true" />
+          </button>
+        </form>
+      </> : <p className="production-help">Add an object in Canvas to prepare a request.</p>}
+      <div className="production-button-row assistant-context-actions">
+        {scene.nodes.length > 0 && <button type="button" className="button compact" aria-haspopup="dialog"
+          onClick={event => onOpenFiles(event.currentTarget)}>Change files</button>}
+        <button type="button" className="button compact" disabled={busy || reviewing}
+          onClick={event => onReview({ nodeId, launcher: event.currentTarget })}>Open scoped changes</button>
+        <button type="button" className="button compact" disabled={busy || (nodeId !== null && !scopeAvailable)}
+          onClick={() => onOpenReview(nodeId)}>Review comments</button>
+      </div>
+    </div>}
+  </aside>
+    {createPortal(<dialog className="assistant-change-files" ref={filesDialog} aria-labelledby={filesTitleId}
+      onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}
+      onCancel={event => { event.preventDefault(); closeFiles(); }}>
+      <header>
+        <h2 ref={filesHeading} id={filesTitleId} tabIndex={-1}>Change files</h2>
+        <button type="button" className="button compact" onClick={closeFiles}>Done</button>
+      </header>
+      <div className="assistant-change-file-body">
+        {scene ? <div className="assistant-change-scope">
+          <strong>{scene.name}</strong>
+          <div><span>{scopeLabel}</span><span>r{project.revision}</span></div>
+        </div>
+          : <p className="production-help">Select a scene to review its changes.</p>}
+        <p className="production-help">Review changes before applying them.</p>
+        {scene?.nodes.length ? <details className="assistant-paste-exchange">
+          <summary>Change editing scope</summary>{scopePicker}
+        </details> : null}
+        <section className="assistant-exchange-step assistant-proposal" aria-label="Review changes">
+          <div className="assistant-file-exchange" role="group" aria-label="Change file">
             <input ref={proposalFileInput} type="file" accept=".json,application/json" hidden
               onChange={event => {
                 const file = event.currentTarget.files?.[0];
@@ -175,7 +254,7 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
               disabled={!scopeAvailable || reviewing}
               aria-describedby={proposalFileError ? fileErrorId : undefined}
               onClick={() => proposalFileInput.current?.click()}>
-              <FileUp size={14} aria-hidden="true" /> Open proposal file
+              <FileUp size={14} aria-hidden="true" /> Open change file
             </button>
             {proposalFileError && <p id={fileErrorId} className="production-error" role="alert">{proposalFileError}</p>}
             {proposalFile && <div className="assistant-file-candidate">
@@ -190,31 +269,27 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
                 onClick={event => review(event.currentTarget, "file")}>Review file changes</button>
             </div>}
           </div>
-          <details ref={pasteExchange} className="assistant-paste-exchange">
-            <summary>Paste proposal</summary>
+          <details className="assistant-paste-exchange">
+            <summary>Paste change text</summary>
             <div className="assistant-paste-fields" role="group" aria-label="Pasted proposal">
-              <label className="production-field"><span>Proposal JSON</span>
-                <textarea ref={proposalInput} rows={3} maxLength={128 * 1024 + 1} spellCheck={false} value={rawProposal}
+              <div className="production-field">
+                <label htmlFor={pastedContentsId}>Change file contents</label>
+                <textarea id={pastedContentsId} ref={proposalInput} rows={3} maxLength={128 * 1024 + 1} spellCheck={false} value={rawProposal}
                   onChange={event => {
                     setRawProposal(event.target.value);
                     if (error?.field === "proposal") setError(null);
                   }} aria-invalid={error?.field === "proposal" || undefined}
                   aria-describedby={error?.field === "proposal" ? errorId : undefined}
-                  placeholder="Paste a scoped text or transform proposal." />
-              </label>
+                  placeholder="Paste the JSON from your change file." />
+              </div>
               {error?.field === "proposal" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
               <button type="button" className={currentFile ? "button" : "button button-primary"}
                 disabled={busy || reviewing || !scopeAvailable || !rawProposal.trim()}
-                onClick={event => review(event.currentTarget, "paste")}>Review proposal</button>
+                onClick={event => review(event.currentTarget, "paste")}>Review pasted changes</button>
             </div>
           </details>
         </section>
-      </> : <p className="production-help">Add an object in Canvas to prepare a proposal.</p>}
-      <div className="production-button-row">
-        <button type="button" className="button" disabled={busy || reviewing} onClick={event => onReview({ nodeId, launcher: event.currentTarget })}>Open scoped changes</button>
-        <button type="button" className="button" disabled={busy || (nodeId !== null && !scopeAvailable)}
-          onClick={() => onOpenReview(nodeId)}>Review comments</button>
       </div>
-    </div>}
-  </aside>;
+    </dialog>, document.body)}
+  </>;
 }

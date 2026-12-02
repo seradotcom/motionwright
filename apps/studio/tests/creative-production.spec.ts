@@ -1,6 +1,6 @@
 import { openProductionTool } from "./support/productionTools";
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 test("creative workstation adds an editable component and commits a scoped proposal once",async({page},testInfo)=>{
   await page.goto("/");
@@ -157,8 +157,22 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const programAssistant = page.getByRole("region", { name: "Program preview", exact: true })
     .getByRole("button", { name: "Assistant for Program", exact: true });
   const coldDock = page.getByRole("complementary", { name: "Assistant", exact: true });
-  const coldPaste = coldDock.getByLabel("Proposal JSON");
+  const programFiles = page.getByRole("region", { name: "Program preview", exact: true })
+    .getByRole("button", { name: "Change files", exact: true });
+  const files = page.getByRole("dialog", { name: "Change files", exact: true });
+  const paste = files.getByRole("textbox", { name: "Change file contents", exact: true });
+  const requestReview = files.getByRole("button", { name: "Review pasted changes", exact: true });
+  const openPaste = async (launcher: Locator) => {
+    await launcher.press("Enter");
+    await expect(files.getByRole("heading", { name: "Change files", exact: true })).toBeFocused();
+    if (!await paste.isVisible()) await files.getByText("Paste change text", { exact: true }).press("Enter");
+  };
   const coldRevision = await page.locator(".command-bar .revision-chip").innerText();
+  await programFiles.press("Enter");
+  await expect(files).toBeVisible();
+  await files.getByRole("button", { name: "Done", exact: true }).press("Enter");
+  await expect(programFiles).toBeFocused();
+  await expect(coldDock).toBeHidden();
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: width === 320 ? 720 : 844 });
     await expect(programAssistant).toBeInViewport({ ratio: 1 });
@@ -175,19 +189,26 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
     const programBounds = (await program.boundingBox())!;
     const dockBounds = (await coldDock.boundingBox())!;
     expect(dockBounds.y + 1).toBeGreaterThanOrEqual(programBounds.y + programBounds.height);
-    await coldDock.getByRole("button", { name: "Go to proposal JSON", exact: true }).press("Enter");
-    await expect(coldPaste).toBeFocused();
-    await expect(coldPaste).toBeInViewport({ ratio: 1 });
-    await expect(coldDock.getByRole("button", { name: "Review proposal", exact: true })).toBeInViewport({ ratio: 1 });
-    if (width === 320) await page.screenshot({ path: info.outputPath("assistant-proposal-entry-320.png") });
-    if (width === 320) await coldPaste.fill("{");
-    else await expect(coldPaste).toHaveValue("{");
-    await coldPaste.press("Escape");
+    await openPaste(programFiles);
+    const done = files.getByRole("button", { name: "Done", exact: true });
+    await expect(done).toBeInViewport({ ratio: 1 });
+    expect((await done.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await expect(paste).toBeInViewport({ ratio: 1 });
+    await expect(requestReview).toBeInViewport({ ratio: 1 });
+    if (width === 320) await page.screenshot({ path: info.outputPath("assistant-change-files-320.png") });
+    if (width === 320) await paste.fill("{");
+    else await expect(paste).toHaveValue("{");
+    await paste.press("Escape");
+    await expect(programFiles).toBeFocused();
+    await expect(coldDock).toBeVisible();
+    await coldDock.press("Escape");
     await expect(programAssistant).toBeFocused();
   }
   await programAssistant.press("Enter");
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(coldRevision);
-  await coldDock.getByLabel("Editing instruction").fill("Make the existing statement shorter.");
+  const coldInstruction = coldDock.getByLabel("Editing instruction");
+  await coldInstruction.fill("Make the existing statement shorter.");
+  await coldInstruction.press("Enter");
   const [coldDownload] = await Promise.all([
     page.waitForEvent("download"),
     coldDock.getByRole("button", { name: "Download context", exact: true }).click(),
@@ -197,18 +218,20 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const coldRequest = JSON.parse(await readFile(coldPath, "utf8"));
   const statement = coldRequest.scope.find((node: { kind: string }) => node.kind === "text");
   expect(statement).toBeDefined();
-  await coldDock.getByLabel("Proposal JSON").fill(JSON.stringify({
+  await openPaste(programFiles);
+  await paste.fill(JSON.stringify({
     schema: "motionwright.assistant-proposal/1", source: coldRequest.source, rationale: "Review a shorter statement.",
     edits: [{ kind: "text", node_id: statement.id, text: "A short statement." }],
   }));
-  await coldDock.getByRole("button", { name: "Review proposal", exact: true }).click();
+  await requestReview.press("Enter");
   const coldReview = page.getByRole("region", { name: "Proposal review", exact: true });
   await coldReview.getByRole("button", { name: "Return to editor", exact: true }).press("Enter");
-  await expect(programAssistant).toBeFocused();
+  await expect(programFiles).toBeFocused();
+  await expect(coldDock).toBeVisible();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(coldRevision);
-  await programAssistant.press("Enter");
-  await expect(coldPaste).toHaveValue(/A short statement\./);
-  await coldDock.getByRole("button", { name: "Review proposal", exact: true }).click();
+  await openPaste(programFiles);
+  await expect(paste).toHaveValue(/A short statement\./);
+  await requestReview.press("Enter");
   await page.getByRole("button", { name: "Preview scoped changes", exact: true }).click();
   const coldComposition = page.getByRole("img", { name: "After scoped changes", exact: true });
   await expect(coldComposition).toBeVisible();
@@ -243,10 +266,15 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await page.keyboard.press("Tab");
   await expect.poll(() => dock.evaluate(panel => panel.contains(document.activeElement))).toBe(true);
   await expect(dock.getByLabel("Editing scope")).toHaveValue("selection");
-  await dock.getByLabel("Editing instruction").fill("Shorten the body copy.");
+  const instruction = dock.getByLabel("Editing instruction");
+  await instruction.fill("Shorten the body copy.");
+  await instruction.press("End");
+  await instruction.press("Shift+Enter");
+  await expect(instruction).toHaveValue("Shorten the body copy.\n");
+  await instruction.press("Enter");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    dock.getByRole("button", { name: "Download context", exact: true }).click(),
+    dock.getByRole("button", { name: "Download context", exact: true }).last().click(),
   ]);
   const path = await download.path();
   if (!path) throw new Error("Missing assistant context download");
@@ -265,42 +293,49 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
       { kind: "transform", node_id: target.id, transform: { ...target.transform, x: target.transform.x + 10 } },
     ],
   };
-  await dock.getByRole("button", { name: "Go to proposal JSON", exact: true }).press("Enter");
-  const paste = dock.getByLabel("Proposal JSON");
-  const requestReview = dock.getByRole("button", { name: "Review proposal", exact: true });
+  const dockFiles = dock.getByRole("button", { name: "Change files", exact: true });
+  await openPaste(dockFiles);
   const revisionBeforeDismissal = await page.locator(".command-bar .revision-chip").innerText();
   const retainedPaste = JSON.stringify(proposal);
   await paste.fill(retainedPaste);
   await paste.press("Escape");
+  await expect(dockFiles).toBeFocused();
+  await dock.press("Escape");
   await expect(inspectorTab).toBeFocused();
   await expect(inspectorTab).toHaveAttribute("aria-selected", "true");
   await expect(dock).toBeHidden();
   await page.screenshot({ path: info.outputPath("assistant-return-to-inspector.png") });
   await inspectorTab.press("ArrowRight");
+  await openPaste(dockFiles);
   await expect(paste).toHaveValue(retainedPaste);
+  await files.getByRole("button", { name: "Done", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Close assistant", exact: true }).press("Enter");
   await expect(inspectorTab).toBeFocused();
   await inspectorTab.press("ArrowRight");
+  await openPaste(dockFiles);
   await expect(paste).toHaveValue(retainedPaste);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revisionBeforeDismissal);
   await paste.fill(JSON.stringify({ ...proposal, source: { ...request.source, revision: request.source.revision - 1 } }));
   await requestReview.click();
-  await expect(dock.getByRole("alert")).toContainText("different project, branch, scene or revision");
+  await expect(files.getByRole("group", { name: "Pasted proposal" }).getByRole("alert"))
+    .toContainText("different project, branch, scene or revision");
   await expect(paste).toHaveAttribute("aria-invalid", "true");
   await expect(paste).toHaveAccessibleDescription(/different project, branch, scene or revision/);
   await paste.fill(retainedPaste);
-  const openFile = dock.getByRole("button", { name: "Open proposal file", exact: true });
+  const openFile = files.getByRole("button", { name: "Open change file", exact: true });
   const [fileChooser] = await Promise.all([page.waitForEvent("filechooser"), openFile.press("Enter")]);
   const staleFile = JSON.stringify({ ...proposal, source: { ...request.source, revision: request.source.revision - 1 } });
   await fileChooser.setFiles({ name: "older-proposal.json", mimeType: "application/json", buffer: Buffer.from(staleFile) });
-  await expect(dock.getByRole("alert")).toContainText("different project, branch, scene or revision");
+  await expect(files.getByRole("group", { name: "Change file" }).getByRole("alert"))
+    .toContainText("different project, branch, scene or revision");
   await expect(openFile).toBeFocused();
   await expect(paste).toHaveValue(retainedPaste);
   await expect(paste).not.toHaveAttribute("aria-invalid");
   await paste.fill(JSON.stringify({ ...proposal, edits: [{ ...proposal.edits[0], node_id: "other-object" }] }));
   await requestReview.click();
-  await expect(dock.getByRole("group", { name: "Pasted proposal", exact: true }).getByRole("alert"))
+  await expect(files.getByRole("group", { name: "Pasted proposal", exact: true }).getByRole("alert"))
     .toContainText("outside the selected scope");
+  await files.getByRole("button", { name: "Done", exact: true }).press("Enter");
 
   const review = page.getByRole("region", { name: "Proposal review", exact: true });
   await dock.getByRole("button", { name: "Open scoped changes", exact: true }).click();
@@ -315,24 +350,29 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
       await page.getByRole("button", { name: "Show inspector", exact: true }).click();
     }
     await inspectorTab.press("ArrowRight");
+    await openPaste(dockFiles);
     await paste.fill(rawProposal);
     await requestReview.press("Enter");
     await expect(review.getByRole("heading", { name: "Proposal review", exact: true })).toBeFocused();
     if (width === 390) await expect(inspectorTab).toBeHidden();
     await returnToEditor.press("Enter");
-    await expect(inspectorTab).toBeFocused();
-    await expect(inspectorTab).toHaveAttribute("aria-selected", "true");
-    await inspectorTab.press("ArrowRight");
+    await expect(dockFiles).toBeFocused();
+    await expect(assistantTab).toHaveAttribute("aria-selected", "true");
+    await openPaste(dockFiles);
     await expect(paste).toHaveValue(rawProposal);
     await paste.press("Escape");
+    await expect(dockFiles).toBeFocused();
+    await dock.press("Escape");
+    await expect(inspectorTab).toBeFocused();
   }
   await assistant.click();
+  await openPaste(dockFiles);
   await expect(paste).toHaveValue(rawProposal);
   await requestReview.press("Enter");
   await returnToEditor.press("Enter");
-  await expect(assistant).toBeFocused();
+  await expect(dockFiles).toBeFocused();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revisionBeforeDismissal);
-  await assistant.press("Enter");
+  await openPaste(dockFiles);
   await expect(paste).toHaveValue(rawProposal);
   await requestReview.click();
   await expect(review.getByRole("heading", { name: "Proposal review", exact: true })).toBeFocused();
@@ -340,7 +380,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(reviewSource).toContainText("ProductHeroReveal / body");
   await expect(reviewSource).toContainText("1.250 s");
   await review.getByLabel("Comparison playhead").press("Home");
-  await review.getByRole("button", { name: "Back to Assistant", exact: true }).click();
+  await review.getByRole("button", { name: "Back to Change files", exact: true }).click();
   await expect(requestReview).toBeFocused();
   await expect(paste).toHaveValue(rawProposal);
   await expect(dock.getByLabel("Editing scope")).toHaveValue("selection");
@@ -405,7 +445,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
 
   await page.getByLabel("Motion playhead", { exact: true }).fill("1.5");
   const savedRevision = await page.locator(".command-bar .revision-chip").innerText();
-  await assistant.click();
+  if (!await dock.isVisible()) await assistant.click();
   await dock.getByLabel("Editing scope").selectOption("object:" + target.id);
   await dock.getByRole("button", { name: "Review comments", exact: true }).click();
   await expect(page.getByLabel("Review resource scope")).toHaveValue("object");
