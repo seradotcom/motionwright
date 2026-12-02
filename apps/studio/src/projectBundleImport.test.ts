@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
+import { importProjectBundle } from "./api";
 import {
   BUNDLE_IMPORT_PREFIX, checkedBundlePlan, discardBundleImportCopy, importBundleWithRetainedPlan, PortableImportGrantError,
   readBundleImports, recoverRetainedBundleImport,
 } from "./projectBundleImport";
 import type { ProjectionRevision } from "./projectMutation";
 import type { PortableBundlePlan } from "./types";
+
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
 function memory() {
   const entries = new Map<string, string>();
@@ -24,6 +28,30 @@ const project = { project_id: projectId, generation, revision: "7" };
 const committed = { operation_id: operationId, project_id: projectId, generation, fingerprint: plan.fingerprint };
 
 describe("portable import continuity and readonly reconciliation", () => {
+
+  it("binds the import grant to the exact inspected fingerprint and path", async () => {
+    const path = '/portable/Edición "original".motionwright';
+    const expectedSubject = "portable-import:v1:b3965cce296081ec8f2d5d400320800a3470d56e78683df37a179942c7954802";
+    const token = "55555555-5555-4555-8555-555555555555";
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    invokeMock.mockResolvedValueOnce({ token }).mockResolvedValueOnce(project);
+    const beforeDispatch = vi.fn(() => expect(invokeMock).toHaveBeenCalledTimes(1));
+    try {
+      await expect(importProjectBundle(path, plan.fingerprint, beforeDispatch)).resolves.toEqual(project);
+      expect(invokeMock).toHaveBeenNthCalledWith(1, "issue_effect_grant", {
+        request: {
+          effect: "import_local", project_id: null, generation: null, revision: null,
+          subject: expectedSubject,
+        },
+      });
+      expect(invokeMock).toHaveBeenNthCalledWith(2, "import_project_bundle", {
+        request: { path, fingerprint: plan.fingerprint, effect_grant: token },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      invokeMock.mockReset();
+    }
+  });
   it("retains the exact inspection before dispatch and removes it only after explicit admission", async () => {
     const storage = memory();
     const dispatch = vi.fn(async (path: string, fingerprint: string) => {

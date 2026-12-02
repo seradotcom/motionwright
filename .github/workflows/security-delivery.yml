@@ -615,7 +615,7 @@ jobs:
             "$budget_test" -- --exact --test-threads=1 2>&1 | tee "$log"
           grep -F "test $budget_test ... ok" "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
-      - name: Target style, governance, and claim locks during branch merge
+      - name: Target style, governance, brief, claim, and source locks during branch merge
         if: runner.os == 'Linux' && inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'motion-cancel'
         shell: bash
         run: |
@@ -625,13 +625,26 @@ jobs:
           cases=(
             branch_merge_respects_target_visual_language_and_governance_locks
             branch_merge_preserves_current_brief_and_claim_source_locks
+            branch_merge_respects_target_native_source_content_locks
           )
           cargo test --locked --jobs 2 -p motionwright-domain --test history -- \
             --exact --test-threads=1 "${cases[@]}" 2>&1 | tee "$log"
           for case in "${cases[@]}"; do
             grep -F "test $case ... ok" "$log"
           done
-          grep -F '2 passed; 0 failed; 0 ignored;' "$log"
+          grep -F "${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Verify the inspected portable import grant
+        if: runner.os == 'Linux' && inputs.verification_scope == 'desktop-compile' && inputs.interchange_case == 'portable-project'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cargo check --locked --jobs 2 -p motionwright-service --example studio_review_session
+          case=effect_grants::tests::project_import_is_the_only_supported_unscoped_grant
+          log="$RUNNER_TEMP/portable-import-grant-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          cargo test --locked --jobs 2 -p motionwright-desktop "$case" -- --exact --test-threads=1 2>&1 | tee "$log"
+          grep -F "test $case ... ok" "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
       - name: Clippy desktop boundary
         run: cargo clippy --locked --jobs 2 -p motionwright-desktop --keep-going --all-targets -- -D warnings
 
