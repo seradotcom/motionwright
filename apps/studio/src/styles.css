@@ -5365,8 +5365,26 @@ select:focus {
   display: block;
 }
 .delivery-projection-diagnostics,
-.delivery-projection-repair {
+.delivery-projection-repair,
+.delivery-projection-target {
   grid-column: 2;
+}
+.delivery-projection-target {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.delivery-projection-target > div {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  gap: 8px;
+}
+.delivery-projection-target dt { color: var(--muted); }
+.delivery-projection-target dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 .delivery-projection-repair {
   justify-self: start;
