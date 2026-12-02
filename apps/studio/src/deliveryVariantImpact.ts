@@ -9,6 +9,9 @@ export type VariantBaseline = "saved" | "parent";
 export type VariantComparisonState =
   "NO_BASELINE" | "CHANGES_NEED_REVIEW" | "NO_FIELD_DIFFERENCES" | "UNRESOLVED";
 
+interface VariantCutScene { id: string; name: string; }
+export interface VariantCutOrder { total: number; before: VariantCutScene[]; after: VariantCutScene[]; }
+
 export interface VariantImpactChange {
   field: string;
   label: string;
@@ -16,6 +19,7 @@ export interface VariantImpactChange {
   after: string;
   impacts: VariantImpact[];
   note: string;
+  cutOrder?: VariantCutOrder;
 }
 
 export interface VariantImpactReport {
@@ -38,6 +42,11 @@ const MAX_PROFILES=128, MAX_SCENES=512, MAX_TEXT_NODES=2048;
 const MAX_OVERRIDES=512, MAX_NOTES=256;
 const ORDER:VariantImpact[]=["picture","sound","captions","master","editorial"];
 const INT=/^[0-9]{1,18}$/;
+const variantSourceCopyEn = {
+  noParent: "None",
+  missingProfile: "Missing source profile",
+  missingScene: "Missing source scene",
+} as const;
 
 function rate(time:RationalTime):string {
   if(!time || !INT.test(time.num) || !INT.test(time.den))
@@ -65,7 +74,7 @@ function selected(project:Project,profile:DeliverableProfile):string[] {
 }
 function sceneSummary(project:Project,ids:string[]):string {
   const sceneName=new Map(project.scenes.map(scene=>[scene.id,scene.name]));
-  const names=ids.slice(0,3).map(id=>asLabel(sceneName.get(id)??"Missing source scene",35));
+  const names=ids.slice(0,3).map(id=>asLabel(sceneName.get(id)??variantSourceCopyEn.missingScene,35));
   return ids.length+" of "+project.scenes.length+" source scenes"+
     (names.length ? "\n"+names.join(", ")+(ids.length>3?", and "+(ids.length-3)+" more":"") : "");
 }
@@ -201,12 +210,25 @@ export function inspectVariantImpact(
     labeled("source_revision","Recorded source revision",editorial,
       "Historical snapshot metadata; not an automatically validated branch.",
       v=>v===null?"Unspecified":"r"+String(v));
-    labeled("parent_profile_id","Parent lineage",editorial,
-      "Change in ancestry needs independent source/provenance review.",formatValue);
-    addArray("included_scene_ids","Source scene selection",
-      selected(project,baseline),selected(project,candidate),
-      audiovisual,"Revalidate scene timing, transcript rebasing, music and native master.",
-      ids=>sceneSummary(project,ids));
+    if (baseline.parent_profile_id !== candidate.parent_profile_id) {
+      const parentName = (id: string | null) => id === null ? variantSourceCopyEn.noParent : knownProfiles.get(id)?.name ?? variantSourceCopyEn.missingProfile;
+      changes.push({
+        field:"parent_profile_id",label:"Parent lineage",
+        before:parentName(baseline.parent_profile_id),after:parentName(candidate.parent_profile_id),impacts:editorial,
+        note:"Change in ancestry needs independent source/provenance review.",
+      });
+    }
+    const beforeCut=selected(project,baseline),afterCut=selected(project,candidate);
+    if(!arraysEqual(beforeCut,afterCut)) {
+      const sceneNames=new Map(project.scenes.map(scene=>[scene.id,scene.name]));
+      const ordered=(ids:string[])=>ids.map(id=>({id,name:sceneNames.get(id)??variantSourceCopyEn.missingScene}));
+      changes.push({
+        field:"included_scene_ids",label:"Source scene selection",
+        before:sceneSummary(project,beforeCut),after:sceneSummary(project,afterCut),impacts:audiovisual,
+        note:"Revalidate scene timing, transcript rebasing, music and native master.",
+        cutOrder:{total:project.scenes.length,before:ordered(beforeCut),after:ordered(afterCut)},
+      });
+    }
     addArray("protected_scene_ids","Protected source scenes",
       baseline.protected_scene_ids,candidate.protected_scene_ids,
       editorial,"Confirm intended protected narrative coverage.",
