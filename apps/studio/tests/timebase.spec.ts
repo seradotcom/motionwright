@@ -24,8 +24,9 @@ test("the design preview follows elapsed time when a playback update is delayed"
   await page.clock.install({ time: new Date(epoch) });
   await page.goto("/");
   const timeline = page.getByRole("region", { name: "Timeline", exact: true });
-  const play = timeline.getByRole("button", { name: "Play design preview", exact: true });
-  const pause = timeline.getByRole("button", { name: "Pause design preview", exact: true });
+  const program = page.getByRole("region", { name: "Program preview", exact: true });
+  const play = program.getByRole("button", { name: "Play design preview", exact: true });
+  const pause = program.getByRole("button", { name: "Pause design preview", exact: true });
   const timecode = timeline.locator(".timeline-header .timecode");
   await expect(play).toBeVisible();
   await page.clock.pauseAt(new Date(epoch + 60_000));

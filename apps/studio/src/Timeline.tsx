@@ -46,6 +46,26 @@ const touchSeekThreshold = 8;
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return <button type="button" className="icon-button" aria-label={label} title={label} onClick={onClick}>{children}</button>;
 }
+type EditorPlaybackProps = {
+  playing: boolean;
+  togglePlayback: () => void;
+  stepFrame: (direction: -1 | 1) => void;
+};
+
+export function EditorPlaybackControls({ playing, togglePlayback, stepFrame, inProgram = false }: EditorPlaybackProps & { inProgram?: boolean }) {
+  const playLabel = playing ? "Pause design preview" : "Play design preview";
+  const playbackIcon = playing ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />;
+  return <div className={"editor-playback-controls" + (inProgram ? " program-playback-controls" : "")}
+    role="group" aria-label="Editorial playback">
+    <IconButton label="Step back one frame" onClick={() => stepFrame(-1)}><SkipBack size={15} aria-hidden="true" /></IconButton>
+    {inProgram ? <button type="button" className="button button-primary program-play-button"
+      aria-label={playLabel} title={playLabel} onClick={togglePlayback}>
+      {playbackIcon}<span>{playing ? "Pause design" : "Play design"}</span>
+    </button> : <IconButton label={playLabel} onClick={togglePlayback}>{playbackIcon}</IconButton>}
+    <IconButton label="Step forward one frame" onClick={() => stepFrame(1)}><SkipForward size={15} aria-hidden="true" /></IconButton>
+  </div>;
+}
+
 type PlayheadEdge = "left" | "right";
 const timelineCopyEn = {
   fit: "Fit project",
@@ -226,6 +246,7 @@ export default function Timeline({
   refreshMarkerProject,
   commitSceneTiming,
   desktopMode,
+  playbackInProgram = false,
   playing,
   togglePlayback,
   stepFrame,
@@ -253,6 +274,7 @@ export default function Timeline({
   commitSceneTiming: (project: Project, change: SceneTimingChange, requestId: string) => Promise<Project>;
   desktopMode: boolean;
   assistantReferences?: boolean;
+  playbackInProgram?: boolean;
   playing: boolean;
   togglePlayback: () => void;
   stepFrame: (direction: -1 | 1) => void;
@@ -745,15 +767,7 @@ export default function Timeline({
           )}
         </div>
         <div className="timeline-transport">
-          <IconButton label="Step back one frame" onClick={() => stepFrame(-1)}>
-            <SkipBack size={13} />
-          </IconButton>
-          <IconButton label={playing ? "Pause design preview" : "Play design preview"} onClick={togglePlayback}>
-            {playing ? <Pause size={13} /> : <Play size={13} />}
-          </IconButton>
-          <IconButton label="Step forward one frame" onClick={() => stepFrame(1)}>
-            <SkipForward size={13} />
-          </IconButton>
+          {!playbackInProgram && <EditorPlaybackControls playing={playing} stepFrame={stepFrame} togglePlayback={togglePlayback} />}
           <button
             type="button"
             className="button compact"

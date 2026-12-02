@@ -263,6 +263,9 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   }));
   await requestReview.press("Enter");
   const coldReview = page.getByRole("region", { name: "Proposal review", exact: true });
+  const timelineTransport = page.getByRole("region", { name: "Timeline", exact: true })
+    .getByRole("group", { name: "Editorial playback", exact: true });
+  await expect(timelineTransport.getByRole("button", { name: "Play design preview", exact: true })).toBeVisible();
   await coldReview.getByRole("button", { name: "Return to editor", exact: true }).press("Enter");
   await expect(programFiles).toBeFocused();
   await expect(coldDock).toBeVisible();

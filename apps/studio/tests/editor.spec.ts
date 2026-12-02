@@ -298,16 +298,25 @@ test("beat and cue selection share scene and playhead without mutating project s
 });
 
 test("design preview transport steps and plays without claiming a project edit", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const timelineTimecode = page.locator(".timeline-header .timecode");
   const revision = await page.locator(".revision-chip").first().innerText();
 
-  await page.getByRole("button", { name: "Step forward one frame", exact: true }).click();
+  const program = page.getByRole("region", { name: "Program preview", exact: true });
+  const transport = program.getByRole("group", { name: "Editorial playback", exact: true });
+  await transport.getByRole("button", { name: "Step forward one frame", exact: true }).press("Enter");
   await expect(timelineTimecode).toHaveText("00:00:01");
+  await expect(program.getByRole("timer", { name: "Program timecode", exact: true })).toHaveText("00:00:01");
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  await expect(timeline.getByRole("group", { name: "Editorial playback", exact: true })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Play design preview", exact: true }).click();
+  await transport.getByRole("button", { name: "Play design preview", exact: true }).press("Space");
   await expect.poll(async () => timelineTimecode.innerText()).not.toBe("00:00:01");
-  await page.getByRole("button", { name: "Pause design preview", exact: true }).click();
+  const pause = transport.getByRole("button", { name: "Pause design preview", exact: true });
+  await expect(pause).toBeFocused();
+  await pause.press("Space");
+  await expect(transport.getByRole("button", { name: "Play design preview", exact: true })).toBeFocused();
 
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 });
