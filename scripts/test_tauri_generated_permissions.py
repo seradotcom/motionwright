@@ -126,6 +126,7 @@ REAL_COMMANDS = (
     "export_native_capsule_source",
     "native_hyperframes_source",
     "render_hyperframes_source",
+    "hyperframes_render_admission",
     "hyperframes_render_history",
     "read_original_hyperframes_render",
     "observe_original_hyperframes_job",
