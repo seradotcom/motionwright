@@ -150,7 +150,7 @@ export function mltDissolveCut(project: Project, profile: DeliverableProfile) {
   return ids.map(id => scenes.get(id)!);
 }
 
-function validateMltDissolveCut(project: Project, profile: DeliverableProfile, dissolve: MltDissolveIntent) {
+export function validateMltDissolveCut(project: Project, profile: DeliverableProfile, dissolve: MltDissolveIntent) {
   const cut = mltDissolveCut(project, profile);
   const edge = cut.findIndex((outgoing, index) => outgoing.id.toLowerCase() === dissolve.outgoing_scene_id.toLowerCase()
     && cut[index + 1]?.id.toLowerCase() === dissolve.incoming_scene_id.toLowerCase());
