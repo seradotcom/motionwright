@@ -683,6 +683,13 @@ export function PreviewSurface({
     const start = seconds(candidate.start);
     return start > playhead ? Math.min(next, start) : next;
   }, Infinity) : Infinity;
+  const hasNextScene = Number.isFinite(nextSceneAt);
+  const selectedSceneAt = scene ? seconds(scene.start) : null;
+  const showSelectedScene = selectedSceneAt !== null && selectedSceneAt !== nextSceneAt;
+  const showSceneAt = (at: number) => {
+    onSeek(at);
+    previewPane.current?.focus({ preventScroll: true });
+  };
   const sourceLabel = showingAv ? (nativeAv?.reviewOnly ? "Captioned MP4" : "Verified H.264/AAC master")
     : showingWindow ? "Native window preview"
       : showingNative ? "Verified native PNG"
@@ -862,11 +869,13 @@ export function PreviewSurface({
               ) : (
                 <>
                   <h3>No picture at this time</h3>
-                  {Number.isFinite(nextSceneAt) && <span>Next scene at {formatTime(nextSceneAt, rate, mode)}</span>}
-                  {scene && <button type="button" className="button compact" onClick={() => {
-                    onSeek(seconds(scene.start));
-                    previewPane.current?.focus({ preventScroll: true });
-                  }}>Go to selected scene</button>}
+                  {hasNextScene && <span>Next scene at {formatTime(nextSceneAt, rate, mode)}</span>}
+                  {(hasNextScene || showSelectedScene) && <div className="program-gap-actions">
+                    {hasNextScene && <button type="button" className="button button-primary compact"
+                      onClick={() => showSceneAt(nextSceneAt)}>Go to next scene</button>}
+                    {showSelectedScene && <button type="button" className="button compact"
+                      onClick={() => showSceneAt(selectedSceneAt)}>Go to selected scene</button>}
+                  </div>}
                 </>
               )}
             </div>

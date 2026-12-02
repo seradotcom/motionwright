@@ -73,6 +73,19 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
     await address.press("Enter");
   }
 
+  const gapCard = program.locator(".safe-frame");
+  const nextPicture = gapCard.getByRole("button", { name: "Go to next scene", exact: true });
+  const returnFromFrame = gapCard.getByRole("button", { name: "Go to selected scene", exact: true });
+  const workingScene = page.locator(".timeline-selection-context strong");
+  await seek("0s");
+  await expect(source).toHaveText("No picture");
+  await expect(program.getByText("Next scene at 00:00:12", { exact: true })).toBeVisible();
+  await expect(nextPicture).toBeVisible();
+  await expect(returnFromFrame).toHaveCount(0);
+  await nextPicture.press("Enter");
+  await expect(program).toBeFocused();
+  await expect(timecode).toHaveText("00:00:12");
+
   await seek("00:07:17");
   await expect(timecode).toHaveText("00:07:17");
   await expect(source).toHaveText("Design representation");
@@ -86,16 +99,28 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   await expect(nextScene).toBeVisible();
   await expect(program.locator(".frame-meta")).toHaveCount(0);
   await expect(scope.getByLabel("Measured voice track Voice tail", { exact: true })).toBeVisible();
-  const returnFromFrame = program.locator(".safe-frame").getByRole("button", { name: "Go to selected scene", exact: true });
-  for (const width of [320, 390, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
+  for (const [width, height] of [[320, 568], [390, 844], [768, 800], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await expect(nextPicture).toBeInViewport({ ratio: 1 });
     await expect(returnFromFrame).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => gapCard.evaluate(card => card.scrollWidth <= card.clientWidth + 1
+      && card.scrollHeight <= card.clientHeight + 1)).toBe(true);
+    if (width <= 390) {
+      for (const action of [nextPicture, returnFromFrame]) {
+        expect((await action.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      }
+    }
   }
   await page.setViewportSize({ width: 390, height: 900 });
   await program.screenshot({ path: info.outputPath("program-picture-gap-390.png") });
   await program.getByRole("button", { name: "Go to selected scene", exact: true }).press("Enter");
   await expect(program).toBeFocused();
   await expect(timecode).toHaveText("00:00:12");
+  await seek("7.6s");
+  await nextPicture.press("Enter");
+  await expect(program).toBeFocused();
+  await expect(timecode).toHaveText("00:16:00");
+  await expect(workingScene).toHaveText(last.name);
 
   await seek("00:27:29");
   await expect(timecode).toHaveText("00:27:29");
@@ -107,17 +132,20 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   await expect(timecode).toHaveText("00:29:00");
   await expect(source).toHaveText("No picture");
   await expect(program.getByText(/^Next scene at /)).toHaveCount(0);
+  await expect(nextPicture).toHaveCount(0);
+  await expect(returnFromFrame).toBeVisible();
   await seek("32s");
   await expect(timecode).toHaveText("00:32:00");
   await expect(source).toHaveText("No picture");
   await seek("7.6s");
   await expect(source).toHaveText("No picture");
   await expect(program.locator(".frame-meta")).toHaveCount(0);
-  await program.getByRole("button", { name: "Go to selected scene", exact: true }).press("Enter");
+  await expect(returnFromFrame).toHaveCount(0);
+  await nextPicture.press("Enter");
   await expect(program).toBeFocused();
   await expect(timecode).toHaveText("00:16:00");
 
-  const workingScene = page.locator(".timeline-selection-context strong");
+
   await expect(workingScene).toHaveText(last.name);
   const ruler = await scope.locator(".ruler").boundingBox();
   if (!ruler) throw new Error("The Timeline ruler is unavailable.");
