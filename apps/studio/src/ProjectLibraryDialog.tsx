@@ -49,7 +49,7 @@ export interface ProjectLibraryDialogProps {
 
 type BundleAction = "inspect" | "import" | "recover" | PortableProjectSourceKind;
 type Opening = { kind: "open"; projectId: string; title: string } | { kind: "create" } | { kind: "recover"; title: string }
-  | { kind: "bundle"; action: BundleAction; title: string };
+  | { kind: "bundle"; action: BundleAction; title: string; recoveryKey?: string };
 type PageFailure = { message: string; cursor: ProjectLibraryCursor | null; append: boolean };
 
 function errorMessage(reason: unknown): string {
@@ -57,6 +57,11 @@ function errorMessage(reason: unknown): string {
 }
 
 const projectLibraryCopy = {
+  importRecoveryHelp: "Check whether Studio saved the original import. If it did, the project opens at its latest saved revision.",
+  importRecoverySearching: "Checking original import…",
+  importRecoveryUnconfirmed: "No saved result was found. The import remains unconfirmed.",
+  importRecoveryError: "Could not check the original import. ",
+  importCopyDetails: "Copy details",
   locale: "en",
   details: "Project details",
   projectId: "Project ID",
@@ -139,6 +144,7 @@ export function ProjectLibraryDialog({
   const [opening, setOpening] = useState<Opening | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [closeNotice, setCloseNotice] = useState<string | null>(null);
+  const [bundleRecoveryResults, setBundleRecoveryResults] = useState<Record<string, { message: string; error?: true }>>({});
   const [newTitle, setNewTitle] = useState("");
   const [bundlePath, setBundlePath] = useState("");
   const [bundleInspectionError, setBundleInspectionError] = useState<string | null>(null);
@@ -211,6 +217,7 @@ export function ProjectLibraryDialog({
       ? document.activeElement : null;
     setOperationError(null);
     setBundleInspectionError(null);
+    setBundleRecoveryResults({});
     if (!dialog.open) dialog.showModal();
     headingRef.current?.focus();
     return () => {
@@ -350,8 +357,14 @@ export function ProjectLibraryDialog({
     const titles = { folder: "Choosing a project folder", archive: "Choosing a project archive",
       inspect: "Inspecting the portable project", import: "Importing the portable project",
       recover: "Checking the original import" };
-    const operation: Opening = { kind: "bundle", action: kind, title: titles[kind] };
+    const recoveryKey = kind === "recover" ? copy?.key : undefined;
+    const operation: Opening = { kind: "bundle", action: kind, title: titles[kind], recoveryKey };
     operationRef.current = operation; setOpening(operation); setOperationError(null); setCloseNotice(null);
+    if (recoveryKey) setBundleRecoveryResults(results => {
+      const next = { ...results };
+      delete next[recoveryKey];
+      return next;
+    });
     const current = () => visibleRef.current && session.current === startedSession && operationRequest.current === request;
     let accepted = false;
     try {
@@ -376,9 +389,15 @@ export function ProjectLibraryDialog({
         if (opened && opened.id !== expected) throw new Error("The opened project does not match the portable import.");
         accepted = opened !== null;
         if (accepted) setInspectedBundle(null);
+        else if (recoveryKey) setBundleRecoveryResults(results => ({ ...results,
+          [recoveryKey]: { message: projectLibraryCopy.importRecoveryUnconfirmed },
+        }));
       }
     } catch (reason) {
-      if (current()) {
+      if (current() && recoveryKey) setBundleRecoveryResults(results => ({ ...results,
+        [recoveryKey]: { message: projectLibraryCopy.importRecoveryError + errorMessage(reason), error: true },
+      }));
+      else if (current()) {
         if (kind === "inspect") setBundleInspectionError(errorMessage(reason));
         else setOperationError(errorMessage(reason));
       }
@@ -626,32 +645,47 @@ export function ProjectLibraryDialog({
           </section>}
           {unresolvedBundle && <p role="status">Check the retained import below before importing another project. Existing saved projects remain available.</p>}
         </section>}
-        {(bundleCopies.length > 0 || bundleError || bundleLimited) && <section ref={retainedImportsRef} tabIndex={-1} className="project-library-creations" aria-label="Retained portable imports">
-          <div className="project-library-list-heading"><h3>Retained portable imports</h3>
-            {onRefreshBundles && <button type="button" className="project-library-button" disabled={busy} onClick={onRefreshBundles}>Refresh portable imports</button>}
-          </div>
-          <p>Check the original saved result after a missing reply. Recovery reads the existing commit and opens current saved edits.</p>
+        {(bundleCopies.length > 0 || bundleError || bundleLimited) && <section ref={retainedImportsRef} tabIndex={-1}
+          className="project-library-creations project-library-import-recovery" aria-label="Retained portable imports">
+          <h3>Retained portable imports</h3>
+          <p>{projectLibraryCopy.importRecoveryHelp}</p>
           {bundleError && <p className="project-library-error" role="alert">{bundleError}</p>}
           {bundleLimited && <p role="status">The retained import list exceeded its reading limit. Its original copies were kept.</p>}
-          {bundleCopies.map((copy, index) => <article key={copy.key} aria-label={"Retained portable import " + (index + 1)}>
-            <h4>{copy.value?.plan.title ?? "Unreadable portable import"}</h4>
-            {copy.value ? <>
-              <p>Result unconfirmed</p>
-              <code className="project-library-retained-path">{copy.value.path}</code>
-            </> : <p>The original local bytes were preserved.</p>}
-            {copy.error && <p className="project-library-error">{copy.error}</p>}
-            <div className="project-library-creation-actions">
-              {copy.value && onRecoverBundle && <button type="button" className="project-library-button" disabled={busy}
-                onClick={() => void bundleOperation("recover", copy)}>Check original import</button>}
-              <button type="button" className="project-library-button" disabled={busy} onClick={() => {
-                const url = URL.createObjectURL(new Blob([copy.raw], { type: "application/json" }));
-                const anchor = document.createElement("a"); anchor.href = url; anchor.download = "motionwright-portable-import.json";
-                anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-              }}>Download import copy</button>
-              {onDiscardBundle && <button type="button" className="project-library-button" disabled={busy}
-                onClick={() => removeBundleCopy(copy)}>Remove local import copy</button>}
-            </div>
-          </article>)}
+          {bundleCopies.map((copy, index) => {
+            const checking = opening?.kind === "bundle" && opening.recoveryKey === copy.key;
+            const result = bundleRecoveryResults[copy.key];
+            return <article key={copy.key} aria-label={"Retained portable import " + (index + 1)}>
+              <div className="project-library-import-summary">
+                <h4>{copy.value?.plan.title ?? "Unreadable portable import"}</h4>
+                {!result && <p>{copy.value ? "Result unconfirmed" : "The original local copy is available to download."}</p>}
+              </div>
+              {copy.value && onRecoverBundle && <button type="button" className="project-library-button project-library-primary"
+                disabled={busy && !checking} aria-disabled={checking || undefined}
+                onClick={() => void bundleOperation("recover", copy)}>
+                {checking ? projectLibraryCopy.importRecoverySearching : "Check original import"}
+              </button>}
+              <p className="project-library-import-status" role="status" aria-atomic="true">
+                {checking ? closeNotice : result && !result.error ? result.message : ""}
+              </p>
+              {result?.error && <p className="project-library-error" role="alert">{result.message}</p>}
+              <details className="project-library-import-details">
+                <summary>{projectLibraryCopy.importCopyDetails}</summary>
+                {copy.value && <code className="project-library-retained-path"><bdi>{copy.value.path}</bdi></code>}
+                {copy.error && <p className="project-library-error">{copy.error}</p>}
+                <div className="project-library-creation-actions">
+                  <button type="button" className="project-library-button" disabled={busy} onClick={() => {
+                    const url = URL.createObjectURL(new Blob([copy.raw], { type: "application/json" }));
+                    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "motionwright-portable-import.json";
+                    anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  }}>Download import copy</button>
+                  {onDiscardBundle && <button type="button" className="project-library-button" disabled={busy}
+                    onClick={() => removeBundleCopy(copy)}>Remove local import copy</button>}
+                </div>
+              </details>
+            </article>;
+          })}
+          {onRefreshBundles && <button type="button" className="project-library-button" disabled={busy}
+            onClick={onRefreshBundles}>Refresh portable imports</button>}
         </section>}
         {onCreate && (
           <form className="project-library-create" onSubmit={event => void createProject(event)}>
@@ -696,7 +730,7 @@ export function ProjectLibraryDialog({
           </article>)}
         </section>}
         {operationError && <p className="project-library-error" role="alert">{operationError}</p>}
-        {(opening || closeNotice) && (
+        {(opening || closeNotice) && !(opening?.kind === "bundle" && opening.recoveryKey) && (
           <p className="project-library-operation-status" role="status" aria-live="polite">
             {closeNotice ?? (opening?.kind === "bundle" ? opening.title + "…" : opening?.kind === "recover" ? "Checking the original creation request…" : opening?.kind === "create" ? "Creating the new project…"
               : `Opening “${opening?.title}”…`)}

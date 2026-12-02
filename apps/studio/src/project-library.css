@@ -129,6 +129,16 @@
 .project-library-creation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-library-creation-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .project-library-creations .project-library-copy-note { font-size: 11px; }
+.project-library-import-recovery > h3 { margin: 0; }
+.project-library-import-recovery article { border-color: transparent; }
+.project-library-import-recovery :is(button, .project-library-import-details) { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
+.project-library-import-recovery > button, .project-library-import-recovery article > button { justify-self: start; }
+.project-library-import-summary { display: grid; gap: 3px; }
+.project-library-import-details summary { min-block-size: 44px; color: var(--muted); cursor: pointer; padding-block: 12px; }
+.project-library-import-details code { display: block; margin-block-end: 10px; }
+.project-library-import-details .project-library-creation-actions { margin-block-start: 4px; }
+.project-library-import-recovery .project-library-import-status:empty { position: absolute; }
+.project-library-import-recovery button[aria-disabled="true"] { color: var(--disabled-ink); background: var(--disabled-fill); cursor: default; }
 
 .project-library-content {
   padding-block: clamp(22px, 4vw, 46px) 30px;

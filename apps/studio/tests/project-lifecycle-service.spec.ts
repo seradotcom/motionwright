@@ -985,7 +985,10 @@ test("portable library recovers a lost import from Delivery using the original c
     await button(page, "Review retained import").click();
     const region = dialog(page).getByRole("region", { name: "Retained portable imports" });
     await expect(region).toBeFocused();
-    await region.getByRole("button", { name: "Check original import", exact: true }).click();
+    await page.keyboard.press("Tab");
+    const check = region.getByRole("button", { name: "Check original import", exact: true });
+    await expect(check).toBeFocused();
+    await check.press("Enter");
     await revision(page, later.revision); await expect(page.locator(".project-title")).toHaveText(later.title);
     expect(await service.project(later.id)).toEqual(later);
     expect(calls(service, "import_project_bundle")).toHaveLength(1);
@@ -1002,12 +1005,26 @@ test("portable library leaves an unknown import untouched and never repeats it f
   const copyId = randomUUID(), key = BUNDLE_PREFIX + copyId;
   const raw = JSON.stringify({ schema: "motionwright.bundle-import-continuity/1", copyId, createdAt: Date.now(), path: original.path, plan });
   await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), { key, raw });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/"); await openLibrary(page);
+  const region = dialog(page).getByRole("region", { name: "Retained portable imports" });
+  const copy = region.getByRole("article", { name: "Retained portable import 1" });
+  const check = copy.getByRole("button", { name: "Check original import", exact: true });
+  const download = copy.getByRole("button", { name: "Download import copy", exact: true });
+  await expect(download).toBeHidden();
+  const status = copy.getByRole("status").filter({ hasText: "No saved result was found" });
   for (let attempt = 0; attempt < 2; attempt++) {
-    await dialog(page).getByRole("button", { name: "Check original import", exact: true }).click();
-    await expect(dialog(page).getByRole("status").filter({ hasText: "No original import commit was found" })).toBeVisible();
+    await check.press("Enter");
+    await expect(status).toBeVisible();
+    await expect(check).toBeFocused();
     expect(await bundleCopies(page)).toEqual([{ key, raw }]);
   }
+  await page.keyboard.press("Tab");
+  const details = copy.getByText("Copy details", { exact: true });
+  await expect(details).toBeFocused();
+  await details.press("Enter");
+  await expect(copy.getByText(original.path, { exact: true })).toBeVisible();
+  await expect(download).toBeVisible();
   expect(calls(service, "recover_project_bundle_import")).toHaveLength(2);
   expect(calls(service, "import_project_bundle")).toHaveLength(0); expect(calls(service, "issue_effect_grant")).toHaveLength(0);
   const index = await service.invoke<{ items: unknown[] }>("list_projects", { request: { cursor: null, limit: 100 } });

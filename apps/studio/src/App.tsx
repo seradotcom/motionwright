@@ -3925,10 +3925,7 @@ export default function App() {
     const source = projectViewRevision(viewRef.current), saved = readProjectSelection();
     try {
       const committed = await recoverRetainedBundleImport(copy);
-      if (!committed) {
-        setLibraryNotice("No original import commit was found. The result remains unconfirmed; the bundle was not imported again.");
-        return null;
-      }
+      if (!committed) return null;
       const opened = await mutationGate.current.readView({
         source, current: () => projectViewRevision(viewRef.current), requestedProjectId: committed.project_id,
         load: async () => {
