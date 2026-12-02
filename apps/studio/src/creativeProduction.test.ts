@@ -208,6 +208,17 @@ describe("first-party creative production",()=>{
     expect(current.scenes).toEqual(saved.scenes);
     const prior = await applyChange(current, { type: "checkout_branch", branch_id: saved.active_branch });
     expect(prior.production_design?.plan).toEqual(saved.production_design?.plan);
+    const resource = "project:" + prior.id;
+    const lock = { type: "set_lock", resource, kind: "content", note: "Preserve the approved plan" } as const;
+    const locked = await applyChange(prior, lock);
+    const before = structuredClone(locked);
+    await expect(applyChange(locked, { type: "set_production_plan", plan: adapted })).rejects.toThrow(/locked/i);
+    const result = await applyChange(locked, { type: "merge_branch", source_branch_id: branch.id })
+      .then(() => "Merge unexpectedly accepted", (error: Error) => error.message);
+    expect(result).toMatch(/resource is locked: project:.*\(content\)/i);
+    expect(locked).toEqual(before);
+    const merged = await applyChange(prior, { type: "merge_branch", source_branch_id: branch.id });
+    expect(merged.production_design?.plan).toEqual(adapted);
   });
   it("keeps plan approval tied to its current content and requires actual source assets for capture claims",async()=>{
     let p=await seeded();const plan:ProductionPlan={objective:"Explain the workflow",audience:"Creative teams",concept:"Typography carries a truthful argument",reference_constraints:[],exclusions:["No fake product screenshots"],shots:[{scene_id:p.scenes[0].id,purpose:"Open the argument",claim_ids:[],asset_ids:[],evidence_kind:"graphic_study"}],clock:{kind:"timeline"},approval:null};
