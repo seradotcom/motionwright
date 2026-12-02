@@ -93,6 +93,32 @@ def bind_keyboard_focus(binding, guard, journal, label):
     journal.put(label + "-focus-acknowledged", {"binding": binding})
 
 
+def classify_keyboard_text(actual, expected):
+    require(isinstance(actual, str), "The keyboard text readback is invalid")
+    if actual == expected:
+        return "exact"
+    if not actual:
+        return "empty"
+    return "prefix" if expected.startswith(actual) else "other"
+
+
+def observe_keyboard_text(expected, guard, read, pump):
+    guard()
+    initial = classify_keyboard_text(read(), expected)
+    latest = initial
+    reads = 1
+    deadline = time.monotonic() + 3
+    while latest != "exact" and time.monotonic() < deadline:
+        pump()
+        time.sleep(0.15)
+        guard()
+        latest = classify_keyboard_text(read(), expected)
+        reads += 1
+    if latest == "exact":
+        guard()
+    return {"immediate": initial, "observed": latest, "reads": reads}
+
+
 def worker(stage, binding, journal_dir, fixture_dir, inputs):
     import gi
 
@@ -149,8 +175,20 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         require_focus()
         subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "4", value],
                        check=True, timeout=6)
-        same_window(bridge, binding, item)
-        require(bridge.read_text(item.node) == value, "The fixture input did not round-trip")
+        journal.put(key + "-input-returned", {"binding": binding})
+
+        def fresh_focus():
+            current = bridge.refresh_view(item.node)
+            require((current.name, current.role) == (label, item.role)
+                    and {"editable", "enabled", "sensitive"} <= current.states
+                    and "defunct" not in current.states, "The exact editor changed during text readback")
+            require_focus()
+
+        observation = observe_keyboard_text(
+            value, fresh_focus, lambda: bridge.read_text(item.node), bridge.pump,
+        )
+        journal.put(key + "-input-readback", observation)
+        require(observation["observed"] == "exact", "The fixture input did not round-trip")
 
     def choices(control):
         for item in ui.walk(bridge, control.node):
