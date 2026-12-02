@@ -8,7 +8,7 @@ import { useVoiceCutReview } from "./useVoiceCutReview";
 import { originalMixDependencyComparison, originalMixEnvelopeKeys, requireOriginalMixSfx, selectedOriginalMixCues } from "./audioRecipeContract";
 import type { OriginalMixTargetsResume } from "./deliveryNavigation";
 import { RecipeDraftReview, containRecipeKeyboard } from "./RecipeDraftReview";
-import { savedDeliveryRecipe, validateDeliveryRecipe, type DeliveryRecipe } from "./deliveryRecipe";
+import { parseOriginalMixSamples, savedDeliveryRecipe, silenceReleaseFields, validateDeliveryRecipe, type DeliveryRecipe } from "./deliveryRecipe";
 import { useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
 import { ORIGINAL_MIX_SAMPLE_PEAK_GUARD_DBFS, type OriginalMixPreviewOptions } from "./nativeMixTypes";
 import type { Change, Project, VoiceTrack } from "./types";
@@ -24,6 +24,18 @@ const numericFields = [
   { key: "duck_attack_samples", label: "Attack (samples at 48 kHz)", help: "1 to 48,000 whole samples." },
   { key: "duck_release_samples", label: "Release (samples at 48 kHz)", help: "1 to 48,000 whole samples." },
 ] as const;
+
+const silenceDurationFormat = new Intl.NumberFormat("en", { maximumFractionDigits: 5 });
+
+function approximateSilenceDuration(value: string): string | null {
+  if (!value.trim()) return null;
+  try {
+    const samples = parseOriginalMixSamples(value);
+    return "Approx. " + silenceDurationFormat.format(samples / 48_000) + " s";
+  } catch {
+    return null;
+  }
+}
 
 function measuredVoiceProblem(voice: VoiceTrack): string | null {
   if (voice.sample_rate_hz !== 48_000 || voice.channels !== 2) return "The delivery's measured voice must be stereo at 48 kHz for this audition.";
@@ -125,8 +137,8 @@ export default function NativeOriginalMixReview({
     ["music_source_start_sample", "Music source start sample"],
     ["voice_cut_sha256", "Reviewed original voice cut binding"],
     ["sfx_asset_id", "Original SFX asset"],
-    ["silence_fade_samples", "Silence release fade samples"],
-    ["silence_hold_samples", "Terminal silence samples"],
+    ["silence_fade_samples", "Fade (samples)"],
+    ["silence_hold_samples", "Silence at end (samples)"],
     ...numericFields.map(field => [field.key, field.label]),
     ...envelopeBuses.flatMap(bus => [
       [bus.key + ":muted", "Mute " + bus.label.toLowerCase() + " bus"],
@@ -387,25 +399,32 @@ export default function NativeOriginalMixReview({
       </section>)}
     </section>
     <section aria-label="Original mix silence release">
-      <h4 tabIndex={-1} data-craft-audio-target="silence-release">Silence release</h4>
+      <h4 tabIndex={-1} data-craft-audio-target="silence-release">Fade to silence</h4>
       <p id={silenceReleaseHelpId} className="production-help">
-        Enter both sample counts (48,000 per second), or clear both to remove the release. Start the fade after the last reviewed narration.
+        Enter both sample counts (48,000 per second), or clear both to remove the fade and silent tail. Start the fade after the last reviewed narration.
       </p>
-      <div className="delivery-field-grid">
-        {(["silence_fade_samples","silence_hold_samples"] as const).map(key=><label className="production-field" key={key}>
-          <span>{fields[key].label}</span>
-          <input id={fields[key].controlId} aria-label={fields[key].label} type="text" inputMode="numeric" maxLength={128}
-            value={mixDraft.values[key]??""} aria-invalid={mixDraft.conflicts.includes(key)}
-            aria-describedby={silenceReleaseHelpId}
-            disabled={inputsDisabled||mixDraft.values.enabled!=="true"}
-            onChange={event=>setField(key,event.target.value)}/>
-        </label>)}
+      <div className="original-mix-release-fields">
+        {silenceReleaseFields.map(key => {
+          const field = fields[key];
+          const value = mixDraft.values[key] ?? "";
+          const duration = approximateSilenceDuration(value);
+          const durationId = field.controlId + "-duration";
+          return <label className="production-field" key={key}>
+            <span>{field.label}</span>
+            <input id={field.controlId} aria-label={field.label} type="text" inputMode="numeric" maxLength={128}
+              value={value} aria-invalid={mixDraft.conflicts.includes(key)}
+              aria-describedby={duration ? silenceReleaseHelpId + " " + durationId : silenceReleaseHelpId}
+              disabled={inputsDisabled || mixDraft.values.enabled !== "true"}
+              onChange={event => setField(key, event.target.value)} />
+            {duration && <small id={durationId} className="production-help">{duration}</small>}
+          </label>;
+        })}
       </div>
       {savedMix?.silence_release&&<p className="production-help" aria-label="Saved silence release">
         Saved master release: fade {savedMix.silence_release.fade_samples} samples, then {savedMix.silence_release.silence_samples} silent samples at the end of the original cut.
       </p>}
       <details className="original-mix-source-help">
-        <summary>Silence release verification</summary>
+        <summary>How silence is verified</summary>
         <p className="production-help">The fade applies to all three buses within the saved cut and preserves the source timing and cut length.
           PCM verification confirms digital silence in the original mix. Review the encoded output and narration intelligibility separately.</p>
       </details>

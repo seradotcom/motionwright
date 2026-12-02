@@ -16,7 +16,6 @@ type Props = {
 };
 
 const overviewCopy = {
-  prepare: "Prepare render",
   impact: "See affected outputs",
 };
 
@@ -33,11 +32,10 @@ function aspectLabel(width: number, height: number) {
 }
 
 export default function DeliveryFramingComparison({
-  outputStatus, audioFormat, onPrepareRender, onInspectImpact, impactLauncherRef, ...props
+  outputStatus, audioFormat, onInspectImpact, impactLauncherRef, ...props
 }: Props & {
   outputStatus: string;
   audioFormat: string;
-  onPrepareRender: MouseEventHandler<HTMLAnchorElement>;
   onInspectImpact?: MouseEventHandler<HTMLAnchorElement>;
   impactLauncherRef?: Ref<HTMLAnchorElement>;
 }) {
@@ -61,11 +59,10 @@ export default function DeliveryFramingComparison({
           <div><dt>Audio</dt><dd>{audioFormat}</dd></div>
           <div className="delivery-overview-output"><dt>Output</dt><dd>{outputStatus}</dd></div>
         </dl>
-        <div className="delivery-overview-actions">
-          <a className="button button-primary" href="#delivery-render" onClick={onPrepareRender}>{overviewCopy.prepare}</a>
-          {onInspectImpact && <a ref={impactLauncherRef} className="delivery-cut-link" href="#delivery-variant-impact"
-            onClick={onInspectImpact}>{overviewCopy.impact}</a>}
-        </div>
+        {onInspectImpact && <div className="delivery-overview-actions">
+          <a ref={impactLauncherRef} className="delivery-cut-link" href="#delivery-variant-impact"
+            onClick={onInspectImpact}>{overviewCopy.impact}</a>
+        </div>}
       </div>
       {(!open || !canCompare) && <figure className="delivery-profile-preview">
         {previewScene && !images.error && images.status !== "loading"

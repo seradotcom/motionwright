@@ -552,11 +552,16 @@ try {
   console.log("windows-studio-production-areas=PASS");
 
   await button(page, "Deliver").press("Enter");
-  const overview = page.getByRole("region", { name: "Saved profile overview", exact: true });
-  const prepare = overview.getByRole("link", { name: "Prepare render", exact: true });
+  const prepare = page.getByRole("link", { name: "Prepare render", exact: true });
+  const outputChecks = page.getByRole("group", { name: "Output profile checks", exact: true });
   const render = page.getByRole("region", { name: "Native Motion Canvas production", exact: true });
   const preflight = button(render, "Check Film projection");
   await check(prepare).toBeVisible();
+  await prepare.focus();
+  await page.keyboard.press("Tab");
+  await check(outputChecks.getByRole("button", { name: /^Caption check/ })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await check(outputChecks.getByRole("button", { name: /^Audio targets/ })).toBeFocused();
   const renderDestination = await preflight.isEnabled() ? preflight : render;
   await prepare.press("Enter");
   await check(renderDestination).toBeFocused();
