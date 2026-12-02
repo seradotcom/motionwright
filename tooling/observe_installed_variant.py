@@ -361,16 +361,53 @@ def select_voice_option(bridge, control, previous, target, binding, guard, journ
     wait_for(bridge, observed, seconds=4)
 
 
-def read_sidecar_tree(read, verify_binding, record_second_read, not_ready):
-    try:
-        return read()
-    except not_ready as error:
-        if str(error) != "ACCESSIBLE_TREE_INCOMPLETE":
-            raise
-    time.sleep(0.15)
-    verify_binding()
-    record_second_read()
-    return read()
+def sidecar_profile_views(bridge, owner, *, max_nodes, max_depth):
+    panel_key = ("section", "Delivery profiles")
+    scopes = (
+        ("list", "Delivery profile index"),
+        ("section", "Output profile draft review"),
+        ("section", "Caption sidecar export"),
+    )
+    # These named subtrees in the admitted App/DeliveryProfiles cannot own
+    # any of the required scopes. Unknown branches remain strict.
+    outside_panel = {
+        ("navigation", "Workspaces"),
+        ("section", "OTIO owner cut review"),
+        ("section", "HyperFrames editable source"),
+        ("section", "Portable project"),
+    }
+    outside_scopes = {("section", name) for name in (
+        "Retained output profile drafts", "Variant content", "Localized text",
+        "Delivery text overrides", "Native MLT dissolve intent",
+        "Native Motion Canvas production", "Canonical audiovisual mastering",
+        "Verified native MP4 delivery", "Verify portable MP4 integrity", "OpenTimelineIO export",
+    )} | {(role, "Output profile settings") for role in ("section", "panel", "grouping")}
+    visited = 0
+
+    def read(root, targets=None, excluded=()):
+        pending, found = [(root, 0)], []
+        nonlocal visited
+        while pending:
+            node, depth = pending.pop()
+            require(depth <= max_depth and visited < max_nodes, "Sidecar scope exceeded its tree budget")
+            visited += 1
+            item = bridge.view(node)
+            key = (item.role, item.name)
+            if "defunct" in item.states or key in excluded:
+                continue
+            if targets is None or key in targets:
+                found.append(item)
+                if targets is not None:
+                    continue
+            children = bridge.children(node)
+            require(visited + len(pending) + len(children) <= max_nodes, "Sidecar scope exceeded its tree budget")
+            pending.extend((child, depth + 1) for child in reversed(children))
+        return found
+
+    panel = exact_profile_view(read(owner, {panel_key}, outside_panel), panel_key[1], role=panel_key[0])
+    headers = read(panel.node, scopes, outside_scopes)
+    required = [exact_profile_view(headers, name, role=role) for role, name in scopes]
+    return [panel, *(item for header in required for item in read(header.node))]
 
 
 def worker(stage, binding, journal_dir, fixture_dir, inputs):
@@ -615,16 +652,11 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         if stage == "reopen":
             require(profile["title"] == "Square localized cut", "The saved variant binding differs")
             press("Deliver", "open-deliver")
-        # Reuse the snapshot and read fresh state only on the chosen controls.
         if stage == "sidecar":
-            def verify_binding():
-                require(ui.x11_identity(deadline=deadline) == binding,
-                        "The bound X11 window changed before the second sidecar read")
-
-            def record_second_read():
-                journal.put("sidecar-tree-second-read", {"binding": binding, "reason": "ACCESSIBLE_TREE_INCOMPLETE"})
-
-            snapshot = read_sidecar_tree(lambda: bridge.tree(binding), verify_binding, record_second_read, ui.NotReady)
+            bridge.pump()
+            owner = ui.unique([app for app in bridge.applications() if bridge.pid(app) == binding["pid"]],
+                              "SIDECAR_APPLICATION")
+            snapshot = sidecar_profile_views(bridge, owner, max_nodes=ui.MAX_NODES, max_depth=ui.MAX_DEPTH)
         else:
             snapshot = bridge.tree(binding)
         panel = exact_profile_view(snapshot, "Delivery profiles", role="section")
@@ -686,6 +718,7 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
             return
         if stage == "sidecar":
             captions = control("Caption sidecar export", role="section")
+            guard_control(captions, panel)
             fill("Destination · absolute path", str(fixture_dir / "localized-square.vtt"),
                  control("Destination · absolute path", captions, "entry"), captions)
             verify_editor()

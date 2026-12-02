@@ -269,38 +269,68 @@ class InstalledVariantObserverTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "direction"):
                     observer.checkbox_action(actions, checked)
 
-    def test_sidecar_pre_read_retries_only_one_incomplete_tree_with_the_same_owner(self):
-        class NotReady(RuntimeError):
+    def test_sidecar_scopes_prune_only_exact_unrelated_branches(self):
+        class Incomplete(RuntimeError):
             pass
 
-        incomplete = NotReady("ACCESSIBLE_TREE_INCOMPLETE")
-        tree, guard, record = Mock(side_effect=[incomplete, ["ready"]]), Mock(), Mock()
-        with patch.object(observer.time, "sleep"):
-            self.assertEqual(observer.read_sidecar_tree(tree, guard, record, NotReady), ["ready"])
-        self.assertEqual(tree.call_count, 2)
-        guard.assert_called_once_with()
-        record.assert_called_once_with()
+        views = {
+            "app": ("application", "Motionwright"),
+            "outer": ("section", "OTIO owner cut review"),
+            "panel": ("section", "Delivery profiles"),
+            "editor": ("section", ""),
+            "index": ("list", "Delivery profile index"),
+            "draft": ("section", "Output profile draft review"),
+            "other": ("section", "Native Motion Canvas production"),
+            "captions": ("section", "Caption sidecar export"),
+            "path": ("entry", "Destination · absolute path"),
+            "export": ("button", "Export sidecar"),
+        }
+        children = {
+            "app": ["outer", "panel"], "outer": [None],
+            "panel": ["index", "editor"], "editor": ["draft", "other", "captions"],
+            "other": [None], "captions": ["path", "export"],
+        }
 
-        for error in (NotReady("UNRELATED_MISSING_CONTROL"), ValueError("DEADLINE")):
-            tree, guard, record = Mock(side_effect=error), Mock(), Mock()
-            with self.assertRaises(type(error)):
-                observer.read_sidecar_tree(tree, guard, record, NotReady)
-            tree.assert_called_once_with()
-            guard.assert_not_called()
-            record.assert_not_called()
+        def read_children(node):
+            nodes = children.get(node, [])
+            if None in nodes:
+                raise Incomplete("ACCESSIBLE_TREE_INCOMPLETE")
+            return nodes
 
-        tree, guard, record = Mock(side_effect=[incomplete, ["ready"]]), Mock(side_effect=ValueError("owner changed")), Mock()
-        with patch.object(observer.time, "sleep"), self.assertRaisesRegex(ValueError, "owner changed"):
-            observer.read_sidecar_tree(tree, guard, record, NotReady)
-        tree.assert_called_once_with()
-        record.assert_not_called()
+        bridge = types.SimpleNamespace(
+            view=lambda node: types.SimpleNamespace(node=node, role=views[node][0],
+                                                    name=views[node][1], states={"visible"}),
+            children=Mock(side_effect=read_children),
+        )
 
-        tree, guard, record = Mock(side_effect=[incomplete, incomplete]), Mock(), Mock()
-        with patch.object(observer.time, "sleep"), self.assertRaisesRegex(NotReady, "INCOMPLETE"):
-            observer.read_sidecar_tree(tree, guard, record, NotReady)
-        self.assertEqual(tree.call_count, 2)
-        guard.assert_called_once_with()
-        record.assert_called_once_with()
+        def read():
+            return observer.sidecar_profile_views(bridge, "app", max_nodes=32, max_depth=12)
+
+        output = read()
+        self.assertEqual({item.node for item in output}, {"panel", "index", "draft", "captions", "path", "export"})
+        visited = [call.args[0] for call in bridge.children.call_args_list]
+        self.assertNotIn("outer", visited)
+        self.assertNotIn("other", visited)
+
+        for node in ("index", "draft", "captions"):
+            with self.subTest(scope=node):
+                original = children.get(node, [])
+                children[node] = [*original, None]
+                with self.assertRaisesRegex(Incomplete, "ACCESSIBLE_TREE_INCOMPLETE"):
+                    read()
+                children[node] = original
+
+        views["other"] = ("button", "Native Motion Canvas production")
+        with self.assertRaisesRegex(Incomplete, "ACCESSIBLE_TREE_INCOMPLETE"):
+            read()
+        views["other"] = ("section", "Native Motion Canvas production")
+
+        for node, alias in (("panel", "app"), ("draft", "editor"), ("captions", "editor")):
+            with self.subTest(duplicate=node):
+                children[alias].append(node)
+                with self.assertRaisesRegex(ValueError, "Expected one visible profile control"):
+                    read()
+                children[alias].pop()
 
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
