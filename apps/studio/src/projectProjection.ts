@@ -5,7 +5,7 @@ import {
   canonicalRevision, compareDecimalRevision, projectionUuid, sameProjectionRevision, validProjectionRevision,
   type ProjectionRevision, type ProjectViewRevision,
 } from "./projectMutation";
-import type { Asset, Bootstrap, CanvasNode, RationalTime, RendererKind, SceneStatus } from "./types";
+import type { Asset, Bootstrap, CanvasNode, Project, RationalTime, RendererKind, SceneStatus } from "./types";
 
 export type ProjectionIdentity = ProjectionRevision;
 export interface ProjectionHead {
@@ -271,14 +271,22 @@ export async function openSavedProjectView(projectId: string, mode: ProjectOpenM
   const outsideEditorRevisionRange = compareDecimalRevision(head.identity.revision, MAX_EDITOR_REVISION) > 0;
   const preferPages = outsideEditorRevisionRange
     || head.scene_count > PROJECT_AUTO_SCENE_THRESHOLD || head.document_bytes > MAX_RESPONSE_BYTES;
-  if (mode === "pages" || (mode === "auto" && preferPages)) {
+  const openPages = async (): Promise<StudioProjectView> => {
     const scenes = await readProjectionScenesWithinBudget(head);
     return { kind: "projection", head, scenes, native_sdk: shell.native_sdk };
-  }
+  };
+  if (mode === "pages" || (mode === "auto" && preferPages)) return openPages();
   if (outsideEditorRevisionRange) {
     throw new Error("This saved revision cannot be represented by the complete editor. Choose Browse pages to inspect it.");
   }
-  const project = await openProjectFromLibrary(mode === "auto" ? head.identity : projectId);
+  let project: Project;
+  try {
+    project = await openProjectFromLibrary(mode === "auto" ? head.identity : projectId);
+  } catch (reason) {
+    if (mode !== "auto" || !failure(reason)) throw reason;
+    if (reason.code === "too_large" && reason.limit === MAX_RESPONSE_BYTES) return openPages();
+    throw new ProjectProjectionReadError(reason);
+  }
   const identity = { project_id: project.id, generation: project.generation, revision: String(project.revision) };
   if (!validProjectionRevision(identity) || !sameProjectionRevision(identity, head.identity) || project.scenes.length !== head.scene_count) rejectPage();
   return { kind: "full", boot: { project, native_sdk: shell.native_sdk } };
