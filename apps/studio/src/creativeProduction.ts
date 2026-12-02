@@ -832,9 +832,16 @@ export async function applyProductionDesignChange(project: Project, change: Prod
       capsule.editable_parameters.forEach(v => textBudget(v,2000,"parameter")); f.losses.forEach(v => textBudget(v,2000,"loss"));
       validateNativePropertyFidelity(capsule.property_fidelity ?? []);
       if ([f.visual,f.temporal,f.structural,f.editable].some(v => !["native","translated"].includes(v)) && !f.losses.length) throw new Error("Losses must be explicit.");
-      if (!design.capsules.some(c => c.id === capsule.id) && design.capsules.length >= 256) throw new Error("Capsule budget exceeded.");
       const index = design.capsules.findIndex(c => c.id === capsule.id);
-      if (index < 0) design.capsules.push(structuredClone(capsule)); else design.capsules[index] = structuredClone(capsule); break;
+      if (index < 0) {
+        if (design.capsules.length >= 256) throw new Error("Capsule budget exceeded.");
+        design.capsules.push(structuredClone(capsule));
+      } else {
+        const originalScene = design.capsules[index].scene_id;
+        if (originalScene !== capsule.scene_id) unlocked(project, originalScene, ["content"]);
+        design.capsules[index] = structuredClone(capsule);
+      }
+      break;
     }
     case "apply_creative_patch": throw new Error("Use previewCreativePatch and the shared atomic patch handler.");
   }
