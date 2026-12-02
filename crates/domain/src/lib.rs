@@ -1761,24 +1761,23 @@ impl Project {
                         "scene duration is out of bounds".into(),
                     ));
                 }
+                let timing_error =
+                    |error| DomainError::Invalid(format!("scene time overflow: {error}"));
                 let start = self
                     .scenes
                     .last()
-                    .map(|s| {
-                        s.start
-                            .checked_add(s.duration)
-                            .map_err(|error| {
-                                DomainError::Invalid(format!("scene time overflow: {error}"))
-                            })
-                            .unwrap_or(RationalTime::ZERO)
-                    })
+                    .map(|scene| scene.start.checked_add(scene.duration))
+                    .transpose()
+                    .map_err(timing_error)?
                     .unwrap_or(RationalTime::ZERO);
+                let duration = whole_seconds(*duration_seconds);
+                start.checked_add(duration).map_err(timing_error)?;
                 self.scenes.push(Scene {
                     id: Uuid::now_v7(),
                     name: name.clone(),
                     objective: objective.clone(),
                     start,
-                    duration: whole_seconds(*duration_seconds),
+                    duration,
                     renderer: RendererKind::MotionCanvas,
                     status: SceneStatus::Draft,
                     beats: vec![],

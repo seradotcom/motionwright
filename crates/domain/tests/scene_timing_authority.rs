@@ -97,6 +97,24 @@ fn unchanged_locked_prefix_allows_an_unlocked_later_duration() {
 }
 
 #[test]
+fn append_scene_rejects_an_unrepresentable_preceding_or_new_end() {
+    for start in [i64::MAX, i64::MAX - 1] {
+        let mut project = project();
+        let last = project.scenes.last_mut().unwrap();
+        last.start = time(start, 1);
+        last.duration = time(1, 1);
+        let before = project.clone();
+        let result = project.apply_change(&Change::AddScene {
+            name: "Closing".into(),
+            objective: "Keep the saved clock".into(),
+            duration_seconds: 1,
+        });
+        assert!(matches!(result, Err(DomainError::Invalid(_))), "{result:?}");
+        assert_eq!(project, before);
+    }
+}
+
+#[test]
 fn direct_duration_preview_and_save_keep_authored_gaps_around_a_locked_prefix() {
     let mut project = project();
     project.scenes[0].start = time(1, 2);
