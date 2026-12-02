@@ -32,7 +32,9 @@ The binary IPC reader accepts original files up to 16 MiB. Saved mux review uses
 
 **Saved original MP4s → Find saved MP4s** lists completed muxes for the current source and output profile. **Review saved original** verifies the chosen original and opens it through the same bounded local reader. An audio measurement is optional for this route.
 
-The two original mux receipt writes now retain a closed private context: the original mux arguments, project digest, output profile and owner connection identity. Reopening compares that context with the current saved project and original dispatch/result, checks actual Native provider provenance, verifies the original file SHA-256 and size, and rejects any UNKNOWN in the same atomic request history. Discovery exposes only bounded receipt/hash/clock hints. It does not expose the original paths or arguments.
+Enter an earlier saved revision to inspect an original for the selected profile while leaving the current head active. Recovery requires that revision's verified creation or apply receipt, the same project generation and owner connection, and the original mux receipt and bytes. The player shows the original source revision. An earlier source is available only for local review, and changing heads closes its reader.
+
+The two original mux receipt writes now retain a closed private context: the original mux arguments, project digest, output profile and owner connection identity. Reopening compares that context with the selected source project and original dispatch/result, checks actual Native provider provenance, verifies the original file SHA-256 and size, and rejects any UNKNOWN in the same atomic request history. Discovery exposes only bounded receipt/hash/clock hints. It does not expose the original paths or arguments.
 
 There is no new receipt store, render, measurement, budget restoration or export capability. Old mux receipts without this metadata are not rewritten or inferred; they remain eligible only for an independently available older recovery path. The current-project guard and independent reader limit also apply to discovery and reopening.
 

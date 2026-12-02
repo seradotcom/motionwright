@@ -462,6 +462,28 @@ fn current_project(
     Ok(project)
 }
 
+fn master_source_project(
+    coordinator: &ProductionCoordinator,
+    id: Uuid,
+    head: &RevisionStamp,
+    source_revision: u64,
+) -> NativeResult<Project> {
+    if source_revision == head.revision {
+        return current_project(coordinator, id, head);
+    }
+    coordinator.client.connection().validate()?;
+    if coordinator.client.connection().resource != head.resource {
+        return Err(invalid("Original media owner belongs to another project"));
+    }
+    coordinator
+        .service
+        .store()
+        .lock()
+        .historical_project(id, head, source_revision)
+        .map_err(storage_error)?
+        .ok_or_else(|| invalid("Original authored project revision is unavailable"))
+}
+
 impl ProductionCoordinator {
     pub(super) async fn execute_master_mux(
         &self,
@@ -516,7 +538,24 @@ impl ProductionCoordinator {
         expected: &RevisionStamp,
         deliverable_id: Uuid,
     ) -> NativeResult<SavedMasterReceiptInventory> {
-        let project = current_project(self, project_id, expected)?;
+        self.saved_master_inventory_at_revision(
+            project_id,
+            expected,
+            deliverable_id,
+            expected.revision,
+        )
+    }
+
+    /// Discover completed originals for a specific authored source revision.
+    /// The result identifies the source. Its hints carry no export authority.
+    pub fn saved_master_inventory_at_revision(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        deliverable_id: Uuid,
+        source_revision: u64,
+    ) -> NativeResult<SavedMasterReceiptInventory> {
+        let project = master_source_project(self, project_id, expected, source_revision)?;
         if !project.deliverables.iter().any(|p| p.id == deliverable_id) {
             return Err(invalid("Saved media output profile is unavailable"));
         }
@@ -570,7 +609,10 @@ impl ProductionCoordinator {
                 Ok(())
             },
         )?;
-        current_project(self, project_id, expected)?;
+        let latest = master_source_project(self, project_id, expected, source_revision)?;
+        if source_digest(&latest)? != project_digest {
+            return Err(invalid("Original media source changed during discovery"));
+        }
         Ok(inventory)
     }
 
@@ -582,12 +624,35 @@ impl ProductionCoordinator {
         deliverable_id: Uuid,
         expected_master_sha256: &str,
     ) -> NativeResult<VerifiedOriginalMasterReview> {
+        self.recover_saved_master_at_revision(
+            project_id,
+            expected,
+            mux_receipt_id,
+            deliverable_id,
+            expected_master_sha256,
+            expected.revision,
+        )
+    }
+
+    /// Read a retained original without activating its historical project or
+    /// qualifying it for export. The current head and source revision are
+    /// checked independently.
+    pub fn recover_saved_master_at_revision(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        mux_receipt_id: Uuid,
+        deliverable_id: Uuid,
+        expected_master_sha256: &str,
+        source_revision: u64,
+    ) -> NativeResult<VerifiedOriginalMasterReview> {
         let (mut original, receipt, context) = self.recover_saved_master_parts(
             project_id,
             expected,
             mux_receipt_id,
             deliverable_id,
             expected_master_sha256,
+            source_revision,
         )?;
         if context.schema == HYBRID_CONTEXT_SCHEMA {
             let result = context.original(&receipt)?;
@@ -609,7 +674,7 @@ impl ProductionCoordinator {
                         Err(_) => SavedHybridTiming::Unavailable,
                     },
                 );
-                let latest = current_project(self, project_id, expected)?;
+                let latest = master_source_project(self, project_id, expected, source_revision)?;
                 context.check_current(self, &latest)?;
                 audio_analysis::receipt_history::verify_selected_atomic_history(
                     &self.service,
@@ -627,6 +692,7 @@ impl ProductionCoordinator {
         mux_receipt_id: Uuid,
         deliverable_id: Uuid,
         expected_master_sha256: &str,
+        source_revision: u64,
     ) -> NativeResult<(
         VerifiedOriginalMasterReview,
         ProductionReceipt,
@@ -635,7 +701,7 @@ impl ProductionCoordinator {
         if !is_sha256(expected_master_sha256) || mux_receipt_id.is_nil() {
             return Err(invalid("Saved media selector is invalid"));
         }
-        let project = current_project(self, project_id, expected)?;
+        let project = master_source_project(self, project_id, expected, source_revision)?;
         let mut selected = None;
         audio_analysis::receipt_history::visit_history(
             &self.service,
@@ -651,7 +717,7 @@ impl ProductionCoordinator {
         let selected = selected.ok_or_else(|| invalid("Saved original mux is unavailable"))?;
         if selected.project_id != project_id
             || selected.generation != expected.generation
-            || selected.revision != expected.revision
+            || selected.revision != source_revision
             || selected.command != COMMAND
             || selected.stage != "completed"
         {
@@ -732,13 +798,14 @@ impl ProductionCoordinator {
             return Err(invalid("Saved original length changed"));
         }
         let observation = hint(&selected, &context)?;
-        let latest = current_project(self, project_id, expected)?;
+        let latest = master_source_project(self, project_id, expected, source_revision)?;
         context.check_current(self, &latest)?;
         audio_analysis::receipt_history::verify_selected_atomic_history(&self.service, &selected)?;
+        let source_stamp = project.stamp();
         Ok((
             VerifiedOriginalMasterReview {
                 project_id,
-                stamp: expected.clone(),
+                stamp: source_stamp.clone(),
                 deliverable_id,
                 owner_root: self.client.connection().output_root.clone(),
                 relative_path: path.into(),
@@ -752,7 +819,7 @@ impl ProductionCoordinator {
                 saved_hybrid_timing: None,
                 technical_readback: SavedMasterTechnicalReadback::unknown(
                     project_id,
-                    expected,
+                    &source_stamp,
                     deliverable_id,
                     selected.id,
                     sha,

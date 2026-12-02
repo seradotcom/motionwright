@@ -61,7 +61,7 @@ pub(crate) enum PlaybackSelection {
     Session(PlaybackRequest),
     Prepared(PreparedPlaybackRequest),
     Receipt(super::AudioQcRecoveryRequest),
-    SavedMux(super::SavedMasterRecoveryRequest),
+    SavedMux(super::SavedMasterReviewRequest),
 }
 
 impl PlaybackSelection {

@@ -166,6 +166,80 @@ fn versioned_binding_rejects_same_change_from_a_later_execution() {
     });
 }
 
+#[test]
+fn historical_project_read_binds_original_revision_without_writing() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("history.sqlite3");
+    let mut store = Store::open(&path).unwrap();
+    let original = store
+        .create_project_with_intent(&motionwright_storage::ProjectCreationIntent {
+            request_id: uuid::Uuid::new_v4(),
+            title: "Original project before a revision".into(),
+            template: None,
+        })
+        .unwrap()
+        .project;
+    let rename = Change::RenameProject {
+        title: "Repeated title".into(),
+    };
+    let first = store
+        .apply(original.id, &original.stamp(), "z-first", &rename)
+        .unwrap()
+        .project;
+    let later = store
+        .apply(first.id, &first.stamp(), "a-later", &rename)
+        .unwrap()
+        .project;
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+
+    unchanged(&mut store, |store| {
+        let read = |store: &mut Store, revision| {
+            store.historical_project(later.id, &later.stamp(), revision)
+        };
+        assert_eq!(
+            read(store, original.revision).unwrap(),
+            Some(original.clone())
+        );
+        assert_eq!(read(store, first.revision).unwrap(), Some(first.clone()));
+        assert_eq!(read(store, later.revision + 1).unwrap(), None);
+        assert!(
+            store
+                .historical_project(first.id, &first.stamp(), original.revision)
+                .is_err()
+        );
+        let mut foreign = later.stamp();
+        foreign.generation = uuid::Uuid::new_v4();
+        assert!(
+            store
+                .historical_project(first.id, &foreign, first.revision)
+                .is_err()
+        );
+    });
+
+    let oracle = fixture::open_v6_writer(store.path());
+    let replacement: String = oracle
+        .query_row(
+            "SELECT result_json FROM receipts WHERE request_id='a-later'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    oracle
+        .execute(
+            "UPDATE receipts SET result_json=?1 WHERE request_id='z-first'",
+            [replacement],
+        )
+        .unwrap();
+    unchanged(&mut store, |store| {
+        assert!(
+            store
+                .historical_project(later.id, &later.stamp(), first.revision)
+                .is_err()
+        );
+    });
+}
+
 // The first regression above is byte-preserved from the test-only baseline.
 use motionwright_storage::{
     APPLY_REQUEST_ENCODING_V1, ApplyReceiptInvalid, ApplyReceiptObservation,
