@@ -1085,3 +1085,77 @@ test("Library waits for a composed search and clears it without leaving the dial
     await cdp.detach();
   }
 });
+
+test("project rail width follows the viewport and survives reopening the editor", async ({ page, lifecycle }, testInfo) => {
+  const { service } = lifecycle;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await openLibrary(page);
+  await button(page, "Create editable motion example").press("Enter");
+  await revision(page, 0);
+  const rail = page.locator(".project-rail");
+  const separator = page.getByRole("separator", { name: "Resize project rail", exact: true });
+  const expectWidth = async (width: number) => {
+    await expect(separator).toHaveAttribute("aria-valuenow", String(width));
+    await expect.poll(async () => (await rail.boundingBox())?.width).toBe(width);
+  };
+  await expectWidth(216);
+  await separator.press("Home");
+  await expectWidth(172);
+  await separator.press("ArrowRight");
+  await expectWidth(188);
+  await separator.press("End");
+  await expectWidth(390);
+
+  const dragBy = async (offset: number) => {
+    const box = await separator.boundingBox();
+    if (!box) throw new Error("Project rail separator is missing.");
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + offset, y, { steps: 4 });
+  };
+  await dragBy(-80);
+  await expectWidth(310);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expectWidth(390);
+  await expect(separator).toBeFocused();
+
+  await dragBy(-72);
+  await page.mouse.up();
+  await expectWidth(318);
+  await button(page, "Assistant").first().click();
+  await expectWidth(318);
+  await expect(page.getByRole("heading", { name: "Program", exact: true })).toBeInViewport();
+  await button(page, "Assistant").first().click();
+  await page.setViewportSize({ width: 1181, height: 900 });
+  await expect(separator).toHaveAttribute("aria-valuemax", "390");
+  await expectWidth(318);
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await expect(separator).toHaveCount(0);
+  await expect.poll(async () => (await rail.boundingBox())?.width).toBe(198);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(separator).toHaveCount(0);
+  await button(page, "Open project rail").click();
+  await expect(rail.getByRole("searchbox")).toBeVisible();
+  await button(page, "Collapse project rail").click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectWidth(318);
+
+  await service.close();
+  await service.start();
+  await page.reload();
+  await revision(page, 0);
+  await expectWidth(318);
+  await separator.focus();
+  await page.screenshot({ path: testInfo.outputPath("project-rail-focused.png") });
+  await separator.dblclick();
+  await expectWidth(216);
+  await separator.press("ArrowRight");
+  await expectWidth(232);
+  await separator.press("Enter");
+  await expectWidth(216);
+  await revision(page, 0);
+});
