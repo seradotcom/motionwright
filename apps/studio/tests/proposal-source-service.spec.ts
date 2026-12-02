@@ -244,3 +244,73 @@ test("saved beat strategies are selectable from the owning scene and survive SQL
   }
   if (failures.length) throw new AggregateError(failures, "Beat proposals or closed-store evidence failed");
 });
+
+test("project-wide structural alternatives remain selectable from any scene and survive reopening", async ({ page }, info) => {
+  const service = await ScopedChangeService.create({
+    databasePath: info.outputPath("project-scope-store", "studio.sqlite3"),
+    desktopInvokeFixture: true,
+  });
+  const failures: unknown[] = [];
+  let final: Project | undefined;
+  try {
+    const { project } = await service.fixtureBootstrap();
+    final = project;
+    const sceneIds = project.scenes.map(scene => scene.id);
+    expect(sceneIds.length).toBeGreaterThan(1);
+    const titles = ["Build the case in source order", "Lead with the last contrast"];
+    const proposalSet: ProposalSet = {
+      id: randomUUID(), base_revision: project.revision,
+      scope: { kind: "project" },
+      search_budget: { candidates: 2, model_calls: 0, max_tokens: 0 },
+      proposals: [sceneIds, [...sceneIds].reverse()].map((order, index) => ({
+        id: randomUUID(), title: titles[index], rationale: "Consider another sequence for the whole project",
+        structure: [titles[index]], edits: [{ kind: "scene_order", scene_ids: order }],
+      })),
+      selected: null,
+    };
+    const offered = await service.apply(project, { type: "add_proposal_set", proposal_set: proposalSet });
+    final = offered;
+    await service.attachFixturePage(page, offered.id);
+    await page.goto("/");
+    const openScene = (name: string) => page.locator(".tree-row")
+      .filter({ has: page.getByText(name, { exact: true }) }).click();
+    await openScene(project.scenes[0].name);
+    await page.getByRole("button", { name: "Alternatives", exact: true }).click();
+    await expect(page.getByText("Scope · Project", { exact: true })).toBeVisible();
+    const candidate = page.locator("article.stored-alternative")
+      .filter({ has: page.getByRole("heading", { name: titles[1], exact: true }) });
+    await expect(candidate).toBeVisible();
+    await openScene(project.scenes[1].name);
+    await expect(candidate).toBeVisible();
+    const candidateId = proposalSet.proposals[1].id;
+    await candidate.getByRole("button", { name: "Select for review", exact: true }).click();
+    await expect(candidate.getByRole("button", { name: "Selected", exact: true })).toBeVisible();
+
+    const saved = await service.project(offered.id);
+    final = saved;
+    expect(saved.revision).toBe(offered.revision + 1);
+    expect(saved.scenes).toEqual(offered.scenes);
+    expect(saved.audio).toEqual(offered.audio);
+    expect(saved.model_invocations).toEqual(offered.model_invocations);
+    expect(saved.proposal_sets.find(set => set.id === proposalSet.id)).toEqual({ ...proposalSet, selected: candidateId });
+    expect((await service.history(saved.id, offered.revision)).map(event => event.change)).toEqual([{
+      type: "select_proposal", proposal_set_id: proposalSet.id, proposal_id: candidateId,
+    }]);
+
+    await service.close();
+    await service.start();
+    await page.reload();
+    await page.getByRole("button", { name: "Alternatives", exact: true }).click();
+    await expect(candidate.getByRole("button", { name: "Selected", exact: true })).toBeVisible();
+    expect(await service.project(saved.id)).toEqual(saved);
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    try {
+      await service.finalizeClosedStore(info.outputPath("closed-project-scope-store"), final, [], [() => page.close()]);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, "Project proposals or closed-store evidence failed");
+});

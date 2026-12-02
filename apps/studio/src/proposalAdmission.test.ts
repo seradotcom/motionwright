@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { RichAlternativesView } from "./CreativeWorkspaces";
 import { describe, expect, it } from "vitest";
 import { applyChange } from "./api";
 import { fixtureProject } from "./fixture";
@@ -46,5 +49,38 @@ describe("new proposal sets", () => {
     await expect(applyChange(project, {
       type: "add_proposal_set", proposal_set: set,
     })).rejects.toThrow("same structure and edits");
+  });
+});
+
+
+describe("proposal scopes in Alternatives", () => {
+  it("shows the project set without a scene and preserves the default scene set", () => {
+    const { project, set } = fixture();
+    const sceneSet = {
+      ...set,
+      proposals: set.proposals.map(proposal => ({ ...proposal, title: "Scene strategy · " + proposal.title })),
+    };
+    const projectSet: ProposalSet = {
+      ...set, id: crypto.randomUUID(), scope: { kind: "project" },
+      proposals: set.proposals.map(proposal => ({ ...proposal, title: "Project strategy · " + proposal.title })),
+    };
+    project.revision += 1;
+    project.proposal_sets = [sceneSet, projectSet];
+    const render = (scene: typeof project.scenes[number] | null) =>
+      renderToStaticMarkup(createElement(RichAlternativesView, { project, scene, commit: async () => {} }));
+
+    const withoutScene = render(null);
+    expect(withoutScene).toContain("Scope · Project");
+    expect(withoutScene).toContain(projectSet.proposals[0].title);
+    expect(withoutScene).not.toContain(sceneSet.proposals[0].title);
+
+    const withOwner = render(project.scenes[0]);
+    expect(withOwner).toContain(sceneSet.proposals[0].title);
+    expect(withOwner).not.toContain(projectSet.proposals[0].title);
+    expect(withOwner).toContain('value="' + projectSet.id + '"');
+
+    const withOtherScene = render(project.scenes[1]);
+    expect(withOtherScene).toContain(projectSet.proposals[0].title);
+    expect(withOtherScene).not.toContain(sceneSet.proposals[0].title);
   });
 });
