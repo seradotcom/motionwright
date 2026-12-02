@@ -558,7 +558,7 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
   const retained=revisionReview.preview?.rows.reduce((sum,row)=>sum+row.retainedFields.length,0);
   const background = canvasBackground(project.visual_language.palette);
   const locked = project.locks.some(lock => ["project:"+project.id,"scene:"+scene?.id].includes(lock.resource) && ["content","position","style","timing","renderer"].includes(lock.kind));
-  const canApply = !!scene && scene.renderer === "motion-canvas" && seconds(scene.duration)>=2 && !editor.blocked && !error && !viewLoading && !locked && (!instance || revisionReview.ready);
+  const canApply = !!scene && scene.renderer === "motion-canvas" && seconds(scene.duration)>=2 && !editor.blocked && !locked && (instance ? revisionReview.ready : !viewIssue && !viewLoading);
   return <section className="production-plan component-workspace" aria-label="Component authoring">
     <header className="component-heading">
       <h2 ref={headingRef} tabIndex={-1}>Components</h2>
@@ -602,7 +602,7 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
           </figure>}
         </div>
         {viewLoading && <p role="status">Preparing the editable study…</p>}
-        {viewIssue && <p role={error?"status":"alert"} className="production-error">{viewIssue}</p>}
+        {viewIssue && <p role={error?"status":"alert"} className="production-error">{"Preview unavailable at " + aspect.label + ". " + viewIssue}</p>}
         {sampled.boundaryIssues.length>0 && <p role="status">{sampled.boundaryIssues.length} objects cross the output safe area.</p>}
         <div className="production-button-row">
           <button type="button" className="secondary-button" disabled={!expandedNodes || !scene} onClick={()=>setExpanded(true)}>
@@ -653,7 +653,7 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
         </div>
         <label className="production-check"><input type="checkbox" checked={draft.motion} onChange={e => setDraft({...draft,motion:e.target.checked})}/> Animate entrance</label>
         {draft.layout==="metric_evidence" && <p className="production-help">SOURCE NOT VERIFIED is protected while this component remains attached. Detaching preserves its objects but releases that semantic guard without verifying the claim.</p>}
-        {error && <p className="production-error" role="alert">{error}</p>}
+        {!instance && error && <p className="production-error" role="alert">{error}</p>}
         {!scene && <button className="primary-button" disabled={busy} onClick={() => commit({type:"add_scene",name:"Product hero",objective:"An original, editable product reveal",duration_seconds:6})}><Plus size={14}/> Create a six-second scene</button>}
         {scene && (scene.renderer!=="motion-canvas" || seconds(scene.duration)<2) && <p className="production-error">Select a Motion Canvas scene at least two seconds long. Existing scene settings will not be replaced automatically.</p>}
         {instance && changes!==undefined && retained!==undefined && <p className="production-help">
@@ -1389,6 +1389,7 @@ const productionNavigationCopy = {
 export default function ProductionDesignWorkspace(props:{timelineRequest?:TimelineEditorRequest|null;onTimelineRequestHandled?:(nonce:number)=>void;sourceServices:NativeSourceServices;graphServices:Pick<SemanticGraphWorkbenchProps,"commit"|"readContext"|"outcomeTransport"|"refreshProject"|"openReview"|"openRender">;project:Project;scene:Scene|null;commit:Commit; commitCamera:(change:Change)=>Promise<Project>;commitScoped:(change:ScopedMutationChange,requestId:string)=>Promise<Project>;refreshScopedProject:(source:Project)=>Promise<Project>;busy:boolean;playhead:number;onSeek:(time:number)=>void;onSelectScene:(id:string)=>void;onOpenCanvas:()=>void;onOpenCraft?:(route:CraftRoute,definition:CraftDefinition,selection:CraftLibrarySelection,audioTarget?:CraftAudioTarget)=>void;craftContext?:CraftSourceContext;restoredCraft?:CraftLibrarySelection;onCraftRestored?:()=>void;onAbandonCraft?:()=>void;captureResumeDraft?:CaptureSourceDraft;restoredBoardOrigin?:SourceBoardOrigin;onCaptureResumed?:()=>void;
   onOpenCaptureMedia?:(draft:CaptureSourceDraft,boardOrigin?:SourceBoardOrigin)=>void;
   onRestoreBoardOrigin?:(origin:SourceBoardOrigin)=>void;desktopMode?:boolean;
+  onReturnToMedia?:()=>void;
   resumeComponent?:ComponentCanvasResume;onComponentResumed?:()=>void;
   onOpenComponentCanvas:(view:ComponentCanvasView,pattern:CraftDefinition|null)=>void;
   resumeStage?:StageCanvasResume;onStageResumed?:()=>void;
@@ -1549,6 +1550,8 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   return <section className="production-workspace production-tool-workspace" aria-label="Creative production workstation">
     <header className="production-workspace-header">
       <h1 ref={productionHeading} tabIndex={-1}>Production</h1>
+      {props.onReturnToMedia && <button type="button" className="button production-back-to-media" disabled={props.busy}
+        onClick={props.onReturnToMedia}>Back to Media</button>}
       <label className="production-scene-select">
         <span>Working scene</span>
         <select aria-label="Production working scene" value={props.scene?.id ?? ""} onChange={event => {
