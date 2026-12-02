@@ -866,6 +866,10 @@ fn saved_hybrid_technical_readback_uses_the_original_closed_report_and_rejects_c
         .unwrap();
     let review = fixture.recover(receipt.id).unwrap();
     let readback = serde_json::to_value(review.technical_readback()).unwrap();
+    assert_eq!(
+        readback["schema"],
+        "motionwright.saved-master-technical-readback/2"
+    );
     assert_eq!(readback["mux_receipt_id"], json!(receipt.id));
     assert_eq!(
         readback["artifact_sha256"],
@@ -879,7 +883,10 @@ fn saved_hybrid_technical_readback_uses_the_original_closed_report_and_rejects_c
             "video":{"width":1920,"height":1080,"fps_num":30,"fps_den":1,
                 "first_frame":0,"end_frame_exclusive":180,"exact_clock":true},
             "audio":{"sample_rate":48000,"channels":2,"start_sample":0,
-                "presented_samples":287_999,"authored_samples":288_000}
+                "presented_samples":287_999,"authored_samples":288_000},
+            "encoding":{"video_codec":"h264","pixel_format":"yuv420p",
+                "color":{"matrix":1,"range":1,"primaries":1,"transfer":1},
+                "decoded_all_pixels_opaque":true,"audio_codec":"aac","channel_layout":"stereo"}
         })
     );
 
@@ -947,7 +954,7 @@ fn saved_hybrid_master_requires_its_retained_clock_report_only_for_delivery() {
     assert_eq!(
         technical,
         json!({
-            "schema":"motionwright.saved-master-technical-readback/1",
+            "schema":"motionwright.saved-master-technical-readback/2",
             "project_id":fixture.project.id,
             "generation":fixture.project.generation,
             "revision":fixture.project.revision,

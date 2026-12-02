@@ -28,6 +28,25 @@ struct DecodedMasterObservation {
     observation_sha256: String,
     video: DecodedVideo,
     audio: DecodedAudio,
+    encoding: DecodedEncoding,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct DecodedEncoding {
+    video_codec: String,
+    pixel_format: String,
+    color: DecodedColorCodes,
+    decoded_all_pixels_opaque: bool,
+    audio_codec: String,
+    channel_layout: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct DecodedColorCodes {
+    matrix: u64,
+    range: u64,
+    primaries: u64,
+    transfer: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -60,7 +79,7 @@ impl SavedMasterTechnicalReadback {
         artifact_bytes: u64,
     ) -> Self {
         Self {
-            schema: "motionwright.saved-master-technical-readback/1",
+            schema: "motionwright.saved-master-technical-readback/2",
             project_id,
             generation: stamp.generation,
             revision: stamp.revision,
@@ -99,6 +118,7 @@ impl DecodedMasterObservation {
     ) -> Option<Self> {
         let stream = document.get("stream")?;
         let audio_stream = document.get("audio_stream")?;
+        let color = stream.get("color")?;
         Some(Self {
             method,
             method_version: 1,
@@ -119,6 +139,19 @@ impl DecodedMasterObservation {
                 presented_samples: clock.presented_audio_samples?,
                 authored_samples: clock.authored_audio_samples,
             },
+            encoding: DecodedEncoding {
+                video_codec: stream.get("codec")?.as_str()?.into(),
+                pixel_format: stream.get("pixel_format")?.as_str()?.into(),
+                color: DecodedColorCodes {
+                    matrix: color.get("matrix")?.as_u64()?,
+                    range: color.get("range")?.as_u64()?,
+                    primaries: color.get("primaries")?.as_u64()?,
+                    transfer: color.get("transfer")?.as_u64()?,
+                },
+                decoded_all_pixels_opaque: document.get("all_pixels_opaque")?.as_bool()?,
+                audio_codec: audio_stream.get("codec")?.as_str()?.into(),
+                channel_layout: audio_stream.get("channel_layout")?.as_str()?.into(),
+            },
         })
     }
 }
@@ -130,9 +163,10 @@ mod tests {
     #[test]
     fn decoded_readback_preserves_measured_mismatch_and_requires_audio_coverage() {
         let document = json!({
-            "stream": {"width":1920,"height":1080,"fps_num":30,"fps_den":1},
-            "first_frame": 0, "end_frame_exclusive":24,
-            "audio_stream": {"sample_rate":48000,"channels":2},
+            "stream": {"width":1920,"height":1080,"fps_num":30,"fps_den":1,"codec":"h264",
+                "pixel_format":"yuv420p","color":{"matrix":1,"range":1,"primaries":1,"transfer":1}},
+            "first_frame": 0, "end_frame_exclusive":24, "all_pixels_opaque":true,
+            "audio_stream": {"sample_rate":48000,"channels":2,"codec":"aac","channel_layout":"stereo"},
         });
         let mut clock = HybridMasterStreamClock {
             exact_video_clock: false,
@@ -155,7 +189,10 @@ mod tests {
                 "video":{"width":1920,"height":1080,"fps_num":30,"fps_den":1,
                     "first_frame":0,"end_frame_exclusive":24,"exact_clock":false},
                 "audio":{"sample_rate":48000,"channels":2,"start_sample":-1,
-                    "presented_samples":38399,"authored_samples":38400}
+                    "presented_samples":38399,"authored_samples":38400},
+                "encoding":{"video_codec":"h264","pixel_format":"yuv420p",
+                    "color":{"matrix":1,"range":1,"primaries":1,"transfer":1},
+                    "decoded_all_pixels_opaque":true,"audio_codec":"aac","channel_layout":"stereo"}
             })
         );
         clock.audio_start_sample = None;

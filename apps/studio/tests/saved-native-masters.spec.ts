@@ -96,7 +96,7 @@ test("shows observations for the selected saved master without assigning an Effe
   await resolve(page, 2, {
     ...descriptor(current, sha, 1000), schema: "motionwright.native-av-review/3",
     saved_master_technical_readback: {
-      schema: "motionwright.saved-master-technical-readback/1",
+      schema: "motionwright.saved-master-technical-readback/2",
       project_id: current.projectId, generation: current.generation, revision: current.revision,
       deliverable_id: current.deliverableId, mux_receipt_id: receipt, artifact_sha256: sha, artifact_bytes: 1000,
       observation: {
@@ -104,6 +104,11 @@ test("shows observations for the selected saved master without assigning an Effe
         observation_sha256: "2".repeat(64),
         video: {width: 1920, height: 1080, fps_num: 30, fps_den: 1, first_frame: 0, end_frame_exclusive: 120, exact_clock: true},
         audio: {sample_rate: 48000, channels: 2, start_sample: 0, presented_samples: 191984, authored_samples: 192000},
+        encoding: {
+          video_codec: "h264", pixel_format: "yuv420p",
+          color: { matrix: 1, range: 1, primaries: 1, transfer: 1 },
+          decoded_all_pixels_opaque: true, audio_codec: "aac", channel_layout: "stereo",
+        },
       },
     },
   });
@@ -111,6 +116,8 @@ test("shows observations for the selected saved master without assigning an Effe
   await expect(readback).toContainText("1920 × 1080");
   await expect(readback).toContainText("191984 presented samples");
   await expect(readback).toContainText("192000 authored samples");
+  await expect(readback).toContainText("H.264 · yuv420p · BT.709 primaries, transfer and matrix · limited range");
+  await expect(readback).toContainText("Opaque decoded RGBA · AAC stereo");
   await expect(readback).toContainText("Effect Conformance · UNKNOWN");
   await page.evaluate(value => window.__NATIVE_AV_AUDIO_QC__.setSelection(value), {...current, revision: current.revision + 1});
   await expect(readback).toHaveCount(0);

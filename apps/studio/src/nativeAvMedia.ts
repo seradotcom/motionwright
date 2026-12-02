@@ -24,6 +24,15 @@ export type SavedHybridTiming =
   | {status:"observed";clock:HybridMasterStreamClock}
   | {status:"unavailable"};
 
+interface SavedMasterEncoding {
+  video_codec: "h264";
+  pixel_format: "yuv420p";
+  color: { matrix: 1; range: 1; primaries: 1; transfer: 1 };
+  decoded_all_pixels_opaque: true;
+  audio_codec: "aac";
+  channel_layout: "stereo";
+}
+
 export type SavedMasterObservation =
   | {status: "unknown"}
   | {
@@ -39,6 +48,7 @@ export type SavedMasterObservation =
         sample_rate: number; channels: number; start_sample: number;
         presented_samples: number; authored_samples: number;
       };
+      encoding?: SavedMasterEncoding;
     };
 
 export type NativeAvPlayback =
@@ -88,14 +98,26 @@ function observationRecord(value: unknown, keys: readonly string[]): Record<stri
   return value as Record<string, unknown>;
 }
 
+function validateSavedMasterEncoding(value: unknown): void {
+  const encoding = observationRecord(value,
+    ["video_codec", "pixel_format", "color", "decoded_all_pixels_opaque", "audio_codec", "channel_layout"]);
+  const color = observationRecord(encoding.color, ["matrix", "range", "primaries", "transfer"]);
+  if (encoding.video_codec !== "h264" || encoding.pixel_format !== "yuv420p" ||
+      encoding.decoded_all_pixels_opaque !== true || encoding.audio_codec !== "aac" ||
+      encoding.channel_layout !== "stereo" || Object.values(color).some(code => code !== 1)) {
+    throw new Error("The saved master encoding observation is invalid.");
+  }
+}
+
 function parseSavedMasterObservation(
   value: unknown, scope: NativeAvPlaybackScope, bytes: number,
 ): SavedMasterObservation {
   const data = observationRecord(value, ["schema", "project_id", "generation", "revision",
     "deliverable_id", "mux_receipt_id", "artifact_sha256", "artifact_bytes", "observation"]);
   const hint = scope.savedMaster;
+  const hasEncoding = data.schema === "motionwright.saved-master-technical-readback/2";
   if (!hint || !scope.deliverableId || scope.exportToken !== null ||
-      data.schema !== "motionwright.saved-master-technical-readback/1" ||
+      (!hasEncoding && data.schema !== "motionwright.saved-master-technical-readback/1") ||
       data.project_id !== scope.project.id || data.generation !== scope.project.generation ||
       data.revision !== scope.project.revision || data.deliverable_id !== scope.deliverableId ||
       data.mux_receipt_id !== hint.mux_receipt_id || data.artifact_sha256 !== hint.master_sha256 ||
@@ -107,8 +129,10 @@ function parseSavedMasterObservation(
     observationRecord(observation, ["status"]);
     return {status: "unknown"};
   }
-  const measured = observationRecord(observation,
-    ["status", "method", "method_version", "observation_sha256", "video", "audio"]);
+  const fields = ["status", "method", "method_version", "observation_sha256", "video", "audio"];
+  if (hasEncoding) fields.push("encoding");
+  const measured = observationRecord(observation, fields);
+  if (hasEncoding) validateSavedMasterEncoding(measured.encoding);
   const video = observationRecord(measured.video,
     ["width", "height", "fps_num", "fps_den", "first_frame", "end_frame_exclusive", "exact_clock"]);
   const audio = observationRecord(measured.audio,

@@ -332,6 +332,8 @@ export default function NativeAvReview({
           <p>{savedObservation.video.width} × {savedObservation.video.height} · {savedObservation.video.fps_num}/{savedObservation.video.fps_den} fps
             {" · "}{savedObservation.video.end_frame_exclusive - savedObservation.video.first_frame} decoded frames
             {" · "}{savedObservation.video.exact_clock ? "Exact video clock" : "Video clock differs from the saved cut"}</p>
+          {savedObservation.encoding && <p>Decode report · H.264 · {savedObservation.encoding.pixel_format}
+            {" · "}BT.709 primaries, transfer and matrix · limited range · Opaque decoded RGBA · AAC {savedObservation.encoding.channel_layout}</p>}
           <p>{savedObservation.audio.sample_rate} Hz · {savedObservation.audio.channels} channels
             {" · "}Starts at sample {savedObservation.audio.start_sample}
             {" · "}{savedObservation.audio.presented_samples} presented samples

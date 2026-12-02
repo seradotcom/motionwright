@@ -95,6 +95,25 @@ describe("original Native media playback",()=>{
     });
     expect(parseNativeAvPlayback(reply({observation: {status: "unknown"}}), recovered))
       .toMatchObject({savedMasterObservation: {status: "unknown"}});
+    const version2 = "motionwright.saved-master-technical-readback/2";
+    const encoding = {
+      video_codec: "h264", pixel_format: "yuv420p",
+      color: { matrix: 1, range: 1, primaries: 1, transfer: 1 },
+      decoded_all_pixels_opaque: true, audio_codec: "aac", channel_layout: "stereo",
+    };
+    const encoded = {...observation, encoding};
+    const readback = (value: unknown) => parseNativeAvPlayback(reply({schema: version2, observation: value}), recovered);
+    expect(readback(encoded)).toMatchObject({savedMasterObservation: encoded});
+    expect(readback({status: "unknown"})).toMatchObject({savedMasterObservation: {status: "unknown"}});
+    expect(() => readback(observation)).toThrow();
+    expect(() => parseNativeAvPlayback(reply({observation: encoded}), recovered)).toThrow();
+    for (const invalidEncoding of [
+      {...encoding, video_codec: "hevc"},
+      {...encoding, color: {...encoding.color, transfer: 16}},
+      {...encoding, decoded_all_pixels_opaque: false},
+      {...encoding, channel_layout: "mono"},
+      {...encoding, captions_verified: true},
+    ]) expect(() => readback({...observation, encoding: invalidEncoding})).toThrow();
     const equivalentRate = {...observation, video: {...observation.video, fps_num: 60, fps_den: 2}};
     expect(parseNativeAvPlayback(reply({observation: equivalentRate}), recovered))
       .toMatchObject({savedMasterObservation: equivalentRate});
