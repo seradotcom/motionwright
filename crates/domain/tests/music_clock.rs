@@ -33,6 +33,7 @@ fn test_project() -> (Project, Uuid, Uuid) {
         plan: Some(ProductionPlan {
             objective: "Keep the source-bound cut aligned to editor-marked musical beats".into(),
             audience: "Creative operators".into(),
+            audience_preferences: None,
             concept: "Edit a real persistent timeline on a rational clock".into(),
             reference_constraints: vec![],
             reference_analyses: vec![],

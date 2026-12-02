@@ -44,6 +44,7 @@ fn project_with_downstream_sfx() -> (Project, Vec<Uuid>) {
         plan: Some(ProductionPlan {
             objective: "Review valid scene-linked SFX retiming".into(),
             audience: "Editors".into(),
+            audience_preferences: None,
             concept: "Owner marked music grid".into(),
             reference_constraints: vec![],
             reference_analyses: vec![],

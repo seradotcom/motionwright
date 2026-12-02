@@ -61,8 +61,22 @@ export function isReferenceAnalysisAsset(
     && (asset.media_type.startsWith("image/") || asset.media_type.startsWith("video/"));
 }
 
+export interface AudiencePreferences {
+  terminology: "plain" | "mixed" | "technical";
+  information_density: "low" | "medium" | "high";
+}
+
+export function validAudiencePreferences(value: unknown): value is AudiencePreferences {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 2) return false;
+  const { terminology, information_density } = value as Record<string, unknown>;
+  return Object.hasOwn(value, "terminology") && Object.hasOwn(value, "information_density")
+    && (terminology === "plain" || terminology === "mixed" || terminology === "technical")
+    && (information_density === "low" || information_density === "medium" || information_density === "high");
+}
+
 export interface ProductionPlan {
   objective: string; audience: string; concept: string; reference_constraints: string[]; exclusions: string[];
+  audience_preferences?: AudiencePreferences;
   reference_analyses?: ReferenceAnalysis[];
   shots: PlannedShot[]; clock: ProductionClock;
   approval: { reviewer: string; note: string; content_sha256: string } | null;
@@ -702,13 +716,20 @@ export async function planContentDigest(plan: ProductionPlan): Promise<string> {
     hierarchy: analysis.hierarchy, framing: analysis.framing, transition: analysis.transition,
     rhythm: analysis.rhythm, constraint: analysis.constraint,
   })) : undefined;
-  const value = { objective:plan.objective,audience:plan.audience,concept:plan.concept,reference_constraints:plan.reference_constraints,reference_analyses,exclusions:plan.exclusions,
+  const preferences = plan.audience_preferences;
+  const audience_preferences = preferences && {
+    terminology: preferences.terminology, information_density: preferences.information_density,
+  };
+  const value = { objective:plan.objective,audience:plan.audience,audience_preferences,concept:plan.concept,reference_constraints:plan.reference_constraints,reference_analyses,exclusions:plan.exclusions,
     shots:plan.shots.map((s) => ({scene_id:s.scene_id,purpose:s.purpose,claim_ids:s.claim_ids,asset_ids:s.asset_ids,evidence_kind:s.evidence_kind})),
     clock: plan.clock.kind === "timeline" ? { kind:"timeline" } : plan.clock.kind === "voice" ? { kind:"voice",voice_track_id:plan.clock.voice_track_id } : { kind:"music",asset_id:plan.clock.asset_id,beats:plan.clock.beats.map(at=>({num:at.num,den:at.den})) }, approval:null };
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value)))), b => b.toString(16).padStart(2,"0")).join("");
 }
 export async function validateProductionPlan(project: Project, plan: ProductionPlan) {
   textBudget(plan.objective,8000,"objective"); textBudget(plan.audience,2000,"audience"); textBudget(plan.concept,12000,"concept");
+  if (plan.audience_preferences !== undefined && !validAudiencePreferences(plan.audience_preferences)) {
+    throw new Error("Invalid audience terminology or information density.");
+  }
   for (const list of [plan.reference_constraints,plan.exclusions]) { if (list.length > 64) throw new Error("Too many plan decisions."); list.forEach((value) => textBudget(value,2000,"plan decision")); }
   const analyses = plan.reference_analyses ?? [];
   if ((plan.reference_analyses !== undefined && !Array.isArray(plan.reference_analyses))

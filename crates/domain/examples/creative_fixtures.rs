@@ -144,6 +144,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let plan = ProductionPlan {
         objective: "Explain an editable creative workflow".into(),
         audience: "Creative software teams".into(),
+        audience_preferences: None,
         concept: "Typography carries the argument; observed software proves the behavior.".into(),
         reference_constraints: vec!["Keep the frame hierarchy legible during movement.".into()],
         reference_analyses: vec![],

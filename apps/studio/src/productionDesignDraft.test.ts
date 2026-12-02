@@ -70,6 +70,7 @@ describe("Production author input and original response authority", () => {
     const project = source(), draft = createProductionDraft(project, { kind: "plan" }), input = draft.input as Extract<ProductionInput, { kind: "plan" }>;
     const changed = editProductionDraft(draft, { ...input, reviewer: "  Reviewer  ", note: "  reason\n ", plan: { ...input.plan,
       concept: "  concept\n ", reference_constraints: ["  source one  ", "", " source two "],
+      audience_preferences: { terminology: "plain", information_density: "low" },
       shots: input.plan.shots.map((shot, index) => index ? shot : { ...shot, asset_ids: [project.assets[0].id], claim_ids: ["author-claim"] }),
       clock: { kind: "music", asset_id: project.assets[0].id, beats: [{ num: "1", den: "3" }] } } });
     const copy = encodeProductionCopy({ schema: "motionwright.production-recovery/1", scope: changed.scope, writerId: writer, updatedAt: 1, draft: changed });

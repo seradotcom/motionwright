@@ -92,6 +92,7 @@ fn seeded_service(
             plan: Some(ProductionPlan {
                 objective: "Two original scene boundaries in one revision".into(),
                 audience: "Editor".into(),
+                audience_preferences: None,
                 concept: "Conform time without touching the source song bytes".into(),
                 reference_constraints: vec![],
                 reference_analyses: vec![],

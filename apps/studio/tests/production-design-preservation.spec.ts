@@ -44,6 +44,9 @@ test("Production plan preserves exact lists, reviewer, note, shot choices and cl
   await page.getByRole("textbox", { name: "Purpose", exact: true }).first().fill("  Authored shot purpose  ");
   await page.getByRole("combobox", { name: "Source asset", exact: true }).first().selectOption(initial.assets[1].id);
   await page.getByLabel("Production governing clock").selectOption("music");
+  await page.getByRole("checkbox", { name: "Specify terminology and density", exact: true }).check();
+  await page.getByRole("combobox", { name: "Terminology", exact: true }).selectOption("technical");
+  await page.getByRole("combobox", { name: "Information density", exact: true }).selectOption("high");
   await component(page); await plan(page); await expect(concept(page)).toHaveValue(raw);
   await page.reload(); await plan(page);
   await expect(concept(page)).toHaveValue(raw); await expect(page.getByLabel(/Reference-derived constraints/)).toHaveValue(constraints);
@@ -52,6 +55,8 @@ test("Production plan preserves exact lists, reviewer, note, shot choices and cl
   await expect(page.getByRole("textbox", { name: "Purpose", exact: true }).first()).toHaveValue("  Authored shot purpose  ");
   await expect(page.getByRole("combobox", { name: "Source asset", exact: true }).first()).toHaveValue(initial.assets[1].id);
   await expect(page.getByLabel("Production governing clock")).toHaveValue("music");
+  await expect(page.getByRole("combobox", { name: "Terminology", exact: true })).toHaveValue("technical");
+  await expect(page.getByRole("combobox", { name: "Information density", exact: true })).toHaveValue("high");
   expect(await requests(page)).toEqual([]); expect(await page.evaluate(() => window.__PRODUCTION_AUTHORITY__.project())).toEqual(initial);
 });
 

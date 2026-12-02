@@ -176,6 +176,39 @@ describe("first-party creative production",()=>{
     await expect(applyChange(saved, { type: "remove_asset", asset_id: first.id })).rejects.toThrow(/reference analysis/i);
   });
 
+  it("keeps the objective and evidence in a separate plan for a different audience", async () => {
+    const project = source();
+    const original: ProductionPlan = {
+      objective: "Explain where the data comes from",
+      audience: "Working editors",
+      concept: "Trace the source and show its limits",
+      reference_constraints: [],
+      exclusions: ["Do not imply independent verification"],
+      shots: [{ scene_id: project.scenes[0].id, purpose: "Establish the source", claim_ids: [], asset_ids: [], evidence_kind: "graphic_study" }],
+      clock: { kind: "timeline" },
+      approval: null,
+    };
+    const approval = { reviewer: "Editor", note: "Original audience only", content_sha256: await planContentDigest(original) };
+    const saved = await applyChange(project, { type: "set_production_plan", plan: { ...original, approval } });
+    const forked = await applyChange(saved, { type: "create_branch", name: "First-time audience" });
+    const branch = forked.branches.find(entry => entry.name === "First-time audience")!;
+    const checkedOut = await applyChange(forked, { type: "checkout_branch", branch_id: branch.id });
+    const preferences = { terminology: "plain", information_density: "low" } as const;
+    const adapted = { ...original, audience: "First-time viewers", audience_preferences: preferences };
+    const denser = { ...adapted, audience_preferences: { ...preferences, information_density: "high" } as const };
+    expect(await planContentDigest(adapted)).not.toBe(await planContentDigest(denser));
+    const preferencesOnly = { ...original, audience_preferences: preferences, approval };
+    await expect(applyChange(checkedOut, { type: "set_production_plan", plan: preferencesOnly })).rejects.toThrow("stale");
+    const unsafe = { ...adapted, audience_preferences: { ...preferences, estimated_by_provider: true } };
+    await expect(applyChange(checkedOut, { type: "set_production_plan", plan: unsafe })).rejects.toThrow("Invalid audience");
+    const current = await applyChange(checkedOut, { type: "set_production_plan", plan: adapted });
+    expect(current.production_design?.plan).toEqual(adapted);
+    expect(current.brief).toEqual(saved.brief);
+    expect(current.narrative).toEqual(saved.narrative);
+    expect(current.scenes).toEqual(saved.scenes);
+    const prior = await applyChange(current, { type: "checkout_branch", branch_id: saved.active_branch });
+    expect(prior.production_design?.plan).toEqual(saved.production_design?.plan);
+  });
   it("keeps plan approval tied to its current content and requires actual source assets for capture claims",async()=>{
     let p=await seeded();const plan:ProductionPlan={objective:"Explain the workflow",audience:"Creative teams",concept:"Typography carries a truthful argument",reference_constraints:[],exclusions:["No fake product screenshots"],shots:[{scene_id:p.scenes[0].id,purpose:"Open the argument",claim_ids:[],asset_ids:[],evidence_kind:"graphic_study"}],clock:{kind:"timeline"},approval:null};
     const digest=await planContentDigest(plan);

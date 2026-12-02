@@ -4611,6 +4611,7 @@ mod source_scope_tests {
         ProductionPlan {
             objective: "Product source scope fixture".into(),
             audience: "Fixture reader".into(),
+            audience_preferences: None,
             concept: "One canonical source Scene with two internal camera cuts".into(),
             reference_constraints: vec![],
             reference_analyses: vec![],
