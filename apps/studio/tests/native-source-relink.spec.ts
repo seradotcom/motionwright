@@ -1,5 +1,6 @@
 import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
+import { seconds } from "../src/types";
 import {readStudioProject} from "./support/scopedPaintMotionJourney";
 
 // The explicitly labelled browser demo has only one GLB metadata asset.
@@ -41,6 +42,13 @@ test("Source relink never substitutes an incompatible browser-demo asset",async(
   const exactButton=(name:string)=>page.getByRole("button",{name,exact:true});
   const clock=page.getByTitle("Go to timecode");
   const time=await clock.innerText();
+  const sourceScene=saved.scenes.find(scene=>scene.id===capsule.scene_id)!;
+  const cutEnd=Math.max(...saved.scenes.map(scene=>seconds(scene.start)+seconds(scene.duration)));
+  await clock.press("Enter");
+  const address=page.getByRole("textbox",{name:"Go to timecode",exact:true});
+  await address.fill(cutEnd+"s");
+  await address.press("Enter");
+  const cutEndTime=await clock.innerText();
   const picker=page.getByRole("combobox",{name:"Source capsule to save",exact:true});
   await exactButton("Media").click();
   const search=page.getByRole("searchbox",{name:"Find assets",exact:true});
@@ -52,9 +60,12 @@ test("Source relink never substitutes an incompatible browser-demo asset",async(
   await exactButton("Back to Media").click();
   await expect(mediaSource).toBeFocused();
   await expect(search).toHaveValue("native-demo");
-  await expect(clock).toHaveText(time);
+  await expect(clock).toHaveText(cutEndTime);
 
   await exactButton("Timeline").click();
+  await expect(page.getByRole("region",{name:"Program preview",exact:true}).getByText("No picture at this time")).toBeVisible();
+  await page.locator(".tree-row").filter({hasText:sourceScene.name}).click();
+  await expect(clock).toHaveText(time);
   const timelineSource=exactButton("Open native sources");
   await timelineSource.click();
   await expect(picker).toBeFocused();
