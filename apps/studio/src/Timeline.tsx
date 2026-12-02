@@ -228,7 +228,7 @@ export default function Timeline({
           >
             <Plus size={12} /> Marker
           </button>
-          <span className="timecode" title={timebaseLabel(rate, mode) + " · display only"}>{formatTime(playhead, rate, mode)}</span>
+          <span className="timecode" title={timebaseLabel(rate, mode) + " · display only"}>{formatTime(playhead, rate, mode, exactPlayhead)}</span>
         </div>
       </div>
       <div className="timeline-navigation" aria-label="Timeline view controls">
