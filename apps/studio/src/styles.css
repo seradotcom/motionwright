@@ -1480,6 +1480,26 @@ select:focus {
   line-height: 1.45;
 }
 
+.storyboard-order-impact {
+  margin-bottom: 16px;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.storyboard-order-impact h3,
+.storyboard-order-impact h4 {
+  margin: 0;
+}
+
+.storyboard-order-impact h4,
+.storyboard-order-impact li {
+  font-size: 12px;
+}
+
+.storyboard-order-impact h4 {
+  color: var(--muted);
+}
+
 .story-detail-title {
   display: flex;
   justify-content: space-between;
