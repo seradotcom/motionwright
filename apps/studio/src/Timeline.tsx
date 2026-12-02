@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Change, MarkerChange, Project, RationalTime, RendererKind, SceneTimingChange } from "./types";
 import TimelineMarkerEditor from "./TimelineMarkerEditor";
@@ -1006,12 +1006,15 @@ export default function Timeline({
           onLostPointerCapture={event => cancelDrag(event.pointerId)}
         >
           <div className="ruler">
-            {ticks.map((tick) => (
-              <span key={tick} className={tick === windowRange.end ? "timeline-tick-end" : undefined}
-                style={{ left: position(tick) }}>
-                {windowRange.span < 10 ? formatTime(tick,rate,mode) : rulerTime(tick)}
-              </span>
-            ))}
+            {ticks.map(tick => {
+              const anchor = position(tick);
+              const label = windowRange.span < 10 ? formatTime(tick, rate, mode) : rulerTime(tick);
+              const left = "clamp(2px, calc(" + anchor + " - " + (label.length / 2) + "ch), calc(100% - " + label.length + "ch - 2px))";
+              return <Fragment key={tick}>
+                <i className="timeline-ruler-tick" aria-hidden="true" style={{ left: "min(" + anchor + ", calc(100% - 1px))" }} />
+                <span style={{ left }}>{label}</span>
+              </Fragment>;
+            })}
             {playheadPosition && <i className="timeline-playhead-flag" style={{ left: playheadPosition }} aria-hidden="true" />}
           </div>
           <div className="timeline-tick-guides" aria-hidden="true">

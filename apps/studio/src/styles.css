@@ -3782,24 +3782,15 @@ select:focus {
   font-family: var(--font-mono);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.ruler span::before {
-  content: "";
+.timeline-ruler-tick {
   position: absolute;
-  left: 0;
-  top: -6px;
-  width: 1px;
-  height: 4px;
-  background: var(--border);
-}
-
-.ruler .timeline-tick-end {
-  transform: translateX(-100%);
-}
-.ruler .timeline-tick-end::before {
-  left: auto;
-  right: 0;
+  inset-block-start: 0;
+  block-size: 4px;
+  border-inline-start: 1px solid var(--border);
+  pointer-events: none;
 }
 
 .track:last-of-type {
