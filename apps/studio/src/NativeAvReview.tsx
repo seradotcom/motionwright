@@ -489,7 +489,7 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
         Their output profile cannot be inferred; history was not rewritten.
       </p>}
       {inventory.unavailable_count > 0 && <p role="status">
-        {inventory.unavailable_count} original measurement chains have an incomplete or unavailable latest observation.
+        {inventory.unavailable_count} original measurement chains have incomplete or uncertain receipt histories.
         No older completion was substituted.
       </p>}
       <ul>{inventory.items.map(hint => <li key={hint.decoded_measurement_receipt_id}>

@@ -887,51 +887,62 @@ fn durable_inventory_after_restart_recovers_without_a_session_selector() {
 
 #[test]
 fn inventory_hint_never_reconciles_a_historical_unknown() {
-    let (_root, service, project, coordinator) = fixture();
-    let binding = seed_recoverable_chain(&service, &project, &coordinator);
-    let key = format!("{}:measure-decoded", binding.namespace().unwrap());
-    let original = service
-        .latest_production_receipt(project.id, &key)
-        .unwrap()
-        .unwrap();
-    for stage in ["outcome_unknown", "completed"] {
-        service
-            .append_production_receipt(ProductionReceiptInput {
-                project_id: original.project_id,
-                generation: original.generation,
-                revision: original.revision,
-                request_id: original.request_id.clone(),
-                request_sha256: original.request_sha256.clone(),
-                command: original.command.clone(),
-                stage: stage.into(),
-                payload: original.payload.clone(),
-            })
+    for mux in [false, true] {
+        let (_root, service, project, coordinator) = fixture();
+        let binding = seed_recoverable_chain(&service, &project, &coordinator);
+        let discover = || {
+            coordinator
+                .original_mix_audio_qc_receipt_inventory(
+                    project.id,
+                    &project.stamp(),
+                    project.deliverables[0].id,
+                )
+                .unwrap()
+        };
+        let initial = discover();
+        assert_eq!(initial.items.len(), 1);
+        let hint = &initial.items[0];
+        let suffix = if mux {
+            binding.lane.mux_suffix()
+        } else {
+            ":measure-decoded"
+        };
+        let key = format!("{}{suffix}", binding.namespace().unwrap());
+        let original = service
+            .latest_production_receipt(project.id, &key)
+            .unwrap()
             .unwrap();
+        let append = |stage: &str| {
+            service
+                .append_production_receipt(ProductionReceiptInput {
+                    project_id: original.project_id,
+                    generation: original.generation,
+                    revision: original.revision,
+                    request_id: original.request_id.clone(),
+                    request_sha256: original.request_sha256.clone(),
+                    command: original.command.clone(),
+                    stage: stage.into(),
+                    payload: original.payload.clone(),
+                })
+                .unwrap()
+        };
+        append("outcome_unknown");
+        let later = append("completed");
+        let before = read_snapshot(&coordinator, project.id);
+        let inventory = discover();
+        assert!(inventory.items.is_empty(), "{suffix}");
+        assert_eq!(inventory.unavailable_count, 1);
+        assert_eq!(inventory.legacy_unbound_count, 0);
+        let selected = if mux {
+            hint.decoded_measurement_receipt_id
+        } else {
+            later.id
+        };
+        let error = recover(&coordinator, &project, selected, &hint.master_sha256).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert!(!error.outcome_known);
+        assert_eq!(read_snapshot(&coordinator, project.id), before);
     }
-    let before = read_snapshot(&coordinator, project.id);
-    let inventory = coordinator
-        .original_mix_audio_qc_receipt_inventory(
-            project.id,
-            &project.stamp(),
-            project.deliverables[0].id,
-        )
-        .unwrap();
-    assert_eq!(
-        inventory.items.len(),
-        1,
-        "discovery makes no admission claim"
-    );
-    let hint = &inventory.items[0];
-    let error = recover(
-        &coordinator,
-        &project,
-        hint.decoded_measurement_receipt_id,
-        &hint.master_sha256,
-    )
-    .unwrap_err();
-    assert_eq!(error.code, ErrorCode::Conflict);
-    assert!(!error.outcome_known);
-    assert_eq!(read_snapshot(&coordinator, project.id), before);
 }
 
 #[test]
