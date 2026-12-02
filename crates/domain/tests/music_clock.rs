@@ -167,6 +167,128 @@ fn music_window_origin_maps_both_edit_operations_without_rewriting_source_marks(
 }
 
 #[test]
+fn compacted_music_profile_must_place_selected_ends_on_the_same_beat() {
+    let (mut project, first, second) = test_project();
+    let voice = VoiceTrack {
+        id: Uuid::new_v4(),
+        asset_id: Uuid::new_v4(),
+        label: "Original voice".into(),
+        sample_rate_hz: 48_000,
+        channels: 2,
+        measured_duration: at(22, 1),
+        source_sha256: "b".repeat(64),
+        loudness_lufs: None,
+        true_peak_dbfs: None,
+    };
+    project
+        .apply_change(&Change::AddAsset {
+            asset: Asset {
+                id: voice.asset_id,
+                name: "Original voice.wav".into(),
+                media_type: "audio/wav".into(),
+                content_sha256: Some(voice.source_sha256.clone()),
+                source_revision: None,
+            },
+        })
+        .unwrap();
+    project
+        .apply_change(&Change::AddVoiceTrack {
+            track: voice.clone(),
+        })
+        .unwrap();
+    let mut profile = project.deliverables[1].clone();
+    profile.voice_track_id = Some(voice.id);
+    let mut shortened = profile.clone();
+    shortened.included_scene_ids = vec![second];
+    let binding = derive_original_voice_cut(&project, &shortened).unwrap();
+    project
+        .apply_change(&Change::UpsertDeliverable { profile: shortened })
+        .unwrap();
+    project
+        .apply_change(&Change::SetDeliveryRecipe {
+            deliverable_profile_id: profile.id,
+            recipe: Some(DeliveryRecipe {
+                original_mix: Some(OriginalMixRecipe {
+                    music_asset_id: Some(project.assets[0].id),
+                    music_source_start_sample: Some(24_001),
+                    voice_cut_sha256: Some(binding.sha256),
+                    sfx_asset_id: None,
+                    sfx_gain_db: -8.0,
+                    duck_attenuation_db: 14.0,
+                    duck_attack_samples: 2400,
+                    duck_release_samples: 4800,
+                    silence_release: None,
+                    voice_envelope: Default::default(),
+                    music_envelope: Default::default(),
+                    sfx_envelope: Default::default(),
+                }),
+                ..Default::default()
+            }),
+        })
+        .unwrap();
+
+    let targets = vec![
+        MusicConformTarget {
+            scene_id: first,
+            beat_index: 2,
+        },
+        MusicConformTarget {
+            scene_id: second,
+            beat_index: 4,
+        },
+    ];
+    let before = project.clone();
+    let single = project.inspect_music_cut(second, 4, MUSIC_DIGEST);
+    let multi = project.inspect_music_conform(&targets, MUSIC_DIGEST);
+    assert!(single.is_err() && multi.is_err(), "{single:?}; {multi:?}");
+    for error in [single.unwrap_err(), multi.unwrap_err()] {
+        assert!(
+            error
+                .to_string()
+                .contains("different time in the selected cut")
+        );
+    }
+    assert!(
+        project
+            .apply_change(&change(&before, second, 4, false))
+            .is_err()
+    );
+    assert!(
+        project
+            .apply_change(&Change::ConformScenesToMusic {
+                targets: targets.clone(),
+                source_sha256: MUSIC_DIGEST.into(),
+                base_revision: before.revision,
+                acknowledge_absolute_anchors: false,
+            })
+            .is_err()
+    );
+    assert_eq!(project, before);
+
+    let mut prefix = profile;
+    prefix.included_scene_ids = vec![first, second];
+    let binding = derive_original_voice_cut(&project, &prefix).unwrap();
+    let mut recipe = project.production_design.delivery_recipes[&prefix.id].clone();
+    recipe.original_mix.as_mut().unwrap().voice_cut_sha256 = Some(binding.sha256);
+    let profile_id = prefix.id;
+    project
+        .apply_change(&Change::UpsertDeliverable { profile: prefix })
+        .unwrap();
+    project
+        .apply_change(&Change::SetDeliveryRecipe {
+            deliverable_profile_id: profile_id,
+            recipe: Some(recipe),
+        })
+        .unwrap();
+    let single = project.inspect_music_cut(second, 4, MUSIC_DIGEST).unwrap();
+    let multi = project
+        .inspect_music_conform(&targets, MUSIC_DIGEST)
+        .unwrap();
+    assert_eq!(single.target_end, at(887_999, 48_000));
+    assert_eq!(multi.scenes[2].new_start, single.target_end);
+}
+
+#[test]
 fn exact_rational_cut_ripples_subsequent_scenes_and_roundtrips() {
     let (mut p, first, second) = test_project();
     let snapshot = p.clone();

@@ -74,6 +74,42 @@ impl Project {
         })
     }
 
+    /// Check each targeted boundary on the actual clock of every applicable
+    /// saved cut. A shared source origin is insufficient when a cut drops a
+    /// scene before the selected boundary.
+    pub(crate) fn validate_music_cut_clocks(
+        &self,
+        asset_id: Uuid,
+        targets: &[(Uuid, RationalTime)],
+    ) -> Result<()> {
+        for profile in &self.deliverables {
+            let uses_source = self
+                .production_design
+                .delivery_recipes
+                .get(&profile.id)
+                .and_then(|recipe| recipe.original_mix.as_ref())
+                .is_some_and(|mix| mix.music_asset_id == Some(asset_id));
+            if !uses_source {
+                continue;
+            }
+            let mut end = RationalTime::ZERO;
+            for scene in crate::delivery::scenes_for_profile(&self.scenes, profile)? {
+                end = end.checked_add(scene.duration).map_err(|_| {
+                    DomainError::Invalid("Selected music cut exceeds its rational clock".into())
+                })?;
+                if let Some((_, target)) = targets.iter().find(|(id, _)| *id == scene.id)
+                    && end != *target
+                {
+                    return Err(DomainError::Invalid(format!(
+                        "Music boundary for scene {} lands at a different time in the selected cut for delivery profile {}",
+                        scene.id, profile.id
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn inspect_music_cut(
         &self,
         scene_id: Uuid,
@@ -203,6 +239,7 @@ impl Project {
             let mut projected = self.clone();
             projected.scenes[scene_index].duration = new_duration;
             projected.reflow_scene_starts()?;
+            projected.validate_music_cut_clocks(*asset_id, &[(scene_id, target_end)])?;
             projected
                 .production_design
                 .validate_delivery_recipes(

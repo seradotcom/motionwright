@@ -6,7 +6,7 @@
  */
 import type { Project, RationalTime } from "./types";
 import { validateSfxProject } from "./semanticSfx";
-import { MAX_MUSIC_SOURCE_SAMPLE_FRAMES, validateAudioRecipeCut } from "./audioRecipeContract";
+import { MAX_MUSIC_SOURCE_SAMPLE_FRAMES, selectedAudioScenes, validateAudioRecipeCut } from "./audioRecipeContract";
 
 type Fraction = { n: bigint; d: bigint };
 const MAX_TIME = 86_400n;
@@ -84,6 +84,21 @@ export function musicBeatClockLabel(project: Project, assetId: string, at: Ratio
     return formatMarkedBeat(at) + "s source → " + formatMarkedBeat(mapMusicSourceBeat(at, origin)) + "s timeline";
   } catch (error) {
     return source + " source (mapping unavailable)";
+  }
+}
+
+function validateMusicCutClocks(project: Project, assetId: string, targets: ReadonlyMap<string, Fraction>) {
+  for (const profile of project.deliverables) {
+    const mix = project.production_design?.delivery_recipes?.[profile.id]?.original_mix;
+    if (mix?.music_asset_id !== assetId) continue;
+    let end = ZERO;
+    for (const scene of selectedAudioScenes(project, profile.id)) {
+      end = add(end, fraction(scene.duration));
+      const target = targets.get(scene.id);
+      if (target && compare(end, target) !== 0) {
+        throw new Error(`Music boundary for scene ${scene.id} lands at a different time in the selected cut for delivery profile ${profile.id}.`);
+      }
+    }
   }
 }
 
@@ -220,6 +235,7 @@ export function inspectMusicCut(
     item.start=asTime(projectedCursor);
     projectedCursor=add(projectedCursor,fraction(item.duration));
   }
+  validateMusicCutClocks(projected, clock.asset_id, new Map([[sceneId, target]]));
   try {validateProjectedAudioRecipes(projected);}
   catch(e) {throw new Error("Music cut would invalidate a saved delivery recipe: "+(e instanceof Error?e.message:String(e)));}
   try {validateSfxProject(projected);}
@@ -382,6 +398,7 @@ export function inspectMusicConform(
     projected.scenes[i].start=structuredClone(changes[i].new_start);
     projected.scenes[i].duration=structuredClone(changes[i].new_duration);
   }
+  validateMusicCutClocks(projected, clock.asset_id, new Map(Array.from(selected, ([id, boundary]) => [id, boundary.at])));
   try {validateProjectedAudioRecipes(projected);}
   catch(e) {throw new Error("Music conform would invalidate a saved delivery recipe: "+(e instanceof Error?e.message:String(e)));}
   try {validateSfxProject(projected);}

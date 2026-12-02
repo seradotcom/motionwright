@@ -3,6 +3,7 @@ import {fixtureProject} from "./fixture";
 import {defaultOriginalMix,emptyDeliveryRecipe} from "./deliveryRecipe";
 import {inspectMusicCut,inspectMusicConform,mapMusicSourceBeat,musicClockOriginSamples,musicBeatClockLabel} from "./musicClock";
 import {applyChange} from "./api";
+import {deriveVoiceCut, voiceCutDigest} from "./voiceCut";
 import type {Project,RationalTime} from "./types";
 const at=(n:number,d=1):RationalTime=>({num:String(n),den:String(d)});
 const digest="a".repeat(64);
@@ -68,6 +69,47 @@ describe("source clock follows the saved exact music window",()=>{
     other.original_mix!.music_asset_id="11111111-1111-4111-8111-111111111111";
     other.original_mix!.music_source_start_sample=0;
     expect(musicClockOriginSamples(p,asset.id)).toBe(24001);
+  });
+  it.each(["single", "conform"] as const)("checks the selected boundary against the compacted music clock in %s review", async mode => {
+    const { p, recipe } = sample();
+    const [first, second] = p.scenes;
+    const variant = p.deliverables[1];
+    const voice = {
+      id: crypto.randomUUID(), asset_id: crypto.randomUUID(), label: "Original voice",
+      sample_rate_hz: 48000, channels: 2, measured_duration: at(22), source_sha256: "b".repeat(64),
+      loudness_lufs: null, true_peak_dbfs: null,
+    };
+    p.audio.voice_tracks.push(voice);
+    p.assets.push({ id: voice.asset_id, name: "Original voice.wav", media_type: "audio/wav",
+      content_sha256: voice.source_sha256, source_revision: null });
+    variant.voice_track_id = voice.id;
+    const variantRecipe = structuredClone(recipe);
+    p.production_design!.delivery_recipes![variant.id] = variantRecipe;
+    const saveCut = async (ids: string[]) => {
+      variant.included_scene_ids = ids;
+      variantRecipe.original_mix!.voice_cut_sha256 = await voiceCutDigest(deriveVoiceCut(p, variant).wire);
+    };
+    await saveCut([second.id]);
+    const targets = [{ scene_id: first.id, beat_index: 2 }, { scene_id: second.id, beat_index: 3 }];
+    const review = () => mode === "single" ? inspectMusicCut(p, second.id, 3, digest) : inspectMusicConform(p, targets, digest);
+    const change = mode === "single" ? {
+      type: "snap_scene_cut_to_music" as const, scene_id: second.id, beat_index: 3,
+    } : { type: "conform_scenes_to_music" as const, targets };
+    const mutate = () => applyChange(p, {
+      ...change, source_sha256: digest, base_revision: p.revision, acknowledge_absolute_anchors: false,
+    });
+    const before = structuredClone(p);
+    expect(review).toThrow(/different time in the selected cut/);
+    await expect(mutate()).rejects.toThrow(/different time in the selected cut/);
+    expect(p).toEqual(before);
+
+    await saveCut([first.id, second.id]);
+    expect(review).not.toThrow();
+    const aligned = await mutate();
+    expect(aligned.scenes[2].start).toEqual(at(839999, 48000));
+    expect(aligned.production_design?.delivery_recipes).toEqual(p.production_design?.delivery_recipes);
+    await saveCut([first.id]);
+    expect(review).not.toThrow();
   });
   it("treats legacy whole-source and explicit zero as the same origin",()=>{
     const {p,asset,recipe}=sample();
