@@ -40,14 +40,35 @@ type VisualDraftSession = {
 // Durable input is primary. The cache preserves navigation while a storage
 // outage is visible; it cannot make a failed backup survive a full reload.
 const liveVisualDrafts = new Map<string, VisualDraftSession>();
-function describeVisualGroup(field: VisualDraftField, raw: string): string {
+const visualConflictCopyEn = {
+  before: "Before",
+  saved: "Saved now",
+  draft: "Your input",
+  overlap: "The saved project and your draft both changed this group. Choose which values to keep.",
+  laterRevision: "This input came from a later revision. Choose how to apply it to the currently open revision.",
+  unnamedToken: "(unnamed token)",
+  emptyValue: "(empty value)",
+} as const;
+
+function swatchColor(value: string): string | undefined {
+  return /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : undefined;
+}
+
+function describeVisualGroup(field: VisualDraftField, raw: string) {
   if (field === "name") return raw || "(empty name)";
   try {
     const values = JSON.parse(raw) as unknown[];
     if (values.length === 0) return "No entries";
     if (field === "anti_slop_rules") return (values as string[]).map((rule, index) => (index + 1) + ". " + (rule || "(empty rule)")).join("\n");
-    if (field === "palette" || field === "type_tokens") return (values as VisualToken[])
-      .map(token => (token.name || "(unnamed token)") + ": " + (token.value || "(empty value)")).join("\n");
+    if (field === "palette") return <ul className="visual-draft-palette" role="list">
+      {(values as VisualToken[]).map((token, index) => <li key={index}>
+        <span aria-hidden="true" className="visual-draft-swatch" style={{ backgroundColor: swatchColor(token.value) }} />
+        <span>{token.name || visualConflictCopyEn.unnamedToken}</span>
+        <code>{token.value || visualConflictCopyEn.emptyValue}</code>
+      </li>)}
+    </ul>;
+    if (field === "type_tokens") return (values as VisualToken[])
+      .map(token => (token.name || visualConflictCopyEn.unnamedToken) + ": " + (token.value || visualConflictCopyEn.emptyValue)).join("\n");
     if (field === "fonts") return (values as FontRight[]).map(font => (font.family || "(unnamed font)")
       + "\nRights " + font.rights_status + "\n" + (font.source || "No source reference")).join("\n\n");
     return (values as VisualLanguageInput["motion_grammar"]).map(verb => (verb.name || "(unnamed motion)")
@@ -100,6 +121,7 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
   const heading = useRef<HTMLHeadingElement>(null);
   const fontRightsHeading = useRef<HTMLHeadingElement>(null);
   const comparisonHeading = useRef<HTMLHeadingElement>(null);
+  const conflictList = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { heading.current?.focus(); }, []);
   const inFlight = useRef(false), mounted = useRef(true);
   const scope = buffer.scope;
@@ -233,9 +255,16 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
   }
   function resolve(field: VisualDraftField, choice: "saved" | "draft") {
     if (inFlight.current) return;
-    replace(resolveVisualField(session.current.draft, projectRef.current, field, choice));
+    const next = resolveVisualField(session.current.draft, projectRef.current, field, choice);
+    const remaining = visualDraftConflicts(next, projectRef.current);
+    const nextConflict = remaining[conflicts.findIndex(conflict => conflict.field === field)] ?? remaining.at(-1);
+    replace(next);
     setError(null); setNotice(choice === "saved" ? "Kept the saved " + VISUAL_FIELD_LABELS[field] + ". Other inputs are unchanged."
       : "Kept your " + VISUAL_FIELD_LABELS[field] + " against r" + project.revision + ". Commit explicitly to apply it.");
+    if (nextConflict) {
+      focusConflict(nextConflict.field);
+      return;
+    }
     const label = field === "name" ? "Visual system name" : field === "palette" ? "Palette tokens name 1"
       : field === "type_tokens" ? "Type tokens name 1" : field === "motion_grammar" ? "Motion verb name 1"
         : field === "anti_slop_rules" ? "Anti-slop rule 1" : "Font family 1";
@@ -244,6 +273,13 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
       if (target && !target.disabled) target.focus();
       else focusSavedInput();
     }, 0);
+  }
+  function focusConflict(field: VisualDraftField) {
+    window.requestAnimationFrame(() => {
+      const target = conflictList.current?.querySelector<HTMLElement>('[data-visual-conflict="' + field + '"]');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "start", inline: "nearest" });
+    });
   }
   function restore(entry: VisualRecoveryEntry) {
     if (inFlight.current || !entry.value.draft) return;
@@ -256,7 +292,11 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
       setError("Back up your current visual input before restoring another copy."); return;
     }
     session.current.writerId = crypto.randomUUID(); session.current.lastRaw = null;
-    replace(reconcileVisualDraft(entry.value.draft, projectRef.current)); refreshCopies();
+    const restored = reconcileVisualDraft(entry.value.draft, projectRef.current);
+    replace(restored); refreshCopies();
+    const firstConflict = visualDraftConflicts(restored, projectRef.current)[0];
+    if (firstConflict) focusConflict(firstConflict.field);
+    else focusSavedInput();
     setNotice("Restored a separate visual draft. Review conflicts and commit explicitly to apply it.");
   }
   function download(raw: string, name: string, key?: string) {
@@ -299,6 +339,22 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
         </div>
         <span className="revision-chip">v{language.version}</span>
       </header>
+
+      {conflicts.length > 0 && <div ref={conflictList} className="visual-draft-status visual-draft-conflicts">
+        {conflicts.map(conflict => <section className="production-notice" role="region" aria-label={"Visual conflict: " + VISUAL_FIELD_LABELS[conflict.field]} key={conflict.field}>
+          <h3 tabIndex={-1} data-visual-conflict={conflict.field}>{VISUAL_FIELD_LABELS[conflict.field]}</h3>
+          <p>{conflict.futureRevision ? visualConflictCopyEn.laterRevision : visualConflictCopyEn.overlap}</p>
+          <dl className="visual-draft-comparison">
+            <div><dt>{visualConflictCopyEn.before}</dt><dd>{describeVisualGroup(conflict.field, conflict.before)}</dd></div>
+            <div><dt>{visualConflictCopyEn.saved}</dt><dd>{describeVisualGroup(conflict.field, conflict.current)}</dd></div>
+            <div><dt>{visualConflictCopyEn.draft}</dt><dd>{describeVisualGroup(conflict.field, conflict.proposed)}</dd></div>
+          </dl>
+          <div className="visual-recovery-actions">
+            <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Use saved {VISUAL_FIELD_LABELS[conflict.field]}</button>
+            <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my {VISUAL_FIELD_LABELS[conflict.field]}</button>
+          </div>
+        </section>)}
+      </div>}
 
       <div className="visual-system-settings">
         <label className="visual-field visual-system-name">
@@ -427,7 +483,13 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
           <p>A previous submission has no matching observed saved revision. Reopen the saved project and review this input before committing again.</p>
           <button className="button compact" type="button" onClick={() => {
             const current = session.current.draft;
-            if (current.awaiting) replace(reconcileVisualDraft(releaseVisualSubmission(current, current.awaiting.id), projectRef.current));
+            if (current.awaiting) {
+              const reviewed = reconcileVisualDraft(releaseVisualSubmission(current, current.awaiting.id), projectRef.current);
+              replace(reviewed);
+              const firstConflict = visualDraftConflicts(reviewed, projectRef.current)[0];
+              if (firstConflict) focusConflict(firstConflict.field);
+              else focusSavedInput();
+            }
             setError(null); setNotice("Reviewed the retained input against r" + projectRef.current.revision + ". Resolve overlaps and commit explicitly.");
           }}>Review visual draft on current revision</button>
         </section>}
@@ -435,20 +497,6 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
           <p>If the response does not arrive, reopen Studio to review the saved project. Reloading does not cancel the save or resend this input.</p>
           <button className="button compact" type="button" onClick={() => window.location.reload()}>Reload and review saved visual system</button>
         </section>}
-        {conflicts.map(conflict => <section className="production-notice" role="region" aria-label={"Visual conflict: " + VISUAL_FIELD_LABELS[conflict.field]} key={conflict.field}>
-          <strong>{VISUAL_FIELD_LABELS[conflict.field]}</strong>
-          <p>{conflict.futureRevision ? "This input came from a later revision. Choose how to apply it to the currently open revision."
-            : "The saved project and your draft both changed this group. Choose which values to keep."}</p>
-          <dl className="visual-draft-comparison">
-            <div><dt>Before</dt><dd>{describeVisualGroup(conflict.field, conflict.before)}</dd></div>
-            <div><dt>Saved now</dt><dd>{describeVisualGroup(conflict.field, conflict.current)}</dd></div>
-            <div><dt>Your input</dt><dd>{describeVisualGroup(conflict.field, conflict.proposed)}</dd></div>
-          </dl>
-          <div className="visual-recovery-actions">
-            <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Use saved {VISUAL_FIELD_LABELS[conflict.field]}</button>
-            <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my {VISUAL_FIELD_LABELS[conflict.field]}</button>
-          </div>
-        </section>)}
         {resetPending && <section className="production-notice" role="group" aria-label="Reset local visual input" onKeyDown={event => {
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelReset(); }
         }}>
@@ -753,7 +801,7 @@ function TokenSection({
         {collection.map((token, index) => (
           <div className="token-row" key={index}>
             {showSwatches && <span aria-hidden="true" className="visual-color-swatch"
-              style={{ backgroundColor: /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(token.value) ? token.value : undefined }} />}
+              style={{ backgroundColor: swatchColor(token.value) }} />}
             <input
               aria-label={title + " name " + (index + 1)}
               placeholder="token"
