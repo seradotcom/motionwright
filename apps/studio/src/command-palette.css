@@ -39,7 +39,17 @@
   background: transparent; color: var(--text); font-size: 15px;
 }
 .command-palette-search input::placeholder { color: var(--muted); }
-.command-palette-search:focus-within { box-shadow: inset 0 -2px var(--accent); }
+.command-palette-search input:focus-visible { outline: none; }
+.command-palette-search:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.command-palette-unavailable {
+  margin: 0;
+  padding: 10px 16px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
 .command-palette-count {
   white-space: nowrap; color: var(--muted);
   font: 11px/1.3 var(--font-ui);
@@ -64,7 +74,9 @@
   background: var(--accent-wash); border-color: var(--border); color: var(--accent-strong);
 }
 .command-palette-option:hover:not(:disabled) { background: var(--surface-3); }
-.command-palette-option:disabled { opacity: 0.42; cursor: not-allowed; }
+.command-palette-option:disabled { cursor: not-allowed; }
+.command-palette-option:disabled .command-palette-option-copy strong { color: var(--muted); }
+.command-palette-option:disabled .command-palette-option-copy small { white-space: normal; overflow-wrap: anywhere; }
 .command-palette-option-copy {
   flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
 }
@@ -95,6 +107,10 @@
   padding: 7px 9px; font-size: 12px;
 }
 .command-palette-guide { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 20px 16px; }
+.command-palette-guide:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
 .command-palette-guide > p {
   max-width: 500px; color: var(--muted); font-size: 12px; line-height: 1.65;
 }
@@ -117,8 +133,19 @@
   .command-palette-panel { max-height: min(680px, calc(100dvh - 24px)); }
   .command-palette-count, .quick-command-trigger .quick-command-label { display: none; }
   .quick-command-trigger kbd { margin-left: 0; }
-  .command-palette-header { padding: 14px; }
+  .command-palette-header { padding: 14px; align-items: center; }
+  .command-palette-close { width: 44px; height: 44px; }
+  .command-palette-guide-toggle { min-height: 44px; }
   .command-palette-search { padding: 0 14px; }
+}
+@media (forced-colors: active) {
+  .command-palette-search:focus-within,
+  .command-palette-guide:focus-visible,
+  .command-palette-option[data-active="true"],
+  .command-palette-panel button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .command-palette-option, .command-palette-panel { scroll-behavior: auto; }
