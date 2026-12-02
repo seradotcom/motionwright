@@ -16,6 +16,20 @@ export interface SavedMasterInventory {
   items:SavedMasterHint[];
   truncated:boolean;
 }
+export interface HistoricalSavedMasterHint extends SavedMasterHint {
+  deliverable_id: string;
+  profile_name: string;
+}
+
+export interface HistoricalSavedMasterInventory {
+  schema: "motionwright.saved-master-inventory/2";
+  project_id: string;
+  generation: string;
+  revision: number;
+  items: HistoricalSavedMasterHint[];
+  truncated: boolean;
+}
+
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const sha=/^[0-9a-f]{64}$/;
 function closed(value:unknown,keys:readonly string[]):Record<string,unknown>{
@@ -44,17 +58,47 @@ export function parseSavedMasterInventory(value:unknown,project:Project,delivera
     throw new Error("Saved original media source differs from the current project.");
   const ids=new Set<string>();
   const items=data.items.map(value=>{
-    const item=closed(value,["mux_receipt_id","master_sha256","frame_count","fps_num","fps_den"]);
-    if(typeof item.mux_receipt_id!=="string"||!uuid.test(item.mux_receipt_id)||ids.has(item.mux_receipt_id)
-      ||typeof item.master_sha256!=="string"||!sha.test(item.master_sha256)
-      ||!positive(item.frame_count,36000)||!positive(item.fps_num,0xffffffff)
-      ||!positive(item.fps_den,0xffffffff)||item.fps_num/item.fps_den>120
-      ||(sourceRevision===undefined&&rate!==null&&BigInt(item.fps_num)*rate.den!==BigInt(item.fps_den)*rate.num))
-      throw new Error("Saved original media reference is invalid.");
-    ids.add(item.mux_receipt_id);
-    return item as unknown as SavedMasterHint;
+    const item=closed(value,masterHintFields);
+    return readMasterHint(item,ids,sourceRevision===undefined?rate:null);
   });
   return {...data,items} as unknown as SavedMasterInventory;
+}
+
+const masterHintFields=["mux_receipt_id","master_sha256","frame_count","fps_num","fps_den"];
+
+function readMasterHint(item:Record<string,unknown>,ids:Set<string>,rate:{num:bigint;den:bigint}|null=null):SavedMasterHint{
+  if(typeof item.mux_receipt_id!=="string"||!uuid.test(item.mux_receipt_id)||ids.has(item.mux_receipt_id)
+    ||typeof item.master_sha256!=="string"||!sha.test(item.master_sha256)
+    ||!positive(item.frame_count,36000)||!positive(item.fps_num,0xffffffff)
+    ||!positive(item.fps_den,0xffffffff)||item.fps_num/item.fps_den>120
+    ||(rate!==null&&BigInt(item.fps_num)*rate.den!==BigInt(item.fps_den)*rate.num))
+    throw new Error("Saved original media reference is invalid.");
+  ids.add(item.mux_receipt_id);
+  return {mux_receipt_id:item.mux_receipt_id,master_sha256:item.master_sha256,
+    frame_count:item.frame_count,fps_num:item.fps_num,fps_den:item.fps_den};
+}
+
+export function parseHistoricalSavedMasterInventory(
+  value:unknown,project:Project,sourceRevision:number,
+):HistoricalSavedMasterInventory{
+  const data=closed(value,["schema","project_id","generation","revision","items","truncated"]);
+  if(data.schema!=="motionwright.saved-master-inventory/2"
+    ||data.project_id!==project.id||data.generation!==project.generation
+    ||data.revision!==sourceRevision||!Number.isSafeInteger(sourceRevision)
+    ||sourceRevision<0||sourceRevision>=project.revision
+    ||typeof data.truncated!=="boolean"||!Array.isArray(data.items)||data.items.length>32)
+    throw new Error("Saved original media source differs from the requested revision.");
+  const ids=new Set<string>();
+  const items=data.items.map(value=>{
+    const item=closed(value,[...masterHintFields,"deliverable_id","profile_name"]);
+    if(typeof item.deliverable_id!=="string"||!uuid.test(item.deliverable_id)
+      ||typeof item.profile_name!=="string"||!item.profile_name.trim()
+      ||new TextEncoder().encode(item.profile_name).byteLength>160)
+      throw new Error("Historical output profile reference is invalid.");
+    return {...readMasterHint(item,ids),deliverable_id:item.deliverable_id,profile_name:item.profile_name};
+  });
+  return {schema:data.schema,project_id:project.id,generation:project.generation,
+    revision:sourceRevision,items,truncated:data.truncated};
 }
 
 

@@ -81,8 +81,9 @@ pub use motion_canvas_window::{
     read_cached_motion_canvas_window_frame, reuse_motion_canvas_window,
 };
 pub use saved_media::{
-    SavedHybridTiming, SavedMasterReceiptHint, SavedMasterReceiptInventory,
-    SavedMasterTechnicalReadback, VerifiedOriginalMasterReview, VerifiedSavedMasterDelivery,
+    HistoricalSavedMasterHint, HistoricalSavedMasterInventory, SavedHybridTiming,
+    SavedMasterReceiptHint, SavedMasterReceiptInventory, SavedMasterTechnicalReadback,
+    VerifiedOriginalMasterReview, VerifiedSavedMasterDelivery,
 };
 pub use saved_motion::{
     RecoveredMotionCapture, SavedMotionCaptureHint, SavedMotionCaptureInventory,

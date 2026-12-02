@@ -61,7 +61,7 @@ test("a saved original is discovered and decoded without an audio measurement or
 });
 
 test("opens the exact historical master for review without activating its source", async ({page}) => {
-  await page.goto("/tests/fixtures/native-av-audio-qc.html?saved=1&playback=1&export=1");
+  await page.goto("/tests/fixtures/native-av-audio-qc.html?saved=1&playback=1&export=1&retired-profile=1");
   const initial = await selection(page);
   const current = {...initial, revision: initial.revision + 5};
   await page.evaluate(value => window.__NATIVE_AV_AUDIO_QC__.setSelection(value), current);
@@ -70,16 +70,18 @@ test("opens the exact historical master for review without activating its source
   await page.getByLabel("Earlier source revision", {exact:true}).fill(String(oldRevision));
   await find(page).click();
   const currentScope = {project_id:current.projectId, generation:current.generation, revision:current.revision,
-    deliverable_id:current.deliverableId, source_revision:oldRevision};
+    source_revision:oldRevision};
   await expect.poll(() => calls(page)).toEqual([expect.objectContaining({
     command:"native_av_saved_master_inventory", args:{request:currentScope},
   })]);
-  const result = inventory({...current,revision:oldRevision},sha);
-  result.items[0].fps_num = 24;
+  const {deliverable_id,...original} = inventory({...current,revision:oldRevision},sha);
+  const result = {...original,schema:"motionwright.saved-master-inventory/2",
+    items:[{...original.items[0],fps_num:24,deliverable_id,profile_name:"Retired 16:9 master"}]};
   await resolve(page,1,result);
+  await expect(page.getByText("Retired 16:9 master",{exact:true})).toBeVisible();
   await choose(page).click();
   await expect.poll(async () => (await calls(page)).at(-1)).toMatchObject({
-    command:"review_native_av_master", args:{request:{...currentScope,mux_receipt_id:receipt,expected_master_sha256:sha}},
+    command:"review_native_av_master", args:{request:{...currentScope,deliverable_id:current.deliverableId,mux_receipt_id:receipt,expected_master_sha256:sha}},
   });
   const size = 16*1024*1024+1;
   const recovered = {...descriptor(current,sha,size), schema:"motionwright.native-av-review/3",
