@@ -420,6 +420,14 @@
   background: var(--surface-2);
 }
 
+.project-library-bundle-plan h4,
+.project-library-create > .project-library-inspection-feedback { margin: 0; }
+
+.project-library-inspection-feedback:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
 .project-library-inspection-details {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));

@@ -1,6 +1,6 @@
 import { Folder, FolderOpen, MoveRight, Play, Plus, Search, X } from "lucide-react";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   appendProjectLibraryItems,
   DEFAULT_PROJECT_PAGE_SIZE,
@@ -47,7 +47,9 @@ export interface ProjectLibraryDialogProps {
   focusRetainedImports?: boolean;
 }
 
-type Opening = { kind: "open"; projectId: string; title: string } | { kind: "create" } | { kind: "recover"; title: string } | { kind: "bundle"; title: string };
+type BundleAction = "inspect" | "import" | "recover" | PortableProjectSourceKind;
+type Opening = { kind: "open"; projectId: string; title: string } | { kind: "create" } | { kind: "recover"; title: string }
+  | { kind: "bundle"; action: BundleAction; title: string };
 type PageFailure = { message: string; cursor: ProjectLibraryCursor | null; append: boolean };
 
 function errorMessage(reason: unknown): string {
@@ -93,6 +95,10 @@ export function ProjectLibraryDialog({
   const searchRef = useRef<HTMLInputElement>(null);
   const composingSearch = useRef(false);
   const portableSourceRef = useRef<HTMLInputElement>(null);
+  const bundleInspectButton = useRef<HTMLButtonElement>(null);
+  const bundleInspectionHeading = useRef<HTMLHeadingElement>(null);
+  const bundleInspectionAlert = useRef<HTMLDivElement>(null);
+  const pendingInspectionFocus = useRef(false);
   const retainedImportsRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const visibleRef = useRef(open);
@@ -135,11 +141,13 @@ export function ProjectLibraryDialog({
   const [closeNotice, setCloseNotice] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [bundlePath, setBundlePath] = useState("");
+  const [bundleInspectionError, setBundleInspectionError] = useState<string | null>(null);
   const [inspectedBundle, setInspectedBundle] = useState<{ path: string; plan: PortableBundlePlan } | null>(null);
   const unresolvedBundle = bundleLimited || Boolean(bundleError) || bundleCopies.length > 0;
   const bundlePlan = inspectedBundle?.path === bundlePath.trim() ? inspectedBundle.plan : null;
   const titleInputVersion = useRef(0);
   const busy = opening !== null;
+  const inspectingBundle = opening?.kind === "bundle" && opening.action === "inspect";
   const unresolvedCreation = creationLimited || Boolean(creationError)
     || creationCopies.some(copy => !copy.value || copy.value.phase === "unconfirmed");
 
@@ -189,6 +197,7 @@ export function ProjectLibraryDialog({
     session.current++;
     // Parent-forced closure invalidates only this dialog's presentation. It
     // must not be described as cancellation of a submitted store operation.
+    pendingInspectionFocus.current = false;
     operationRef.current = null;
     setOpening(null);
     setCloseNotice(null);
@@ -201,6 +210,7 @@ export function ProjectLibraryDialog({
     returnFocusRef.current = document.activeElement instanceof HTMLElement
       ? document.activeElement : null;
     setOperationError(null);
+    setBundleInspectionError(null);
     if (!dialog.open) dialog.showModal();
     headingRef.current?.focus();
     return () => {
@@ -222,6 +232,14 @@ export function ProjectLibraryDialog({
   useEffect(() => {
     if (open && focusRetainedImports) retainedImportsRef.current?.focus();
   }, [open, focusRetainedImports]);
+
+  useLayoutEffect(() => {
+    if (!open || inspectingBundle || !pendingInspectionFocus.current) return;
+    pendingInspectionFocus.current = false;
+    if (document.activeElement !== bundleInspectButton.current) return;
+    const feedback = bundlePlan ? bundleInspectionHeading.current : bundleInspectionAlert.current;
+    feedback?.focus();
+  }, [open, inspectingBundle, bundlePlan, bundleInspectionError]);
 
   const requestClose = useCallback(() => {
     if (operationRef.current) {
@@ -320,19 +338,19 @@ export function ProjectLibraryDialog({
     if (accepted && current()) callbacks.current.onClose();
   }
 
-  async function bundleOperation(kind: "inspect" | "import" | "recover" | PortableProjectSourceKind, copy?: BundleImportCopy) {
+  async function bundleOperation(kind: BundleAction, copy?: BundleImportCopy) {
     if (operationRef.current) return;
     const path = bundlePath.trim();
     const choosing = kind === "folder" || kind === "archive";
     if (choosing && !onChooseBundleSource) return;
-    if (kind === "inspect" && (!path || !onInspectBundle)) return;
+    if (kind === "inspect" && (!path || !onInspectBundle || unresolvedBundle)) return;
     if (kind === "import" && (!bundlePlan || !onImportBundle || unresolvedBundle)) return;
     if (kind === "recover" && (!copy?.value || !onRecoverBundle)) return;
     const startedSession = session.current, request = ++operationRequest.current;
     const titles = { folder: "Choosing a project folder", archive: "Choosing a project archive",
       inspect: "Inspecting the portable project", import: "Importing the portable project",
       recover: "Checking the original import" };
-    const operation: Opening = { kind: "bundle", title: titles[kind] };
+    const operation: Opening = { kind: "bundle", action: kind, title: titles[kind] };
     operationRef.current = operation; setOpening(operation); setOperationError(null); setCloseNotice(null);
     const current = () => visibleRef.current && session.current === startedSession && operationRequest.current === request;
     let accepted = false;
@@ -342,8 +360,11 @@ export function ProjectLibraryDialog({
         if (current() && selected !== null && selected !== path) {
           setBundlePath(selected);
           setInspectedBundle(null);
+          setBundleInspectionError(null);
         }
       } else if (kind === "inspect") {
+        pendingInspectionFocus.current = true;
+        setBundleInspectionError(null);
         setInspectedBundle(null);
         const plan = checkedBundlePlan(await onInspectBundle!(path));
         if (current()) setInspectedBundle({ path, plan });
@@ -356,8 +377,12 @@ export function ProjectLibraryDialog({
         accepted = opened !== null;
         if (accepted) setInspectedBundle(null);
       }
-    } catch (reason) { if (current()) setOperationError(errorMessage(reason)); }
-    finally { if (current()) { operationRef.current = null; setOpening(null); setCloseNotice(null); } }
+    } catch (reason) {
+      if (current()) {
+        if (kind === "inspect") setBundleInspectionError(errorMessage(reason));
+        else setOperationError(errorMessage(reason));
+      }
+    } finally { if (current()) { operationRef.current = null; setOpening(null); setCloseNotice(null); } }
     if (accepted && current()) callbacks.current.onClose();
   }
   function removeBundleCopy(copy: BundleImportCopy) {
@@ -403,18 +428,25 @@ export function ProjectLibraryDialog({
         const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(
           "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex]",
         )].filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
-        const index = stops.indexOf(document.activeElement as HTMLElement);
+        const active = document.activeElement;
+        const index = active instanceof HTMLElement ? stops.indexOf(active) : -1;
         if (stops.length === 0) {
           event.preventDefault();
           headingRef.current?.focus();
-        } else if (document.activeElement === headingRef.current) {
+        } else if (active === headingRef.current) {
           event.preventDefault();
           const firstTask = stops.find(control => !control.closest(".project-library-header"));
           (event.shiftKey ? stops[0] : firstTask ?? stops[0]).focus();
-        } else if (event.shiftKey && index <= 0) {
+        } else if (index < 0) {
+          event.preventDefault();
+          const direction = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+          const orderedStops = event.shiftKey ? [...stops].reverse() : stops;
+          const next = active && orderedStops.find(stop => active.compareDocumentPosition(stop) & direction);
+          (next || orderedStops[0]).focus();
+        } else if (event.shiftKey && index === 0) {
           event.preventDefault();
           stops.at(-1)?.focus();
-        } else if (!event.shiftKey && (index < 0 || index === stops.length - 1)) {
+        } else if (!event.shiftKey && index === stops.length - 1) {
           event.preventDefault();
           stops[0].focus();
         }
@@ -552,16 +584,32 @@ export function ProjectLibraryDialog({
           <p>Choose a Motionwright project folder or a Sequencewright archive (.json).</p>
           <label htmlFor={createId + "-bundle"}>Project folder or archive path</label>
           <input ref={portableSourceRef} id={createId + "-bundle"} value={bundlePath} autoComplete="off"
-            disabled={busy} onChange={event => { setBundlePath(event.target.value); setInspectedBundle(null); }} />
+            disabled={busy} onChange={event => {
+              setBundlePath(event.target.value);
+              setInspectedBundle(null);
+              setBundleInspectionError(null);
+            }} />
           {onChooseBundleSource && <div className="portable-actions">
             <button type="button" className="project-library-button" disabled={busy}
               onClick={() => void bundleOperation("folder")}>Choose project folder</button>
             <button type="button" className="project-library-button" disabled={busy}
               onClick={() => void bundleOperation("archive")}>Choose project archive</button>
           </div>}
-          <button type="button" className="project-library-button" disabled={busy || !bundlePath.trim() || unresolvedBundle}
-            onClick={() => void bundleOperation("inspect")}>Inspect portable project</button>
-          {bundlePlan && <div className="project-library-bundle-plan" role="status" aria-label="Portable project inspection">
+          <button ref={bundleInspectButton} type="button" className="project-library-button"
+            disabled={!inspectingBundle && (busy || !bundlePath.trim() || unresolvedBundle)}
+            aria-disabled={inspectingBundle || undefined} onClick={() => void bundleOperation("inspect")}>
+            {inspectingBundle ? "Inspecting…" : "Inspect portable project"}
+          </button>
+          {bundleInspectionError && <>
+            <div ref={bundleInspectionAlert} className="project-library-error project-library-inspection-feedback" role="alert" tabIndex={-1}>
+              <strong>Could not inspect this project</strong>
+              <p>{bundleInspectionError}</p>
+            </div>
+            <button type="button" className="project-library-button" disabled={busy}
+              onClick={() => portableSourceRef.current?.focus()}>Change source</button>
+          </>}
+          {bundlePlan && <section className="project-library-bundle-plan" aria-label="Portable project inspection">
+            <h4 ref={bundleInspectionHeading} className="project-library-inspection-feedback" tabIndex={-1}>Bundle inspected</h4>
             <strong>{bundlePlan.title}</strong>
             <p>{bundlePlan.migration_notes ? "New editable snapshot" : "Saved revision " + bundlePlan.revision}</p>
             <dl className="project-library-inspection-details">
@@ -575,7 +623,7 @@ export function ProjectLibraryDialog({
             </> : <p>Import preserves the project identity and creates a fresh execution generation. An existing project is never overwritten.</p>}
             <button type="button" className="project-library-button project-library-primary" disabled={busy || unresolvedBundle}
               onClick={() => void bundleOperation("import")}>Import inspected project</button>
-          </div>}
+          </section>}
           {unresolvedBundle && <p role="status">Check the retained import below before importing another project. Existing saved projects remain available.</p>}
         </section>}
         {(bundleCopies.length > 0 || bundleError || bundleLimited) && <section ref={retainedImportsRef} tabIndex={-1} className="project-library-creations" aria-label="Retained portable imports">
