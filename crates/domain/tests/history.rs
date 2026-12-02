@@ -11,6 +11,123 @@ fn apply(project: &mut Project, change: Change) {
 }
 
 #[test]
+fn branch_merge_preserves_current_brief_and_claim_source_locks() {
+    use motionwright_domain::{ClaimEditableFields, SourceReference};
+
+    let mut seed = Project::new("Reviewed claim source").unwrap();
+    for text in ["First measured statement", "Second measured statement"] {
+        apply(
+            &mut seed,
+            Change::AddClaim {
+                text: text.into(),
+                source: Some(SourceReference::ManualNote {
+                    label: "Original editorial source".into(),
+                }),
+                context: "Statement draft".into(),
+                source_revision: None,
+            },
+        );
+    }
+    let [claim, other] = seed.brief.claims.as_slice() else {
+        panic!("two original claims");
+    };
+    let claim_resource = format!("claim:{}", claim.id);
+    let expected = ClaimEditableFields::from(claim);
+    let claim_edit = Change::UpdateClaim {
+        claim_id: claim.id,
+        expected: expected.clone(),
+        replacement: ClaimEditableFields {
+            source: Some(SourceReference::ManualNote {
+                label: "Reattributed editorial source".into(),
+            }),
+            ..expected
+        },
+    };
+    let brief_edit = Change::SetBrief {
+        objective: "Earlier alternate objective".into(),
+        audience: seed.brief.audience.clone(),
+        constraints: seed.brief.constraints.clone(),
+        exclusions: seed.brief.exclusions.clone(),
+    };
+    for (edit, resource, allowed) in [
+        (&claim_edit, claim_resource.clone(), false),
+        (&claim_edit, format!("claim:{}", other.id), true),
+        (&brief_edit, seed.resource_key(), false),
+    ] {
+        let mut target = seed.clone();
+        apply(
+            &mut target,
+            Change::CreateBranch {
+                name: "Alternative claim source".into(),
+            },
+        );
+        let source_branch_id = target.branches.last().unwrap().id;
+        apply(
+            &mut target,
+            Change::CheckoutBranch {
+                branch_id: source_branch_id,
+            },
+        );
+        apply(&mut target, edit.clone());
+        let authored = target.brief.clone();
+        apply(
+            &mut target,
+            Change::CheckoutBranch {
+                branch_id: seed.active_branch,
+            },
+        );
+        apply(
+            &mut target,
+            Change::AddReview {
+                kind: ReviewKind::Editorial,
+                resource: claim_resource.clone(),
+                body: "Review the current claim source".into(),
+                start: None,
+                end: None,
+                locale: None,
+                profile_id: None,
+            },
+        );
+        let review_id = target.reviews[0].id;
+        apply(
+            &mut target,
+            Change::ResolveReview {
+                review_id,
+                resolution: "Original source reviewed".into(),
+            },
+        );
+        let expected_error = format!("{resource} (Content)");
+        apply(
+            &mut target,
+            Change::SetLock {
+                resource,
+                kind: LockKind::Content,
+                note: "Retain reviewed source".into(),
+            },
+        );
+        let merge = Change::MergeBranch { source_branch_id };
+        let before = target.clone();
+        if allowed {
+            apply(&mut target, merge);
+            assert_eq!(target.brief, authored);
+            assert_eq!(&target.brief.claims[1], other);
+            assert_eq!(target.locks, before.locks);
+            assert_eq!(target.reviews[0].status, ReviewStatus::NeedsRecheck);
+            assert!(target.reviews[0].resolution.is_none());
+        } else {
+            let mut direct = before.clone();
+            assert!(
+                matches!(direct.apply_change(edit), Err(DomainError::Locked(message)) if message == expected_error)
+            );
+            assert!(
+                matches!(target.apply_change(&merge), Err(DomainError::Locked(message)) if message == expected_error)
+            );
+            assert_eq!(target, before);
+        }
+    }
+}
+
+#[test]
 fn branch_merge_respects_target_visual_language_and_governance_locks() {
     use motionwright_domain::{
         BrandException, BrandProfile, BrandRule, CreativeDecision, TastePreference, TasteProfile,

@@ -719,6 +719,23 @@ impl Project {
                 self.ensure_scene_timing_unlocked(&merged.scenes)?;
                 self.ensure_merge_preserves_audio_locks(&target.audio, &merged.audio)?;
                 let project_resource = self.resource_key();
+                if target.brief != merged.brief {
+                    self.ensure_unlocked(&project_resource, &[LockKind::Content])?;
+                    let merged_claims: BTreeMap<_, _> = merged
+                        .brief
+                        .claims
+                        .iter()
+                        .map(|claim| (claim.id, claim))
+                        .collect();
+                    for claim in &target.brief.claims {
+                        if merged_claims.get(&claim.id) != Some(&claim) {
+                            self.ensure_unlocked(
+                                &format!("claim:{}", claim.id),
+                                &[LockKind::Content],
+                            )?;
+                        }
+                    }
+                }
                 if target.visual_language != merged.visual_language {
                     self.ensure_unlocked(&project_resource, &[LockKind::Style])?;
                 }

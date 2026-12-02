@@ -3106,6 +3106,15 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       assertSceneTimingUnlocked(next, merged.scenes);
       assertAudioMergeUnlocked(next, target.audio, merged.audio);
       const resource = projectResource(next);
+      if (!sameValue(target.brief, merged.brief)) {
+        assertUnlocked(next, resource, ["content"]);
+        const mergedClaims = new Map(merged.brief.claims.map(claim => [claim.id, claim]));
+        for (const claim of target.brief.claims) {
+          if (!sameValue(claim, mergedClaims.get(claim.id))) {
+            assertUnlocked(next, "claim:" + claim.id, ["content"]);
+          }
+        }
+      }
       if (!branchStateEqual(target.visual_language, merged.visual_language)) {
         assertUnlocked(next, resource, ["style"]);
       }

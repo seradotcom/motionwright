@@ -79,6 +79,59 @@ it("rejects a merge that binds localized timing to a different implicit parent v
 });
 
 describe("browser branch merge", () => {
+  it.each(["same claim", "other claim", "project brief"] as const)("protects the current %s before publishing a merge", async field => {
+    let seed = structuredClone(fixtureProject);
+    for (const text of ["First measured statement", "Second measured statement"]) {
+      seed = await applyChange(seed, {
+        type: "add_claim", text, source: { kind: "manual_note", label: "Original editorial source" },
+        context: "Statement draft", source_revision: null,
+      });
+    }
+    const [claim, other] = seed.brief.claims;
+    const claimResource = "claim:" + claim.id;
+    const created = await applyChange(seed, { type: "create_branch", name: "Alternative claim source" });
+    const sourceId = created.branches.at(-1)!.id;
+    const checkout = await applyChange(created, { type: "checkout_branch", branch_id: sourceId });
+    const { id: claim_id, ...expected } = claim;
+    const edit: Change = field === "project brief" ? {
+      type: "set_brief", objective: "Earlier alternate objective", audience: seed.brief.audience,
+      constraints: seed.brief.constraints, exclusions: seed.brief.exclusions,
+    } : {
+      type: "update_claim", claim_id, expected,
+      replacement: { ...expected, source: { kind: "manual_note", label: "Reattributed editorial source" } },
+    };
+    const authored = await applyChange(checkout, edit);
+    if (field === "other claim") {
+      // Older snapshots may present the same unchanged claim in a different key order.
+      const { source, ...rest } = other;
+      authored.brief.claims[1] = { source, ...rest };
+    }
+    const restored = await applyChange(authored, { type: "checkout_branch", branch_id: seed.active_branch });
+    const opened = await applyChange(restored, {
+      type: "add_review", kind: "editorial", resource: claimResource, body: "Review the current claim source",
+      start: null, end: null, locale: null, profile_id: null,
+    });
+    const reviewId = opened.reviews.at(-1)!.id;
+    const resolved = await applyChange(opened, { type: "resolve_review", review_id: reviewId, resolution: "Original source reviewed" });
+    const resource = field === "project brief" ? "project:" + seed.id
+      : field === "same claim" ? claimResource : "claim:" + other.id;
+    const target = await applyChange(resolved, { type: "set_lock", resource, kind: "content", note: "Retain reviewed source" });
+    const merge = { type: "merge_branch", source_branch_id: sourceId } as const;
+    const before = structuredClone(target);
+    if (field === "other claim") {
+      const merged = await applyChange(target, merge);
+      expect(merged.brief.claims).toEqual(authored.brief.claims);
+      expect(merged.brief.claims[1]).toEqual(other);
+      expect(merged.locks).toEqual(target.locks);
+      expect(merged.reviews.find(review => review.id === reviewId))
+        .toMatchObject({ status: "needs_recheck", resolution: null });
+    } else {
+      const error = `resource is locked: ${resource} (content)`;
+      await expect(applyChange(target, edit)).rejects.toThrow(error);
+      await expect(applyChange(target, merge).then(() => undefined)).rejects.toThrow(error);
+      expect(target).toEqual(before);
+    }
+  });
   it.each([
     ["palette", "style", false],
     ["palette", "content", true],
