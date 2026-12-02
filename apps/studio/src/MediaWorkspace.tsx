@@ -34,6 +34,19 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
+const fileNameSegmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
+
+function mediaFileNameParts(name: string) {
+  const characters = fileNameSegmenter
+    ? Array.from(fileNameSegmenter.segment(name), ({ segment }) => segment)
+    : Array.from(name);
+  if (characters.length <= 12) return { head: name, tail: "" };
+  const start = characters.length - 12;
+  const ending = characters.slice(start).join("");
+  const tail = /\s/u.test(characters[start - 1]) ? ending : ending.replace(/^\S+\s+(?=\S)/u, "");
+  return { head: name.slice(0, name.length - tail.length), tail };
+}
+
 export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, explorerSelection, onReturnToExplorer, onReturnToCapture, returnToOrigin, openImporter, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency, onBrowseComponents, restoredBrowse, onBrowseRestored }: {
   project: Project;
   assets: readonly AssetDescription[];
@@ -240,8 +253,11 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
             {visible.map(({ asset, context, qualifier }) => {
               const kind = assetKind(asset.media_type);
               const Glyph = assetKinds[kind];
+              const { head, tail } = mediaFileNameParts(asset.name);
+              const identity = qualifier || context || kind;
               return <li key={asset.id}>
                 <button type="button" className="media-asset-row" aria-pressed={selected?.asset.id === asset.id}
+                  aria-label={asset.name + " " + identity}
                   ref={selected?.asset.id === asset.id ? selectedRow : undefined}
                   onClick={() => {
                     const stacked = layout.current && getComputedStyle(layout.current).getPropertyValue("--media-stacked").trim() === "1";
@@ -251,8 +267,10 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
                   }}>
                   <span className="media-asset-icon"><Glyph size={17} aria-hidden="true" /></span>
                   <span className="media-asset-label">
-                    <strong>{asset.name}</strong>
-                    <span>{qualifier || context || kind}</span>
+                    <strong className="media-asset-filename" dir="auto" title={asset.name}>
+                      <span className="media-file-head">{head}</span>{tail && <span className="media-file-tail">{tail}</span>}
+                    </strong>
+                    <span>{identity}</span>
                   </span>
                 </button>
               </li>;

@@ -657,7 +657,7 @@ test("real portable handoff preserves authored audio, isolates an old import req
 
 test("Media reveals the exact imported asset after a concurrent same-name import", async ({ page, imports }, info) => {
   const { service, peers, project, cleanup, observations } = imports;
-  const name = "Storyboard reference.svg";
+  const name = "Storyboard reference for the complete editorial sequence FINAL-EN.svg";
   const earlier = info.outputPath("earlier.svg");
   const original = info.outputPath(name);
   const later = info.outputPath("later.svg");
@@ -714,6 +714,10 @@ test("Media reveals the exact imported asset after a concurrent same-name import
   await page.screenshot({ path: info.outputPath("selected-import-390.png") });
   await page.setViewportSize({ width: 320, height: 720 });
   await expect.poll(() => media.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
+  const mediaRow = media.getByRole("button", { name: name + " Asset 2", exact: true });
+  const version = mediaRow.getByText("FINAL-EN.svg", { exact: true });
+  await expect(version).toBeVisible();
+  await expect.poll(() => version.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
   await expect(selected.locator("code")).toHaveText(importedDigest);
 
   const dependencies = selected.getByRole("button", { name: "View dependencies", exact: true });

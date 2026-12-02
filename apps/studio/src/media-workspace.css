@@ -113,12 +113,19 @@
   color: var(--muted);
 }
 .media-asset-label { min-inline-size: 0; display: grid; gap: 3px; }
-.media-asset-label strong, .media-asset-label > span {
+.media-asset-filename > span, .media-asset-label > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.media-asset-label strong { font-size: 13px; font-weight: 650; }
+.media-asset-filename {
+  display: flex;
+  min-inline-size: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+.media-asset-filename > span { min-inline-size: 0; white-space: pre; }
+.media-file-tail { flex: none; max-inline-size: calc(100% - 18px); }
 .media-asset-label > span, .media-note { color: var(--muted); font-size: 12px; }
 .media-detail {
   min-inline-size: 0;
