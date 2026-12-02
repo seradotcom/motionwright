@@ -122,6 +122,11 @@ test("reuses a concept across two scenes and reopens its replaced representation
     expect(mutations()).toBe(beforeRemoval);
     expect(await service.project(saved.id)).toEqual(saved);
 
+    const journal = await service.history(saved.id, 0);
+    await service.close();
+    await service.start();
+    expect(await service.project(saved.id)).toEqual(saved);
+    expect(await service.history(saved.id, 0)).toEqual(journal);
     await page.reload();
     await page.getByRole("button", { name: "Narrative", exact: true }).click();
     const appearances = editor.getByRole("list", { name: "Saved concept appearances", exact: true });
