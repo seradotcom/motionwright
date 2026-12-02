@@ -309,6 +309,10 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(dock.locator(".assistant-edit-scope > summary")).toContainText("ProductHeroReveal / body");
   const instruction = dock.getByLabel("Editing instruction");
   const attachObject = dock.getByRole("button", { name: "Attach selection", exact: true });
+  const prepare = dock.getByRole("button", { name: "Prepare request", exact: true });
+  await expect(attachObject).toHaveText("Attach");
+  await expect(prepare).toHaveText("Prepare");
+  await expect(instruction).toHaveAccessibleDescription("Enter prepares a local request. Shift + Enter adds a line.");
   const removeObject = dock.getByRole("button", { name: "Remove reference ProductHeroReveal / body", exact: true });
   await attachObject.press("Enter");
   await expect(removeObject).toBeVisible();

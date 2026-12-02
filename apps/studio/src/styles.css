@@ -952,7 +952,9 @@ textarea:focus-visible {
 @media (forced-colors: active) { .assistant-edit-scope > summary:focus-visible { outline-color: Highlight; } }
 .assistant-edit-scope-options { padding: 4px 7px 7px; }
 .assistant-composer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-inline-size: 0; }
-.assistant-prepare-request { margin-inline-start: auto; min-inline-size: 44px; }
+.assistant-composer-actions > .button.compact { min-block-size: 44px; }
+.assistant-prepare-request { margin-inline-start: auto; min-inline-size: 44px; max-inline-size: 100%; white-space: normal; }
+.assistant-prepare-help { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .assistant-project-references, .assistant-request-references {
   display: flex; gap: 6px; min-inline-size: 0; max-inline-size: 100%; list-style: none;
   margin: 0; padding: 0; overflow-x: auto; scrollbar-width: thin;
