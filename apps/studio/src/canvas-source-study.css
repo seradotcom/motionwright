@@ -2,6 +2,13 @@
  * Transparent HTML targets retain keyboard/pointer editing over the same
  * sampled source poses. Neither layer is presented as Native pixel evidence. */
 .canvas-source-study {position:absolute;inset:0;pointer-events:none;}
+.canvas-relation-connector {
+  position: absolute;
+  z-index: 1;
+  border-top: 1px dashed var(--accent);
+  pointer-events: none;
+  transform-origin: left top;
+}
 .canvas-source-study .production-study {display:block;width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;}
 .canvas-stage .canvas-object.canvas-source-painted-object {padding:0;background:transparent;border-color:transparent;}
 .canvas-stage .canvas-object.canvas-source-painted-object:hover {border-color:rgba(242,244,243,.8);}

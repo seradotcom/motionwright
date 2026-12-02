@@ -46,6 +46,12 @@ test("saved static alignment follows target edits and survives original SQLite r
     const left=(name:string)=>object(name).evaluate(el=>(el as HTMLElement).style.left);
     await expect(object(follower.name)).toHaveAttribute("data-alignment-resolved","true");
     await expect.poll(()=>left(follower.name)).toBe(await left(target.name));
+    const connector=page.locator(
+      `.canvas-relation-connector[data-canvas-relation-source="${follower.id}"][data-canvas-relation-target="${target.id}"]`,
+    );
+    const connectorLeft=()=>connector.evaluate(el=>parseFloat((el as HTMLElement).style.left));
+    await expect(connector).toBeVisible();
+    const authoredConnectorLeft=await connectorLeft();
     await page.locator(".canvas-tree-row").filter({hasText:target.name}).click();
     const newX=target.x+150;
     const targetInspector=inspector(target.id);
@@ -58,11 +64,18 @@ test("saved static alignment follows target edits and survives original SQLite r
     expect(nodes.find(node=>node.id===target.id)!.x).toBe(newX);
     expect(nodes.find(node=>node.id===follower.id)).toEqual(linked);
     await expect.poll(()=>left(follower.name)).toBe(await left(target.name));
+    await expect.poll(connectorLeft).toBeCloseTo(authoredConnectorLeft+(newX-target.x)/1920*100,5);
+    const savedConnectorLeft=await connectorLeft();
+    await service.close();
+    await service.start();
     await page.reload();
     await page.getByRole("button",{name:"Canvas",exact:true}).click();
     await page.locator(".tree-row").filter({hasText:scene.name}).click();
     await expect(object(follower.name)).toHaveAttribute("data-alignment-resolved","true");
     await expect.poll(()=>left(follower.name)).toBe(await left(target.name));
+    await page.locator(".canvas-tree-row").filter({hasText:target.name}).click();
+    await expect(connector).toBeVisible();
+    await expect.poll(connectorLeft).toBeCloseTo(savedConnectorLeft,5);
     expect((await service.history(original.id,second.revision,8)).map(event=>event.change.type))
       .toEqual(["set_canvas_relations","transform_canvas_node"]);
     await page.close();
