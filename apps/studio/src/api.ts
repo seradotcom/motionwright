@@ -15,6 +15,7 @@ import { requireCurrentVoiceCut } from "./voiceCut";
 import { originalVoiceAuditionRequest, verifyOriginalVoiceAuditionBytes, verifyVoiceCutAuditionBytes } from "./voiceAudition";
 import { readNativeAvAudioQcResponse, readNativeAudioQcReceiptInventoryResponse } from "./nativeAvAudioQc";
 import { claimFields, claimRaw, parseClaimRaw } from "./claimSourceDraft";
+import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReviewBinding";
 export { nativePaidGenerationJournal, nativePaidGenerationPreflight, nativePaidGenerationReservePreflight } from "./generationJournalApi";
 export {nativeNarrationSourceSnapshot,nativeNarrationReplacementImpact} from "./narrationReviewApi";
 import { appendCreativePatchRecord, previewCreativePatchUndo } from "./creativeUndo";
@@ -3074,9 +3075,11 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       });
       break;
     }
-    case "add_review":
-      if (change.resource.startsWith("claim:") && !next.brief.claims.some(claim => "claim:" + claim.id === change.resource))
+    case "add_review": {
+      const input = claimReviewBindingInput(next, change.resource);
+      if (change.resource.startsWith("claim:") && input === null)
         throw new Error("resource not found: " + change.resource);
+      const claimBinding = input === null ? undefined : await claimReviewBindingDigest(input);
       next.reviews.push({
         id: crypto.randomUUID(),
         kind: change.kind,
@@ -3088,6 +3091,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
           end: structuredClone(change.end),
           locale: change.locale,
           profile_id: change.profile_id,
+          ...(claimBinding ? { claim_binding_sha256: claimBinding } : {}),
         },
         body: change.body,
         status: "open",
@@ -3096,10 +3100,19 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         resolved_at: null,
       });
       break;
+    }
     case "resolve_review": {
       const review = next.reviews.find((entry) => entry.id === change.review_id);
       if (!review) throw new Error("resource not found: review:" + change.review_id);
       if (!change.resolution.trim()) throw new Error("review resolution is out of bounds");
+      if (review.anchor.resource.startsWith("claim:")) {
+        const input = claimReviewBindingInput(next, review.anchor.resource);
+        if (!input || review.anchor.branch_id !== next.active_branch
+          || !review.anchor.claim_binding_sha256
+          || await claimReviewBindingDigest(input) !== review.anchor.claim_binding_sha256) {
+          throw new Error("Add a new review for the current claim source.");
+        }
+      }
       review.status = "resolved";
       review.resolution = change.resolution;
       review.resolved_at = new Date().toISOString();
