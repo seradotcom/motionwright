@@ -1526,6 +1526,7 @@ impl Project {
                 recipe,
             } => {
                 self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
+                self.ensure_delivery_profile_unlocked(*deliverable_profile_id)?;
                 if !self
                     .deliverables
                     .iter()
@@ -2657,6 +2658,7 @@ impl Project {
             }
             Change::UpsertDeliverable { profile } => {
                 self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
+                self.ensure_delivery_profile_unlocked(profile.id)?;
                 profile.validate()?;
                 let existing = self
                     .deliverables
@@ -2687,6 +2689,7 @@ impl Project {
             }
             Change::RemoveDeliverable { profile_id } => {
                 self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
+                self.ensure_delivery_profile_unlocked(*profile_id)?;
                 if self
                     .production_design
                     .delivery_recipes

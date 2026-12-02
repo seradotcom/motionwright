@@ -2,7 +2,7 @@ import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type H
 import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory} from "./savedMotionCapture";
 import {parseSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
 import { MAX_BINARY_REVIEW_BYTES, parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
-import { applyDeliverySettingPropagation } from "./deliveryFamily";
+import { applyDeliverySettingPropagation, assertDeliveryProfileUnlocked } from "./deliveryFamily";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
 import { requiresRendererFidelityReview } from "./rendererFidelityReview";
 import type { NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse } from "./types";
@@ -2574,6 +2574,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     }
     case "upsert_deliverable": {
       assertUnlocked(next, projectResource(next), ["content"]);
+      assertDeliveryProfileUnlocked(next, change.profile.id);
       const profile = structuredClone(change.profile);
       const sourceConflict=deliveryTextSourceConflict(next,profile);
       if(sourceConflict)throw new Error(sourceConflict);
@@ -2689,6 +2690,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     }
     case "remove_deliverable": {
       assertUnlocked(next, projectResource(next), ["content"]);
+      assertDeliveryProfileUnlocked(next, change.profile_id);
       if (next.production_design?.delivery_recipes?.[change.profile_id]) throw new Error("Clear the saved delivery recipe before removing this profile.");
       if (next.deliverables.length <= 1) throw new Error("a project must keep at least one deliverable profile");
       if (next.reviews.some((review) => review.anchor.profile_id === change.profile_id)) {
@@ -2980,6 +2982,14 @@ async function simulateChange(project: Project, change: Change, requestId: strin
             && target.production_design?.capsules.some(capsule => capsule.scene_id === before.id
               && !forkCapsules.some(original => branchStateEqual(capsule, original))))
             throw new Error("Review the scene renderer fidelity in the target branch before merging.");
+        }
+      }
+      const mergedProfiles = new Map(merged.deliverables.map(profile => [profile.id, profile]));
+      for (const before of target.deliverables) {
+        const id = before.id;
+        if (!sameValue(before, mergedProfiles.get(id)) ||
+            !sameValue(target.production_design?.delivery_recipes?.[id], merged.production_design?.delivery_recipes?.[id])) {
+          assertDeliveryProfileUnlocked(next, id);
         }
       }
       restoreBranchState(next, merged);

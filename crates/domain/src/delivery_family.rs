@@ -95,7 +95,21 @@ fn is_descendant(
     false
 }
 
+const DELIVERY_PROFILE_LOCK_KINDS: &[LockKind] = &[
+    LockKind::Content,
+    LockKind::Style,
+    LockKind::Timing,
+    LockKind::Renderer,
+];
+
 impl Project {
+    pub(crate) fn ensure_delivery_profile_unlocked(&self, profile_id: Uuid) -> Result<()> {
+        self.ensure_unlocked(
+            &format!("deliverable:{profile_id}"),
+            DELIVERY_PROFILE_LOCK_KINDS,
+        )
+    }
+
     pub(crate) fn propagate_delivery_setting(
         &mut self,
         proposal: &DeliverySettingPropagation,
@@ -111,13 +125,7 @@ impl Project {
                 "Delivery family source scope changed or selection is out of bounds".into(),
             ));
         }
-        let kinds = [
-            LockKind::Content,
-            LockKind::Style,
-            LockKind::Timing,
-            LockKind::Renderer,
-        ];
-        self.ensure_unlocked(&self.resource_key(), &kinds)?;
+        self.ensure_unlocked(&self.resource_key(), DELIVERY_PROFILE_LOCK_KINDS)?;
         let source = self
             .deliverables
             .iter()
@@ -142,7 +150,7 @@ impl Project {
                 ));
             }
             let resource = format!("deliverable:{}", row.profile_id);
-            self.ensure_unlocked(&resource, &kinds)?;
+            self.ensure_delivery_profile_unlocked(row.profile_id)?;
             let profile = self
                 .deliverables
                 .iter()

@@ -687,6 +687,20 @@ impl Project {
                         }
                     }
                 }
+                let merged_profiles: BTreeMap<_, _> = merged
+                    .deliverables
+                    .iter()
+                    .map(|profile| (profile.id, profile))
+                    .collect();
+                for before in &target.deliverables {
+                    let profile_id = before.id;
+                    if merged_profiles.get(&profile_id).copied() != Some(before)
+                        || target.production_design.delivery_recipes.get(&profile_id)
+                            != merged.production_design.delivery_recipes.get(&profile_id)
+                    {
+                        self.ensure_delivery_profile_unlocked(profile_id)?;
+                    }
+                }
                 merged.validate(&self.assets)?;
                 self.save_active_workspace()?;
                 self.restore_branch_state(&merged);
