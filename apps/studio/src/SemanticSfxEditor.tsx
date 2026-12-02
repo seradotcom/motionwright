@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Change, Project } from "./types";
 import { validateSemanticSfx } from "./semanticSfx";
 import {
@@ -10,6 +10,7 @@ import {
 } from "./semanticSfxDraft";
 import { sfxLiveTargets, useSemanticSfxDraft } from "./useSemanticSfxDraft";
 import type { CraftSoundPreset } from "./craftLibrary";
+import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
 import "./semantic-sfx-editor.css";
 
 type Props = {
@@ -17,6 +18,8 @@ type Props = {
   commit: (change: Change) => Promise<Project>;
   onSeek: (seconds: number) => void;
   craftPreset?: CraftSoundPreset;
+  timelineRequest?: TimelineEditorRequest | null;
+  onTimelineRequestHandled?: (nonce: number) => void;
 };
 
 type Option = { value: string; label: string };
@@ -181,12 +184,13 @@ export default function SemanticSfxEditor(props: Props) {
   return <SfxOwnerEditor key={sfxScope(props.project, "new")} {...props} />;
 }
 
-function SfxOwnerEditor({ project, commit, onSeek, craftPreset }: Props) {
+function SfxOwnerEditor({ project, commit, onSeek, craftPreset, timelineRequest, onTimelineRequestHandled }: Props) {
   const owner = sfxScope(project, "new");
   const editorId = useId();
   const [preset] = useState(craftPreset);
   const [target, setTarget] = useState(() => preset ? "new" : selectedByOwner.get(owner) ?? "new");
   const [catalogue, setCatalogue] = useState(() => catalogueFor(project));
+  const selectedControl = useRef<HTMLButtonElement>(null);
   const [seekError, setSeekError] = useState<string | null>(null);
   const refreshCatalogue = useCallback(() => setCatalogue(previous => {
     const next = catalogueFor(project);
@@ -204,11 +208,25 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset }: Props) {
     };
   }, [refreshCatalogue]);
 
-  function select(next: string) {
+  const select = useCallback((next: string) => {
     selectedByOwner.set(owner, next);
     setTarget(next);
     setSeekError(null);
-  }
+  }, [owner]);
+
+  useEffect(() => {
+    if (!timelineRequest || timelineRequest.selection.kind !== "sfx") return;
+    if (timelineRequest.scope !== timelineSelectionScope(project) || !resolveTimelineSelection(project, timelineRequest.selection)) {
+      onTimelineRequestHandled?.(timelineRequest.nonce);
+      return;
+    }
+    if (target !== timelineRequest.selection.id) {
+      select(timelineRequest.selection.id);
+      return;
+    }
+    selectedControl.current?.focus();
+    onTimelineRequestHandled?.(timelineRequest.nonce);
+  }, [timelineRequest, project, target, select, onTimelineRequestHandled]);
 
   const savedCues = project.audio.sfx_cues ?? [];
   const liveTargets = sfxLiveTargets(project);
@@ -258,7 +276,7 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset }: Props) {
               const sourceFrame = startFrame;
               return (
                 <li key={id} className="sfx-target">
-                  <button className="button sfx-target-button" type="button"
+                  <button className="button sfx-target-button" type="button" ref={target === id ? selectedControl : undefined}
                     onClick={() => select(id)} aria-pressed={target === id}
                     aria-controls={editorId + "-workspace"}>
                     <span className="sfx-target-label">{label}</span>

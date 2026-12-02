@@ -254,7 +254,7 @@ export default function Timeline({
         <button className="button compact" aria-expanded={view.expanded} onClick={() => setView(current => ({...current,expanded:!current.expanded}))}>{view.expanded ? "Compact timeline" : "Expand timeline"}</button>
         <span className="timeline-window-label">{formatTime(windowRange.start,rate,mode)} — {formatTime(windowRange.end,rate,mode)}</span>
         {selection && selection.kind !== "marker" && <button className="button compact" onClick={() => onEditSelection(selection)}>
-          {selection.kind === "object" ? "Edit animation" : selection.kind === "camera" ? "Edit camera" : selection.kind === "review" ? "Open review" : selection.kind === "beat" ? "Edit scene beats" : selection.kind === "music" ? "Edit music source window" : "Open audio editor"}
+          {selection.kind === "object" ? "Edit animation" : selection.kind === "camera" ? "Edit camera" : selection.kind === "review" ? "Open review" : selection.kind === "beat" ? "Edit scene beats" : selection.kind === "music" ? "Edit music source window" : selection.kind === "sfx" ? "Edit sound event" : "Open audio editor"}
         </button>}
         {(viewWarning || extras.issues.length > 0) && <span className="timeline-view-warning" role="status">{viewWarning || extras.issues.join(" · ")}</span>}
       </div>

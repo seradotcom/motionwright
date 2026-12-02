@@ -1,4 +1,7 @@
 import { expect,test } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { fixtureProject } from "../src/fixture";
+import { SFX_CUE_SCHEMA, type SemanticSfxCue } from "../src/semanticSfx";
 
 test("unselected SFX source keeps submission blocked while raw timing input is preserved",async({page},testInfo)=>{
   await page.goto("/");
@@ -39,4 +42,42 @@ test("unselected SFX source keeps submission blocked while raw timing input is p
   await expect(revision).toHaveText(originalRevision);
   await expect(editor.getByText("0 saved sound events",{exact:true})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath("semantic-sfx-unselected-source-raw.png"),fullPage:true});
+});
+
+test("opens the exact saved sound event from its Timeline lane and preserves other drafts", async ({ page }) => {
+  const source = fixtureProject.assets.find(asset => asset.media_type === "audio/wav")!;
+  const scene = fixtureProject.scenes[1];
+  const cues: SemanticSfxCue[] = (["impact", "confirmation"] as const).map((event, index) => ({
+    schema: SFX_CUE_SCHEMA, id: randomUUID(), scene_id: scene.id, event,
+    anchor: { kind: "scene_start" }, offset_frames: index * 30,
+    source_asset_id: source.id, source_sha256: source.content_sha256!,
+    source_frames: 30, gain_milli_db: -12000 - index * 1000, attack_frames: 3, release_frames: 6,
+    original_source_attestation: "Original synthetic source reference for this browser test.",
+  }));
+  await page.route("**/src/fixture.ts*", async route => {
+    const response = await route.fetch(), body = await response.text();
+    await route.fulfill({ response, body: body + "\nfixtureProject.audio.sfx_cues = " + JSON.stringify(cues)
+      + ";\nfixtureBootstrap.project = structuredClone(fixtureProject);\n" });
+  });
+  await page.goto("/");
+  const revision = page.locator(".command-bar .revision-chip");
+  const sourceRevision = await revision.innerText();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const editor = page.getByRole("region", { name: "Sound events", exact: true });
+  const field = editor.getByLabel("SFX Gain milli dB", { exact: true });
+  const entry = (cue: SemanticSfxCue) => editor.locator(".sfx-target-button").filter({ hasText: cue.id });
+  await button("Audio").click();
+  await entry(cues[0]).click();
+  await field.fill("-7000");
+  for (const index of [1, 0]) {
+    const cue = cues[index];
+    await button("Timeline").click();
+    const lane = page.locator(".timeline-sfx-track").getByRole("button").and(page.locator('[data-source-id="' + cue.id + '"]'));
+    await lane.press("Enter");
+    await button("Edit sound event").click();
+    await expect(entry(cue)).toHaveAttribute("aria-pressed", "true");
+    await expect(entry(cue)).toBeFocused();
+    await expect(field).toHaveValue(index === 0 ? "-7000" : String(cue.gain_milli_db));
+  }
+  await expect(revision).toHaveText(sourceRevision);
 });
