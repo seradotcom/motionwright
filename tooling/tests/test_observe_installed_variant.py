@@ -209,9 +209,35 @@ class InstalledVariantObserverTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Profile control ancestry is cyclic"):
             observer.within_profile(bridge, leaf, root)
 
+    def test_profile_diagnostic_reports_distinct_label_and_selected_row_flags(self):
+        saved = {"id": "abcdef12-2400-4000-8000-000000000002",
+                 "title": "Square localized cut", "format": "1080 × 1080 · ES-MX", "codec": "H.264"}
+        flags = observer.profile_heading_flags({saved["title"]}, {"profile:abcdef12"}, saved)
+        self.assertEqual(flags, {"title_name": True, "title_text": False, "prefix_name": False,
+                                 "prefix_text": True, "paired": True})
+        self.assertFalse(observer.profile_heading_flags({saved["title"]}, {"profile:12345678"}, saved)["paired"])
+        row = [saved["title"], saved["format"], saved["codec"]]
+        self.assertTrue(observer.profile_index_flags([row], [True], [saved])["factory_selection"])
+        self.assertFalse(observer.profile_index_flags([row], [False], [saved])["factory_selection"])
+        duplicate = observer.profile_index_flags([row, row], [True, False], [saved])
+        self.assertEqual(duplicate["exact_matches"], [2])
+        self.assertFalse(duplicate["factory_selection"])
+        split = observer.profile_index_flags([[row[0]], row[1:]], [True, False], [saved])
+        self.assertEqual(split["exact_matches"], [0])
+        self.assertFalse(split["factory_selection"])
+
+    def test_profile_diagnostic_refuses_oversized_subtree_before_reading_any_children(self):
+        root = types.SimpleNamespace(get_child_count=Mock(return_value=25), get_child_at_index=Mock())
+        bridge = types.SimpleNamespace(call=lambda operation, *args: operation(*args),
+                                       view=lambda node: types.SimpleNamespace(node=node, states=set()))
+        with self.assertRaisesRegex(ValueError, "Profile label scope exceeded its budget"):
+            observer.bounded_profile_views(bridge, root, 24)
+        root.get_child_at_index.assert_not_called()
+
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
-        self.assertEqual(observer.STAGES[-4:], ("locked-save", "unlocked-save", "sidecar", "reopen"))
+        self.assertEqual(observer.STAGES[-5:],
+                         ("locked-save", "unlocked-save", "sidecar", "reopen", "profile-diagnostic"))
         completed = subprocess.run(
             [observer.sys.executable, "-B", str(Path(observer.__file__)), "--worker", "render"],
             capture_output=True, text=True, check=False, timeout=7,

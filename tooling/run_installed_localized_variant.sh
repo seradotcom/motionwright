@@ -2,7 +2,11 @@
 # Extract and observe only the authenticated original candidate.
 set -euo pipefail
 umask 077
-test "$#" -eq 3
+case "$#" in
+    3) observer_args=() ;;
+    4) test "$4" = '--profile-diagnostic'; observer_args=("$4") ;;
+    *) exit 2 ;;
+esac
 test "${GITHUB_ACTIONS}:${RUNNER_ENVIRONMENT}:${GITHUB_RUN_ATTEMPT}" = 'true:github-hosted:1'
 
 archive="$(realpath -e -- "$1")"
@@ -53,5 +57,5 @@ xvfb-run -a -s '-screen 0 1440x940x24' dbus-run-session -- \
   /usr/bin/python3 -B -s "$tools/observe_installed_variant.py" \
   --app-run "$output/squashfs-root/AppRun" \
   --binary "$output/squashfs-root/usr/bin/motionwright-desktop" \
-  --candidate-checkout "$checkout" --scratch "$output/session" \
+  --candidate-checkout "$checkout" --scratch "$output/session" "${observer_args[@]}" \
   >"$output/observer.stdout.original.log" 2>"$output/observer.stderr.original.log"

@@ -50,7 +50,7 @@ FIELD_RECORD_KEYS = {
 STAGES = (
     "create", "audio", "parent-voice", "parent-cue", "locale-voice", "locale-cue",
     "excluded-cue", "deliver", "parent-profile", "derive", "locked-save",
-    "unlocked-save", "sidecar", "reopen",
+    "unlocked-save", "sidecar", "reopen", "profile-diagnostic",
 )
 
 
@@ -137,7 +137,7 @@ def saved_profile_binding(snapshot, index):
     }
 
 
-def profile_scope_index(scopes, expected):
+def profile_matching_indices(scopes, expected):
     parts = tuple(" ".join(value.split()) for value in expected)
     combined = re.compile(r" *".join(re.escape(part) for part in parts))
     indices = []
@@ -145,8 +145,30 @@ def profile_scope_index(scopes, expected):
         literals = {" ".join(label.split()) for label in labels if isinstance(label, str)}
         if set(parts) <= literals or any(combined.fullmatch(label) for label in literals):
             indices.append(index)
+    return indices
+
+
+def profile_scope_index(scopes, expected):
+    indices = profile_matching_indices(scopes, expected)
     require(len(indices) <= 1, "Ambiguous observed profile")
     return indices[0] if indices else None
+
+
+def profile_heading_flags(names, texts, saved_profile):
+    title, marker = saved_profile["title"], "profile:" + saved_profile["id"][:8]
+    return {
+        "title_name": title in names, "title_text": title in texts,
+        "prefix_name": marker in names, "prefix_text": marker in texts,
+        "paired": profile_scope_index([names | texts], (title, marker)) == 0,
+    }
+
+
+def profile_index_flags(rows, pressed, roster):
+    matches = [profile_matching_indices(rows, (item["title"], item["format"], item["codec"])) for item in roster]
+    return {
+        "exact_matches": [len(indices) for indices in matches], "pressed": pressed,
+        "factory_selection": len(roster) == len(rows) == 1 and matches == [[0]] and pressed == [True],
+    }
 
 
 def exact_profile_view(views, label, within=None, role=None):
@@ -170,21 +192,40 @@ def within_profile(bridge, node, ancestor):
     return False
 
 
-def labels_in(bridge, root, *, limit=None):
+def bounded_profile_views(bridge, root, limit):
+    entries, pending = [], [root]
+    while pending:
+        item = bridge.view(pending.pop())
+        entries.append(item)
+        if "defunct" not in item.states:
+            count = bridge.call(item.node.get_child_count)
+            require(type(count) is int and 0 <= count <= limit - len(entries) - len(pending),
+                    "Profile label scope exceeded its budget")
+            children = [bridge.call(item.node.get_child_at_index, index) for index in range(count)]
+            require(all(child is not None for child in children), "Profile label scope changed")
+            pending.extend(reversed(children))
+    return entries
+
+
+def profile_label_sources(bridge, root, *, limit=None):
     from linux_first_use_accessible import walk
 
-    entries = walk(bridge, root)
-    require(limit is None or len(entries) <= limit, "Profile label scope exceeded its budget")
-    texts = set()
+    entries = walk(bridge, root) if limit is None else bounded_profile_views(bridge, root, limit)
+    names, texts = set(), set()
     for item in entries:
         if "visible" not in item.states or "defunct" in item.states:
             continue
-        texts.add(item.name)
+        names.add(item.name)
         if "Text" in bridge.call(item.node.get_interfaces):
             count = bridge.call(bridge.api.Text.get_character_count, item.node)
             if type(count) is int and 0 < count <= 384:
                 texts.add(bridge.call(bridge.api.Text.get_text, item.node, 0, count))
-    return texts
+    return names, texts
+
+
+def labels_in(bridge, root, *, limit=None):
+    names, texts = profile_label_sources(bridge, root, limit=limit)
+    return names | texts
 
 
 def profile_editor_matches(bridge, draft, pid, expected):
@@ -420,6 +461,92 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
                 "The exact retryable localized timing conflict was not observed")
         journal.put("locked-conflict-observed", {"binding": binding, "retryable_draft": True})
 
+    def inspect_profile_diagnostic():
+        require(isinstance(inputs, dict) and set(inputs) == {"profiles"}
+                and isinstance(inputs["profiles"], list) and len(inputs["profiles"]) == 1,
+                "The diagnostic needs the exact factory profile")
+        roster = inputs["profiles"]
+        report = {"binding": binding, "phase": "tree"}
+
+        def matches(views, name, root=None):
+            return [item for item in views if item.name == name and "visible" in item.states
+                    and "defunct" not in item.states
+                    and (root is None or within_profile(bridge, item.node, root.node))]
+
+        try:
+            snapshot = bridge.tree(binding)
+            report["views"] = len(snapshot)
+            panels = matches(snapshot, "Delivery profiles")
+            report["panel_roles"] = [item.role for item in panels[:8]]
+            report["panel_count"] = len(panels)
+            if len(panels) != 1:
+                return
+            panel = panels[0]
+            guard_control(panel)
+            report["phase"] = "index"
+            listings = matches(snapshot, "Delivery profile index", panel)
+            report["index_count"] = len(listings)
+            report["index_roles"] = [item.role for item in listings[:8]]
+            if len(listings) == 1:
+                listing = listings[0]
+                guard_control(listing, panel)
+                children = bridge.children(listing.node)
+                require(len(children) <= 4, "Diagnostic profile index exceeds its row budget")
+                rows = [bridge.view(node) for node in children]
+                report["row_roles"] = [row.role for row in rows]
+                button_counts, labels, pressed = [], [], []
+                for row in rows:
+                    guard_control(row, listing)
+                    buttons = [item for item in bounded_profile_views(bridge, row.node, 24)
+                               if item.role == "button" and "visible" in item.states
+                               and "defunct" not in item.states]
+                    button_counts.append(len(buttons))
+                    if len(buttons) != 1:
+                        labels.append(set())
+                        pressed.append(False)
+                        continue
+                    current = bridge.refresh_view(buttons[0].node)
+                    guard_control(current, row)
+                    require(current.role == "button" and "defunct" not in current.states,
+                            "Diagnostic card is no longer a live button")
+                    labels.append(labels_in(bridge, current.node, limit=24))
+                    pressed.append(bridge.call(current.node.get_state_set).contains(Atspi.StateType.PRESSED))
+                report["row_button_counts"] = button_counts
+                report["index_flags"] = profile_index_flags(labels, pressed, roster)
+
+            report["phase"] = "heading"
+            drafts = matches(snapshot, "Output profile draft review", panel)
+            report["draft_count"] = len(drafts)
+            if len(drafts) != 1:
+                return
+            draft = bridge.refresh_view(drafts[0].node)
+            guard_control(draft, panel)
+            report["draft_name_matches"] = draft.name == "Output profile draft review"
+            report["draft_role"] = draft.role
+            report["draft_defunct"] = "defunct" in draft.states
+            if report["draft_defunct"]:
+                return
+            parent = bridge.call(draft.node.get_parent)
+            require(parent is not None and within_profile(bridge, parent, panel.node),
+                    "Diagnostic draft parent is outside the delivery panel")
+            report["draft_parent_role"] = bridge.view(parent).role
+            siblings = bridge.children(parent)
+            report["draft_sibling_count"] = len(siblings)
+            if siblings.count(draft.node) != 1:
+                return
+            index = siblings.index(draft.node)
+            report["preceding"] = []
+            for node in reversed(siblings[max(0, index - 4):index]):
+                current = bridge.view(node)
+                guard_control(current, panel)
+                names, texts = profile_label_sources(bridge, node, limit=24)
+                report["preceding"].append({"role": current.role,
+                                            **profile_heading_flags(names, texts, roster[0])})
+            report["phase"] = "finished"
+        finally:
+            journal.put("profile-diagnostic-observed", report)
+
+
     def profile_stage():
         require(isinstance(inputs, dict) and set(inputs) == {"id", "title", "format", "codec"},
                 "The profile stage is missing its exact SQLite binding")
@@ -522,6 +649,8 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
             timed_cue("3", "3.25", "Texto fuera del corte")
         elif stage == "deliver":
             press("Deliver", "open-deliver")
+        elif stage == "profile-diagnostic":
+            inspect_profile_diagnostic()
         elif stage in {"parent-profile", "derive", "locked-save", "unlocked-save", "sidecar", "reopen"}:
             profile_stage()
         else:
@@ -567,8 +696,10 @@ def observe(args):
     fixture_dir, evidence, profile = [args.scratch / child for child in ("fixtures", "observations", "profile")]
     for directory in (fixture_dir, evidence):
         directory.mkdir(mode=0o700)
-    hashes = {"parent_voice": write_wav(fixture_dir / "parent.wav", 6),
-              "locale_voice": write_wav(fixture_dir / "locale.wav", 12)}
+    hashes = {} if args.profile_diagnostic else {
+        "parent_voice": write_wav(fixture_dir / "parent.wav", 6),
+        "locale_voice": write_wav(fixture_dir / "locale.wav", 12),
+    }
     run_identity_path = args.scratch / "terminal.json"
     state = {"schema": "motionwright.installed-localized-variant/1", "source_sha": SOURCE,
              "binary_sha256": BINARY_SHA, "fixture_hashes": hashes, "stages": []}
@@ -625,6 +756,14 @@ def observe(args):
                 continue
             first["created"] = True
         original = sqlite_state(database)
+        if args.profile_diagnostic:
+            require(len(original["document"]["deliverables"]) == 1,
+                    "The delivery diagnostic needs an unmodified factory profile list")
+            first["factory"] = original
+            step("deliver", binding)
+            step("profile-diagnostic", binding, {"profiles": [saved_profile_binding(original, 0)]})
+            require(sqlite_state(database) == first["factory"], "The delivery diagnostic changed the SQLite store")
+            return True
         step("audio", binding)
         for stage, operation in (
             ("parent-voice", "import_measured_voice"),
@@ -671,7 +810,18 @@ def observe(args):
         return True
 
     try:
-        state["first_launch"] = run_probe(args.app_run, profile, seconds=330, ready_check=first_ready)
+        state["first_launch"] = run_probe(args.app_run, profile, seconds=120 if args.profile_diagnostic else 330,
+                                           ready_check=first_ready)
+        if args.profile_diagnostic:
+            require(state["first_launch"]["status"] == "WINDOW_OBSERVED"
+                    and sqlite_state(cold._safe_database(profile / "data")) == first["factory"]
+                    and not list(fixture_dir.iterdir()),
+                    "The diagnostic did not preserve the factory project and empty fixtures")
+            require(file_sha(args.binary) == BINARY_SHA and file_sha(args.app_run) == APP_RUN_SHA
+                    and admit_checkout(args.candidate_checkout, SOURCE) == cohort,
+                    "The installed source or executable changed during diagnosis")
+            state.update(status="PROFILE_DIAGNOSTIC_OBSERVED", profile_unchanged=True)
+            return
         require(state["first_launch"]["status"] == "WINDOW_OBSERVED"
                 and sqlite_state(cold._safe_database(profile / "data")) == first["saved"],
                 "Terminating the first window did not preserve its exact save")
@@ -710,6 +860,7 @@ def main():
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--candidate-checkout", type=Path)
     parser.add_argument("--scratch", type=Path)
+    parser.add_argument("--profile-diagnostic", action="store_true")
     args = parser.parse_args()
     if args.worker:
         temp = admitted_runner()
