@@ -198,7 +198,14 @@ test("explicit small-project browsing pages 129 native nodes and preserves off-p
 test("a real peer revision returns typed stale-page failure and preserves the view until explicit reload", async ({ page }, info) => {
   await withProjection(page, info, 65, async value => {
     const { service, baseline, bounded, observations, peers } = value;
-    await bounded("initial large view", async () => { await page.goto("/"); await expect(heading(page, "Scenes 1–64 of 65")).toBeVisible(); });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const openScene = button(page, "Open scene in editor");
+    await bounded("initial large view", async () => {
+      await page.goto("/");
+      await expect(heading(page, "Scenes 1–64 of 65")).toBeVisible();
+      await button(page, "View nodes of Paged scene 2").press("Enter");
+      await expect(openScene).toHaveAccessibleDescription("Paged scene 2");
+    });
     const preference = await page.evaluate(key => localStorage.getItem(key), SELECTION);
     const peer = await service.peer(); peers.push(peer);
     value.expected = await peer.apply(baseline, { type: "rename_project", title: "Peer saved a later title" });
@@ -215,9 +222,26 @@ test("a real peer revision returns typed stale-page failure and preserves the vi
       expect(response.payload).toMatchObject({ id: request.id, ok: false,
         error: { code: "stale_revision", expected: String(baseline.revision), actual: String(value.expected.revision) } });
       observations.originalTypedStaleResponse = response;
+      await openScene.press("Enter");
+      const savedNodes = page.getByRole("region", { name: "Saved nodes", exact: true });
+      await expect(savedNodes.getByRole("alert")).toContainText("Reload saved pages before opening the scene");
+      await expect(savedNodes.getByRole("alert")).toBeInViewport();
+      await expect(openScene).toBeFocused();
+      await expect(heading(page, "Paged scene 2")).toBeVisible();
       await button(page, "Reload saved pages").click(); await expect(heading(page, value.expected.title)).toBeVisible();
       await button(page, "Next scenes").click(); await expect(heading(page, "Scenes 65–65 of 65")).toBeVisible();
+      await button(page, "View nodes of Paged scene 65").press("Enter");
+      await expect(openScene).toHaveAccessibleDescription("Paged scene 65");
     });
+    const beforeOpen = service.transcript.length;
+    await openScene.press("Enter");
+    const program = page.getByRole("region", { name: "Program preview", exact: true });
+    await expect(program).toBeFocused();
+    await expect(program.getByRole("heading", { name: "Paged scene 65", exact: true })).toBeVisible();
+    await expect(page.getByTitle("Go to timecode", { exact: true })).toHaveText("04:16:00");
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + value.expected.revision);
+    expect(fullReads(requests(service, beforeOpen)).map(entry => entry.command)).toEqual(["open_project"]);
+    expect(requests(service, beforeOpen).some(entry => entry.command === "apply_change")).toBe(false);
   });
 });
 

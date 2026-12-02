@@ -1,9 +1,9 @@
 import { ArrowUp, BookOpen, RotateCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ProjectReadSupersededError } from "./projectMutation";
 import {
   PROJECT_NODE_PAGE_SIZE, PROJECT_SCENE_PAGE_SIZE, readProjectionNodes, readProjectionScenes,
-  type ProjectionNodeCursor, type ProjectionNodePage, type ProjectionSceneCursor, type ProjectionSceneSummary, type StudioProjectView,
+  type ProjectionNodeCursor, type ProjectionNodePage, type ProjectionSceneCursor, type ProjectionSceneRef, type ProjectionSceneSummary, type StudioProjectView,
 } from "./projectProjection";
 import type { RelationKind } from "./types";
 import "./project-projection-workspace.css";
@@ -17,7 +17,7 @@ interface Props {
   read: <R>(load: () => Promise<R>, publish: (result: R) => void) => Promise<R>;
   onLibrary: () => void;
   onReload: () => Promise<void>;
-  onOpenEditor: () => Promise<void>;
+  onOpenEditor: (scene?: ProjectionSceneRef) => Promise<void>;
 }
 const relationLabels: Record<RelationKind, string> = {
   align_left: "Aligned left to",
@@ -39,7 +39,9 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
   const [scenes, setScenes] = useState(view.scenes);
   const [selected, setSelected] = useState<ProjectionSceneSummary | null>(null);
   const [nodes, setNodes] = useState<ProjectionNodePage | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; surface: "page" | "scene" } | null>(null);
+  const sceneTitleId = useId();
+  const sceneOpenErrorId = useId();
   const pendingFocus = useRef<"project" | "scenes" | "nodes" | null>("project");
   const title = useRef<HTMLHeadingElement>(null);
   const sceneRange = useRef<HTMLHeadingElement>(null);
@@ -72,13 +74,13 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
   });
   const { head } = view;
 
-  async function perform(operation: () => Promise<unknown>): Promise<void> {
+  async function perform(operation: () => Promise<unknown>, surface: "page" | "scene" = "page"): Promise<void> {
     if (busy) return;
     setError(null);
     try { await operation(); }
     catch (reason) {
       if (reason instanceof ProjectReadSupersededError) return;
-      setError(reason instanceof Error ? reason.message : "This saved page could not be verified. The current view was preserved.");
+      setError({ message: reason instanceof Error ? reason.message : "This saved page could not be verified. The current view was preserved.", surface });
     }
   }
   const scenePage = (cursor: ProjectionSceneCursor | null) => perform(() => read(
@@ -117,7 +119,7 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
       </button>
       {notice && <p role="status">{notice}</p>}
       {busy && <p role="status">Reading saved project…</p>}
-      {error && <p className="saved-pages-error" role="alert">{error}</p>}
+      {error?.surface === "page" && <p className="saved-pages-error" role="alert">{error.message}</p>}
     </div>
     <div className="saved-pages-grid">
       <section className="saved-pages-panel" aria-label="Saved scenes">
@@ -160,12 +162,17 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
         </div> : <>
           <div className="saved-pages-toolbar">
             <div>
-              <h2>{selected.name}</h2>
+              <h2 id={sceneTitleId}>{selected.name}</h2>
               <h3 ref={nodeRange} tabIndex={-1}>{range("Nodes", nodes.start_ordinal, nodes.items.length, nodes.total_nodes)}</h3>
-              <button type="button" className="button saved-pages-back" onClick={() => {
-                selectedScene.current?.focus({ preventScroll: true });
-                selectedScene.current?.scrollIntoView({ block: "nearest" });
-              }}><ArrowUp size={14} aria-hidden="true" /> Back to selected scene</button>
+              <div className="saved-pages-actions saved-scene-open-actions">
+                <button type="button" className="button saved-pages-back" onClick={() => {
+                  selectedScene.current?.focus({ preventScroll: true });
+                  selectedScene.current?.scrollIntoView({ block: "nearest" });
+                }}><ArrowUp size={14} aria-hidden="true" /> Back to selected scene</button>
+                <button type="button" className="button" aria-describedby={error?.surface === "scene" ? sceneTitleId + " " + sceneOpenErrorId : sceneTitleId} aria-disabled={busy}
+                  onClick={() => void perform(() => onOpenEditor(selected), "scene")}>Open scene in editor</button>
+              </div>
+              {error?.surface === "scene" && <p id={sceneOpenErrorId} className="saved-pages-error saved-scene-open-error" role="alert">{error.message}</p>}
             </div>
             {(nodes.start_ordinal > 0 || nodes.next_cursor) && <nav className="saved-pages-actions" aria-label="Node pages">
               <button type="button" className="button" disabled={nodes.start_ordinal === 0} aria-disabled={busy || nodes.start_ordinal === 0}

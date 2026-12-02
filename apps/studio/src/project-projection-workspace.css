@@ -33,7 +33,8 @@
   font-size: 13px;
 }
 .saved-pages-status { margin-block: 18px; }
-.saved-pages-status .saved-pages-error { color: var(--danger); }
+.saved-pages .saved-pages-error { color: var(--danger); }
+.saved-scene-open-error { margin: 8px 0 0; font-size: 13px; }
 .saved-pages-grid {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
@@ -104,9 +105,11 @@
 .saved-node-id summary { cursor: pointer; }
 .saved-node-id code { display: block; margin-block-start: 3px; color: var(--text); font: 11px var(--font-mono); }
 .saved-pages-empty p { margin-block-start: 6px; }
+.saved-scene-open-actions { margin-block-start: 8px; }
 .saved-pages-panel .saved-pages-back { display: none; }
 @media (max-width: 719px) {
   .saved-pages-grid { grid-template-columns: minmax(0, 1fr); }
   .saved-pages-list { max-block-size: min(42dvh, 360px); }
-  .saved-pages-panel .saved-pages-back { display: inline-flex; min-block-size: 44px; margin-block-start: 8px; }
+  .saved-pages-panel .saved-pages-back { display: inline-flex; }
+  .saved-scene-open-actions .button { min-block-size: 44px; }
 }

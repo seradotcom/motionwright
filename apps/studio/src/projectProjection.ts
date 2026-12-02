@@ -34,6 +34,7 @@ export const PROJECT_SCENE_PAGE_SIZE = 64;
 export const PROJECT_NODE_PAGE_SIZE = 128;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_EDITOR_REVISION = "9007199254740991";
+const savedSceneRevisionChanged = "The saved project changed. Reload saved pages before opening the scene.";
 type ProjectionCommand = "project_projection_head" | "project_scene_page" | "project_scene_nodes";
 export type ProjectionInvoke = (command: ProjectionCommand, args: { request: unknown }) => Promise<unknown>;
 const desktopInvoke: ProjectionInvoke = (command, args) => invoke(command, args);
@@ -190,7 +191,7 @@ export function projectViewId(view: StudioProjectView): string {
 
 /** Scene count selects a UI route; it does not bound document bytes or nodes. */
 export async function openSavedProjectView(projectId: string, mode: ProjectOpenMode = "auto",
-  onShell?: (sdk: Bootstrap["native_sdk"]) => void): Promise<StudioProjectView> {
+  onShell?: (sdk: Bootstrap["native_sdk"]) => void, expected?: ProjectionIdentity): Promise<StudioProjectView> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
     throw new Error("Saved projects require the local desktop runtime.");
   }
@@ -199,6 +200,9 @@ export async function openSavedProjectView(projectId: string, mode: ProjectOpenM
   if (shell.native_sdk.mode !== "tauri") rejectPage();
   onShell?.(shell.native_sdk);
   const head = await readProjectionHead(projectId);
+  if (expected && !sameProjectionRevision(head.identity, expected)) {
+    throw new Error(savedSceneRevisionChanged);
+  }
   if (mode === "pages" || (mode === "auto" && head.scene_count > PROJECT_AUTO_SCENE_THRESHOLD)) {
     const scenes = await readProjectionScenes(head);
     return { kind: "projection", head, scenes, native_sdk: shell.native_sdk };
@@ -208,6 +212,11 @@ export async function openSavedProjectView(projectId: string, mode: ProjectOpenM
   }
   const project = await openProjectFromLibrary(projectId);
   const identity = { project_id: project.id, generation: project.generation, revision: String(project.revision) };
-  if (!validProjectionRevision(identity) || !sameProjectionRevision(identity, head.identity) || project.scenes.length !== head.scene_count) rejectPage();
+  if (!validProjectionRevision(identity)) rejectPage();
+  if (!sameProjectionRevision(identity, head.identity)) {
+    if (expected) throw new Error(savedSceneRevisionChanged);
+    rejectPage();
+  }
+  if (project.scenes.length !== head.scene_count) rejectPage();
   return { kind: "full", boot: { project, native_sdk: shell.native_sdk } };
 }
