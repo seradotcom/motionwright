@@ -582,6 +582,7 @@ jobs:
           log="$RUNNER_TEMP/motion-cancel-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
           cases=(
             production::provider_binding::tests::motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reopen
+            production::provider_binding::tests::mlt_render_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reopen
             production::motion_cancel::tests::cancellation_ack_distinguishes_active_terminal_and_wrong_job
             production::motion_cancel::tests::manim_cancel_ack_requires_the_same_source_plan_profile_and_generation
             production::motion_cancel::tests::manim_status_read_keeps_foreign_observations_unknown_and_verifies_no_artifact
@@ -596,6 +597,8 @@ jobs:
           job_cases=(
             jobs::tests::manim_source_jobs_keep_the_original_plan_and_confirm_cancellation_from_status
             jobs::tests::bound_manim_cancellation_separates_attempt_request_and_terminal
+            jobs::tests::bound_mlt_cancellation_requires_original_budget_marker_and_correct_snapshot
+            jobs::tests::mlt_jobs_require_the_original_start_and_provider_generation
           )
           cargo test --locked --jobs 2 -p motionwright-service --lib -- \
             --exact --test-threads=1 "${job_cases[@]}" 2>&1 | tee "$log"

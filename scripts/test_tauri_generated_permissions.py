@@ -73,6 +73,7 @@ REAL_COMMANDS = (
     "close_original_mlt_project",
     "cancel_original_motion_job",
     "cancel_original_manim_job",
+    "cancel_original_mlt_render_job",
     "production_jobs_history",
     "native_blender_product_source",
     "prepare_blender_product_cycle",

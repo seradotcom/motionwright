@@ -200,7 +200,7 @@ function JobRow({
         )}
         {cancelDisposition && !(pendingDisposition && cancellationSettled) && (
           <span role="status" className="job-secondary-state">{
-            job.provider === "driver:manim-community" && cancelDisposition === "outcome_unknown" && !canObserveOriginalJob(job)
+            cancelDisposition === "outcome_unknown" && !canObserveOriginalJob(job)
               ? "Cancellation outcome is unknown. Refresh Jobs to read the original render receipts."
               : renderCancelLabels[cancelDisposition]
           }</span>
@@ -524,8 +524,7 @@ export default function ProductionJobsWorkspace({
   }
 
   function renderCancellationFor(job: ProductionJobProjection): MotionCancelDisposition | undefined {
-    if ((job.provider !== "driver:motion-canvas" && job.provider !== "driver:manim-community")
-      || job.applicability !== "current") return;
+    if (job.applicability !== "current") return;
     const attempted = renderCancellationAttempted(job);
     if (job.state === "cancelled") return attempted ? "cancelled" : undefined;
     if (job.state === "cancel_requested") return attempted ? "requested" : undefined;

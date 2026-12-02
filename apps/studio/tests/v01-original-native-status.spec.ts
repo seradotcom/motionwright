@@ -357,6 +357,77 @@ test("Manim cancellation handles a lost reply and accepts only the original term
   expect(await page.evaluate(() => sessionStorage.getItem("manim-unexpected-command"))).toBe(null);
 });
 
+test("MLT cancellation uses only an eligible original and fences a lost reply through reload", async ({ page }) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const job = {
+    ...jobFixture(boot), provider: "driver:mlt-video", job_ref: "render:original",
+    root_request_id: "take:mlt:render-start", state: "running", provider_generation: 7,
+    mlt_cancellation_eligible: true,
+  };
+  await page.addInitScript(({ initial, original }) => {
+    const app = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    };
+    app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+      if (command === "bootstrap" || command === "project_projection_head" || command === "open_project")
+        return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial));
+      if (command === "production_jobs") {
+        const state = sessionStorage.getItem("mlt-render-fixture-state");
+        return [
+          { ...original, ...(state ? {
+            state, mlt_cancellation_eligible: false, mlt_cancellation_attempted: true,
+            cancellation_requested: state === "cancel_requested",
+          } : {}) },
+          { ...original, job_ref: "render:legacy", root_request_id: "legacy:render-start", mlt_cancellation_eligible: false },
+          { ...original, job_ref: "render:historical", root_request_id: "older:render-start", applicability: "stale" },
+        ];
+      }
+      if (command === "cancel_original_mlt_render_job") {
+        const request = args?.request as Record<string, unknown>;
+        const key = "motionwright:mlt-cancel:v1:" + JSON.stringify([
+          request.project_id, request.generation, request.revision, request.root_request_id,
+        ]);
+        if (localStorage.getItem(key) !== request.attempt_id) throw Error("MLT dispatch was not fenced.");
+        const requests = JSON.parse(sessionStorage.getItem("mlt-render-fixture-calls") ?? "[]") as unknown[];
+        sessionStorage.setItem("mlt-render-fixture-calls", JSON.stringify([...requests, request]));
+        throw Error("IPC disconnected without an acknowledgement.");
+      }
+      sessionStorage.setItem("mlt-render-unexpected-command", command);
+      throw Error("Unexpected command");
+    }};
+  }, { initial: boot, original: job });
+
+  const openJobs = () => page.getByRole("button", { name: "Jobs", exact: true }).click();
+  const row = page.getByRole("row").filter({ has: page.getByTitle(job.job_ref, { exact: true }) });
+  const cancel = page.getByRole("button", { name: "Request render cancellation", exact: true });
+  const refresh = page.getByRole("button", { name: "Refresh production receipts" });
+  await page.goto("/");
+  await openJobs();
+  await expect(cancel).toHaveCount(1);
+  await row.getByRole("button", { name: "Request render cancellation", exact: true }).click();
+  await expect(row.getByRole("status")).toContainText("Cancellation outcome is unknown");
+  await page.reload();
+  await openJobs();
+  await expect(cancel).toBeDisabled();
+
+  await page.evaluate(() => sessionStorage.setItem("mlt-render-fixture-state", "cancel_requested"));
+  await refresh.click();
+  await expect(row).toContainText("CANCEL REQUESTED");
+  await expect(row).not.toContainText("CANCELLED");
+  await expect(cancel).toHaveCount(0);
+
+  await page.evaluate(() => sessionStorage.setItem("mlt-render-fixture-state", "cancelled"));
+  await refresh.click();
+  await expect(row).toContainText("The original renderer confirmed cancellation.");
+  await expect(cancel).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("mlt-render-fixture-calls") ?? "[]"))).toEqual([{
+    project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision,
+    root_request_id: job.root_request_id, job_ref: job.job_ref, attempt_id: expect.any(String),
+  }]);
+  expect(await page.evaluate(() => sessionStorage.getItem("mlt-render-unexpected-command"))).toBe(null);
+});
+
 test("MLT closure uses the original saved job and fences an unconfirmed outcome", async ({ page }) => {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";

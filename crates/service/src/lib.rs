@@ -9,6 +9,7 @@ mod import_limits;
 mod jobs;
 mod legacy_project_archive;
 mod mlt_cleanup;
+mod mlt_render_cancel;
 mod models;
 mod native_capsule_source;
 mod observer;
@@ -43,6 +44,11 @@ pub use jobs::{
 pub use mlt_cleanup::{
     MltCleanupInventory, MltCloseDisposition, MltClosureProjection, MltConfirmedClosures,
     OriginalMltTimeline, mlt_close_attempt_disposition, mlt_result_request, retained_mlt_close,
+};
+pub use mlt_render_cancel::{
+    MLT_RENDER_CANCEL, MLT_RENDER_PROVIDER, MLT_RENDER_SOURCE, MLT_RENDER_SOURCE_SCHEMA,
+    MLT_RENDER_START, MltRenderCancelSource, MltRenderCancellation, OriginalMltRender,
+    original_mlt_render,
 };
 pub use models::{
     ModelContextDisclosure, ModelProviderKind, ModelRequestDraft, ModelRequestPreflight,

@@ -1534,10 +1534,14 @@ impl HybridBudgetPlan {
             3,
         )?;
         // Encodes + project/sequence/track + four calls per clip + final
-        // lookup/duration + plan/start/result + bounded status + one mux.
+        // lookup/duration + plan/start/result + bounded status + one mux,
+        // plus one owner cancellation of the acknowledged render.
         let mlt_calls = bounded_add(
             segment_count,
-            bounded_add(bounded_mul(contribution_count, 4)?, 3 + 2 + 3 + 330 + 1)?,
+            bounded_add(
+                bounded_mul(contribution_count, 4)?,
+                3 + 2 + 3 + 330 + 1 + MLT_RENDER_CANCEL_ATTEMPTS,
+            )?,
         )?;
         let attempts = bounded_add(
             bounded_add(bounded_mul(segment_count, mc_polls)?, manim_polls)?,
@@ -1688,7 +1692,27 @@ fn verify_original_pcm(bytes: &[u8], sample_frames: u64) -> NativeResult<()> {
     )
 }
 
+pub(super) const MLT_RENDER_CANCEL_ATTEMPTS: u64 = 1;
+
 impl HybridRootBudgetScope {
+    pub(super) fn mlt_cancel_source(
+        &self,
+        args: &Value,
+    ) -> Option<motionwright_service::MltRenderCancelSource> {
+        if !matches!(self.phase, HybridPhase::Mlt(_))
+            || args.get("profile").and_then(Value::as_str) != Some("lossless-video-only")
+        {
+            return None;
+        }
+        Some(motionwright_service::MltRenderCancelSource {
+            schema: motionwright_service::MLT_RENDER_SOURCE_SCHEMA.into(),
+            root_id: self.root.root_id,
+            native_revision: args.get("expected_revision")?.as_str()?.to_owned(),
+            profile: "lossless-video-only".into(),
+            output: args.get("output")?.as_str()?.to_owned(),
+        })
+    }
+
     pub(super) fn held_dissolve(
         &self,
     ) -> Option<(HybridHeldDissolve, &motion_canvas_window::FrameManifest)> {
