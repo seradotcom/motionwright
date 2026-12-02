@@ -1,11 +1,26 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {readSavedNativeMasterInventory} from "./api";
 import NativeAvReview from "./NativeAvReview";
 import SavedMasterDelivery from "./SavedMasterDelivery";
 import type {DeliveryProjectState} from "./deliveryProfileDraft";
+import {revealDeliverySection} from "./deliveryNavigation";
 import {createNativeAvReadGuard} from "./nativeAvAudioQc";
 import type {SavedMasterHint,SavedMasterInventory} from "./savedNativeMedia";
 import type {Project} from "./types";
+
+const savedMasterCopyEn = {
+  results: (count:number) => count === 1 ? "1 saved MP4" : count + " saved MP4s",
+  review: "Review saved MP4",
+  close: "Close MP4 review",
+  outputProfile: "Output profile",
+  checkedRevision: "Checked revision",
+} as const;
+
+function revealControl(target: HTMLElement | null) {
+  if (!target || revealDeliverySection(target)) return;
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:"start",inline:"nearest"});
+}
 
 type Discovery={kind:"idle"}|{kind:"loading"}|{kind:"error"}|{kind:"ready";inventory:SavedMasterInventory};
 
@@ -16,41 +31,90 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
   const readKey=guard.current.viewKey(JSON.stringify([project.id,project.generation,project.active_branch,project.revision,deliverableId]));
   const visible=useRef(readKey);visible.current=readKey;
   const active=useRef<{scope:string}|null>(null);
+  const findButton=useRef<HTMLButtonElement>(null);
+  const resultHeading=useRef<HTMLHeadingElement>(null);
+  const resultStatus=useRef<HTMLParagraphElement>(null);
+  const reviewHeading=useRef<HTMLHeadingElement>(null);
+  const reviewOpener=useRef<HTMLButtonElement|null>(null);
+  const revealResults=useRef(false);
+  const revealReview=useRef(false);
   const [stored,setStored]=useState<{key:string;state:Discovery}|null>(null);
   const [selected,setSelected]=useState<{key:string;hint:SavedMasterHint}|null>(null);
   const state=stored?.key===readKey?stored.state:{kind:"idle" as const};
   const inventory=state.kind==="ready"?state.inventory:null;
   const hint=selected?.key===readKey&&inventory?.items.some(item=>item.mux_receipt_id===selected.hint.mux_receipt_id
     &&item.master_sha256===selected.hint.master_sha256)?selected.hint:null;
-  useEffect(()=>()=>{if(active.current)guard.current.cancel(active.current);},[readKey]);
+  const profile=project.deliverables.find(item=>item.id===deliverableId);
+  useEffect(()=>()=>{
+    if(active.current?.scope===readKey){
+      guard.current.cancel(active.current);
+      active.current=null;
+    }
+  },[readKey]);
+  useLayoutEffect(()=>{
+    if(!revealResults.current)return;
+    revealResults.current=false;
+    if(document.activeElement===findButton.current)revealControl(resultHeading.current??resultStatus.current);
+  },[stored]);
+  useLayoutEffect(()=>{
+    if(!revealReview.current || !hint)return;
+    revealReview.current=false;
+    revealControl(reviewHeading.current);
+  },[hint]);
+
   async function discover(){
+    if(active.current?.scope===readKey)return;
     const ticket=guard.current.begin(readKey);active.current=ticket;
+    reviewOpener.current=null;
     setSelected(null);setStored({key:readKey,state:{kind:"loading"}});
+    const show=(result:Discovery)=>{
+      if(!guard.current.isCurrent(ticket,visible.current))return;
+      revealResults.current=true;
+      setStored({key:readKey,state:result});
+    };
     try{
       const inventory=await readSavedNativeMasterInventory(project,deliverableId);
-      if(guard.current.isCurrent(ticket,visible.current))setStored({key:readKey,state:{kind:"ready",inventory}});
+      show({kind:"ready",inventory});
     }catch{
-      if(guard.current.isCurrent(ticket,visible.current))setStored({key:readKey,state:{kind:"error"}});
+      show({kind:"error"});
+    }finally{
+      if(active.current===ticket)active.current=null;
     }
+  }
+  function openReview(opener: HTMLButtonElement, item:SavedMasterHint) {
+    reviewOpener.current=opener;
+    if(hint===item) { revealControl(reviewHeading.current);return; }
+    revealReview.current=true;
+    setSelected({key:readKey,hint:item});
+  }
+  function closeReview(){
+    const opener=reviewOpener.current;
+    reviewOpener.current=null;
+    setSelected(null);
+    if(opener?.isConnected)revealControl(opener);
   }
   return <section id={sectionId} tabIndex={-1} className="caption-export-panel delivery-artifact" aria-label="Saved original MP4s">
     <header>
       <div><strong>Saved original MP4s</strong><span>Reopen a completed master to review or export it.</span></div>
-      <button type="button" className="button" disabled={state.kind==="loading"} onClick={()=>void discover()}>
+      <button ref={findButton} type="button" className="button" aria-disabled={state.kind==="loading"}
+        aria-busy={state.kind==="loading"} onClick={()=>void discover()}>
         Find saved MP4s
       </button>
     </header>
     {state.kind==="loading"&&<p role="status">Finding completed original masters...</p>}
-    {state.kind==="error"&&<p role="alert">Saved originals are unavailable for this source and owner connection. Your project is unchanged.</p>}
+    {state.kind==="error"&&<p ref={resultStatus} tabIndex={-1} role="alert">Saved originals are unavailable for this source and owner connection. Your project is unchanged.</p>}
     {inventory&&<>
-      {inventory.items.length===0&&<p role="status">No saved MP4 with recovery information is available for this profile.</p>}
+      {inventory.items.length===0&&<p ref={resultStatus} tabIndex={-1} role="status">No saved MP4 with recovery information is available for this profile.</p>}
+      {inventory.items.length>0 && <h4 ref={resultHeading} tabIndex={-1} className="saved-master-result">
+        {savedMasterCopyEn.results(inventory.items.length)}
+      </h4>}
       {inventory.items.length>0 && <ul className="saved-master-list" role="list">{inventory.items.map(item=><li key={item.mux_receipt_id}>
         <div>
           <strong>{(item.frame_count*item.fps_den/item.fps_num).toFixed(2)} s</strong>
           {inventory.items.length>1 && <span>Receipt {item.mux_receipt_id.slice(-8)}</span>}
         </div>
         <button type="button" className="button compact" aria-label={"Review saved original "+item.mux_receipt_id}
-          onClick={()=>setSelected({key:readKey,hint:item})}>Review saved original</button>
+          onClick={event=>openReview(event.currentTarget,item)}>Review saved original</button>
         <details className="saved-master-file-details">
           <summary>Original identity</summary>
           <dl>
@@ -61,10 +125,20 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
       </li>)}</ul>}
       {inventory.truncated&&<p role="status">Showing the 32 most recent original masters for this profile.</p>}
     </>}
-    {hint&&<NativeAvReview project={project} muxReceiptHint={hint} deliverableId={deliverableId}
-      masterSha256={hint.master_sha256}
-      savedDelivery={currentProjectState&&<SavedMasterDelivery key={JSON.stringify([readKey,hint.mux_receipt_id,hint.master_sha256])}
-        project={project} deliverableId={deliverableId} hint={hint} blocked={blocked}
-        currentProjectState={currentProjectState}/>}/>}
+    {hint&&<section className="saved-master-review-panel" aria-label={savedMasterCopyEn.review}>
+      <div className="saved-master-review-heading">
+        <h4 ref={reviewHeading} tabIndex={-1}>{savedMasterCopyEn.review}</h4>
+        <button type="button" className="button compact" onClick={closeReview}>{savedMasterCopyEn.close}</button>
+      </div>
+      <dl className="saved-master-review-scope">
+        {profile&&<div><dt>{savedMasterCopyEn.outputProfile}</dt><dd><bdi>{profile.name}</bdi></dd></div>}
+        <div><dt>{savedMasterCopyEn.checkedRevision}</dt><dd>r{project.revision}</dd></div>
+      </dl>
+      <NativeAvReview project={project} muxReceiptHint={hint} deliverableId={deliverableId}
+        masterSha256={hint.master_sha256}
+        savedDelivery={currentProjectState&&<SavedMasterDelivery key={JSON.stringify([readKey,hint.mux_receipt_id,hint.master_sha256])}
+          project={project} deliverableId={deliverableId} hint={hint} blocked={blocked}
+          currentProjectState={currentProjectState}/>}/>
+    </section>}
   </section>;
 }

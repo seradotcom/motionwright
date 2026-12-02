@@ -5,6 +5,10 @@ import {captureDeliveryDispatch,type DeliveryProjectState} from "./deliveryProfi
 import type {SavedMasterHint} from "./savedNativeMedia";
 import type {MasterExportReceipt,Project} from "./types";
 
+const savedMasterReceiptCopyEn = {
+  checkedAt: (revision:number) => "Verified at r" + revision,
+} as const;
+
 export default function SavedMasterDelivery({project,deliverableId,hint,blocked,currentProjectState}:{
   project:Project;deliverableId:string;hint:SavedMasterHint;blocked:boolean;
   currentProjectState:()=>DeliveryProjectState;
@@ -19,7 +23,8 @@ export default function SavedMasterDelivery({project,deliverableId,hint,blocked,
   const exportButton=useRef<HTMLButtonElement>(null);
   const receiptHeading=useRef<HTMLHeadingElement>(null);
   const focusReceipt=useRef(false);
-  const captioned=project.deliverables.find(p=>p.id===deliverableId)?.burn_in_captions!==false;
+  const profile=project.deliverables.find(p=>p.id===deliverableId);
+  const captioned=profile?.burn_in_captions!==false;
   const ready=!blocked&&!captioned&&destination.trim().toLowerCase().endsWith(".mp4");
   const key=JSON.stringify([hint.mux_receipt_id,hint.master_sha256,destination,integrity]);
   const live=useRef({project,deliverableId,blocked,ready,key,currentProjectState,serial:serial.current});
@@ -71,6 +76,10 @@ export default function SavedMasterDelivery({project,deliverableId,hint,blocked,
     {receipt&&<div className="saved-master-receipt" role="status" aria-label="Saved MP4 delivery receipt">
       <h4 ref={receiptHeading} tabIndex={-1}>{receipt.source_current?"Exported and verified":"Exported historical original"}</h4>
       <strong>{receipt.destination.split(/[\\/]/).at(-1) || receipt.destination}</strong>
+      <p className="saved-master-receipt-scope">
+        {profile&&<bdi>{profile.name}</bdi>}
+        <span>{savedMasterReceiptCopyEn.checkedAt(receipt.revision)}</span>
+      </p>
       <p>{receipt.size_bytes.toLocaleString("en")} bytes</p>
       <details>
         <summary><ChevronRight size={14} aria-hidden="true" /> File details</summary>

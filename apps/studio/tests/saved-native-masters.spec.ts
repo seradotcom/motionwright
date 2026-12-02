@@ -31,14 +31,28 @@ async function open(page:Page){
   expect(await calls(page)).toEqual([]);
 }
 
-test("a saved original is discovered and decoded without an audio measurement or production request",async({page})=>{
+test("a saved original is discovered and decoded without an audio measurement or production request",async({page},info)=>{
   const source=process.env.MOTIONWRIGHT_REVIEW_MEDIA_FIXTURE;
   test.skip(!source,"Requires the existing synthetic MP4; this test never renders one.");
   const bytes=await readFile(source!);const sha=createHash("sha256").update(bytes).digest("hex");
   await page.route("http://motionwright-media.localhost/**",route=>route.fulfill({contentType:"video/mp4",body:bytes}));
+  await page.setViewportSize({width:390,height:844});
   await open(page);const current=await selection(page);
-  await find(page).click();await expect.poll(async()=>(await calls(page)).length).toBe(1);
-  await resolve(page,1,inventory(current,sha));await choose(page).click();
+  await find(page).press("Enter");
+  await expect(find(page)).toBeFocused();
+  await expect.poll(async()=>(await calls(page)).length).toBe(1);
+  const available=inventory(current,sha);
+  for (let index = 1; index <= 11; index++) {
+    const itemReceipt = "22222222-2222-4222-8222-" + String(index).padStart(12, "0");
+    available.items.push({ ...available.items[0], mux_receipt_id: itemReceipt });
+  }
+  await resolve(page,1,available);
+  await expect(page.getByRole("heading",{name:"12 saved MP4s",exact:true})).toBeFocused();
+  await choose(page).press("Enter");
+  const review=page.getByRole("region",{name:"Review saved MP4",exact:true});
+  const reviewHeading=review.getByRole("heading",{name:"Review saved MP4",exact:true});
+  await expect(reviewHeading).toBeFocused();
+  await expect(reviewHeading).toBeInViewport({ratio:1});
   await expect.poll(async()=>(await calls(page)).length).toBe(2);
   const request=(await calls(page))[1].args!.request;
   expect(request).toEqual({project_id:current.projectId,generation:current.generation,revision:current.revision,
@@ -47,14 +61,25 @@ test("a saved original is discovered and decoded without an audio measurement or
   const video=page.locator("video");
   await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).duration)).toBe(4);
   await expect(page.getByText("Recovered for review. Export requires fresh permission.",{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath("saved-mp4-review-390.png")});
   const original=await video.elementHandle();
   await video.evaluate(async el=>{const media=el as HTMLVideoElement;media.muted=true;await media.play();});
   await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).currentTime)).toBeGreaterThan(.1);
+  await review.getByRole("button",{name:"Close MP4 review",exact:true}).press("Enter");
+  await expect(video).toHaveCount(0);
+  expect(await original!.evaluate(el=>(el as HTMLVideoElement).paused)).toBe(true);
+  await expect(choose(page)).toBeFocused();
+  await expect(choose(page)).toBeInViewport({ratio:1});
+  await choose(page).press("Enter");
+  await expect(reviewHeading).toBeFocused();
+  await expect.poll(async()=>(await calls(page)).length).toBe(3);
+  await resolve(page,3,descriptor(current,sha,bytes.length));
+  await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).duration)).toBe(4);
   await page.evaluate(value=>window.__NATIVE_AV_AUDIO_QC__.setSelection(value),{...current,revision:current.revision+1});
   await expect(video).toHaveCount(0);
   expect(await original!.evaluate(el=>(el as HTMLVideoElement).paused)).toBe(true);
   await expect(choose(page)).toHaveCount(0);
-  expect((await calls(page)).map(call=>call.command)).toEqual(["native_av_saved_master_inventory","review_native_av_master"]);
+  expect((await calls(page)).map(call=>call.command)).toEqual(["native_av_saved_master_inventory","review_native_av_master","review_native_av_master"]);
   await page.reload();await expect(find(page)).toBeVisible();
   expect(await calls(page)).toEqual([]);
   await expect(page.locator("video")).toHaveCount(0);
@@ -68,9 +93,21 @@ test("late and foreign saved-media discovery cannot populate a changed source",a
   await expect(choose(page)).toHaveCount(0);await expect(find(page)).toBeEnabled();
   await find(page).click();await expect.poll(async()=>(await calls(page)).length).toBe(2);
   await resolve(page,2,inventory(current));
-  await expect(page.getByRole("alert")).toHaveText("Saved originals are unavailable for this source and owner connection. Your project is unchanged.");
+  const error=page.getByRole("alert");
+  await expect(error).toHaveText("Saved originals are unavailable for this source and owner connection. Your project is unchanged.");
+  await expect(error).toBeFocused();
   await expect(choose(page)).toHaveCount(0);
-  expect((await calls(page)).map(call=>call.command)).toEqual(["native_av_saved_master_inventory","native_av_saved_master_inventory"]);
+  await find(page).press("Enter");
+  await expect.poll(async()=>(await calls(page)).length).toBe(3);
+  const section=page.getByRole("region",{name:"Saved original MP4s",exact:true});
+  await section.focus();
+  const latest=await selection(page);
+  await resolve(page,3,{...inventory(latest),items:[]});
+  await expect(section.getByRole("status")).toContainText("No saved MP4");
+  await expect(section).toBeFocused();
+  expect((await calls(page)).map(call=>call.command)).toEqual([
+    "native_av_saved_master_inventory","native_av_saved_master_inventory","native_av_saved_master_inventory",
+  ]);
 });
 
 test("a saved original with a mismatched returned hash stays closed without fallback or QC",async({page})=>{
@@ -158,6 +195,7 @@ test("saved delivery requests fresh destination permission and copies only the s
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport();
   await expect(delivery.getByText("original.mp4",{exact:true})).toBeVisible();
+  await expect(delivery.getByText("Verified at r"+current.revision,{exact:true})).toBeVisible();
   await expect(delivery.getByText("1".repeat(64),{exact:true})).toBeHidden();
   await page.screenshot({path:info.outputPath("saved-mp4-receipt-390.png")});
   await delivery.getByText("File details",{exact:true}).press("Enter");
