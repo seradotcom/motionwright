@@ -28,7 +28,7 @@ import { applyProductionDesignChange, emptyProductionDesign, sameValue, validate
 import { savedDeliveryRecipe, validateDeliveryRecipe } from "./deliveryRecipe";
 import { acceptNativeWindowReceipt, createNativeWindowIntent, type NativeWindowIntent, type NativeWindowReceipt } from "./nativeWindowPreview";
 import { validateBrandGovernance } from "./brandGovernance";
-import { upsertSfxCue, validateSfxProject } from "./semanticSfx";
+import { validatedSfxCueUpsert, validateSfxProject } from "./semanticSfx";
 import { applyEvaluatorChange, validateEvaluatorState } from "./creativeEvaluator";
 import { applyDistillationChange, validateDistillations } from "./componentDistillation";
 import { applyProductStageChange, validateProductStages } from "./productStage";
@@ -2828,7 +2828,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     case "upsert_semantic_sfx": {
       assertUnlocked(next,projectResource(next),["content","timing"]);
       assertUnlocked(next,"scene:"+change.cue.scene_id,["content","timing"]);
-      upsertSfxCue(next,change.cue);
+      next.audio.sfx_cues = validatedSfxCueUpsert(next, change.cue);
       const scene=next.scenes.find(s=>s.id===change.cue.scene_id);
       if(scene)scene.status="draft";
       break;

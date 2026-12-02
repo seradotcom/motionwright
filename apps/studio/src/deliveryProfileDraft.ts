@@ -86,6 +86,7 @@ import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
 import { assertProtectedNarrativeCut } from "./narrativeEditing";
 import { localizedVoiceConflict } from "./localizedVoice";
+import { validateSfxProject } from "./semanticSfx";
 import type { Change, DeliverableProfile, Project, ProjectEvent } from "./types";
 
 const profileFields = [
@@ -992,6 +993,13 @@ export function useProfileMetadataDraft(
       assertProtectedNarrativeCut(state.project.narrative, proposed.included_scene_ids);
       const voiceConflict = localizedVoiceConflict(state.project, proposed);
       if (voiceConflict) throw new Error(voiceConflict.detail);
+      if (!sameValue(proposed.included_scene_ids, state.profile.included_scene_ids)
+          && state.project.audio.sfx_cues?.some(cue => cue.tail_policy === "continue_across_cuts")) {
+        validateSfxProject({
+          ...state.project,
+          deliverables: state.project.deliverables.map(profile => profile.id === proposed.id ? proposed : profile),
+        });
+      }
       sent = submitProfileMetadata(state.draft, state.profile, state.project.revision, originalId);
     } catch (failure) { report(String(failure)); return; }
     const unsent = state.draft;

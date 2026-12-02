@@ -103,6 +103,20 @@ describe("SFX raw intent and original response authority", () => {
     expect(Object.hasOwn(parseSfxRaw(draft.raw, p, cueId), "tail_policy")).toBe(false);
     expect(() => parseSfxRaw({ ...raw, sourceFrames: "60", tailPolicy: "continue_across_cuts" }, p, cueId)).toThrow(/complete project/);
   });
+  it("blocks a draft tail that overruns a saved cut before creating an attempt", () => {
+    const p = ready();
+    p.deliverables[0].included_scene_ids = [p.scenes[0].id];
+    const draft = editSfxDraft(changed(p), { offsetFrames: "25", tailPolicy: "continue_across_cuts" });
+    const before = structuredClone(p);
+    expect(() => prepareSfxSubmission(draft, p, attempt)).toThrow(/selected delivery cut/);
+    expect(draft.pending).toBeNull();
+    expect(draft.raw.offsetFrames).toBe("25");
+    expect(p).toEqual(before);
+    const corrected = editSfxDraft(draft, { offsetFrames: "10" });
+    expect(prepareSfxSubmission(corrected, p, attempt).change).toMatchObject({
+      type: "upsert_semantic_sfx", cue: { offset_frames: 10, source_frames: 20 },
+    });
+  });
   it.each(["generation", "active_branch", "id"] as const)("rejects foreign %s without changing authored input", key => {
     const p = ready(), draft = changed(p), other = structuredClone(p); other[key] = id(99);
     expect(sfxConflict(draft, other)).toBe(true);

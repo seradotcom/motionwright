@@ -99,6 +99,42 @@ describe("source-bound semantic SFX choreography at 30 fps / 48 kHz",()=>{
     expect(() => validateSemanticSfx(saved, source)).toThrow(/complete project cut/);
   });
 
+  it("keeps a continued tail inside every saved cut that includes its scene", async () => {
+    const p = ready(), first = p.scenes[0];
+    first.duration = { num: "1", den: "1" };
+    const second = { ...first, id: crypto.randomUUID(), start: { num: "2", den: "1" } };
+    p.scenes.push(second);
+    const profile = p.deliverables[1];
+    profile.included_scene_ids = [first.id];
+    const source = { ...cue(), offset_frames: 25, source_frames: 16, tail_policy: "continue_across_cuts" as const };
+    expect(validateSemanticSfx(p, source).absolute_end_frame).toBe(41);
+    await expect(applyChange(p, { type: "upsert_semantic_sfx", cue: source })).rejects.toThrow(/selected delivery cut/);
+    expect(p.audio.sfx_cues).toEqual([]);
+    profile.included_scene_ids = [second.id, first.id];
+    await expect(applyChange(p, { type: "upsert_semantic_sfx", cue: source })).rejects.toThrow(/selected delivery cut/);
+    profile.included_scene_ids = [first.id, second.id];
+    const saved = await applyChange(p, { type: "upsert_semantic_sfx", cue: source });
+    expect(saved.audio.sfx_cues).toEqual([source]);
+    await expect(applyChange(saved, {
+      type: "upsert_deliverable", profile: { ...profile, included_scene_ids: [first.id] },
+    })).rejects.toThrow(/selected delivery cut/);
+    profile.included_scene_ids = [second.id];
+    expect((await applyChange(p, { type: "upsert_semantic_sfx", cue: source })).audio.sfx_cues).toEqual([source]);
+  });
+
+  it("rechecks simultaneous sources when a saved cut removes an editorial gap", () => {
+    const p = ready(), first = p.scenes[0];
+    first.duration = { num: "1", den: "1" };
+    const second = { ...first, id: crypto.randomUUID(), start: { num: "2", den: "1" } };
+    p.scenes.push(second);
+    const tail = { ...cue(), offset_frames: 25, source_frames: 16, tail_policy: "continue_across_cuts" as const };
+    p.audio.sfx_cues = Array.from({ length: 4 }, () => ({ ...tail, id: crypto.randomUUID() }));
+    p.audio.sfx_cues.push({ ...cue(), id: crypto.randomUUID(), scene_id: second.id, offset_frames: 10, source_frames: 16 });
+    expect(() => validateSfxProject(p)).toThrow(/simultaneous mix/);
+    p.audio.sfx_cues[4].offset_frames = 11;
+    expect(validateSfxProject(p).map(placement => placement.absolute_start_frame)).toEqual([25, 25, 25, 25, 71]);
+  });
+
   it("rejects invented WAV rights, unknown schema, overrun and source digest mismatch",()=>{
     const p=ready(),c=cue();
     const bad=[
