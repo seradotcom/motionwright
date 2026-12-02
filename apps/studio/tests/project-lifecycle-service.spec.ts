@@ -1139,17 +1139,24 @@ test("project rail width follows the viewport and survives reopening the editor"
   await expectWidth(318);
   await expect(page.getByRole("heading", { name: "Program", exact: true })).toBeInViewport();
   await button(page, "Assistant").first().click();
+  await separator.focus();
   await page.setViewportSize({ width: 1181, height: 900 });
   await expect(separator).toHaveAttribute("aria-valuemax", "390");
   await expectWidth(318);
   await page.setViewportSize({ width: 1180, height: 900 });
   await expect(separator).toHaveCount(0);
+  await expect(button(page, "Collapse project rail")).toBeFocused();
   await expect.poll(async () => (await rail.boundingBox())?.width).toBe(198);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await separator.focus();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(separator).toHaveCount(0);
-  await button(page, "Open project rail").click();
+  await expect(button(page, "Open project rail")).toBeFocused();
+  await button(page, "Open project rail").press("Enter");
+  await expect(button(page, "Collapse project rail")).toBeFocused();
   await expect(rail.getByRole("searchbox")).toBeVisible();
-  await button(page, "Collapse project rail").click();
+  await button(page, "Collapse project rail").press("Enter");
+  await expect(button(page, "Open project rail")).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expectWidth(318);
 

@@ -328,11 +328,13 @@ function AssistantEntryIcon() {
 }
 
 function IconButton({
+  id,
   label,
   onClick,
   children,
   disabled = false,
 }: {
+  id?: string;
   label: string;
   onClick?: () => void;
   children: React.ReactNode;
@@ -340,6 +342,7 @@ function IconButton({
 }) {
   return (
     <button
+      id={id}
       className="icon-button"
       aria-label={label}
       title={label}
@@ -1885,7 +1888,21 @@ function ProjectRailResizeHandle({ width, onPreview, onResize }: {
 }) {
   const drag = useRef<{ pointerId: number; x: number; width: number; direction: number } | null>(null);
   const bound = (value: number) => Math.max(PROJECT_RAIL_MIN_WIDTH, Math.min(PROJECT_RAIL_MAX_WIDTH, Math.round(value)));
+  const grip = useRef<HTMLDivElement>(null);
   useEffect(() => () => onPreview(undefined), [onPreview]);
+  useLayoutEffect(() => {
+    const handle = grip.current;
+    return () => {
+      if (!handle || document.activeElement !== handle) return;
+      const shell = handle.closest("main");
+      // Let the compact rail mount its toggle before restoring keyboard focus.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) {
+          shell?.querySelector<HTMLButtonElement>("#studio-project-rail-toggle")?.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, []);
 
   function cancelDrag(target: HTMLDivElement) {
     const active = drag.current;
@@ -1895,7 +1912,7 @@ function ProjectRailResizeHandle({ width, onPreview, onResize }: {
     if (target.hasPointerCapture(active.pointerId)) target.releasePointerCapture(active.pointerId);
   }
 
-  return <div role="separator" tabIndex={0} aria-label="Resize project rail"
+  return <div ref={grip} role="separator" tabIndex={0} aria-label="Resize project rail"
     aria-controls="studio-project-rail" aria-orientation="vertical"
     aria-valuemin={PROJECT_RAIL_MIN_WIDTH} aria-valuemax={PROJECT_RAIL_MAX_WIDTH}
     aria-valuenow={width} aria-valuetext={width + " pixels"}
@@ -2111,6 +2128,19 @@ function ProjectRail({
     };
   }, [projectSearch, project.scenes, describedAssets, project.branches, captureScenes]);
   const rail = useRef<HTMLElement>(null);
+  const returnToToggle = useRef(false);
+  useLayoutEffect(() => {
+    if (!returnToToggle.current) return;
+    returnToToggle.current = false;
+    if (document.activeElement === document.body) {
+      rail.current?.querySelector<HTMLButtonElement>("#studio-project-rail-toggle")?.focus({ preventScroll: true });
+    }
+  }, [collapsed]);
+
+  const toggleRail = () => {
+    returnToToggle.current = document.activeElement === rail.current?.querySelector("#studio-project-rail-toggle");
+    setCollapsed(!collapsed);
+  };
   const sceneList = useRef<HTMLDivElement>(null);
   const listedScenes = searchResults.scenes;
   const visibleThumbnails = useVisibleSceneThumbnails(rail, sceneList, collapsed ? null : listedScenes);
@@ -2154,8 +2184,8 @@ function ProjectRail({
 
   if (collapsed) {
     return (
-      <aside className="project-rail collapsed">
-        <IconButton label="Open project rail" onClick={() => setCollapsed(false)}>
+      <aside className="project-rail collapsed" ref={rail}>
+        <IconButton id="studio-project-rail-toggle" label="Open project rail" onClick={toggleRail}>
           <PanelLeftClose size={17} className="flip-x" />
         </IconButton>
         <span className="rail-count">{project.scenes.length}</span>
@@ -2170,7 +2200,7 @@ function ProjectRail({
     <aside id="studio-project-rail" className="project-rail" ref={rail}>
       <div className="rail-heading">
         <span>Project</span>
-        <IconButton label="Collapse project rail" onClick={() => setCollapsed(true)}>
+        <IconButton id="studio-project-rail-toggle" label="Collapse project rail" onClick={toggleRail}>
           <PanelLeftClose size={16} />
         </IconButton>
       </div>
