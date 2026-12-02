@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import wave
 
 from tooling import observe_installed_variant as observer
@@ -51,6 +51,40 @@ class InstalledVariantObserverTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "not the exact admitted package"):
                     observer.verify_input(app_run, root / "foreign", scratch)
             self.assertFalse(scratch.exists())
+
+    def test_pointer_root_focus_binds_only_the_observed_window_before_input(self):
+        binding = {"window": "0x400001", "pid": 123}
+        expected = int(binding["window"], 16)
+        with patch.object(observer, "read_x11_focus", side_effect=[1, expected]) as read_focus, \
+             patch.object(observer.subprocess, "run") as run:
+            guard, journal = Mock(), Mock()
+            observer.bind_keyboard_focus(binding, guard, journal, "voice-field")
+            self.assertEqual(read_focus.call_count, 2)
+            run.assert_called_once_with(
+                ["xdotool", "windowfocus", "--sync", str(expected)], check=True, timeout=3,
+            )
+            self.assertEqual(guard.call_count, 2)
+            self.assertEqual([call.args[0] for call in journal.put.call_args_list],
+                             ["voice-field-x11-focus-intent", "voice-field-x11-focus-acknowledged"])
+
+    def test_foreign_focus_cannot_be_changed(self):
+        guard, journal = Mock(), Mock()
+        with patch.object(observer, "read_x11_focus", return_value=12345), \
+             patch.object(observer.subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "foreign X11 window"):
+                observer.bind_keyboard_focus({"window": "0x400001"}, guard, journal, "voice-field")
+            run.assert_not_called()
+            journal.put.assert_not_called()
+
+    def test_pointer_root_must_be_replaced_by_exact_focus(self):
+        guard, journal = Mock(), Mock()
+        with patch.object(observer, "read_x11_focus", side_effect=[1, 1]), \
+             patch.object(observer.subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "focus was not established"):
+                observer.bind_keyboard_focus({"window": "0x400001"}, guard, journal, "voice-field")
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual([call.args[0] for call in journal.put.call_args_list],
+                             ["voice-field-x11-focus-intent"])
 
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
