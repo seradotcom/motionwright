@@ -362,6 +362,7 @@ fn plan(p: &Project) -> ProductionPlan {
     ProductionPlan {
         objective: "Explain an editable creative workflow".into(),
         audience: "Software teams".into(),
+        audience_preferences: None,
         concept: "Typography carries the central idea".into(),
         reference_constraints: vec!["Rhythm follows meaning, not arbitrary cuts".into()],
         reference_analyses: vec![],
@@ -377,6 +378,82 @@ fn plan(p: &Project) -> ProductionPlan {
         approval: None,
     }
 }
+#[test]
+fn audience_adaptation_keeps_original_plan_objective_and_approval_in_its_branch() {
+    let mut p = project();
+    let mut original = plan(&p);
+    let original_digest = original.content_digest().unwrap();
+    original.approval = Some(PlanApproval {
+        reviewer: "Editor".into(),
+        note: "Approved for the original audience".into(),
+        content_sha256: original_digest,
+    });
+    let historical = serde_json::to_value(&original).unwrap();
+    assert!(historical.get("audience_preferences").is_none());
+    assert_eq!(
+        serde_json::from_value::<ProductionPlan>(historical).unwrap(),
+        original
+    );
+
+    let as_saved = |plan: ProductionPlan| Change::SetProductionPlan { plan: Some(plan) };
+    p.apply_change(&as_saved(original.clone())).unwrap();
+    let parent = p.active_branch;
+    p.apply_change(&Change::CreateBranch {
+        name: "First-time audience".into(),
+    })
+    .unwrap();
+    let branch_id = p
+        .branches
+        .iter()
+        .find(|branch| branch.name == "First-time audience")
+        .unwrap()
+        .id;
+    p.apply_change(&Change::CheckoutBranch { branch_id })
+        .unwrap();
+    let prefs = AudiencePreferences {
+        terminology: AudienceTerminology::Plain,
+        information_density: AudienceInformationDensity::Low,
+    };
+    let mut adapted = ProductionPlan {
+        audience_preferences: Some(prefs),
+        ..original.clone()
+    };
+    assert_ne!(
+        adapted.content_digest().unwrap(),
+        original.content_digest().unwrap()
+    );
+    assert!(
+        p.apply_change(&as_saved(adapted.clone())).is_err(),
+        "audience decisions do not inherit approval"
+    );
+    adapted.audience = "First-time viewers".into();
+    adapted.approval = None;
+    p.apply_change(&as_saved(adapted.clone())).unwrap();
+
+    let encoded = serde_json::to_vec(&p).unwrap();
+    let mut reopened: Project = serde_json::from_slice(&encoded).unwrap();
+    assert_eq!(reopened.production_design.plan.as_ref(), Some(&adapted));
+    assert_eq!(adapted.objective, original.objective);
+    assert_eq!(adapted.shots, original.shots);
+    assert_eq!(adapted.clock, original.clock);
+    reopened
+        .apply_change(&Change::CheckoutBranch { branch_id: parent })
+        .unwrap();
+    assert_eq!(reopened.production_design.plan.as_ref(), Some(&original));
+
+    let adapted_wire = serde_json::to_value(&adapted).unwrap();
+    for invalid in [
+        serde_json::Value::Null,
+        serde_json::json!({"terminology": "plain"}),
+        serde_json::json!({"terminology": "unknown", "information_density": "low"}),
+        serde_json::json!({"terminology": "plain", "information_density": "low", "provider": "untrusted"}),
+    ] {
+        let mut wire = adapted_wire.clone();
+        wire["audience_preferences"] = invalid;
+        assert!(serde_json::from_value::<ProductionPlan>(wire).is_err());
+    }
+}
+
 #[test]
 fn plan_approval_is_content_bound_and_graphics_are_not_capture_evidence() {
     let mut p = project();

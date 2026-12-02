@@ -142,6 +142,9 @@ test("Production plan raw drafts, claim references and content-bound approval su
     observations.initial = initial; const baseApplies = applies(service).length;
     await attach(page, service, initial, true);
     const raw = "  An editable concept\nPreserve its author spacing  "; await fillPlan(page, raw);
+    await page.getByRole("checkbox", { name: "Specify terminology and density", exact: true }).check();
+    await page.getByRole("combobox", { name: "Terminology", exact: true }).selectOption("plain");
+    await page.getByRole("combobox", { name: "Information density", exact: true }).selectOption("low");
     await page.getByLabel(/Reference-derived constraints/).fill("  Keep the source reference  \n\n  Preserve the author override  \n");
     await page.getByLabel("Reviewer", { exact: true }).fill("Test editor"); await page.getByLabel("Approval note", { exact: true }).fill("Content decision only for this exact authored test plan.");
     const claim = initial.brief.claims.at(-1)!;
@@ -156,6 +159,7 @@ test("Production plan raw drafts, claim references and content-bound approval su
     await expect(page.getByRole("region", { name: "Unconfirmed Production plan", exact: true })).toHaveCount(0);
     const saved = await service.project(initial.id), plan = saved.production_design!.plan!;
     expect(plan.concept).toBe(raw); expect(plan.reference_constraints).toEqual(["Keep the source reference", "Preserve the author override"]);
+    expect(plan.audience_preferences).toEqual({ terminology: "plain", information_density: "low" });
     expect(plan.shots[0].claim_ids).toEqual([claim.id]); expect(plan.shots[0].asset_ids).toEqual(digestAsset ? [digestAsset.id] : []); expect(plan.approval).toBeNull();
     await expect(page.getByLabel("Reviewer", { exact: true })).toHaveValue("Test editor");
     await button(page, "Approve this concept digest").click(); await revision(page, initial.revision + 2);
@@ -167,7 +171,10 @@ test("Production plan raw drafts, claim references and content-bound approval su
     await page.screenshot({ path: info.outputPath("production-plan-persisted.png"), fullPage: true });
     await service.close(); await service.start(); await page.reload(); await openProduction(page, true);
     expect(await service.project(initial.id)).toEqual(final); expect(await service.history(initial.id, initial.revision)).toEqual(events);
-    await expect(concept(page)).toHaveValue(raw); observations.journal = events;
+    await expect(concept(page)).toHaveValue(raw);
+    await expect(page.getByRole("combobox", { name: "Terminology", exact: true })).toHaveValue("plain");
+    await expect(page.getByRole("combobox", { name: "Information density", exact: true })).toHaveValue("low");
+    observations.journal = events;
   } catch (reason) { primary = { reason }; }
   finally { await finish(page, info, service, [], final, observations, [], primary); }
 });

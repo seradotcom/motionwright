@@ -109,6 +109,7 @@ fn exact_music_cut_persists_under_one_native_service_transaction_and_stale_cas_f
             plan: Some(ProductionPlan {
                 objective: "Align the storyboard to authorized audio".into(),
                 audience: "Editors".into(),
+                audience_preferences: None,
                 concept: "Exact musical cut with source-locked, reviewable impact".into(),
                 reference_constraints: vec![],
                 reference_analyses: vec![],
@@ -220,6 +221,7 @@ fn saved_source_window_conforms_the_original_grid_and_reopens_exactly() {
     let plan = ProductionPlan {
         objective: "Align the timeline with the source window".into(),
         audience: "Editors".into(),
+        audience_preferences: None,
         concept: "One exact source origin for a saved musical grid".into(),
         reference_constraints: vec![],
         reference_analyses: vec![],
@@ -408,6 +410,7 @@ fn sfx_cut_veto_has_no_write_and_valid_ripple_reopens_with_one_receipt() {
             plan: Some(ProductionPlan {
                 objective: "Keep complete source-bound SFX tails".into(),
                 audience: "Editors".into(),
+                audience_preferences: None,
                 concept: "Review the exact saved cut before one durable change".into(),
                 reference_constraints: vec![],
                 reference_analyses: vec![],

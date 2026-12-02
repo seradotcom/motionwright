@@ -26,7 +26,7 @@ import {
   resolveProductionDraft, retainProductionFailure, retainProductionOrigin, retainReviewedProductionIntent, writeProductionCopy,
 } from "./productionDesignDraft";
 import type { ProductionBoundaryInput, ProductionCustody, ProductionDraft, ProductionInput, ProductionOperation, ProductionOutcomeReview, ProductionRecoveryEntry, ProductionTarget } from "./productionDesignDraft";
-import type { HeroConfig, ProductHeroVersion, ProductionPlan, NarrativeEvidenceKind } from "./creativeProduction";
+import type { AudiencePreferences, HeroConfig, ProductHeroVersion, ProductionPlan, NarrativeEvidenceKind } from "./creativeProduction";
 import PaidGenerationWorkspace from "./PaidGenerationWorkspace";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import ProceduralFieldWorkbench from "./ProceduralFieldWorkbench";
@@ -561,6 +561,7 @@ function PlanWorkbench({project,commit,commitCamera,busy,onSeek}:{project:Projec
   const editor = useProductionEditor(project, { kind: "plan" }, commitCamera, busy);
   const input = editor.draft.input as Extract<ProductionInput, { kind: "plan" }>;
   const draft = input.plan, base = editor.draft.baseRevision, reviewer = input.reviewer, note = input.note;
+  const preferences = draft.audience_preferences;
   const [error,setError] = useState<string|null>(null);
   const patch = (value:Partial<ProductionPlan>) => editor.edit({...input, plan:{...draft,...value,approval:null}});
   const setReviewer = (reviewer:string) => editor.edit({...input,reviewer});
@@ -570,6 +571,32 @@ function PlanWorkbench({project,commit,commitCamera,busy,onSeek}:{project:Projec
     <ProductionDraftFeedback editor={editor} project={project}/>
     <div className="production-plan-grid"><label className="production-field"><span>Objective</span><textarea rows={3} value={draft.objective} onChange={e => patch({objective:e.target.value})}/></label>
       <label className="production-field"><span>Audience</span><textarea rows={3} value={draft.audience} onChange={e => patch({audience:e.target.value})}/></label></div>
+    <fieldset className="production-claims">
+      <legend>Audience preferences</legend>
+      <label><input type="checkbox" checked={preferences !== undefined}
+        onChange={e => {
+          if (e.target.checked) patch({ audience_preferences: { terminology: "mixed", information_density: "medium" } });
+          else {
+            const plan = { ...draft, approval: null };
+            delete plan.audience_preferences;
+            editor.edit({ ...input, plan });
+          }
+        }}/> Specify terminology and density</label>
+      {preferences && <div className="production-plan-grid">
+        <label className="production-field"><span>Terminology</span>
+          <select value={preferences.terminology} onChange={e => patch({ audience_preferences: {
+            ...preferences, terminology: e.target.value as AudiencePreferences["terminology"],
+          } })}>
+            <option value="plain">Plain language</option><option value="mixed">Mixed vocabulary</option><option value="technical">Technical language</option>
+          </select></label>
+        <label className="production-field"><span>Information density</span>
+          <select value={preferences.information_density} onChange={e => patch({ audience_preferences: {
+            ...preferences, information_density: e.target.value as AudiencePreferences["information_density"],
+          } })}>
+            <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+          </select></label>
+      </div>}
+    </fieldset>
     <label className="production-field"><span>Creative concept</span><textarea rows={4} value={draft.concept} onChange={e => patch({concept:e.target.value})}/></label>
     <div className="production-plan-grid"><label className="production-field"><span>Reference-derived constraints · one per line</span><textarea rows={4} value={draft.reference_constraints.join("\n")} onChange={e => patch({reference_constraints:e.target.value.split("\n")})}/></label>
       <label className="production-field"><span>Exclusions · one per line</span><textarea rows={4} value={draft.exclusions.join("\n")} onChange={e => patch({exclusions:e.target.value.split("\n")})}/></label></div>

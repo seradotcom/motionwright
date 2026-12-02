@@ -3,7 +3,8 @@ import { assertNativeFidelitySource, nativeFidelityCapsuleShape, nativeFidelityI
 import type { ProductionFidelityInput } from "./nativePropertyFidelityDraft";
 import { nativeRelinkInput, nativeRelinkInputShape, relinkRequest, relinkedCapsuleValue, proposeNativeSourceRelink, type ProductionRelinkInput } from "./nativeSourceRelink";
 import { applyProductionDesignChange, defaultHeroConfig, parseSceneBoundary, parseSceneBoundaryAppearances, parseSceneBoundaryFilmOptions,
-  parseSceneBoundaryPredecessorContext, parseSceneBoundarySource, planContentDigest, realizeVersionedProductHero, sameValue, validateProductionPlan } from "./creativeProduction";
+  parseSceneBoundaryPredecessorContext, parseSceneBoundarySource, planContentDigest, realizeVersionedProductHero, sameValue,
+  validAudiencePreferences, validateProductionPlan } from "./creativeProduction";
 import type { HeroConfig, NativeCapsule, ProductHeroInstance, ProductHeroVersion, ProductionPlan } from "./creativeProduction";
 import type { CanvasNode, Change, Project, ProjectEvent, SceneBoundary, SceneBoundaryFilmOptions, SceneBoundaryPredecessorContext, SceneBoundarySource } from "./types";
 
@@ -496,7 +497,8 @@ function inputShape(value: unknown): value is ProductionInput {
   }
   if (value.kind !== "plan" || !exact(value, ["kind", "plan", "reviewer", "note"]) || typeof value.reviewer !== "string" || typeof value.note !== "string") return false;
   const plan = value.plan;
-  if (!record(plan) || !exact(plan, ["objective", "audience", "concept", "reference_constraints", "exclusions", "shots", "clock", "approval"], ["reference_analyses"])
+  if (!record(plan) || !exact(plan, ["objective", "audience", "concept", "reference_constraints", "exclusions", "shots", "clock", "approval"], ["reference_analyses", "audience_preferences"])
+    || (Object.hasOwn(plan, "audience_preferences") && !validAudiencePreferences(plan.audience_preferences))
     || !["objective", "audience", "concept"].every(key => typeof plan[key] === "string") || !strings(plan.reference_constraints) || !strings(plan.exclusions)
     || !Array.isArray(plan.shots) || plan.approval !== null || !record(plan.clock)) return false;
   if (plan.reference_analyses !== undefined && (!Array.isArray(plan.reference_analyses)

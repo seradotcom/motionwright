@@ -96,6 +96,12 @@ pub struct ProductionDesign {
 pub struct ProductionPlan {
     pub objective: String,
     pub audience: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_audience_preferences"
+    )]
+    pub audience_preferences: Option<AudiencePreferences>,
     pub concept: String,
     pub reference_constraints: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -107,6 +113,38 @@ pub struct ProductionPlan {
     /// not an authentication credential and never a technical/creative quality PASS.
     pub approval: Option<PlanApproval>,
 }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudiencePreferences {
+    pub terminology: AudienceTerminology,
+    pub information_density: AudienceInformationDensity,
+}
+
+fn deserialize_audience_preferences<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<AudiencePreferences>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    AudiencePreferences::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudienceTerminology {
+    Plain,
+    Mixed,
+    Technical,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudienceInformationDensity {
+    Low,
+    Medium,
+    High,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlanApproval {

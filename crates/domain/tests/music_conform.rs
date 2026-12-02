@@ -46,6 +46,7 @@ fn setup() -> (Project, Vec<Uuid>) {
             plan: Some(ProductionPlan {
                 objective: "Conform two precise storyboard cuts in one CAS".into(),
                 audience: "Editors".into(),
+                audience_preferences: None,
                 concept: "Review the exact saved original music beat boundaries".into(),
                 reference_constraints: vec![],
                 reference_analyses: vec![],

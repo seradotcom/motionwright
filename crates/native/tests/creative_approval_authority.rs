@@ -59,6 +59,7 @@ fn approved_project() -> ApprovedProject {
     let mut plan = ProductionPlan {
         objective: "Explain a locally authored concept".into(),
         audience: "A local editor".into(),
+        audience_preferences: None,
         concept: "Original typography represents the idea".into(),
         reference_constraints: vec![],
         reference_analyses: vec![],
