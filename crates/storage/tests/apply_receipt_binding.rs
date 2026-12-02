@@ -173,7 +173,7 @@ fn historical_project_read_binds_original_revision_without_writing() {
     let mut store = Store::open(&path).unwrap();
     let original = store
         .create_project_with_intent(&motionwright_storage::ProjectCreationIntent {
-            request_id: uuid::Uuid::new_v4(),
+            request_id: "22222222-2222-4222-8222-222222222222".parse().unwrap(),
             title: "Original project before a revision".into(),
             template: None,
         })
@@ -186,8 +186,9 @@ fn historical_project_read_binds_original_revision_without_writing() {
         .apply(original.id, &original.stamp(), "z-first", &rename)
         .unwrap()
         .project;
+    let later_key = "project-create/1:11111111-1111-4111-8111-111111111111";
     let later = store
-        .apply(first.id, &first.stamp(), "a-later", &rename)
+        .apply(first.id, &first.stamp(), later_key, &rename)
         .unwrap()
         .project;
     drop(store);
@@ -220,8 +221,8 @@ fn historical_project_read_binds_original_revision_without_writing() {
     let oracle = fixture::open_v6_writer(store.path());
     let replacement: String = oracle
         .query_row(
-            "SELECT result_json FROM receipts WHERE request_id='a-later'",
-            [],
+            "SELECT result_json FROM receipts WHERE request_id=?1",
+            [later_key],
             |row| row.get(0),
         )
         .unwrap();

@@ -230,22 +230,28 @@ pub(super) fn read_original_project_at_creation(
 ) -> Result<Option<Project>> {
     let mut statement = conn.prepare(
         "SELECT request_id FROM receipts
-         WHERE project_id=?1 AND request_id>='project-create/1:' AND request_id<'project-create/1;'
-         LIMIT 2",
+         WHERE project_id=?1 AND request_id>='project-create/1:' AND request_id<'project-create/1;'",
     )?;
     let mut keys = statement.query([current.id.to_string()])?;
-    let Some(first) = keys.next()? else {
+    let mut selected = None;
+    while let Some(row) = keys.next()? {
+        let key: String = row.get(0)?;
+        // An ordinary Apply key may share the creation prefix. Only the
+        // canonical request that derives this project can name its creation.
+        let Some(request_id) = key
+            .strip_prefix("project-create/1:")
+            .and_then(|suffix| Uuid::parse_str(suffix).ok())
+            .filter(|id| !id.is_nil() && receipt_key(*id) == key && project_id(*id) == current.id)
+        else {
+            continue;
+        };
+        if selected.replace((key, request_id)).is_some() {
+            return Err(invalid_receipt("ambiguous original creation receipt"));
+        }
+    }
+    let Some((key, request_id)) = selected else {
         return Ok(None);
     };
-    let key: String = first.get(0)?;
-    if keys.next()?.is_some() {
-        return Err(invalid_receipt("ambiguous original creation receipt"));
-    }
-    let request_id = key
-        .strip_prefix("project-create/1:")
-        .and_then(|suffix| Uuid::parse_str(suffix).ok())
-        .filter(|id| !id.is_nil() && receipt_key(*id) == key)
-        .ok_or_else(|| invalid_receipt("invalid original creation receipt identity"))?;
     let stored = super::apply_receipt_binding::read_receipt(conn, current.id, &key)
         .map_err(|error| error.into_storage_error())?
         .ok_or_else(|| invalid_receipt("original creation receipt disappeared in snapshot"))?;
