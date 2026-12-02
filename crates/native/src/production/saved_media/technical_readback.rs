@@ -18,7 +18,7 @@ pub struct SavedMasterTechnicalReadback {
 #[serde(tag = "status", rename_all = "snake_case")]
 enum SavedMasterObservation {
     Unknown,
-    Observed(DecodedMasterObservation),
+    Observed(Box<DecodedMasterObservation>),
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -101,7 +101,7 @@ impl SavedMasterTechnicalReadback {
             decode.report.document(),
             decode.stream_clock,
         ) {
-            self.observation = SavedMasterObservation::Observed(observation);
+            self.observation = SavedMasterObservation::Observed(Box::new(observation));
         }
     }
 }
@@ -180,7 +180,7 @@ mod tests {
         let sha = "a".repeat(64);
         let observed = DecodedMasterObservation::project(method, &sha, &document, clock).unwrap();
         assert_eq!(
-            serde_json::to_value(SavedMasterObservation::Observed(observed)).unwrap(),
+            serde_json::to_value(SavedMasterObservation::Observed(Box::new(observed))).unwrap(),
             json!({
                 "status":"observed",
                 "method":"mlt-h264-aac-master-rec709-v1",
