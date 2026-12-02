@@ -57,6 +57,8 @@ Operational workflow controls appear only with a live canonical connection. The 
 
 Recording details and the acknowledged-start hint are retained in the project/generation/branch author copy; the browser session keeps its writer pointer. The hint only lets the user leave the workspace while demonstrating operations. Semwright remains the source of truth; a stale hint cannot authorize an operation or establish that recording is active now.
 
+Desktop issues a one-time local grant for the command and the identity of the connection shown in Workflow. Before dispatch it checks the grant against the currently selected connection and the exact project revision. If the connection changes, refresh Workflow to inspect it before enabling another action.
+
 ## Failure behavior
 
 If the connection is missing, bound to another project, fails digest/path validation, or a canonical policy/gate rejects an action, Motionwright fails closed. The user can refresh evidence and inspect current policy, consent, replay or descriptor state. The app does not switch provider, fake acceptance or fall back to local workflow execution.
