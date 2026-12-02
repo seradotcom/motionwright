@@ -2534,14 +2534,37 @@ export default function App() {
       if (clock?.getAttribute("aria-expanded") === "false") clock.click();
       return;
     }
-    const target = destination === "project-search"
-      ? shell?.querySelector<HTMLElement>('#studio-project-rail input[type="search"]')
-      : shell?.querySelector<HTMLElement>(".workspace-stage h2, .workspace-stage h1")
-        ?? shell?.querySelector<HTMLElement>(".workspace-stage");
-    if (!target) return;
-    if (destination === "workspace" && !target.hasAttribute("tabindex")) target.tabIndex = -1;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (destination === "project-search") {
+      const search = shell?.querySelector<HTMLElement>('#studio-project-rail input[type="search"]');
+      search?.focus({ preventScroll: true });
+      search?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return;
+    }
+    const stage = shell?.querySelector<HTMLElement>(".workspace-stage");
+    if (!stage) return;
+    const visibleHeading = () => [...stage.querySelectorAll<HTMLElement>("h1, h2")]
+      .find(heading => heading.getClientRects().length > 0 && !heading.closest('[hidden], [aria-hidden="true"]'));
+    const focusDestination = (target: HTMLElement) => {
+      if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    const heading = visibleHeading();
+    focusDestination(heading ?? stage);
+    if (heading || !stage.querySelector(".workspace-loading")) return;
+    const observer = new MutationObserver(() => {
+      if (stage.ownerDocument.activeElement !== stage) {
+        observer.disconnect();
+        return;
+      }
+      const loaded = visibleHeading();
+      if (loaded) {
+        observer.disconnect();
+        focusDestination(loaded);
+      }
+    });
+    observer.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "hidden", "aria-hidden"] });
+    return () => observer.disconnect();
   }, [paletteOpen, railCollapsed, workspace]);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [productionOutputRequest, setProductionOutputRequest] = useState<{
@@ -4856,7 +4879,14 @@ export default function App() {
       id: "prepare-render", group: "Navigate", label: "Prepare render",
       description: "Open Render for the current output profile", keywords: "deliver film production preflight",
       icon: FileOutput, movesFocus: true, disabled: !selectedProfile,
-      run: () => { if (selectedProfile) openProductionRender(selectedProfile.id, true); },
+      run: () => {
+        const currentDeliveryId = workspace === "Deliver"
+          ? editorShellRef.current?.querySelector<HTMLButtonElement>('.delivery-profile-index [aria-pressed="true"]')?.dataset.profileId
+          : undefined;
+        const profile = project.deliverables.find(item => item.id === (currentDeliveryId ?? rememberedDeliveryProfileId))
+          ?? selectedProfile;
+        if (profile) openProductionRender(profile.id, true);
+      },
     },
     {
       id: "goto-timecode", group: "Transport", label: "Go to timecode",

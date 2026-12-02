@@ -142,7 +142,7 @@ test("keyboard selection follows visible grouped results rather than hidden sear
 });
 
 test("palette footer and help stay reachable at desktop and compact viewport heights", async ({ page }) => {
-  for (const viewport of [{ width: 1440, height: 940 }, { width: 390, height: 700 }]) {
+  for (const viewport of [{ width: 1440, height: 940 }, { width: 390, height: 700 }, { width: 320, height: 568 }]) {
     await page.setViewportSize(viewport);
     await page.goto("/");
     await page.getByRole("button", { name: "Open command palette", exact: true }).click();
@@ -153,6 +153,12 @@ test("palette footer and help stay reachable at desktop and compact viewport hei
     const rect = await dialog.boundingBox();
     expect(rect).not.toBeNull();
     expect(rect!.y + rect!.height).toBeLessThanOrEqual(viewport.height + 0.5);
+    const search = dialog.getByRole("combobox", { name: "Search editor commands", exact: true });
+    await search.fill("Find in project");
+    await expect(dialog.getByRole("option")).toHaveCount(1);
+    const compact = (await dialog.boundingBox())!;
+    expect(compact.height).toBeLessThan(rect!.height - 64);
+    expect(compact.y).toBe(rect!.y);
     await guide.click();
     await expect(dialog.getByLabel("Keyboard shortcut reference")).toContainText("Esc");
     await page.keyboard.press("Escape");
@@ -209,9 +215,18 @@ async function verifyEditorCommands(page: Page, info: TestInfo) {
   const clock = page.getByTitle("Go to timecode", { exact: true });
   const current = await clock.innerText();
   const timebase = page.getByLabel("Editor preview timebase", { exact: true });
-  const vertical = await timebase.locator("option").filter({ hasText: /Vertical/ }).getAttribute("value");
+  const previewProfile = await timebase.inputValue();
+  await openCommand("Go to Deliver");
+  await expect(page.getByRole("heading", { name: "Deliver", exact: true })).toBeFocused();
+  const profiles = page.getByRole("list", { name: "Delivery profile index" });
+  const verticalProfile = profiles.getByRole("button", { name: /^Vertical 9:16/ });
+  await verticalProfile.press("Enter");
+  await expect(verticalProfile).toHaveAttribute("aria-pressed", "true");
+  const vertical = await verticalProfile.getAttribute("data-profile-id");
   expect(vertical).toBeTruthy();
-  await timebase.selectOption(vertical!);
+  expect(vertical).not.toBe(previewProfile);
+  await page.getByRole("button", { name: "Timeline", exact: true }).press("Enter");
+  await expect(timebase).toHaveValue(previewProfile);
 
   await openCommand("Prepare render");
   const render = page.getByRole("heading", { name: "Render the cut", exact: true });
