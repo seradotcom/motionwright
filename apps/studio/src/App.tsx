@@ -81,7 +81,7 @@ import ProjectProjectionWorkspace from "./ProjectProjectionWorkspace";
 import StudioOptions from "./StudioOptions";
 import {
   openSavedProjectView, projectViewId, projectViewRevision,
-  type ProjectOpenMode, type StudioProjectView,
+  type ProjectOpenMode, type ProjectionIdentity, type ProjectionSceneRef, type StudioProjectView,
 } from "./projectProjection";
 import FileImportRecovery, { type FileImportConfirmation } from "./FileImportRecovery";
 import { removeFileImport, type RetainedFileImport } from "./fileImport";
@@ -2751,8 +2751,10 @@ export default function App() {
 
   const admitSavedView = useCallback(async (
     id: string, mode: ProjectOpenMode = "auto", expectedBranch?: Pick<Project, "id" | "generation" | "active_branch">,
+    savedTarget?: { identity: ProjectionIdentity; scene: ProjectionSceneRef },
   ): Promise<StudioProjectView> => {
     const source = viewRef.current;
+    let savedScene: Scene | undefined;
     return mutationGate.current.readView({
       source: projectViewRevision(source),
       current: () => projectViewRevision(viewRef.current),
@@ -2762,7 +2764,14 @@ export default function App() {
           // Shell information is not project authority. Keep library creation
           // available when the selected saved identity cannot be opened.
           if (viewRef.current === source) shellSdkRef.current = sdk;
-        });
+        }, savedTarget?.identity);
+        if (savedTarget) {
+          const scene = next.kind === "full" ? next.boot.project.scenes[savedTarget.scene.ordinal] : undefined;
+          if (!scene || scene.id.toLowerCase() !== savedTarget.scene.id.toLowerCase()) {
+            throw new Error("The saved scene could not be located. Reload saved pages before opening it.");
+          }
+          savedScene = scene;
+        }
         if (expectedBranch && (next.kind !== "full" ||
             timelineSelectionScope(next.boot.project) !== timelineSelectionScope(expectedBranch))) {
           throw new Error("Open the original saved project and branch to finish recovery.");
@@ -2770,10 +2779,20 @@ export default function App() {
         return next;
       },
       view: projectViewRevision,
-      publish: publishOpenedView,
+      publish: next => {
+        publishOpenedView(next);
+        if (next.kind !== "full" || !savedScene) return;
+        setWorkspace("Timeline");
+        setSelectedSceneId(savedScene.id);
+        setPlayhead(seconds(savedScene.start));
+        setCanvasSelection(null);
+        pendingEditorFocus.current = {
+          scope: scopedDraftScope(next.boot.project, savedScene), workspace: "Timeline", nodeId: null,
+        };
+      },
       pending: setBusy,
     });
-  }, [publishOpenedView]);
+  }, [publishOpenedView, setPlayhead]);
 
   const loadProject = useCallback(async () => {
     const openingFrom = viewRef.current;
@@ -2819,9 +2838,10 @@ export default function App() {
     }
   }, [admitSavedView, publishOpenedProject]);
 
-  const openLibraryProject = useCallback(async (id: string, mode: ProjectOpenMode = "auto"): Promise<Pick<Project, "id">> => {
+  const openLibraryProject = useCallback(async (id: string, mode: ProjectOpenMode = "auto",
+    savedTarget?: { identity: ProjectionIdentity; scene: ProjectionSceneRef }): Promise<Pick<Project, "id">> => {
     const saved = readProjectSelection();
-    const opened = await admitSavedView(id, mode);
+    const opened = await admitSavedView(id, mode, undefined, savedTarget);
     const identity = { id: projectViewId(opened) };
     rememberSelection(identity, saved);
     return identity;
@@ -3807,7 +3827,9 @@ export default function App() {
           notice={[bootError, libraryNotice].filter(Boolean).join(" ") || null}
           read={readProjectedPage} onLibrary={() => setLibraryOpen(true)}
           onReload={async () => { await openLibraryProject(id, "pages"); }}
-          onOpenEditor={async () => { await openLibraryProject(id, "editor"); }} />
+          onOpenEditor={async scene => {
+            await openLibraryProject(id, "editor", scene ? { identity: view.head.identity, scene } : undefined);
+          }} />
         {libraryDialog}
       </main>
     );

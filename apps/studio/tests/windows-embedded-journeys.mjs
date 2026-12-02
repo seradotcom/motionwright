@@ -618,6 +618,82 @@ try {
   await check(reviewDissolve).toBeFocused();
   await check(revision).toHaveText(dissolveRevision);
   console.log("windows-studio-dissolve-review=PASS");
+
+  await viewport(320, 568);
+  await button(header, "Timeline").press("Enter");
+  const readRevision = async () => Number((await revision.innerText()).slice(1));
+  const beforeSavedPages = await readRevision();
+  const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+  await commands.press("Enter");
+  await check(commandSearch).toBeFocused();
+  await page.keyboard.press("Tab");
+  const shortcuts = button(palette, "Keyboard shortcuts");
+  await check(shortcuts).toBeFocused();
+  await shortcuts.press("Enter");
+  const shortcutGuide = palette.getByRole("region", { name: "Keyboard shortcut reference", exact: true });
+  await check(shortcutGuide).toBeFocused();
+  await button(palette, "Back to commands").press("Enter");
+  await check(commandSearch).toBeFocused();
+  await commandSearch.fill("Add scene");
+  await commandSearch.press("Enter");
+  const sceneName = page.getByRole("textbox", { name: "New scene name", exact: true });
+  await check(sceneName).toBeFocused();
+  await sceneName.fill("Saved hierarchy");
+  await button(projectRail, "Add").press("Enter");
+  await check(revision).toHaveText("r" + (beforeSavedPages + 1));
+
+  await commands.press("Enter");
+  await commandSearch.fill("Change files");
+  const disabledCommand = palette.getByRole("option", { name: /^Change files/ });
+  await check(disabledCommand).toBeDisabled();
+  await check(disabledCommand).toContainText("Select a scene with objects to open change files");
+  await check(commandSearch).not.toHaveAttribute("aria-activedescendant", /.+/);
+  await commandSearch.press("Enter");
+  await check(commandSearch).toBeFocused();
+  await commandSearch.press("Escape");
+  await check(commands).toBeFocused();
+  await check(revision).toHaveText("r" + (beforeSavedPages + 1));
+  console.log("windows-studio-command-palette-keyboard=PASS");
+
+  await viewport(390, 844);
+  await button(page, "Canvas").press("Enter");
+  await button(tree, "group").press("Enter");
+  await check(revision).toHaveText("r" + (beforeSavedPages + 2));
+  const parent = button(tree, "Group 1");
+  await check(parent).toHaveAttribute("aria-pressed", "true");
+  const parentId = await parent.getAttribute("data-node-id");
+  expect(parentId).toBeTruthy();
+  await button(tree, "rectangle").press("Enter");
+  const hierarchyRevision = "r" + (beforeSavedPages + 3);
+  await check(revision).toHaveText(hierarchyRevision);
+  await check(button(tree, "Rectangle 1")).toHaveAttribute("data-parent-id", parentId);
+
+  await button(header, "Options").press("Enter");
+  await button(header, "Saved pages").press("Enter");
+  const savedPages = page.getByRole("region", { name: "Saved project pages", exact: true });
+  await check(savedPages.getByText("Revision " + hierarchyRevision.slice(1), { exact: true })).toBeVisible();
+  const savedScene = button(savedPages, "View nodes of Saved hierarchy");
+  await savedScene.press("Enter");
+  await check(savedPages.getByRole("heading", { name: "Nodes 1–2 of 2", exact: true })).toBeFocused();
+  const savedChild = savedPages.getByRole("listitem").filter({
+    has: page.getByText("Rectangle 1", { exact: true }),
+  });
+  await check(savedChild.getByText("Group 1", { exact: true })).toBeVisible();
+  const identifier = savedChild.getByText(parentId, { exact: true });
+  await check(identifier).toBeHidden();
+  await page.keyboard.press("Tab");
+  const returnToScene = button(savedPages, "Back to selected scene");
+  await check(returnToScene).toBeFocused();
+  await returnToScene.press("Enter");
+  await check(savedScene).toBeFocused();
+  await savedScene.press("Enter");
+  await savedChild.getByText("Technical identifiers", { exact: true }).press("Enter");
+  await check(identifier).toBeVisible();
+  await button(savedPages, "Open scene in editor").press("Enter");
+  await check(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
+  await check(projectRail.locator(".tree-row.selected")).toContainText("Saved hierarchy");
+  await check(revision).toHaveText(hierarchyRevision);
+  console.log("windows-studio-saved-pages-references=PASS");
 } finally {
   await browser.close();
 }
