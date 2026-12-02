@@ -373,6 +373,26 @@ pub fn validate_protected_narrative_cut(
     Ok(())
 }
 
+/// Qualify a new use of a cut against its protected editorial bindings.
+pub fn validate_authored_narrative_cut(
+    narrative: &crate::Narrative,
+    scenes: &[crate::Scene],
+    profile: &DeliverableProfile,
+) -> Result<()> {
+    validate_protected_narrative_cut(narrative, profile)?;
+    if let Some(relation) = crate::narrative_editing::reversed_protected_cut_relation(
+        narrative,
+        scenes,
+        &profile.included_scene_ids,
+    )? {
+        return Err(DomainError::Locked(format!(
+            "A protected narrative premise follows its dependent beat in this cut (relation {}).",
+            relation.id
+        )));
+    }
+    Ok(())
+}
+
 pub fn validate_delivery_text_sources(
     project: &Project,
     profile: &DeliverableProfile,
@@ -1096,7 +1116,7 @@ pub fn caption_sidecar(project: &Project, profile_id: Uuid) -> Result<CaptionSid
         .iter()
         .find(|candidate| candidate.id == profile_id)
         .ok_or_else(|| DomainError::NotFound(format!("deliverable:{profile_id}")))?;
-    validate_protected_narrative_cut(&project.narrative, profile)?;
+    validate_authored_narrative_cut(&project.narrative, &project.scenes, profile)?;
     validate_localized_voice_authority(project, profile)?;
     if !profile.captions {
         return Err(DomainError::Invalid(
@@ -1527,6 +1547,107 @@ mod tests {
         assert!(sidecar.body.contains("La edición semántica"));
         assert!(!sidecar.body.contains("Semantic edits"));
         assert_ne!(first_track, second_track);
+    }
+
+    #[test]
+    fn protected_premise_must_not_follow_its_conclusion_in_a_short_cut() {
+        use crate::{
+            Change, NarrativeEditingState, NarrativeRealizationBinding, NarrativeRealizationTarget,
+            NarrativeRelation, NarrativeRelationKind, ProtectedSection,
+        };
+        let mut project = Project::new("Thirty second causal cut").unwrap();
+        for (name, duration_seconds) in [("Premise", 16), ("Conclusion", 14), ("Optional coda", 4)]
+        {
+            project
+                .apply_change(&Change::AddScene {
+                    name: name.into(),
+                    objective: name.into(),
+                    duration_seconds,
+                })
+                .unwrap();
+        }
+        for label in ["A protected premise", "The dependent explanation"] {
+            project
+                .apply_change(&Change::AddNarrativeBeat {
+                    label: label.into(),
+                    objective: label.into(),
+                    audience_takeaway: label.into(),
+                    claim_ids: vec![],
+                    preferred_duration: None,
+                })
+                .unwrap();
+        }
+        let [opening, explanation] = std::array::from_fn(|index| project.scenes[index].id);
+        let [premise, consequence] = std::array::from_fn(|index| project.narrative.beats[index].id);
+        let relation_id = Uuid::now_v7();
+        project.narrative.protected_sections.push(ProtectedSection {
+            beat_id: premise,
+            reason: "The conclusion assumes the premise".into(),
+        });
+        project.narrative.editing = Some(NarrativeEditingState {
+            relations: vec![NarrativeRelation {
+                id: relation_id,
+                from_beat_id: premise,
+                to_beat_id: consequence,
+                kind: NarrativeRelationKind::Precedes,
+                reason: "Introduce the premise first".into(),
+            }],
+            bindings: [(opening, premise), (explanation, consequence)]
+                .into_iter()
+                .map(|(scene_id, beat_id)| NarrativeRealizationBinding {
+                    id: Uuid::now_v7(),
+                    beat_id,
+                    target: NarrativeRealizationTarget::Scene { scene_id },
+                })
+                .collect(),
+            ..Default::default()
+        });
+        project.validate().unwrap();
+        let mut cut = project.deliverables[0].clone();
+        cut.included_scene_ids = vec![opening, explanation];
+        let mut ordered = project.clone();
+        ordered
+            .apply_change(&Change::UpsertDeliverable {
+                profile: cut.clone(),
+            })
+            .unwrap();
+
+        project
+            .apply_change(&Change::MoveScene {
+                scene_id: explanation,
+                to_index: 0,
+            })
+            .unwrap();
+        cut.included_scene_ids = vec![explanation, opening];
+        let before = project.clone();
+        assert!(matches!(
+            project.apply_change(&Change::UpsertDeliverable { profile: cut.clone() }),
+            Err(DomainError::Locked(message)) if message.contains(&relation_id.to_string())
+        ));
+        assert_eq!(project, before);
+
+        // An older authored document can be read. Its current use as a new
+        // cut still needs to pass the continuity guard.
+        project.deliverables[0] = cut.clone();
+        project.validate().unwrap();
+        assert!(
+            validate_authored_narrative_cut(&project.narrative, &project.scenes, &cut).is_err()
+        );
+        project
+            .narrative
+            .editing
+            .as_mut()
+            .unwrap()
+            .bindings
+            .push(NarrativeRealizationBinding {
+                id: Uuid::now_v7(),
+                beat_id: premise,
+                target: NarrativeRealizationTarget::Scene {
+                    scene_id: explanation,
+                },
+            });
+        // The shared realization window is ambiguous. No order is inferred.
+        validate_authored_narrative_cut(&project.narrative, &project.scenes, &cut).unwrap();
     }
 
     #[test]

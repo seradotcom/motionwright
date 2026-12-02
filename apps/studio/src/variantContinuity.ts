@@ -2,7 +2,7 @@
  * Editing and saving variants still use the canonical Semwright Native SDK.
  */
 import { inspectCaptionReadability, type CaptionReadabilityReport } from "./captionReadability";
-import { protectedNarrativeCutFindings } from "./narrativeEditing";
+import { protectedCutOrderIssue, protectedNarrativeCutFindings, reversedProtectedCutRelations } from "./narrativeEditing";
 import { localizedVoiceConflict } from "./localizedVoice";
 import type { DeliverableProfile, Project, RationalTime, Scene } from "./types";
 
@@ -181,6 +181,9 @@ export function inspectVariantContinuity(
     } else {
       flag("UNMAPPED_PROTECTED_BEATS", "review", `Protected beat “${label}” has no authored scene binding. Review its inclusion.`);
     }
+  }
+  for (const conflict of reversedProtectedCutRelations(project, profile.included_scene_ids)) {
+    flag("PROTECTED_PREMISE_LATE", "block", protectedCutOrderIssue(conflict));
   }
   const verdict:VariantContinuityReview["verdict"]=
     findings.some(f=>f.severity==="block")?"STRUCTURAL_BLOCKERS":

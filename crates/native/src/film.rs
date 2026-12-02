@@ -3414,8 +3414,12 @@ fn build_motion_canvas_segments_inner(
         .find(|profile| profile.id == deliverable_id)
         .ok_or_else(|| invalid("Deliverable profile not found"))?;
     if planning != MotionCanvasPlanning::Readback {
-        motionwright_domain::validate_protected_narrative_cut(&project.narrative, deliverable)
-            .map_err(|error| contract("Deliverable narrative cut", error))?;
+        motionwright_domain::validate_authored_narrative_cut(
+            &project.narrative,
+            &project.scenes,
+            deliverable,
+        )
+        .map_err(|error| contract("Deliverable narrative cut", error))?;
     }
     let runs = motion_canvas_runs(project, deliverable)?;
     if planning == MotionCanvasPlanning::Build {

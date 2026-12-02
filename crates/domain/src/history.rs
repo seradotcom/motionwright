@@ -914,7 +914,11 @@ impl Project {
                 for profile in &merged.deliverables {
                     let updated = target_profiles.get(&profile.id).copied() != Some(profile);
                     if updated {
-                        crate::validate_protected_narrative_cut(&merged.narrative, profile)?;
+                        crate::validate_authored_narrative_cut(
+                            &merged.narrative,
+                            &merged.scenes,
+                            profile,
+                        )?;
                     }
                     if (updated || voice_context_changed)
                         && let Err(conflict) =

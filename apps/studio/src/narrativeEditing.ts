@@ -181,12 +181,61 @@ const wire = (v: Q): RationalTime => ({ num: String(v.n), den: String(v.d) });
 function interval(target: NarrativeRealizationTarget, scenes: Scene[]): [Q, Q] {
   const scene = scenes.find(value => value.id === target.scene_id);
   if (!scene) throw new Error("Missing realization scene: " + target.scene_id);
+  return intervalInScene(target, scene);
+}
+function intervalInScene(target: NarrativeRealizationTarget, scene: Scene): [Q, Q] {
   if (target.kind === "scene") return [q(scene.start), add(q(scene.start), q(scene.duration))];
   const beat = scene.beats.find(value => value.id === target.scene_beat_id);
   if (!beat) throw new Error("Missing realization SceneBeat: " + target.scene_beat_id);
   const start = add(q(scene.start), q(beat.start));
   return [start, add(start, q(beat.duration))];
 }
+/** Report only disproven order. Overlapping realization windows do not say
+ * when the premise or conclusion is spoken or shown within the window. */
+export function reversedProtectedCutRelations(
+  project: Pick<Project, "narrative" | "scenes">,
+  includedSceneIds: readonly string[],
+): NarrativeRelation[] {
+  const editing = project.narrative.editing;
+  if (!editing || !includedSceneIds.length || !project.narrative.protected_sections.length) return [];
+  const protectedBeats = new Set(project.narrative.protected_sections.map(section => section.beat_id));
+  const relations = editing.relations.filter(relation => relation.kind === "precedes" && protectedBeats.has(relation.from_beat_id));
+  if (!relations.length) return [];
+  const relevant = new Set(relations.flatMap(relation => [relation.from_beat_id, relation.to_beat_id]));
+  const included = new Set(includedSceneIds);
+  const retained = new Map(project.scenes.filter(scene => included.has(scene.id)).map(scene => [scene.id, scene]));
+  const earliest = new Map<string, {start:Q; end:Q}>();
+  for (const {beat_id, target} of editing.bindings) {
+    if (!relevant.has(beat_id)) continue;
+    const scene = retained.get(target.scene_id);
+    if (!scene) continue;
+    const [start, end] = intervalInScene(target, scene);
+    const previous = earliest.get(beat_id);
+    earliest.set(beat_id, {
+      start: previous && cmp(previous.start, start) < 0 ? previous.start : start,
+      end: previous && cmp(previous.end, end) < 0 ? previous.end : end,
+    });
+  }
+  return relations.filter(relation => {
+    const premise = earliest.get(relation.from_beat_id);
+    const conclusion = earliest.get(relation.to_beat_id);
+    return premise && conclusion && cmp(premise.start, conclusion.end) >= 0;
+  });
+}
+
+export function protectedCutOrderIssue(relation: NarrativeRelation): string {
+  return "A protected narrative premise follows its dependent beat in this cut (relation " + relation.id + ").";
+}
+
+export function assertAuthoredNarrativeCut(
+  project: Pick<Project, "narrative" | "scenes">,
+  includedSceneIds: readonly string[],
+): void {
+  assertProtectedNarrativeCut(project.narrative, includedSceneIds);
+  const [conflict] = reversedProtectedCutRelations(project, includedSceneIds);
+  if (conflict) throw new Error(protectedCutOrderIssue(conflict));
+}
+
 function union(intervals: [Q, Q][]): Q | null {
   if (!intervals.length) return null;
   intervals.sort((a, b) => cmp(a[0], b[0]) || cmp(a[1], b[1]));

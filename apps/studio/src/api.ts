@@ -4,7 +4,7 @@ import {parseHistoricalSavedMasterInventory, parseSavedMasterInventory, type His
 import { MAX_BINARY_REVIEW_BYTES, parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
 import { applyDeliverySettingPropagation, assertDeliveryProfileUnlocked } from "./deliveryFamily";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
-import { assertProtectedNarrativeCut } from "./narrativeEditing";
+import { assertAuthoredNarrativeCut } from "./narrativeEditing";
 import { localizedVoiceConflict } from "./localizedVoice";
 import { requiresRendererFidelityReview } from "./rendererFidelityReview";
 import type { NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse } from "./types";
@@ -2746,7 +2746,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       assertUnlocked(next, projectResource(next), ["content"]);
       assertDeliveryProfileUnlocked(next, change.profile.id);
       const profile = structuredClone(change.profile);
-      assertProtectedNarrativeCut(next.narrative, profile.included_scene_ids);
+      assertAuthoredNarrativeCut(next, profile.included_scene_ids);
       const sourceConflict=deliveryTextSourceConflict(next,profile);
       if(sourceConflict)throw new Error(sourceConflict);
       const frameRate = Number(profile.frame_rate.num) / Number(profile.frame_rate.den);
@@ -3214,7 +3214,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         || !branchStateEqual(target.deliverables, merged.deliverables);
       for (const profile of merged.deliverables) {
         const updated = !sameValue(profile, targetProfiles.get(profile.id));
-        if (updated) assertProtectedNarrativeCut(merged.narrative, profile.included_scene_ids);
+        if (updated) assertAuthoredNarrativeCut(merged, profile.included_scene_ids);
         if (updated || voiceContextChanged) {
           const conflict = localizedVoiceConflict(merged, profile);
           if (conflict && (updated || localizedVoiceConflict(target, profile)?.code !== conflict.code)) {

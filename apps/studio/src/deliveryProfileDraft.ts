@@ -84,7 +84,7 @@ import { recipeDraftWriterId } from "./deliveryRecipe";
 import { deliveryAuthoringLock } from "./deliveryFamily";
 import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
-import { assertProtectedNarrativeCut } from "./narrativeEditing";
+import { assertAuthoredNarrativeCut } from "./narrativeEditing";
 import { localizedVoiceConflict } from "./localizedVoice";
 import { validateSfxProject } from "./semanticSfx";
 import type { Change, DeliverableProfile, Project, ProjectEvent } from "./types";
@@ -990,7 +990,7 @@ export function useProfileMetadataDraft(
       const actor = currentProjectState();
       if (actor.busy || !sameProjectRevision(actor.project, state.project)) throw new Error("The current project operation changed. Review the current profile before saving.");
       proposed = proposedProfileMetadata(state.profile, state.draft);
-      assertProtectedNarrativeCut(state.project.narrative, proposed.included_scene_ids);
+      assertAuthoredNarrativeCut(state.project, proposed.included_scene_ids);
       const voiceConflict = localizedVoiceConflict(state.project, proposed);
       if (voiceConflict) throw new Error(voiceConflict.detail);
       if (!sameValue(proposed.included_scene_ids, state.profile.included_scene_ids)

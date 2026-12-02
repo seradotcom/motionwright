@@ -1362,7 +1362,11 @@ impl Project {
             candidate.apply_change_in_place(change)?;
             if let Change::UpsertDeliverable { profile } = change {
                 delivery::validate_localized_voice_authority(&candidate, profile)?;
-                delivery::validate_protected_narrative_cut(&candidate.narrative, profile)?;
+                delivery::validate_authored_narrative_cut(
+                    &candidate.narrative,
+                    &candidate.scenes,
+                    profile,
+                )?;
                 delivery::validate_delivery_text_sources(&candidate, profile)?;
             }
             *self = candidate;
