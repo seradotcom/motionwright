@@ -573,7 +573,7 @@ jobs:
           if [[ "$RUNNER_OS" != Windows ]]; then
             grep -F 'rejects_symlinked_destination_parents_and_target_collisions ... ok' "$log"
           fi
-      - name: Original Motion Canvas cancellation and budget custody
+      - name: Original render cancellation and budget custody
         if: runner.os == 'Linux' && inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'motion-cancel'
         shell: bash
         run: |
@@ -583,6 +583,7 @@ jobs:
           cases=(
             production::provider_binding::tests::motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reopen
             production::motion_cancel::tests::cancellation_ack_distinguishes_active_terminal_and_wrong_job
+            production::motion_cancel::tests::manim_cancel_ack_requires_the_same_source_plan_profile_and_generation
             owner_reconciliation::tests::only_the_active_acknowledged_original_can_authorize_cancellation
           )
           cargo test --locked --jobs 2 -p motionwright-native --lib -- \
@@ -590,7 +591,17 @@ jobs:
           for test_name in "${cases[@]}"; do
             grep -F "test $test_name ... ok" "$log"
           done
-          grep -F '3 passed; 0 failed; 0 ignored;' "$log"
+          grep -F "${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+          job_cases=(
+            jobs::tests::manim_source_jobs_keep_the_original_plan_and_confirm_cancellation_from_status
+            jobs::tests::bound_manim_cancellation_separates_attempt_request_and_terminal
+          )
+          cargo test --locked --jobs 2 -p motionwright-service --lib -- \
+            --exact --test-threads=1 "${job_cases[@]}" 2>&1 | tee "$log"
+          for test_name in "${job_cases[@]}"; do
+            grep -F "test $test_name ... ok" "$log"
+          done
+          grep -F "${#job_cases[@]} passed; 0 failed; 0 ignored;" "$log"
           budget_test=retained_dispatch_recovers_only_the_exact_original_budget_after_reopen
           cargo test --locked --jobs 2 -p motionwright-storage --test production_operation_budget \
             "$budget_test" -- --exact --test-threads=1 2>&1 | tee "$log"
