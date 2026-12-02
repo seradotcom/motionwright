@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { inspectBranchComparisonSource } from "./branchCombinationReview";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import { inheritedTextInk } from "./canvasInheritedInk";
 import { seconds } from "./types";
@@ -31,6 +32,11 @@ export default function BranchCombinationEditor({project,commit,capability=unava
   const donor=donors.find(branch=>branch.id===raw?.donorBranchId);
   const saved=project.branch_workspaces.find(w=>w.branch_id===raw?.donorBranchId)?.current_state;
   const scene=project.scenes.find(item=>item.id===raw?.sceneId),other=saved?.scenes.find(item=>item.id===raw?.sceneId);
+  let comparisonIssue: string | null = null;
+  if (raw?.donorBranchId && raw.sceneId) {
+    try { inspectBranchComparisonSource(project, raw.donorBranchId, raw.sceneId); }
+    catch (reason) { comparisonIssue = reason instanceof Error ? reason.message : String(reason); }
+  }
   const count=scene?.nodes.length??0,pages=Math.max(1,Math.ceil(count/PAGE_SIZE)),safePage=Math.min(page,pages-1);
   const candidate=raw?.completed?project.branches.find(branch=>branch.id===raw.candidateId):undefined;
   const takeLocked=!!project.production_design?.narration_take_lock;
@@ -108,7 +114,8 @@ export default function BranchCombinationEditor({project,commit,capability=unava
           </details>;
         })}
       </div>}
-      {scene&&other&&profile&&<section aria-label="Editable strategy source studies">
+      {comparisonIssue&&<p role="status" className="production-error">{comparisonIssue}</p>}
+      {scene&&other&&profile&&!comparisonIssue&&<section aria-label="Editable strategy source studies">
         <label><span className="field-label">Comparison profile</span><select aria-label="Combination comparison profile" value={profile.id} onChange={event=>setProfileId(event.target.value)}>
           {project.deliverables.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
@@ -127,7 +134,7 @@ export default function BranchCombinationEditor({project,commit,capability=unava
           onChange={event=>{const value=Number(event.target.value);setLocalTime(value);onSeek?.(seconds(scene.start)+value);}}/></label>
         <p>These editorial studies share the same scene time on the authored 1920 × 1080 stage, using each source’s saved camera. The comparison profile applies its text overrides to all three studies. Static groups and rectangular clipping remain visible; output reflow, imported media, fonts and advanced paint require native frames. Source inequality does not establish a visually different or successful strategy.</p>
       </section>}
-      <button type="button" className="button compact" disabled={editor.busy||editor.previewingCombination||!editor.combinationAvailable||branchUnknown(draft)||!!raw.completed||editor.conflict}
+      <button type="button" className="button compact" disabled={editor.busy||editor.previewingCombination||!editor.combinationAvailable||!!comparisonIssue||branchUnknown(draft)||!!raw.completed||editor.conflict}
         onClick={()=>void editor.previewCombination()}>{editor.previewingCombination?"Reading source preview…":"Read canonical combination preview"}</button>
       {editor.combinationPreview&&<section aria-label="Canonical combination preview">
         <h4>Reviewed source changes at r{editor.combinationPreview.source.revision}</h4>
