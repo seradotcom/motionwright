@@ -1359,7 +1359,18 @@ function DeliverView({
     ? bundleInspection.plan : null;
   const [portableBusy, setPortableBusy] = useState<"export" | "inspect" | "import" | "choose" | "choose_export" | "verify_export" | null>(null);
   const [portableImportStatus, setPortableImportStatus] = useState<string | null>(null);
-  const [portableImportError, setPortableImportError] = useState<string | null>(null);
+  const [portableImportError, setPortableImportError] = useState<{ stage: "source" | "inspect" | "import"; message: string } | null>(null);
+  const importPathInput = useRef<HTMLInputElement>(null);
+  const inspectionLauncher = useRef<HTMLButtonElement>(null);
+  const inspectionResult = useRef<HTMLHeadingElement>(null);
+  const inspectionError = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const source = inspectionLauncher.current;
+    if (!source || portableBusy === "inspect") return;
+    inspectionLauncher.current = null;
+    const target = bundlePlan ? inspectionResult.current : inspectionError.current;
+    if (target && source === document.activeElement) revealDeliverySection(target);
+  }, [bundlePlan, portableBusy, portableImportError]);
   const [exportFeedback, setExportFeedback] = useState<(PortableExportResult & { scope: string }) | null>(null);
   const exportPathInput = useRef<HTMLInputElement>(null);
   const exportFeedbackTarget = useRef<HTMLDivElement>(null);
@@ -1468,15 +1479,16 @@ function DeliverView({
         setPortableImportStatus(null);
       }
     } catch (reason) {
-      setPortableImportError(reason instanceof Error ? reason.message : String(reason));
+      setPortableImportError({ stage: "source", message: reason instanceof Error ? reason.message : String(reason) });
     } finally {
       setPortableBusy(null);
     }
   };
 
-  const inspectBundle = async () => {
+  const inspectBundle = async (source: HTMLButtonElement) => {
     const path = importPath.trim();
-    if (!desktopMode || !path || portableBusy !== null || activeExport.current !== null) return;
+    if (!desktopMode || !path || portableBusy !== null || activeExport.current !== null || inspectionLauncher.current) return;
+    inspectionLauncher.current = source;
     setPortableBusy("inspect");
     setBundleInspection(null);
     setPortableImportStatus(null);
@@ -1486,7 +1498,7 @@ function DeliverView({
       setBundleInspection({ path, plan });
     } catch (reason) {
       setBundleInspection(null);
-      setPortableImportError(reason instanceof Error ? reason.message : String(reason));
+      setPortableImportError({ stage: "inspect", message: reason instanceof Error ? reason.message : String(reason) });
     } finally {
       setPortableBusy(null);
     }
@@ -1505,7 +1517,7 @@ function DeliverView({
         " with a fresh execution generation.");
       setBundleInspection(null);
     } catch (reason) {
-      setPortableImportError(reason instanceof Error ? reason.message : String(reason));
+      setPortableImportError({ stage: "import", message: reason instanceof Error ? reason.message : String(reason) });
     } finally {
       setPortableBusy(null);
     }
@@ -1656,6 +1668,7 @@ function DeliverView({
           <label>
             <span className="field-label">Source path</span>
             <input
+              ref={importPathInput}
               aria-label="Portable import path"
               value={importPath}
               disabled={!desktopMode || portableBusy !== null}
@@ -1678,33 +1691,29 @@ function DeliverView({
             <button
               type="button"
               className="button"
-              disabled={!desktopMode || !importPath.trim() || portableBusy !== null}
-              onClick={() => void inspectBundle()}
+              disabled={!desktopMode || !importPath.trim() || (portableBusy !== null && portableBusy !== "inspect")}
+              aria-disabled={portableBusy === "inspect" || undefined}
+              onClick={event => void inspectBundle(event.currentTarget)}
             >
               {portableBusy === "inspect" ? "Inspecting…" : "Inspect bundle"}
-            </button>
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={!desktopMode || retainedImportPending || !bundlePlan || portableBusy !== null}
-              onClick={() => void importBundle()}
-            >
-              {portableBusy === "import" ? "Importing…" : "Import verified bundle"}
             </button>
           </div>
         </div>
 
         {bundlePlan && (
-          <div className="portable-plan" aria-label="Portable bundle preflight">
-            <div><span>Project</span><strong>{bundlePlan.title}</strong></div>
-            <div><span>Revision</span><strong className="mono">r{bundlePlan.revision}</strong></div>
-            <div><span>Journal</span><strong>{bundlePlan.event_count} events</strong></div>
-            <div><span>Assets</span><strong>{bundlePlan.blob_count} blobs totaling {formatByteCount(bundlePlan.total_blob_bytes)}</strong></div>
-            <div><span>Authority</span><strong>{bundlePlan.migration_notes ? "New local project" : bundlePlan.rotates_generation ? "New generation on import" : "Unchanged"}</strong></div>
-            {bundlePlan.migration_notes && <ul aria-label="Legacy archive migration notes">
-              {bundlePlan.migration_notes.map(note => <li key={note}>{note}</li>)}
-            </ul>}
-          </div>
+          <section className="portable-inspection-review" aria-labelledby="portable-inspection-heading">
+            <h3 id="portable-inspection-heading" tabIndex={-1} ref={inspectionResult}>Bundle inspected</h3>
+            <div className="portable-plan" aria-label="Portable bundle preflight">
+              <div><span>Project</span><strong>{bundlePlan.title}</strong></div>
+              <div><span>Revision</span><strong className="mono">r{bundlePlan.revision}</strong></div>
+              <div><span>Journal</span><strong>{bundlePlan.event_count} events</strong></div>
+              <div><span>Assets</span><strong>{bundlePlan.blob_count} blobs totaling {formatByteCount(bundlePlan.total_blob_bytes)}</strong></div>
+              <div><span>Authority</span><strong>{bundlePlan.migration_notes ? "New local project" : bundlePlan.rotates_generation ? "New generation on import" : "Unchanged"}</strong></div>
+              {bundlePlan.migration_notes && <ul aria-label="Legacy archive migration notes">
+                {bundlePlan.migration_notes.map(note => <li key={note}>{note}</li>)}
+              </ul>}
+            </div>
+          </section>
         )}
 
         {desktopMode && retainedImportPending && (
@@ -1715,11 +1724,28 @@ function DeliverView({
           </div>
         )}
         {portableImportError && (
-          <div className="portable-message error" role="alert">
-            <strong>Portable operation blocked.</strong>
-            <span>{portableImportError}</span>
+          <div className="portable-inspection-recovery">
+            <div className="portable-message error" role="alert" tabIndex={-1} ref={inspectionError}>
+              <strong>{portableImportError.stage === "inspect" ? "Could not inspect this bundle" :
+                portableImportError.stage === "import" ? "Import needs attention" : "Could not open the source picker"}</strong>
+              <span>{portableImportError.message}</span>
+            </div>
+            {portableImportError.stage === "inspect" && <button type="button" className="button compact"
+              onClick={() => importPathInput.current && revealDeliverySection(importPathInput.current)}>
+              Change source
+            </button>}
           </div>
         )}
+        <div className="portable-actions portable-import-confirm">
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={!desktopMode || retainedImportPending || !bundlePlan || portableBusy !== null}
+            onClick={() => void importBundle()}
+          >
+            {portableBusy === "import" ? "Importing…" : "Import verified bundle"}
+          </button>
+        </div>
         {portableImportStatus && (
           <div className="portable-message success" role="status">
             <CircleCheck size={15} aria-hidden="true" />

@@ -994,9 +994,17 @@ for (const invalid of [
     }, { boot: initial, fingerprint: invalid.fingerprint, invalidGeneration: "invalidGeneration" in invalid });
     await page.goto("/");
     await page.getByRole("button", { name: "Deliver", exact: true }).click();
-    await page.getByLabel("Portable import path").fill("/synthetic-fixture/incomplete.motionwright");
-    await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
-    await expect(page.locator(".portable-project .portable-message.error")).toContainText("inspection is incomplete");
+    const source = page.getByLabel("Portable import path");
+    await source.fill("/synthetic-fixture/incomplete.motionwright");
+    await page.getByRole("button", { name: "Inspect bundle", exact: true }).press("Enter");
+    const error = page.locator(".portable-project .portable-message.error");
+    await expect(error).toContainText("inspection is incomplete");
+    await expect(error).toBeFocused();
+    await page.keyboard.press("Tab");
+    const changeSource = page.getByRole("button", { name: "Change source", exact: true });
+    await expect(changeSource).toBeFocused();
+    await changeSource.press("Enter");
+    await expect(source).toBeFocused();
     await expect(page.getByRole("button", { name: "Import verified bundle", exact: true })).toBeDisabled();
     await expect(page.getByLabel("Portable bundle preflight")).toHaveCount(0);
     const calls = await page.evaluate(() => (window as unknown as {
@@ -1067,20 +1075,30 @@ test("a late portable inspection cannot replace the new view's inspected path an
   }, initial);
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel("Portable import path").fill("/synthetic-fixture/first.motionwright");
-  await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
+  await page.getByRole("button", { name: "Inspect bundle", exact: true }).press("Enter");
   await expect.poll(() => page.evaluate(() => (window as unknown as {
     __BUNDLE_LATE_INSPECTION__: { firstPending: () => boolean };
   }).__BUNDLE_LATE_INSPECTION__.firstPending())).toBe(true);
   // The existing pending-input guard remains in force. Navigation creates a
   // new Deliver view; no test code removes a disabled attribute to force a race.
   await expect(page.getByLabel("Portable import path")).toBeDisabled();
+  const inspecting = page.getByRole("button", { name: "Inspecting…", exact: true });
+  await expect(inspecting).toBeFocused();
+  await expect(inspecting).toBeDisabled();
+  await inspecting.press("Enter");
   await page.getByRole("button", { name: "Brief", exact: true }).click();
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await expect(page.getByLabel("Portable import path")).toHaveValue("");
   await expect(page.getByRole("button", { name: "Import verified bundle", exact: true })).toBeDisabled();
   await page.getByLabel("Portable import path").fill("/synthetic-fixture/second.motionwright");
-  await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
+  await page.getByRole("button", { name: "Inspect bundle", exact: true }).press("Enter");
+  const inspected = page.getByRole("heading", { name: "Bundle inspected", exact: true });
+  await expect(inspected).toBeFocused();
+  await expect(inspected).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Import verified bundle", exact: true })).toBeFocused();
   await expect(page.getByLabel("Portable bundle preflight")).toContainText("Second inspected bundle");
   await page.evaluate(() => (window as unknown as {
     __BUNDLE_LATE_INSPECTION__: { completeFirst: () => void };
@@ -1847,13 +1865,16 @@ test.describe("real service imports and portable restore", () => {
       const corrupted = await readFile(corruptBlob); corrupted[corrupted.length - 1] ^= 1;
       await writeFile(corruptBlob, corrupted);
       await field(targetPage, "Portable import path").fill(corruptBundle);
-      await button(targetPage, "Inspect bundle").click();
-      await expect(targetPage.locator(".portable-project .portable-message.error")).toContainText("digest");
+      await button(targetPage, "Inspect bundle").press("Enter");
+      const inspectionError = targetPage.locator(".portable-project .portable-message.error");
+      await expect(inspectionError).toContainText("digest");
+      await expect(inspectionError).toBeFocused();
       await expect(button(targetPage, "Import verified bundle")).toBeDisabled();
       expect(await target.project(original.id)).toEqual(original);
       expect(requests(target, "issue_effect_grant")).toHaveLength(0);
       await field(targetPage, "Portable import path").fill(bundlePath);
-      await button(targetPage, "Inspect bundle").click();
+      await button(targetPage, "Inspect bundle").press("Enter");
+      await expect(targetPage.getByRole("heading", { name: "Bundle inspected", exact: true })).toBeFocused();
       await expect(targetPage.getByLabel("Portable bundle preflight", { exact: true })).toContainText(donor.title);
       const plan = await target.inspectBundle(bundlePath);
       expect(plan).toMatchObject({ project_id: donor.id, source_generation: donor.generation,
