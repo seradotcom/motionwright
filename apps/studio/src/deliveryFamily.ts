@@ -55,6 +55,13 @@ function locked(project:Project,resource:string):boolean{
   return project.locks.some(lock=>lock.resource===resource && protectedKinds.has(lock.kind));
 }
 
+export function deliveryAuthoringLock(project: Project, profileId: string): "project" | "profile" | null {
+  if (project.locks.some(lock => lock.kind === "content" && lock.resource === "project:" + project.id)) {
+    return "project";
+  }
+  return locked(project, "deliverable:" + profileId) ? "profile" : null;
+}
+
 export function assertDeliveryProfileUnlocked(project: Project, profileId: string): void {
   const resource = "deliverable:" + profileId;
   if (locked(project, resource)) throw new Error("Delivery profile is locked: " + resource);

@@ -81,6 +81,7 @@ export function captureDeliveryDispatch(
 
 import { useEffect, useRef, useState } from "react";
 import { recipeDraftWriterId } from "./deliveryRecipe";
+import { deliveryAuthoringLock } from "./deliveryFamily";
 import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
 import type { Change, DeliverableProfile, Project, ProjectEvent } from "./types";
@@ -946,7 +947,7 @@ export function useProfileMetadataDraft(
   const values: Record<string, string> = { ...(profile ? profileRawFields(profile) : {}),
     ...Object.fromEntries(Object.entries(visible.edits).map(([field, edit]) => [field, edit.value])),
     cut_mode: profile ? profileMetadataCutMode(profile, visible) : "full" };
-  const locked = project.locks.some(lock => lock.kind === "content" && lock.resource === "project:" + project.id);
+  const lockScope = deliveryAuthoringLock(project, profileId);
   const sourceBehind = visible.revision > project.revision;
   const recoveryBlocked = Boolean(stored.blocked || stored.warning || stored.writeVerified === false || writer.error);
   const copyView = useRef<{ key: string; epoch: number; copies: ProfileRecoveryCopy[]; warning: string | null }>({ key: "", epoch: -1, copies: [], warning: null });
@@ -977,7 +978,8 @@ export function useProfileMetadataDraft(
   };
   const save = async () => {
     const state = live.current, recovery = profileMemory.get(key);
-    if (!mounted.current || state.key !== key || !state.profile || profileFlights.has(key) || locked
+    if (!mounted.current || state.key !== key || !state.profile || profileFlights.has(key)
+      || deliveryAuthoringLock(state.project, profileId)
       || state.draft.revision > state.project.revision || recovery?.blocked || recovery?.warning || writer.error
       || state.draft.awaiting || profileMetadataConflicts(state.draft, state.current).length || !Object.keys(state.draft.edits).length) return;
     const originalId = crypto.randomUUID(); let proposed: DeliverableProfile, sent: ProfileMetadataDraft;
@@ -1060,7 +1062,7 @@ export function useProfileMetadataDraft(
     values, savedValues: current, edits: visible.edits, conflicts, profile: proposed,
     captionSaveBlocked: profile !== null && proposed !== null && introducesCaptionConflict(profile, proposed),
     dirty: Object.keys(visible.edits).length > 0, awaiting: Boolean(visible.awaiting),
-    sentFields: visible.awaiting?.fields ?? {}, pending, locked, sourceBehind,
+    sentFields: visible.awaiting?.fields ?? {}, pending, locked: lockScope !== null, lockScope, sourceBehind,
     recoveryBlocked, unreadableCopy: Boolean(stored.blocked),
     recoveryReadUnverified: Boolean(stored.readUnverified), error, message: action.key === key ? action.message : null,
     outcome, reviewing: inspection.key === key && inspection.reading, readOutcome, continueAfterReview, retryRecovery, download,

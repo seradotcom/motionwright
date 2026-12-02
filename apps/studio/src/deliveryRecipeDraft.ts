@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { assertAudioRecipeExtensions, canonicalAudioTargets, canonicalOriginalMix, originalMixOptionalKeys } from "./audioRecipeContract";
 import { sameProjectRevision } from "./projectMutation";
+import { deliveryAuthoringLock } from "./deliveryFamily";
 import {
   assertMltDissolveIntent, canonicalRecipeField, decodeRecipeDraft, deliveryArchetypes, deliveryRoles, editRecipeField,
   newRecipeDraft, proposedDeliveryRecipe, recipeConflicts, recipeDraftScope, recipeDraftStorageKey,
@@ -225,8 +226,9 @@ export function prepareRecipeSubmission(state: RecipeAuthorState, project: Proje
   if (state.input.revision > project.revision) throw new Error("The saved project is behind this recipe input.");
   if (recipeConflicts(state.input, recipeFields(canonical, state.input.group)).length)
     throw new Error("Resolve overlapping recipe values before saving.");
-  if (project.locks.some(lock => lock.kind === "content" && lock.resource === "project:" + project.id))
-    throw new Error("The project content lock blocks recipe changes.");
+  const lockScope = deliveryAuthoringLock(project, profileId);
+  if (lockScope === "project") throw new Error("The project content lock blocks recipe changes.");
+  if (lockScope === "profile") throw new Error("The delivery profile lock blocks recipe changes.");
   const proposed = proposedDeliveryRecipe(canonical, state.input);
   validateDeliveryRecipe(project, profileId, proposed);
   const fingerprint = recipeFingerprint(proposed);
@@ -573,7 +575,7 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
   const current = recipeFields(canonical, group);
   const values = { ...current, ...Object.fromEntries(Object.entries(visible.input.edits).map(([field, edit]) => [field, edit.value])) };
   const conflicts = recipeConflicts(visible.input, current), sourceBehind = visible.input.revision > project.revision;
-  const locked = project.locks.some(lock => lock.kind === "content" && lock.resource === "project:" + project.id);
+  const lockScope = deliveryAuthoringLock(project, profileId);
   const busy = projectBusy(project), unconfirmed = recipeUnconfirmed(visible);
   const dirty = Object.keys(visible.input.edits).length > 0;
   let validationError: string | null = null, changedRecipe: DeliveryRecipe | null = null;
@@ -582,7 +584,7 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
     validateDeliveryRecipe(project, profileId, proposed);
     if (recipeFingerprint(proposed) !== recipeFingerprint(canonical)) changedRecipe = proposed;
   } catch (failure) { validationError = explain(failure); }
-  const canSave = dirty && changedRecipe !== null && !busy && !locked && !sourceBehind && !unconfirmed
+  const canSave = dirty && changedRecipe !== null && !busy && !lockScope && !sourceBehind && !unconfirmed
     && !session.backupError && !session.readBlocked && !session.unreadableOwn && !validationError && conflicts.length === 0;
   const currentSession = () => mounted.current && live.current.session === session;
 
@@ -606,7 +608,7 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
   }, [project, session]);
 
   const set = (field: string, raw: string) => {
-    if (!currentSession() || sourceBehind || locked) return;
+    if (!currentSession() || sourceBehind || deliveryAuthoringLock(live.current.project, profileId) === "project") return;
     try {
       const saved = recipeFields(savedDeliveryRecipe(live.current.project, profileId), group);
       const retainDecision = session.readBlocked || session.unreadableOwn !== null;
@@ -627,7 +629,8 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
     } catch (failure) { session.error = explain(failure); notify(session); }
   };
   const save = async () => {
-    if (!currentSession() || projectBusy(live.current.project) || locked || session.backupError || session.readBlocked || session.unreadableOwn || recipeUnconfirmed(session.state)) return;
+    if (!currentSession() || projectBusy(live.current.project) || deliveryAuthoringLock(live.current.project, profileId)
+      || session.backupError || session.readBlocked || session.unreadableOwn || recipeUnconfirmed(session.state)) return;
     const id = crypto.randomUUID();
     let change: Extract<Change, { type: "set_delivery_recipe" }>;
     try {
@@ -747,7 +750,8 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
     backup(session); notify(session);
   };
   const clearGroup = () => {
-    if (!currentSession() || projectBusy(live.current.project) || locked || sourceBehind || session.readBlocked || session.unreadableOwn || recipeHasWork(session.state)) return;
+    if (!currentSession() || projectBusy(live.current.project) || deliveryAuthoringLock(live.current.project, profileId)
+      || sourceBehind || session.readBlocked || session.unreadableOwn || recipeHasWork(session.state)) return;
     try {
       let next = createRecipeAuthorState(live.current.project, profileId, group);
       const saved = recipeFields(savedDeliveryRecipe(live.current.project, profileId), group), empty = recipeFields(null, group);
@@ -775,7 +779,7 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
     .filter((value): value is string => Boolean(value)))].join(" ") || null;
   return {
     values, savedValues: current, edits: visible.input.edits, conflicts, dirty, awaiting: visible.pending !== null,
-    pending: busy, locked, sourceBehind, error, message: session.message, canSave,
+    pending: busy, locked: lockScope === "project", lockScope, sourceBehind, error, message: session.message, canSave,
     proposedRecipe: canSave ? changedRecipe : null,
     recoveryBlocked: session.backupError !== null || session.readBlocked || session.unreadableOwn !== null,
     unreadableCopy: session.unreadableOwn !== null,
