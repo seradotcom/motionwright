@@ -37,10 +37,10 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
     def test_reviewed_composed_storage_source_pins_are_exact_in_both_jobs(self):
         source = WORKFLOW.read_text(encoding="utf-8")
         expected = {
-            "crates/storage/src/lib.rs": "37f85cbcf69cb844933e54cc86cf113a2952477d14e93fd1b7067b8d55649941",
+            "crates/storage/src/lib.rs": "e297acedd56590fb58983fcd4cc323933d2d77dcf7aae0b6384292ed79c1507c",
             "crates/storage/src/code_installations.rs": "bb680cf4df1c69efd96ade5aa67579e11dd347d483d26a732c292e1c82935758",
             "crates/storage/src/portability.rs": "477b1ac1da514667fc2cccf3f612af29953dcf3bb82eeb70561567ddc035b111",
-            "crates/storage/Cargo.toml": "a52848585698d9261cceccf4297daff85c80051ff126ccc229da547bbc5cb88c",
+            "crates/storage/Cargo.toml": "6aaa94fe94f3a905aa9fa866c7119f4f31ae4dd350418eb363c9bd7befa1dc73",
             "crates/storage/src/bundle_export_unix.rs": "61a31e6d255ea0331b12957b02d8281cfe15f54f2f929e03d9fd78cd13beabb7",
             "crates/storage/src/bundle_export_windows.rs": "b0f88151c36c209ca040ac3ca6b49d381f415d8d083ecbbd7d5d230a65a35f96",
             "crates/storage/src/file_import.rs": "9f611342d55082d921bffbb7ca20b95094868a77f26d3cf0b74d007514799d2a",
@@ -55,10 +55,12 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
         self.assertEqual(source.count('sqlite_path_reviewed_source="c4d0b2495afac789685c617b83e2e95bb707f5b0"'), 2)
         self.assertEqual(source.count('code_installations_source="213c7178b8a6f748756ee777fc86f6fda3405dbd"'), 2)
         self.assertEqual(source.count('code_installations_source if rel=="crates/storage/src/code_installations.rs"'), 2)
-        self.assertEqual(source.count("sqlite_path_reviewed_source if rel in ('crates/storage/src/lib.rs', 'crates/storage/src/portability.rs')"), 2)
+        self.assertEqual(source.count('apply_receipt_reviewed_source="5096aa583edf65a4d5ca5f167264e54ea70ba8c1"'), 2)
+        self.assertEqual(source.count("apply_receipt_reviewed_source if rel in ('crates/storage/src/lib.rs', 'crates/storage/Cargo.toml')"), 2)
+        self.assertEqual(source.count('sqlite_path_reviewed_source if rel=="crates/storage/src/portability.rs"'), 2)
         self.assertIn('source_lock_reviewed_source if rel=="SOURCE_LOCK.json"', source)
         self.assertIn('workspace_lock_source if rel=="Cargo.lock"', source)
-        origin = "foundation_reviewed_source if rel in ('crates/storage/Cargo.toml', 'crates/storage/src/bundle_export_unix.rs', 'crates/storage/src/bundle_export_windows.rs', 'crates/storage/src/file_import.rs')"
+        origin = "foundation_reviewed_source if rel in ('crates/storage/src/bundle_export_unix.rs', 'crates/storage/src/bundle_export_windows.rs', 'crates/storage/src/file_import.rs')"
         self.assertEqual(source.count(origin), 2, "Foundation inputs keep their reviewed provenance")
         for raw in maps:
             pins = ast.literal_eval(raw)
