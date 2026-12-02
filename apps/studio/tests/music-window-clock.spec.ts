@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
 import {proposalButton as button,readStudioProject} from "./support/scopedPaintMotionJourney";
 test("map original marked beats onto the saved music window without moving source marks",async({page})=>{
@@ -14,7 +15,7 @@ test("map original marked beats onto the saved music window without moving sourc
   await mix.getByLabel("Music source start sample",{exact:true}).fill("24000");
   await mix.getByRole("button",{name:"Save original mix recipe",exact:true}).click();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+(original.revision+1));
-  await button(page,"Production").click();await button(page,"Production plan").click();
+  await button(page,"Production").click();await openProductionTool(page, "Production plan");
   await page.getByLabel("Production governing clock").selectOption("music");
   await page.getByLabel("Music source asset",{exact:true}).selectOption(music.id);
   const marks="0.000\n6.000\n18.000\n30.000\n42.000";

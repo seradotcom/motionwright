@@ -5,6 +5,7 @@
  * Project, preparation, grant, receipt and journal comes from the real process.
  * Source retention does not certify native pixels, installed Tauri or a person.
  */
+import { openProductionTool } from "./support/productionTools";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
@@ -110,7 +111,7 @@ const revision = (page: Page, value: number) => expect(page.locator(".command-ba
 async function sourcesUi(page: Page, sceneId: string) {
   await button(page, "Production").click();
   await page.getByRole("combobox", { name: "Production working scene", exact: true }).selectOption(sceneId);
-  await button(page, "Native sources").click();
+  await openProductionTool(page, "Native sources");
   await expect(editor(page)).toBeVisible();
 }
 

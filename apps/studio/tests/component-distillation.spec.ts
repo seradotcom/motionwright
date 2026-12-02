@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { applyDistillationChange, DISTILLATION_RENDERER } from "../src/componentDistillation";
@@ -7,7 +8,7 @@ import { fixtureProject } from "../src/fixture";
 test("Distillation requires genuine source variations and negative evidence before proposing",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Distillation",exact:true}).click();
+  await openProductionTool(page, "Distillation");
   await expect(page.getByRole("heading",{name:"Component distillation"})).toBeVisible();
   await expect(page.getByRole("button",{name:"Propose original component"})).toBeDisabled();
   await expect(page.getByRole("button",{name:"Record review only"})).toBeDisabled();
@@ -60,7 +61,7 @@ test("a reviewed variant becomes normal editable Canvas objects with source prov
   });
   await page.goto("/");
   await page.getByRole("button", {name: "Production", exact: true}).click();
-  await page.getByRole("button", {name: "Distillation", exact: true}).click();
+  await openProductionTool(page, "Distillation");
   await page.getByLabel("Distillation review candidate", {exact: true}).selectOption(proposalId);
   const comparison = page.getByRole("region", { name: "Editable source roles" });
   await expect(comparison.getByRole("img")).toHaveCount(2);

@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 
 test("SplitExplanation is editable in all aspects, preserves objects and survives workspace switches", async ({ page }, testInfo) => {
@@ -34,8 +35,8 @@ test("SplitExplanation is editable in all aspects, preserves objects and survive
   await expect(header).toHaveText(`r${revision+1}`);
   await expect(page.getByRole("button", { name: "Update component", exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Production plan", exact: true }).click();
-  await page.getByRole("button", { name: "Components", exact: true }).click();
+  await openProductionTool(page, "Production plan");
+  await openProductionTool(page, "Components");
   await expect(layout).toHaveValue("split_explanation");
 
   await page.getByRole("button", { name: "Edit objects", exact: true }).click();

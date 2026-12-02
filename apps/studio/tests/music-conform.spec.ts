@@ -1,9 +1,10 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 
 async function savedMusicClock(page: import("@playwright/test").Page) {
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Production plan",exact:true}).click();
+  await openProductionTool(page, "Production plan");
   await page.getByLabel("Production governing clock").selectOption("music");
   await page.getByLabel("Music beat timestamps").fill("0.000\n6.000\n18.000\n30.000\n42.000");
   await page.getByRole("button",{name:"Use marked times in plan draft"}).click();

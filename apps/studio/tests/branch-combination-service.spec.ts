@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { writeFile } from "node:fs/promises";
 import { expect,test,type Page,type TestInfo } from "@playwright/test";
 import type { Change,Project } from "../src/types";
@@ -188,7 +189,7 @@ test("two real strategies produce a persisted inactive candidate, then editable 
     expect(opened.active_branch).toBe(created.id);
     const peerStyled=await peer.apply(await peer.project(source.id),{type:"update_canvas_style",scene_id:sceneId,node_id:nodeId,style:{...currentNode.style,fill:"#336699"}});
     await page.reload();await revision(page,peerStyled.revision);await button(page,"Production").click();
-    await page.getByLabel("Production working scene").selectOption(sceneId);await button(page,"Scoped changes").click();
+    await page.getByLabel("Production working scene").selectOption(sceneId);await openProductionTool(page, "Scoped changes");
     await button(page,"Preview undo").click();await button(page,"Apply undo as new revision").click();await revision(page,peerStyled.revision+1);
     const undone=await value.observe("existing undo is a new revision retaining independent peer style"),node=undone.scenes.find(s=>s.id===sceneId)!.nodes.find(n=>n.id===nodeId)!;
     expect(node.id).toBe(nodeId);expect(node.keyframes).toEqual(source.scenes.find(s=>s.id===sceneId)!.nodes.find(n=>n.id===nodeId)!.keyframes);

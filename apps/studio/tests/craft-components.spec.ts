@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 
 test("Two original craft layouts reflow as editable studies without evidence misrepresentation",async({page},testInfo)=>{
@@ -7,7 +8,7 @@ test("Two original craft layouts reflow as editable studies without evidence mis
   await page.getByRole("button",{name:"Add",exact:true}).click();
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene").selectOption({label:"Original craft study"});
-  await page.getByRole("button",{name:"Components",exact:true}).click();
+  await openProductionTool(page, "Components");
   await expect(page.getByRole("heading",{name:"Components",exact:true})).toBeFocused();
   await page.getByLabel("Component layout").selectOption("contrast_comparison");
   await expect(page.getByRole("heading",{name:"ContrastComparison",exact:true})).toBeVisible();
@@ -60,7 +61,7 @@ test("typographic focus and contrast remain editable through grouped motion, asp
   const open = async () => {
     await button("Production").click();
     await page.getByLabel("Production working scene", { exact: true }).selectOption({ label: "Authored typography" });
-    await button("Components").click();
+    await openProductionTool(page, "Components");
   };
   await open();
   await page.getByLabel("Component layout", { exact: true }).selectOption("typography_focus");
@@ -128,7 +129,7 @@ test("delivery Hero text reflows into visible original lines without rewriting t
   const open=async()=>{
     await button("Production").click();
     await page.getByLabel("Production working scene",{exact:true}).selectOption({label:"Original responsive copy"});
-    await button("Components").click();
+    await openProductionTool(page, "Components");
   };
   await open();
   await page.getByLabel("Component layout",{exact:true}).selectOption("product_hero_reveal");
@@ -182,7 +183,7 @@ test("an explicit library update preserves the authored Canvas override", async 
   const open = async () => {
     await button("Production").click();
     await page.getByLabel("Production working scene").selectOption({ label: "Versioned product reveal" });
-    await button("Components").click();
+    await openProductionTool(page, "Components");
   };
   await open();
   await expect(page.getByLabel("Component library version")).toHaveValue("1");

@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
@@ -111,7 +112,7 @@ async function finish(page:Page,info:TestInfo,service:ScopedChangeService,final:
 }
 const setup=(info:TestInfo)=>ScopedChangeService.create({databasePath:info.outputPath("service","studio.sqlite3"),desktopInvokeFixture:true});
 const target=(project:Project)=>{const scene=project.scenes.find(value=>value.renderer==="motion-canvas");if(!scene)throw new Error("No actual Motion Canvas fixture scene.");return scene;};
-async function open(page:Page,sceneId:string){await button(page,"Production").click();await button(page,"Native inspection").click();await page.getByLabel("Production working scene",{exact:true}).selectOption(sceneId);}
+async function open(page:Page,sceneId:string){await button(page,"Production").click();await openProductionTool(page, "Native inspection");await page.getByLabel("Production working scene",{exact:true}).selectOption(sceneId);}
 async function attach(page:Page,service:ScopedChangeService,project:Project){await service.attachFixturePage(page,project.id);await page.goto("/");}
 async function revision(page:Page,value:number){await expect(page.locator(".revision-chip").first()).toHaveText("r"+value);}
 async function saveSceneRecipe(page:Page,project:Project) {

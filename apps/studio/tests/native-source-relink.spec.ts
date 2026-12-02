@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
 import {readStudioProject} from "./support/scopedPaintMotionJourney";
 
@@ -7,7 +8,7 @@ test("Source relink never substitutes an incompatible browser-demo asset",async(
   await page.goto("/");
   await expect(page.locator(".sdk-chip")).toHaveText("Browser preview");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Native sources",exact:true}).click();
+  await openProductionTool(page, "Native sources");
   await expect(page.getByRole("heading",{name:"Native source capsules",exact:true})).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("combobox",{name:"Source capsule to save",exact:true})).toBeFocused();
@@ -23,8 +24,8 @@ test("Source relink never substitutes an incompatible browser-demo asset",async(
   await expect(panel.getByText("Saved source SHA-256",{exact:true})).toBeHidden();
   await identity.press("Enter");
   await expect(panel.getByText("Saved source SHA-256",{exact:true})).toBeVisible();
-  await page.getByRole("button",{name:"Production plan",exact:true}).click();
-  await page.getByRole("button",{name:"Native sources",exact:true}).click();
+  await openProductionTool(page, "Production plan");
+  await openProductionTool(page, "Native sources");
   await expect(panel.getByRole("button",{name:"Relink saved source",exact:true})).toHaveCount(0);
   const capsule=saved.production_design!.capsules.find(item=>
     saved.assets.some(asset=>asset.id===item.source_asset_id && asset.name==="native-demo.glb"))!;

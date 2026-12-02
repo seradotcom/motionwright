@@ -1,9 +1,10 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect,test } from "@playwright/test";
 
 test("versioned data-only evaluator records source-bound technical evidence but never passes human approval",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Evaluators",exact:true}).click();
+  await openProductionTool(page, "Evaluators");
   await expect(page.getByRole("heading",{name:"Creative evaluation",exact:true})).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button",{name:"Author recipe",exact:true})).toBeFocused();
@@ -34,7 +35,7 @@ test("versioned data-only evaluator records source-bound technical evidence but 
 test("evaluator cannot register executable source without owner declaration",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Evaluators",exact:true}).click();
+  await openProductionTool(page, "Evaluators");
   await page.getByLabel("Evaluator author declaration").fill(" ");
   await expect(page.getByRole("button",{name:"Register data-only evaluator"})).toBeDisabled();
   await expect(page.getByText(/Recipe validation/)).toContainText(/author declaration/i);
@@ -49,7 +50,7 @@ test("evaluator cannot register executable source without owner declaration",asy
 test("data-only evaluator import requires explicit owner rights",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Evaluators",exact:true}).click();
+  await openProductionTool(page, "Evaluators");
   const bundle={schema:"motionwright.creative-evaluator/1",
     id:"00000000-0000-4000-8000-000000000077",version:1,
     label:"Original imported scene assessment",purpose:"Review the authored original scene",

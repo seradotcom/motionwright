@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { CanvasNode, Change, Project } from "../src/types";
@@ -22,7 +23,7 @@ async function revision(page: Page, value: number) {
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 async function open(page: Page) {
-  await button(page, "Production").click(); await button(page, "Distillation").click();
+  await button(page, "Production").click(); await openProductionTool(page, "Distillation");
   await expect(label(page)).toBeVisible();
 }
 async function activeCopy(page: Page, project: Project, target: DistillationTarget) {

@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect,test } from "@playwright/test";
 import { mkdir,readFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -54,7 +55,7 @@ test("Spatial camera presets retain the original authored recipe and reopen both
     await service.attachFixturePage(page,prepared.id);await page.goto("/");
     await button(page,"Production").click();
     await page.getByRole("combobox",{name:"Production working scene",exact:true}).selectOption(scene.id);
-    await button(page,"Craft library").click();
+    await openProductionTool(page, "Craft library");
     const library=page.getByRole("region",{name:"Craft component library",exact:true});
     await library.getByLabel("Craft family").selectOption("camera");
     await library.getByRole("button",{name:/Arc reveal/}).click();

@@ -1,9 +1,10 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 
 async function openMusicPlan(page: import("@playwright/test").Page) {
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Production plan",exact:true}).click();
+  await openProductionTool(page, "Production plan");
   await page.getByLabel("Production governing clock").selectOption("music");
   await expect(page.getByRole("heading",{name:"Musical edit clock"})).toBeVisible();
   await expect(page.getByLabel("Selected audio fingerprint")).toContainText("5f5f5f5f");

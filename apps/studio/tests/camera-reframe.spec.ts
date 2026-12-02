@@ -1,9 +1,10 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
 
 test("Camera source controls refuse unsupported lens and unbounded movement",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Camera",exact:true}).click();
+  await openProductionTool(page, "Camera");
   await expect(page.getByRole("heading",{name:"Camera Reframe"})).toBeVisible();
   await expect(page.getByLabel("Start center X")).toBeVisible();
   await expect(page.getByLabel("End center X")).toBeVisible();
@@ -23,7 +24,7 @@ test("Camera author raw input persists through Production navigation and browser
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   const camera=async()=>{
     await button("Production").click();
-    await button("Camera").click();
+    await openProductionTool(page, "Camera");
     await expect(page.getByRole("heading",{name:"Camera Reframe"})).toBeVisible();
   };
   await camera();
@@ -45,7 +46,7 @@ test("Camera author raw input persists through Production navigation and browser
 test("silently failed Camera backup blocks canonical command without deleting author's bytes",async({page})=>{
   await page.goto("/");
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
-  await button("Production").click(); await button("Camera").click();
+  await button("Production").click(); await openProductionTool(page, "Camera");
   await page.evaluate(()=>{
     const original=Storage.prototype.setItem;
     Storage.prototype.setItem=function(key:string,value:string){
@@ -66,7 +67,7 @@ test("silently failed Camera backup blocks canonical command without deleting au
     return null;
   });
   expect(raw).not.toBeNull();
-  await page.reload(); await button("Production").click(); await button("Camera").click();
+  await page.reload(); await button("Production").click(); await openProductionTool(page, "Camera");
   await expect(page.getByLabel("End center X",{exact:true})).not.toHaveValue("974");
   await expect(page.getByLabel("Local Camera recovery copies")).toBeVisible();
 });
@@ -74,7 +75,7 @@ test("silently failed Camera backup blocks canonical command without deleting au
 test("Camera inspection preserves a recovered pending copy and never authorizes replay",async({page},info)=>{
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   const open=async()=>{
-    await button("Production").click();await button("Camera").click();
+    await button("Production").click();await openProductionTool(page, "Camera");
     await expect(page.getByRole("heading",{name:"Camera Reframe",exact:true})).toBeVisible();
   };
   await page.goto("/");await open();
@@ -129,7 +130,7 @@ test("saved camera movement follows the shared playhead in Canvas and Program wh
   const sourceLeft = await node.evaluate(element => (element as HTMLElement).style.left);
   await button("Production").click();
   await page.getByLabel("Production working scene", { exact: true }).selectOption({ label: "Shared camera source" });
-  await button("Camera").click();
+  await openProductionTool(page, "Camera");
   for (const [label, value] of [["Start center X", "900"], ["Start center Y", "500"], ["End center X", "980"],
     ["End center Y", "540"], ["Camera duration frames", "60"]] as const)
     await page.getByLabel(label, { exact: true }).fill(value);

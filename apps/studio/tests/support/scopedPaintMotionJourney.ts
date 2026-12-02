@@ -1,3 +1,4 @@
+import { openProductionTool } from "./productionTools";
 import { expect, type Page } from "@playwright/test";
 import type { CanvasKeyframe, CanvasNode, Project } from "../../src/types";
 
@@ -5,7 +6,7 @@ export const proposalButton = (page: Page, name: string) => page.getByRole("butt
 export async function openPaintMotionProposal(page: Page, sceneId: string) {
   await proposalButton(page, "Production").click();
   await page.getByLabel("Production working scene").selectOption(sceneId);
-  await proposalButton(page, "Scoped changes").click();
+  await openProductionTool(page, "Scoped changes");
 }
 export async function readStudioProject(page: Page): Promise<Project> {
   const revision = page.locator(".command-bar .revision-chip");

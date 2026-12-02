@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { fixtureProject } from "../src/fixture";
@@ -29,7 +30,7 @@ test("measured output editing retains independent formats and explicit axes on t
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene",{exact:true}).selectOption(scene.id);
-  await page.getByRole("button",{name:"Measured data",exact:true}).click();
+  await openProductionTool(page, "Measured data");
   await page.getByLabel("Measured output to edit",{exact:true}).selectOption(counterId);
   await expect(page.getByLabel("Measured Canvas node",{exact:true})).toBeDisabled();
   await page.getByLabel("Measured output kind",{exact:true}).selectOption("label");
@@ -48,8 +49,8 @@ test("measured output editing retains independent formats and explicit axes on t
   await expect(page.getByRole("button",{name:"Update measured output",exact:true})).toBeDisabled();
   await page.getByLabel("Measured output to edit",{exact:true}).selectOption(barId);
   await expect(page.getByLabel("Measured axis minimum",{exact:true})).toHaveValue("-");
-  await page.getByRole("button",{name:"Production plan",exact:true}).click();
-  await page.getByRole("button",{name:"Measured data",exact:true}).click();
+  await openProductionTool(page, "Production plan");
+  await openProductionTool(page, "Measured data");
   await expect(page.getByLabel("Measured axis minimum",{exact:true})).toHaveValue("-");
   await page.getByLabel("Measured axis minimum",{exact:true}).fill("0");
   await page.getByLabel("Measured datum row",{exact:true}).selectOption("duration");
@@ -108,7 +109,7 @@ test("a verified source revision previews a wider measured value before committi
   await page.goto("/");
   await page.getByRole("button", {name:"Production", exact:true}).click();
   await page.getByLabel("Production working scene", {exact:true}).selectOption(scene.id);
-  await page.getByRole("button", {name:"Measured data", exact:true}).click();
+  await openProductionTool(page, "Measured data");
   await page.getByLabel("Measured table", {exact:true}).selectOption(tableId);
   await page.getByLabel("Measured source asset", {exact:true}).selectOption(nextAsset);
   const preview = page.getByRole("region", {name:"Measured source revision preview", exact:true});

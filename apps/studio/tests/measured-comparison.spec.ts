@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {createHash} from "node:crypto";
 import {expect,test} from "@playwright/test";
 import {fixtureProject} from "../src/fixture";
@@ -37,7 +38,7 @@ test("measured comparison stages and saves the exact source-bound bar ratios as 
   await page.goto("/");
   await button(page,"Production").click();await page.getByLabel("Production working scene").selectOption(scene.id);
   const base=await readStudioProject(page);
-  await button(page,"Craft library").click();await page.getByLabel("Craft family").selectOption("data");
+  await openProductionTool(page, "Craft library");await page.getByLabel("Craft family").selectOption("data");
   await page.getByRole("button",{name:/^Measured state comparison/}).click();await button(page,"Open authoring editor").click();
   await page.locator("summary").filter({hasText:/^Measured state comparison$/}).click();
   await page.getByLabel("Before state",{exact:true}).selectOption(uuid(830));
@@ -79,7 +80,7 @@ test("a retained measured comparison refuses a changed source unit after browser
   const retained=await readComparisonDraft(page,base,scene.id);
   expect(retained.draft.recipeSource).toEqual({kind:"measured_comparison",revision:base.revision});
   expect(await readStudioProject(page)).toEqual(base);
-  await button(page,"Measured data").click();
+  await openProductionTool(page, "Measured data");
   await page.getByLabel("Measured table",{exact:true}).selectOption(tableId);
   await page.getByLabel("Measured source asset",{exact:true}).selectOption(nextAssetId);
   await page.getByLabel("Measured source file verification",{exact:true}).setInputFiles({
@@ -115,7 +116,7 @@ test("Series reveal uses every original dated measurement and one exact reversib
   await button(page,"Production").click();
   await page.getByLabel("Production working scene",{exact:true}).selectOption(scene.id);
   const base=await readStudioProject(page);
-  await button(page,"Craft library").click();await page.getByLabel("Craft family",{exact:true}).selectOption("data");
+  await openProductionTool(page, "Craft library");await page.getByLabel("Craft family",{exact:true}).selectOption("data");
   await page.getByRole("button",{name:/^Series reveal/}).click();await button(page,"Open authoring editor").click();
   const editor=page.getByRole("region",{name:"Creative production workstation",exact:true});
   const summary=editor.locator("summary:visible").filter({hasText:/^Measured series reveal$/});

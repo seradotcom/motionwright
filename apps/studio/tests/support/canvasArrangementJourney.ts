@@ -1,3 +1,4 @@
+import { openProductionTool } from "./productionTools";
 import { expect, type Page } from "@playwright/test";
 import { proposalButton as button, readStudioProject } from "./scopedPaintMotionJourney";
 import type { Project } from "../../src/types";
@@ -36,7 +37,7 @@ export async function createArrangementScene(page: Page) {
   const source = await readStudioProject(page), scene = source.scenes.find(item => item.name === name)!;
   await button(page, "Production").click();
   await page.getByLabel("Production working scene", { exact: true }).selectOption(scene.id);
-  await button(page, "Camera").click();
+  await openProductionTool(page, "Camera");
   for (const [label,value] of [["Start center X","960"],["Start center Y","540"],["End center X","978"],
     ["End center Y","548"],["Camera duration frames","90"]])
     await page.getByLabel(label, { exact: true }).fill(value);

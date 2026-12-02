@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -30,7 +31,7 @@ test("Camera reframe keeps raw input, commits twice and reopens exact SQLite Pro
   const open=async()=>{
     await button(page,"Production").click();
     await page.getByLabel("Production working scene",{exact:true}).selectOption({value:scene.id});
-    await button(page,"Camera").click();
+    await openProductionTool(page, "Camera");
     await expect(page.getByRole("heading",{name:"Camera Reframe",exact:true})).toBeVisible();
   };
   await open();
@@ -120,7 +121,7 @@ test("Camera unconfirmed response cannot replay a real SQLite mutation",async({p
   await service.attachFixturePage(page,initial.id);await page.goto("/");
   await button(page,"Production").click();
   await page.getByLabel("Production working scene",{exact:true}).selectOption({value:scene.id});
-  await button(page,"Camera").click();
+  await openProductionTool(page, "Camera");
   await expect(page.getByRole("heading",{name:"Camera Reframe"})).toBeVisible();
   service.invoke=async <T=unknown>(command:string,args:Record<string,unknown>={}):Promise<T>=>{
     const result=await original<T>(command,args);
@@ -160,9 +161,9 @@ test("Camera unconfirmed response cannot replay a real SQLite mutation",async({p
   expect(responses).toHaveLength(1);
   expect("ok" in responses[0].payload&&responses[0].payload.ok).toBe(true);
   await button(page,"Brief").click();await button(page,"Production").click();
-  await button(page,"Camera").click();
+  await openProductionTool(page, "Camera");
   expect(applyRequests(service)).toHaveLength(1);
-  await page.reload();await button(page,"Production").click();await button(page,"Camera").click();
+  await page.reload();await button(page,"Production").click();await openProductionTool(page, "Camera");
   await expect(camera(page)).toHaveValue(String(accepted));
   const reloadedCopy=await readRecovery();
   await info.attach("camera-lost-reply-persistent-unknown",{
@@ -239,7 +240,7 @@ test("Camera unconfirmed response cannot replay a real SQLite mutation",async({p
   async function openCamera(page: Page, sceneId: string) {
     await button(page, "Production").click();
     await page.getByLabel("Production working scene", { exact: true }).selectOption({ value: sceneId });
-    await button(page, "Camera").click();
+    await openProductionTool(page, "Camera");
     await expect(page.getByRole("heading", { name: "Camera Reframe", exact: true })).toBeVisible();
   }
 
@@ -1003,7 +1004,7 @@ test("Camera detail and return retains v3 controls and exact context through act
     await service.attachFixturePage(page,base.id);await page.goto("/");
     const open=async()=>{
       await button(page,"Production").click();await page.getByLabel("Production working scene",{exact:true}).selectOption(sceneId);
-      await button(page,"Camera").click();await expect(page.getByRole("heading",{name:"Camera Reframe",exact:true})).toBeVisible();
+      await openProductionTool(page, "Camera");await expect(page.getByRole("heading",{name:"Camera Reframe",exact:true})).toBeVisible();
     };
     await open();
     await page.getByLabel("Camera movement",{exact:true}).selectOption("detail");

@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -25,7 +26,7 @@ async function openBrief(page: Page) {
 
 async function openPlan(page: Page) {
   await button(page, "Production").click();
-  await button(page, "Production plan").click();
+  await openProductionTool(page, "Production plan");
   await expect(page.getByRole("heading", { name: "Production plan", exact: true })).toBeVisible();
   return page.locator(".production-plan");
 }

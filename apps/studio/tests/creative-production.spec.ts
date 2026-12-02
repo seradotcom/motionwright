@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
@@ -28,7 +29,7 @@ test("creative workstation adds an editable component and commits a scoped propo
   await page.getByRole("button",{name:"9:16",exact:true}).click();
   await expect(page.getByRole("img",{name:/ProductHeroReveal 9:16/})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath("production-hero-portrait.png"),fullPage:true});
-  await page.getByRole("button",{name:"Scoped changes",exact:true}).press("Enter");
+  await openProductionTool(page, "Scoped changes", "keyboard");
   await expect(page.getByRole("heading",{name:"Scoped changes",exact:true})).toBeFocused();
   await page.keyboard.press("Tab");
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest(".production-patch")))).toBe(true);
@@ -62,7 +63,7 @@ test("creative workstation adds an editable component and commits a scoped propo
   await page.getByRole("button",{name:"Apply as one revision",exact:true}).click();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${revision+1}`);
   await expect(page.getByRole("button",{name:"Apply as one revision",exact:true})).toBeDisabled();
-  await page.getByRole("button",{name:"Components",exact:true}).click();
+  await openProductionTool(page, "Components");
   await page.getByLabel("Hero accent").fill("#D9A46E");
   await page.getByRole("button",{name:"Update component",exact:true}).click();
   await page.getByRole("button",{name:"Edit objects",exact:true}).click();
@@ -92,7 +93,7 @@ test("native inspection never substitutes editorial thumbnails for missing nativ
   const revision = page.locator(".command-bar .revision-chip");
   const currentRevision = await revision.innerText();
 
-  await page.getByRole("button",{name:"Native inspection",exact:true}).press("Enter");
+  await openProductionTool(page, "Native inspection", "keyboard");
   const inspection = page.getByRole("heading",{name:"Native frame inspection",exact:true});
   await expect(inspection).toBeFocused();
   const openRender = page.getByRole("button",{name:"Open Deliver and render preview",exact:true});
@@ -126,7 +127,7 @@ test("applied scoped changes can be inspected and undone without rewinding the p
   await page.getByLabel("Production working scene").selectOption({label:"Undo study"});
   await page.getByRole("button",{name:"Add to scene",exact:true}).click();
   await expect(page.getByRole("button",{name:"Update component",exact:true})).toBeVisible();
-  await page.getByRole("button",{name:"Scoped changes",exact:true}).click();
+  await openProductionTool(page, "Scoped changes");
   await page.getByLabel("Patch target object").selectOption({label:"ProductHeroReveal / body"});
   const original=await page.getByLabel("Patch replacement text").inputValue();
   await page.getByLabel("Patch replacement text").fill("A reversible editorial line.");

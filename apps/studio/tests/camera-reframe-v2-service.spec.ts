@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -51,7 +52,7 @@ test("saved Manim v2 Camera preserves its authored pair through raw recovery, tw
     const open=async()=>{
       await button(page,"Production").click();
       await page.getByLabel("Production working scene",{exact:true}).selectOption({value:sceneId});
-      await button(page,"Camera").click();
+      await openProductionTool(page, "Camera");
       await expect(page.getByRole("heading",{name:"Camera Reframe",exact:true})).toBeVisible();
     };
     const endX=page.getByLabel("End center X",{exact:true});

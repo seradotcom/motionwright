@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
 
 test("StepSequence is an editable persisted native procedure card across 16:9, 9:16, 1:1",async({page},testInfo)=>{
@@ -35,8 +36,8 @@ test("StepSequence is an editable persisted native procedure card across 16:9, 9
   expect(Number.isInteger(before)).toBe(true);
   await page.getByRole("button",{name:"Add to scene",exact:true}).click();
   await expect(header).toHaveText("r"+(before+1));
-  await page.getByRole("button",{name:"Production plan",exact:true}).click();
-  await page.getByRole("button",{name:"Components",exact:true}).click();
+  await openProductionTool(page, "Production plan");
+  await openProductionTool(page, "Components");
   await expect(layout).toHaveValue("step_sequence");
   await page.getByRole("button",{name:"Edit objects",exact:true}).click();
   await expect(page.getByRole("button",{name:"Canvas object StepSequence / headline",exact:true}))
@@ -69,7 +70,7 @@ test("delivery StepSequence preserves its original index and disclosure while re
   const open=async()=>{
     await button("Production").click();
     await page.getByLabel("Production working scene",{exact:true}).selectOption({label:"Original step variant"});
-    await button("Components").click();
+    await openProductionTool(page, "Components");
   };
   await open();
   await page.getByLabel("Component layout",{exact:true}).selectOption("step_sequence");

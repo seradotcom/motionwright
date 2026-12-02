@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
@@ -482,7 +483,7 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
     };
     await page.reload(); await revision(page, arranged.revision);
     await button(page, "Production").click();
-    await button(page, "Craft library").click();
+    await openProductionTool(page, "Craft library");
     const library = page.getByRole("region", { name: "Craft component library", exact: true });
     await library.getByRole("button", { name: /Transition tail/ }).click();
     await button(library, "Open authoring editor").click();

@@ -1,9 +1,10 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 
 test("identity intake focuses the registry and requires an imported declaration", async ({page}) => {
   await page.goto("/");
   await page.getByRole("button", {name:"Production",exact:true}).click();
-  await page.getByRole("button", {name:"Identity & consent",exact:true}).click();
+  await openProductionTool(page, "Identity & consent");
   await expect(page.getByRole("heading", {name:"Identity and consent",exact:true})).toBeFocused();
   await expect(page.getByText("No identity sources are registered.")).toBeVisible();
   await page.keyboard.press("Tab");

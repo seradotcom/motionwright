@@ -1,9 +1,10 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test, type Page } from "@playwright/test";
 
 async function sourceReview(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Production", exact: true }).click();
-  await page.getByRole("button", { name: "Native sources", exact: true }).click();
+  await openProductionTool(page, "Native sources");
   await page.getByRole("combobox", { name: "Imported source asset" }).selectOption({ label: "native-demo.glb" });
   await page.getByRole("button", { name: "Attach source to scene" }).click();
   const panel = page.getByRole("region", { name: "Native per-property fidelity review", exact: true });
@@ -38,8 +39,8 @@ test("one native source retains bytes across a complete property review and late
   await panel.getByLabel("Native property loss note", { exact: true }).fill("An updated loss note in the retained review.");
   await panel.getByRole("button", { name: "Update property in review", exact: true }).click();
   await panel.getByRole("button", { name: "Remove property from review geometry.mesh", exact: true }).click();
-  await page.getByRole("button", { name: "Production plan", exact: true }).click();
-  await page.getByRole("button", { name: "Native sources", exact: true }).click();
+  await openProductionTool(page, "Production plan");
+  await openProductionTool(page, "Native sources");
   await expect(records).toContainText("Removed in draft");
   await expect(losses).toContainText("The original GLB camera focal length remains in its source editor.");
   await panel.getByRole("button", { name: "Save property review", exact: true }).click();

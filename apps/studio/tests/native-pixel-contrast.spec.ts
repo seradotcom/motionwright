@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect,test,type Page } from "./support/selectedSyntheticProject";
 import {fixtureBootstrap} from "../src/fixture";
 import type { Page as RecipeFixturePage } from "@playwright/test";
@@ -127,12 +128,12 @@ async function syntheticNativeRender(page:Page,first:string,second:string){
   await page.getByRole("button",{name:"Render native segments"}).click();
   await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Pixel contrast",exact:true}).click();
+  await openProductionTool(page, "Pixel contrast");
 }
 test("browser demo without native source never fabricates visual metrics",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Pixel contrast",exact:true}).press("Enter");
+  await openProductionTool(page, "Pixel contrast", "keyboard");
   await expect(page.getByRole("heading",{name:"Native pixel contrast",exact:true})).toBeFocused();
   await expect(page.getByRole("heading",{name:"No current native frame grant"})).toBeVisible();
   await expect(page.getByLabel("Measured source-pixel contrast")).toHaveCount(0);
