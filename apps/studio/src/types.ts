@@ -541,7 +541,11 @@ export interface MotionCanvasProjectionPreflight {
   deliverable_id: string;
   verdict: "projection_ready" | "unsupported";
   reason: string | null;
-  repair_target?: { scene_id: string; node_id: string } | null;
+  repair_target?: {
+    scene_id: string;
+    node_id: string;
+    cause?: { kind: "safe_area" } | { kind: "opacity_key"; at: RationalTime };
+  } | null;
   segment_count: number;
   total_frames: number;
   within_mlt_observation_budget?: boolean | null;

@@ -16,7 +16,8 @@ interface RecipeFixtureRequest {
 async function installRecipeAuthoringFixture(page: RecipeFixturePage, repair?: { sceneId: string; nodeId: string }) {
   await page.exposeFunction("__MW_RECIPE_FIXTURE_APPLY__", async (source: RecipeFixtureProject, request: RecipeFixtureRequest) => {
     const change = request.change;
-    const changesRepairLayer = repair && change?.type === "transform_canvas_node"
+    const changesRepairLayer = repair
+      && (change?.type === "transform_canvas_node" || change?.type === "set_canvas_keyframe")
       && change.scene_id === repair.sceneId && change.node_id === repair.nodeId;
     if (request.project_id !== source.id || request.generation !== source.generation || request.revision !== source.revision
         || request.effect_grant !== "synthetic-recipe-only" || !change
@@ -126,6 +127,7 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
 });
 
 test("unsupported Film projection prevents native dispatch for unchanged inputs", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
   const profile = boot.project.deliverables[1];
@@ -134,11 +136,14 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   const repair = { sceneId: sceneToRepair.id, nodeId: layerToRepair.id };
   layerToRepair.x = 0;
   layerToRepair.name = "EditorialSafeAreaLayerRequiringPlacementReviewInPortraitFrame";
+  const opacityAt = { num: "4", den: "5" };
+  layerToRepair.keyframes = layerToRepair.keyframes.filter(key => key.property !== "opacity");
+  layerToRepair.keyframes.push({ at: opacityAt, property: "opacity", value: 0.22, interpolation: "linear" });
   profile.included_scene_ids = boot.project.scenes
     .filter(scene => scene.renderer === "motion-canvas")
     .map(scene => scene.id);
   await installRecipeAuthoringFixture(page, repair);
-  await page.addInitScript(({ initial, sceneId, nodeId, expectedProfileId }) => {
+  await page.addInitScript(({ initial, sceneId, nodeId, expectedProfileId, opacityAt }) => {
     const runtime = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
     };
@@ -150,7 +155,12 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
             && recipeRequest.project_id === initial.project.id && recipeRequest.generation === initial.project.generation
             && recipeRequest.revision === initial.project.revision) return { token: "synthetic-recipe-only" };
         if (command === "apply_change" && (recipeRequest?.change?.type === "set_delivery_recipe"
-            || recipeRequest?.change?.type === "transform_canvas_node")) {
+            || recipeRequest?.change?.type === "transform_canvas_node" || recipeRequest?.change?.type === "set_canvas_keyframe")) {
+          if (recipeRequest.change.type === "set_canvas_keyframe") {
+            const key = recipeRequest.change.keyframe;
+            if (key.property !== "opacity" || key.at.num !== opacityAt.num || key.at.den !== opacityAt.den
+              || key.value !== 1 || key.interpolation !== "linear") throw new Error("Film repair changed the wrong key.");
+          }
           const apply = (window as unknown as { __MW_RECIPE_FIXTURE_APPLY__: (source: RecipeFixtureProject, request: RecipeFixtureRequest) => Promise<RecipeFixtureProject> }).__MW_RECIPE_FIXTURE_APPLY__;
           initial.project = await apply(initial.project, recipeRequest);
           return structuredClone(initial.project);
@@ -170,13 +180,18 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
           const source = { project_resource: "project:" + request.project_id,
             generation: request.generation, revision: request.revision, deliverable_id: request.deliverable_id };
           const layer = initial.project.scenes.find(scene => scene.id === sceneId)?.nodes.find(node => node.id === nodeId);
-          if (layer?.x === 120) return { ...source, verdict: "projection_ready", reason: null,
+          const opacityRepair = layer?.x === 120;
+          const key = layer?.keyframes.find(item => item.property === "opacity"
+            && item.at.num === opacityAt.num && item.at.den === opacityAt.den);
+          if (opacityRepair && key?.value === 1) return { ...source, verdict: "projection_ready", reason: null,
             segment_count: 1, total_frames: 384, segments: [{ segment_id: "synthetic-verified-cut", frame_count: 384, scene_ids: [sceneId] }] };
           return {
             ...source,
             verdict: "unsupported",
-            reason: `Layer "${layer?.name ?? "Unknown"}" crosses the safe area. Move the layer or adjust the scene framing.`,
-            repair_target: { scene_id: sceneId, node_id: nodeId },
+            reason: opacityRepair ? "The saved layer has a partial opacity key."
+              : `Layer "${layer?.name ?? "Unknown"}" crosses the safe area. Move the layer or adjust the scene framing.`,
+            repair_target: { scene_id: sceneId, node_id: nodeId,
+              cause: opacityRepair ? { kind: "opacity_key", at: opacityAt } : { kind: "safe_area" } },
             segment_count: 0,
             total_frames: 0,
             segments: [],
@@ -185,7 +200,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
         throw new Error("Native render must not be dispatched by preflight");
       },
     };
-  }, { initial: boot, ...repair, expectedProfileId: profile.id });
+  }, { initial: boot, ...repair, expectedProfileId: profile.id, opacityAt });
 
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
@@ -205,8 +220,10 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await expect(target.locator("dt")).toHaveText(["Layer", "Scene"]);
   await expect(target.locator("dd")).toHaveText([layerToRepair.name, sceneToRepair.name]);
   const reason = `Layer "${layerToRepair.name}" crosses the safe area. Move the layer or adjust the scene framing.`;
-  await expect(report).toHaveAccessibleDescription(reason);
-  await expect(render).toHaveAccessibleDescription(reason);
+  const safeAreaMessage = "This layer extends outside the output profile's safe area.";
+  await expect(report.getByText(safeAreaMessage, { exact: true })).toBeVisible();
+  await expect(report).not.toHaveAttribute("aria-describedby");
+  await expect(render).toHaveAccessibleDescription(safeAreaMessage);
   const detailText = report.locator("details").getByText(reason, { exact: true });
   await expect(detailText).toBeHidden();
   const details = report.getByText("Projection details", { exact: true });
@@ -266,8 +283,31 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await expect(render).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath("film-repair-return-390.png") });
   await checkFilm.press("Enter");
-  await expect(report).toContainText("384 planned frames at r" + (savedRevision + 1));
+  await expect(report).toContainText("Film requires 0% or 100% at opacity keyframes.");
+  await expect(render).toBeDisabled();
+  await report.getByRole("button", { name: "Edit opacity key in Canvas" }).press("Enter");
+  const value = page.getByRole("combobox", { name: "Opacity key value" });
+  const saveKey = page.getByRole("button", { name: "Save opacity key" });
+  const previewTime = page.getByRole("slider", { name: "Motion playhead" });
+  await expect(value).toBeFocused();
+  await expect(value).toBeInViewport({ ratio: 1 });
+  await expect(value).toHaveValue("0.22");
+  await expect(saveKey).toBeDisabled();
+  await page.screenshot({ path: testInfo.outputPath("film-opacity-key-390.png") });
   await expect(revision).toHaveText("r" + (savedRevision + 1));
+  await previewTime.press("Home");
+  await expect(previewTime).toHaveValue("0");
+  await expect(page.getByText("Keyframe time 4/5 s", { exact: true })).toBeVisible();
+  await expect(value).toHaveValue("0.22");
+  await value.selectOption("1");
+  await saveKey.press("Enter");
+  await expect(revision).toHaveText("r" + (savedRevision + 2));
+  await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
+  await expect(checkFilm).toBeFocused();
+  await expect(render).toBeDisabled();
+  await checkFilm.press("Enter");
+  await expect(report).toContainText("384 planned frames at r" + (savedRevision + 2));
+  await expect(revision).toHaveText("r" + (savedRevision + 2));
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   await expect(page.getByRole("button", { name: "Back to Render", exact: true })).toHaveCount(0);
 });
