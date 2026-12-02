@@ -72,6 +72,41 @@ export const narrativeEditingSource = (project: Project): NarrativeEditSource =>
 export const emptyNarrativeEditing = (): NarrativeEditingState => ({ version: 1, bindings: [], relations: [], minimum_holds: [],
   script: null, last_reorder: null, timing_proposals: [] });
 export const narrativeEditingState = (project: Pick<Project, "narrative">) => project.narrative.editing ?? emptyNarrativeEditing();
+export function protectedNarrativeCutFindings(
+  narrative: Project["narrative"],
+  includedSceneIds: readonly string[],
+): {beatId: string; kind: "unmapped" | "omitted" | "partial"}[] {
+  const selected = new Set(includedSceneIds);
+  const protectedIds = new Set(narrative.protected_sections.map(section => section.beat_id));
+  const coverage = new Map<string, {retained: boolean; omitted: boolean}>();
+  for (const binding of narrative.editing?.bindings ?? []) {
+    if (!protectedIds.has(binding.beat_id)) continue;
+    const status = coverage.get(binding.beat_id) ?? {retained: false, omitted: false};
+    if (!selected.size || selected.has(binding.target.scene_id)) status.retained = true;
+    else status.omitted = true;
+    coverage.set(binding.beat_id, status);
+  }
+  const findings: ReturnType<typeof protectedNarrativeCutFindings> = [];
+  for (const beatId of protectedIds) {
+    const status = coverage.get(beatId);
+    if (!status) findings.push({beatId, kind: "unmapped"});
+    else if (!status.retained) findings.push({beatId, kind: "omitted"});
+    else if (status.omitted) findings.push({beatId, kind: "partial"});
+  }
+  return findings;
+}
+
+export function assertProtectedNarrativeCut(
+  narrative: Project["narrative"],
+  includedSceneIds: readonly string[],
+): void {
+  const missing = protectedNarrativeCutFindings(narrative, includedSceneIds)
+    .find(finding => finding.kind === "omitted");
+  if (missing) {
+    throw new Error(`This cut omits every scene bound to protected narrative beat ${missing.beatId}.`);
+  }
+}
+
 export function narrativeEditChange(project: Project, edit: NarrativeEdit): NarrativeEditingChange {
   if (!Number.isSafeInteger(project.revision) || project.revision < 0) throw new Error("The current revision cannot be represented exactly.");
   return { type: "edit_narrative", expected: narrativeEditingSource(project), edit };

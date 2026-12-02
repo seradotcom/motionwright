@@ -3352,7 +3352,12 @@ pub fn build_motion_canvas_segments(
     deliverable_id: Uuid,
     options: &FilmBuildOptions,
 ) -> NativeResult<Vec<MotionCanvasSegment>> {
-    build_motion_canvas_segments_inner(project, deliverable_id, options, true)
+    build_motion_canvas_segments_inner(
+        project,
+        deliverable_id,
+        options,
+        MotionCanvasPlanning::Build,
+    )
 }
 
 /// Pure planning for callers that must inspect original receipts before new
@@ -3362,14 +3367,35 @@ pub(crate) fn plan_motion_canvas_segments(
     deliverable_id: Uuid,
     options: &FilmBuildOptions,
 ) -> NativeResult<Vec<MotionCanvasSegment>> {
-    build_motion_canvas_segments_inner(project, deliverable_id, options, false)
+    build_motion_canvas_segments_inner(project, deliverable_id, options, MotionCanvasPlanning::Plan)
+}
+
+/// Reproduce a previously rendered Film for comparison with its original evidence.
+pub(crate) fn rebuild_saved_motion_canvas_segments(
+    project: &Project,
+    deliverable_id: Uuid,
+    options: &FilmBuildOptions,
+) -> NativeResult<Vec<MotionCanvasSegment>> {
+    build_motion_canvas_segments_inner(
+        project,
+        deliverable_id,
+        options,
+        MotionCanvasPlanning::Readback,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MotionCanvasPlanning {
+    Build,
+    Plan,
+    Readback,
 }
 
 fn build_motion_canvas_segments_inner(
     project: &Project,
     deliverable_id: Uuid,
     options: &FilmBuildOptions,
-    guard_full_selection: bool,
+    planning: MotionCanvasPlanning,
 ) -> NativeResult<Vec<MotionCanvasSegment>> {
     project
         .validate()
@@ -3387,8 +3413,12 @@ fn build_motion_canvas_segments_inner(
         .iter()
         .find(|profile| profile.id == deliverable_id)
         .ok_or_else(|| invalid("Deliverable profile not found"))?;
+    if planning != MotionCanvasPlanning::Readback {
+        motionwright_domain::validate_protected_narrative_cut(&project.narrative, deliverable)
+            .map_err(|error| contract("Deliverable narrative cut", error))?;
+    }
     let runs = motion_canvas_runs(project, deliverable)?;
-    if guard_full_selection {
+    if planning == MotionCanvasPlanning::Build {
         let scene_ids = runs
             .iter()
             .flat_map(|run| run.iter().map(|scene| scene.id))
@@ -8698,6 +8728,55 @@ mod tests {
             }
             other => panic!("expected text subject, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn protected_beat_blocks_new_film_and_preserves_original_film_readback() {
+        let mut project = fixture_project();
+        let profile_id = project.deliverables[0].id;
+        let omitted = project.scenes[0].id;
+        project.deliverables[0].included_scene_ids = vec![project.scenes[1].id];
+        project
+            .apply_change(&Change::AddNarrativeBeat {
+                label: "Necessary premise".into(),
+                objective: "Keep the cause".into(),
+                audience_takeaway: String::new(),
+                claim_ids: vec![],
+                preferred_duration: None,
+            })
+            .unwrap();
+        let options = fixture_options(&project);
+        let original = plan_motion_canvas_segments(&project, profile_id, &options).unwrap();
+        let beat_id = project.narrative.beats.last().unwrap().id;
+        project
+            .narrative
+            .protected_sections
+            .push(motionwright_domain::ProtectedSection {
+                beat_id,
+                reason: "The payoff depends on it".into(),
+            });
+        project.narrative.editing = Some(motionwright_domain::NarrativeEditingState {
+            bindings: vec![motionwright_domain::NarrativeRealizationBinding {
+                id: Uuid::now_v7(),
+                beat_id,
+                target: motionwright_domain::NarrativeRealizationTarget::Scene {
+                    scene_id: omitted,
+                },
+            }],
+            ..Default::default()
+        });
+
+        project.validate().unwrap();
+        for failure in [
+            build_motion_canvas_segments(&project, profile_id, &options).unwrap_err(),
+            plan_motion_canvas_segments(&project, profile_id, &options).unwrap_err(),
+        ] {
+            assert!(failure.to_string().contains(&beat_id.to_string()));
+        }
+        assert_eq!(
+            rebuild_saved_motion_canvas_segments(&project, profile_id, &options).unwrap(),
+            original
+        );
     }
 
     #[test]

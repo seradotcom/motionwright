@@ -49,6 +49,21 @@ pub fn build_hyperframes_source(
     project: &Project,
     deliverable_id: Uuid,
 ) -> NativeResult<Composition> {
+    project_hyperframes_source(project, deliverable_id, false)
+}
+
+pub(crate) fn rebuild_saved_hyperframes_source(
+    project: &Project,
+    deliverable_id: Uuid,
+) -> NativeResult<model::CompiledSource> {
+    model::compile(&project_hyperframes_source(project, deliverable_id, true)?)
+}
+
+fn project_hyperframes_source(
+    project: &Project,
+    deliverable_id: Uuid,
+    readback: bool,
+) -> NativeResult<Composition> {
     project
         .validate()
         .map_err(|_| unsupported("HyperFrames requires a valid saved Project"))?;
@@ -57,6 +72,10 @@ pub fn build_hyperframes_source(
         .iter()
         .find(|d| d.id == deliverable_id)
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "HyperFrames source profile not found"))?;
+    if !readback {
+        motionwright_domain::validate_protected_narrative_cut(&project.narrative, profile)
+            .map_err(|error| unsupported(&error.to_string()))?;
+    }
     if profile.width as u64 * 1080 != profile.height as u64 * 1920
         || profile.captions
         || profile.burn_in_captions

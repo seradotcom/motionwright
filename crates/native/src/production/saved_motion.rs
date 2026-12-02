@@ -423,7 +423,11 @@ impl ProductionCoordinator {
             ));
         }
         let base = context.source;
-        let segments = plan_motion_canvas_segments(project, deliverable_id, &base.options)?;
+        let segments = crate::film::rebuild_saved_motion_canvas_segments(
+            project,
+            deliverable_id,
+            &base.options,
+        )?;
         let total = segments.iter().try_fold(0_u64, |total, segment| {
             total
                 .checked_add(segment.frame_count)

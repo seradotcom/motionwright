@@ -340,6 +340,39 @@ pub fn validate_delivery_text_sources_for_scene(
     Ok(())
 }
 
+/// Reject a cut only when all known realizations of a protected beat are omitted.
+pub fn validate_protected_narrative_cut(
+    narrative: &crate::Narrative,
+    profile: &DeliverableProfile,
+) -> Result<()> {
+    let Some(editing) = &narrative.editing else {
+        return Ok(());
+    };
+    if profile.included_scene_ids.is_empty() || narrative.protected_sections.is_empty() {
+        return Ok(());
+    }
+    let included: HashSet<_> = profile.included_scene_ids.iter().copied().collect();
+    let mut bound = HashSet::new();
+    let mut retained = HashSet::new();
+    for binding in &editing.bindings {
+        bound.insert(binding.beat_id);
+        if included.contains(&binding.target.scene_id()) {
+            retained.insert(binding.beat_id);
+        }
+    }
+    if let Some(section) = narrative
+        .protected_sections
+        .iter()
+        .find(|section| bound.contains(&section.beat_id) && !retained.contains(&section.beat_id))
+    {
+        return Err(DomainError::Locked(format!(
+            "this cut omits every scene bound to protected narrative beat {}",
+            section.beat_id
+        )));
+    }
+    Ok(())
+}
+
 pub fn validate_delivery_text_sources(
     project: &Project,
     profile: &DeliverableProfile,
@@ -1058,6 +1091,7 @@ pub fn caption_sidecar(project: &Project, profile_id: Uuid) -> Result<CaptionSid
         .iter()
         .find(|candidate| candidate.id == profile_id)
         .ok_or_else(|| DomainError::NotFound(format!("deliverable:{profile_id}")))?;
+    validate_protected_narrative_cut(&project.narrative, profile)?;
     validate_localized_voice_authority(project, profile)?;
     if !profile.captions {
         return Err(DomainError::Invalid(
@@ -1488,6 +1522,138 @@ mod tests {
         assert!(sidecar.body.contains("La edición semántica"));
         assert!(!sidecar.body.contains("Semantic edits"));
         assert_ne!(first_track, second_track);
+    }
+
+    #[test]
+    fn bound_protected_beat_requires_a_retained_realization_for_save_and_projection() {
+        let mut project = Project::new("Protected beat cut").unwrap();
+        for name in ["Premise", "Evidence", "Payoff"] {
+            project
+                .apply_change(&crate::Change::AddScene {
+                    name: name.into(),
+                    objective: name.into(),
+                    duration_seconds: 2,
+                })
+                .unwrap();
+        }
+        for label in ["Causal premise", "Unmapped premise"] {
+            project
+                .apply_change(&crate::Change::AddNarrativeBeat {
+                    label: label.into(),
+                    objective: "Preserve the explanation".into(),
+                    audience_takeaway: String::new(),
+                    claim_ids: vec![],
+                    preferred_duration: None,
+                })
+                .unwrap();
+        }
+        let beat_id = project.narrative.beats[0].id;
+        project.narrative.protected_sections = project
+            .narrative
+            .beats
+            .iter()
+            .map(|beat| crate::ProtectedSection {
+                beat_id: beat.id,
+                reason: "Needed for continuity".into(),
+            })
+            .collect();
+        let [premise, evidence, payoff] = std::array::from_fn(|index| project.scenes[index].id);
+        let scene_beat_id = Uuid::now_v7();
+        project.scenes[1].beats.push(crate::Beat {
+            id: scene_beat_id,
+            start: RationalTime::ZERO,
+            duration: RationalTime { num: 1, den: 1 },
+            label: "Evidence".into(),
+            objective: "Reinforce the premise".into(),
+        });
+        project.narrative.editing = Some(crate::NarrativeEditingState {
+            bindings: vec![
+                crate::NarrativeRealizationBinding {
+                    id: Uuid::now_v7(),
+                    beat_id,
+                    target: crate::NarrativeRealizationTarget::Scene { scene_id: premise },
+                },
+                crate::NarrativeRealizationBinding {
+                    id: Uuid::now_v7(),
+                    beat_id,
+                    target: crate::NarrativeRealizationTarget::SceneBeat {
+                        scene_id: evidence,
+                        scene_beat_id,
+                    },
+                },
+            ],
+            ..Default::default()
+        });
+        project.validate().unwrap();
+        let mut cut = project.deliverables[0].clone();
+        let profile_id = cut.id;
+        for retained in [vec![], vec![premise, payoff], vec![evidence, payoff]] {
+            cut.included_scene_ids = retained;
+            project
+                .apply_change(&crate::Change::UpsertDeliverable {
+                    profile: cut.clone(),
+                })
+                .unwrap();
+            variant_dependency_fingerprint(&project, profile_id).unwrap();
+        }
+        cut.included_scene_ids = vec![payoff];
+        let before = project.clone();
+        assert!(matches!(
+            project.apply_change(&crate::Change::UpsertDeliverable { profile: cut.clone() }),
+            Err(DomainError::Locked(resource)) if resource.ends_with(&beat_id.to_string())
+        ));
+        assert_eq!(project, before);
+
+        let mut merged = before.clone();
+        merged.narrative.protected_sections.clear();
+        merged.deliverables[0].included_scene_ids.clear();
+        let target_branch = merged.active_branch;
+        merged
+            .apply_change(&crate::Change::CreateBranch {
+                name: "Reduced cut".into(),
+            })
+            .unwrap();
+        let source_branch_id = merged.branches.last().unwrap().id;
+        merged
+            .apply_change(&crate::Change::CheckoutBranch {
+                branch_id: source_branch_id,
+            })
+            .unwrap();
+        merged
+            .apply_change(&crate::Change::UpsertDeliverable {
+                profile: cut.clone(),
+            })
+            .unwrap();
+        merged
+            .apply_change(&crate::Change::CheckoutBranch {
+                branch_id: target_branch,
+            })
+            .unwrap();
+        merged
+            .apply_change(&crate::Change::EditNarrative {
+                expected: crate::NarrativeEditSource::from(&merged),
+                edit: Box::new(crate::NarrativeEdit::SetBeatProtection {
+                    beat_id,
+                    protected: true,
+                    reason: "Required premise in the target".into(),
+                }),
+            })
+            .unwrap();
+        let target = merged.clone();
+        assert!(matches!(
+            merged.apply_change(&crate::Change::MergeBranch { source_branch_id }),
+            Err(DomainError::Locked(resource)) if resource.ends_with(&beat_id.to_string())
+        ));
+        assert_eq!(merged, target);
+
+        // An older profile is still valid project data and can be reopened and repaired.
+        cut.captions = true;
+        project.deliverables[0] = cut;
+        project.validate().unwrap();
+        assert!(matches!(
+            caption_sidecar(&project, profile_id),
+            Err(DomainError::Locked(resource)) if resource.ends_with(&beat_id.to_string())
+        ));
     }
 
     #[test]

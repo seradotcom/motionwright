@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fixtureProject } from "./fixture";
 import { inspectVariantContinuity } from "./variantContinuity";
+import { emptyNarrativeEditing } from "./narrativeEditing";
 import type { Project, DeliverableProfile } from "./types";
 import type { ProductionPlan } from "./creativeProduction";
 
@@ -227,6 +228,32 @@ describe("MW05-E14-02 source-bound narrative variant continuity",()=>{
     p.scenes[1].duration={num:"1001",den:"30000"};
     const profile=variant(p);profile.included_scene_ids=p.scenes.slice(0,2).map(s=>s.id);
     expect(inspectVariantContinuity(p,profile).total_duration).toEqual({num:"1001",den:"15000"});
+  });
+  it("blocks only total loss of a protected beat with explicit realizations",()=>{
+    const p=source(),profile=variant(p);
+    const beatId=crypto.randomUUID(), unmapped=crypto.randomUUID();
+    p.narrative.protected_sections=[
+      {beat_id:beatId,reason:"Required premise"},
+      {beat_id:unmapped,reason:"Unmapped premise"},
+    ];
+    p.narrative.editing={...emptyNarrativeEditing(),bindings:[
+      {id:crypto.randomUUID(),beat_id:beatId,target:{kind:"scene",scene_id:p.scenes[0].id}},
+      {id:crypto.randomUUID(),beat_id:beatId,target:{kind:"scene_beat",scene_id:p.scenes[1].id,scene_beat_id:crypto.randomUUID()}},
+    ]};
+    const cases = [
+      {cut:[p.scenes[2].id], finding:"PROTECTED_BEAT_OMITTED", severity:"block"},
+      {cut:[p.scenes[1].id,p.scenes[2].id], finding:"PROTECTED_BEAT_PARTIAL", severity:"review"},
+    ];
+    for (const {cut,finding,severity} of cases) {
+      profile.included_scene_ids=cut;
+      const findings=inspectVariantContinuity(p,profile).findings;
+      expect(findings).toContainEqual(expect.objectContaining({code:finding,severity}));
+      expect(findings.filter(f=>f.code==="UNMAPPED_PROTECTED_BEATS")).toEqual([
+        expect.objectContaining({severity:"review",description:expect.stringContaining(unmapped)}),
+      ]);
+    }
+    profile.included_scene_ids=[];
+    expect(inspectVariantContinuity(p,profile).findings.map(f=>f.code)).toEqual(["UNMAPPED_PROTECTED_BEATS"]);
   });
   it("does not silently omit protected narrative beats without a scene mapping",()=>{
     const p=source();p.narrative.protected_sections=[{beat_id:crypto.randomUUID(),reason:"Keep the original narrative claim"}];

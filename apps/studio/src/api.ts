@@ -4,6 +4,7 @@ import {parseSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMaste
 import { MAX_BINARY_REVIEW_BYTES, parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
 import { applyDeliverySettingPropagation, assertDeliveryProfileUnlocked } from "./deliveryFamily";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
+import { assertProtectedNarrativeCut } from "./narrativeEditing";
 import { requiresRendererFidelityReview } from "./rendererFidelityReview";
 import type { NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse } from "./types";
 import { validateTranscriptEmphasis } from "./transcriptEmphasis";
@@ -2576,6 +2577,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       assertUnlocked(next, projectResource(next), ["content"]);
       assertDeliveryProfileUnlocked(next, change.profile.id);
       const profile = structuredClone(change.profile);
+      assertProtectedNarrativeCut(next.narrative, profile.included_scene_ids);
       const sourceConflict=deliveryTextSourceConflict(next,profile);
       if(sourceConflict)throw new Error(sourceConflict);
       const frameRate = Number(profile.frame_rate.num) / Number(profile.frame_rate.den);
@@ -2990,6 +2992,12 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         if (!sameValue(before, mergedProfiles.get(id)) ||
             !sameValue(target.production_design?.delivery_recipes?.[id], merged.production_design?.delivery_recipes?.[id])) {
           assertDeliveryProfileUnlocked(next, id);
+        }
+      }
+      const targetProfiles = new Map(target.deliverables.map(profile => [profile.id, profile]));
+      for (const profile of merged.deliverables) {
+        if (!sameValue(profile, targetProfiles.get(profile.id))) {
+          assertProtectedNarrativeCut(merged.narrative, profile.included_scene_ids);
         }
       }
       restoreBranchState(next, merged);
