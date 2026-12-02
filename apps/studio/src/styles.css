@@ -935,6 +935,22 @@ textarea:focus-visible {
   color: var(--text); font-size: 12px; font-weight: 600; pointer-events: none;
 }
 @media (forced-colors: active) { .assistant-composer-frame[data-reference-drop] { outline-color: Highlight; } }
+.assistant-edit-scope { min-inline-size: 0; }
+.assistant-edit-scope > summary {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px;
+  min-block-size: 44px; padding-inline: 7px; list-style: none; cursor: pointer;
+  border-radius: var(--control-radius); font-size: 12px;
+}
+.assistant-edit-scope > summary::-webkit-details-marker { display: none; }
+.assistant-edit-scope > summary > :is(span, svg) { color: var(--muted); }
+.assistant-edit-scope > summary > bdi {
+  min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 650;
+}
+.assistant-edit-scope > summary:hover, .assistant-edit-scope[open] > summary { background: var(--surface-1); }
+.assistant-edit-scope[open] > summary > svg { transform: rotate(180deg); }
+.assistant-edit-scope > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (forced-colors: active) { .assistant-edit-scope > summary:focus-visible { outline-color: Highlight; } }
+.assistant-edit-scope-options { padding: 4px 7px 7px; }
 .assistant-composer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-inline-size: 0; }
 .assistant-prepare-request { margin-inline-start: auto; min-inline-size: 44px; }
 .assistant-project-references, .assistant-request-references {
