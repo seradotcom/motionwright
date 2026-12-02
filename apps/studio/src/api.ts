@@ -15,7 +15,7 @@ import { requireCurrentVoiceCut } from "./voiceCut";
 import { originalVoiceAuditionRequest, verifyOriginalVoiceAuditionBytes, verifyVoiceCutAuditionBytes } from "./voiceAudition";
 import { readNativeAvAudioQcResponse, readNativeAudioQcReceiptInventoryResponse } from "./nativeAvAudioQc";
 import { claimFields, claimRaw, parseClaimRaw } from "./claimSourceDraft";
-import { claimRetirementBlocker, projectClaimRetirement, retiredClaimResource } from "./claimRetirement";
+import { claimRetirementBlocker, projectClaimRetirement, requireClaimReviewsCanRetire, retiredClaimResource } from "./claimRetirement";
 import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReviewBinding";
 export { nativePaidGenerationJournal, nativePaidGenerationPreflight, nativePaidGenerationReservePreflight } from "./generationJournalApi";
 export {nativeNarrationSourceSnapshot,nativeNarrationReplacementImpact} from "./narrationReviewApi";
@@ -2193,9 +2193,12 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       next.brief.claims[index] = { id: change.claim_id, ...structuredClone(replacement) };
       break;
     }
-    case "retire_claim":
-      Object.assign(next, projectClaimRetirement(next, change));
+    case "retire_claim": {
+      const retired = projectClaimRetirement(next, change);
+      await requireClaimReviewsCanRetire(next, { active_branch: next.active_branch, ...retired }, change.claim_id);
+      Object.assign(next, retired);
       break;
+    }
     case "register_identity_origin": {
       assertUnlocked(next,projectResource(next),["content"]);
       registerIdentityOrigin(next,change.record);
@@ -3125,6 +3128,10 @@ async function simulateChange(project: Project, change: Change, requestId: strin
           if (!sameValue(original, entry.claim)) throw new Error("Review the current claim before merging its retirement.");
           const blocker = claimRetirementBlocker(next, original.id);
           if (blocker) throw new Error(blocker);
+          await requireClaimReviewsCanRetire(next, {
+            active_branch: next.active_branch, brief: merged.brief,
+            narrative: merged.narrative, production_design: merged.production_design,
+          }, original.id);
         }
         const mergedClaims = new Map(merged.brief.claims.map(claim => [claim.id, claim]));
         for (const claim of target.brief.claims) {

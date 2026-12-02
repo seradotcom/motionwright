@@ -1,8 +1,9 @@
 //! In-place claim identity with an exact reviewed preimage.
 //! The existing Project/Store revision and receipt remain the write authority.
 use crate::{
-    Brief, Claim, CreativeReview, DomainError, GraphCausalBasis, GraphContent, GraphSubjectRef,
-    GraphTargetBinding, LockKind, Project, Result, RetiredClaim, ReviewKind, SourceReference,
+    BranchState, Brief, Claim, CreativeReview, DomainError, GraphCausalBasis, GraphContent,
+    GraphSubjectRef, GraphTargetBinding, LockKind, Narrative, ProductionDesign, Project, Result,
+    RetiredClaim, ReviewKind, ReviewStatus, SourceReference,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -113,6 +114,9 @@ impl Project {
                 plan.approval = None;
             }
         }
+        self.ensure_claim_reviews_can_retire(claim_id, |review| {
+            candidate.review_of_archived_unreferenced_claim(review)
+        })?;
         candidate.validate()?;
         *self = candidate;
         Ok(())
@@ -121,8 +125,9 @@ impl Project {
     pub(crate) fn ensure_claim_retirement_merge(
         &self,
         before: &Brief,
-        after: &Brief,
+        merged: &BranchState,
     ) -> Result<()> {
+        let after = &merged.brief;
         if before
             .retired_claims
             .iter()
@@ -144,12 +149,66 @@ impl Project {
                     ));
                 }
                 self.ensure_claim_retirement_scopes_unlocked(active.id)?;
+                self.ensure_claim_reviews_can_retire(active.id, |review| {
+                    self.review_of_archived_claim_in(
+                        review,
+                        after,
+                        &merged.narrative,
+                        &merged.production_design,
+                    )
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    fn ensure_claim_reviews_can_retire(
+        &self,
+        claim_id: Uuid,
+        remains_historical: impl Fn(&CreativeReview) -> bool,
+    ) -> Result<()> {
+        let resource = format!("claim:{claim_id}");
+        let mut reviews = self
+            .reviews
+            .iter()
+            .filter(|review| {
+                review.anchor.resource == resource
+                    && review.anchor.branch_id == self.active_branch
+                    && review.anchor.claim_binding_sha256.is_some()
+                    && matches!(
+                        review.status,
+                        ReviewStatus::Open | ReviewStatus::NeedsRecheck
+                    )
+                    && !remains_historical(review)
+            })
+            .peekable();
+        if reviews.peek().is_some() {
+            let binding = self.claim_review_binding(&resource)?;
+            if reviews.any(|review| review.anchor.claim_binding_sha256 == binding) {
+                return Err(DomainError::Invalid(
+                    "Resolve the pending claim review before retiring its claim".into(),
+                ));
             }
         }
         Ok(())
     }
 
     pub(crate) fn review_of_archived_unreferenced_claim(&self, review: &CreativeReview) -> bool {
+        self.review_of_archived_claim_in(
+            review,
+            &self.brief,
+            &self.narrative,
+            &self.production_design,
+        )
+    }
+
+    fn review_of_archived_claim_in(
+        &self,
+        review: &CreativeReview,
+        brief: &Brief,
+        narrative: &Narrative,
+        design: &ProductionDesign,
+    ) -> bool {
         let anchor = &review.anchor;
         if review.kind != ReviewKind::Editorial
             || anchor.branch_id != self.active_branch
@@ -174,31 +233,28 @@ impl Project {
             return false;
         };
         if anchor.resource != format!("claim:{claim_id}")
-            || !self
-                .brief
+            || !brief
                 .retired_claims
                 .iter()
                 .any(|entry| entry.claim.id == claim_id)
-            || self.brief.claims.iter().any(|claim| claim.id == claim_id)
-            || self
-                .narrative
+            || brief.claims.iter().any(|claim| claim.id == claim_id)
+            || narrative
                 .beats
                 .iter()
                 .any(|beat| beat.claim_ids.contains(&claim_id))
-            || self.production_design.plan.as_ref().is_some_and(|plan| {
+            || design.plan.as_ref().is_some_and(|plan| {
                 plan.shots
                     .iter()
                     .any(|shot| shot.claim_ids.contains(&claim_id))
             })
-            || self
-                .production_design
+            || design
                 .captures
                 .iter()
                 .any(|capture| capture.claim_id == claim_id)
         {
             return false;
         }
-        !self.production_design.semantic_graphs.iter().any(|graph| {
+        !design.semantic_graphs.iter().any(|graph| {
             matches!(&graph.subject_ref, GraphSubjectRef::Claim { claim_id: linked, .. } if *linked == claim_id)
                 || graph.content.vertices().iter().any(|vertex| {
                     matches!(&vertex.target, Some(GraphTargetBinding::Claim { claim_id: linked, .. }) if *linked == claim_id)

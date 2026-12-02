@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Project } from "./types";
 import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
+import { projectClaimRetirement, requireClaimReviewsCanRetire } from "./claimRetirement";
 import {
   acknowledgeClaimDraft, CLAIM_COPY_PREFIX, claimChange, claimConflict, claimCopyKey, claimHasWork, claimLocked,
   claimOutcomeMatches, claimPointerKey, claimScope, claimUnknown, createClaimDraft, decodeClaimCopy, editClaimDraft,
@@ -86,10 +87,17 @@ export function useClaimSourceDraft(project: Project, target: string, commit: (c
   }
   async function save(retirementReason?: string) {
     if (busy(current.current) || session.storageError || session.draft.pending) return;
-    const id = crypto.randomUUID(), submittedProject = structuredClone(current.current);
+    const currentProject = current.current, input = session.draft;
+    const id = crypto.randomUUID(), submittedProject = structuredClone(currentProject);
     let prepared: ReturnType<typeof prepareClaimSubmission>;
     try {
-      prepared = prepareClaimSubmission(session.draft, submittedProject, id, retirementReason);
+      prepared = prepareClaimSubmission(input, submittedProject, id, retirementReason);
+      if (prepared.change.type === "retire_claim") {
+        const retired = projectClaimRetirement(submittedProject, prepared.change);
+        await requireClaimReviewsCanRetire(submittedProject, { active_branch: submittedProject.active_branch, ...retired },
+          prepared.change.claim_id);
+        if (current.current !== currentProject || session.draft !== input || busy(current.current) || session.storageError) return;
+      }
       if (!replace(session, prepared.draft)) {
         session.draft = retainClaimFailure(session.draft, id, "The recoverable copy was not confirmed before dispatch.", true);
         session.error = "NOT_SENT: verify this claim draft's local recovery before saving."; notify(session); return;
