@@ -111,6 +111,7 @@ fn exact_music_cut_persists_under_one_native_service_transaction_and_stale_cas_f
                 audience: "Editors".into(),
                 concept: "Exact musical cut with source-locked, reviewable impact".into(),
                 reference_constraints: vec![],
+                reference_analyses: vec![],
                 exclusions: vec!["No automatic cue movement or time stretch".into()],
                 shots,
                 clock: ProductionClock::Music {
@@ -221,6 +222,7 @@ fn saved_source_window_conforms_the_original_grid_and_reopens_exactly() {
         audience: "Editors".into(),
         concept: "One exact source origin for a saved musical grid".into(),
         reference_constraints: vec![],
+        reference_analyses: vec![],
         exclusions: vec![],
         shots: p
             .scenes
@@ -408,6 +410,7 @@ fn sfx_cut_veto_has_no_write_and_valid_ripple_reopens_with_one_receipt() {
                 audience: "Editors".into(),
                 concept: "Review the exact saved cut before one durable change".into(),
                 reference_constraints: vec![],
+                reference_analyses: vec![],
                 exclusions: vec!["No implicit audio trim".into()],
                 shots,
                 clock: ProductionClock::Music {

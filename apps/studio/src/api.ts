@@ -2597,6 +2597,12 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       break;
     case "remove_asset": {
       assertUnlocked(next, projectResource(next), ["content"]);
+      const hasReference = (design: Project["production_design"]) =>
+        design?.plan?.reference_analyses?.some(analysis => analysis.asset_id === change.asset_id);
+      if (hasReference(next.production_design) || next.branch_workspaces.some(workspace =>
+        hasReference(workspace.base_state.production_design)
+          || (workspace.branch_id !== next.active_branch && hasReference(workspace.current_state.production_design))
+      )) throw new Error("Asset remains attached to a reference analysis.");
       if (recipeDesignStates(next).some(state => Object.values(state.production_design?.delivery_recipes ?? {}).some(recipe =>
           recipe.original_mix?.music_asset_id === change.asset_id || recipe.original_mix?.sfx_asset_id === change.asset_id))) {
         throw new Error("Asset remains referenced by a delivery recipe in the project or a retained branch; clear or migrate those references before deletion.");

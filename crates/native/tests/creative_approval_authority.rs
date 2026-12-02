@@ -61,6 +61,7 @@ fn approved_project() -> ApprovedProject {
         audience: "A local editor".into(),
         concept: "Original typography represents the idea".into(),
         reference_constraints: vec![],
+        reference_analyses: vec![],
         exclusions: vec!["No external publication is authorized".into()],
         shots: vec![PlannedShot {
             scene_id: project.scenes[0].id,

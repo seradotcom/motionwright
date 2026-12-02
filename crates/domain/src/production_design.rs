@@ -98,6 +98,8 @@ pub struct ProductionPlan {
     pub audience: String,
     pub concept: String,
     pub reference_constraints: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reference_analyses: Vec<ReferenceAnalysis>,
     pub exclusions: Vec<String>,
     pub shots: Vec<PlannedShot>,
     pub clock: ProductionClock,
@@ -168,7 +170,68 @@ fn digest(value: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceUseBasis {
+    OwnerOriginal,
+    PermissionConfirmed,
+}
+
+/// An author's observations about one exact local reference. This record
+/// supplies constraints for original design; it carries no claim or rights approval.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReferenceAnalysis {
+    pub asset_id: Uuid,
+    pub source_sha256: String,
+    pub permission_basis: ReferenceUseBasis,
+    pub permission_note: String,
+    pub hierarchy: String,
+    pub framing: String,
+    pub transition: Option<String>,
+    pub rhythm: Option<String>,
+    pub constraint: String,
+}
+
+impl ReferenceAnalysis {
+    fn validate(&self, assets: &[Asset]) -> Result<()> {
+        let source = assets.iter().find(|asset| asset.id == self.asset_id);
+        let media_type = source
+            .filter(|asset| asset.content_sha256.as_deref() == Some(self.source_sha256.as_str()))
+            .filter(|_| digest(&self.source_sha256))
+            .map(|asset| asset.media_type.as_str())
+            .ok_or_else(|| {
+                DomainError::Invalid(
+                    "reference analysis source identity changed or is missing".into(),
+                )
+            })?;
+        design_text(&self.permission_note, 500, "reference use permission note")?;
+        design_text(&self.hierarchy, 2000, "reference hierarchy observation")?;
+        design_text(&self.framing, 2000, "reference framing observation")?;
+        design_text(&self.constraint, 2000, "original design constraint")?;
+        match (media_type, &self.transition, &self.rhythm) {
+            (kind, Some(transition), Some(rhythm)) if kind.starts_with("video/") => {
+                design_text(transition, 2000, "reference transition observation")?;
+                design_text(rhythm, 2000, "reference rhythm observation")?;
+            }
+            (kind, None, None) if kind.starts_with("image/") => {}
+            _ => return Err(DomainError::Invalid(
+                "reference analysis requires a still image or a video with both temporal observations".into()
+            )),
+        }
+        Ok(())
+    }
+}
+
+pub const MAX_REFERENCE_ANALYSES: usize = 16;
+
 impl ProductionPlan {
+    pub(crate) fn references_analysis_source(&self, asset_id: Uuid) -> bool {
+        self.reference_analyses
+            .iter()
+            .any(|analysis| analysis.asset_id == asset_id)
+    }
+
     pub fn content_digest(&self) -> Result<String> {
         let mut content = self.clone();
         content.approval = None;
@@ -187,6 +250,20 @@ impl ProductionPlan {
         design_text(&self.audience, 2000, "production audience")?;
         design_text(&self.concept, 12000, "production concept")?;
         text_list(&self.reference_constraints, 64)?;
+        let mut analyzed = BTreeSet::new();
+        if self.reference_analyses.len() > MAX_REFERENCE_ANALYSES
+            || self
+                .reference_analyses
+                .iter()
+                .any(|analysis| !analyzed.insert(analysis.asset_id))
+        {
+            return Err(DomainError::Invalid(
+                "too many or duplicate reference analyses".into(),
+            ));
+        }
+        for analysis in &self.reference_analyses {
+            analysis.validate(assets)?;
+        }
         text_list(&self.exclusions, 64)?;
         if self.shots.is_empty() || self.shots.len() > 256 {
             return Err(DomainError::Invalid("plan requires 1..=256 shots".into()));

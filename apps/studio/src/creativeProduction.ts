@@ -40,8 +40,30 @@ export interface ProductHeroInstance {
 export type NarrativeEvidenceKind = "graphic_study" | "real_capture" | "licensed_footage" | "synthetic_labeled";
 export type ProductionClock = { kind: "timeline" } | { kind: "voice"; voice_track_id: string } | { kind: "music"; asset_id: string; beats: RationalTime[] };
 export interface PlannedShot { scene_id: string; purpose: string; claim_ids: string[]; asset_ids: string[]; evidence_kind: NarrativeEvidenceKind; }
+export type ReferenceUseBasis = "owner_original" | "permission_confirmed";
+export interface ReferenceAnalysis {
+  asset_id: string;
+  source_sha256: string;
+  permission_basis: ReferenceUseBasis | null;
+  permission_note: string;
+  hierarchy: string;
+  framing: string;
+  transition: string | null;
+  rhythm: string | null;
+  constraint: string;
+}
+export const MAX_REFERENCE_ANALYSES = 16;
+
+export function isReferenceAnalysisAsset(
+  asset: Project["assets"][number],
+): asset is Project["assets"][number] & { content_sha256: string } {
+  return /^[0-9a-f]{64}$/.test(asset.content_sha256 ?? "")
+    && (asset.media_type.startsWith("image/") || asset.media_type.startsWith("video/"));
+}
+
 export interface ProductionPlan {
   objective: string; audience: string; concept: string; reference_constraints: string[]; exclusions: string[];
+  reference_analyses?: ReferenceAnalysis[];
   shots: PlannedShot[]; clock: ProductionClock;
   approval: { reviewer: string; note: string; content_sha256: string } | null;
 }
@@ -674,7 +696,13 @@ function unlocked(project: Project, scene: string | null, kinds: string[]) {
 }
 export async function planContentDigest(plan: ProductionPlan): Promise<string> {
   // Keep the Rust struct order explicit; arbitrary object insertion order is not a wire contract.
-  const value = { objective:plan.objective,audience:plan.audience,concept:plan.concept,reference_constraints:plan.reference_constraints,exclusions:plan.exclusions,
+  const reference_analyses = plan.reference_analyses?.length ? plan.reference_analyses.map(analysis => ({
+    asset_id: analysis.asset_id, source_sha256: analysis.source_sha256,
+    permission_basis: analysis.permission_basis, permission_note: analysis.permission_note,
+    hierarchy: analysis.hierarchy, framing: analysis.framing, transition: analysis.transition,
+    rhythm: analysis.rhythm, constraint: analysis.constraint,
+  })) : undefined;
+  const value = { objective:plan.objective,audience:plan.audience,concept:plan.concept,reference_constraints:plan.reference_constraints,reference_analyses,exclusions:plan.exclusions,
     shots:plan.shots.map((s) => ({scene_id:s.scene_id,purpose:s.purpose,claim_ids:s.claim_ids,asset_ids:s.asset_ids,evidence_kind:s.evidence_kind})),
     clock: plan.clock.kind === "timeline" ? { kind:"timeline" } : plan.clock.kind === "voice" ? { kind:"voice",voice_track_id:plan.clock.voice_track_id } : { kind:"music",asset_id:plan.clock.asset_id,beats:plan.clock.beats.map(at=>({num:at.num,den:at.den})) }, approval:null };
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value)))), b => b.toString(16).padStart(2,"0")).join("");
@@ -682,6 +710,33 @@ export async function planContentDigest(plan: ProductionPlan): Promise<string> {
 export async function validateProductionPlan(project: Project, plan: ProductionPlan) {
   textBudget(plan.objective,8000,"objective"); textBudget(plan.audience,2000,"audience"); textBudget(plan.concept,12000,"concept");
   for (const list of [plan.reference_constraints,plan.exclusions]) { if (list.length > 64) throw new Error("Too many plan decisions."); list.forEach((value) => textBudget(value,2000,"plan decision")); }
+  const analyses = plan.reference_analyses ?? [];
+  if ((plan.reference_analyses !== undefined && !Array.isArray(plan.reference_analyses))
+    || analyses.length > MAX_REFERENCE_ANALYSES
+    || new Set(analyses.map(analysis => analysis.asset_id)).size !== analyses.length) {
+    throw new Error("Too many or duplicate reference analyses.");
+  }
+  for (const analysis of analyses) {
+    const source = project.assets.find(asset => asset.id === analysis.asset_id);
+    if (!source || !isReferenceAnalysisAsset(source)
+      || source.content_sha256 !== analysis.source_sha256) {
+      throw new Error("The reference analysis source identity changed or is missing.");
+    }
+    if (analysis.permission_basis !== "owner_original" && analysis.permission_basis !== "permission_confirmed") {
+      throw new Error("Reference use requires a permission declaration.");
+    }
+    textBudget(analysis.permission_note, 500, "reference use permission note");
+    textBudget(analysis.hierarchy, 2000, "reference hierarchy observation");
+    textBudget(analysis.framing, 2000, "reference framing observation");
+    textBudget(analysis.constraint, 2000, "original design constraint");
+    if (source.media_type.startsWith("video/")) {
+      if (analysis.transition === null || analysis.rhythm === null) throw new Error("A video needs both temporal observations.");
+      textBudget(analysis.transition, 2000, "reference transition observation");
+      textBudget(analysis.rhythm, 2000, "reference rhythm observation");
+    } else if (analysis.transition !== null || analysis.rhythm !== null) {
+      throw new Error("A still image does not establish temporal observations.");
+    }
+  }
   if (!plan.shots.length || plan.shots.length > 256 || new Set(plan.shots.map(s => s.scene_id)).size !== plan.shots.length) throw new Error("Plan requires unique existing scenes.");
   for (const shot of plan.shots) {
     textBudget(shot.purpose,4000,"shot purpose");

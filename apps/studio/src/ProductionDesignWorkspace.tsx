@@ -9,6 +9,7 @@ import type { CanvasNode, Change, Project, Scene, DeliverableProfile, MotionCanv
 import { seconds } from "./types";
 import { reviewBoundaryAppearance } from "./boundaryAppearanceReview";
 import CompositionStudy from "./CompositionStudy";
+import ReferenceAnalysisFields from "./ReferenceAnalysisFields";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import { buildComponentSceneStudy, type ComponentSceneStudy } from "./componentSceneStudy";
 import { resolvedProfileTextOverrides, sampleProfileLayout } from "./profileComposition";
@@ -572,6 +573,8 @@ function PlanWorkbench({project,commit,commitCamera,busy,onSeek}:{project:Projec
     <label className="production-field"><span>Creative concept</span><textarea rows={4} value={draft.concept} onChange={e => patch({concept:e.target.value})}/></label>
     <div className="production-plan-grid"><label className="production-field"><span>Reference-derived constraints · one per line</span><textarea rows={4} value={draft.reference_constraints.join("\n")} onChange={e => patch({reference_constraints:e.target.value.split("\n")})}/></label>
       <label className="production-field"><span>Exclusions · one per line</span><textarea rows={4} value={draft.exclusions.join("\n")} onChange={e => patch({exclusions:e.target.value.split("\n")})}/></label></div>
+    <ReferenceAnalysisFields project={project} analyses={draft.reference_analyses ?? []}
+      onChange={reference_analyses => patch({ reference_analyses })}/>
     <label className="production-field"><span>Governing clock</span><select aria-label="Production governing clock" value={draft.clock.kind === "voice" ? draft.clock.voice_track_id : draft.clock.kind} onChange={e => {
       const selection=e.target.value;
       if (selection==="timeline") patch({clock:{kind:"timeline"}});
