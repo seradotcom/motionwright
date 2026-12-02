@@ -42,7 +42,8 @@ import type { CreativePatch, ScopedCanvasEdit } from "./creativeProduction";
 import { invoke } from "@tauri-apps/api/core";
 import { assertWorkflowResponse, readWorkflowPayload, workflowCommand, workflowDiagnostic, workflowGrantToken, WorkflowNotDispatchedError } from "./workflowActionDraft";
 import { openProjectFromLibrary } from "./projectLibrary";
-import { checkedBundlePlan, portableImportGrantSubject, PortableImportGrantError } from "./projectBundleImport";
+import { checkedBundlePlan, PortableImportGrantError } from "./projectBundleImport";
+import { portableImportGrantSubject } from "./portableImportGrant";
 import type { ProjectionRevision } from "./projectMutation";
 import { graphUuid } from "./semanticGraph";
 import {

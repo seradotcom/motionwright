@@ -75,16 +75,6 @@ function retainedPath(path: unknown): string {
   }
   return path.trim();
 }
-export async function portableImportGrantSubject(path: string, fingerprint: string): Promise<string> {
-  const source = retainedPath(path);
-  if (bytes(source) > 2_048 || /[\u007f-\u009f]/.test(source)) {
-    throw new Error("The original portable path exceeds its local permission scope.");
-  }
-  const tuple = JSON.stringify(["motionwright.portable-import-grant/1", source, fingerprint]);
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tuple)));
-  return "portable-import:v1:" + Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
 function decode(key: string, raw: string): RetainedBundleImport {
   if (bytes(raw) > 16_384) throw new Error("The retained portable import exceeds its supported size.");
   const value: unknown = JSON.parse(raw);
