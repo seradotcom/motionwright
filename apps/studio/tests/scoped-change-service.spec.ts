@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
@@ -15,7 +16,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 async function openProposal(page: Page, sceneId: string) {
   await button(page, "Production").click();
   await page.getByLabel("Production working scene").selectOption(sceneId);
-  await button(page, "Scoped changes").click();
+  await openProductionTool(page, "Scoped changes");
 }
 async function queueText(page: Page, nodeId: string, text: string, reason: string) {
   await page.getByLabel("Patch target object").selectOption(nodeId);

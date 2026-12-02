@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test, type Page } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 import type { PaidGenerationJob, PaidGenerationSpec } from "../src/paidGenerationTypes";
@@ -87,7 +88,7 @@ async function installSyntheticDesktop(page: Page, delayed = false, withResult =
 async function openJournal(page:Page) {
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Generation journal",exact:true}).click();
+  await openProductionTool(page, "Generation journal");
   await expect(page.getByRole("heading",{name:"Generation budget journal",exact:true})).toBeFocused();
 }
 async function fillSource(page:Page) {

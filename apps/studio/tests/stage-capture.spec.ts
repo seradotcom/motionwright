@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
 
 test("ProductStage source panel cannot synthesize a registered screenshot or bypass its provenance",async({page})=>{
@@ -8,7 +9,7 @@ test("ProductStage source panel cannot synthesize a registered screenshot or byp
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene")
     .selectOption({label:"Controlled first-party source tile"});
-  await page.getByRole("button",{name:"ProductStage",exact:true}).click();
+  await openProductionTool(page, "ProductStage");
   await expect(page.getByRole("heading",{name:"First-party source tile"})).toBeVisible();
   await expect(page.getByText("Save the original ProductStage before attaching a source.")).toBeVisible();
   await page.getByLabel("ProductStage rights attestation")

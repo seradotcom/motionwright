@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test, type Page } from "@playwright/test";
 
 async function openFieldDetail(page: Page, name: string) {
@@ -12,7 +13,7 @@ test("Production procedural designer creates and revises real editable Canvas ob
   await page.getByRole("button",{name:"Add",exact:true}).click();
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene").selectOption({label:"Procedural design study"});
-  await page.getByRole("button",{name:"Procedural",exact:true}).click();
+  await openProductionTool(page, "Procedural");
 
   await expect(page.getByRole("heading",{name:"Procedural field",exact:true})).toBeFocused();
   const comparison=page.getByRole("region",{name:"Procedural editorial preview",exact:true});
@@ -62,7 +63,7 @@ test("Production procedural circles and orbital layouts remain editable",async({
   await page.getByRole("button",{name:"Add",exact:true}).click();
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene").selectOption({label:"Orbital design study"});
-  await page.getByRole("button",{name:"Procedural",exact:true}).click();
+  await openProductionTool(page, "Procedural");
   await page.getByLabel("Procedural primitive").selectOption("circle");
   await page.getByLabel("Procedural distribution").selectOption("radial");
   await expect(page.getByRole("img",{name:/Procedural editorial preview, radial distribution, 12 editable objects/})).toBeVisible();
@@ -83,7 +84,7 @@ test("procedural influence component edits complete geometry and color while ret
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "Production", exact: true }).click();
   await page.getByLabel("Production working scene").selectOption({ label: "Influence component" });
-  await page.getByRole("button", { name: "Procedural", exact: true }).click();
+  await openProductionTool(page, "Procedural");
   await page.getByLabel("Procedural distribution", { exact: true }).selectOption("grid");
   await page.getByLabel("Number of objects", { exact: true }).fill("3");
   await openFieldDetail(page, "Placement");
@@ -101,8 +102,8 @@ test("procedural influence component edits complete geometry and color while ret
   await expect(page.getByRole("button", { name: "Update procedural field", exact: true })).toBeVisible();
   await page.getByLabel("Influence offset X", { exact: true }).fill("-");
   await expect(page.getByRole("button", { name: "Update procedural field", exact: true })).toBeDisabled();
-  await page.getByRole("button", { name: "Production plan", exact: true }).click();
-  await page.getByRole("button", { name: "Procedural", exact: true }).click();
+  await openProductionTool(page, "Production plan");
+  await openProductionTool(page, "Procedural");
   await expect(page.getByLabel("Influence offset X", { exact: true })).toHaveValue("-");
   await page.getByLabel("Influence offset X", { exact: true }).fill("-20");
   await page.getByLabel("Influence falloff", { exact: true }).selectOption("smoothstep");
@@ -131,7 +132,7 @@ test("editable procedural paths and adaptive grid preserve human objects through
   const open = async () => {
     await page.getByRole("button", { name: "Production", exact: true }).click();
     await page.getByLabel("Production working scene", { exact: true }).selectOption({ label: "Editable path composition" });
-    await page.getByRole("button", { name: "Procedural", exact: true }).click();
+    await openProductionTool(page, "Procedural");
   };
   await open();
   await page.getByLabel("Procedural distribution", { exact: true }).selectOption("path");
@@ -161,8 +162,8 @@ test("editable procedural paths and adaptive grid preserve human objects through
   await expect(study().locator(`[data-canvas-node-id="${ids[0]}"] > rect`)).toHaveAttribute("fill", "#FFAA22");
   await page.getByLabel("Path point 2 X (%)", { exact: true }).fill("-");
   await expect(page.getByRole("button", { name: "Update procedural field", exact: true })).toBeDisabled();
-  await page.getByRole("button", { name: "Production plan", exact: true }).click();
-  await page.getByRole("button", { name: "Procedural", exact: true }).click();
+  await openProductionTool(page, "Production plan");
+  await openProductionTool(page, "Procedural");
   await expect(page.getByLabel("Path point 2 X (%)", { exact: true })).toHaveValue("-");
   await page.getByLabel("Path point 2 X (%)", { exact: true }).fill("80");
   await page.getByRole("button", { name: "Add path point", exact: true }).click();
@@ -200,7 +201,7 @@ test("adaptive field output profiles reflow the same editable objects and expose
   const open = async () => {
     await button("Production").click();
     await page.getByLabel("Production working scene", { exact: true }).selectOption({ label: "Adaptive output composition" });
-    await button("Procedural").click();
+    await openProductionTool(page, "Procedural");
   };
   await open(); await page.getByLabel("Procedural distribution", { exact: true }).selectOption("adaptive_grid");
   await page.getByLabel("Number of objects", { exact: true }).fill("24");

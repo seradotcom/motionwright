@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
@@ -78,7 +79,7 @@ test("an imported bundle rejects source generation and grants while a fresh Stud
     await page.goto("/");
     await button(page, "Production").click();
     await page.getByLabel("Production working scene").selectOption(scene.id);
-    await button(page, "Scoped changes").click();
+    await openProductionTool(page, "Scoped changes");
     const text = "An editable decision authorized in the imported generation.";
     const rationale = "Revise only the imported text using the current project authority.";
     await page.getByLabel("Patch target object").selectOption(node.id);
@@ -133,7 +134,7 @@ test("an imported bundle rejects source generation and grants while a fresh Stud
     await page.reload();
     await button(page, "Production").click();
     await page.getByLabel("Production working scene").selectOption(scene.id);
-    await button(page, "Scoped changes").click();
+    await openProductionTool(page, "Scoped changes");
     await expect(page.locator(".command-bar .revision-chip")).toHaveText(`r${edited.revision}`);
     await expect(button(page, "Apply as one revision")).toBeDisabled();
     await expect(page.getByRole("region", { name: "Proposed edits", exact: true })).toContainText("No edits queued");

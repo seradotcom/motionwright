@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
@@ -63,7 +64,7 @@ async function revision(page: Page, value: number) {
 }
 async function openBrand(page: Page) {
   await button(page, "Production").click();
-  await button(page, "Brand & taste").click();
+  await openProductionTool(page, "Brand & taste");
   await expect(field(governance(page), "Brand identity")).toBeVisible();
   await expect(campaign(page)).toBeVisible();
 }
@@ -737,7 +738,7 @@ test("an explicitly cleared brand rule issues zero grants and remains empty afte
     expect((copy.value.draft.raw as GovernanceRaw).ruleId).toBe("");
     expect(mutationCounts(service)).toEqual(initialCounts);
     expect(await observe("empty selection performs no mutation")).toEqual(baseline);
-    await button(page, "Production plan").click(); await button(page, "Brand & taste").click();
+    await openProductionTool(page, "Production plan"); await openProductionTool(page, "Brand & taste");
     await expect(rule).toHaveValue(""); await expect(submit).toBeDisabled();
     await restart(baseline);
     await expect(rule).toHaveValue(""); await expect(submit).toBeDisabled();

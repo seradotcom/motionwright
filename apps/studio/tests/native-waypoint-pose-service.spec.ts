@@ -1,4 +1,5 @@
 /** Real Studio edits and original SQLite reopen; no Native render or pixel claim. */
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 import { ScopedChangeService } from "./support/scopedChangeService";
 
@@ -123,7 +124,7 @@ test("Studio retains, saves and replaces a clipped waypoint track with independe
 
     await page.getByRole("button", { name: "Production", exact: true }).click();
     await page.getByLabel("Production working scene", { exact: true }).selectOption(scene.id);
-    await page.getByRole("button", { name: "Camera", exact: true }).click();
+    await openProductionTool(page, "Camera");
     await page.getByLabel("End center X", { exact: true }).fill(String(retimedScene.camera.center_x + 12));
     await page.getByLabel("Camera duration frames", { exact: true }).fill("30");
     await page.getByRole("button", { name: "Attach camera reframe", exact: true }).click();

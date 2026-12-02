@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -17,7 +18,7 @@ test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,
 test.setTimeout(120_000);
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 type Kind = "stage" | "procedural" | "measured";
-const labels = { stage: "ProductStage", procedural: "Procedural", measured: "Measured data" };
+const labels = { stage: "ProductStage", procedural: "Procedural", measured: "Measured data" } as const;
 const saves = { stage: "Add ProductStage to scene", procedural: "Add procedural field", measured: "Register measured source" };
 const fields = { stage: "ProductStage heading", procedural: "Procedural fill", measured: "Measured dataset label" };
 const changeTypes = { stage: "upsert_product_stage", procedural: "upsert_procedural_field", measured: "upsert_measured_table" } as const;
@@ -27,7 +28,7 @@ async function revision(page: Page, value: number) {
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 async function openWorkbench(page: Page, kind: Kind) {
-  await button(page, "Production").click(); await button(page, labels[kind]).click();
+  await button(page, "Production").click(); await openProductionTool(page, labels[kind]);
   if (kind === "procedural") await openFieldDetail(page, "Placement");
   await expect(page.getByLabel(fields[kind], { exact: true })).toBeVisible();
 }
@@ -546,7 +547,7 @@ test("saved scene camera follows the same playhead without writes and survives S
     expect(source.nodes).toHaveLength(1);
     await button(page, "Production").click();
     await page.getByLabel("Production working scene", { exact: true }).selectOption(scene.id);
-    await button(page, "Camera").click();
+    await openProductionTool(page, "Camera");
     for (const [label, value] of [["Start center X", "900"], ["Start center Y", "500"], ["End center X", "980"],
       ["End center Y", "540"], ["Camera duration frames", "60"]] as const)
       await page.getByLabel(label, { exact: true }).fill(value);
@@ -626,7 +627,7 @@ test("Identity admits exact imported declarations and revokes only the reviewed 
     await page.setViewportSize({width:390,height:900});
     await page.goto("/");
     await button(page,"Production").click();
-    await page.getByRole("combobox",{name:"Production tool",exact:true}).selectOption({label:"Identity & consent"},{timeout:15000});
+    await openProductionTool(page, "Identity & consent");
     const select=page.getByLabel("Identity provenance source");
     const verify=page.getByLabel("Verify provenance file");
     const register=button(page,"Register declared identity source");

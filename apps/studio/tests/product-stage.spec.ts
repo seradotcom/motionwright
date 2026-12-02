@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect,test } from "@playwright/test";
 
 test("ProductStage requires authorship, reflows original generic UI and preserves reusable Canvas objects",async({page},testInfo)=>{
@@ -7,7 +8,7 @@ test("ProductStage requires authorship, reflows original generic UI and preserve
   await page.getByRole("button",{name:"Add",exact:true}).click();
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene").selectOption({label:"Owned generic screen"});
-  await page.getByRole("button",{name:"ProductStage",exact:true}).click();
+  await openProductionTool(page, "ProductStage");
   await expect(page.getByRole("heading",{name:"ProductStage",exact:true})).toBeFocused();
   await expect(page.getByRole("button",{name:"Add ProductStage to scene"})).toBeDisabled();
   await expect(page.getByText(/Original-content rights must be explicitly declared/)).toBeVisible();
@@ -66,7 +67,7 @@ test("ProductStage requires authorship, reflows original generic UI and preserve
 test("ProductStage rejects unreviewed third-party captures and oversized screen copy",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"ProductStage",exact:true}).click();
+  await openProductionTool(page, "ProductStage");
   await page.getByLabel("ProductStage rights attestation").fill("Original UI authored by this project's editor");
   await page.getByLabel("ProductStage frame").selectOption("generic_handset");
   await page.getByLabel("ProductStage heading").fill("W".repeat(40));
@@ -81,12 +82,12 @@ test("ProductStage refuses policy-prohibited copy before saving",async({page})=>
   await page.getByRole("button",{name:"Add",exact:true}).click();
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene").selectOption({label:"Governed original screen"});
-  await page.getByRole("button",{name:"Brand & taste",exact:true}).click();
+  await openProductionTool(page, "Brand & taste");
   await page.getByText("Brand identity",{exact:true}).locator("..").locator("input").fill("Governed UI");
   await page.getByText("Forbidden copy phrases (one per line)")
     .locator("..").locator("textarea").fill("screenbound");
   await page.getByRole("button",{name:"Save brand policy"}).click();
-  await page.getByRole("button",{name:"ProductStage",exact:true}).click();
+  await openProductionTool(page, "ProductStage");
   await page.getByLabel("ProductStage rights attestation")
     .fill("I authored this generic original UI and authorize publication.");
   await page.getByLabel("ProductStage heading").fill("screenbound");

@@ -1,6 +1,7 @@
 /** One actual StudioService transaction carries every authored pose channel.
  * The browser edits and reopens its original SQLite/CAS. Native pixels are
  * covered separately by the selected original Host run, never by this test. */
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 import { ScopedChangeService } from "./support/scopedChangeService";
 
@@ -108,7 +109,7 @@ test("Studio saves and re-edits a complete clipped pose as one original Service 
     const posedScene = final.scenes.find(item => item.id === scene.id)!;
     await page.getByRole("button", { name: "Production", exact: true }).click();
     await page.getByLabel("Production working scene", { exact: true }).selectOption(scene.id);
-    await page.getByRole("button", { name: "Camera", exact: true }).click();
+    await openProductionTool(page, "Camera");
     await page.getByLabel("End center X", { exact: true }).fill(String(posedScene.camera.center_x + 12));
     await page.getByLabel("Camera duration frames", { exact: true }).fill("30");
     await page.getByRole("button", { name: "Attach camera reframe", exact: true }).click();
@@ -120,7 +121,7 @@ test("Studio saves and re-edits a complete clipped pose as one original Service 
     await page.reload();
     await page.getByRole("button", { name: "Production", exact: true }).click();
     await page.getByLabel("Production working scene", { exact: true }).selectOption(scene.id);
-    await page.getByRole("button", { name: "Camera", exact: true }).click();
+    await openProductionTool(page, "Camera");
     await expect(page.getByLabel("End center X", { exact: true })).toHaveValue(String(savedCamera!.end_center_x));
     await page.getByRole("button", { name: "Canvas", exact: true }).click();
     await page.locator(".tree-row").filter({ hasText: scene.name }).click();

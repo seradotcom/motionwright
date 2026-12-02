@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
 import {proposalButton as button,readStudioProject} from "./support/scopedPaintMotionJourney";
 import {undoArrangement} from "./support/canvasArrangementJourney";
@@ -7,7 +8,7 @@ test("library previews the real generator and explicitly loads a recoverable aut
   await button(page,"Add scene").click();await page.getByLabel("New scene name").fill("Craft library source");await button(page,"Add").click();
   await button(page,"Production").click();await page.getByLabel("Production working scene").selectOption({label:"Craft library source"});
   const original=await readStudioProject(page);
-  await button(page,"Craft library").click();
+  await openProductionTool(page, "Craft library");
   const library=page.getByRole("region",{name:"Craft component library",exact:true});
   await expect(library.getByRole("heading",{name:"Craft library",exact:true})).toBeFocused();
   await page.keyboard.press("Tab");
@@ -63,7 +64,7 @@ test("library focus transfer stages and reviews two exact opacity tracks in one 
   const base=await readStudioProject(page),scene=base.scenes.find(item=>item.name==="Original focus scene")!;
   expect(scene.nodes).toHaveLength(3);
   await button(page,"Production").click();await page.getByLabel("Production working scene").selectOption(scene.id);
-  await button(page,"Craft library").click();await page.getByLabel("Craft family").selectOption("transition");
+  await openProductionTool(page, "Craft library");await page.getByLabel("Craft family").selectOption("transition");
   await page.getByRole("button",{name:/^Focus transfer/}).click();
   await button(page,"Open authoring editor").click();
   await page.locator("summary").filter({hasText:/^Focus transfer$/}).click();
@@ -103,7 +104,7 @@ test("a recovered craft recipe cannot adopt a changed output clock through objec
   const open=async()=>{
     await button(page,"Production").click();
     await page.getByLabel("Production working scene").selectOption(scene.id);
-    await button(page,"Scoped changes").click();
+    await openProductionTool(page, "Scoped changes");
   };
   await open();
   const editor=page.getByRole("region",{name:"Creative production workstation",exact:true});
@@ -165,7 +166,7 @@ test("Graph library entries choose typed source editors and preserve separate re
   await page.getByLabel("Production working scene",{exact:true}).selectOption({label:"Original Graph library source"});
   const base=await readStudioProject(page);
   const enter=async(title:string)=>{
-    await button(page,"Craft library").click();
+    await openProductionTool(page, "Craft library");
     const library=page.getByRole("region",{name:"Craft component library",exact:true});
     await library.getByLabel("Craft family").selectOption("data");
     await library.getByRole("button",{name:new RegExp("^"+title)}).click();

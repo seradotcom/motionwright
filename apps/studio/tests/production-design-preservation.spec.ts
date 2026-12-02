@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import type { ProductionDraft } from "../src/productionDesignDraft";
@@ -9,8 +10,8 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 const headline = (page: Page) => page.getByLabel("Headline", { exact: true });
 const concept = (page: Page) => page.getByRole("textbox", { name: "Creative concept", exact: true });
 const requests = (page: Page) => page.evaluate(() => window.__PRODUCTION_AUTHORITY__.requests());
-async function plan(page: Page) { await button(page, "Production plan").click(); await expect(page.getByRole("heading", { name: "Production plan", exact: true })).toBeVisible(); }
-async function component(page: Page) { await button(page, "Components").click(); await expect(headline(page)).toBeVisible(); }
+async function plan(page: Page) { await openProductionTool(page, "Production plan"); await expect(page.getByRole("heading", { name: "Production plan", exact: true })).toBeVisible(); }
+async function component(page: Page) { await openProductionTool(page, "Components"); await expect(headline(page)).toBeVisible(); }
 async function submit(page: Page, name: string): Promise<ProductionFixtureRequest> {
   const count = (await requests(page)).length; await button(page, name).click();
   await expect.poll(async () => (await requests(page)).length).toBe(count + 1);
@@ -297,7 +298,7 @@ const attachmentAsset = (page: Page) => page.getByRole("combobox", { name: "Impo
 const attachmentRenderer = (page: Page) => page.getByRole("textbox", { name: "Native renderer", exact: true });
 const attachmentVersion = (page: Page) => page.getByRole("textbox", { name: "Source renderer version", exact: true });
 async function attachments(page: Page) {
-  await button(page, "Native sources").click(); await expect(attachmentRenderer(page)).toBeVisible();
+  await openProductionTool(page, "Native sources"); await expect(attachmentRenderer(page)).toBeVisible();
 }
 async function fillAttachment(page: Page, input: AttachmentFields) {
   await attachmentAsset(page).selectOption(input.assetId);

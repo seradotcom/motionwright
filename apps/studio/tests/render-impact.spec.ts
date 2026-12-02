@@ -1,9 +1,10 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
 
 test("Render dependency inspector is source-revision bound and never claims actual native savings",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Render impact",exact:true}).click();
+  await openProductionTool(page, "Render impact");
   await expect(page.getByRole("heading",{name:"Render dependency impact"})).toBeVisible();
   await expect(page.getByText(/Dependency preflight \/ technical comparison not run/)).toBeVisible();
   await expect(page.getByText(/No native frames regenerated or avoided/)).toBeVisible();
@@ -25,13 +26,13 @@ test("Render impact preserves StepSequence and planar Camera navigation without 
   const baseline=await page.locator(".revision-chip").first().innerText();
   const layout=page.getByLabel("Component layout");
   await expect(layout.locator('option[value="step_sequence"]')).toHaveCount(1);
-  await page.getByRole("button",{name:"Render impact",exact:true}).click();
+  await openProductionTool(page, "Render impact");
   await expect(page.getByRole("heading",{name:"Render dependency impact"})).toBeVisible();
-  await page.getByRole("button",{name:"Camera",exact:true}).click();
+  await openProductionTool(page, "Camera");
   await expect(page.getByRole("heading",{name:"Camera Reframe"})).toBeVisible();
-  await page.getByRole("button",{name:"Render impact",exact:true}).click();
+  await openProductionTool(page, "Render impact");
   await expect(page.getByRole("heading",{name:"Render dependency impact"})).toBeVisible();
-  await page.getByRole("button",{name:"Components",exact:true}).click();
+  await openProductionTool(page, "Components");
   await expect(page.getByLabel("Component layout").locator('option[value="step_sequence"]')).toHaveCount(1);
   await expect(page.locator(".revision-chip").first()).toHaveText(baseline);
 });

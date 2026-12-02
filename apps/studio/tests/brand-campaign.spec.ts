@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test,type Page} from "./support/selectedSyntheticProject";
 import {fixtureBootstrap} from "../src/fixture";
 import {defaultHeroConfig,emptyProductionDesign,mergeComponentNodes,realizeProductHero} from "../src/creativeProduction";
@@ -97,7 +98,7 @@ async function syntheticBrand(page:Page,failSecond=false){
 async function openBrand(page:Page){
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Brand & taste",exact:true}).click();
+  await openProductionTool(page, "Brand & taste");
   await expect(page.getByRole("region",{name:"Campaign brand rollout review"})).toBeVisible();
 }
 async function fillOwnerReview(page:Page){
@@ -114,7 +115,7 @@ async function fillOwnerReview(page:Page){
 test("browser with no canonical BrandProfile cannot claim campaign admission",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Brand & taste",exact:true}).click();
+  await openProductionTool(page, "Brand & taste");
   await expect(page.getByText(/Save a versioned BrandProfile above/)).toBeVisible();
   await expect(page.getByRole("button",{name:"Apply owner-reviewed campaign via project CAS"})).toHaveCount(0);
 });

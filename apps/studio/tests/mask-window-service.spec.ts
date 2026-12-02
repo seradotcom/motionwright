@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {randomUUID} from "node:crypto";
 import {expect,test} from "@playwright/test";
 import {ScopedChangeService} from "./support/scopedChangeService";
@@ -40,11 +41,11 @@ test("Mask window preserves its real Clip, reviewable original track and exact S
       await button(page,"Production").click();
       await page.getByLabel("Production working scene",{exact:true}).selectOption(sceneId);
       if(viaLibrary){
-        await button(page,"Craft library").click();
+        await openProductionTool(page, "Craft library");
         await page.getByLabel("Craft family",{exact:true}).selectOption("transition");
         await page.getByRole("button",{name:/^Mask window/}).click();
         await button(page,"Open authoring editor").click();
-      }else await button(page,"Scoped changes").click();
+      }else await openProductionTool(page, "Scoped changes");
       return page.getByRole("region",{name:"Creative production workstation",exact:true});
     };
     let editor=await open(true);

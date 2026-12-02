@@ -1,3 +1,4 @@
+import { openProductionTool } from "./productionTools";
 import {expect,type Page} from "@playwright/test";
 import type {CanvasNode,Project} from "../../src/types";
 import {proposalButton as button} from "./scopedPaintMotionJourney";
@@ -22,11 +23,11 @@ export async function openComparisonEditor(page:Page,sceneId:string,viaLibrary=f
   await button(page,"Production").click();
   await page.getByLabel("Production working scene",{exact:true}).selectOption(sceneId);
   if(viaLibrary){
-    await button(page,"Craft library").click();
+    await openProductionTool(page, "Craft library");
     await page.getByLabel("Craft family",{exact:true}).selectOption("data");
     await page.getByRole("button",{name:/^Measured state comparison/}).click();
     await button(page,"Open authoring editor").click();
-  }else await button(page,"Scoped changes").click();
+  }else await openProductionTool(page, "Scoped changes");
   const editor=page.getByRole("region",{name:"Creative production workstation",exact:true});
   await expect(editor.getByRole("heading",{name:"Scoped changes",exact:true})).toBeVisible();
   await expect(editor.locator("summary:visible").filter({hasText:/^Focus transfer$/})).toHaveCount(1);

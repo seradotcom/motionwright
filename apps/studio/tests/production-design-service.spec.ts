@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type {
@@ -21,7 +22,7 @@ async function revision(page: Page, value: number) {
 }
 async function openProduction(page: Page, plan = false) {
   await button(page, "Production").click();
-  if (plan) await button(page, "Production plan").click();
+  if (plan) await openProductionTool(page, "Production plan");
   await expect(plan ? concept(page) : headline(page)).toBeVisible();
 }
 interface ApplyArgs extends Record<string, unknown> {
@@ -562,7 +563,7 @@ const attachmentAsset = (page: Page) => page.getByRole("combobox", { name: "Impo
 const attachmentRenderer = (page: Page) => page.getByRole("textbox", { name: "Native renderer", exact: true });
 const attachmentVersion = (page: Page) => page.getByRole("textbox", { name: "Source renderer version", exact: true });
 async function openAttachments(page: Page, sceneId: string) {
-  await button(page, "Production").click(); await button(page, "Native sources").click();
+  await button(page, "Production").click(); await openProductionTool(page, "Native sources");
   await page.getByLabel("Production working scene").selectOption(sceneId); await expect(attachmentRenderer(page)).toBeVisible();
 }
 async function attachSources(page: Page, service: ScopedChangeService, project: Project, sceneId: string) {
@@ -783,7 +784,7 @@ test("opaque source attachment pre-dispatch delivery interruption stays UNKNOWN 
 const boundaryField = (page: Page, name: string) => page.getByLabel("Boundary " + name, { exact: true });
 const boundaryBinding = (page: Page) => page.getByRole("region", { name: "Boundary source binding", exact: true });
 async function openBoundaries(page: Page, sceneId: string, boundaryId = "") {
-  await button(page, "Production").click(); await button(page, "Scene boundaries").click();
+  await button(page, "Production").click(); await openProductionTool(page, "Scene boundaries");
   await page.getByLabel("Production working scene").selectOption(sceneId);
   await expect(page.getByRole("region", { name: "Scene boundary editor", exact: true })).toBeVisible();
   await page.getByLabel("Saved scene boundary", { exact: true }).selectOption(boundaryId);

@@ -1,9 +1,10 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 
 test("Measured-data editor never generates unverifiable demo metrics or inferred bar axes",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Measured data",exact:true}).click();
+  await openProductionTool(page, "Measured data");
   const heading = page.getByRole("heading", {name:"Measured data", exact:true});
   const openMedia = page.getByRole("button", {name:"Open Media", exact:true});
   await expect(heading).toBeFocused();

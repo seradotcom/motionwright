@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
@@ -45,8 +46,7 @@ const input = (page: Page, field: keyof Fields) => page.locator(".native-source-
 async function openSources(page: Page) {
   await page.getByRole("navigation", { name: "Workspace tools", exact: true })
     .getByRole("button", { name: "Production", exact: true }).click();
-  await page.getByRole("navigation", { name: "Production tools", exact: true })
-    .getByRole("button", { name: "Native sources", exact: true }).click();
+  await openProductionTool(page, "Native sources");
   await expect(input(page, "path")).toBeVisible();
   const details = page.locator(".native-source-editor details").filter({ hasText: "Declared editable parameters" });
   if (await details.getAttribute("open") === null) await details.locator("summary").click();
@@ -112,8 +112,7 @@ test("browser demo: all six raw source fields and stable capsule identity surviv
   expect(original.backup_error).toBeNull();
   await browserOnly(page);
 
-  await page.getByRole("navigation", { name: "Production tools", exact: true })
-    .getByRole("button", { name: "Production plan", exact: true }).click();
+  await openProductionTool(page, "Production plan");
   await openSources(page);
   await expectFields(page, rawInput);
   await page.getByRole("navigation", { name: "Editorial workspaces", exact: true })

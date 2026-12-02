@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import type { CreativeFixtureRequest } from "./fixtures/creative-workbench-authority";
@@ -21,7 +22,7 @@ function bundle(): CreativeEvaluatorBundle {
       { kind: "human_question", id: randomUUID(), question: "Does the authored scene communicate clearly?" }] };
 }
 async function open(page: Page) {
-  await button(page, "Evaluators").click();
+  await openProductionTool(page, "Evaluators");
   await expect(page.getByRole("heading", { name: "Creative evaluation", exact: true })).toBeVisible();
 }
 async function author(page: Page) {
@@ -62,7 +63,7 @@ test("Evaluator raw invalid import and numeric input survive navigation, remount
   await button(page, "Import original evaluator JSON").click();
   await expect(recovery(page).getByRole("alert")).toBeVisible();
   await expect(button(page, "Register data-only evaluator")).toBeDisabled();
-  await button(page, "Production plan").click(); await open(page);
+  await openProductionTool(page, "Production plan"); await open(page);
   await page.evaluate(() => window.__CREATIVE_AUTHORITY__.unmount());
   await page.evaluate(() => window.__CREATIVE_AUTHORITY__.mount()); await open(page);
   await page.reload(); await expect(field(page, "Headline")).toBeVisible(); await open(page);

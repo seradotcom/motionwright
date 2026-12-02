@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { createHash } from "node:crypto";
 import { lstat, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -828,7 +829,7 @@ test("a saved ink token changes the actual SVG text paint across revisions and r
       await button(page, "Production").click();
       await page.getByLabel("Production working scene", { exact: true })
         .selectOption({ value: authoredScene.id });
-      await button(page, "Scoped changes").click();
+      await openProductionTool(page, "Scoped changes");
       const svg = page.getByRole("img", { name: "Before scoped changes", exact: true });
       await expect(svg).toBeVisible();
       const text = svg.locator("text").first();

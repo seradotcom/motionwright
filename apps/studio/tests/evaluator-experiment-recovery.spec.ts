@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
@@ -24,7 +25,7 @@ function sourceBundle(): CreativeEvaluatorBundle {
     ] };
 }
 async function open(page: Page) {
-  await button(page, "Evaluators").click(); await expect(candidateField(page)).toBeVisible();
+  await openProductionTool(page, "Evaluators"); await expect(candidateField(page)).toBeVisible();
 }
 async function validCandidate(page: Page) {
   await button(page, "Prepare a proposed v2 manifest").click();
@@ -55,7 +56,7 @@ test("Experiment invalid candidate, rationale and chosen source scenes survive n
   await scenes.getByRole("checkbox", { name: before.scenes[1].name, exact: true }).check();
   await page.getByLabel(/I have permission to register this original/).check();
   const original = await ownCopy(page);
-  await button(page, "Production plan").click(); await open(page);
+  await openProductionTool(page, "Production plan"); await open(page);
   await page.evaluate(() => window.__CREATIVE_AUTHORITY__.unmount()); await page.evaluate(() => window.__CREATIVE_AUTHORITY__.mount()); await open(page);
   await page.reload(); await expect(page.getByLabel("Headline", { exact: true })).toBeVisible(); await open(page);
   await expect(candidateField(page)).toHaveValue(raw); await expect(rationaleField(page)).toHaveValue(reason);

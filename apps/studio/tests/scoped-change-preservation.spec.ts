@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureBootstrap } from "../src/fixture";
 import { createScopedDraft, DRAFT_STORAGE_PREFIX, encodeScopedDraft, queueDraftEdit } from "../src/scopedChangeDraft";
@@ -13,7 +14,7 @@ const xInput = (page: Page) => page.getByLabel("Patch x", { exact: true });
 async function openProposal(page: Page, sceneId = scene.id) {
   await button(page, "Production").click();
   await page.getByLabel("Production working scene").selectOption(sceneId);
-  await button(page, "Scoped changes").click();
+  await openProductionTool(page, "Scoped changes");
 }
 
 test("an empty scene waits for a valid scoped target before accepting object inputs", async ({ page }, testInfo) => {
@@ -44,8 +45,8 @@ test("an empty scene waits for a valid scoped target before accepting object inp
   }
   const x = String(Number(await xInput(page).inputValue()) + 19);
   await xInput(page).fill(x);
-  await button(page, "Components").click();
-  await button(page, "Scoped changes").click();
+  await openProductionTool(page, "Components");
+  await openProductionTool(page, "Scoped changes");
   await expect(xInput(page)).toHaveValue(x);
   await page.getByLabel("Patch edit kind").selectOption("text");
   await expect(page.getByLabel("Patch replacement text")).toHaveValue("Input anchored to the newly created object.");
@@ -146,8 +147,8 @@ test("uncommitted inputs survive changing fields, objects, tabs and reloading", 
   await page.getByLabel("Patch edit kind").selectOption("transform");
   await expect(xInput(page)).toHaveValue(rawX);
   await expect(button(page, "Add to proposal")).toBeDisabled();
-  await button(page, "Components").click();
-  await button(page, "Scoped changes").click();
+  await openProductionTool(page, "Components");
+  await openProductionTool(page, "Scoped changes");
   await expect(page.getByLabel("Patch edit kind")).toHaveValue("transform");
   await expect(xInput(page)).toHaveValue(rawX);
   await expect(button(page, "Add to proposal")).toBeDisabled();
@@ -248,7 +249,7 @@ test("an undo preview and its dismissal keep a separate uncommitted proposal", a
   await page.getByLabel("Production working scene").selectOption({ label: "Uncommitted proposal history" });
   await button(page, "Add to scene").click();
   await expect(button(page, "Update component")).toBeVisible();
-  await button(page, "Scoped changes").click();
+  await openProductionTool(page, "Scoped changes");
   await page.getByLabel("Patch target object").selectOption({ label: targetName });
   await page.getByLabel("Patch replacement text").fill("The first reviewed line.");
   await button(page, "Add to proposal").click();

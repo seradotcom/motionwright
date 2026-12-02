@@ -1,3 +1,4 @@
+import { openProductionTool } from "./productionTools";
 import {expect,type Page} from "@playwright/test";
 import {proposalButton as button,readStudioProject} from "./scopedPaintMotionJourney";
 import {createBeatTimelineScene,prepareBeatOperation,commitBeatOperation,reopenBeatTimeline} from "./sceneBeatTimelineJourney";
@@ -43,7 +44,7 @@ export async function createEditorialAnimation(page:Page){
   expect(style.rotation).toBe("rotate(-2.25deg)");expect(style.opacity).toBe("1");
   await button(page,"Production").click();
   await page.getByLabel("Production working scene",{exact:true}).selectOption(scene.id);
-  await button(page,"Camera").click();
+  await openProductionTool(page, "Camera");
   await page.getByLabel("End center X",{exact:true}).fill(String(scene.camera.center_x+12));
   await page.getByLabel("Camera duration frames",{exact:true}).fill("90");
   await button(page,"Attach camera reframe").click();

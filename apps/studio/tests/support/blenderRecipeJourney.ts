@@ -1,3 +1,4 @@
+import { openProductionTool } from "./productionTools";
 import { expect, type Page, type Download } from "@playwright/test";
 import { proposalButton as button } from "./scopedPaintMotionJourney";
 export const recipePanel=(page:Page)=>page.getByRole("region",{name:"Author Blender product recipe",exact:true});
@@ -5,7 +6,7 @@ export const sourcePanel=(page:Page)=>page.locator(".native-source-editor");
 export async function openBlenderRecipe(page:Page,sceneId:string){
   await button(page,"Production").click();
   await page.getByRole("combobox",{name:"Production working scene",exact:true}).selectOption(sceneId);
-  await button(page,"Native sources").click();
+  await openProductionTool(page, "Native sources");
   await expect(recipePanel(page)).toBeVisible();
 }
 export async function authorBlenderRecipe(page:Page){

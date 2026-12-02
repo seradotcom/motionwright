@@ -1,5 +1,6 @@
 /** App + real StudioService/SQLite oracles. This file has no browser Graph adapter.
  * Missing DTO/consumer admission fails the selected test, never becomes a mock PASS. */
+import { openProductionTool } from "./support/productionTools";
 import { createGraphServiceCase, graphOutputPath, writeGraphEvidence, finalizeGraphCase } from "./support/nativeGraphCase";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -31,7 +32,7 @@ async function arrange(service: ScopedChangeService) {
   return { project, sceneId: scene.id, profileId: profile.id };
 }
 async function open(page: Page, sceneId: string) {
-  await button(page, "Production").click(); await field(page, "Production working scene").selectOption(sceneId); await button(page, "Graph").click();
+  await button(page, "Production").click(); await field(page, "Production working scene").selectOption(sceneId); await openProductionTool(page, "Graph");
   await expect(page.getByRole("heading", { name: "Semantic Graph", exact: true })).toBeVisible();
 }
 async function inspectCurrentGraphSource(page: Page) {

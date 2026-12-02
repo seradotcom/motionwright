@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { CanvasNode, CanvasTransform, Change, Project, Scene } from "../src/types";
@@ -1567,7 +1568,7 @@ test("saved parented Canvas text stays visible in real editorial study after ser
       await button(page, "Production").click();
       await page.getByLabel("Production working scene", { exact: true })
         .selectOption({ value: scene.id });
-      await button(page, "Scoped changes").click();
+      await openProductionTool(page, "Scoped changes");
       const study = page.getByRole("img", { name: "Before scoped changes", exact: true });
       await expect(study).toBeVisible();
       const childSVG = study.locator('[data-canvas-node-id="' + child.id + '"]');
@@ -1686,7 +1687,7 @@ test("saved localized profile text overrides the editorial SVG across two revisi
       await button(page, "Production").click();
       await page.getByLabel("Production working scene", { exact: true })
         .selectOption({ value: scene.id });
-      await button(page, "Scoped changes").click();
+      await openProductionTool(page, "Scoped changes");
       const svg = page.getByRole("img", { name: "Before scoped changes", exact: true });
       await expect(svg).toBeVisible();
       const originalNode = svg.locator('[data-canvas-node-id="' + node.id + '"] text');
@@ -1694,8 +1695,7 @@ test("saved localized profile text overrides the editorial SVG across two revisi
       await expect(originalNode).toContainText(expected);
       // Camera reuses the same saved selected-profile text; no separate
       // localization cache or independent variant authority is allowed.
-      await page.getByRole("navigation", { name: "Production tools" })
-        .getByRole("button", { name: "Camera", exact: true }).click();
+      await openProductionTool(page, "Camera");
       const camera = page.getByRole("img", { name: /Planar camera at/ });
       await expect(camera).toBeVisible();
       const cameraNode = camera.locator('[data-canvas-node-id="' + node.id + '"] text');

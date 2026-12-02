@@ -1,9 +1,10 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 
 test("Production persists brand policy, non-authoritative taste and a scoped campaign exception", async ({ page }, testInfo) => {
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Brand & taste",exact:true}).press("Enter");
+  await openProductionTool(page, "Brand & taste", "keyboard");
   const heading = page.getByRole("heading", { name: "Brand rules and creative taste", exact: true });
   await expect(heading).toBeFocused();
   await page.keyboard.press("Tab");
@@ -49,7 +50,7 @@ test("Production persists brand policy, non-authoritative taste and a scoped cam
 test("An explicitly cleared brand rule stays empty through navigation and reload", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Production", exact: true }).click();
-  await page.getByRole("button", { name: "Brand & taste", exact: true }).click();
+  await openProductionTool(page, "Brand & taste");
   const revision = page.locator(".command-bar .revision-chip");
   const before = Number((await revision.innerText()).match(/^r(\d+)$/)![1]);
   await page.getByLabel("Brand identity", { exact: true }).fill("Rule selection regression");
@@ -69,13 +70,13 @@ test("An explicitly cleared brand rule stays empty through navigation and reload
   await rule.selectOption("");
   await expect(rule).toHaveValue("");
   await expect(submit).toBeDisabled();
-  await page.getByRole("button", { name: "Production plan", exact: true }).click();
-  await page.getByRole("button", { name: "Brand & taste", exact: true }).click();
+  await openProductionTool(page, "Production plan");
+  await openProductionTool(page, "Brand & taste");
   await expect(rule).toHaveValue(""); await expect(submit).toBeDisabled();
   await expect(revision).toHaveText("r" + (before + 1));
   await page.reload();
   await page.getByRole("button", { name: "Production", exact: true }).click();
-  await page.getByRole("button", { name: "Brand & taste", exact: true }).click();
+  await openProductionTool(page, "Brand & taste");
   await expect(rule).toHaveValue(""); await expect(submit).toBeDisabled();
   await expect(page.getByLabel("Campaign", { exact: true })).toHaveValue("Retained campaign");
 });

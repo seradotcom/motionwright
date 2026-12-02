@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test,type Page} from "./support/selectedSyntheticProject";
 import {fixtureBootstrap} from "../src/fixture";
 import type {CreativeEvaluatorBundle} from "../src/creativeEvaluator";
@@ -5,7 +6,7 @@ import type {CreativeEvaluatorBundle} from "../src/creativeEvaluator";
 async function openEvaluator(page:Page){
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
-  await page.getByRole("button",{name:"Evaluators",exact:true}).click();
+  await openProductionTool(page, "Evaluators");
   await expect(page.getByRole("heading",{name:"Creative evaluation"})).toBeVisible();
 }
 async function prepareExperiment(page:Page){

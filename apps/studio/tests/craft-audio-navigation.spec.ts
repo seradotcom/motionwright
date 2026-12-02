@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
 import {proposalButton as button,readStudioProject} from "./support/scopedPaintMotionJourney";
 
@@ -13,7 +14,7 @@ test("caption and sound craft entries focus their original audio controls withou
     ["Energy bed","music-source"],["Silence release","silence-release"],
   ] as const){
     await button(page,"Production").click();
-    await button(page,"Craft library").click();
+    await openProductionTool(page, "Craft library");
     const library=page.getByRole("region",{name:"Craft component library",exact:true});
     await library.getByRole("button",{name:new RegExp(definition)}).click();
     await library.getByRole("button",{name:"Open authoring editor",exact:true}).press("Enter");

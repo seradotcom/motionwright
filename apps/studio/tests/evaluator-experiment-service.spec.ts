@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -59,7 +60,7 @@ async function revision(page: Page, value: number) {
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 async function open(page: Page) {
-  await button(page, "Production").click(); await button(page, "Evaluators").click();
+  await button(page, "Production").click(); await openProductionTool(page, "Evaluators");
   await expect(page.getByRole("heading", { name: "Creative evaluation", exact: true })).toBeVisible();
 }
 async function ownCopy(page: Page, project: Project) {

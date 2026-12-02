@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test, type Page } from "@playwright/test";
 import type { CreativeFixtureRequest } from "./fixtures/creative-workbench-authority";
 
@@ -7,7 +8,7 @@ import type { CreativeFixtureRequest } from "./fixtures/creative-workbench-autho
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const kinds = ["stage", "procedural", "measured"] as const;
 type Kind = typeof kinds[number];
-const labels = { stage: "ProductStage", procedural: "Procedural", measured: "Measured data" };
+const labels = { stage: "ProductStage", procedural: "Procedural", measured: "Measured data" } as const;
 const inputs = { stage: "ProductStage heading", procedural: "Procedural fill", measured: "Measured dataset label" };
 const rawValues = { stage: "  My own stage  ", procedural: "#1e", measured: "  My measured source  " };
 const saves = { stage: "Add ProductStage to scene", procedural: "Add procedural field", measured: "Register measured source" };
@@ -16,7 +17,7 @@ const assetA = "00000000-0000-4000-8000-000000000091", assetB = "00000000-0000-4
 const tableA = "00000000-0000-4000-8000-000000000093", tableB = "00000000-0000-4000-8000-000000000094";
 const requests = (page: Page) => page.evaluate(() => window.__CREATIVE_AUTHORITY__.requests());
 async function open(page: Page, kind: Kind) {
-  await button(page, labels[kind]).click(); await expect(page.getByLabel(inputs[kind], { exact: true })).toBeVisible();
+  await openProductionTool(page, labels[kind]); await expect(page.getByLabel(inputs[kind], { exact: true })).toBeVisible();
 }
 async function valid(page: Page, kind: Kind) {
   if (kind === "stage") { await page.getByLabel("ProductStage rights attestation").fill("Original interface authored for this controlled fixture."); await page.getByLabel(inputs.stage).fill("Clear workflow"); }
@@ -41,7 +42,7 @@ for (const kind of kinds) {
   test(`${kind} raw author input survives navigation, scene return, remount and reload without Project writes`, async ({ page }) => {
     await open(page, kind); const initial = await page.evaluate(() => window.__CREATIVE_AUTHORITY__.project());
     const field = page.getByLabel(inputs[kind], { exact: true }); await field.fill(rawValues[kind]);
-    await button(page, "Production plan").click(); await open(page, kind); await expect(field).toHaveValue(rawValues[kind]);
+    await openProductionTool(page, "Production plan"); await open(page, kind); await expect(field).toHaveValue(rawValues[kind]);
     await page.evaluate(id => window.__CREATIVE_AUTHORITY__.selectScene(id), initial.scenes[1].id);
     await expect(field).not.toHaveValue(rawValues[kind]); await field.fill(kind === "procedural" ? "#bbccdd" : "Scene B input");
     await page.evaluate(id => window.__CREATIVE_AUTHORITY__.selectScene(id), initial.scenes[0].id); await expect(field).toHaveValue(rawValues[kind]);
@@ -66,7 +67,7 @@ for (const kind of kinds) {
     const field = page.getByLabel(label, { exact: true }); await field.fill(""); await field.pressSequentially("1e");
     // Keyboard exercises the original number control; fill('1e') would fail in
     // Playwright before reaching the product assertion and is not a causal RED.
-    await expect(field).toHaveValue("1e"); await button(page, "Production plan").click(); await open(page, kind);
+    await expect(field).toHaveValue("1e"); await openProductionTool(page, "Production plan"); await open(page, kind);
     await expect(field).toHaveValue("1e"); expect(await requests(page)).toEqual([]);
   });
   test(`${kind} a reply without the submitted operation cannot clear UNKNOWN`, async ({ page }) => {
@@ -135,7 +136,7 @@ for (const mutation of ["typing", "asset", "owner", "unmount", "late-error"] as 
     await expect.poll(() => page.evaluate(() => window.__CREATIVE_AUTHORITY__.heldFileReads())).toBe(1);
     if (mutation === "asset") await page.getByLabel("Measured source asset").selectOption(assetB);
     else if (mutation === "owner") await page.evaluate(value => window.__CREATIVE_AUTHORITY__.setIdentity("id", value), initial.id + "-other");
-    else if (mutation === "unmount") { await button(page, "Production plan").click(); await open(page, "measured"); }
+    else if (mutation === "unmount") { await openProductionTool(page, "Production plan"); await open(page, "measured"); }
     else await page.getByLabel("Measured dataset label").fill("Later author label");
     await page.evaluate(fail => window.__CREATIVE_AUTHORITY__.releaseFileRead(fail), mutation === "late-error");
     await expect(page.getByLabel("Measured numeric rows JSON")).toHaveValue("[]"); await expect(button(page, "Register measured source")).toBeDisabled();

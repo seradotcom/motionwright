@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {expect,test,type Page} from "@playwright/test";
 import {mkdir,writeFile} from "node:fs/promises";
 import {dirname} from "node:path";
@@ -9,7 +10,7 @@ test.describe.configure({timeout:180_000,retries:0});
 async function sources(page:Page, sceneId:string){
   await button(page,"Production").click();
   await page.getByLabel("Production working scene").selectOption(sceneId);
-  await button(page,"Native sources").click();
+  await openProductionTool(page, "Native sources");
 }
 test("Relink retained source through actual StudioService grants, CAS and SQLite restart",async({page},info)=>{
   const oldPath=info.outputPath("authored-sources","old.json"),newPath=info.outputPath("authored-sources","new.json");
@@ -46,7 +47,7 @@ test("Relink retained source through actual StudioService grants, CAS and SQLite
     await expect(panel.getByRole("button",{name:"Relink saved source",exact:true})).toBeDisabled();
     await panel.getByLabel("Replacement retained source",{exact:true}).selectOption(old.id);
     await expect(panel).toContainText(old.content_sha256!);
-    await button(page,"Production plan").click();await button(page,"Native sources").click();
+    await openProductionTool(page, "Production plan");await openProductionTool(page, "Native sources");
     await expect(panel.getByLabel("Replacement retained source",{exact:true})).toHaveValue(old.id);
     await panel.getByRole("button",{name:"Relink saved source",exact:true}).click();
     await expect(page.locator(".revision-chip")).toHaveText("r"+(reviewed.revision+1));

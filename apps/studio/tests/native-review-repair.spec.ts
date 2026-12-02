@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 import type { Page as RecipeFixturePage } from "@playwright/test";
@@ -146,7 +147,7 @@ test("a sampled native frame becomes a user-authored scoped repair, never an aut
   await expect(page.getByLabel("Native render evidence")).toContainText("Frames verified");
 
   await page.getByRole("button", { name: "Production", exact: true }).click();
-  await page.getByRole("button", { name: "Native inspection", exact: true }).click();
+  await openProductionTool(page, "Native inspection");
   await page.getByRole("button", { name: "Inspect current native frames" }).click();
   const firstFrame = page.getByRole("button", { name: "Inspect native frame 0", exact: true });
   await expect(firstFrame).toBeVisible();

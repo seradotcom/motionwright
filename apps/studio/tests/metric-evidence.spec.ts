@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { expect, test } from "@playwright/test";
 
 test("MetricEvidence is authored, reflowed, persisted and never labeled as verified evidence", async ({ page }, testInfo) => {
@@ -26,8 +27,8 @@ test("MetricEvidence is authored, reflowed, persisted and never labeled as verif
   expect(Number.isFinite(before)).toBe(true);
   await page.getByRole("button", { name:"Add to scene", exact:true }).click();
   await expect(header).toHaveText("r" + (before+1));
-  await page.getByRole("button", { name:"Production plan", exact:true }).click();
-  await page.getByRole("button", { name:"Components", exact:true }).click();
+  await openProductionTool(page, "Production plan");
+  await openProductionTool(page, "Components");
   await expect(layout).toHaveValue("metric_evidence");
   await page.getByRole("button", { name:"Edit objects", exact:true }).click();
   await expect(page.getByRole("button", { name:"Canvas object MetricEvidence / headline", exact:true })).toContainText("42% growth");

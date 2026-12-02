@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import {createHash,randomUUID} from "node:crypto";
 import {mkdir,writeFile,unlink,readFile} from "node:fs/promises";
 import {expect,test,type Page,type TestInfo} from "@playwright/test";
@@ -111,7 +112,7 @@ async function expectOriginalImages(page:Page,records:CaptureSourceRecord[],labe
 async function openBoard(page:Page,sceneId:string){
   await button(page,"Production").click();
   await page.getByLabel("Production working scene",{exact:true}).selectOption(sceneId);
-  await button(page,"Source boards").click();
+  await openProductionTool(page, "Source boards");
   return page.getByRole("region",{name:"Source board authoring",exact:true});
 }
 

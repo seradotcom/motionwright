@@ -1,3 +1,4 @@
+import { openProductionTool } from "./support/productionTools";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import type { DistillationFixtureRequest } from "./fixtures/component-distillation-authority";
@@ -10,7 +11,7 @@ const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true})
 const label=(page:Page)=>page.getByLabel("Distillation label",{exact:true});
 const note=(page:Page)=>page.getByLabel("Distillation review rationale",{exact:true});
 const requests=(page:Page)=>page.evaluate(()=>window.__DISTILLATION_AUTHORITY__.requests());
-async function open(page:Page){await button(page,"Distillation").click();await expect(label(page)).toBeVisible();}
+async function open(page:Page){await openProductionTool(page, "Distillation");await expect(label(page)).toBeVisible();}
 async function author(page:Page){
   const project=await page.evaluate(()=>window.__DISTILLATION_AUTHORITY__.project());
   const positives=project.scenes.filter(scene=>scene.renderer==="motion-canvas");
@@ -36,7 +37,7 @@ test("Distillation author source choices and exact raw declarations survive navi
   const initial=await page.evaluate(()=>window.__DISTILLATION_AUTHORITY__.project());await author(page);
   const raw="  A retained candidate  ",requirements="  First authored requirement  \n\n  Second requirement \n";
   await label(page).fill(raw);await page.getByLabel("Distillation author", { exact: true }).fill("  Author A  ");await page.getByLabel("Distillation rights").fill("  Retained original declaration  ");
-  await page.getByLabel("Distillation requirements").fill(requirements);await button(page,"Production plan").click();await open(page);await expect(label(page)).toHaveValue(raw);
+  await page.getByLabel("Distillation requirements").fill(requirements);await openProductionTool(page, "Production plan");await open(page);await expect(label(page)).toHaveValue(raw);
   await page.evaluate(()=>window.__DISTILLATION_AUTHORITY__.unmount());await page.evaluate(()=>window.__DISTILLATION_AUTHORITY__.mount());await open(page);
   await expect(label(page)).toHaveValue(raw);await page.reload();await open(page);await expect(label(page)).toHaveValue(raw);
   await expect(page.getByLabel("Distillation author", { exact: true })).toHaveValue("  Author A  ");await expect(page.getByLabel("Distillation rights")).toHaveValue("  Retained original declaration  ");
