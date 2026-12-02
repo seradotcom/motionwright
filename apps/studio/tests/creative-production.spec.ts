@@ -1,4 +1,6 @@
 import { openProductionTool } from "./support/productionTools";
+import { readStudioProject } from "./support/scopedPaintMotionJourney";
+import { seconds } from "../src/types";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator } from "@playwright/test";
 
@@ -207,15 +209,42 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await programAssistant.press("Enter");
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(coldRevision);
   const coldInstruction = coldDock.getByLabel("Editing instruction");
+  const seek = async (time: number) => {
+    await page.getByTitle("Go to timecode", { exact: true }).press("Enter");
+    const field = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+    await field.fill(time + "s");
+    await field.press("Enter");
+  };
+  const downloadRequest = async (launcher: Locator) => {
+    const [download] = await Promise.all([page.waitForEvent("download"), launcher.click()]);
+    const path = await download.path();
+    if (!path) throw new Error("Missing compact Assistant context download");
+    return readFile(path, "utf8");
+  };
+  await seek(1.5);
   await coldInstruction.fill("Make the existing statement shorter.");
   await coldInstruction.press("Enter");
-  const [coldDownload] = await Promise.all([
-    page.waitForEvent("download"),
-    coldDock.getByRole("button", { name: "Download context", exact: true }).click(),
-  ]);
-  const coldPath = await coldDownload.path();
-  if (!coldPath) throw new Error("Missing compact Assistant context download");
-  const coldRequest = JSON.parse(await readFile(coldPath, "utf8"));
+  const requests = coldDock.getByRole("list", { name: "Prepared requests", exact: true });
+  const downloadButtons = requests.getByRole("button", { name: "Download context", exact: true });
+  const coldBytes = await downloadRequest(downloadButtons.first());
+  const coldRequest = JSON.parse(coldBytes);
+  expect(coldRequest.playhead_seconds).toBe(1.5);
+  const project = await readStudioProject(page);
+  const next = project.scenes.find(scene => scene.id !== coldRequest.source.scene_id && scene.nodes.length > 0)!;
+  const draftInstruction = "Keep the next scene brief.\nPreserve the current motion.";
+  await coldInstruction.fill(draftInstruction);
+  await seek(seconds(next.start) + 0.5);
+  await expect(coldInstruction).toHaveValue(draftInstruction);
+  await expect(requests.getByRole("listitem").first()).toContainText(coldRequest.scene.name);
+  expect(await downloadRequest(downloadButtons.first())).toBe(coldBytes);
+  await coldInstruction.press("Enter");
+  const nextRequest = JSON.parse(await downloadRequest(downloadButtons.last()));
+  expect(nextRequest.source).toEqual({ ...coldRequest.source, scene_id: next.id });
+  expect(nextRequest.intention).toBe(draftInstruction);
+  await seek(coldRequest.playhead_seconds);
+  await expect(requests.getByRole("listitem")).toHaveCount(2);
+  await expect(requests.getByRole("listitem").first()).toContainText("1.500 s");
+  await requests.screenshot({ path: info.outputPath("assistant-prepared-scenes-390.png") });
   const statement = coldRequest.scope.find((node: { kind: string }) => node.kind === "text");
   expect(statement).toBeDefined();
   await openPaste(programFiles);

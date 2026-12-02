@@ -126,7 +126,7 @@ import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import type { CombinationCanvasTarget, CombinationNavigation } from "./BranchCombinationEditor";
 import { unavailableBranchCombination, type BranchCombinationCapability } from "./branchCombinationDraft";
 import CanvasWorkspace from "./CanvasWorkspace";
-import AssistantDock from "./AssistantDock";
+import AssistantDock, { emptyAssistantComposer, type AssistantComposer } from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -2480,6 +2480,7 @@ export default function App() {
   };
   const proposalReviewHeading = useRef<HTMLHeadingElement>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const assistantComposers = useRef(new Map<string, AssistantComposer>());
   const [canvasSelection, setCanvasSelection] = useState<{ scope: string; nodeId: string | null } | null>(null);
   const [proposalReview, setProposalReview] = useState<{
     scope: string; workspace: Workspace; draft?: ScopedChangeDraft;
@@ -3354,6 +3355,11 @@ export default function App() {
     saved={project?.deliverables.find(profile => profile.id === activeReviewNote.anchor.profile_id)}
     current={selectedProfile} canvas={activeReviewNavigation?.destination === "Canvas"} />;
 
+  const assistantComposerScope = project ? timelineSelectionScope(project) : null;
+  const assistantComposer = (assistantComposerScope ? assistantComposers.current.get(assistantComposerScope) : undefined) ?? emptyAssistantComposer;
+  const rememberAssistantComposer = (next: AssistantComposer) => {
+    if (assistantComposerScope) assistantComposers.current.set(assistantComposerScope, next);
+  };
   const proposalScope = project ? scopedDraftScope(project, selectedScene) : null;
   const changeFilesOpen = changeFilesRequest?.scope === proposalScope && changeFilesRequest.workspace === workspace;
   useEffect(() => {
@@ -5225,6 +5231,7 @@ export default function App() {
             role={workspaceOwnsInspector ? undefined : "tabpanel"}
             aria-labelledby={workspaceOwnsInspector ? undefined : "studio-assistant-tab"}>
             <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
+              initialComposer={assistantComposer} onComposerChange={rememberAssistantComposer}
               showHeader={workspaceOwnsInspector}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
