@@ -811,6 +811,96 @@ fn removing_a_locked_canvas_node_requires_unlocking_the_target() {
 }
 
 #[test]
+fn merge_cannot_unlock_or_replace_a_protected_node_property() {
+    use motionwright_domain::{
+        CanvasKeyframe, MotionInterpolation, MotionProperty, NodeProperty, RationalTime,
+    };
+
+    let mut project = Project::new("Protected object motion").unwrap();
+    apply(
+        &mut project,
+        Change::AddScene {
+            name: "Opening".into(),
+            objective: "Preserve authorised placement".into(),
+            duration_seconds: 5,
+        },
+    );
+    let scene_id = project.scenes[0].id;
+    let node = canvas_title();
+    let node_id = node.id;
+    let target = project.active_branch;
+    apply(&mut project, Change::AddCanvasNode { scene_id, node });
+    let lock = |locked| Change::SetNodePropertyLock {
+        scene_id,
+        node_id,
+        property: NodeProperty::Position,
+        locked,
+    };
+    apply(&mut project, lock(true));
+
+    for field in ["unlock only", "animated position", "text"] {
+        let mut candidate = project.clone();
+        apply(
+            &mut candidate,
+            Change::CreateBranch {
+                name: "Alternate".into(),
+            },
+        );
+        let branch = candidate.branches.last().unwrap().id;
+        apply(&mut candidate, Change::CheckoutBranch { branch_id: branch });
+        if field != "text" {
+            apply(&mut candidate, lock(false));
+        }
+        if field == "animated position" {
+            apply(
+                &mut candidate,
+                Change::SetCanvasKeyframe {
+                    scene_id,
+                    node_id,
+                    keyframe: CanvasKeyframe {
+                        at: RationalTime::ZERO,
+                        property: MotionProperty::X,
+                        value: 12.0,
+                        interpolation: MotionInterpolation::Linear,
+                    },
+                },
+            );
+            apply(&mut candidate, lock(true));
+        }
+        if field == "text" {
+            apply(
+                &mut candidate,
+                Change::UpdateCanvasText {
+                    scene_id,
+                    node_id,
+                    text: Some("Allowed text change".into()),
+                },
+            );
+        }
+        apply(&mut candidate, Change::CheckoutBranch { branch_id: target });
+        let before = candidate.clone();
+        let merge = Change::MergeBranch {
+            source_branch_id: branch,
+        };
+        if field == "text" {
+            apply(&mut candidate, merge);
+            let node = &candidate.scenes[0].nodes[0];
+            assert_eq!(node.text.as_deref(), Some("Allowed text change"));
+            assert_eq!(
+                node.property_locks,
+                before.scenes[0].nodes[0].property_locks
+            );
+        } else {
+            let result = candidate.apply_change(&merge);
+            assert!(
+                matches!(result, Err(DomainError::Locked(message)) if message.contains(&node_id.to_string()) && message.contains("Position"))
+            );
+            assert_eq!(candidate, before);
+        }
+    }
+}
+
+#[test]
 fn branch_merge_respects_canvas_content_style_and_beat_timing_locks() {
     let mut project = Project::new("Protected editorial treatment").unwrap();
     apply(

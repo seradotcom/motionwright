@@ -693,14 +693,21 @@ impl Project {
                         .iter()
                         .any(|node| !node.property_locks.is_empty())
                     {
-                        let retained: HashSet<_> = after
+                        let retained: BTreeMap<_, _> = after
                             .into_iter()
                             .flat_map(|scene| &scene.nodes)
-                            .map(|node| node.id)
+                            .map(|node| (node.id, node))
                             .collect();
-                        for node in &before.nodes {
-                            if !retained.contains(&node.id) {
-                                node.ensure_removable()?;
+                        for node in before
+                            .nodes
+                            .iter()
+                            .filter(|node| !node.property_locks.is_empty())
+                        {
+                            match retained.get(&node.id) {
+                                Some(proposed) => {
+                                    node.ensure_merge_preserves_property_locks(proposed)?
+                                }
+                                None => node.ensure_removable()?,
                             }
                         }
                     }

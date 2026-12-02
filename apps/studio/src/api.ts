@@ -59,6 +59,7 @@ import type {
   BranchCombinationPreviewRequest,
   CanvasKeyframe,
   CanvasNode,
+  NodeProperty,
   CanvasTransform,
   CaptionExportResult,
   Change,
@@ -221,6 +222,32 @@ function canvasLayoutChanged(before: BranchState["scenes"][number], after: Branc
         || left.rotation_deg !== right.rotation_deg || left.opacity !== right.opacity
         || !branchStateEqual(left.keyframes, right.keyframes) || !branchStateEqual(left.relations, right.relations);
     });
+}
+
+const lockFields = {
+  position: ["x", "y", "coordinate_space", "relations"],
+  size: ["width", "height"],
+  rotation: ["rotation_deg"],
+  opacity: ["opacity"],
+  text: ["text"],
+  style: ["style"],
+  parent: ["parent_id"],
+  order: ["z_index"],
+} as const satisfies Record<NodeProperty, readonly (keyof CanvasNode)[]>;
+
+const frameLocks = {
+  x: "position", y: "position", width: "size", height: "size", rotation_deg: "rotation", opacity: "opacity",
+} as const satisfies Record<CanvasNode["keyframes"][number]["property"], NodeProperty>;
+
+function assertCanvasMergeKeepsLockedFields(before: CanvasNode, proposed: CanvasNode): void {
+  for (const property of before.property_locks) {
+    const affected = (key: CanvasNode["keyframes"][number]) => frameLocks[key.property] === property;
+    if (!proposed.property_locks.includes(property)
+      || lockFields[property].some(field => !branchStateEqual(before[field], proposed[field]))
+      || !branchStateEqual(before.keyframes.filter(affected), proposed.keyframes.filter(affected))) {
+      throw new Error(`resource is locked: node:${before.id} (${property}) must retain its locked value and lock when merging`);
+    }
+  }
 }
 
 function mergeSceneObjectives(
@@ -3028,10 +3055,12 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         const after = mergedScenes.get(before.id);
         const resource = sceneResource(before.id);
         if (before.nodes.some(node => node.property_locks.length)) {
-          const retained = new Set(after?.nodes.map(node => node.id));
+          const retained = new Map(after?.nodes.map(node => [node.id, node]));
           for (const node of before.nodes) {
-            const locked = !retained.has(node.id) && canvasRemovalLockIssue(node);
-            if (locked) throw new Error(locked);
+            if (!node.property_locks.length) continue;
+            const proposed = retained.get(node.id);
+            if (proposed) assertCanvasMergeKeepsLockedFields(node, proposed);
+            else throw new Error(canvasRemovalLockIssue(node)!);
           }
         }
         if (after && !branchStateEqual(before.beats, after.beats))
