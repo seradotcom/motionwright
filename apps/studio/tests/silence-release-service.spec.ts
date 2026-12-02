@@ -67,12 +67,25 @@ test("Silence release authoring keeps original timing, saves a reviewed terminal
   let finalized=false;
   try{
     const {project:base,profileId,samples,recipe}=await setup(service,info);
+    await page.setViewportSize({width:390,height:844});
     await service.attachFixturePage(page,base.id);await page.goto("/");
     let panel=await openAudio(page,profileId);
     let fade=panel.getByRole("textbox",{name:"Silence release fade samples",exact:true});
     let hold=panel.getByRole("textbox",{name:"Terminal silence samples",exact:true});
     const save=button(page,"Save original mix recipe");
     await expect(fade).toHaveValue("");await expect(hold).toHaveValue("");
+    await expect(fade).toHaveAccessibleDescription(/Enter both sample counts/);
+    await expect(hold).toHaveAccessibleDescription(/clear both/);
+    const verification = panel.locator("summary").filter({ hasText: "Silence release verification" });
+    const pcmHelp = panel.getByText(/PCM verification confirms digital silence/);
+    await expect(verification).toBeVisible();
+    await expect(pcmHelp).toBeHidden();
+    await verification.press("Enter");
+    await expect(pcmHelp).toBeVisible();
+    await expect(verification).toBeFocused();
+    await verification.press("Enter");
+    await expect(pcmHelp).toBeHidden();
+    await panel.screenshot({path:info.outputPath("silence-release-390.png")});
     await fade.fill("12000");await expect(save).toBeDisabled();
     await hold.fill("12000");
     await fade.fill(String(samples-12000-24000));

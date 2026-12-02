@@ -53,6 +53,7 @@ export default function NativeOriginalMixReview({
   const player = useLocalAudioElement();
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const panelId = useId();
+  const silenceReleaseHelpId = panelId + "-silence-release-help";
   const [profileId, setProfileId] = useState(() => project.deliverables.find(profile =>
     savedDeliveryRecipe(project, profile.id)?.original_mix || savedDeliveryRecipe(project, profile.id)?.voice_only_cut_sha256)?.id ?? project.deliverables[0]?.id ?? "");
   const requestedProfileId = outputTargetsResume?.profileId ?? focusProfileId;
@@ -387,15 +388,15 @@ export default function NativeOriginalMixReview({
     </section>
     <section aria-label="Original mix silence release">
       <h4 tabIndex={-1} data-craft-audio-target="silence-release">Silence release</h4>
-      <p className="production-help">Fade all three original buses together, then retain an exact silent tail inside the saved cut.
-        No new samples, source trimming or duration change. The fade must follow every reviewed narration interval.
-        Enter both 48-kHz sample counts (48,000 = one second), or clear both to remove this release.
-        Only the verified original mixed PCM is guaranteed silent; encoded output and intelligibility require separate review.</p>
+      <p id={silenceReleaseHelpId} className="production-help">
+        Enter both sample counts (48,000 per second), or clear both to remove the release. Start the fade after the last reviewed narration.
+      </p>
       <div className="delivery-field-grid">
         {(["silence_fade_samples","silence_hold_samples"] as const).map(key=><label className="production-field" key={key}>
           <span>{fields[key].label}</span>
           <input id={fields[key].controlId} aria-label={fields[key].label} type="text" inputMode="numeric" maxLength={128}
             value={mixDraft.values[key]??""} aria-invalid={mixDraft.conflicts.includes(key)}
+            aria-describedby={silenceReleaseHelpId}
             disabled={inputsDisabled||mixDraft.values.enabled!=="true"}
             onChange={event=>setField(key,event.target.value)}/>
         </label>)}
@@ -403,6 +404,11 @@ export default function NativeOriginalMixReview({
       {savedMix?.silence_release&&<p className="production-help" aria-label="Saved silence release">
         Saved master release: fade {savedMix.silence_release.fade_samples} samples, then {savedMix.silence_release.silence_samples} silent samples at the end of the original cut.
       </p>}
+      <details className="original-mix-source-help">
+        <summary>Silence release verification</summary>
+        <p className="production-help">The fade applies to all three buses within the saved cut and preserves the source timing and cut length.
+          PCM verification confirms digital silence in the original mix. Review the encoded output and narration intelligibility separately.</p>
+      </details>
     </section>
     {savedMix && originalMixEnvelopeKeys.some(key => savedMix[key]) && <section aria-label="Saved bus envelopes">
       <h4>Saved bus envelopes</h4>
