@@ -1,5 +1,6 @@
 import { chromium, expect } from "@playwright/test";
 import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
@@ -396,6 +397,40 @@ try {
   await check(preview).toBeFocused();
   await check(revision).toHaveText("r1");
   console.log("windows-studio-original-media=PASS");
+
+  const dependencies = button(media, "View dependencies");
+  await dependencies.press("Enter");
+  await check(page.getByRole("heading", { name: "studio-smoke-portrait.png", exact: true })).toBeFocused();
+  const integrity = page.getByRole("region", { name: "File integrity", exact: true });
+  await page.keyboard.press("Tab");
+  const checkFile = button(integrity, "Check this file");
+  await check(checkFile).toBeFocused();
+  await checkFile.press("Enter");
+  await check(integrity.getByRole("status")).toContainText("Local file verified");
+  await check(button(integrity, "Check again")).toBeFocused();
+  await integrity.locator("summary").press("Enter");
+  await check(integrity.locator("code")).toHaveText(createHash("sha256").update(Buffer.from(portrait, "base64")).digest("hex"));
+  await button(page, "Back to Media").press("Enter");
+  await check(dependencies).toBeFocused();
+  await check(revision).toHaveText("r1");
+  console.log("windows-studio-selected-file-integrity=PASS");
+
+  const rail = page.getByRole("separator", { name: "Resize project rail", exact: true });
+  await viewport(1440, 900);
+  await check(rail).toHaveAttribute("aria-valuenow", "216");
+  await rail.press("End");
+  await check(rail).toHaveAttribute("aria-valuenow", "390");
+  await check.poll(async () => (await page.locator(".project-rail").boundingBox())?.width).toBe(390);
+  await viewport(1180, 720);
+  await check(rail).toHaveCount(0);
+  await viewport(1440, 900);
+  await check(rail).toHaveAttribute("aria-valuenow", "390");
+  await rail.press("Enter");
+  await check(rail).toHaveAttribute("aria-valuenow", "216");
+  await check(revision).toHaveText("r1");
+  console.log("windows-studio-project-rail=PASS");
+
+  await viewport(320, 420);
   await checkSharedJournal(page, process.argv[2]);
   await viewport(390, 844);
   await checkNarrationComparison(page, check);

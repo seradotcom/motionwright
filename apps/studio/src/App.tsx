@@ -4234,6 +4234,8 @@ export default function App() {
           key={JSON.stringify([deliveryScope, project.revision])}
           project={project} desktopMode={boot.native_sdk.mode === "tauri"}
           focusedAssetId={activeMediaDependency?.view.assetId}
+          focusedAssetQualifier={activeMediaDependency
+            ? describedAssets.find(({ asset }) => asset.id === activeMediaDependency.view.assetId)?.qualifier : undefined}
           onReturnToMedia={activeMediaDependency ? () => {
             if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
             setSelectedSceneId(activeMediaDependency.sceneId);
