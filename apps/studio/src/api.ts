@@ -2802,12 +2802,11 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       assertUnlocked(next, projectResource(next), ["content", "timing"]);
       const segment = structuredClone(change.segment);
       validateTranscriptEmphasis(segment.text, segment.emphasis);
-      const start = Number(segment.start.num) / Number(segment.start.den);
-      const end = Number(segment.end.num) / Number(segment.end.den);
+      const zero = { num: "0", den: "1" };
       if (
         !next.audio.voice_tracks.some((track) => track.id === segment.voice_track_id) ||
         !segment.text.trim() || segment.text.length > 8000 ||
-        !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start
+        compareBeatTimelineTime(segment.start, zero) < 0 || compareBeatTimelineTime(segment.end, segment.start) <= 0
       ) throw new Error("transcript segment is invalid");
       if (segment.alignment.kind === "measured") {
         throw new Error("measured transcript alignment requires a qualified alignment boundary");
@@ -2831,8 +2830,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     case "upsert_audio_cue": {
       assertUnlocked(next, projectResource(next), ["timing"]);
       const cue = structuredClone(change.cue);
-      const at = Number(cue.at.num) / Number(cue.at.den);
-      if (!cue.label.trim() || cue.label.length > 512 || !Number.isFinite(at) || at < 0) {
+      if (!cue.label.trim() || cue.label.length > 512 || compareBeatTimelineTime(cue.at, { num: "0", den: "1" }) < 0) {
         throw new Error("audio cue is invalid");
       }
       if (cue.source_segment_id && !next.audio.transcript.some((segment) => segment.id === cue.source_segment_id)) {

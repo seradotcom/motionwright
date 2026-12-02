@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixtureBootstrap } from "./fixture";
+import { applyChange } from "./api";
 import type { Project } from "./types";
 import {
   AUDIO_COPY_LIMIT, AUDIO_DRAFT_PREFIX, audioConflicts, audioDraftHasWork, audioDraftScope,
@@ -44,6 +45,21 @@ class MemoryStorage implements Storage {
 describe("audio draft field preservation (unit; no service or native claim)", () => {
   it.each(["", " ", "Infinity", "-Infinity", "NaN", "0x10", "1_000", "3,5", "3 seconds", "--2", "1e309"])("rejects invalid decimal input %j", raw => expect(() => parseAudioNumber(raw)).toThrow());
   it.each(["0", "-12.5", ".25", "1.", "+2", "1e-3", "  3.0  "])("accepts finite decimal input %j", raw => expect(parseAudioNumber(raw)).toBe(Number(raw)));
+  it("saves a valid transcript interval whose endpoints round to the same Number", async () => {
+    const p = project();
+    const start = { num: "1", den: "1" };
+    const end = { num: "36028797018963970", den: "36028797018963969" };
+    const interval = { ...p.audio.transcript[0], start, end };
+    const saved = await applyChange(p, { type: "upsert_transcript_segment", segment: interval });
+    expect(saved.audio.transcript[0]).toEqual(interval);
+    await expect(applyChange(p, { type: "upsert_transcript_segment", segment: { ...interval, start: end, end: start } })).rejects
+      .toThrow("transcript segment is invalid");
+  });
+  it("rejects a cue with a noncanonical zero time", async () => {
+    const p = project();
+    const candidate = { ...p.audio.cues[0], evidence: "manual" as const, at: { num: "0", den: "2" } };
+    await expect(applyChange(p, { type: "upsert_audio_cue", cue: candidate })).rejects.toThrow("canonical exact range");
+  });
   it("preserves dirty fields and refreshes only untouched fields through multiple revisions", () => {
     const p = project(); let draft = editAudioField(createAudioDraft(p, mix), "voiceGain", "-3.");
     const next = structuredClone(p); next.revision++; next.audio.mix.music_gain_db = -18;
