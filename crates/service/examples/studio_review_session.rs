@@ -902,6 +902,8 @@ impl Session {
                 &self.service,
                 &self.grants,
                 request(args)?,
+                |_, _, _| false,
+                || Ok(()),
             )?),
             "preview_otio_media_cut" => encoded(otio_bridge::preview(
                 &self.service,

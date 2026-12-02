@@ -432,6 +432,31 @@ def validate_existing_otio(project:dict,source:dict)->list[dict]:
                "Existing OTIO 24 fps source duration changed")
     return clips
 
+def _contains_private_creative_state(project:dict)->bool:
+    # Match Project::includes_private_creative_state() for exported originals.
+    # Direct invocations have no Rust schema validation, so check these shapes
+    # before deciding an older request can omit the private export attestation.
+    workspaces=project.get("branch_workspaces",[])
+    insist(isinstance(workspaces,list),"Invalid Project creative state")
+    states=[project]
+    for workspace in workspaces:
+        insist(isinstance(workspace,dict),"Invalid Project creative state")
+        for key in ("base_state","current_state"):
+            state=workspace.get(key)
+            insist(isinstance(state,dict),"Invalid Project creative state")
+            states.append(state)
+    restricted=False
+    for state in states:
+        design=state.get("production_design",{})
+        insist(isinstance(design,dict),"Invalid Project creative state")
+        profile=design.get("taste_profile")
+        decisions=design.get("project_decisions",[])
+        insist((profile is None or isinstance(profile,dict)) and isinstance(decisions,list),
+               "Invalid Project creative state")
+        restricted=restricted or profile is not None or bool(decisions)
+    return restricted
+
+
 def export_portable(root:Path,request:dict,output:Path,
                     *,retained_alab:_RetainedAlabObservation|None=None,
                     source_notices:dict|None=None,
@@ -455,16 +480,25 @@ def export_portable(root:Path,request:dict,output:Path,
         # tighten its read budget; it cannot rebase an earlier captured input.
         input_originals[path]=(digest,size,budget if previous is None else min(previous[2],budget))
     project,project_sha,project_original,project_path=_capture_project(root,entry["project"])
+    approval_fields={"reviewer","synthetic_source_allowed"}
+    private_field="private_creative_source_sha256"
+    declared=entry["owner_review"]
+    if isinstance(declared,dict) and private_field in declared:
+        approval_fields.add(private_field)
+    approval=exact(declared,approval_fields,"Owner review")
+    insist(isinstance(approval["reviewer"],str) and
+           1<=len(approval["reviewer"].strip())<=200 and
+           type(approval["synthetic_source_allowed"])is bool,
+           "Explicit source reviewer and synthetic policy required")
+    requires_private_approval=_contains_private_creative_state(project)
+    if requires_private_approval or private_field in approval:
+        insist(approval.get(private_field)==project_sha,
+               "Export of private creative state requires explicit approval of the exact original Project SHA-256")
     remember_original(project_path,project_sha,len(project_original),MAX_JSON)
     otio_path,otio_original,otio_observed=capture_owner_original(root,entry["otio"],MAX_JSON)
     remember_original(otio_path,otio_observed["sha256"],len(otio_original),MAX_JSON)
     original=strict_json(otio_original,"owner JSON")
     clips=validate_existing_otio(project,original)
-    approval=exact(entry["owner_review"],{"reviewer","synthetic_source_allowed"},"Owner review")
-    insist(isinstance(approval["reviewer"],str) and
-           1<=len(approval["reviewer"].strip())<=200 and
-           type(approval["synthetic_source_allowed"])is bool,
-           "Explicit source reviewer and synthetic policy required")
     bindings=entry["bindings"]
     if retained_alab is not None:
         _validate_alab_project_bindings(project,bindings,retained_alab)

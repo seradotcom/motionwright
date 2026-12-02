@@ -124,6 +124,55 @@ class PortableOtioTests(unittest.TestCase):
         self.assertEqual(losses["native_object_geometry_hierarchy_text_masks"],"source_project_only")
         self.assertEqual(losses["publication_rights"],"not_granted")
 
+    def test_private_creative_source_needs_exact_attestation_before_reading_media(self):
+        for name, state in (
+            ("active taste", {"production_design": {"taste_profile": {"label": "Local preference"}}}),
+            ("branch base decision", {"branch_workspaces": [{"base_state": {
+                "production_design": {"project_decisions": [{"decision": "Local choice"}]}},
+                "current_state": {}}]}),
+            ("branch saved taste", {"branch_workspaces": [{"base_state": {}, "current_state": {
+                "production_design": {"taste_profile": {"label": "Local branch preference"}}}}]}),
+        ):
+            with self.subTest(name=name):
+                self.out = self.root / name
+                self.project.update(state)
+                self.save()
+                with patch("bridge.capture_owner_original", wraps=_retained_bridge.capture_owner_original) as reads:
+                    with self.assertRaisesRegex(BridgeRefused, "private creative state"):
+                        self.export()
+                self.assertEqual([call.args[1] for call in reads.call_args_list], ["project.json"])
+                self.assertFalse(self.out.exists())
+                for key in state:
+                    del self.project[key]
+
+    def test_private_creative_attestation_preserves_original_bytes_and_expires_after_byte_change(self):
+        self.project["production_design"] = {"taste_profile": None,
+            "project_decisions": [{"decision": "Private composition choice"}]}
+        self.save()
+        project_path = self.src / "project.json"
+        original = project_path.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+        approval = self.request["owner_review"]
+        for invalid in ("0" * 64, None, True):
+            with self.subTest(invalid=invalid):
+                approval["private_creative_source_sha256"] = invalid
+                with self.assertRaisesRegex(BridgeRefused, "private creative state"):
+                    self.export()
+                self.assertFalse(self.out.exists())
+        approval["private_creative_source_sha256"] = digest
+        project_path.write_bytes(original + b"\n")
+        with self.assertRaisesRegex(BridgeRefused, "private creative state"):
+            self.export()
+        self.assertFalse(self.out.exists())
+        project_path.write_bytes(original)
+        result = self.export()
+        self.assertEqual(result["project_sha256"], digest)
+        self.assertEqual((self.out / "source-project.json").read_bytes(), original)
+        with zipfile.ZipFile(self.out / "portable-cut.zip") as archive:
+            self.assertEqual(archive.read("source-project.json"), original)
+        self.assertEqual(project_path.read_bytes(), original)
+        self.assertFalse(result["owner_publication_authorized"])
+
     def test_unchanged_import_is_read_only_no_edit_claim(self):
         self.export()
         result=self.preview()

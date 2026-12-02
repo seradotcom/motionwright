@@ -139,7 +139,7 @@ if any(token in workflow_text for token in automatic_publish_tokens):
 # job bounds the child, and readback precedes any no-clobber publication.
 reviewed_otio_sources = {
     "apps/desktop/src-tauri/src/otio_bridge.rs":
-        "cbf280ae628e026b4b5ffc6fafad031131a74e4f73894679055404759a8bdaea",
+        "41038d6cbfd89906df7949817a06e74982e683f5e3fad639549fb99b2f04ac9d",
     "apps/desktop/src-tauri/src/otio_bridge_macos.rs":
         "3337b54d13cb20ef0e0453a974d3e4e53b2359c7f62cadad501ee8dafe5427b8",
     "apps/desktop/src-tauri/src/otio_bridge_windows_process.rs":
@@ -151,7 +151,7 @@ reviewed_otio_sources = {
     "tooling/mlt_official_runtime_intake.py":
         "0d5e640f0b4750c30666bcdad1968d9883c1ab86866b391949f4bf45fa1f1467",
     "tooling/otio-media/bridge.py":
-        "e7d4f10b66a5a5c1a0b9278d979a7d8158ae93e6014c7568587fdb8e97f075ea",
+        "6b0e1e0f8bf21f6edf55c8166947f44a612e272b3f52b7314e714002aeac779f",
     "tooling/otio-media/kdenlive_firstparty_audio_track.py":
         "3995594d644563b9d89fa7d7543afa006144167763048d72f93209ceeecb93a1",
 }
