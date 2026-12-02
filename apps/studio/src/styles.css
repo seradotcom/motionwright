@@ -1252,16 +1252,31 @@ kbd {
 }
 
 .project-asset-row {
-  min-height: 39px;
   min-width: 0;
   display: grid;
-  grid-template-columns: 23px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 7px;
   margin-inline: 6px;
-  padding-inline: 5px 2px;
+  padding-inline-end: 2px;
   border-radius: 6px;
 }
+.project-asset-open {
+  display: grid;
+  grid-template-columns: 23px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  min-block-size: 44px;
+  min-inline-size: 0;
+  padding-inline: 5px 4px;
+  scroll-margin-block: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+.project-asset-open > .asset-row-copy { min-inline-size: 0; }
 .project-asset-row:is(:hover, :focus-within) {
   background: var(--tool-hover);
 }

@@ -134,6 +134,15 @@ test("empty library creates exact intent, edits Brief and Canvas through several
   await createFromUi(page, title); await revision(page, 0);
   let current = (await service.fixtureBootstrap()).project;
   expect(current.title).toBe(title); expect(current.scenes).toEqual([]); expect(current.assets).toEqual([]);
+  await button(page, "Media").press("Enter");
+  const media = page.getByRole("region", { name: "Media library", exact: true });
+  const importAsset = button(media, "Import asset");
+  await expect(media.getByText("No assets saved in this project.", { exact: true })).toBeVisible();
+  await importAsset.press("Enter");
+  await expect(media.getByRole("textbox", { name: "Local asset path", exact: true })).toBeFocused();
+  await button(media, "Close import").press("Enter");
+  await expect(importAsset).toBeFocused();
+  await revision(page, 0);
   await button(page, "Brief").click();
   await page.getByLabel("Production objective", { exact: true }).fill("Make the spatial comparison visible in an editable scene.");
   await page.getByLabel("Audience", { exact: true }).fill("Readers inspecting the authored canvas.");

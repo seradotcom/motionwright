@@ -1804,7 +1804,7 @@ function describeProjectAssets(assets: Project["assets"], design: Project["produ
 
 function ProjectAssetImportForm({ ingestAsset, onImported }: {
   ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
-  onImported: (asset: ImportedMedia | undefined) => void;
+  onImported: (asset: ImportedMedia | undefined, formActive: boolean) => void;
 }) {
   const [path, setPath] = useState("");
   const [operation, setOperation] = useState<"choose" | "import" | null>(null);
@@ -1831,11 +1831,14 @@ function ProjectAssetImportForm({ ingestAsset, onImported }: {
       event.preventDefault();
       const source = path.trim();
       if (!source) return;
+      const form = event.currentTarget;
       void run("import", async () => {
-        onImported(await ingestAsset(source));
+        const asset = await ingestAsset(source);
+        const { activeElement, body } = form.ownerDocument;
+        onImported(asset, form.isConnected && (activeElement === body || form.contains(activeElement)));
       });
     }}>
-      <input aria-label="Local asset path" value={path} disabled={operation !== null}
+      <input autoFocus aria-label="Local asset path" value={path} disabled={operation !== null}
         placeholder="File path" onChange={event => setPath(event.target.value)} />
       <button type="button" className="button" disabled={operation !== null}
         onClick={() => void run("choose", async () => {
@@ -2013,6 +2016,10 @@ function ProjectSceneOrder({ scene, index, count, commit }: {
   </div>;
 }
 
+function projectAssetButton(rail: HTMLElement | null | undefined, assetId: string) {
+  return rail?.querySelector<HTMLButtonElement>('[data-project-asset-id="' + CSS.escape(assetId) + '"]');
+}
+
 function ProjectRail({
   project,
   describedAssets,
@@ -2021,6 +2028,7 @@ function ProjectRail({
   commit,
   commitRequired,
   ingestAsset,
+  onInspectAsset,
   desktopMode,
   collapsed,
   setCollapsed,
@@ -2035,6 +2043,7 @@ function ProjectRail({
   commit: (change: Change) => Promise<void>;
   commitRequired: (change: Change) => Promise<void>;
   ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
+  onInspectAsset: (assetId: string) => void;
   desktopMode: boolean;
   collapsed: boolean;
   setCollapsed: (value: boolean) => void;
@@ -2054,6 +2063,8 @@ function ProjectRail({
   const [assetImport, setAssetImport] = useState<{ scope: string } | null>(null);
   const addingAsset = assetImport?.scope === assetScope;
   const [projectSearch, setProjectSearch] = useState("");
+  const assetImportButton = useRef<HTMLButtonElement>(null);
+  const importFocus = useRef<{ scope: string; assetId: string | null } | null>(null);
   const captureBoards = project.production_design?.capture_boards;
   const captureScenes = useMemo(() => new Set(captureBoards?.map(board => board.scene_id)), [captureBoards]);
   const searchResults = useMemo(() => {
@@ -2075,6 +2086,24 @@ function ProjectRail({
   const sceneList = useRef<HTMLDivElement>(null);
   const listedScenes = searchResults.scenes;
   const visibleThumbnails = useVisibleSceneThumbnails(rail, sceneList, collapsed ? null : listedScenes);
+
+  useLayoutEffect(() => {
+    const pending = importFocus.current;
+    if (!pending || addingAsset || collapsed) return;
+    if (pending.scope !== assetScope) {
+      importFocus.current = null;
+      return;
+    }
+    const button = pending.assetId ? projectAssetButton(rail.current, pending.assetId) : null;
+    if (!button && searchResults.active && project.assets.some(asset => asset.id === pending.assetId)) {
+      setProjectSearch("");
+      return;
+    }
+    importFocus.current = null;
+    const target = button ?? assetImportButton.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [addingAsset, assetScope, collapsed, project.assets, searchResults.active]);
 
   if (collapsed) {
     return (
@@ -2189,6 +2218,7 @@ function ProjectRail({
             <button
               type="button"
               className="plain-icon"
+              ref={assetImportButton}
               aria-label="Import local asset"
               aria-expanded={addingAsset}
               disabled={!desktopMode}
@@ -2200,8 +2230,10 @@ function ProjectRail({
           </div>
         </div>
         {addingAsset && (
-          <ProjectAssetImportForm key={assetScope} ingestAsset={ingestAsset}
-            onImported={() => setAssetImport(current => current === assetImport ? null : current)} />
+          <ProjectAssetImportForm key={assetScope} ingestAsset={ingestAsset} onImported={(asset, formActive) => {
+            if (formActive) importFocus.current = { scope: assetScope, assetId: asset?.assetId ?? null };
+            setAssetImport(current => current === assetImport ? null : current);
+          }} />
         )}
         {searchResults.assets.length === 0 && <p className="rail-empty-assets">
           {searchResults.active ? "No matching assets." : "Import media or source files for this project."}
@@ -2217,13 +2249,16 @@ function ProjectRail({
               ?? (!subtype || subtype === "octet-stream" ? "File" : subtype.replace(/^x-/, "").toUpperCase());
             const displayName = qualifier ? asset.name + " (" + qualifier + ")" : asset.name;
             return <li className="project-asset-row" key={asset.id}>
-              <span className="project-asset-icon" data-kind={category}><AssetIcon size={16} aria-hidden="true" /></span>
-              <div className="asset-row-copy">
-                <span title={displayName}>{asset.name}</span>
-                <small title={qualifier || asset.media_type} data-context={qualifier ? "" : undefined}>
-                  {qualifier || format}
-                </small>
-              </div>
+              <button type="button" className="project-asset-open" data-project-asset-id={asset.id}
+                aria-label={"Open " + displayName + " in Media"} onClick={() => onInspectAsset(asset.id)}>
+                <span className="project-asset-icon" data-kind={category}><AssetIcon size={16} aria-hidden="true" /></span>
+                <span className="asset-row-copy">
+                  <span title={displayName}>{asset.name}</span>
+                  <small title={qualifier || asset.media_type} data-context={qualifier ? "" : undefined}>
+                    {qualifier || format}
+                  </small>
+                </span>
+              </button>
               <div className="project-asset-actions">
                 <OriginalAssetPreviewButton key={JSON.stringify([project.id,project.generation,project.revision,asset.id])}
                   project={project} asset={asset} displayName={displayName} disabled={!desktopMode}/>
@@ -2483,6 +2518,11 @@ export default function App() {
   const [dependencyReturn, setDependencyReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: DependencyReferenceOrigin;
   } | null>(null);
+  const [explorerMedia, setExplorerMedia] = useState<{
+    scope: string; assetId: string; origin: Workspace; sceneId: string | null; playhead: number;
+    profileId: string | null;
+  } | null>(null);
+  const explorerMediaReturn = useRef<{ scope: string; assetId: string } | null>(null);
   const [mediaDependency, setMediaDependency] = useState<{
     scope: string; revision: number; sceneId: string | null; playhead: number; profileId: string | null;
     view: MediaDependencySelection; returning: boolean;
@@ -2908,6 +2948,23 @@ export default function App() {
     if (nativeSourceNavigation && !activeNativeSource && !activeSourceReplacement) setNativeSourceNavigation(null);
   }, [nativeSourceNavigation, activeNativeSource, activeSourceReplacement]);
   const inspectingMedia = activeNativeSource?.origin.workspace === "Media" || activeMediaDependency !== null;
+  const activeExplorerMedia = explorerMedia?.scope === deliveryScope && workspace === "Media" ? explorerMedia : null;
+  useEffect(() => {
+    if (explorerMedia && (explorerMedia.scope !== deliveryScope || (!activeExplorerMedia && !inspectingMedia))) {
+      setExplorerMedia(null);
+    }
+  }, [activeExplorerMedia, deliveryScope, explorerMedia, inspectingMedia]);
+  useLayoutEffect(() => {
+    const returning = explorerMediaReturn.current;
+    if (!returning || railCollapsed) return;
+    explorerMediaReturn.current = null;
+    if (returning.scope !== deliveryScope) return;
+    const rail = editorShellRef.current?.querySelector<HTMLElement>("#studio-project-rail");
+    const target = projectAssetButton(rail, returning.assetId)
+      ?? rail?.querySelector<HTMLElement>('input[type="search"]');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [deliveryScope, railCollapsed, workspace, explorerMedia]);
   const activeCapture = captureNavigation?.scope === deliveryScope && captureNavigation.destination === workspace &&
     (!captureNavigation.sceneId || project?.scenes.some(scene => scene.id === captureNavigation.sceneId)) ? captureNavigation : null;
   const inspectingCaptureMedia = captureNavigation?.scope === deliveryScope && captureNavigation.destination === "Media"
@@ -3911,11 +3968,37 @@ export default function App() {
     }
   };
 
+  const inspectExplorerAsset = (assetId: string) => {
+    if (!deliveryScope || !sameProjectRevision(bootRef.current?.project ?? null, project)
+      || !project.assets.some(asset => asset.id === assetId)) return;
+    setExplorerMedia(activeExplorerMedia
+      ? { ...activeExplorerMedia, assetId }
+      : { scope: deliveryScope, assetId, origin: workspace, sceneId: selectedSceneId,
+        playhead, profileId: selectedProfile?.id ?? null });
+    if (compactRail) setRailCollapsed(true);
+    setPlaying(false);
+    setWorkspace("Media");
+  };
+
+  const returnToProjectExplorer = (route: NonNullable<typeof explorerMedia>) => {
+    if (route.scope !== deliveryScope) return;
+    if (route.sceneId && project.scenes.some(scene => scene.id === route.sceneId)) selectScene(route.sceneId, false);
+    if (route.profileId && project.deliverables.some(profile => profile.id === route.profileId)) setTimebaseProfileId(route.profileId);
+    setPlayhead(Math.min(route.playhead, projectTimelineDuration(project)));
+    setPlaying(false);
+    explorerMediaReturn.current = route;
+    setExplorerMedia(null);
+    setRailCollapsed(false);
+    setWorkspace(route.origin);
+  };
+
   const renderWorkspace = () => {
     switch (workspace) {
       case "Media":
         return <MediaWorkspace key={timelineSelectionScope(project)} project={project} assets={describedAssets}
           desktopMode={boot.native_sdk.mode === "tauri"} busy={busy}
+          explorerSelection={activeExplorerMedia ?? undefined}
+          onReturnToExplorer={activeExplorerMedia ? () => returnToProjectExplorer(activeExplorerMedia) : undefined}
           onReturnToCapture={activeCapture ? () => {
             restoreProductionPosition(activeCapture);
             setCaptureNavigation({ ...activeCapture, destination: "Production" });
@@ -4832,6 +4915,7 @@ export default function App() {
           commit={commit}
           commitRequired={commitRequired}
           ingestAsset={ingestAsset}
+          onInspectAsset={inspectExplorerAsset}
           desktopMode={boot.native_sdk.mode === "tauri"}
           collapsed={railCollapsed}
           setCollapsed={setRailCollapsed}
