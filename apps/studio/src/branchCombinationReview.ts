@@ -35,6 +35,26 @@ function value(node: CanvasNode, field: BranchCombinationPick["field"]): unknown
     rotation_deg: node.rotation_deg, opacity: node.opacity };
   throw new Error("Unknown combination field. Your choices remain editable.");
 }
+export function inspectBranchComparisonSource(project: Project, donorId: string, sceneId: string) {
+  const base = project.branches.find(branch => branch.id === project.active_branch);
+  const donor = project.branches.find(branch => branch.id === donorId);
+  const saved = project.branch_workspaces.find(workspace => workspace.branch_id === donorId);
+  if (!base || !donor || donor.id === base.id || !saved || saved.base_revision !== donor.base_revision)
+    throw new Error("Choose a different saved branch with a matching base.");
+  if ([base.head_revision, donor.head_revision, saved.base_revision].some(revision => !Number.isSafeInteger(revision) || revision < 0 || revision > project.revision))
+    throw new Error("A branch source revision is invalid.");
+  const other = saved.current_state;
+  for (const field of ["brief", "audio", "deliverables", "locks"] as const)
+    if (!same(project[field], other[field])) throw new Error("Both alternatives need the same brief, voice, profiles and locks.");
+  if (!same(project.production_design?.narration_take_lock ?? null, other.production_design?.narration_take_lock ?? null))
+    throw new Error("The original narration authority differs between alternatives.");
+  const source = project.scenes.find(scene => scene.id === sceneId);
+  const alternate = other.scenes.find(scene => scene.id === sceneId);
+  if (!source || !alternate || !same([source.start, source.duration, source.renderer], [alternate.start, alternate.duration, alternate.renderer]))
+    throw new Error("Both alternatives need the same scene window and renderer.");
+  return { base, donor, source, alternate };
+}
+
 export function inspectBranchCombination(
   project: Project, observed: Project, raw: BranchCombinationInput,
 ): BranchCombinationInspection {
@@ -50,22 +70,7 @@ export function inspectBranchCombination(
     throw new Error("Keep a reason of 1–4,000 UTF-8 bytes; the original input is retained.");
   if (project.branches.length >= 256 || project.branch_workspaces.length >= 256)
     throw new Error("The saved branch budget is full.");
-  const base = project.branches.find(branch => branch.id === project.active_branch);
-  const donor = project.branches.find(branch => branch.id === raw.donorBranchId);
-  const saved = project.branch_workspaces.find(workspace => workspace.branch_id === raw.donorBranchId);
-  if (!base || !donor || donor.id === base.id || !saved || saved.base_revision !== donor.base_revision)
-    throw new Error("Choose a different saved branch with a matching base.");
-  if ([base.head_revision, donor.head_revision, saved.base_revision].some(revision => !Number.isSafeInteger(revision) || revision < 0 || revision > project.revision))
-    throw new Error("A branch source revision is invalid.");
-  const other = saved.current_state;
-  for (const field of ["brief", "audio", "deliverables", "locks"] as const)
-    if (!same(project[field], other[field])) throw new Error("Both alternatives need the same brief, voice, profiles and locks.");
-  if (!same(project.production_design?.narration_take_lock ?? null, other.production_design?.narration_take_lock ?? null))
-    throw new Error("The original narration authority differs between alternatives.");
-  const source = project.scenes.find(scene => scene.id === raw.sceneId);
-  const alternate = other.scenes.find(scene => scene.id === raw.sceneId);
-  if (!source || !alternate || !same([source.start, source.duration, source.renderer], [alternate.start, alternate.duration, alternate.renderer]))
-    throw new Error("Both alternatives need the same scene window and renderer.");
+  const {base, donor, source, alternate} = inspectBranchComparisonSource(project, raw.donorBranchId, raw.sceneId);
   if (!raw.picks.length || raw.picks.length > 64) throw new Error("Choose 1–64 explicit node fields.");
   const used = new Set<string>(); let structural = false;
   const choices = raw.picks.map(pick => {

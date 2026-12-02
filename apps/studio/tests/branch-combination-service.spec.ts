@@ -27,7 +27,7 @@ interface Scenario {
   observe(label:string):Promise<Project>;
   peer():Promise<ScopedChangeService>;
 }
-async function withCombination(page:Page,info:TestInfo,run:(context:Scenario)=>Promise<void>){
+async function withCombination(page:Page,info:TestInfo,run:(context:Scenario)=>Promise<void>,shorterDonor=false){
   const service=await ScopedChangeService.create({databasePath:info.outputPath("service","studio.sqlite3"),desktopInvokeFixture:true});
   const peers:ScopedChangeService[]=[],cleanups:(()=>Promise<unknown>)[]=[],failures:unknown[]=[],observations:Record<string,unknown>={};
   let final:Project|undefined,primary:unknown,custody:StoreFinalization|undefined;
@@ -44,6 +44,7 @@ async function withCombination(page:Page,info:TestInfo,run:(context:Scenario)=>P
       transform:{x:node.x+100,y:node.y,width:node.width,height:node.height,rotation_deg:node.rotation_deg,opacity:node.opacity}});
     source=await service.apply(source,{type:"set_canvas_keyframe",scene_id:scene.id,node_id:node.id,
       keyframe:{at:{num:"1",den:"1"},property:"x",value:node.x+300,interpolation:"linear"}});
+    if(shorterDonor)source=await service.apply(source,{type:"set_scene_duration",scene_id:scene.id,duration:{num:"5",den:"1"}});
     source=await service.apply(source,{type:"checkout_branch",branch_id:activeId});final=source;observations.source=source;
     const checkpoints:{label:string;project:Project;journal:Awaited<ReturnType<typeof service.history>>}[]=[];observations.checkpoints=checkpoints;
     const observe=async(label:string)=>{final=await service.project(source.id);checkpoints.push({label,project:final,journal:await service.history(source.id,source.revision)});return final;};
@@ -135,6 +136,23 @@ test("two real strategies produce a persisted inactive candidate, then editable 
     const screenshot=info.outputPath("combined-candidate-reopened-undo.png");await page.screenshot({path:screenshot,fullPage:true});
     await info.attach("editable-candidate-reopened",{path:screenshot,contentType:"image/png"});
   });
+});
+
+test("strategy comparison refuses a donor with a different saved scene window",async({page},info)=>{
+  await withCombination(page,info,async value=>{
+    const {service,source,sceneId,donorId}=value;
+    const shorterScene=source.branch_workspaces.find(workspace=>workspace.branch_id===donorId)!
+      .current_state.scenes.find(scene=>scene.id===sceneId)!;
+    expect(shorterScene.duration).toEqual({num:"5",den:"1"});
+    expect(source.scenes.find(scene=>scene.id===sceneId)!.duration).not.toEqual(shorterScene.duration);
+    await author(page,value,"Retained incompatible study");
+    await expect(region(page).getByRole("status").filter({hasText:"Both alternatives need the same scene window and renderer."})).toBeVisible();
+    await expect(page.getByRole("region",{name:"Editable strategy source studies",exact:true})).toHaveCount(0);
+    await expect(button(page,"Read canonical combination preview")).toBeDisabled();
+    expect(combinationRequests(service)).toHaveLength(0);
+    expect((await service.history(source.id,source.revision))).toEqual([]);
+    expect(await value.observe("incompatible donor never presented as synchronized or written")).toEqual(source);
+  },true);
 });
 
 test("lost original reply preserves late choices and UNKNOWN through reload, exact read and explicit separate intent",async({page},info)=>{

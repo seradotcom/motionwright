@@ -2016,18 +2016,17 @@ export default function App() {
     );
   }, [boot]);
 
-  // Deliver has its own error boundary and must observe a rejected CAS before
-  // selecting newly authored profiles. Other editor controls retain their
-  // globally reported, nonthrowing commit contract.
-  const commitRequired = useCallback(async (change: Change): Promise<void> => {
-    await transactProject(source => applyChange(source, change),
-      change.type === "checkout_branch" ? change.branch_id : undefined);
-  }, [transactProject]);
-
-  // Camera keeps an uncertain attempt until this original mutation returns.
-  // A Project observation or a swallowed error cannot acknowledge the attempt.
+  // The caller receives the original acknowledgement. A checkout can publish
+  // only the target branch named by the initiating command.
   const commitCamera = useCallback((change: Change): Promise<Project> =>
-    transactProject(source => applyChange(source, change)), [transactProject]);
+    transactProject(source => applyChange(source, change),
+      change.type === "checkout_branch" ? change.branch_id : undefined), [transactProject]);
+
+  // Deliver must observe a rejected CAS before selecting authored profiles.
+  // Other editor controls retain their globally reported, nonthrowing contract.
+  const commitRequired = useCallback(async (change: Change): Promise<void> => {
+    await commitCamera(change);
+  }, [commitCamera]);
 
   // The Graph draft, grant and native request retain one application key.
   const commitGraph = useCallback((change: SemanticGraphChange, requestId: string): Promise<Project> =>
