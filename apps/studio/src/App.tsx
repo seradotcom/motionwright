@@ -13,7 +13,7 @@ import { assertPortableExportReceipt, inspectPortableMaterials } from "./portabl
 import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
-import { resolveTimelineSelection, timelineSelectionScope, type TimelineReturnPosition, type TimelineEditorRequest } from "./timelineSelection";
+import { resolveTimelineSelection, timelineSelectionScope, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest } from "./timelineSelection";
 import Timeline, { EditorPlaybackControls } from "./Timeline";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
@@ -2406,7 +2406,7 @@ export default function App() {
     scope: string; revision: number; destination: Workspace; sceneId: string | null;
     profileId: string | null; mode: TimecodeMode; position: TimelineReturnPosition;
   } | null>(null);
-  const [timelineResume, setTimelineResume] = useState<{ scope: string; position: TimelineReturnPosition } | null>(null);
+  const [timelineResume, setTimelineResume] = useState<{ scope: string; position: TimelineResumePosition } | null>(null);
   const finishTimelineResume = useCallback(() => setTimelineResume(null), []);
   const [nativeSourceNavigation, setNativeSourceNavigation] = useState<{
     position: SourceBoardOrigin;
@@ -2699,8 +2699,9 @@ export default function App() {
     target: DeliveryFilmTimingTarget; position: SourceBoardOrigin; revision: number; playhead: number; returning: boolean;
   } | null>(null);
   const [framingReturn, setFramingReturn] = useState<(DeliveryFramingSelection & { scope: string }) | null>(null);
-  const [frameRateOrigin, setFrameRateOrigin] = useState<{ scope: string; profileId: string } | null>(null);
-  const focusTimelineClock = useRef(false);
+  const [frameRateOrigin, setFrameRateOrigin] = useState<{
+    scope: string; profileId: string; sceneId: string | null; mode: TimecodeMode; position: TimelineViewPosition;
+  } | null>(null);
   const [audioTargetsNavigation, setAudioTargetsNavigation] = useState<{
     position: SourceBoardOrigin; profileId: string; playhead: number; returning: boolean;
   } | null>(null);
@@ -3298,14 +3299,6 @@ export default function App() {
   useEffect(() => {
     if (frameRateOrigin && !activeFrameRateOrigin) setFrameRateOrigin(null);
   }, [frameRateOrigin, activeFrameRateOrigin]);
-  useLayoutEffect(() => {
-    if (workspace !== "Timeline" || !focusTimelineClock.current) return;
-    focusTimelineClock.current = false;
-    const clock = editorShellRef.current?.querySelector<HTMLButtonElement>(".timeline-seek-trigger");
-    clock?.focus({ preventScroll: true });
-    clock?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [workspace]);
-
   const activeFilmRepairReturn = filmRepairReturn && project
     && (workspace === "Canvas" || workspace === "Deliver")
     && filmRepairReturn.scope === deliveryScope
@@ -4930,7 +4923,12 @@ export default function App() {
               profileId: activeFrameRateOrigin.profileId,
               onReturn: () => {
                 if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
-                focusTimelineClock.current = true;
+                const { scope, profileId, sceneId, mode, position } = activeFrameRateOrigin;
+                if (sceneId && project.scenes.some(scene => scene.id === sceneId)) selectScene(sceneId, false);
+                const playhead = Math.min(position.playhead, projectTimelineDuration(project));
+                setPlayhead(playhead);
+                selectEditorTimebase(profileId, mode);
+                setTimelineResume({ scope, position: { ...position, playhead, focus: "clock" } });
                 setFrameRateOrigin(null);
                 setWorkspace("Timeline");
               },
@@ -5454,10 +5452,12 @@ export default function App() {
         mode={displayMode}
         selectedProfileId={selectedProfile?.id ?? null}
         onSelectProfile={id => selectEditorTimebase(id, "ndf")}
-        onOpenOutputFormat={workspace === "Timeline" && selectedProfile && !activeFilmTiming && !activeReviewNavigation ? () => {
+        onOpenOutputFormat={workspace === "Timeline" && selectedProfile && !activeFilmTiming && !activeReviewNavigation ? position => {
           if (!deliveryScope || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
           setPlaying(false);
-          setFrameRateOrigin({ scope: deliveryScope, profileId: selectedProfile.id });
+          setFrameRateOrigin({
+            scope: deliveryScope, profileId: selectedProfile.id, sceneId: selectedSceneId, mode: displayMode, position,
+          });
           setWorkspace("Deliver");
         } : undefined}
         rendererLabels={rendererLabels}

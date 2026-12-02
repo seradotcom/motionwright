@@ -4,14 +4,20 @@ import type { TimelineView } from "./timelineNavigation";
 
 export interface TimelineEditorRequest { nonce: number; scope: string; selection: TimelineSelection; sceneId: string | null }
 
-export interface TimelineReturnPosition {
-  selection: TimelineSelection;
+export interface TimelineViewPosition {
+  selection: TimelineSelection | null;
   playhead: number;
   exactTime: RationalTime | null;
   view: TimelineView;
   scrollTop: number;
   pointList?: boolean;
 }
+
+export interface TimelineReturnPosition extends TimelineViewPosition {
+  selection: TimelineSelection;
+}
+
+export type TimelineResumePosition = TimelineReturnPosition | (TimelineViewPosition & { focus: "clock" });
 
 export type TimelineSelection = {
   kind: "transcript" | "beat" | "cue" | "marker" | "object" | "camera" | "music" | "sfx" | "review";
