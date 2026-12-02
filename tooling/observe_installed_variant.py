@@ -32,6 +32,18 @@ PARENT = "Parent timing fixture"
 LOCALE = "Localized timing fixture"
 FIT_CONFLICT = "cannot keep source timing when measured voice duration changes"
 REVIEW_CODE = "LOCALIZED VOICE DURATION CHANGED"
+FIELD_RECORD_KEYS = {
+    "Voice file absolute path": "voice-path",
+    "Voice take label": "voice-label",
+    "New transcript start": "cue-start",
+    "New transcript end": "cue-end",
+    "New transcript text": "cue-text",
+    "Profile name": "profile-name",
+    "Width": "profile-width",
+    "Height": "profile-height",
+    "Language / locale": "profile-language",
+    "Destination · absolute path": "sidecar-path",
+}
 STAGES = (
     "create", "audio", "parent-voice", "parent-cue", "locale-voice", "locale-cue",
     "excluded-cue", "deliver", "parent-profile", "derive", "locked-save",
@@ -74,11 +86,11 @@ def bind_keyboard_focus(binding, guard, journal, label):
     # Xvfb initially reports PointerRoot (1) when the app was driven only by AX.
     # An actual different window remains a closed refusal.
     require(current == 1, "Keyboard focus belongs to a foreign X11 window")
-    journal.put(label + "-x11-focus-intent", {"binding": binding, "automatic_retry": False})
+    journal.put(label + "-focus-intent", {"binding": binding, "automatic_retry": False})
     subprocess.run(["xdotool", "windowfocus", "--sync", str(expected)], check=True, timeout=3)
     guard()
     require(read_x11_focus() == expected, "Exact installed window focus was not established")
-    journal.put(label + "-x11-focus-acknowledged", {"binding": binding})
+    journal.put(label + "-focus-acknowledged", {"binding": binding})
 
 
 def worker(stage, binding, journal_dir, fixture_dir, inputs):
@@ -121,7 +133,7 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         require(item.role in {"entry", "text"}
                 and {"editable", "enabled", "sensitive"} <= item.states
                 and "Text" in bridge.call(item.node.get_interfaces), "The exact editor is unavailable")
-        key = label.replace(" / ", "-").replace(" ", "-").lower()
+        key = FIELD_RECORD_KEYS[label]
         bind_keyboard_focus(binding, lambda: same_window(bridge, binding, item), journal, key)
         require(bridge.focus_title(item.node), "The exact editor could not be focused")
 
