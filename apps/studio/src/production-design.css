@@ -39,7 +39,13 @@
 .production-visible-tool {
   display: grid; gap: 2px; min-inline-size: 0; margin: 8px 7px 0; color: var(--muted); font-size: 11px;
 }
-.production-visible-tool strong { color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
+.production-visible-tool .production-resume-tool {
+  min-inline-size: 0; min-block-size: 44px; padding: 6px 9px; border: 0; border-radius: 6px;
+  background: var(--tool-hover); color: var(--text); font-size: 12px; font-weight: 620;
+  text-align: start; overflow-wrap: anywhere; cursor: pointer;
+}
+.production-visible-tool .production-resume-tool:hover { background: var(--accent-wash); }
+.production-visible-tool .production-resume-tool:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .production-tabs button {
   min-height: 29px; padding: 5px 7px; border: 0; border-radius: 6px; background: transparent;
   color: var(--muted); font-size: 12px; text-align: start; cursor: pointer;
@@ -63,7 +69,7 @@
   .production-tool-select .production-visible-tool {
     grid-column: 1 / -1;
     display: flex;
-    align-items: baseline;
+    align-items: center;
     flex-wrap: wrap;
     gap: 2px 8px;
     margin: 0;
@@ -74,6 +80,7 @@
 }
 @media (forced-colors: active) {
   .production-tabs .production-area-button[aria-pressed="true"] { text-decoration: underline; }
+  .production-visible-tool .production-resume-tool:focus-visible { outline-color: Highlight; }
 }
 .production-split { display: grid; grid-template-columns: minmax(260px, 310px) minmax(0, 1fr); min-height: 650px; }
 .production-inspector { padding: 23px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 15px; background: var(--surface-1); }

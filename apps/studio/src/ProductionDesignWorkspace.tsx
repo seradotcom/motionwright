@@ -506,11 +506,6 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
   const [previewLoading,setPreviewLoading] = useState(true);
   const [expanded,setExpanded] = useState(false);
   useEffect(() => {
-    if (scene && !entry) onSeek(seconds(scene.start)+Math.min(2,lastFramingTime(seconds(scene.duration))));
-    // Selection changes the study time, never the durable author buffer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene?.id,project.id,project.generation,project.active_branch]);
-  useEffect(() => {
     let current = true; setPreviewLoading(true); setError(null);
     const tag = { project, draft, sequence: editor.draft.sequence, aspect, profile: displayProfile, instanceId: instance?.id ?? null };
     const prepare = async () => {
@@ -1383,6 +1378,7 @@ const productionNavigationCopy = {
   toolLabel: "Production tool",
   chooseTool: "Choose a tool",
   currentTool: "Current tool",
+  resumeTool: (name: string) => "Resume " + name,
 };
 
 
@@ -1412,7 +1408,28 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   const selectedToolName = selectedArea.tools.find(([id]) => id === tab)?.[1];
   const browsingOtherArea = activeArea !== selectedArea.id;
   const compactToolDescription = useId();
-  const currentTool = <><span>{productionNavigationCopy.currentTool}</span>{" "}<strong>{selectedToolName}</strong></>;
+  const toolContent = useRef<HTMLDivElement>(null);
+  const refocusOpenTool = useRef(false);
+  useLayoutEffect(() => {
+    if (browse !== null || !refocusOpenTool.current) return;
+    refocusOpenTool.current = false;
+    const content = toolContent.current;
+    if (!content) return;
+    const heading = Array.from(content.querySelectorAll<HTMLElement>("h2, h3")).find(element =>
+      element.getClientRects().length && !element.closest(".craft-source-bar"));
+    const target = heading ?? content;
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [browse]);
+  const currentTool = selectedToolName && <>
+    <span>{productionNavigationCopy.currentTool}</span>{" "}
+    <button type="button" className="production-resume-tool"
+      aria-label={productionNavigationCopy.resumeTool(selectedToolName)} onClick={() => {
+        refocusOpenTool.current = true;
+        setBrowse(null);
+      }}>{selectedToolName}</button>
+  </>;
   const setTab = (next: ProductionTool) => {
     setBrowse(null);
     setActiveTool(next);
@@ -1604,9 +1621,12 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
             {toolArea.tools.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        {browsingOtherArea && <div className="production-visible-tool" id={compactToolDescription}>{currentTool}</div>}
+        {browsingOtherArea && <>
+          <span id={compactToolDescription} hidden>{productionNavigationCopy.currentTool} {selectedToolName}</span>
+          <div className="production-visible-tool">{currentTool}</div>
+        </>}
       </div>
-      <div className="production-tool-content">
+      <div className="production-tool-content" ref={toolContent}>
         {tab !== "library" && catalogChoice && props.craftContext &&
           <CraftSourceBar context={{ ...props.craftContext, onReturn: backToCraft }} headingRef={craftHeading} />}
     {tab==="library"?<CraftLibraryWorkbench onOpen={openCraft} restored={props.restoredCraft} onRestored={props.onCraftRestored}/>:tab==="component"?<HeroWorkbench key={productionScope(props.project,{kind:"hero",sceneId:props.scene?.id ?? null})} {...props} catalogChoice={catalogChoice}
