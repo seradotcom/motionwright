@@ -1530,7 +1530,8 @@ impl HybridBudgetPlan {
         )?;
         let manim_polls = bounded_add(
             MANIM_RENDER_POLL_DEADLINE_SECS * 1_000 / MANIM_RENDER_POLL_INTERVAL_MS,
-            2,
+            // Start, result and one explicitly approved cancellation.
+            3,
         )?;
         // Encodes + project/sequence/track + four calls per clip + final
         // lookup/duration + plan/start/result + bounded status + one mux.

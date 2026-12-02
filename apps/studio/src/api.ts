@@ -1325,35 +1325,47 @@ export async function productionJobs(
   });
 }
 
-function motionCancelKey(project: Pick<Project, "id" | "generation" | "revision">, rootRequestId: string) {
-  return "motionwright:motion-cancel:v1:" + JSON.stringify([
-    project.id, project.generation, project.revision, rootRequestId,
+export function renderCancellationAttempted(job: ProductionJobProjection): boolean {
+  if (job.provider === "driver:motion-canvas") return job.motion_cancellation_attempted === true;
+  if (job.provider === "driver:manim-community") return job.manim_cancellation_attempted === true;
+  return false;
+}
+
+export function canRequestOriginalRenderCancellation(job: ProductionJobProjection): boolean {
+  return (job.provider === "driver:motion-canvas" || job.provider === "driver:manim-community")
+    && job.applicability === "current" && job.provider_generation != null
+    && !renderCancellationAttempted(job) && !job.cancellation_requested
+    && (job.state === "queued" || job.state === "running");
+}
+
+function renderCancelKey(project: Pick<Project, "id" | "generation" | "revision">, job: ProductionJobProjection) {
+  const provider = job.provider === "driver:manim-community" ? "manim" : "motion";
+  return "motionwright:" + provider + "-cancel:v1:" + JSON.stringify([
+    project.id, project.generation, project.revision, job.root_request_id,
   ]);
 }
 
-export function motionCancelNeedsReceipt(project: Project, rootRequestId: string): boolean {
-  return readPendingEffect(motionCancelKey(project, rootRequestId)) !== null;
+export function renderCancelNeedsReceipt(project: Project, job: ProductionJobProjection): boolean {
+  return readPendingEffect(renderCancelKey(project, job)) !== null;
 }
 
-export function reconcileMotionCancelReceipt(project: Project, job: ProductionJobProjection): void {
-  if (job.provider !== "driver:motion-canvas" || job.applicability !== "current"
-    || job.generation !== project.generation || job.revision !== project.revision
-    || job.motion_cancellation_attempted !== true) return;
-  const key = motionCancelKey(project, job.root_request_id);
+export function reconcileRenderCancelReceipt(project: Project, job: ProductionJobProjection): void {
+  if (job.applicability !== "current" || job.generation !== project.generation
+    || job.revision !== project.revision || !renderCancellationAttempted(job)) return;
+  const key = renderCancelKey(project, job);
   const pending = readPendingEffect(key);
   if (typeof pending === "string") clearPendingEffect(key, pending);
 }
 
-export async function cancelOriginalMotionJob(
+export async function cancelOriginalRenderJob(
   project: Project, job: ProductionJobProjection,
 ): Promise<import("./types").MotionCancelDisposition> {
-  if (!isTauri() || job.provider !== "driver:motion-canvas" || job.applicability !== "current"
-    || job.generation !== project.generation || job.revision !== project.revision
-    || job.motion_cancellation_attempted || job.cancellation_requested
-    || !["queued", "running"].includes(job.state)) {
-    throw new Error("Select an active original Motion Canvas job.");
+  if (!isTauri() || !canRequestOriginalRenderCancellation(job)
+    || job.generation !== project.generation || job.revision !== project.revision) {
+    throw new Error("Select an active original render job.");
   }
-  const key = motionCancelKey(project, job.root_request_id);
+  const manim = job.provider === "driver:manim-community";
+  const key = renderCancelKey(project, job);
   if (readPendingEffect(key) !== null) return "outcome_unknown";
   const pending = crypto.randomUUID();
   localStorage.setItem(key, pending);
@@ -1366,12 +1378,13 @@ export async function cancelOriginalMotionJob(
     root_request_id: job.root_request_id, job_ref: job.job_ref, attempt_id: pending,
   };
   try {
-    const value = await invoke<unknown>("cancel_original_motion_job", { request });
+    const command = manim ? "cancel_original_manim_job" : "cancel_original_motion_job";
+    const value = await invoke<unknown>(command, { request });
     if (value === "requested" || value === "cancelled" || value === "finished"
       || value === "not_applied") return value;
   } catch (cause) {
     const rejection = cause as Record<string, unknown> | null;
-    if (rejection?.kind === "motion_cancel_not_dispatched"
+    if (rejection?.kind === (manim ? "manim_cancel_not_dispatched" : "motion_cancel_not_dispatched")
       && rejection.project_id === request.project_id && rejection.generation === request.generation
       && rejection.revision === request.revision && rejection.root_request_id === request.root_request_id
       && rejection.job_ref === request.job_ref && rejection.attempt_id === pending

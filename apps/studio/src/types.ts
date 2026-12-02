@@ -435,6 +435,7 @@ export interface ProductionJobProjection {
   state: ProductionJobState;
   cancellation_requested: boolean;
   motion_cancellation_attempted?: boolean;
+  manim_cancellation_attempted?: boolean;
   applicability: ProductionJobApplicability;
   last_command: string;
   created_at: string;
