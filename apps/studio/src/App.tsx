@@ -108,6 +108,7 @@ import ProductionJobsWorkspace from "./ProductionJobs";
 import NativeAvReview from "./NativeAvReview";
 import NativeFrameStage from "./NativeFrameStage";
 import RetainedPreviewFrame from "./RetainedPreviewFrame";
+import { readStoryboardPreviews, type RetainedPreviewFrame as StoryboardFrame } from "./previewRecovery";
 import { previewRecoveryScope } from "./previewRecovery";
 import { usePreviewRecovery } from "./usePreviewRecovery";
 import { nativeFrameAtPlayhead } from "./nativeFrameSelection";
@@ -743,6 +744,7 @@ function StoryboardView({
   rate,
   mode,
   onEditTiming,
+  profile,
 }: {
   project: Project;
   selectedSceneId: string | null;
@@ -750,7 +752,20 @@ function StoryboardView({
   rate: RationalTime;
   mode: TimecodeMode;
   onEditTiming: () => void;
+  profile: Project["deliverables"][number] | null;
 }) {
+  const previewKey = JSON.stringify([project.id, project.generation, project.active_branch, project.revision, profile?.id]);
+  const [retained, setRetained] = useState<{ key: string; frames: ReadonlyMap<string, StoryboardFrame> } | null>(null);
+  useEffect(() => {
+    if (!profile) return;
+    let current = true;
+    void readStoryboardPreviews(project, profile).then(
+      frames => { if (current) setRetained({ key: previewKey, frames }); },
+      () => { if (current) setRetained(null); },
+    );
+    return () => { current = false; };
+  }, [previewKey, project, profile]);
+  const frames = retained?.key === previewKey ? retained.frames : null;
   return (
     <div className="workspace-scroll storyboard-view">
       <header className="workspace-heading">
@@ -762,17 +777,20 @@ function StoryboardView({
         <span className="count-label">{project.scenes.length} scenes</span>
       </header>
       <div className="storyboard-strip">
-        {project.scenes.map((scene, index) => (
-          <Fragment key={scene.id}>
+        {project.scenes.map((scene, index) => {
+          const frame = frames?.get(scene.id);
+          return <Fragment key={scene.id}>
             <button
               type="button"
               className={"story-card " + (scene.id === selectedSceneId ? "selected" : "")}
               aria-pressed={scene.id === selectedSceneId}
               onClick={() => onSelect(scene.id)}
             >
-              <div className="story-frame">
+              <div className={frame ? "story-frame story-frame-with-preview" : "story-frame"}>
                 <span>{String(index + 1).padStart(2, "0")}</span>
-                <div className="story-frame-mark">{scene.name.slice(0, 1)}</div>
+                {frame
+                  ? <RetainedPreviewFrame frame={frame} currentRevision={project.revision} confirmed thumbnail />
+                  : <div className="story-frame-mark" aria-hidden="true">{scene.name.slice(0, 1)}</div>}
               </div>
               <div className="story-copy">
                 <div className="story-title-row">
@@ -787,8 +805,8 @@ function StoryboardView({
               </div>
             </button>
             {scene.id === selectedSceneId && <StoryboardSceneDetails scene={scene} audio={project.audio} />}
-          </Fragment>
-        ))}
+          </Fragment>;
+        })}
       </div>
     </div>
   );
@@ -2377,7 +2395,7 @@ export default function App() {
           project={project} scene={selectedScene} commit={commitCamera} busy={busy}
           onClose={()=>setBeatTimelineOpen(false)} playhead={playhead} rate={timebaseRate} onSeek={seekTo}
           request={timelineEditorRequest} onRequestHandled={consumeTimelineEditorRequest}/>
-          : <StoryboardView project={project} selectedSceneId={selectedSceneId} onSelect={selectScene}
+          : <StoryboardView project={project} selectedSceneId={selectedSceneId} onSelect={selectScene} profile={selectedProfile}
             rate={timebaseRate} mode={displayMode} onEditTiming={()=>setBeatTimelineOpen(true)} />;
       case "Production":
         return <ProductionDesignWorkspace timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest} project={project} scene={selectedScene} commit={commit} commitCamera={commitCamera}

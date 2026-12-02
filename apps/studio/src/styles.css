@@ -1376,6 +1376,37 @@ select:focus {
   color: rgba(255, 255, 255, 0.12);
 }
 
+.story-frame-with-preview::after {
+  content: none;
+}
+
+.story-frame-preview {
+  position: absolute;
+  inset: 0;
+}
+
+.story-frame-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.story-frame-with-preview > span,
+.story-frame-source {
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: #0d1014;
+  color: #f2f3f5;
+}
+
+.story-frame-source {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  font-size: 10px;
+}
+
 .story-copy {
   padding: 11px 12px 12px;
 }

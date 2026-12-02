@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { RetainedPreviewFrame as Frame } from "./previewRecovery";
 
-export default function RetainedPreviewFrame({ frame, currentRevision, confirmed }: {
-  frame: Frame; currentRevision: number; confirmed: boolean;
+export default function RetainedPreviewFrame({ frame, currentRevision, confirmed, thumbnail = false }: {
+  frame: Frame; currentRevision: number; confirmed: boolean; thumbnail?: boolean;
 }) {
   const [image, setImage] = useState<{ id: string; url: string } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -18,15 +18,26 @@ export default function RetainedPreviewFrame({ frame, currentRevision, confirmed
     return () => { activeId.current = null; URL.revokeObjectURL(url); };
   }, [frame.id]); // Immutable IDs bind the bytes; readback may clone the Blob.
   const current = image?.id === frame.id ? image : null;
+  const decoded = current && failed !== frame.id && <img
+    className={thumbnail ? "story-frame-image" : "native-frame-image"}
+    src={current.url}
+    alt={thumbnail ? `Saved preview from revision ${frame.sourceRevision}`
+      : `Retained preview from revision ${frame.sourceRevision} · frame ${frame.frameIndex + 1} of ${frame.frameCount} · not current`}
+    loading={thumbnail ? "lazy" : undefined}
+    draggable={false}
+    onLoad={event => {
+      if (activeId.current !== frame.id) return;
+      if (event.currentTarget.naturalWidth !== frame.pixelWidth || event.currentTarget.naturalHeight !== frame.pixelHeight) setFailed(frame.id);
+    }}
+    onError={() => { if (activeId.current === frame.id) setFailed(frame.id); }} />;
+  if (thumbnail) return <div className="story-frame-preview">
+    {decoded}
+    {decoded && <span className="story-frame-source">Preview · r{frame.sourceRevision}</span>}
+    {failed === frame.id && <span className="story-frame-source">Preview unavailable</span>}
+  </div>;
+
   return <div className="native-frame-stage" role="region" aria-label="Retained historical preview">
-    {current && failed !== frame.id && <img className="native-frame-image" src={current.url}
-      alt={`Retained preview from revision ${frame.sourceRevision} · frame ${frame.frameIndex + 1} of ${frame.frameCount} · not current`}
-      draggable={false}
-      onLoad={event => {
-        if (activeId.current !== frame.id) return;
-        if (event.currentTarget.naturalWidth !== frame.pixelWidth || event.currentTarget.naturalHeight !== frame.pixelHeight) setFailed(frame.id);
-      }}
-      onError={() => { if (activeId.current === frame.id) setFailed(frame.id); }}/>} 
+    {decoded}
     {failed === frame.id && <div className="native-frame-error" role="alert">
       <strong>The retained preview could not be decoded</strong>
       <span>Its stored copy was preserved. Read recovery again or inspect the original render in Deliver.</span>

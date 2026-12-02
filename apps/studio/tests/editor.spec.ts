@@ -53,6 +53,35 @@ test("Storyboard opens the selected scene beats, cues and objects without editin
   await expect(revision).toHaveText(source!);
 });
 
+test("Storyboard displays only a scoped saved preview with its source revision", async ({ page }) => {
+  await page.goto("/");
+  const {id, generation, active_branch, revision, scenes, deliverables} = fixtureBootstrap.project;
+  const context = { projectId:id, generation, branchId:active_branch, profileId:deliverables[0].id };
+  await page.evaluate(async ({context, revision, scenes}) => {
+    const modulePath = "/src/previewRecovery.ts";
+    const {PreviewRecoveryStore,captureDecodedPreview} = await import(modulePath);
+    const canvas = document.createElement("canvas");
+    canvas.width=2;
+    canvas.height=2;
+    const drawing=canvas.getContext("2d")!;
+    drawing.fillStyle="#4d8af0";
+    drawing.fillRect(0,0,2,2);
+    const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error("Fixture PNG unavailable"))));
+    const decoded={bytes:new Uint8Array(await blob.arrayBuffer()),pixelWidth:2,pixelHeight:2,frameIndex:0,frameCount:1};
+    const store=new PreviewRecoveryStore();
+    await store.save(captureDecodedPreview({...context,sceneId:scenes[1].id},revision-2,scenes[1].name,decoded,store.writerId));
+    await store.save(captureDecodedPreview({...context,projectId:crypto.randomUUID(),sceneId:scenes[0].id},revision-1,scenes[0].name,decoded,store.writerId));
+  },{context, revision, scenes:scenes.slice(0,2).map(({id,name})=>({id,name}))});
+  await page.getByRole("button",{name:"Storyboard",exact:true}).click();
+  const saved = page.locator(".story-card").filter({hasText:scenes[1].name});
+  const foreign = page.locator(".story-card").filter({hasText:scenes[0].name});
+  await expect(saved.getByRole("img",{name:"Saved preview from revision "+(revision-2),exact:true})).toBeVisible();
+  await expect(saved.getByText("Preview · r"+(revision-2),{exact:true})).toBeVisible();
+  await expect(foreign.getByRole("img")).toHaveCount(0);
+  await saved.click();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+revision);
+});
+
 test("project heading and revision remain visible in compact editor windows", async ({ page }, testInfo) => {
   await page.goto("/");
   const header = page.locator(".command-bar");

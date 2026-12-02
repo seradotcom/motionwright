@@ -198,13 +198,15 @@ function openDatabase(): Promise<IDBDatabase> {
     };
   });
 }
-async function rows(scopeKey: string): Promise<unknown[]> {
+async function rows(scopeKey?: string): Promise<unknown[]> {
   const database = await openDatabase();
   try {
     return await new Promise((resolve, reject) => {
       const transaction = database.transaction(PREVIEW_RECOVERY_STORE, "readonly");
-      const request = transaction.objectStore(PREVIEW_RECOVERY_STORE).index("scopeKey")
-        .getAll(IDBKeyRange.only(scopeKey), MAX_RECOVERY_RECORDS + 1);
+      const store = transaction.objectStore(PREVIEW_RECOVERY_STORE);
+      const request = scopeKey === undefined
+        ? store.getAll(undefined, MAX_RECOVERY_RECORDS + 1)
+        : store.index("scopeKey").getAll(IDBKeyRange.only(scopeKey), MAX_RECOVERY_RECORDS + 1);
       transaction.oncomplete = () => {
         if (request.result.length > MAX_RECOVERY_RECORDS) reject(new Error("Preview recovery exceeds its record bound."));
         else resolve(request.result as unknown[]);
@@ -213,6 +215,30 @@ async function rows(scopeKey: string): Promise<unknown[]> {
     });
   } finally { database.close(); }
 }
+/** Read bounded local recovery copies for the storyboard's selected output profile. */
+export async function readStoryboardPreviews(
+  project: Project, profile: Project["deliverables"][number],
+): Promise<ReadonlyMap<string, RetainedPreviewFrame>> {
+  const frames = new Map<string, RetainedPreviewFrame>();
+  const scenes = new Map(project.scenes.map(scene => [scene.id, scene]));
+  for (const raw of await rows()) {
+    if (!object(raw) || !object(raw.scope) || typeof raw.scope.sceneId !== "string") continue;
+    const scope = previewRecoveryScope(project, scenes.get(raw.scope.sceneId) ?? null, profile);
+    if (!scope || raw.scopeKey !== previewRecoveryScopeKey(scope)) continue;
+    try {
+      const frame = await verifyPreviewRecovery(raw, scope, project.revision);
+      const previous = frames.get(scope.sceneId);
+      if (!previous || frame.sourceRevision > previous.sourceRevision
+        || (frame.sourceRevision === previous.sourceRevision && frame.capturedAt > previous.capturedAt)) {
+        frames.set(scope.sceneId, frame);
+      }
+    } catch {
+      // Keep the existing bytes for recovery. An invalid or future frame never becomes a thumbnail.
+    }
+  }
+  return frames;
+}
+
 async function one(id: string): Promise<unknown> {
   const database = await openDatabase();
   try {
