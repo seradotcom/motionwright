@@ -2567,6 +2567,23 @@ impl Project {
             }
             Change::RemoveAsset { asset_id } => {
                 self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
+                let referenced = |design: &ProductionDesign| {
+                    design
+                        .plan
+                        .as_ref()
+                        .is_some_and(|plan| plan.references_analysis_source(*asset_id))
+                };
+                if referenced(&self.production_design)
+                    || self.branch_workspaces.iter().any(|workspace| {
+                        referenced(&workspace.base_state.production_design)
+                            || (workspace.branch_id != self.active_branch
+                                && referenced(&workspace.current_state.production_design))
+                    })
+                {
+                    return Err(DomainError::Invalid(
+                        "asset remains attached to a reference analysis".into(),
+                    ));
+                }
                 if self
                     .production_design
                     .delivery_recipe_references_asset(*asset_id)

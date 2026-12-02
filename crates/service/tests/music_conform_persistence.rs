@@ -94,6 +94,7 @@ fn seeded_service(
                 audience: "Editor".into(),
                 concept: "Conform time without touching the source song bytes".into(),
                 reference_constraints: vec![],
+                reference_analyses: vec![],
                 exclusions: vec!["Never make up audio detection".into()],
                 shots,
                 clock: ProductionClock::Music {

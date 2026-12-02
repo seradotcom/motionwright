@@ -136,6 +136,46 @@ describe("first-party creative production",()=>{
     p=await applyChange(p,{type:"detach_product_hero",instance_id:instance});
     expect(p.production_design?.heroes).toHaveLength(0);expect(p.scenes[0].nodes).toEqual(nodes);
   });
+  it("binds authorized reference observations and design constraints to the exact plan and source", async () => {
+    const p = source();
+    const first = { ...p.assets[0], media_type: "video/mp4", content_sha256: "a".repeat(64) };
+    const second = { ...p.assets[1], media_type: "video/mp4", content_sha256: "b".repeat(64) };
+    p.assets = [first, second];
+    const plan: ProductionPlan = {
+      objective: "Explain an original workflow", audience: "Editors", concept: "Type carries an original argument",
+      reference_constraints: [], exclusions: [], approval: null, clock: { kind: "timeline" },
+      shots: [{ scene_id: p.scenes[0].id, purpose: "Open the argument", claim_ids: [], asset_ids: [], evidence_kind: "graphic_study" }],
+    };
+    const analysis = {
+      asset_id: first.id, source_sha256: first.content_sha256, permission_basis: "owner_original" as const,
+      permission_note: "Owner-created reference for observation.", hierarchy: "The pointer attracts attention first.",
+      framing: "Wide room around the subject.", transition: "Cut after matching movement.",
+      rhythm: "Long pause before the second idea.", constraint: "Hold on our own heading until the first idea reads.",
+    };
+    const annotated = { ...plan, reference_analyses: [analysis] };
+    const digest = await planContentDigest(annotated);
+    expect(digest).not.toEqual(await planContentDigest(plan));
+    expect(await planContentDigest({ ...plan, reference_analyses: [] })).toEqual(await planContentDigest(plan));
+    const approved = { ...annotated, approval: { reviewer: "Owner", note: "Approved original concept", content_sha256: digest } };
+    const saved = await applyChange(p, { type: "set_production_plan", plan: approved });
+    expect(saved.production_design?.plan).toEqual(approved);
+    expect(saved.brief).toEqual(p.brief);
+    expect(saved.reviews).toEqual(p.reviews);
+    await expect(applyChange(saved, { type: "set_production_plan", plan: {
+      ...approved, reference_analyses: [{ ...analysis, asset_id: second.id, source_sha256: second.content_sha256 }],
+    }})).rejects.toThrow(/stale/i);
+    await expect(applyChange(saved, { type: "set_production_plan", plan: {
+      ...annotated, reference_analyses: [{ ...analysis, source_sha256: second.content_sha256 }],
+    }})).rejects.toThrow(/source/i);
+    await expect(applyChange(saved, { type: "set_production_plan", plan: {
+      ...annotated, reference_analyses: [{ ...analysis, permission_basis: null }],
+    }})).rejects.toThrow(/permission/i);
+    await expect(applyChange(saved, { type: "set_production_plan", plan: {
+      ...annotated, shots: [{ ...plan.shots[0], evidence_kind: "real_capture" }],
+    }})).rejects.toThrow(/digest-bound/i);
+    await expect(applyChange(saved, { type: "remove_asset", asset_id: first.id })).rejects.toThrow(/reference analysis/i);
+  });
+
   it("keeps plan approval tied to its current content and requires actual source assets for capture claims",async()=>{
     let p=await seeded();const plan:ProductionPlan={objective:"Explain the workflow",audience:"Creative teams",concept:"Typography carries a truthful argument",reference_constraints:[],exclusions:["No fake product screenshots"],shots:[{scene_id:p.scenes[0].id,purpose:"Open the argument",claim_ids:[],asset_ids:[],evidence_kind:"graphic_study"}],clock:{kind:"timeline"},approval:null};
     const digest=await planContentDigest(plan);

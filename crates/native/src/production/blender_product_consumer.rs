@@ -4613,6 +4613,7 @@ mod source_scope_tests {
             audience: "Fixture reader".into(),
             concept: "One canonical source Scene with two internal camera cuts".into(),
             reference_constraints: vec![],
+            reference_analyses: vec![],
             exclusions: vec![],
             shots: vec![PlannedShot {
                 scene_id: project.scenes[0].id,

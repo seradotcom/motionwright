@@ -247,8 +247,10 @@ export function resolveProductionDraft(draft: ProductionDraft, project: Project,
     intent: choice === "draft", pending: null };
 }
 export function cleanProductionPlan(plan: ProductionPlan): ProductionPlan {
-  return { ...clone(plan), reference_constraints: plan.reference_constraints.map(value => value.trim()).filter(Boolean),
+  const clean = { ...clone(plan), reference_constraints: plan.reference_constraints.map(value => value.trim()).filter(Boolean),
     exclusions: plan.exclusions.map(value => value.trim()).filter(Boolean), approval: null };
+  if (clean.reference_analyses?.length === 0) delete clean.reference_analyses;
+  return clean;
 }
 /** No caller may dispatch after this asynchronous preparation unless its source
  * identity, revision, sequence, and mounted editor epoch are still current. */
@@ -494,9 +496,18 @@ function inputShape(value: unknown): value is ProductionInput {
   }
   if (value.kind !== "plan" || !exact(value, ["kind", "plan", "reviewer", "note"]) || typeof value.reviewer !== "string" || typeof value.note !== "string") return false;
   const plan = value.plan;
-  if (!record(plan) || !exact(plan, ["objective", "audience", "concept", "reference_constraints", "exclusions", "shots", "clock", "approval"])
+  if (!record(plan) || !exact(plan, ["objective", "audience", "concept", "reference_constraints", "exclusions", "shots", "clock", "approval"], ["reference_analyses"])
     || !["objective", "audience", "concept"].every(key => typeof plan[key] === "string") || !strings(plan.reference_constraints) || !strings(plan.exclusions)
     || !Array.isArray(plan.shots) || plan.approval !== null || !record(plan.clock)) return false;
+  if (plan.reference_analyses !== undefined && (!Array.isArray(plan.reference_analyses)
+    || !plan.reference_analyses.every(analysis => record(analysis)
+      && exact(analysis, ["asset_id", "source_sha256", "permission_basis", "permission_note",
+        "hierarchy", "framing", "transition", "rhythm", "constraint"])
+      && ["asset_id", "source_sha256", "permission_note", "hierarchy", "framing", "constraint"]
+        .every(key => typeof analysis[key] === "string")
+      && ["transition", "rhythm"].every(key => analysis[key] === null || typeof analysis[key] === "string")
+      && (analysis.permission_basis === null
+        || analysis.permission_basis === "owner_original" || analysis.permission_basis === "permission_confirmed")))) return false;
   if (!plan.shots.every(shot => record(shot) && exact(shot, ["scene_id", "purpose", "claim_ids", "asset_ids", "evidence_kind"])
     && typeof shot.scene_id === "string" && typeof shot.purpose === "string" && strings(shot.claim_ids) && strings(shot.asset_ids)
     && ["graphic_study", "real_capture", "licensed_footage", "synthetic_labeled"].includes(String(shot.evidence_kind)))) return false;

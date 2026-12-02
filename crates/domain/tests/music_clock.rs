@@ -35,6 +35,7 @@ fn test_project() -> (Project, Uuid, Uuid) {
             audience: "Creative operators".into(),
             concept: "Edit a real persistent timeline on a rational clock".into(),
             reference_constraints: vec![],
+            reference_analyses: vec![],
             exclusions: vec!["Do not infer beat detection or license consent".into()],
             shots: p
                 .scenes

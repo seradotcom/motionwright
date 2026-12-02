@@ -146,6 +146,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         audience: "Creative software teams".into(),
         concept: "Typography carries the argument; observed software proves the behavior.".into(),
         reference_constraints: vec!["Keep the frame hierarchy legible during movement.".into()],
+        reference_analyses: vec![],
         exclusions: vec!["Do not fabricate product evidence.".into()],
         shots: vec![PlannedShot {
             scene_id: id,

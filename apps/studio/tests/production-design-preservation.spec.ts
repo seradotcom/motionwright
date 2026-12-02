@@ -55,6 +55,47 @@ test("Production plan preserves exact lists, reviewer, note, shot choices and cl
   expect(await requests(page)).toEqual([]); expect(await page.evaluate(() => window.__PRODUCTION_AUTHORITY__.project())).toEqual(initial);
 });
 
+test("Production plan preserves source-bound reference observations and the original-design constraint", async ({ page }) => {
+  const asset = {
+    id: "00000000-0000-4000-8000-000000006203",
+    name: "Original reference video", media_type: "video/mp4", content_sha256: "c".repeat(64), source_revision: null,
+  };
+  await page.evaluate(asset => window.__PRODUCTION_AUTHORITY__.externalChange({ type: "add_asset", asset }), asset);
+  await plan(page);
+  const region = page.getByRole("region", { name: "Reference analysis", exact: true });
+  await region.getByRole("combobox", { name: "Add reference source", exact: true }).selectOption(asset.id);
+  const holder = region.getByRole("group", { name: asset.name, exact: true });
+  await holder.getByRole("textbox", { name: "Reference permission note" }).fill("Permission for studying the original composition.");
+  await holder.getByRole("textbox", { name: "Hierarchy" }).fill("The title leads.");
+  await holder.getByRole("textbox", { name: "Framing" }).fill("Room around the subject.");
+  await holder.getByRole("textbox", { name: "Transitions" }).fill("Match action before the cut.");
+  await holder.getByRole("textbox", { name: "Rhythm" }).fill("Pause before the explanation.");
+  const constraint = "Give our own headline a dedicated hold.";
+  await holder.getByRole("textbox", { name: "Constraint for the original design" }).fill(constraint);
+  await page.reload();
+  await plan(page);
+  await expect(holder.getByRole("textbox", { name: "Constraint for the original design" })).toHaveValue(constraint);
+  await button(page, "Save production plan").click();
+  await expect(page.getByRole("alert").filter({ hasText: "permission declaration" })).toBeVisible();
+  expect(await requests(page)).toEqual([]);
+  await holder.getByRole("combobox", { name: "Reference use basis" }).selectOption("permission_confirmed");
+  const request = await submit(page, "Save production plan");
+  expect(request.change).toMatchObject({
+    type: "set_production_plan",
+    plan: { approval: null, reference_analyses: [{
+      asset_id: asset.id, source_sha256: asset.content_sha256,
+      permission_basis: "permission_confirmed", hierarchy: "The title leads.",
+      framing: "Room around the subject.", transition: "Match action before the cut.",
+      rhythm: "Pause before the explanation.", constraint,
+    }] },
+  });
+  await page.evaluate(id => window.__PRODUCTION_AUTHORITY__.resolve(id), request.id);
+  await expect.poll(() => page.evaluate(() => window.__PRODUCTION_AUTHORITY__.project().production_design?.plan?.reference_analyses?.length)).toBe(1);
+  await page.reload();
+  await plan(page);
+  await expect(holder.getByRole("textbox", { name: "Constraint for the original design" })).toHaveValue(constraint);
+});
+
 for (const target of ["component", "plan"] as const) for (const identity of ["id", "generation", "active_branch"] as const) {
   test(`Production ${target} drafts cannot cross ${identity} and restore the separate author on return`, async ({ page }) => {
     const initial = await page.evaluate(() => window.__PRODUCTION_AUTHORITY__.project());

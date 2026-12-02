@@ -48,6 +48,7 @@ fn setup() -> (Project, Vec<Uuid>) {
                 audience: "Editors".into(),
                 concept: "Review the exact saved original music beat boundaries".into(),
                 reference_constraints: vec![],
+                reference_analyses: vec![],
                 exclusions: vec!["No automatic audio mix or source rights assumption".into()],
                 shots,
                 clock: ProductionClock::Music {

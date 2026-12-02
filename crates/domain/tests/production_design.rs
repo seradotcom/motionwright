@@ -364,6 +364,7 @@ fn plan(p: &Project) -> ProductionPlan {
         audience: "Software teams".into(),
         concept: "Typography carries the central idea".into(),
         reference_constraints: vec!["Rhythm follows meaning, not arbitrary cuts".into()],
+        reference_analyses: vec![],
         exclusions: vec!["Do not fabricate application screenshots".into()],
         shots: vec![PlannedShot {
             scene_id: p.scenes[0].id,
@@ -403,6 +404,109 @@ fn plan_approval_is_content_bound_and_graphics_are_not_capture_evidence() {
             .is_err()
     );
 }
+#[test]
+fn reference_analyses_bind_original_constraints_without_approving_usage_or_claims() {
+    let mut project = project();
+    let source = |name: &str, media: &str, digit: &str| Asset {
+        id: Uuid::new_v4(),
+        name: name.into(),
+        media_type: media.into(),
+        content_sha256: Some(digit.repeat(64)),
+        source_revision: None,
+    };
+    let video = source("Original reference", "video/mp4", "a");
+    let replacement = source("Different reference", "image/png", "b");
+    for asset in [&video, &replacement] {
+        project
+            .apply_change(&Change::AddAsset {
+                asset: asset.clone(),
+            })
+            .unwrap();
+    }
+    let legacy = plan(&project);
+    let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+    let historical_digest = legacy.content_digest().unwrap();
+    assert!(
+        serde_json::to_value(&legacy)
+            .unwrap()
+            .get("reference_analyses")
+            .is_none()
+    );
+    let mut approved = legacy.clone();
+    approved.reference_analyses.push(ReferenceAnalysis {
+        asset_id: video.id,
+        source_sha256: video.content_sha256.unwrap(),
+        permission_basis: ReferenceUseBasis::OwnerOriginal,
+        permission_note: "Study permission for an original source".into(),
+        hierarchy: "The title leads".into(),
+        framing: "The subject keeps clear space".into(),
+        transition: Some("Cut on a matched action".into()),
+        rhythm: Some("Pause before the final explanation".into()),
+        constraint: "Frame our own title with space, then hold it through the explanation".into(),
+    });
+    assert_ne!(approved.content_digest().unwrap(), historical_digest);
+    approved.approval = Some(PlanApproval {
+        reviewer: "Owner".into(),
+        note: "Approve this authored concept".into(),
+        content_sha256: approved.content_digest().unwrap(),
+    });
+    let brief = project.brief.clone();
+    let reviews = project.reviews.clone();
+    project
+        .apply_change(&Change::SetProductionPlan {
+            plan: Some(approved.clone()),
+        })
+        .unwrap();
+    let reopened: Project = serde_json::from_slice(&serde_json::to_vec(&project).unwrap()).unwrap();
+    reopened.validate().unwrap();
+    assert_eq!(reopened.production_design.plan, Some(approved.clone()));
+    assert_eq!(reopened.brief, brief);
+    assert_eq!(reopened.reviews, reviews);
+    assert_eq!(serde_json::to_vec(&legacy).unwrap(), legacy_bytes);
+    assert_eq!(
+        serde_json::from_slice::<ProductionPlan>(&legacy_bytes)
+            .unwrap()
+            .content_digest()
+            .unwrap(),
+        historical_digest
+    );
+
+    let mut replaced = approved.clone();
+    let analysis = &mut replaced.reference_analyses[0];
+    analysis.asset_id = replacement.id;
+    analysis.source_sha256 = replacement.content_sha256.unwrap();
+    analysis.transition = None;
+    analysis.rhythm = None;
+    let before = project.clone();
+    assert!(
+        project
+            .apply_change(&Change::SetProductionPlan {
+                plan: Some(replaced.clone())
+            })
+            .is_err()
+    );
+    assert_eq!(project, before);
+    assert!(
+        project
+            .apply_change(&Change::RemoveAsset { asset_id: video.id })
+            .is_err()
+    );
+    assert_eq!(project, before);
+    replaced.approval = None;
+    replaced.shots[0].evidence_kind = NarrativeEvidenceKind::RealCapture;
+    assert!(
+        project
+            .apply_change(&Change::SetProductionPlan {
+                plan: Some(replaced)
+            })
+            .is_err()
+    );
+
+    let mut forged = serde_json::to_value(&approved).unwrap();
+    forged["reference_analyses"][0]["permission_basis"] = serde_json::Value::Null;
+    assert!(serde_json::from_value::<ProductionPlan>(forged).is_err());
+}
+
 #[test]
 fn capsule_is_an_attachment_not_a_runtime_grant() {
     let mut p = project();

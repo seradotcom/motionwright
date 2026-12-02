@@ -46,6 +46,7 @@ fn project_with_downstream_sfx() -> (Project, Vec<Uuid>) {
             audience: "Editors".into(),
             concept: "Owner marked music grid".into(),
             reference_constraints: vec![],
+            reference_analyses: vec![],
             exclusions: vec!["No automatic playback acceptance".into()],
             shots,
             clock: ProductionClock::Music {
