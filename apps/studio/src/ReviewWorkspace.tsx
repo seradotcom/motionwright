@@ -7,7 +7,7 @@ import { reviewHasWork, reviewProfileAnchor, reviewTimes, useReviewDraft } from 
 import type { Change, CreativeReview, Project, RationalTime, ReviewKind, ReviewStatus, Scene } from "./types";
 import { seconds } from "./types";
 import { graphReviewAnchor, isGraphReviewResource } from "./semanticGraph";
-import { canvasReviewResource, isCanvasReviewResource, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
+import { canvasReviewResource, isCanvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 
 const reviewLabel: Record<ReviewStatus, string> = {
   open: "OPEN", resolved: "RESOLVED", dismissed: "DISMISSED", needs_recheck: "NEEDS RECHECK",
@@ -53,7 +53,10 @@ export default function ReviewWorkspace({
     ) : null;
     const target = note?.querySelector<HTMLElement>("[data-review-open]") ?? note
       ?? (externalResource && !externalGraph ? commentField.current : heading.current);
-    target?.focus();
+    if (note && target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center" });
+    } else target?.focus();
   }, [externalGraph, externalResource, focusReview]);
   const externalObject = externalResource && isCanvasReviewResource(externalResource) ? externalResource : null;
   const [anchorScope, setAnchorScope] = useState<"selection" | "project" | "graph" | "object">(
@@ -262,6 +265,8 @@ export default function ReviewWorkspace({
             const sameBranch = review.anchor.branch_id === project.active_branch;
             const isHistorical = review.status === "needs_recheck" || !sameBranch;
             const destination = reviewAnchorDestination(project, review);
+            const claimAnchor = review.anchor.resource.startsWith("claim:");
+            const claim = reviewAnchorClaim(project, review);
             const profile = reviewAnchorProfile(project, review);
             return (
               <article className="critique-copy" key={review.id} data-review-id={review.id} tabIndex={-1}>
@@ -289,8 +294,15 @@ export default function ReviewWorkspace({
                     {" Recorded at r"}{review.anchor.revision}.
                   </p>
                 </details>
-                {(destination || review.anchor.start) && (
+                {claimAnchor && !claim && <p className="review-history-note">{sameBranch
+                  ? "This claim is unavailable on the current branch."
+                  : "Open the original branch to view this claim."}</p>}
+                {(claim || destination || review.anchor.start) && (
                   <div className="review-time-actions">
+                    {claim && <button type="button" className="button compact" data-review-open
+                      title={claim.text} onClick={() => onOpenAnchor(review)}>
+                      <ArrowRight size={13} aria-hidden="true" /> Open claim in Brief
+                    </button>}
                     {destination && (
                       <button type="button" className="button compact" data-review-open
                         aria-label={destination.node ? "Open object " + destination.node.name : "Open scene " + destination.scene.name}

@@ -79,7 +79,8 @@ function assertTarget(draft: ReviewDraft, project: Project): ReviewTarget {
   return target;
 }
 export function createReviewDraft(project: Project, target: ReviewTarget): ReviewDraft {
-  const raw: ReviewRaw = { kind: "creative", timeMode: "resource", rangeStart: "", rangeEnd: "",
+  const kind = target.kind === "comment" && target.id.startsWith("claim:") ? "editorial" : "creative";
+  const raw: ReviewRaw = { kind, timeMode: "resource", rangeStart: "", rangeEnd: "",
     body: "", resolution: "", direction: "positive", rationale: "" };
   const draft = { scope: reviewScope(project, target), baseRevision: project.revision, sequence: 0,
     intent: false, raw, clean: clone(raw), pending: null };

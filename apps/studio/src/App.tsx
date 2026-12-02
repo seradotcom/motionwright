@@ -73,7 +73,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
-import { canvasReviewResource, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
+import { canvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
 import { ProjectLibraryDialog } from "./ProjectLibraryDialog";
 import ProjectProjectionWorkspace from "./ProjectProjectionWorkspace";
@@ -376,6 +376,7 @@ type DeliveryJobsOrigin = {
 
 type ReviewNavigation = { owner: string; reviewId: string } & (
   { destination: "Review" } |
+  { destination: "Brief"; claimId: string } |
   { destination: "Canvas" | "Timeline"; sceneId: string; previousProfileId: string | null }
 );
 
@@ -3055,7 +3056,8 @@ export default function App() {
     && reviewNavigation.owner === reviewOwner(project)
     && reviewNavigation.destination === workspace
     && project.reviews.some(review => review.id === reviewNavigation.reviewId)
-    && (reviewNavigation.destination === "Review" || reviewNavigation.sceneId === selectedScene?.id)
+    && (reviewNavigation.destination === "Review" || reviewNavigation.destination === "Brief"
+      || reviewNavigation.sceneId === selectedScene?.id)
     ? reviewNavigation : null;
   useEffect(() => {
     if (reviewNavigation && !activeReviewNavigation) setReviewNavigation(null);
@@ -3063,15 +3065,17 @@ export default function App() {
 
   const returnToReview = activeReviewNavigation && activeReviewNavigation.destination !== "Review" ? () => {
     setPlaying(false);
-    const previousProfileId = activeReviewNavigation.previousProfileId;
-    setTimebaseProfileId(project?.deliverables.some(profile => profile.id === previousProfileId) ? previousProfileId : null);
+    if (activeReviewNavigation.destination !== "Brief") {
+      const previousProfileId = activeReviewNavigation.previousProfileId;
+      setTimebaseProfileId(project?.deliverables.some(profile => profile.id === previousProfileId) ? previousProfileId : null);
+    }
     setReviewNavigation({ owner: activeReviewNavigation.owner, reviewId: activeReviewNavigation.reviewId, destination: "Review" });
     setWorkspace("Review");
   } : undefined;
 
   const activeReviewNote = activeReviewNavigation && activeReviewNavigation.destination !== "Review"
     ? project?.reviews.find(review => review.id === activeReviewNavigation.reviewId) : undefined;
-  const reviewFraming = activeReviewNote && <ReviewFraming review={activeReviewNote}
+  const reviewFraming = activeReviewNote && activeReviewNavigation?.destination !== "Brief" && <ReviewFraming review={activeReviewNote}
     saved={project?.deliverables.find(profile => profile.id === activeReviewNote.anchor.profile_id)}
     current={selectedProfile} canvas={activeReviewNavigation?.destination === "Canvas"} />;
 
@@ -3545,8 +3549,19 @@ export default function App() {
   }
 
   const openReviewAnchor = (review: CreativeReview) => {
+    if (!sameProjectRevision(bootRef.current?.project ?? null, project)) {
+      setError("The saved review source changed. Open the current review again.");
+      return;
+    }
+    const claim = reviewAnchorClaim(project, review);
+    if (claim) {
+      setPlaying(false);
+      setReviewNavigation({ owner: reviewOwner(project), reviewId: review.id, destination: "Brief", claimId: claim.id });
+      setWorkspace("Brief");
+      return;
+    }
     const destination = reviewAnchorDestination(project, review);
-    if (!sameProjectRevision(bootRef.current?.project ?? null, project) || !destination) {
+    if (!destination) {
       setError("The saved review source changed. Open the current review again.");
       return;
     }
@@ -3810,7 +3825,9 @@ export default function App() {
           }}
           renderImport={close => <ProjectAssetImportForm ingestAsset={ingestAsset} onImported={close} />} />;
       case "Brief":
-        return <RichBriefView project={project} commit={commitReportedRequired} commitClaim={commitCamera} />;
+        return <RichBriefView project={project} commit={commitReportedRequired} commitClaim={commitCamera}
+          claimReview={activeReviewNavigation?.destination === "Brief" && activeReviewNote && returnToReview
+            ? { claimId: activeReviewNavigation.claimId, note: activeReviewNote, onReturn: returnToReview } : undefined} />;
       case "Narrative":
         return <RichNarrativeView project={project} scene={selectedScene} commit={commitCamera} />;
       case "Audio":
