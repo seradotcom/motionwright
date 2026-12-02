@@ -8900,15 +8900,19 @@ mod tests {
                 4 => keys.push(CanvasKeyframe {
                     at: RationalTime::ZERO,
                     property: MotionProperty::Opacity,
-                    value: 0.0,
+                    value: 0.5,
                     interpolation: MotionInterpolation::Linear,
                 }),
                 5 => keys[0].value = 1900.0,
                 _ => unreachable!(),
             }
-            let result = build_motion_canvas_segments(&candidate, profile, &options);
-            let rejection = result.unwrap_err();
+            let Err(rejection) = build_motion_canvas_segments(&candidate, profile, &options) else {
+                panic!("unsupported geometry case {invalid_case} was admitted");
+            };
             assert_eq!(rejection.code, ErrorCode::Unsupported);
+            if invalid_case == 4 {
+                assert!(rejection.message.contains("partial opacity key"));
+            }
             if invalid_case == 5 {
                 assert!(rejection.message.contains("safe area"));
             }
