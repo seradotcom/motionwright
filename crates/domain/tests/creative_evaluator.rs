@@ -232,6 +232,79 @@ fn unknown_executable_fields_duplicate_ids_and_skipped_version_history_rejected(
     assert_eq!(p.production_design.evaluator_bundles.len(), 1);
 }
 #[test]
+fn saved_safe_area_report_measures_the_rotated_authored_frame() {
+    let (mut p, scene_id, node_id) = project();
+    let node = &mut p.scenes[0].nodes[0];
+    node.kind = "rectangle".into();
+    node.text = None;
+    node.x = 100.0;
+    node.y = 300.0;
+    node.width = 40.0;
+    node.height = 200.0;
+    let evaluator_id = Uuid::new_v4();
+    let evaluator = CreativeEvaluatorBundle {
+        criteria: vec![CreativeCriterion::ProjectPixelSafeArea {
+            id: Uuid::new_v4(),
+            margin_permille: 50,
+        }],
+        ..bundle(evaluator_id, 1)
+    };
+    let commit = |project: &mut Project, change: &Change| {
+        project.apply_change(change).unwrap();
+        project
+            .commit_revision(project.revision + 1, change)
+            .unwrap();
+    };
+    commit(
+        &mut p,
+        &Change::RegisterCreativeEvaluator { bundle: evaluator },
+    );
+    let evaluate = Change::EvaluateCreativeScene {
+        evaluator_id,
+        evaluator_version: 1,
+        scene_id,
+    };
+    commit(&mut p, &evaluate);
+    let earlier = p.production_design.evaluation_reports[0].clone();
+    assert_eq!(earlier.observations[0].outcome, CriterionOutcome::Pass);
+
+    commit(
+        &mut p,
+        &Change::TransformCanvasNode {
+            scene_id,
+            node_id,
+            transform: CanvasTransform {
+                x: 100.0,
+                y: 300.0,
+                width: 40.0,
+                height: 200.0,
+                rotation_deg: 90.0,
+                opacity: 1.0,
+            },
+        },
+    );
+    let rotated_revision = p.revision;
+    commit(&mut p, &evaluate);
+    let reports = &p.production_design.evaluation_reports;
+    assert_eq!(reports[0], earlier);
+    assert_eq!(reports[1].source_revision, rotated_revision);
+    assert_eq!(reports[1].observations[0].outcome, CriterionOutcome::Fail);
+    assert_eq!(reports[1].conclusion, TechnicalConclusion::Fail);
+
+    let scene = &mut p.scenes[0];
+    let criterion = &p.production_design.evaluator_bundles[0].criteria[0];
+    // A negative quarter turn is exact at the 96 px left boundary.
+    scene.nodes[0].x = 176.0;
+    scene.nodes[0].rotation_deg = -90.0;
+    assert_eq!(observe(scene, criterion).outcome, CriterionOutcome::Pass);
+    // Rotation can also bring a wide authored frame back inside the margin.
+    scene.nodes[0].x = 76.0;
+    scene.nodes[0].width = 200.0;
+    scene.nodes[0].height = 40.0;
+    assert_eq!(observe(scene, criterion).outcome, CriterionOutcome::Pass);
+}
+
+#[test]
 fn empty_and_nonproject_coordinate_scenes_cannot_falsely_pass_safe_area_checks() {
     let (mut p, scene_id, _) = project();
     let id = Uuid::new_v4();

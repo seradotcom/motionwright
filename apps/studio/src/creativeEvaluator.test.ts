@@ -102,6 +102,32 @@ describe("versioned data-only scene evaluator",()=>{
       ...first,id:crypto.randomUUID(),
     }})).rejects.toThrow(/Invalid source-bound/);
   });
+  it("records the authored safe-area failure after a rotation and preserves its earlier pass",async()=>{
+    let p=project();
+    const sceneId=p.scenes[0].id, node=p.scenes[0].nodes[0];
+    Object.assign(node,{kind:"rectangle",text:null,x:100,y:300,width:40,height:200,rotation_deg:0,keyframes:[]});
+    const criterion:CreativeCriterion={kind:"project_pixel_safe_area",id:crypto.randomUUID(),margin_permille:50};
+    const evaluator={...bundle(),criteria:[criterion]};
+    p=await applyChange(p,{type:"register_creative_evaluator",bundle:evaluator});
+    const evaluate={type:"evaluate_creative_scene",evaluator_id:evaluator.id,evaluator_version:1,scene_id:sceneId} as const;
+    p=await applyChange(p,evaluate);
+    const historical=structuredClone(p.production_design?.evaluation_reports?.[0]);
+    expect(historical?.observations[0].outcome).toBe("pass");
+    p=await applyChange(p,{type:"transform_canvas_node",scene_id:sceneId,node_id:node.id,
+      transform:{x:100,y:300,width:40,height:200,rotation_deg:90,opacity:1}});
+    const rotatedRevision=p.revision;
+    p=await applyChange(p,evaluate);
+    expect(p.production_design?.evaluation_reports?.[0]).toEqual(historical);
+    expect(p.production_design?.evaluation_reports?.[1]).toMatchObject({
+      source_revision:rotatedRevision,conclusion:"fail",creative_approval:"not_assessed",
+      observations:[{criterion_id:criterion.id,outcome:"fail"}],
+    });
+    const boundary=structuredClone(p.scenes[0]);
+    Object.assign(boundary.nodes[0],{x:176,rotation_deg:-90});
+    expect(observeCriterion(boundary,criterion).outcome).toBe("pass");
+    Object.assign(boundary.nodes[0],{x:76,width:200,height:40});
+    expect(observeCriterion(boundary,criterion).outcome).toBe("pass");
+  });
   it("fails outside-safe-area geometry and abstains on unknown coordinate spaces",()=>{
     const scene=project().scenes[0];
     const criterion:CreativeCriterion={kind:"project_pixel_safe_area",id:crypto.randomUUID(),margin_permille:50};

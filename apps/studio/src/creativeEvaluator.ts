@@ -4,6 +4,7 @@
  */
 import { emptyProductionDesign, sameValue } from "./creativeProduction";
 import { motionProperties } from "./canvasMotion";
+import { authoredCanvasFrameBounds } from "./canvasArrangement";
 import type { CanvasNode, Project, Scene, Change, RationalTime } from "./types";
 
 export const EVALUATOR_SCHEMA="motionwright.creative-evaluator/1";
@@ -215,16 +216,14 @@ export function observeCriterion(scene:Scene,criterion:CreativeCriterion):Criter
       }
       const xmargin=1920*criterion.margin_permille/1000;
       const ymargin=1080*criterion.margin_permille/1000;
-      const passed=scene.nodes.every(node=>
-        Number.isFinite(node.x)&&Number.isFinite(node.y)&&
-        Number.isFinite(node.width)&&Number.isFinite(node.height)&&
-        node.x>=xmargin&&node.y>=ymargin&&
-        node.x+node.width<=1920-xmargin&&
-        node.y+node.height<=1080-ymargin);
+      const passed=scene.nodes.every(node=>{
+        const {left,top,right,bottom}=authoredCanvasFrameBounds(node);
+        return left>=xmargin&&top>=ymargin&&right<=1920-xmargin&&bottom<=1080-ymargin;
+      });
       outcome=passed?"pass":"fail";
       explanation=passed?
-        "Authored project-pixel bounding boxes fit the technical 1920x1080 safe area":
-        "At least one authored bounding box extends beyond the technical safe area";
+        "Authored frame bounds, including saved rotation, fit the 1920x1080 project safe area before camera projection":
+        "At least one authored frame bound, including saved rotation, extends beyond the project safe area before camera projection";
       break;
     }
     case "human_question":
