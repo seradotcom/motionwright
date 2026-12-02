@@ -16,7 +16,7 @@ import { claimFields, claimRaw, parseClaimRaw } from "./claimSourceDraft";
 export { nativePaidGenerationJournal, nativePaidGenerationPreflight, nativePaidGenerationReservePreflight } from "./generationJournalApi";
 export {nativeNarrationSourceSnapshot,nativeNarrationReplacementImpact} from "./narrationReviewApi";
 import { appendCreativePatchRecord, previewCreativePatchUndo } from "./creativeUndo";
-import { proposeCanvasReparent } from "./canvasWorkspaceDraft";
+import { canvasConceptRemovalIssue, proposeCanvasReparent } from "./canvasWorkspaceDraft";
 import { staticNativeGroupParent } from "./nativeGroupHierarchy";
 import { browserCreativeDoctor } from "./creativeDoctor";
 import { applyMusicCutToProject, inspectMusicCut, inspectMusicConform, applyMusicConformToProject } from "./musicClock";
@@ -2414,6 +2414,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       if (!scene) throw new Error("resource not found: scene:" + change.scene_id);
       if (!scene.nodes.some((node) => node.id === change.node_id)) throw new Error("resource not found: node:" + change.node_id);
+      const conceptIssue = canvasConceptRemovalIssue(next, scene.id, change.node_id);
+      if (conceptIssue) throw new Error(conceptIssue);
       if (scene.nodes.some((node) => node.parent_id === change.node_id)) throw new Error("canvas node still has children; reparent them before removal");
       if (scene.nodes.some((node) => node.relations.some((relation) => relation.target_id === change.node_id))) {
         throw new Error("canvas node still has incoming relations; remove them before removal");

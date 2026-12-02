@@ -1,5 +1,5 @@
 import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
-import type { Change, NarrativeBeat, Project, ProjectLock, RationalTime, Scene } from "./types";
+import type { Change, ConceptContinuity, NarrativeBeat, Project, ProjectLock, RationalTime, Scene } from "./types";
 
 export interface NarrativeEditSource { project_id: string; generation: string; branch_id: string; base_revision: number }
 export type NarrativeRealizationTarget = { kind: "scene"; scene_id: string }
@@ -50,6 +50,7 @@ export interface NarrativeEditingState {
   script: EditorialScript | null; last_reorder: NarrativeReorderImpact | null; timing_proposals: NarrativeTimingProposal[];
 }
 export type NarrativeEdit =
+  | { kind: "set_concept_continuity"; continuity: ConceptContinuity }
   | { kind: "update_beat"; beat: NarrativeBeat }
   | { kind: "set_beat_protection"; beat_id: string; protected: boolean; reason: string }
   | { kind: "set_minimum_hold"; beat_id: string; duration: RationalTime | null }
@@ -72,6 +73,9 @@ export const narrativeEditingSource = (project: Project): NarrativeEditSource =>
 export const emptyNarrativeEditing = (): NarrativeEditingState => ({ version: 1, bindings: [], relations: [], minimum_holds: [],
   script: null, last_reorder: null, timing_proposals: [] });
 export const narrativeEditingState = (project: Pick<Project, "narrative">) => project.narrative.editing ?? emptyNarrativeEditing();
+export function conceptContinuity(project: Pick<Project, "narrative">): ConceptContinuity {
+  return project.narrative.concept_continuity ?? { concepts: [], representations: [], appearances: [] };
+}
 export function narrativeEditChange(project: Project, edit: NarrativeEdit): NarrativeEditingChange {
   if (!Number.isSafeInteger(project.revision) || project.revision < 0) throw new Error("The current revision cannot be represented exactly.");
   return { type: "edit_narrative", expected: narrativeEditingSource(project), edit };
@@ -200,6 +204,9 @@ export function assertEditorialReceipt(change: NarrativeEditingChange, before: {
     if (!sameEditorialValue(change.expected, expected)) throw new Error("The dispatched editorial source differs from its retained intent.");
     const edit = change.edit;
     switch (edit.kind) {
+      case "set_concept_continuity":
+        matches = sameEditorialValue(conceptContinuity(receipt), edit.continuity);
+        break;
       case "update_beat": matches = sameEditorialValue(receipt.narrative.beats.find(beat => beat.id === edit.beat.id), edit.beat); break;
       case "set_beat_protection": matches = edit.protected
         ? receipt.narrative.protected_sections.some(section => section.beat_id === edit.beat_id && section.reason === edit.reason)
@@ -241,6 +248,20 @@ export function assertEditorialReceipt(change: NarrativeEditingChange, before: {
 /** Raw field bases are individual author buffers, not a second Project store. */
 export function editorialFieldBase(project: Project, key: string): string {
   if (key === "script.text") return narrativeEditingState(project).script?.text ?? "";
+  if (key === "concept.new.meaning" || /^concept:[^:]+:new-representation$/.test(key)
+    || /^concept-new-appearance:[^:]+:[^:]+:(representation|node)$/.test(key)) return "";
+  const conceptField = /^concept:([^:]+):meaning$/.exec(key);
+  if (conceptField) {
+    const concept = conceptContinuity(project).concepts.find(entry => entry.id === conceptField[1]);
+    if (!concept) throw new Error("The concept was removed.");
+    return concept.meaning;
+  }
+  const appearanceField = /^concept-appearance:([^:]+):(representation|node)$/.exec(key);
+  if (appearanceField) {
+    const appearance = conceptContinuity(project).appearances.find(entry => entry.id === appearanceField[1]);
+    if (!appearance) return "";
+    return appearanceField[2] === "representation" ? appearance.representation_id : appearance.node_id;
+  }
   if (key === "order") return JSON.stringify(project.narrative.beats.map(beat => beat.id));
   const match = /^beat:([^:]+):(label|objective|audience_takeaway|preferred|minimum)$/.exec(key);
   if (match) {

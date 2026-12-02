@@ -2932,6 +2932,24 @@ select:focus {
   white-space: normal;
   text-align: start;
 }
+.narrative-editorial .concept-editor > p { margin-block: 0 12px; }
+.concept-editor :is(button, input, select, summary) { min-block-size: 44px; }
+.narrative-editorial .concept-appearance-form {
+  border-inline: 0;
+  border-block-end: 0;
+  border-radius: 0;
+  margin-block-start: 14px;
+  padding: 5px 0 0;
+}
+.concept-appearance-form .button + .button { margin-inline-start: 6px; }
+.concept-details { border-block-start: 1px solid var(--border-soft); margin-block-start: 10px; }
+.concept-details summary { align-content: center; cursor: pointer; }
+.concept-details code { display: block; padding-block-end: 6px; }
+.concept-appearances { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.concept-appearances li { background: var(--surface-2); border-radius: var(--control-radius); padding: 9px 11px; }
+.concept-appearances dl { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); margin: 5px 0 0; }
+.concept-appearances dt { color: var(--muted); font-size: 12px; }
+.concept-appearances dd { margin: 0; }
 .narrative-editorial pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

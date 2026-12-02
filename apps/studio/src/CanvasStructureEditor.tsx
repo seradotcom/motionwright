@@ -1,8 +1,8 @@
 import { Link2, Trash2 } from "lucide-react";
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { CANVAS_STYLE_FIELDS, CANVAS_HIERARCHY_FIELDS, CANVAS_TRANSFORM_FIELDS, CANVAS_FIELD_LABELS,
-  canvasDraftHasWork, canvasDraftReparentProposal, canvasFieldHasInput, canvasFieldIssue } from "./canvasWorkspaceDraft";
+  canvasConceptRemovalIssue, canvasDraftHasWork, canvasDraftReparentProposal, canvasFieldHasInput, canvasFieldIssue } from "./canvasWorkspaceDraft";
 import type { CanvasDraftField, CanvasWorkspaceDraft } from "./canvasWorkspaceDraft";
 import type {
   CanvasNode,
@@ -54,6 +54,10 @@ export default function CanvasStructureEditor({
   const parentLocked = node.property_locks.includes("parent");
   const orderLocked = node.property_locks.includes("order");
   const positionLocked = node.property_locks.includes("position");
+  const conceptIssue = canvasConceptRemovalIssue(project, scene.id, node.id);
+  const conceptIssueId = useId();
+  const hasDraft = canvasDraftHasWork(draft);
+  const removalDisabled = pending || hasDraft || conceptIssue !== null;
   const aligned = scene.renderer === "motion-canvas" ? resolveCanvasRelations(scene.nodes, undefined,
     project.locks.some(lock => lock.kind === "position" &&
       (lock.resource === "project:" + project.id || lock.resource === "scene:" + scene.id)),
@@ -227,15 +231,16 @@ export default function CanvasStructureEditor({
         <button
           type="button"
           className="button destructive"
-          aria-describedby={removalErrorId}
-          aria-disabled={pending || canvasDraftHasWork(draft)}
-          title={canvasDraftHasWork(draft) ? "Commit or preserve the current object draft before removing it." : undefined}
-          onClick={() => { if (!pending && !canvasDraftHasWork(draft)) remove(); }}
+          aria-describedby={conceptIssue ? conceptIssueId : removalErrorId}
+          aria-disabled={removalDisabled}
+          title={conceptIssue ?? (hasDraft ? "Commit or preserve the current object draft before removing it." : undefined)}
+          onClick={() => { if (!removalDisabled) remove(); }}
         >
           <Trash2 size={12} />
           Remove object
         </button>
-        <span>Removal is rejected while children or incoming relations still reference this object.</span>
+        {conceptIssue ? <span id={conceptIssueId} role="status">{conceptIssue}</span>
+          : <span>Removal is rejected while children or incoming relations still reference this object.</span>}
       </div>
     </div>
   );
