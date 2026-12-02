@@ -80,11 +80,31 @@ impl StudioService {
         destination: impl AsRef<Path>,
         admit_publication: impl FnOnce() -> std::io::Result<P>,
     ) -> StorageResult<ProjectBundleManifest> {
+        self.export_project_bundle_at_with_consent(
+            id,
+            expected,
+            destination,
+            || false,
+            admit_publication,
+        )
+    }
+
+    /// Authorize private creative state on the exact captured backup before
+    /// any files are staged at the destination.
+    pub fn export_project_bundle_at_with_consent<P>(
+        &self,
+        id: Uuid,
+        expected: &RevisionStamp,
+        destination: impl AsRef<Path>,
+        approve_private: impl FnOnce() -> bool,
+        admit_publication: impl FnOnce() -> std::io::Result<P>,
+    ) -> StorageResult<ProjectBundleManifest> {
         self.export_bundle_snapshot_checked(
             id,
             Some(expected),
             destination.as_ref(),
             &crate::font_portability::FontBundleExportAdmission,
+            approve_private,
             admit_publication,
         )
     }
@@ -96,7 +116,14 @@ impl StudioService {
         destination: &Path,
         admission: &impl motionwright_storage::BundleAssetAdmission,
     ) -> StorageResult<ProjectBundleManifest> {
-        self.export_bundle_snapshot_checked(id, expected, destination, admission, || Ok(()))
+        self.export_bundle_snapshot_checked(
+            id,
+            expected,
+            destination,
+            admission,
+            || false,
+            || Ok(()),
+        )
     }
 
     fn export_bundle_snapshot_checked<P>(
@@ -105,6 +132,7 @@ impl StudioService {
         expected: Option<&RevisionStamp>,
         destination: &Path,
         admission: &impl motionwright_storage::BundleAssetAdmission,
+        approve_private: impl FnOnce() -> bool,
         admit_publication: impl FnOnce() -> std::io::Result<P>,
     ) -> StorageResult<ProjectBundleManifest> {
         // The snapshot and CAS location survive the guard. Content inspection,
@@ -113,7 +141,12 @@ impl StudioService {
             .store
             .lock()
             .prepare_project_bundle_export(id, expected)?;
-        prepared.publish_with_admission_checked(destination, admission, admit_publication)
+        prepared.publish_with_consent_checked(
+            destination,
+            admission,
+            approve_private,
+            admit_publication,
+        )
     }
 
     pub fn verify_project_bundle_export_at(
@@ -251,6 +284,80 @@ mod svg_bundle_admission_tests {
             content_sha256: None,
             source_revision: None,
         }
+    }
+
+    #[test]
+    fn default_bundle_export_keeps_retired_private_taste_out_of_the_destination() {
+        let root = tempfile::tempdir().unwrap();
+        let service = StudioService::open(&root.path().join("live.sqlite3")).unwrap();
+        let project = service.create_project("Private preferences").unwrap();
+        let saved = service
+            .apply(
+                project.id,
+                &project.stamp(),
+                "set-private-preference",
+                &Change::SetTasteProfile {
+                    profile: Some(motionwright_domain::TasteProfile {
+                        id: Uuid::now_v7(),
+                        label: "Owner preference".into(),
+                        preferences: vec![],
+                    }),
+                },
+            )
+            .unwrap()
+            .project;
+        let cleared = service
+            .apply(
+                saved.id,
+                &saved.stamp(),
+                "clear-private-preference",
+                &Change::SetTasteProfile { profile: None },
+            )
+            .unwrap()
+            .project;
+        assert!(cleared.production_design.taste_profile.is_none());
+        let destination_dir = root.path().join("exports");
+        std::fs::create_dir(&destination_dir).unwrap();
+        let destination = destination_dir.join("portable");
+        let result = service.export_project_bundle_at(cleared.id, &cleared.stamp(), &destination);
+        assert!(matches!(
+            result,
+            Err(motionwright_storage::StorageError::PrivateCreativeExportRequiresConsent)
+        ));
+        assert!(
+            std::fs::read_dir(&destination_dir)
+                .unwrap()
+                .next()
+                .is_none()
+        );
+
+        let expected = service
+            .export_project_at(cleared.id, &cleared.stamp())
+            .unwrap();
+        let mut approvals = 0;
+        let manifest = service
+            .export_project_bundle_at_with_consent(
+                cleared.id,
+                &cleared.stamp(),
+                &destination,
+                || {
+                    approvals += 1;
+                    assert!(service.store.try_lock().is_some());
+                    assert!(
+                        std::fs::read_dir(&destination_dir)
+                            .unwrap()
+                            .next()
+                            .is_none()
+                    );
+                    true
+                },
+                || Ok(()),
+            )
+            .unwrap();
+        assert_eq!(approvals, 1);
+        assert_eq!(manifest.backup.project, expected.project);
+        assert_eq!(manifest.backup.events, expected.events);
+        assert!(destination.join("manifest.json").is_file());
     }
 
     #[test]

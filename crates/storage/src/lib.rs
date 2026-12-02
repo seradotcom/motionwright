@@ -139,6 +139,10 @@ pub enum StorageError {
     ProjectExists,
     #[error("invalid project backup: {0}")]
     InvalidBackup(String),
+    #[error(
+        "private creative preferences or decisions require explicit owner confirmation before export"
+    )]
+    PrivateCreativeExportRequiresConsent,
     #[error("invalid blob digest")]
     InvalidBlobDigest,
     #[error("blob {digest} is missing")]

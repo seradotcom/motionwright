@@ -2036,7 +2036,8 @@ async fn run_code_experiment(
         descriptor.fuel_per_fixture,
     );
     let confirmed = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        ask_code_owner(&window, "Confirm code experiment", question).then_some((prepared, lease))
+        confirm_local_owner(&window, "Confirm code experiment", question)
+            .then_some((prepared, lease))
     })
     .await
     .map_err(|error| error.to_string())?;
@@ -2077,7 +2078,7 @@ async fn install_code_experiment(
         descriptor.expected.revision,
     );
     let confirmed = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        ask_code_owner(&window, "Confirm versioned code installation", question)
+        confirm_local_owner(&window, "Confirm versioned code installation", question)
             .then_some((completed, lease))
     })
     .await
@@ -2097,7 +2098,7 @@ async fn install_code_experiment(
     .map_err(|error| error.to_string())?
 }
 
-fn ask_code_owner(window: &tauri::WebviewWindow, title: &str, question: String) -> bool {
+fn confirm_local_owner(window: &tauri::WebviewWindow, title: &str, question: String) -> bool {
     use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogResult};
     let decision = window
         .dialog()
@@ -2161,7 +2162,7 @@ async fn revoke_code_installation(
         receipt.project_id, receipt.installation_id, receipt.source_sha256, receipt.result_sha256,
     );
     let approved = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        ask_code_owner(&window, "Confirm local code revocation", question)
+        confirm_local_owner(&window, "Confirm local code revocation", question)
     })
     .await
     .map_err(|error| error.to_string())?;
@@ -4882,9 +4883,28 @@ async fn choose_bundle_export_destination(
     Ok(Some(path.to_owned()))
 }
 
+fn confirm_private_creative_export(
+    window: &tauri::WebviewWindow,
+    destination: &Path,
+    revision: u64,
+) -> bool {
+    confirm_local_owner(
+        window,
+        "Include private creative decisions?",
+        format!(
+            "Export saved revision {revision} to:
+{}
+
+This copy includes private creative preferences or decisions retained in the saved source.",
+            destination.display(),
+        ),
+    )
+}
+
 #[tauri::command]
 async fn export_project_bundle(
     mut owner: desktop_owner::OwnerInvocation,
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     request: ExportBundleRequest,
 ) -> Result<BundleExportResponse, String> {
@@ -4893,11 +4913,20 @@ async fn export_project_bundle(
     let worker = owner.worker_owner();
     let publisher = worker.clone();
     desktop_owner::spawn_blocking(worker, move || {
-        project_export::export_project_bundle(&service, &grants, request, || {
-            publisher
-                .phase()
-                .map_err(|_| std::io::ErrorKind::PermissionDenied.into())
-        })
+        project_export::export_project_bundle(
+            &service,
+            &grants,
+            request,
+            |destination, revision| {
+                publisher.phase().is_ok()
+                    && confirm_private_creative_export(&window, destination, revision)
+            },
+            || {
+                publisher
+                    .phase()
+                    .map_err(|_| std::io::ErrorKind::PermissionDenied.into())
+            },
+        )
     })
     .await
     .map_err(|_| {
@@ -5026,13 +5055,29 @@ async fn export_otio(
 #[tauri::command]
 async fn export_otio_source_snapshot(
     mut owner: desktop_owner::OwnerInvocation,
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     request: ExportOtioSourceSnapshotRequest,
 ) -> Result<OtioSourceSnapshotResponse, String> {
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
-    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        project_export::export_otio_source_snapshot(&service, &grants, request)
+    let worker = owner.worker_owner();
+    let publisher = worker.clone();
+    desktop_owner::spawn_blocking(worker, move || {
+        project_export::export_otio_source_snapshot(
+            &service,
+            &grants,
+            request,
+            |destination, revision| {
+                publisher.phase().is_ok()
+                    && confirm_private_creative_export(&window, destination, revision)
+            },
+            || {
+                publisher
+                    .phase()
+                    .map_err(|_| std::io::ErrorKind::PermissionDenied.into())
+            },
+        )
     })
     .await
     .map_err(export_worker_error)?
@@ -5040,14 +5085,30 @@ async fn export_otio_source_snapshot(
 
 #[tauri::command]
 async fn export_portable_otio_media_bundle(
+    window: tauri::WebviewWindow,
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: otio_bridge::OtioMediaBundleExportRequest,
 ) -> Result<otio_bridge::OtioMediaBundleExportResponse, otio_bridge::OtioBridgeError> {
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
-    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        otio_bridge::export_portable(&service, &grants, request)
+    let worker = owner.worker_owner();
+    let dialog_owner = worker.clone();
+    desktop_owner::spawn_blocking(worker, move || {
+        otio_bridge::export_portable(&service, &grants, request, |project, digest, destination| {
+            let Ok(_dialog_permit) = dialog_owner.phase() else {
+                return false;
+            };
+            let question = format!(
+                "This OTIO media bundle includes a copy of the complete saved Project, including private taste settings and creative decisions. Anyone with the bundle can read them.\n\n                 Project {} · revision {}\nOriginal SHA-256 {}\nDestination {}\n\n                 Include this exact private Project in the OTIO media bundle?",
+                project.id,
+                project.revision,
+                digest,
+                destination.display()
+            );
+            confirm_local_owner(&window, "Include private creative state?", question)
+                && dialog_owner.phase().is_ok()
+        }, || dialog_owner.phase())
     })
     .await
     .map_err(|_| "The original OTIO media export worker did not finish cleanly.".to_string())?

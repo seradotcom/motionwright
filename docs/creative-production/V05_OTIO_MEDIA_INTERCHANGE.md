@@ -81,6 +81,15 @@ valid ready-to-use signatures):
 }
 ```
 
+The bundle includes the exact original Project as source-project.json.
+If the Project or any saved branch contains a taste profile or creative
+decisions, the owner must explicitly approve sharing those bytes.
+For a direct invocation, add private_creative_source_sha256 to owner_review
+with the exact lowercase SHA-256 of the original project.json after obtaining
+that approval. Desktop asks in a native dialog tied to the same original and
+destination. Media redistribution permission alone cannot authorize sharing this
+Project state.
+
 This is a current, intentionally narrow profile. It does not automatically
 relicense a third-party clip, grant NLE execution permission, copy paid
 fonts/browser runtimes, fetch URLs, submit a render or publish to a channel.

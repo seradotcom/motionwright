@@ -3,6 +3,21 @@
 use crate::*;
 use sha2::{Digest, Sha256};
 
+impl Project {
+    /// Stored taste preferences and explicit creative decisions need consent
+    /// when the authored project is copied outside the local Store.
+    pub fn includes_private_creative_state(&self) -> bool {
+        let private = |design: &ProductionDesign| {
+            design.taste_profile.is_some() || !design.project_decisions.is_empty()
+        };
+        private(&self.production_design)
+            || self.branch_workspaces.iter().any(|workspace| {
+                private(&workspace.base_state.production_design)
+                    || private(&workspace.current_state.production_design)
+            })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BrandProfile {

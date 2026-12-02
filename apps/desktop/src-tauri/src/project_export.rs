@@ -3,7 +3,7 @@ use super::effect_grants::{EffectGrantRegistry, EffectKind, EffectScope};
 use super::local_error::{portable_bundle_error, sanitized};
 use super::project_library::{OpenProjectRequest, open_project};
 use motionwright_domain::{Project, otio_interchange};
-use motionwright_service::StudioService;
+use motionwright_service::{StorageError, StudioService};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -129,10 +129,11 @@ pub fn export_project_bundle<P>(
     service: &StudioService,
     grants: &EffectGrantRegistry,
     request: ExportBundleRequest,
+    approve_private: impl FnOnce(&Path, u64) -> bool,
     admit_publication: impl FnOnce() -> std::io::Result<P>,
 ) -> Result<BundleExportResponse, String> {
     let prepared = prepare_project_export(service, grants, request)?;
-    execute_bundle_export(service, prepared, admit_publication)
+    execute_bundle_export(service, prepared, approve_private, admit_publication)
 }
 
 pub fn verify_bundle_export(
@@ -161,17 +162,22 @@ pub fn verify_bundle_export(
 fn execute_bundle_export<P>(
     service: &StudioService,
     prepared: PreparedProjectExport,
+    approve_private: impl FnOnce(&Path, u64) -> bool,
     admit_publication: impl FnOnce() -> std::io::Result<P>,
 ) -> Result<BundleExportResponse, String> {
     let destination = absolute_bundle_path(&prepared.path)?;
     let manifest = service
-        .export_project_bundle_at_checked(
+        .export_project_bundle_at_with_consent(
             prepared.project.id,
             &prepared.project.stamp(),
             &destination,
+            || approve_private(&destination, prepared.project.revision),
             admit_publication,
         )
-        .map_err(sanitized)?;
+        .map_err(|error| match error {
+            StorageError::PrivateCreativeExportRequiresConsent => error.to_string(),
+            _ => sanitized(error),
+        })?;
     let total_blob_bytes = manifest
         .blobs
         .iter()
@@ -350,21 +356,29 @@ pub fn export_otio(
 /// Capture the exact owner-authorized *current* saved Project for the OTIO
 /// bridge's --current-project byte-identity check. The bridge still requires
 /// its complete media-verified bundle, and this never imports external edits.
-pub fn export_otio_source_snapshot(
+pub fn export_otio_source_snapshot<P>(
     service: &StudioService,
     grants: &EffectGrantRegistry,
     request: ExportOtioSourceSnapshotRequest,
+    approve_private: impl FnOnce(&Path, u64) -> bool,
+    admit_publication: impl FnOnce() -> std::io::Result<P>,
 ) -> Result<OtioSourceSnapshotResponse, String> {
     let prepared = prepare_project_export(service, grants, request)?;
-    execute_otio_source_snapshot(service, prepared)
+    execute_otio_source_snapshot(service, prepared, approve_private, admit_publication)
 }
 
-fn execute_otio_source_snapshot(
+fn execute_otio_source_snapshot<P>(
     service: &StudioService,
     prepared: PreparedProjectExport,
+    approve_private: impl FnOnce(&Path, u64) -> bool,
+    admit_publication: impl FnOnce() -> std::io::Result<P>,
 ) -> Result<OtioSourceSnapshotResponse, String> {
     let destination = absolute_otio_source_snapshot_path(&prepared.path)?;
     let project = prepared.project;
+    if project.includes_private_creative_state() && !approve_private(&destination, project.revision)
+    {
+        return Err(StorageError::PrivateCreativeExportRequiresConsent.to_string());
+    }
     // Never publish a stale snapshot after a later peer revision. If a peer
     // changes it after this check, the original bridge's exact SHA check
     // must still refuse the edited-source proposal.
@@ -377,7 +391,9 @@ fn execute_otio_source_snapshot(
     if body.is_empty() || body.len() > MAX_OTIO_SOURCE_SNAPSHOT_BYTES {
         return Err("The current Project exceeds the OTIO bridge source budget.".into());
     }
-    // Reuse the existing no-clobber, write-sync-then-atomic-persist boundary.
+    // Hold the owner's authority through the existing no-clobber publication.
+    let _permit =
+        admit_publication().map_err(|_| "The OTIO source export is no longer authorized.")?;
     publish_otio(&destination, &body)?;
     Ok(OtioSourceSnapshotResponse {
         path: destination.display().to_string(),
@@ -981,7 +997,7 @@ mod tests {
         let prepared = prepare_project_export(&f.service, &grants, req).unwrap();
         assert_eq!(prepared.project, f.project);
         let changed = peer_edit(&f);
-        let result = execute_bundle_export(&f.service, prepared, || Ok(()));
+        let result = execute_bundle_export(&f.service, prepared, |_, _| false, || Ok(()));
         assert!(consume_again(&grants, &f.project, &destination, token).is_err());
         assert_eq!(f.service.project(f.project.id).unwrap(), changed);
         assert!(
@@ -1023,15 +1039,21 @@ mod tests {
         let denied = request(&f, &grants, &destination);
         let denied_token = denied.effect_grant;
         let mut publication_checked = false;
-        let refused = export_project_bundle(&f.service, &grants, denied, || {
-            publication_checked = true;
-            assert!(!destination.exists());
-            let exports = fs::read_dir(destination.parent().unwrap()).unwrap();
-            let staged: Vec<_> = exports.map(|entry| entry.unwrap().path()).collect();
-            assert_eq!(staged.len(), 1);
-            assert!(staged[0].join("manifest.json").is_file());
-            Err::<(), _>(std::io::ErrorKind::PermissionDenied.into())
-        });
+        let refused = export_project_bundle(
+            &f.service,
+            &grants,
+            denied,
+            |_, _| false,
+            || {
+                publication_checked = true;
+                assert!(!destination.exists());
+                let exports = fs::read_dir(destination.parent().unwrap()).unwrap();
+                let staged: Vec<_> = exports.map(|entry| entry.unwrap().path()).collect();
+                assert_eq!(staged.len(), 1);
+                assert!(staged[0].join("manifest.json").is_file());
+                Err::<(), _>(std::io::ErrorKind::PermissionDenied.into())
+            },
+        );
         assert!(publication_checked && refused.is_err());
         assert!(
             fs::read_dir(destination.parent().unwrap())
@@ -1043,7 +1065,8 @@ mod tests {
 
         let req = request(&f, &grants, &destination);
         let token = req.effect_grant;
-        let response = export_project_bundle(&f.service, &grants, req, || Ok(())).unwrap();
+        let response =
+            export_project_bundle(&f.service, &grants, req, |_, _| false, || Ok(())).unwrap();
         assert_eq!(response.destination, destination.to_str().unwrap());
         assert_eq!(response.blob_count, 1);
         assert_eq!(response.total_blob_bytes, CONTENT.len().to_string());
@@ -1062,6 +1085,61 @@ mod tests {
         assert_eq!(inspected.project.revision, f.project.revision);
         assert!(consume_again(&grants, &f.project, &destination, token).is_err());
         assert_eq!(f.service.project(f.project.id).unwrap(), f.project);
+    }
+
+    #[test]
+    fn private_otio_source_snapshot_requires_owner_consent_and_preserves_original_bytes() {
+        let mut f = fixture();
+        f.project = f
+            .service
+            .apply(
+                f.project.id,
+                &f.project.stamp(),
+                "private-snapshot-taste",
+                &Change::SetTasteProfile {
+                    profile: Some(motionwright_domain::TasteProfile {
+                        id: Uuid::now_v7(),
+                        label: "Synthetic owner preference".into(),
+                        preferences: vec![],
+                    }),
+                },
+            )
+            .unwrap()
+            .project;
+        let grants = EffectGrantRegistry::default();
+        let destination = f.root.path().join("exports/current-project.json");
+        let mut approvals = 0;
+
+        let denied = export_otio_source_snapshot(
+            &f.service,
+            &grants,
+            request(&f, &grants, &destination),
+            |path, revision| {
+                assert_eq!(path, destination);
+                assert_eq!(revision, f.project.revision);
+                approvals += 1;
+                false
+            },
+            || -> std::io::Result<()> { panic!("denial must stop before publication") },
+        );
+        assert!(matches!(&denied, Err(error) if error.contains("explicit owner confirmation")));
+        assert_eq!(approvals, 1);
+        assert!(!destination.exists());
+
+        let approved = export_otio_source_snapshot(
+            &f.service,
+            &grants,
+            request(&f, &grants, &destination),
+            |_, _| true,
+            || Ok(()),
+        )
+        .unwrap();
+        let original = serde_json::to_vec(&f.project).unwrap();
+        assert_eq!(fs::read(destination).unwrap(), original);
+        assert_eq!(
+            approved.source_sha256,
+            format!("{:x}", Sha256::digest(original))
+        );
     }
 
     #[test]
@@ -1086,7 +1164,8 @@ mod tests {
         let req = request(&f, &grants, &destination);
         let token = req.effect_grant;
         let expected_bytes = serde_json::to_vec(&f.project).unwrap();
-        let response = export_otio_source_snapshot(&f.service, &grants, req).unwrap();
+        let response =
+            export_otio_source_snapshot(&f.service, &grants, req, |_, _| false, || Ok(())).unwrap();
         assert_eq!(response.path, destination.to_str().unwrap());
         assert_eq!(response.project_id, f.project.id);
         assert_eq!(response.generation, f.project.generation);
@@ -1116,7 +1195,9 @@ mod tests {
         let token = req.effect_grant;
         let prepared = prepare_project_export(&f.service, &grants, req).unwrap();
         let peer = peer_edit(&f);
-        assert!(execute_otio_source_snapshot(&f.service, prepared).is_err());
+        assert!(
+            execute_otio_source_snapshot(&f.service, prepared, |_, _| false, || Ok(())).is_err()
+        );
         assert!(!destination.exists());
         assert!(consume_again(&grants, &f.project, &destination, token).is_err());
         assert_eq!(f.service.project(f.project.id).unwrap(), peer);
@@ -1128,14 +1209,18 @@ mod tests {
         let grants = EffectGrantRegistry::default();
         let non_json = f.root.path().join("exports/current-project.otio");
         let req = request(&f, &grants, &non_json);
-        assert!(export_otio_source_snapshot(&f.service, &grants, req).is_err());
+        assert!(
+            export_otio_source_snapshot(&f.service, &grants, req, |_, _| false, || Ok(())).is_err()
+        );
         assert!(!non_json.exists());
 
         let destination = f.root.path().join("exports/current-project.json");
         let foreign = b"original owner file; do not replace";
         fs::write(&destination, foreign).unwrap();
         let req = request(&f, &grants, &destination);
-        assert!(export_otio_source_snapshot(&f.service, &grants, req).is_err());
+        assert!(
+            export_otio_source_snapshot(&f.service, &grants, req, |_, _| false, || Ok(())).is_err()
+        );
         assert_eq!(fs::read(&destination).unwrap(), foreign);
         assert_eq!(f.service.project(f.project.id).unwrap(), f.project);
     }
@@ -1195,7 +1280,7 @@ mod tests {
             let req = request(&f, &grants, &destination);
             let token = req.effect_grant;
             let rejected = if bundle {
-                export_project_bundle(&f.service, &grants, req, || Ok(())).is_err()
+                export_project_bundle(&f.service, &grants, req, |_, _| false, || Ok(())).is_err()
             } else {
                 export_otio(&f.service, &grants, req).is_err()
             };

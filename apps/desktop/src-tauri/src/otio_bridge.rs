@@ -1793,9 +1793,9 @@ mod tests {
         assert!(canonical_owner_directory(root.join("Source Folder").to_str().unwrap()).is_ok());
         assert!(selected_owner_file(media.to_str().unwrap()).is_ok());
         assert!(new_owner_bundle_destination(destination.to_str().unwrap()).is_ok());
-        assert!(publish_owner_bundle_no_clobber(&stage, &occupied).is_err());
+        assert!(publish_owner_bundle_no_clobber(&stage, &occupied, || Ok(())).is_err());
         assert!(fs::read_dir(&occupied).unwrap().next().is_none());
-        publish_owner_bundle_no_clobber(&stage, &destination).unwrap();
+        publish_owner_bundle_no_clobber(&stage, &destination, || Ok(())).unwrap();
         assert!(!stage.exists());
         assert_eq!(
             fs::read(destination.join("timeline.otio")).unwrap(),
@@ -1815,7 +1815,7 @@ mod tests {
         fs::create_dir(&occupied).unwrap();
         fs::write(occupied.join("foreign.bin"), b"do not overwrite").unwrap();
         assert!(!destination_unclaimed(&occupied).unwrap());
-        assert!(publish_owner_bundle_no_clobber(&staged, &occupied).is_err());
+        assert!(publish_owner_bundle_no_clobber(&staged, &occupied, || Ok(())).is_err());
         assert_eq!(
             fs::read(occupied.join("foreign.bin")).unwrap(),
             b"do not overwrite"
@@ -1829,7 +1829,7 @@ mod tests {
         std::os::unix::fs::symlink(root.path().join("missing-target"), &dangling).unwrap();
         assert!(!destination_unclaimed(&dangling).unwrap());
         assert!(new_owner_bundle_destination(dangling.to_str().unwrap()).is_err());
-        assert!(publish_owner_bundle_no_clobber(&staged, &dangling).is_err());
+        assert!(publish_owner_bundle_no_clobber(&staged, &dangling, || Ok(())).is_err());
         assert!(
             fs::symlink_metadata(&dangling)
                 .unwrap()
@@ -1843,7 +1843,7 @@ mod tests {
 
         let accepted = root.path().join("first-owner-published");
         assert!(destination_unclaimed(&accepted).unwrap());
-        publish_owner_bundle_no_clobber(&staged, &accepted).unwrap();
+        publish_owner_bundle_no_clobber(&staged, &accepted, || Ok(())).unwrap();
         assert!(!staged.exists());
         assert_eq!(
             fs::read(accepted.join("original-media.bin")).unwrap(),
@@ -2205,7 +2205,20 @@ mod tests {
             effect_grant: export.token,
         };
         assert_eq!(
-            String::from(export_portable(&service, &grants, export_request).unwrap_err()),
+            String::from(
+                export_portable(
+                    &service,
+                    &grants,
+                    export_request,
+                    |_, _, _| panic!(
+                        "an ordinary original does not request private-state approval"
+                    ),
+                    || -> Result<(), String> {
+                        panic!("a preflight refusal does not admit publication")
+                    },
+                )
+                .unwrap_err()
+            ),
             format!(
                 "OTIO bridge preflight unavailable: {}",
                 fixed_runtime().unwrap_err()
@@ -2221,6 +2234,172 @@ mod tests {
     }
 
     #[test]
+    fn private_original_requires_owner_confirmation_before_staging_and_rechecks_the_snapshot() {
+        use motionwright_domain::{Change, TasteProfile};
+
+        let root = tempfile::tempdir().unwrap();
+        let parent = root.path().canonicalize().unwrap();
+        let service = StudioService::open(parent.join("studio.sqlite3")).unwrap();
+        let initial = service.create_project("OTIO private source").unwrap();
+        let with_scene = service
+            .apply(
+                initial.id,
+                &initial.stamp(),
+                "private-source-scene",
+                &Change::AddScene {
+                    name: "Original cut".into(),
+                    objective: "Compare the exact source revision".into(),
+                    duration_seconds: 1,
+                },
+            )
+            .unwrap()
+            .project;
+        let original = parent.join("original.mp4");
+        fs::write(&original, b"unread synthetic OTIO source").unwrap();
+        let with_asset = service
+            .import_asset_file(
+                with_scene.id,
+                &with_scene.stamp(),
+                "private-source-asset",
+                &original,
+                "original.mp4".into(),
+                "video/mp4".into(),
+            )
+            .unwrap()
+            .project;
+        let project = service
+            .apply(
+                with_asset.id,
+                &with_asset.stamp(),
+                "private-source-taste",
+                &Change::SetTasteProfile {
+                    profile: Some(TasteProfile {
+                        id: Uuid::now_v7(),
+                        label: "Private local preference".into(),
+                        preferences: vec![],
+                    }),
+                },
+            )
+            .unwrap()
+            .project;
+
+        let path = parent.join("export");
+        let destination = path.to_str().unwrap();
+        let scope = EffectScope::project(project.id, project.generation, project.revision);
+        let digest = sha(&serde_json::to_vec(&project).unwrap());
+        let grants = EffectGrantRegistry::default();
+        let request = |effect_grant| OtioMediaBundleExportRequest {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            destination: destination.into(),
+            reviewer_declaration: "Local reviewer".into(),
+            media_owner: "Original author".into(),
+            media_license: "Local interchange fixture".into(),
+            authorized: true,
+            redistributable: true,
+            allow_synthetic: false,
+            bindings: vec![OtioOriginalMediaBinding {
+                scene_id: project.scenes[0].id,
+                asset_id: project.assets[0].id,
+                source_kind: Some(OtioOriginalSourceKind::ProjectCas),
+                source_path: None,
+                source_start_frame: 0,
+            }],
+            effect_grant,
+        };
+        let issue = || {
+            grants
+                .issue(EffectKind::DeliverLocal, scope, destination)
+                .unwrap()
+                .token
+        };
+        let assert_unstarted = |token| {
+            assert!(!path.exists());
+            assert!(!fs::read_dir(&parent).unwrap().any(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".motionwright-otio-")
+            }));
+            assert!(
+                grants
+                    .consume(token, EffectKind::DeliverLocal, scope, destination)
+                    .is_ok()
+            );
+        };
+
+        let denied = issue();
+        let error = export_portable(
+            &service,
+            &grants,
+            request(denied),
+            |saved, sha256, target| {
+                assert_eq!(saved, &project);
+                assert_eq!(sha256, digest.as_str());
+                assert_eq!(target, path.as_path());
+                false
+            },
+            || -> Result<(), String> { panic!("declined approval does not admit publication") },
+        )
+        .unwrap_err();
+        assert!(String::from(error).contains("private creative state was not approved"));
+        assert_unstarted(denied);
+        assert_eq!(service.project(project.id).unwrap(), project);
+
+        let stale = issue();
+        let error = export_portable(
+            &service,
+            &grants,
+            request(stale),
+            |_, _, _| {
+                service
+                    .apply(
+                        project.id,
+                        &project.stamp(),
+                        "privacy-changed-during-dialog",
+                        &Change::SetTasteProfile { profile: None },
+                    )
+                    .unwrap();
+                true
+            },
+            || -> Result<(), String> { panic!("a changed Project does not admit publication") },
+        )
+        .unwrap_err();
+        assert!(
+            String::from(error)
+                .contains("saved Project changed during private export confirmation")
+        );
+        assert_unstarted(stale);
+    }
+
+    #[test]
+    fn staged_otio_media_cannot_publish_after_the_desktop_owner_closes() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let staged = root.join("staged");
+        let destination = root.join("bundle");
+        fs::create_dir(&staged).unwrap();
+        fs::write(
+            staged.join("source-project.json"),
+            b"synthetic staged source",
+        )
+        .unwrap();
+
+        let error = publish_owner_bundle_no_clobber(&staged, &destination, || {
+            Err::<(), _>("The desktop owner no longer authorizes this export.".into())
+        })
+        .unwrap_err();
+        assert_eq!(error, "The desktop owner no longer authorizes this export.");
+        assert!(!destination.exists());
+        assert_eq!(
+            fs::read(staged.join("source-project.json")).unwrap(),
+            b"synthetic staged source"
+        );
+    }
+
+    #[test]
     fn media_bundle_export_rejects_implicit_rights_and_noncanonical_origins() {
         assert!(!owner_declaration("", 250));
         assert!(!owner_declaration("a\nsecond line", 250));
@@ -2230,7 +2409,7 @@ mod tests {
         ));
         assert!(selected_owner_file("relative-original.mp4").is_err());
         assert!(new_owner_bundle_destination("relative-new-bundle").is_err());
-        let forged = serde_json::json!({
+        let request = serde_json::json!({
             "project_id": Uuid::now_v7(),
             "generation": Uuid::now_v7(),
             "revision": 7,
@@ -2243,9 +2422,19 @@ mod tests {
             "allow_synthetic": false,
             "bindings": [],
             "effect_grant": Uuid::now_v7(),
-            "skip_original_hashing": true,
         });
-        assert!(serde_json::from_value::<OtioMediaBundleExportRequest>(forged).is_err());
+        assert!(serde_json::from_value::<OtioMediaBundleExportRequest>(request.clone()).is_ok());
+        for (key, value) in [
+            ("skip_original_hashing", serde_json::json!(true)),
+            (
+                "private_creative_source_sha256",
+                serde_json::json!("0".repeat(64)),
+            ),
+        ] {
+            let mut forged = request.clone();
+            forged[key] = value;
+            assert!(serde_json::from_value::<OtioMediaBundleExportRequest>(forged).is_err());
+        }
     }
 }
 
@@ -2421,10 +2610,15 @@ pub(super) fn new_owner_bundle_destination(value: &str) -> Result<PathBuf, Strin
 
 /// Publish the complete verified directory through the storage layer's
 /// exclusive rename, with the Windows canonical spelling at the OS boundary.
-fn publish_owner_bundle_no_clobber(staged: &Path, destination: &Path) -> Result<(), String> {
+fn publish_owner_bundle_no_clobber<P>(
+    staged: &Path,
+    destination: &Path,
+    admit_publication: impl FnOnce() -> Result<P, String>,
+) -> Result<(), String> {
     let staged = canonical_plain_path(staged)?;
     let parent = canonical_plain_path(destination.parent().ok_or_else(refused)?)?;
     let destination = parent.join(destination.file_name().ok_or_else(refused)?);
+    let _publication_permit = admit_publication()?;
     motionwright_service::publish_bundle_directory(&staged, &destination).map_err(|_| {
         if matches!(destination_unclaimed(&destination), Ok(false)) {
             "The OTIO destination was claimed; no original files were replaced.".into()
@@ -2436,10 +2630,12 @@ fn publish_owner_bundle_no_clobber(staged: &Path, destination: &Path) -> Result<
 
 /// A first-party, bounded media bundle with real ExternalReference clips.
 /// This is an export, not an NLE launch or a project/asset modification.
-pub fn export_portable(
+pub fn export_portable<P>(
     service: &StudioService,
     grants: &EffectGrantRegistry,
     request: OtioMediaBundleExportRequest,
+    confirm_private: impl FnOnce(&Project, &str, &Path) -> bool,
+    admit_publication: impl FnOnce() -> Result<P, String>,
 ) -> Result<OtioMediaBundleExportResponse, OtioBridgeError> {
     if !request.authorized
         || !request.redistributable
@@ -2500,6 +2696,19 @@ pub fn export_portable(
 
     let operation = OtioBridgeOperation::Export;
     require_bridge_idle(service, &project, operation)?;
+    let project_sha256 = sha(&project_bytes);
+    let includes_private = project.includes_private_creative_state();
+    if includes_private {
+        // The trusted owner confirmation covers precisely these captured bytes
+        // and this destination. It never comes from the WebView request.
+        if !confirm_private(&project, &project_sha256, &destination) {
+            return Err("OTIO bridge preflight unavailable: Export of private creative state was not approved.".into());
+        }
+        if service.project(project.id).map_err(|_| refused())? != project {
+            return Err("OTIO bridge preflight unavailable: The saved Project changed during private export confirmation.".into());
+        }
+        require_bridge_idle(service, &project, operation)?;
+    }
     let parent = BridgeWorkspaceParent::admit(destination.parent().ok_or_else(refused)?)?;
     let runtime = admit_runtime_before_dispatch()?;
     // Consume the exact one-use grant before creating a workspace or reading
@@ -2584,7 +2793,7 @@ pub fn export_portable(
             "source_start_frame": selected.source_start_frame,
         }));
     }
-    let export_request = serde_json::json!({
+    let mut export_request = serde_json::json!({
         "schema": "motionwright.otio-portable-media-bridge/1",
         "project": "project.json",
         "otio": "baseline.otio",
@@ -2594,6 +2803,10 @@ pub fn export_portable(
             "synthetic_source_allowed": request.allow_synthetic,
         }
     });
+    if includes_private {
+        export_request["owner_review"]["private_creative_source_sha256"] =
+            serde_json::json!(project_sha256);
+    }
     let request_bytes = serde_json::to_vec(&export_request).map_err(|_| refused())?;
     if request_bytes.len() as u64 > MAX_PROJECT {
         return Err("The original OTIO media export request is too large.".into());
@@ -2625,8 +2838,7 @@ pub fn export_portable(
         serde_json::from_slice(&manifest_bytes).map_err(|_| refused())?;
     if manifest.get("schema").and_then(|v| v.as_str())
         != Some("motionwright.otio-portable-media-bridge/1")
-        || manifest.get("project_sha256").and_then(|v| v.as_str())
-            != Some(sha(&project_bytes).as_str())
+        || manifest.get("project_sha256").and_then(|v| v.as_str()) != Some(project_sha256.as_str())
         || manifest.get("project_id").and_then(|v| v.as_str())
             != Some(request.project_id.to_string().as_str())
         || manifest
@@ -2678,10 +2890,10 @@ pub fn export_portable(
     }
     // No owner-visible directory exists until *all* source and readback
     // checks complete. Never replace a racing directory or symlink.
-    publish_owner_bundle_no_clobber(&pending, &destination)?;
+    publish_owner_bundle_no_clobber(&pending, &destination, admit_publication)?;
     Ok(OtioMediaBundleExportResponse {
         path: request.destination,
-        source_project_sha256: sha(&project_bytes),
+        source_project_sha256: project_sha256,
         media_refs_verified: request.bindings.len(),
         missing_references: project.scenes.len() - request.bindings.len(),
         source_media_relinked: false,

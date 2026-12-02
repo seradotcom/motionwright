@@ -70,7 +70,9 @@ class PortabilityContractTests(unittest.TestCase):
             "export_native_capsule_source": "project_export::export_native_capsule_source(",
             "export_caption_sidecar": "caption_export::export_caption_sidecar(",
             "export_otio": "project_export::export_otio(",
+            "export_project_bundle": "project_export::export_project_bundle(",
             "export_otio_source_snapshot": "project_export::export_otio_source_snapshot(",
+            "export_portable_otio_media_bundle": "otio_bridge::export_portable(",
         }
         for command, service_call in calls.items():
             with self.subTest(command=command):
@@ -89,6 +91,23 @@ class PortabilityContractTests(unittest.TestCase):
                     self.assertLess(clone, worker)
                     self.assertLess(worker, consume)
                     self.assertLess(consume, call)
+                elif command in (
+                    "export_project_bundle",
+                    "export_otio_source_snapshot",
+                    "export_portable_otio_media_bundle",
+                ):
+                    owner = command_source.index("let worker = owner.worker_owner();")
+                    publisher = "dialog_owner" if command == "export_portable_otio_media_bundle" else "publisher"
+                    clone = command_source.index(f"let {publisher} = worker.clone();")
+                    worker = command_source.index("desktop_owner::spawn_blocking(worker,")
+                    call = command_source.index(service_call)
+                    publication = re.search(
+                        rf"\|\|\s*(?:\{{\s*)?{publisher}\s*\.phase\(\)",
+                        command_source[call:],
+                    )
+                    self.assertIsNotNone(publication)
+                    self.assertLess(owner, clone)
+                    self.assertLess(clone, worker)
                 else:
                     worker = command_source.index("desktop_owner::spawn_blocking(owner.worker_owner()")
                 self.assertLess(worker, command_source.index(service_call))

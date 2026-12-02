@@ -403,6 +403,22 @@ pub struct PreparedProjectBundleExport {
     blob_root: PathBuf,
 }
 
+impl ProjectBackup {
+    /// Preferences removed from the current document remain in the original
+    /// journal and need the same disclosure consent as live preferences.
+    fn includes_private_creative_state(&self) -> bool {
+        self.project.includes_private_creative_state()
+            || self.events.iter().any(|event| {
+                matches!(
+                    &event.change,
+                    Change::SetTasteProfile { profile: Some(_) }
+                        | Change::RecordCreativeDecision { .. }
+                        | Change::ApplyBrandCampaign { .. }
+                )
+            })
+    }
+}
+
 impl PreparedProjectBundleExport {
     pub fn publish_with_admission(
         self,
@@ -420,11 +436,24 @@ impl PreparedProjectBundleExport {
         admission: &impl BundleAssetAdmission,
         admit_publication: impl FnOnce() -> std::io::Result<P>,
     ) -> Result<ProjectBundleManifest> {
+        self.publish_with_consent_checked(destination, admission, || false, admit_publication)
+    }
+
+    /// A trusted product caller may confirm private disclosure on the same
+    /// captured backup before any destination staging.
+    pub fn publish_with_consent_checked<P>(
+        self,
+        destination: &Path,
+        admission: &impl BundleAssetAdmission,
+        approve_private: impl FnOnce() -> bool,
+        admit_publication: impl FnOnce() -> std::io::Result<P>,
+    ) -> Result<ProjectBundleManifest> {
         PreparedProjectBundleExport::publish_snapshot(
             &self.blob_root,
             self.backup,
             destination,
             admission,
+            approve_private,
             |_| admit_publication(),
         )
     }
@@ -1063,6 +1092,7 @@ impl Store {
             backup,
             destination,
             &StructuralBundleAdmission,
+            || false,
             |staging| {
                 before_publication(staging);
                 Ok(())
@@ -1078,6 +1108,7 @@ impl PreparedProjectBundleExport {
         _: ProjectBackup,
         _: &Path,
         _: &impl BundleAssetAdmission,
+        _: impl FnOnce() -> bool,
         _: impl FnOnce(&Path) -> std::io::Result<P>,
     ) -> Result<ProjectBundleManifest> {
         Err(std::io::Error::new(
@@ -1093,12 +1124,16 @@ impl PreparedProjectBundleExport {
         backup: ProjectBackup,
         destination: &Path,
         admission: &impl BundleAssetAdmission,
+        approve_private: impl FnOnce() -> bool,
         admit_publication: impl FnOnce(&Path) -> std::io::Result<P>,
     ) -> Result<ProjectBundleManifest> {
         use std::io::Seek;
 
         let (parent, destination_name) = check_bundle_destination(destination)?;
         validate_backup(&backup)?;
+        if backup.includes_private_creative_state() && !approve_private() {
+            return Err(StorageError::PrivateCreativeExportRequiresConsent);
+        }
         ensure_backup_secret_free(&backup, Some(MAX_BUNDLE_MANIFEST_BYTES))?;
         let mut digests = BTreeSet::new();
         for asset in &backup.project.assets {
