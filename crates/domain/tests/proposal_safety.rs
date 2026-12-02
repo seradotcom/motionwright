@@ -130,3 +130,92 @@ fn model_receipt_requires_exact_base_and_known_resources() {
         .unwrap();
     assert_eq!(project.model_invocations.len(), 1);
 }
+
+fn authored_set() -> (Project, ProposalSet) {
+    let mut project = Project::new("Proposal admission").unwrap();
+    project
+        .apply_change(&Change::AddScene {
+            name: "Scene".into(),
+            objective: "Explain propagation".into(),
+            duration_seconds: 4,
+        })
+        .unwrap();
+    let scene_id = project.scenes[0].id;
+    let proposals = ["Trace a branching tree", "Compare two wavefronts"]
+        .into_iter()
+        .map(|objective| Proposal {
+            structure: vec![objective.into()],
+            ..proposal(
+                Uuid::now_v7(),
+                CreativeEdit::SceneObjective {
+                    scene_id,
+                    objective: objective.into(),
+                },
+            )
+        })
+        .collect();
+    let set = ProposalSet {
+        id: Uuid::now_v7(),
+        base_revision: project.revision,
+        scope: ProposalScope::Scene { scene_id },
+        search_budget: SearchBudget {
+            candidates: 2,
+            model_calls: 0,
+            max_tokens: 0,
+        },
+        proposals,
+        selected: None,
+    };
+    (project, set)
+}
+
+#[test]
+fn new_proposal_sets_cannot_exceed_the_candidate_budget() {
+    let (mut project, set) = authored_set();
+    let mut excess = set.clone();
+    let extra = Proposal {
+        structure: vec!["Start from a counterexample".into()],
+        ..proposal(Uuid::now_v7(), set.proposals[0].edits[0].clone())
+    };
+    excess.proposals.push(extra);
+    let original = project.clone();
+    let error = project
+        .apply_change(&Change::AddProposalSet {
+            proposal_set: excess,
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("candidate budget"));
+    assert_eq!(project, original);
+
+    project
+        .apply_change(&Change::AddProposalSet {
+            proposal_set: set.clone(),
+        })
+        .unwrap();
+    assert_eq!(project.proposal_sets, [set]);
+}
+
+#[test]
+fn new_proposal_sets_reject_relabelled_strategies_without_invalidating_history() {
+    let (mut project, mut set) = authored_set();
+    set.proposals[1] = Proposal {
+        id: set.proposals[1].id,
+        title: "A renamed candidate".into(),
+        rationale: "A different label for the same approach".into(),
+        ..set.proposals[0].clone()
+    };
+    let original = project.clone();
+    let error = project
+        .apply_change(&Change::AddProposalSet {
+            proposal_set: set.clone(),
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("same structure and edits"));
+    assert_eq!(project, original);
+
+    project.proposal_sets.push(set.clone());
+    let bytes = serde_json::to_vec(&project).unwrap();
+    let reopened: Project = serde_json::from_slice(&bytes).unwrap();
+    reopened.validate().unwrap();
+    assert_eq!(reopened.proposal_sets, [set]);
+}

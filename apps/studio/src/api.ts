@@ -2795,12 +2795,25 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       assertUnlocked(next, projectResource(next), ["style"]);
       next.visual_language = structuredClone(change.visual_language);
       break;
-    case "add_proposal_set":
-      if (change.proposal_set.base_revision !== next.revision) {
+    case "add_proposal_set": {
+      const set = change.proposal_set;
+      if (set.base_revision !== next.revision) {
         throw new Error("proposal set base does not match current project revision");
       }
-      next.proposal_sets.push(structuredClone(change.proposal_set));
+      if (set.proposals.length < 2 || set.proposals.length > 12) {
+        throw new Error("proposal set must contain 2..=12 alternatives");
+      }
+      if (set.proposals.length > set.search_budget.candidates) {
+        throw new Error("proposal set exceeds its candidate budget");
+      }
+      if (set.proposals.some((proposal, index) => set.proposals.slice(0, index).some((other) =>
+        sameValue(other.structure, proposal.structure) && sameValue(other.edits, proposal.edits)
+      ))) {
+        throw new Error("proposal alternatives have the same structure and edits");
+      }
+      next.proposal_sets.push(structuredClone(set));
       break;
+    }
     case "select_proposal": {
       const set = next.proposal_sets.find((entry) => entry.id === change.proposal_set_id);
       if (!set) throw new Error("resource not found: proposal-set:" + change.proposal_set_id);
