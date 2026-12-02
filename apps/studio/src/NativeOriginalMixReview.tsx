@@ -160,6 +160,7 @@ export default function NativeOriginalMixReview({
     setAttestedScope(null);
   }, [scope]);
 
+  const linked = audioReview?.active?.kind === "mix" && audioReview.active.sourceId === selectedProfile?.id;
   const invalidateAudition = () => {
     if(selectedProfile) audioReview?.invalidate({kind:"mix",sourceId:selectedProfile.id});
     serial.current++;
@@ -493,7 +494,7 @@ export default function NativeOriginalMixReview({
     </p>
     {currentAudition && <div aria-label="Unmastered original PCM preview" className="audio-narration-source-evidence">
       <strong>Local PCM preview at 48 kHz</strong>
-      {playbackEnabled
+      {!linked && (playbackEnabled
         ? <audio controls preload="none" src={currentAudition.url} tabIndex={0}
             aria-label="Original mix playback" ref={player.bind} onPlay={player.claim} />
         : <button ref={enablePlaybackButton} type="button" className="button button-secondary"
@@ -503,13 +504,19 @@ export default function NativeOriginalMixReview({
               setPlaybackEnabled(true);
             }}>
             Enable playback controls
-          </button>}
+          </button>)}
       {audioReview&&<div>
-        <button type="button" className="button button-secondary" disabled={!!reviewProblem}
-          onClick={()=>{if(!currentAudition||!selectedProfile||reviewProblem)return;player.pause();audioReview.open({
-            kind:"mix",sourceId:selectedProfile.id,scope:audioReviewScope(project),
-            label:selectedProfile.name+(voiceOnly?" voice-only cut":" original mix"),wav:currentAudition.wav});}}>
-          {voiceOnly ? "Review saved voice cut on project timeline" : "Review saved mix on project timeline"}
+        <button type="button" className="button button-secondary audio-linked-review-action" disabled={!linked && !!reviewProblem}
+          onClick={event => {
+            if (linked) { audioReview.focus?.(); return; }
+            if (!currentAudition || !selectedProfile || reviewProblem) return;
+            player.pause();
+            audioReview.open({ kind: "mix", sourceId: selectedProfile.id, scope: audioReviewScope(project),
+              label: selectedProfile.name + (voiceOnly ? " voice-only cut" : " original mix"),
+              wav: currentAudition.wav }, event.currentTarget);
+          }}>
+          {linked ? "Go to timeline audio review"
+            : voiceOnly ? "Review saved voice cut on project timeline" : "Review saved mix on project timeline"}
         </button>
         {reviewProblem&&<p role="status" className="production-help">{reviewProblem}</p>}
       </div>}

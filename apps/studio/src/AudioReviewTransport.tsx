@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import type { Project } from "./types";
 import { audioMediaToProject, audioReviewScope, buildAudioReviewClock, projectToAudioMedia,
   type AudioReviewClock, type AudioReviewRequest } from "./audioReviewClock";
@@ -6,7 +6,7 @@ import { shouldMirrorLocalMediaClock, useLocalAudioElement } from "./audioReview
 import "./audio-review.css";
 
 type Props = { project: Project; request: AudioReviewRequest; playhead: number; editorialPlaying: boolean;
-  playheadMediaClock?: symbol | null; onSeek: (seconds: number, mediaClock?: symbol) => void; onClose: () => void };
+  headingRef?: Ref<HTMLHeadingElement>; playheadMediaClock?: symbol | null; onSeek: (seconds: number, mediaClock?: symbol) => void; onClose: () => void };
 export default function AudioReviewTransport(props: Props) {
   const inspection = useMemo(() => {
     try {
@@ -19,12 +19,13 @@ export default function AudioReviewTransport(props: Props) {
   }, [props.project, props.request]);
   return inspection.clock ? <MappedAudioReview {...props} clock={inspection.clock}/>
     : <section className="audio-review-transport" aria-label="Timeline audio review">
+        <h2 ref={props.headingRef} tabIndex={-1}>Timeline audio review</h2>
         <p className="production-error" role="alert">{inspection.error}</p>
         <button className="button compact" onClick={props.onClose}>Close timeline audio review</button>
       </section>;
 }
 
-function MappedAudioReview({ project, request, clock, playhead, playheadMediaClock, editorialPlaying, onSeek, onClose }:
+function MappedAudioReview({ project, request, clock, playhead, playheadMediaClock, editorialPlaying, headingRef, onSeek, onClose }:
   Props & { clock: AudioReviewClock }) {
   const [url, setUrl] = useState<string | undefined>();
   const player = useLocalAudioElement();
@@ -98,8 +99,8 @@ function MappedAudioReview({ project, request, clock, playhead, playheadMediaClo
   };
   return <section className="audio-review-transport" aria-label="Timeline audio review">
     <div className="audio-review-heading">
-      <div><strong>Timeline audio review</strong><span>{request.label} (saved at r{project.revision})</span></div>
-      <button type="button" className="button compact" onClick={onClose}>Close timeline audio review</button>
+      <h2 ref={headingRef} tabIndex={-1}>Timeline audio review</h2>
+      <span>{request.label} (saved at r{project.revision})</span>
     </div>
     <div className="audio-review-controls">
       <audio aria-label="Timeline audio playback" ref={player.bind} controls preload="metadata" src={url}
@@ -123,10 +124,9 @@ function MappedAudioReview({ project, request, clock, playhead, playheadMediaClo
         onClick={() => { const first = audioMediaToProject(clock, 0); if (first !== null) onSeek(first); }}>
         Seek reviewed audio start
       </button>
+      <button type="button" className="button compact" onClick={onClose}>Close timeline audio review</button>
     </div>
-    <p className="production-help">Audio drives the shared project playhead. Seeking from another view pauses audio.
-      {request.kind === "mix" ? " The complete saved delivery cut retains its original scene times." : " This active take uses its measured source clock."}
-      {" "}Local review is not final audiovisual synchronization or listening approval.</p>
+    <p className="production-help">Playback moves the project playhead. Seeking in the editor pauses audio.</p>
     {(!inside || notice) && <p role="status" className="production-help">{notice ?? "The project playhead is outside this reviewed audio range."}</p>}
     {error && <p role="alert" className="production-error">{error}</p>}
   </section>;

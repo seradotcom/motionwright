@@ -58,6 +58,7 @@ export default function VoiceTakeAudition({ project, desktopMode, audioReview, r
     }finally{running.current=false;if(mounted.current)setBusy(false);}
   };
   const current=expanded&&desktopMode&&preview?.scope===scope?preview:null;
+  const linked = audioReview?.active?.kind === "voice" && audioReview.active.sourceId === trackId;
   const invalidateReview=()=>audioReview?.invalidate({kind:"voice",sourceId:trackId});
   let reviewProblem:string|null=null;
   try{buildAudioReviewClock(project,{kind:"voice",sourceId:trackId});}
@@ -95,13 +96,18 @@ export default function VoiceTakeAudition({ project, desktopMode, audioReview, r
       {error&&<p role="alert" className="portable-message error">{error}</p>}
       {current&&<section aria-label="Verified original take playback" className="audio-narration-source-evidence">
         <strong>Exact original source WAV</strong>
-        <audio aria-label="Original take playback" ref={player.bind} onPlay={player.claim} controls preload="none" src={current.url}
-          onError={()=>{setPreview(null);setError("The local media decoder could not play this original WAV.");}}/>
+        {!linked && <audio aria-label="Original take playback" ref={player.bind} onPlay={player.claim} controls preload="none" src={current.url}
+          onError={()=>{setPreview(null);setError("The local media decoder could not play this original WAV.");}}/>}
         {audioReview&&<div>
-          <button type="button" className="button button-secondary" disabled={!!reviewProblem}
-            onClick={()=>{if(!current||reviewProblem)return;player.pause();audioReview.open({
-              kind:"voice",sourceId:trackId,scope:audioReviewScope(project),label:track?.label??"Active voice",wav:current.wav});}}>
-            Review active take on project timeline
+          <button type="button" className="button button-secondary audio-linked-review-action" disabled={!linked && !!reviewProblem}
+            onClick={event => {
+              if (linked) { audioReview.focus?.(); return; }
+              if (!current || reviewProblem) return;
+              player.pause();
+              audioReview.open({ kind: "voice", sourceId: trackId, scope: audioReviewScope(project),
+                label: track?.label ?? "Active voice", wav: current.wav }, event.currentTarget);
+            }}>
+            {linked ? "Go to timeline audio review" : "Review active take on project timeline"}
           </button>
           {reviewProblem&&<p role="status" className="production-help">{reviewProblem}</p>}
         </div>}

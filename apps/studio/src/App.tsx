@@ -2450,6 +2450,30 @@ export default function App() {
   }, []);
   const [playing, setPlaying] = useState(false);
   const [audioReviewSession,setAudioReviewSession] = useState<{key:string;request:AudioReviewRequest}|null>(null);
+  const audioReviewHeading = useRef<HTMLHeadingElement>(null);
+  const audioReviewLauncher = useRef<HTMLButtonElement | null>(null);
+  const restoreAudioReviewFocus = useRef(false);
+  const focusAudioReview = useCallback(() => {
+    audioReviewHeading.current?.focus({ preventScroll: true });
+    audioReviewHeading.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  useLayoutEffect(() => {
+    if (audioReviewSession) {
+      focusAudioReview();
+      return;
+    }
+    const launcher = audioReviewLauncher.current;
+    audioReviewLauncher.current = null;
+    if (!restoreAudioReviewFocus.current) return;
+    restoreAudioReviewFocus.current = false;
+    const shell = editorShellRef.current;
+    const target = launcher?.isConnected && !launcher.disabled && launcher.getClientRects().length > 0 ? launcher
+      : shell?.querySelector<HTMLElement>(".preview-wrap[data-scene-form-saved]")
+        ?? shell?.querySelector<HTMLElement>('.canvas-toolbar[tabindex="-1"]')
+        ?? shell?.querySelector<HTMLElement>('.workspace-bar button[aria-current="page"]');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  }, [audioReviewSession, focusAudioReview]);
   const [nativeRenderReceipt, setNativeRenderReceipt] = useState<MotionCanvasRenderEvidence | null>(null);
   const [requestedFrameToken, setRequestedFrameToken] = useState<string>();
   const consumeFrameRequest = useCallback(() => setRequestedFrameToken(undefined), []);
@@ -3996,10 +4020,13 @@ export default function App() {
   };
 
   const audioReviewActions: AudioReviewActions = {
-    open: request => {
+    active: audioReviewSession?.request.scope === audioReviewScope(project) ? audioReviewSession.request : undefined,
+    focus: focusAudioReview,
+    open: (request, launcher) => {
       try {
         if(request.scope!==audioReviewScope(project)) throw new Error("The saved audio revision changed before review.");
         buildAudioReviewClock(project,request);
+        audioReviewLauncher.current = launcher ?? null;
         setPlaying(false);setAudioReviewSession({key:crypto.randomUUID(),request});
       } catch(reason) { setError(reason instanceof Error?reason.message:String(reason)); }
     },
@@ -5362,7 +5389,8 @@ export default function App() {
 
       {audioReviewSession&&<AudioReviewTransport key={audioReviewSession.key}
         project={project} request={audioReviewSession.request} playhead={playhead} editorialPlaying={playing}
-        playheadMediaClock={playheadMediaClock} onSeek={seekFromMedia} onClose={()=>setAudioReviewSession(null)}/>}
+        headingRef={audioReviewHeading} playheadMediaClock={playheadMediaClock} onSeek={seekFromMedia}
+        onClose={() => { restoreAudioReviewFocus.current = true; setAudioReviewSession(null); }}/>}
       <Timeline
         key={timelineSelectionScope(project)}
         hidden={optionalTimeline && !optionalTimelineOpen}
