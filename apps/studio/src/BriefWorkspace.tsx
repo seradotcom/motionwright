@@ -1,4 +1,5 @@
-import ClaimSourceEditor from "./ClaimSourceEditor";
+import { ArrowDown } from "lucide-react";
+import ClaimSourceEditor, { type ClaimReviewEntry } from "./ClaimSourceEditor";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Change, Project } from "./types";
 import { bootstrap, projectHistory } from "./api";
@@ -15,7 +16,12 @@ import type { BriefDraft, BriefField, BriefGroup, BriefRecoveryEntry, BriefSubmi
 
 // The existing mutation coordinator must reject a failed or uncertain call.
 // A nonthrowing error-display callback cannot establish the original reply.
-type Props = { project: Project; commit: (change: Change) => Promise<void>; commitClaim?: (change: Change) => Promise<Project> };
+type Props = {
+  project: Project;
+  commit: (change: Change) => Promise<void>;
+  commitClaim?: (change: Change) => Promise<Project>;
+  claimReview?: ClaimReviewEntry;
+};
 const SESSION_POINTER_PREFIX = "motionwright.brief-session.v1:";
 // Keeps inputs available across workspace navigation, including a storage outage.
 // These are editor buffers; Project and its service remain the only saved state.
@@ -60,9 +66,10 @@ export default function BriefWorkspace(props: Props) {
   return <BriefEditor key={briefDraftScope(props.project)} {...props}/>;
 }
 
-function BriefEditor({ project, commit, commitClaim }: Props) {
+function BriefEditor({ project, commit, commitClaim, claimReview }: Props) {
   const scope = briefDraftScope(project);
   const heading = useRef<HTMLHeadingElement>(null);
+  const claimsHeading = useRef<HTMLHeadingElement>(null);
   const outcomeHeading = useRef<HTMLHeadingElement>(null);
   const outcomeLauncher = useRef<HTMLButtonElement | null>(null);
   const resumeFieldId = useRef<string | null>(null);
@@ -197,7 +204,7 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
   }
 
   useEffect(() => {
-    heading.current?.focus();
+    if (!claimReview) heading.current?.focus();
     mounted.current = true;
     remember(draftRef.current);
     const receiveOutcome = () => {
@@ -382,8 +389,15 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
       event.stopPropagation();
     }
   }}>
-    <header className="workspace-heading"><h2 ref={heading} tabIndex={-1}>Project brief</h2>
-      <span className={"status-pill status-" + project.state}>{project.state.toUpperCase()}</span></header>
+    <header className="workspace-heading brief-heading"><h2 ref={heading} tabIndex={-1}>Project brief</h2>
+      <div className="brief-heading-actions">
+        {commitClaim && <button className="button compact" type="button" onClick={() => {
+          claimsHeading.current?.focus({ preventScroll: true });
+          claimsHeading.current?.scrollIntoView({ block: "start" });
+        }}>Claims and sources <ArrowDown size={14} aria-hidden="true" /></button>}
+        <span className={"status-pill status-" + project.state}>{project.state.toUpperCase()}</span>
+      </div>
+    </header>
     {notice && <p className="production-notice" role="status">{notice}</p>}
     {error && <p className="production-error" role="alert">{error}</p>}
     {draft.pending?.outcome === "NOT_SENT" && <p role="status" aria-label="Brief change not sent">
@@ -474,7 +488,7 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
         <button className="button button-primary" type="button" disabled={groupBlocked("title")} onClick={() => void save("title")}>Save title</button></div>
       <div className="form-stack">{textField("objective", 5)}{textField("audience", 3)}
         <div className="two-column-fields">{textField("constraints", 6)}{textField("exclusions", 6)}</div>
-        <div className="sheet-actions"><span>{project.brief.claims.length} evidence-linked claims</span>
+        <div className="sheet-actions">
           <button className="button button-primary" type="button" disabled={groupBlocked("brief")} onClick={() => void save("brief")}>Commit brief</button></div>
       </div>
     </section><aside className="document-side"><h3>Project details</h3>
@@ -489,6 +503,6 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
         setNotice("Discarded this local brief draft. The saved project is unchanged.");
       }}>Discard this brief draft</button>
     </aside></div>
-    {commitClaim && <ClaimSourceEditor project={project} commit={commitClaim} />}
+    {commitClaim && <ClaimSourceEditor project={project} commit={commitClaim} headingRef={claimsHeading} reviewEntry={claimReview} />}
   </div>;
 }

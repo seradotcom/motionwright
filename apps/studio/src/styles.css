@@ -2617,6 +2617,9 @@ select:focus {
   font-size: 11px;
 }
 .review-history .critique-copy {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
   margin-block: 0 12px;
   padding: 12px 14px;
   gap: 7px;
@@ -2624,8 +2627,14 @@ select:focus {
   border-radius: var(--control-radius);
   background-color: var(--surface-2);
 }
+.review-history .critique-copy > .section-title-row {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
 .review-history .critique-copy > p:first-of-type {
   max-inline-size: 70ch;
+  overflow-wrap: anywhere;
   color: var(--text);
   font-size: 13px;
 }

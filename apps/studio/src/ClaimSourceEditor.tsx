@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import type { Change, Claim, Project } from "./types";
+import { ArrowLeft } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import type { Change, Claim, CreativeReview, Project } from "./types";
 import { claimFields, claimRaw, claimScope } from "./claimSourceDraft";
 import type { ClaimRaw, ClaimSourceChange } from "./claimSourceDraft";
 import { useClaimSourceDraft } from "./useClaimSourceDraft";
@@ -8,6 +9,12 @@ import { ReviewRecoveryStatus, ReviewResolution } from "./ReviewWorkspace";
 import "./claim-source-editor.css";
 
 type Commit = (change: Change | ClaimSourceChange) => Promise<Project>;
+export type ClaimReviewEntry = { claimId: string; note: CreativeReview; onReturn: () => void };
+
+function revealHeading(heading: HTMLElement | null | undefined) {
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView({ block: "center" });
+}
 const sourceNames: Record<ClaimRaw["sourceKind"], string> = {
   none: "No source", asset: "Project asset", url: "URL", project_revision: "Project revision", manual_note: "Manual note",
 };
@@ -22,43 +29,91 @@ function Comparison({ title, raw }: { title: string; raw: ClaimRaw }) {
     <dt>Source version</dt><dd>{raw.pinEnabled ? raw.pin || "(empty value)" : "Not specified"}</dd>
   </dl></section>;
 }
-export default function ClaimSourceEditor({ project, commit }: { project: Project; commit: Commit }) {
+export default function ClaimSourceEditor({ project, commit, headingRef, reviewEntry }: {
+  project: Project;
+  commit: Commit;
+  headingRef: Ref<HTMLHeadingElement>;
+  reviewEntry?: ClaimReviewEntry;
+}) {
   const owner = JSON.stringify([project.id, project.generation, project.active_branch]);
-  const [selections, setSelections] = useState<Record<string, string>>(() => ({ [owner]: project.brief.claims[0]?.id ?? "new" }));
+  const [selections, setSelections] = useState<Record<string, string>>(() => ({
+    [owner]: reviewEntry?.claimId ?? project.brief.claims[0]?.id ?? "new",
+  }));
+  const workbench = useRef<HTMLElement>(null);
+  const pendingEditorFocus = useRef<string | null>(null);
+  const originNoteId = reviewEntry?.note.id;
+  useLayoutEffect(() => {
+    if (originNoteId) revealHeading(
+      workbench.current?.querySelector("[data-claim-editorial-heading]") ?? workbench.current?.querySelector("[data-claims-heading]"),
+    );
+  }, [originNoteId]);
   const firstClaim = project.brief.claims[0]?.id ?? "new";
   useEffect(() => {
     setSelections(previous => Object.hasOwn(previous, owner) ? previous : { ...previous, [owner]: firstClaim });
   }, [owner, firstClaim]);
   const target = selections[owner] ?? firstClaim;
-  const setSelected = (value: string) => setSelections(previous => ({ ...previous, [owner]: value }));
+  useLayoutEffect(() => {
+    if (pendingEditorFocus.current !== target) return;
+    pendingEditorFocus.current = null;
+    revealHeading(workbench.current?.querySelector("[data-claim-edit-heading]"));
+  }, [target]);
+  const chooseClaim = (value: string) => {
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      if (value === target) revealHeading(workbench.current?.querySelector("[data-claim-edit-heading]"));
+      else pendingEditorFocus.current = value;
+    }
+    if (value !== target) setSelections(previous => ({ ...previous, [owner]: value }));
+  };
   const missing = target !== "new" && !project.brief.claims.some(claim => claim.id === target);
-  return <section className="claims-workbench" aria-label="Claims and sources">
-    <div className="section-title-row"><div><h3>Claims and sources</h3>
-      <p>Keep a claim connected to its source, context and version as the project changes.</p></div>
-      <span className="count-label">{project.brief.claims.length} claims</span></div>
+  const currentEntry = reviewEntry?.claimId === target && !missing ? reviewEntry : undefined;
+  const recheck = new Set(project.reviews.filter(review =>
+    review.anchor.branch_id === project.active_branch && review.status === "needs_recheck"
+  ).map(review => review.anchor.resource));
+  return <section ref={workbench} className="claims-workbench" aria-label="Claims and sources">
+    <div className="section-title-row">
+      <h3 ref={headingRef} tabIndex={-1} data-claims-heading>Claims and sources</h3>
+      {reviewEntry && !currentEntry && <button className="button compact" type="button"
+        onClick={reviewEntry.onReturn}><ArrowLeft size={14} aria-hidden="true" /> Back to Review</button>}
+    </div>
     <div className="claim-editor-layout">
       <nav className="claim-list" aria-label="Claim selection">
-        <button className="button compact" type="button" aria-pressed={target === "new"} onClick={() => setSelected("new")}>New claim</button>
+        <button className="button compact" type="button" aria-pressed={target === "new"} onClick={() => chooseClaim("new")}>New claim</button>
         {project.brief.claims.map((claim, index) => <button className="claim-choice" type="button" key={claim.id}
           aria-pressed={target === claim.id} aria-label={"Edit claim " + (index + 1) + ": " + claim.text}
-          onClick={() => setSelected(claim.id)}>
-          <strong>{claim.text}</strong><span>{sourceNames[claim.source?.kind ?? "none"]}</span>
+          onClick={() => chooseClaim(claim.id)}>
+          <strong>{claim.text}</strong>
+          <span className="claim-choice-meta">
+            <span>{sourceNames[claim.source?.kind ?? "none"]}</span>
+            {recheck.has("claim:" + claim.id) && <span className="claim-recheck">Review needs recheck</span>}
+          </span>
         </button>)}
-        {missing && <button className="claim-choice" type="button" aria-pressed="true" onClick={() => setSelected(target)}>
+        {missing && <button className="claim-choice" type="button" aria-pressed="true" onClick={() => chooseClaim(target)}>
           <strong>Unavailable selected claim</strong><span>Its local draft remains accessible</span></button>}
         {!project.brief.claims.length && <p>No claims recorded. Add one with the context you want to preserve.</p>}
       </nav>
-      <ClaimEditForm key={claimScope(project, target)} project={project} target={target} commit={commit} />
+      <ClaimEditForm key={claimScope(project, target)} project={project} target={target} commit={commit}
+        reviewEntry={currentEntry} needsRecheck={recheck.has("claim:" + target)} />
     </div>
   </section>;
 }
-function ClaimEditForm({ project, target, commit }: { project: Project; target: string; commit: Commit }) {
+function ClaimEditForm({ project, target, commit, reviewEntry, needsRecheck }: {
+  project: Project;
+  target: string;
+  commit: Commit;
+  reviewEntry?: ClaimReviewEntry;
+  needsRecheck: boolean;
+}) {
   const editor = useClaimSourceDraft(project, target, commit), { draft, session } = editor, raw = draft.raw;
   const saved = project.brief.claims.find(claim => claim.id === target);
   const captures = (project.production_design?.captures ?? []).filter(capture => capture.claim_id === target);
   return <div className="claim-editor" data-claim-id={target}>
-    <div className="section-title-row"><h4>{target === "new" ? "New claim" : "Edit claim"}</h4>
-      <span>Base of this edit: r{draft.baseRevision}</span></div>
+    <header className="claim-edit-header">
+      <div className="section-title-row claim-edit-title">
+        <h4 tabIndex={-1} data-claim-edit-heading>{target === "new" ? "New claim" : "Edit claim"}</h4>
+        <span>Editing from r{draft.baseRevision}</span>
+      </div>
+      <div role="status">{needsRecheck && <span className="status-pill status-stale">Review needs recheck</span>}</div>
+    </header>
     {saved && <details className="claim-identity"><summary>Claim identity</summary><code>{saved.id}</code></details>}
     {!saved && target !== "new" && <p role="status">This claim is absent from the current saved branch.
       Its local input remains here for recovery or export; another claim has not replaced the selected draft.</p>}
@@ -144,14 +199,27 @@ function ClaimEditForm({ project, target, commit }: { project: Project; target: 
             onClick={() => editor.discard(copy)}>Remove this local copy</button></div>
       </article>)}
     </details>
-    {saved && <ClaimReviews project={project} claim={saved} commit={commit} disabled={editor.saving} />}
+    {saved && <ClaimReviews project={project} claim={saved} commit={commit} disabled={editor.saving} reviewEntry={reviewEntry} />}
   </div>;
 }
-function ClaimReviews({ project, claim, commit, disabled }: { project: Project; claim: Claim; commit: Commit; disabled: boolean }) {
+function ClaimReviews({ project, claim, commit, disabled, reviewEntry }: {
+  project: Project;
+  claim: Claim;
+  commit: Commit;
+  disabled: boolean;
+  reviewEntry?: ClaimReviewEntry;
+}) {
   const resource = "claim:" + claim.id, editor = useReviewDraft(project, { kind: "comment", id: resource }, commit);
   const reviews = project.reviews.filter(review => review.anchor.resource === resource);
   return <section className="claim-reviews" aria-label="Claim reviews">
-    <h4>Review this claim</h4><p>A comment records a review at its saved revision. Resolving it does not verify the claim's truth or approve a delivery.</p>
+    <div className="section-title-row claim-editorial-heading">
+      <h4 tabIndex={-1} data-claim-editorial-heading>Review this claim</h4>
+      {reviewEntry && <button className="button compact" type="button" onClick={reviewEntry.onReturn}>
+        <ArrowLeft size={14} aria-hidden="true" /> Back to Review
+      </button>}
+    </div>
+    {reviewEntry && <ClaimReviewSource project={project} claim={claim} note={reviewEntry.note} />}
+    <p>A comment records a review at its saved revision.</p>
     <ReviewRecoveryStatus editor={editor} />
     <label><span className="field-label">Claim review comment</span><textarea aria-label="Claim review comment" rows={3}
       value={editor.draft.raw.body} onChange={event => editor.edit("body", event.target.value)} /></label>
@@ -164,5 +232,22 @@ function ClaimReviews({ project, claim, commit, disabled }: { project: Project; 
       {review.anchor.branch_id === project.active_branch ? <ReviewResolution project={project} review={review} commit={commit} />
         : <p>Historical review from another branch. Open its original branch to continue it.</p>}
     </article>)}
+  </section>;
+}
+
+function ClaimReviewSource({ project, claim, note }: { project: Project; claim: Claim; note: CreativeReview }) {
+  const raw = claimRaw(claimFields(claim));
+  const value = raw.sourceKind === "asset"
+    ? project.assets.find(asset => asset.id === raw.assetId)?.name ?? "Project asset is unavailable"
+    : raw.sourceKind === "project_revision" ? "r" + raw.projectRevision
+    : raw.sourceKind === "none" ? null : sourceValue(raw);
+  return <section className="claim-review-source" aria-label="Current saved source">
+    <h5>Current saved source</h5>
+    <dl>
+      <div><dt>{raw.sourceKind === "none" ? "Source" : sourceNames[raw.sourceKind]}</dt><dd>{value ?? "No source attached"}</dd></div>
+      {claim.source_revision && <div><dt>Source version</dt><dd>{claim.source_revision}</dd></div>}
+      <div><dt>Note recorded at</dt><dd>r{note.anchor.revision}</dd></div>
+    </dl>
+    {note.anchor.revision !== project.revision && <p>The source at the note’s revision is unavailable here.</p>}
   </section>;
 }

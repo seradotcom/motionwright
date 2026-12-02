@@ -166,19 +166,66 @@ test("raw source revision and inactive source buffers survive App navigation and
 });
 
 test("same-text source edit invalidates its review and supports a new situated review through SQLite reopen", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await withClaim(page, info, async ({ service, baseline, claim, other, reviewId, editor, observe, restart }) => {
+    const clock = page.getByTitle("Go to timecode", { exact: true });
+    await clock.click();
+    const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+    await address.fill("0.5s");
+    await address.press("Enter");
+    const originalTime = await clock.innerText();
+    const claims = page.getByRole("region", { name: "Claims and sources", exact: true });
+    const choose = (item: Claim) => claims.locator(".claim-choice").filter({ has: page.getByText(item.text, { exact: true }) });
+    await button(page, "Claims and sources").press("Enter");
+    await expect(claims.getByRole("heading", { name: "Claims and sources", exact: true })).toBeFocused();
+    await choose(other).press("Enter");
+    await expect(claims.getByRole("heading", { name: "Edit claim", exact: true })).toBeFocused();
+    await choose(claim).press("Enter");
+    await expect(editor.getByRole("heading", { name: "Edit claim", exact: true })).toBeFocused();
     await editor.getByLabel("Claim source note", { exact: true }).fill("Revised source with unchanged factual text");
     await expect(editor.getByRole("heading", { name: "Your proposal", exact: true })).toBeVisible();
     await button(editor, "Save claim changes").click(); await revision(page, baseline.revision + 1);
     const edited = await observe("same-text source revision");
     expect(edited.brief.claims.find(value => value.id === claim.id)).toEqual({ ...claim, source: { kind: "manual_note", label: "Revised source with unchanged factual text" } });
     expect(edited.brief.claims.find(value => value.id === other.id)).toEqual(other);
-    expect(edited.reviews.find(value => value.id === reviewId)).toMatchObject({ status: "needs_recheck", resolution: null });
+    const historical = edited.reviews.find(value => value.id === reviewId)!;
+    expect(historical).toMatchObject({ status: "needs_recheck", resolution: null });
+    await expect(editor.getByRole("status").filter({ hasText: "Review needs recheck" })).toBeVisible();
+    await editor.getByLabel("Claim source note", { exact: true }).fill("Later local source draft");
+    const writesBeforeNavigation = applies(service).length;
+    await button(page, "Review").click();
+    const history = page.getByRole("region", { name: "Review history", exact: true });
+    const original = history.locator('[data-review-id="' + reviewId + '"]');
+    const open = button(original, "Open claim in Brief");
+    await expect(original.getByText(/^(needs recheck)$/i)).toBeVisible();
+    await expect(open).toBeVisible();
+    await open.press("Enter");
+    const editorial = editor.getByRole("heading", { name: "Review this claim", exact: true });
+    await expect(editorial).toBeFocused();
+    await expect(editorial).toBeInViewport({ ratio: 1 });
+    const savedSource = editor.getByRole("region", { name: "Current saved source", exact: true });
+    await expect(savedSource.getByText("Revised source with unchanged factual text", { exact: true })).toBeVisible();
+    await expect(savedSource.getByText("r" + historical.anchor.revision, { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("claim-review-brief-390.png") });
+    await expect(editor.getByLabel("Claim source note", { exact: true })).toHaveValue("Later local source draft");
+    await expect(clock).toHaveText(originalTime);
+    expect(applies(service)).toHaveLength(writesBeforeNavigation);
     await editor.getByLabel("Claim review comment", { exact: true }).fill("Inspect the changed source at this saved revision");
     await button(editor, "Add claim review at r" + edited.revision).click(); await revision(page, edited.revision + 1);
     const commented = await observe("ordinary claim review");
     const review = commented.reviews.find(value => !edited.reviews.some(prior => prior.id === value.id))!;
-    expect(review).toMatchObject({ status: "open", anchor: { resource: "claim:" + claim.id, revision: edited.revision } });
+    expect(review).toMatchObject({ kind: "editorial", status: "open",
+      anchor: { resource: "claim:" + claim.id, revision: edited.revision, start: null, end: null } });
+    await button(editor, "Back to Review").press("Enter");
+    await expect(open).toBeFocused();
+    await expect(open).toBeInViewport({ ratio: 1 });
+    const resolutionField = original.getByLabel("Resolution for review " + reviewId, { exact: true });
+    expect(await resolutionField.evaluate(field => field.getBoundingClientRect().width)).toBeGreaterThan(140);
+    await expect(clock).toHaveText(originalTime);
+    await page.screenshot({ path: info.outputPath("claim-review-return-390.png") });
+    await open.press("Enter");
+    await expect(editorial).toBeFocused();
+    await expect(editor.getByLabel("Claim source note", { exact: true })).toHaveValue("Later local source draft");
     const row = editor.locator('[data-review-id="' + review.id + '"]');
     await row.getByLabel("Resolution for review " + review.id, { exact: true }).fill("Recorded this manual editorial review");
     await button(row, "Resolve").click(); await revision(page, commented.revision + 1);
@@ -186,6 +233,9 @@ test("same-text source edit invalidates its review and supports a new situated r
     expect(saved.reviews.find(value => value.id === review.id)).toMatchObject({ status: "resolved", resolution: "Recorded this manual editorial review" });
     expect((await service.history(baseline.id, baseline.revision)).map(event => event.change.type)).toEqual(["update_claim", "add_review", "resolve_review"]);
     await restart(saved);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await choose(other).press("Enter");
+    await expect(choose(other)).toBeFocused();
   });
 });
 
