@@ -3,6 +3,7 @@ import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { CaptionExportResult, Project } from "../src/types";
+import { narrativeEditChange } from "../src/narrativeEditing";
 import { ScopedChangeService } from "./support/scopedChangeService";
 
 // Authored timing fixtures and measured first-party PCM, not recorded speech.
@@ -541,5 +542,54 @@ test("a caption-enabled silent cut blocks sidecar export before requesting a gra
     expect(writes().filter(entry => "command" in entry.payload && entry.payload.command === "export_caption_sidecar")).toEqual([]);
   } finally {
     await finish(info, [service], [page], { operation: "readiness_only" });
+  }
+});
+
+
+test("a saved cut with a reversed protected premise keeps review but blocks production", async ({ page }, info) => {
+  const service = await ScopedChangeService.create({
+    databasePath: info.outputPath("source", "studio.sqlite3"), desktopInvokeFixture: true,
+  });
+  try {
+    let project = (await service.fixtureBootstrap()).project;
+    const [conclusion, premise] = project.scenes;
+    const profile = { ...project.deliverables[0], included_scene_ids: [conclusion.id, premise.id] };
+    project = await service.apply(project, { type: "upsert_deliverable", profile });
+    const beatIds: string[] = [];
+    for (const label of ["Protected premise", "Dependent conclusion"]) {
+      project = await service.apply(project, { type: "add_narrative_beat", label, objective:label,
+        audience_takeaway:label, claim_ids:[], preferred_duration:null });
+      beatIds.push(project.narrative.beats.at(-1)!.id);
+    }
+    const [premiseId, conclusionId] = beatIds;
+    project = await service.apply(project, narrativeEditChange(project, {
+      kind:"set_beat_protection", beat_id:premiseId, protected:true, reason:"The conclusion assumes the premise",
+    }));
+    for (const [sceneId, beatId] of [[premise.id,premiseId],[conclusion.id,conclusionId]]) {
+      project = await service.apply(project, narrativeEditChange(project, {
+        kind:"upsert_binding", binding:{id:randomUUID(),beat_id:beatId,target:{kind:"scene",scene_id:sceneId}},
+      }));
+    }
+    const relationId = randomUUID();
+    project = await service.apply(project, narrativeEditChange(project, {
+      kind:"upsert_relation", relation:{id:relationId,from_beat_id:premiseId,to_beat_id:conclusionId,
+        kind:"precedes",reason:"Introduce the premise first"},
+    }));
+
+    await service.attachFixturePage(page, project.id);
+    await page.goto("/");
+    await revision(page, project.revision);
+    const before = service.transcript.length;
+    await button(page,"Deliver").click();
+    const production = page.getByRole("region",{name:"Native Motion Canvas production",exact:true});
+    await expect(production.getByRole("status").filter({hasText:relationId})).toContainText("A protected narrative premise");
+    await expect(button(page,"Render native segments")).toBeDisabled();
+    await expect(button(page,"Check Film projection")).toBeDisabled();
+    await expect(button(page,"Find saved MP4s")).toBeEnabled();
+    expect(service.transcript.slice(before).some(entry=>entry.direction==="request"&&"command" in entry.payload
+      &&["issue_effect_grant","apply_change"].includes(entry.payload.command))).toBe(false);
+    expect(await service.project(project.id)).toEqual(project);
+  } finally {
+    await finish(info, [service], [page], {});
   }
 });
