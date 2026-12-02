@@ -41,10 +41,10 @@ ASSETS = (
     {
         "name": "linuxdeploy-plugin-appimage-x86_64.AppImage",
         "cache": "linuxdeploy-plugin-appimage.AppImage",
-        "asset_id": 602435573,
+        "asset_id": 817812036,
         "url": "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage",
-        "bytes": 16488952,
-        "sha256": "49d6a17160675a6bd1781699aae6bdf7692d98552e02a3671d2183d10547842e",
+        "bytes": 16529912,
+        "sha256": "31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098",
     },
 )
 
