@@ -1579,7 +1579,7 @@ async fn audio_pair_completed_readback_slot_cannot_overwrite_or_repeat_observati
 #[cfg(unix)]
 #[tokio::test]
 async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reopen() {
-    use super::super::{MotionCancelDisposition, sha256_file};
+    use super::super::{MOTION_ROOT_FRAME_RESERVE_MIN_BYTES, MotionCancelDisposition, sha256_file};
     use motionwright_service::{
         RootBudgetUnits, RootDispatchBudgetInput, RootOperationBudgetInput,
     };
@@ -1630,7 +1630,7 @@ async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reo
                 limits: RootBudgetUnits {
                     attempts: 2,
                     render_frames: 1,
-                    output_bytes: 8 * 1024 * 1024,
+                    output_bytes: MOTION_ROOT_FRAME_RESERVE_MIN_BYTES,
                     ..RootBudgetUnits::default()
                 },
             })
@@ -1727,14 +1727,12 @@ async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reo
             reopened.production_receipt_watermark(project.id).unwrap(),
             original_receipts
         );
-        assert_eq!(
-            reopened
-                .root_operation_budget(project.id, root.root_id)
-                .unwrap()
-                .spent
-                .attempts,
-            2
-        );
+        let spent = reopened
+            .root_operation_budget(project.id, root.root_id)
+            .unwrap()
+            .spent;
+        assert_eq!(spent.attempts, 2);
+        assert_eq!(spent.output_bytes, MOTION_ROOT_FRAME_RESERVE_MIN_BYTES);
         assert_eq!(
             fs::read_to_string(counter).unwrap(),
             format!("{OBSERVE}\n{OBSERVE}\n{EXECUTE}\n")
