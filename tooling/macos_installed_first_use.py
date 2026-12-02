@@ -338,18 +338,23 @@ def observe_cold_reopen(ui, guard, result):
 
 def main():
     source, run = admit_runner(os.environ, platform.system(), platform.machine())
-    require("MOTIONWRIGHT_SEMWRIGHT_CONNECTION" not in os.environ, "macos_first_use_not_offline")
     temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     output = temp / f"motionwright-macos-first-use-{run}-1"
     output.mkdir(mode=0o700)
+    app = temp / "motionwright-macos-smoke/installed/Motionwright.app"
+    return observe_first_use(source, run, ROOT, app, ROOT / "ci-evidence/macos-dmg-smoke.json", output)
+
+
+def observe_first_use(source, run, product, app, inspected, output, *, provenance=None):
     result = {"schema": "motionwright.macos-installed-first-use/1",
               "source_sha": source, "run_id": run, "run_attempt": 1, "status": "NOT_VERIFIED",
               "human_install_acceptance": "NOT_RUN", "release_published": False}
     stage = "admit_candidate"
+    if provenance is not None:
+        result.update(package_provenance=provenance)
     try:
-        app = temp / "motionwright-macos-smoke/installed/Motionwright.app"
+        require("MOTIONWRIGHT_SEMWRIGHT_CONNECTION" not in os.environ, "macos_first_use_not_offline")
         binary = app / "Contents/MacOS/motionwright-desktop"
-        inspected = ROOT / "ci-evidence/macos-dmg-smoke.json"
         regular_file(inspected, 2 * 1024 * 1024)
         smoke = json.loads(inspected.read_bytes())
         inspection = smoke["automated_inspection"]
@@ -362,7 +367,7 @@ def main():
                 "macos_first_use_installed_binary_changed")
         result.update(dmg_sha256=smoke["candidate_archive"]["sha256"],
                       binary_sha256=original["binary_sha256"])
-        cohort = admit_checkout(ROOT, source)
+        cohort = admit_checkout(product, source)
         data = Path.home().resolve(strict=True) / "Library/Application Support" / IDENTIFIER
         require(not os.path.lexists(data), "macos_first_use_app_data_already_exists")
 
@@ -419,7 +424,7 @@ def main():
         reopened = read_snapshot(data, storage_cohort=cohort, expected_title=PROJECT_TITLE)
         persistence = attest_persistence(initial, reopened)
         require(regular_file(binary, 512 * 1024 * 1024)["sha256"] == result["binary_sha256"]
-                and admit_checkout(ROOT, source) == cohort, "macos_first_use_original_changed")
+                and admit_checkout(product, source) == cohort, "macos_first_use_original_changed")
         result.update(status="PASS", persistence=persistence)
         return 0
     except (ValueError, OSError, TimeoutError, subprocess.SubprocessError, KeyError, TypeError) as error:
