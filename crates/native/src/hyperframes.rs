@@ -73,8 +73,12 @@ fn project_hyperframes_source(
         .find(|d| d.id == deliverable_id)
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "HyperFrames source profile not found"))?;
     if !readback {
-        motionwright_domain::validate_protected_narrative_cut(&project.narrative, profile)
-            .map_err(|error| unsupported(&error.to_string()))?;
+        motionwright_domain::validate_authored_narrative_cut(
+            &project.narrative,
+            &project.scenes,
+            profile,
+        )
+        .map_err(|error| unsupported(&error.to_string()))?;
     }
     if profile.width as u64 * 1080 != profile.height as u64 * 1920
         || profile.captions

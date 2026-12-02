@@ -293,6 +293,41 @@ describe("MW05-E14-02 source-bound narrative variant continuity",()=>{
     profile.included_scene_ids=[];
     expect(inspectVariantContinuity(p,profile).findings.map(f=>f.code)).toEqual(["UNMAPPED_PROTECTED_BEATS"]);
   });
+  it("blocks a short cut whose bound conclusion ends before its protected premise starts",()=>{
+    const project=source(),profile=variant(project);
+    const [opening,explanation]=project.scenes;
+    opening.duration={num:"16",den:"1"};
+    explanation.duration={num:"14",den:"1"};
+    const [premise,result]=[crypto.randomUUID(),crypto.randomUUID()];
+    project.narrative.beats=[{id:premise,label:"Required premise",objective:"State the premise",
+      audience_takeaway:"Understand the premise",claim_ids:[],preferred_duration:null},
+      {id:result,label:"Conclusion",objective:"State the conclusion",
+        audience_takeaway:"Understand the consequence",claim_ids:[],preferred_duration:null}];
+    project.narrative.protected_sections=[{beat_id:premise,reason:"The conclusion requires the premise"}];
+    const relation={id:crypto.randomUUID(),kind:"precedes" as const,from_beat_id:premise,to_beat_id:result,
+      reason:"Explain the premise first"};
+    const premiseBinding={id:crypto.randomUUID(),beat_id:premise,target:{kind:"scene" as const,scene_id:opening.id}};
+    project.narrative.editing={...emptyNarrativeEditing(),relations:[relation],bindings:[
+      premiseBinding,{id:crypto.randomUUID(),beat_id:result,target:{kind:"scene",scene_id:explanation.id}},
+    ]};
+    const hasConflict=()=>inspectVariantContinuity(project,profile).findings.some(finding=>
+      finding.code==="PROTECTED_PREMISE_LATE"&&finding.severity==="block"&&finding.description.includes(relation.id));
+    profile.included_scene_ids=[opening.id,explanation.id];
+    expect(hasConflict()).toBe(false);
+    project.scenes=[explanation,opening,...project.scenes.slice(2)];
+    explanation.start={num:"0",den:"1"};
+    opening.start={num:"14",den:"1"};
+    profile.included_scene_ids=[explanation.id,opening.id];
+    expect(inspectVariantContinuity(project,profile).total_duration).toEqual({num:"30",den:"1"});
+    expect(hasConflict()).toBe(true);
+    project.narrative.editing.bindings.push({...premiseBinding,id:crypto.randomUUID(),
+      target:{kind:"scene",scene_id:explanation.id}});
+    expect(hasConflict()).toBe(false);
+    project.narrative.editing.bindings.pop();
+    project.narrative.protected_sections=[];
+    expect(hasConflict()).toBe(false);
+  });
+
   it("does not silently omit protected narrative beats without a scene mapping",()=>{
     const p=source();p.narrative.protected_sections=[{beat_id:crypto.randomUUID(),reason:"Keep the original narrative claim"}];
     const r=inspectVariantContinuity(p,variant(p));

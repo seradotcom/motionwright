@@ -58,6 +58,10 @@ impl NarrativeRealizationTarget {
             .iter()
             .find(|scene| scene.id == id)
             .ok_or_else(|| DomainError::NotFound(format!("scene:{id}")))?;
+        self.interval_in_scene(scene)
+    }
+
+    fn interval_in_scene(&self, scene: &Scene) -> Result<(RationalTime, RationalTime)> {
         match self {
             Self::Scene { .. } => Ok((scene.start, add(scene.start, scene.duration)?)),
             Self::SceneBeat { scene_beat_id, .. } => {
@@ -66,7 +70,7 @@ impl NarrativeRealizationTarget {
                     .iter()
                     .find(|beat| beat.id == *scene_beat_id)
                     .ok_or_else(|| {
-                        DomainError::NotFound(format!("scene:{id}/beat:{scene_beat_id}"))
+                        DomainError::NotFound(format!("scene:{}/beat:{scene_beat_id}", scene.id))
                     })?;
                 let start = add(scene.start, beat.start)?;
                 Ok((start, add(start, beat.duration)?))
@@ -458,6 +462,66 @@ fn sub(a: RationalTime, b: RationalTime) -> Result<RationalTime> {
     a.checked_sub(b)
         .map_err(|error| DomainError::Invalid(format!("editorial time: {error}")))
 }
+pub(crate) fn reversed_protected_cut_relation<'a>(
+    narrative: &'a Narrative,
+    scenes: &[Scene],
+    included_scene_ids: &[Uuid],
+) -> Result<Option<&'a NarrativeRelation>> {
+    let Some(editing) = &narrative.editing else {
+        return Ok(None);
+    };
+    if included_scene_ids.is_empty() || narrative.protected_sections.is_empty() {
+        return Ok(None);
+    }
+    let protected: BTreeSet<_> = narrative
+        .protected_sections
+        .iter()
+        .map(|section| section.beat_id)
+        .collect();
+    let mut relations = editing.relations.iter().filter(|relation| {
+        relation.kind == NarrativeRelationKind::Precedes
+            && protected.contains(&relation.from_beat_id)
+    });
+    let relevant: BTreeSet<_> = relations
+        .clone()
+        .flat_map(|relation| [relation.from_beat_id, relation.to_beat_id])
+        .collect();
+    if relevant.is_empty() {
+        return Ok(None);
+    }
+
+    let included: BTreeSet<_> = included_scene_ids.iter().copied().collect();
+    let retained: BTreeMap<_, _> = scenes
+        .iter()
+        .filter(|scene| included.contains(&scene.id))
+        .map(|scene| (scene.id, scene))
+        .collect();
+    let mut earliest = BTreeMap::<Uuid, (RationalTime, RationalTime)>::new();
+    for binding in &editing.bindings {
+        if !relevant.contains(&binding.beat_id) {
+            continue;
+        }
+        if let Some(scene) = retained.get(&binding.target.scene_id()) {
+            let (start, end) = binding.target.interval_in_scene(scene)?;
+            earliest
+                .entry(binding.beat_id)
+                .and_modify(|bounds| {
+                    bounds.0 = bounds.0.min(start);
+                    bounds.1 = bounds.1.min(end);
+                })
+                .or_insert((start, end));
+        }
+    }
+    // A complete realization of the conclusion before any possible premise
+    // disproves precedence. Overlapping windows do not locate either event.
+    Ok(relations.find(|relation| {
+        matches!(
+            (earliest.get(&relation.from_beat_id), earliest.get(&relation.to_beat_id)),
+            (Some((start, _)), Some((_, end))) if start >= end
+        )
+    }))
+}
+
 fn is_sha256(value: &str) -> bool {
     value.len() == 64
         && value
