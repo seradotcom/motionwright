@@ -39,6 +39,25 @@ function fitVariantHeroText(node: CanvasNode, layout: string | undefined, headli
   return fitted;
 }
 
+// Mirror only the declared vertical budgets of Film's fixed-text lowering.
+function requireOutputTextHeight(node: CanvasNode, scale: number, component: boolean): void {
+  if (node.kind !== "text" || !node.text || (!component && !node.text.includes("\n"))) return;
+  const lines = node.text.split("\n");
+  const lastVisibleLine = lines.reduce((last, line, index) => line.length > 0 ? index : last, -1);
+  if (lastVisibleLine < 0 || node.style.font_size === null) return;
+
+  const height = node.height * scale;
+  const fontSize = node.style.font_size * scale;
+  const advance = fontSize * (node.style.line_height ?? 1.12);
+  if (![height, fontSize, advance].every(value => Number.isFinite(value) && value > 0)) return;
+  const nominalLineHeight = fontSize * 1.4;
+  const requiredHeight = component
+    ? advance * (lines.length - 1) + nominalLineHeight
+    : Math.max(advance * lines.length, advance * lastVisibleLine + nominalLineHeight);
+  if (requiredHeight > height)
+    throw new Error(`The authored lines in ${node.name} exceed the output text box. Enlarge the box or revise the line breaks.`);
+}
+
 /** Source-only counterpart of native expressive::responsive_scene. It never
  * changes the Project or authorizes a render. Film still admits every property. */
 export async function reflowSceneForProfile(project: Project, scene: Scene, profile: DeliverableProfile): Promise<Scene> {
@@ -124,6 +143,18 @@ export async function reflowSceneForProfile(project: Project, scene: Scene, prof
     }
     const retained=protectedDeliveryText(project,scene,node.id);
     if(retained && node.text!==retained.value)throw new Error(retained.reason+": "+node.name);
+  }
+  if (scene.renderer === "motion-canvas") {
+    const scaleX = profile.width / 1920, scaleY = profile.height / 1080;
+    const scale = replan ? Math.min(scaleX, scaleY) : Math.max(scaleX, scaleY);
+    const componentTexts = new Set([
+      ...(project.production_design?.heroes ?? []).flatMap(item => item.baseline.map(node => node.id)),
+      ...(project.production_design?.stages ?? []).flatMap(item => item.baseline.filter(node => node.kind === "text").map(node => node.id)),
+      ...(project.production_design?.measured_bindings ?? []).filter(item => item.view.kind !== "bar").map(item => item.node_id),
+    ]);
+    // Capture Boards have the closed original scene roster validated above.
+    for (const node of output.nodes)
+      requireOutputTextHeight(node, scale, !!board || componentTexts.has(node.id));
   }
   return output;
 }
