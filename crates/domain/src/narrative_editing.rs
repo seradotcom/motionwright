@@ -319,6 +319,9 @@ impl Default for NarrativeEditingState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NarrativeEdit {
+    SetConceptContinuity {
+        continuity: ConceptContinuity,
+    },
     UpdateBeat {
         beat: NarrativeBeat,
     },
@@ -567,6 +570,9 @@ pub(crate) fn validate_narrative_realizations(
     narrative: &Narrative,
     scenes: &[Scene],
 ) -> Result<()> {
+    if let Some(continuity) = &narrative.concept_continuity {
+        continuity.validate_nodes(scenes)?;
+    }
     if let Some(editing) = &narrative.editing {
         editing.validate(&narrative.beats)?;
         for binding in &editing.bindings {
@@ -938,6 +944,17 @@ impl Project {
         let mut candidate = self.clone();
         let mut state = self.narrative.editing.clone().unwrap_or_default();
         match edit {
+            NarrativeEdit::SetConceptContinuity { continuity } => {
+                let proposed = (!continuity.is_empty()).then_some(continuity);
+                self.ensure_concept_continuity_unlocked(
+                    self.narrative.concept_continuity.as_ref(),
+                    proposed,
+                )?;
+                candidate.narrative.concept_continuity = proposed.cloned();
+                candidate.validate()?;
+                *self = candidate;
+                return Ok(());
+            }
             NarrativeEdit::UpdateBeat { beat } => {
                 self.narrative_beat_unlocked(beat.id, &[LockKind::Content])?;
                 let previous = require_beat(&self.narrative.beats, beat.id)?;

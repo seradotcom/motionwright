@@ -51,6 +51,30 @@ describe("Editorial raw input, original ACK and exact recovery custody", () => {
     const { session, receipt, prepared } = armed(); expect(editorialFieldConflict(session.draft, receipt, "script.text")).toBe(true);
     expect(session.draft.pending?.id).toBe(prepared.id); expect(session.draft.pending?.outcome).toBe("UNKNOWN");
   });
+  it("acknowledges only the exact concept appearance and reopens its new representation", () => {
+    const { project, session, storage, pointers } = setup();
+    const concept = { id: id(840), meaning: "A stable concept" };
+    const first = { id: id(841), concept_id: concept.id, label: "Diagram" };
+    const second = { id: id(842), concept_id: concept.id, label: "Quotation" };
+    const node = project.scenes[0].nodes[0];
+    const appearance = { id: id(843), concept_id: concept.id, representation_id: first.id, scene_id: project.scenes[0].id, node_id: node.id };
+    project.narrative.concept_continuity = { concepts: [concept], representations: [first, second], appearances: [appearance] };
+    const key = "concept-appearance:" + appearance.id + ":representation";
+    editEditorialField(session, project, key, second.id);
+    const continuity = { ...project.narrative.concept_continuity, appearances: [{ ...appearance, representation_id: second.id }] };
+    const change = narrativeEditChange(project, { kind: "set_concept_continuity", continuity });
+    const prepared = prepareEditorialSubmission(session, project, change, [key], null, id(844));
+    session.draft = prepared.draft;
+    persistEditorialSession(session, storage, pointers);
+    const unknown = openEditorialSession(project, storage, pointers);
+    expect(unknown.draft.pending?.outcome).toBe("UNKNOWN");
+    const wrong = { ...structuredClone(project), revision: project.revision + 1 };
+    expect(() => acknowledgeEditorialSubmission(unknown.draft, prepared.id, change, wrong)).toThrow(/exact requested value/);
+    const receipt = { ...wrong, narrative: { ...wrong.narrative, concept_continuity: continuity } };
+    const acknowledged = acknowledgeEditorialSubmission(unknown.draft, prepared.id, change, receipt);
+    expect(acknowledged.pending).toBeNull();
+    expect(editorialRaw(acknowledged, receipt, key)).toBe(second.id);
+  });
   it("only the original intent ID and original command may acknowledge a receipt", () => {
     const { session, change, receipt, prepared } = armed();
     expect(() => acknowledgeEditorialSubmission(session.draft, id(999), change, receipt)).toThrow(/unrelated/);

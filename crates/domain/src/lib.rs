@@ -10,6 +10,7 @@ mod capture_board;
 mod capture_source;
 mod claim_source_edit;
 mod component_distillation;
+mod concept_continuity;
 mod creative;
 mod creative_evaluator;
 mod creative_revisions;
@@ -57,6 +58,7 @@ pub use capture_board::*;
 pub use capture_source::*;
 pub use claim_source_edit::ClaimEditableFields;
 pub use component_distillation::*;
+pub use concept_continuity::*;
 pub use creative::*;
 pub use creative_evaluator::*;
 pub use creative_revisions::*;
@@ -1293,6 +1295,11 @@ impl Project {
         // This outer transaction also protects editorial metadata through branch
         // checkout/merge and existing SceneBeat changes.
         if self.narrative.editing.is_some()
+            || self
+                .narrative
+                .concept_continuity
+                .as_ref()
+                .is_some_and(|state| !state.appearances.is_empty())
             || !self.narrative.protected_sections.is_empty()
             || matches!(change, Change::EditNarrative { .. })
         {

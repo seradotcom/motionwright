@@ -272,9 +272,18 @@ export interface NarrativeBeat {
   claim_ids: string[]; preferred_duration: RationalTime | null;
 }
 export interface ProtectedSection { beat_id: string; reason: string; }
+export interface Concept { id: string; meaning: string; }
+export interface ConceptRepresentation { id: string; concept_id: string; label: string; }
+export interface ConceptAppearance {
+  id: string; concept_id: string; representation_id: string; scene_id: string; node_id: string;
+}
+export interface ConceptContinuity {
+  concepts: Concept[]; representations: ConceptRepresentation[]; appearances: ConceptAppearance[];
+}
 export interface Narrative {
   premise: string; beats: NarrativeBeat[]; protected_sections: ProtectedSection[];
   editing?: NarrativeEditingState | null;
+  concept_continuity?: ConceptContinuity;
 }
 export interface VoiceTrack {
   id: string; asset_id: string; label: string; sample_rate_hz: number; channels: number;

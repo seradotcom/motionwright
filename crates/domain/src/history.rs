@@ -736,6 +736,10 @@ impl Project {
                         }
                     }
                 }
+                self.ensure_concept_continuity_unlocked(
+                    target.narrative.concept_continuity.as_ref(),
+                    merged.narrative.concept_continuity.as_ref(),
+                )?;
                 if target.visual_language != merged.visual_language {
                     self.ensure_unlocked(&project_resource, &[LockKind::Style])?;
                 }
