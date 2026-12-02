@@ -8,6 +8,46 @@ import macos_retained_first_use as retained
 
 
 class RetainedFirstUseTests(unittest.TestCase):
+    def test_window_capture_is_bound_to_the_cold_pid_and_requires_a_png(self):
+        import json
+        import subprocess
+        import tempfile
+        from unittest.mock import Mock, patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            probe, image = root / "probe", root / "cold-window.png"
+            probe.write_bytes(b"probe fixture")
+            guard = Mock()
+
+            def capture(argv, **kwargs):
+                pending = root / "cold-window.unverified.png"
+                self.assertEqual(argv, [str(probe), "12", str(pending)])
+                pending.write_bytes(bytes.fromhex("89504e470d0a1a0a0000000d49484452")
+                                    + (700).to_bytes(4, "big") + (500).to_bytes(4, "big"))
+                return subprocess.CompletedProcess(argv, 0, json.dumps({
+                    "pid": 12, "window_id": 4, "width": 700, "height": 500,
+                }).encode(), b"")
+
+            with patch.object(retained.subprocess, "run", side_effect=capture):
+                receipt = retained.capture_window(probe, root, 12, guard)
+            self.assertEqual(receipt["pid"], 12)
+            self.assertEqual(receipt["window_id"], 4)
+            self.assertEqual(guard.call_count, 2)
+            self.assertEqual(receipt["image"]["bytes"], len(image.read_bytes()))
+
+            image.unlink()
+            def foreign_capture(argv, **kwargs):
+                outcome = capture(argv, **kwargs)
+                foreign = json.loads(outcome.stdout)
+                foreign["pid"] = 13
+                return subprocess.CompletedProcess(argv, 0, json.dumps(foreign).encode(), b"")
+
+            with patch.object(retained.subprocess, "run", side_effect=foreign_capture):
+                with self.assertRaisesRegex(ValueError, "window_identity"):
+                    retained.capture_window(probe, root, 12, guard)
+            self.assertFalse(image.exists())
+
     def test_admits_only_first_attempt_in_the_retained_hosted_job(self):
         sha = "1" * 40
         env = {

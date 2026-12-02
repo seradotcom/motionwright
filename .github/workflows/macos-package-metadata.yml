@@ -8,6 +8,7 @@ on:
       - tooling/ci_macos_package_metadata.py
       - tooling/tests/test_ci_macos_package_metadata.py
       - tooling/macos_retained_first_use.py
+      - tooling/macos_candidate_window.swift
       - tooling/macos_installed_first_use.py
       - tooling/tests/test_macos_retained_first_use.py
       - tooling/ci_foundation_causal.py
@@ -19,6 +20,7 @@ on:
       - tooling/ci_macos_package_metadata.py
       - tooling/tests/test_ci_macos_package_metadata.py
       - tooling/macos_retained_first_use.py
+      - tooling/macos_candidate_window.swift
       - tooling/macos_installed_first_use.py
       - tooling/tests/test_macos_retained_first_use.py
       - tooling/ci_foundation_causal.py
@@ -144,6 +146,12 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.13'
+      - name: Compile the bounded window observer
+        shell: bash
+        run: |
+          set -euo pipefail
+          swiftc -parse-as-library -target arm64-apple-macos14.0 \
+            observer/tooling/macos_candidate_window.swift -o "$RUNNER_TEMP/motionwright-candidate-window"
       - name: Observe first use of the verified DMG
         env:
           GH_TOKEN: ${{ github.token }}
@@ -156,5 +164,6 @@ jobs:
           path: |
             ${{ runner.temp }}/motionwright-macos-first-use-${{ github.run_id }}-1/create-intent.json
             ${{ runner.temp }}/motionwright-macos-first-use-${{ github.run_id }}-1/result.json
+            ${{ runner.temp }}/motionwright-macos-first-use-${{ github.run_id }}-1/cold-window.png
           if-no-files-found: warn
           retention-days: 30
