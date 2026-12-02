@@ -1,12 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Ref } from "react";
-import { ArrowDown, Download, MessageSquareText, X } from "lucide-react";
-import { createAssistantRequest, readAssistantProposal } from "./assistantExchange";
+import { ArrowDown, Download, FileUp, MessageSquareText, X } from "lucide-react";
+import { createAssistantRequest, MAX_ASSISTANT_EXCHANGE_BYTES, readAssistantProposal } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import { seconds, type Project, type Scene } from "./types";
 
 interface Props {
   project: Project;
+  open: boolean;
   panelRef?: Ref<HTMLElement>;
   showHeader?: boolean;
   scene: Scene | null;
@@ -19,11 +20,16 @@ interface Props {
   onOpenReview: (nodeId: string | null) => void;
 }
 
-export default function AssistantDock({ project, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, onClose, onReview, onOpenReview }: Props) {
+export default function AssistantDock({ project, open, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, onClose, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
   const [intention, setIntention] = useState("");
   const [rawProposal, setRawProposal] = useState("");
   const [error, setError] = useState<{ field: "instruction" | "proposal"; message: string } | null>(null);
+  const [proposalFileError, setProposalFileError] = useState<string | null>(null);
+  const proposalFileInput = useRef<HTMLInputElement>(null);
+  const proposalFileButton = useRef<HTMLButtonElement>(null);
+  const fileRead = useRef<symbol | null>(null);
+  const fileErrorId = useId();
   const errorId = useId();
   const instructionInput = useRef<HTMLTextAreaElement>(null);
   const proposalInput = useRef<HTMLTextAreaElement>(null);
@@ -36,6 +42,10 @@ export default function AssistantDock({ project, panelRef, showHeader = true, sc
   const nodeId = scope ? scope.nodeId : selectedNodeId;
   const sceneTime = scene ? Math.min(seconds(scene.duration), Math.max(0, playhead - seconds(scene.start))) : 0;
   const scopeAvailable = !!scene?.nodes.length && (nodeId === null || scene.nodes.some(node => node.id === nodeId));
+  useLayoutEffect(() => {
+    setProposalFileError(null);
+    return () => { fileRead.current = null; };
+  }, [open, reviewing, project.revision, nodeId]);
   const changeScope = (value: string) => {
     setScope(value === "selection" ? undefined : { nodeId: value === "scene" ? null : value.slice(7) });
     setError(null);
@@ -55,8 +65,37 @@ export default function AssistantDock({ project, panelRef, showHeader = true, sc
       setError({ field: "instruction", message: reason instanceof Error ? reason.message : String(reason) });
     }
   };
+  const loadProposalFile = async (file: File) => {
+    if (!open || !scene || !scopeAvailable || reviewing) return;
+    const read = Symbol();
+    fileRead.current = read;
+    setProposalFileError(null);
+    setError(null);
+    try {
+      if (file.size > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error("The proposal exceeds 128 KiB.");
+      let raw: string;
+      try {
+        raw = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      } catch {
+        throw new Error("Choose a readable UTF-8 proposal file.");
+      }
+      if (fileRead.current !== read) return;
+      readAssistantProposal(raw, project, scene, nodeId);
+      setRawProposal(raw);
+      if (document.activeElement === proposalFileButton.current) {
+        proposalInput.current?.focus({ preventScroll: true });
+        proposalInput.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    } catch (reason) {
+      if (fileRead.current === read) {
+        setProposalFileError(reason instanceof Error ? reason.message : "The proposal file could not be opened.");
+      }
+    }
+  };
   const review = (launcher: HTMLButtonElement) => {
     if (!scene || !scopeAvailable || reviewing) return;
+    fileRead.current = null;
+    setProposalFileError(null);
     setError(null);
     try {
       onReview({ nodeId, launcher, draft: readAssistantProposal(rawProposal, project, scene, nodeId) });
@@ -103,9 +142,24 @@ export default function AssistantDock({ project, panelRef, showHeader = true, sc
         <p className="production-help">Use the downloaded file with your chosen model.</p>
         </section>
         <section className="assistant-exchange-step assistant-proposal" aria-label="Review a proposal">
+          <input ref={proposalFileInput} type="file" accept=".json,application/json" hidden
+            onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void loadProposalFile(file);
+            }} />
+          <button ref={proposalFileButton} type="button" className="button"
+            disabled={!scopeAvailable || reviewing}
+            aria-describedby={proposalFileError ? fileErrorId : undefined}
+            onClick={() => proposalFileInput.current?.click()}>
+            <FileUp size={14} aria-hidden="true" /> Open proposal file
+          </button>
+          {proposalFileError && <p id={fileErrorId} className="production-error" role="alert">{proposalFileError}</p>}
           <label className="production-field"><span>Proposal JSON</span>
             <textarea ref={proposalInput} rows={3} maxLength={128 * 1024 + 1} spellCheck={false} value={rawProposal} onChange={event => {
+              fileRead.current = null;
               setRawProposal(event.target.value);
+              setProposalFileError(null);
               if (error?.field === "proposal") setError(null);
             }} aria-invalid={error?.field === "proposal" || undefined}
               aria-describedby={error?.field === "proposal" ? errorId : undefined}

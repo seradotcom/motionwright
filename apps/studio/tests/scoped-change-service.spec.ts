@@ -347,7 +347,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
     };
     await button(page, "Assistant").click();
     await page.getByLabel("Editing scope").selectOption("object:" + target.id);
-    await page.getByLabel("Proposal JSON").fill(JSON.stringify({
+    const proposal = JSON.stringify({
       schema: "motionwright.assistant-proposal/1",
       source: {
         project_id: initial.id, generation: initial.generation, branch_id: initial.active_branch,
@@ -355,7 +355,16 @@ test("assistant checks the original saved proposal after a lost reply and a late
       },
       rationale: "Replace the body with its reviewed line.",
       edits: [{ kind: "text", node_id: target.id, text }],
-    }));
+    });
+    const [picker] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      button(page, "Open proposal file").press("Enter"),
+    ]);
+    await picker.setFiles({ name: "reviewed-proposal.json", mimeType: "application/json", buffer: Buffer.from(proposal) });
+    await expect(page.getByLabel("Proposal JSON")).toHaveValue(proposal);
+    await expect(page.getByLabel("Proposal JSON")).toBeFocused();
+    expect(applyCount).toBe(0);
+    expect((await service.project(initial.id)).revision).toBe(initial.revision);
     await button(page, "Review proposal").click();
     await page.getByLabel("Patch target object").selectOption(other.id);
     await page.getByLabel("Patch replacement text").fill("Keep this outside the submitted proposal.");
