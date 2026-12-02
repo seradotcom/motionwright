@@ -23,6 +23,7 @@ import VoiceTakeAudition from "./VoiceTakeAudition";
 import type { AudioReviewActions } from "./audioReviewClock";
 import type { TimecodeMode } from "./timecode";
 import type { CraftAudioTarget } from "./craftLibrary";
+import type { OriginalMixTargetsResume } from "./deliveryNavigation";
 import type { DeliveryCaptionTranscript } from "./deliveryNavigation";
 import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
 import NativeOriginalMixReview from "./NativeOriginalMixReview";
@@ -363,6 +364,8 @@ type AudioWorkspaceProps = {
   timelineRequest?: TimelineEditorRequest | null;
   captionTranscript?: DeliveryCaptionTranscript;
   reviewTakeId?: string;
+  onOpenOutputTargets?: (profileId: string) => void;
+  outputTargetsResume?: OriginalMixTargetsResume;
   narrationBaseline: NarrationReviewBaseline | null;
   onNarrationBaseline: (baseline: NarrationReviewBaseline) => void;
   onTimelineRequestHandled?: (nonce: number) => void;
@@ -456,6 +459,8 @@ function AudioWorkspaceEditor({
   onTimelineRequestHandled,
   captionTranscript,
   reviewTakeId,
+  onOpenOutputTargets,
+  outputTargetsResume,
   narrationBaseline,
   onNarrationBaseline,
   commitTranscriptCreation,
@@ -834,6 +839,7 @@ function AudioWorkspaceEditor({
         <h3 className="audio-section-heading" id="audio-mix-heading" tabIndex={-1}>{audioSections[2].label}</h3>
         <NativeOriginalMixReview project={project} desktopMode={desktopMode} commit={commitRecipe} audioReview={audioReview}
           initiallyExpanded={craftTarget==="music-source"||craftTarget==="silence-release"}
+          onOpenOutputTargets={onOpenOutputTargets} outputTargetsResume={outputTargetsResume}
           focusProfileId={audioTarget?.kind === "music" ? audioTarget.id : undefined} onProfileFocused={finishAudioRequest}/>
         <MixEditor project={project} commit={commit}/>
       </section>

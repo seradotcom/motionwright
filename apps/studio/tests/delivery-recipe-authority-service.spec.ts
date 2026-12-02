@@ -229,8 +229,66 @@ test("all three bus automation envelopes save together, reopen and continue on t
   const service=await ScopedChangeService.create({databasePath:info.outputPath("service","studio.sqlite3"),desktopInvokeFixture:true});
   const observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
   try {
-    const {project,profile}=await setup(service);final=project;
-    await attach(page,service,project,"mix",profile);
+    const base = await setup(service);
+    const profile = { ...base.profile, id: randomUUID(), name: "Portrait audio delivery", width: 1080, height: 1920,
+      parent_profile_id: null, source_revision: null };
+    let project = await service.apply(base.project, { type: "upsert_deliverable", profile });
+    project = await service.apply(project, { type: "set_delivery_recipe", deliverable_profile_id: profile.id,
+      recipe: savedRecipe(base.project, base.profile.id) });
+    final = project;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await attach(page, service, project, "film", base.profile);
+    await open(page, "mix", profile);
+    const clock = page.getByTitle("Go to timecode", { exact: true });
+    await clock.click();
+    const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+    await address.fill("0.5s");
+    await address.press("Enter");
+    const originalTime = await clock.innerText();
+    const fade = page.getByLabel("Voice fade-in samples", { exact: true });
+    await fade.fill("90");
+    const comparison = page.getByRole("region", { name: "Original mix dependency comparison", exact: true });
+    await expect(comparison).toBeVisible();
+    const reviewTargets = button(page, "Review output audio targets");
+    const targets = page.getByRole("region", { name: "Delivery audio targets", exact: true });
+    const loudness = targets.getByLabel("Integrated loudness target (LUFS)");
+    const writesBeforeNavigation = requestCount(service, "apply_change");
+
+    await expect(reviewTargets).toBeVisible();
+    await reviewTargets.press("Enter");
+    await expect(targets).toBeFocused();
+    const profileRow = page.getByRole("list", { name: "Delivery profile index" }).getByRole("button", { name: /Portrait audio delivery/ });
+    await expect(profileRow).toHaveAttribute("aria-pressed", "true");
+    await loudness.fill("-");
+    await button(page, "Back to original mix").press("Enter");
+    await expect(reviewTargets).toBeFocused();
+    await expect(reviewTargets).toBeInViewport({ ratio: 1 });
+    await expect(page.getByLabel("Delivery language / profile")).toHaveValue(profile.id);
+    await expect(fade).toHaveValue("90");
+    await expect(comparison).toBeVisible();
+    await expect(clock).toHaveText(originalTime);
+    expect(requestCount(service, "apply_change")).toBe(writesBeforeNavigation);
+
+    await reviewTargets.press("Enter");
+    await expect(loudness).toHaveValue("-");
+    await loudness.fill("-16");
+    await button(page, "Save audio targets").press("Enter");
+    await revision(page, project.revision + 1);
+    project = await service.project(project.id);
+    final = project;
+    expect(savedRecipe(project, profile.id).audio_targets).toMatchObject({ target_lufs: -16 });
+    expect(savedRecipe(project, base.profile.id).audio_targets).toBeUndefined();
+    await button(page, "Back to original mix").press("Enter");
+    await expect(reviewTargets).toBeFocused();
+    await expect(fade).toHaveValue("90");
+    await expect(comparison).toBeVisible();
+    await expect(clock).toHaveText(originalTime);
+    await page.screenshot({ path: info.outputPath("audio-targets-return-390.png") });
+    await button(page, "Deliver").click();
+    await expect(page.getByRole("list", { name: "Delivery profile index" }).locator("button").filter({ hasText: base.profile.name }))
+      .toHaveAttribute("aria-pressed", "true");
+    await open(page, "mix", profile);
+
     const before=structuredClone(savedRecipe(project,profile.id));
     const grants=requestCount(service,"issue_effect_grant"),applies=requestCount(service,"apply_change");
     await page.getByLabel("Voice fade-in samples",{exact:true}).fill("-");

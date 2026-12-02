@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import type { Ref } from "react";
 import { RecipeDraftReview, containRecipeKeyboard } from "./RecipeDraftReview";
 import type { useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
@@ -9,12 +10,13 @@ const fields = [
 ] as const;
 
 /** Editable delivery intent. The native measurement/QC path owns all verdicts. */
-export default function DeliveryAudioTargets({ controller, profileId, revision, blockedReason, onDraftAction, sectionRef }: {
+export default function DeliveryAudioTargets({ controller, profileId, revision, blockedReason, onDraftAction, sectionRef, onReturnToMix }: {
   controller: TargetController;
   profileId: string;
   revision: number;
   blockedReason?: string | null;
   sectionRef?: Ref<HTMLElement>;
+  onReturnToMix?: () => void;
   onDraftAction: () => void;
 }) {
   const id = (field: string) => "delivery-audio-target-" + profileId + "-" + field;
@@ -23,7 +25,12 @@ export default function DeliveryAudioTargets({ controller, profileId, revision, 
   return <section ref={sectionRef} tabIndex={-1} className="caption-export-panel" aria-label="Delivery audio targets" onKeyDown={containRecipeKeyboard}>
     <header>
       <div><strong>Audio targets</strong></div>
-      {pending && <span className="status-pill status-unknown">Draft</span>}
+      {(pending || onReturnToMix) && <div className="delivery-audio-target-actions">
+        {pending && <span className="status-pill status-unknown">Draft</span>}
+        {onReturnToMix && <button type="button" className="button" onClick={onReturnToMix}>
+          <ArrowLeft size={14} aria-hidden="true" /> Back to original mix
+        </button>}
+      </div>}
     </header>
     <div className="delivery-field-grid">
       {fields.map(field => <label key={field.key} htmlFor={id(field.key)}>

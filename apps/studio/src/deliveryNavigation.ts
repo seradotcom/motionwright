@@ -52,6 +52,16 @@ export interface DeliveryCaptionTranscript {
 export type DeliveryCaptionTarget = DeliveryCaptionCue | DeliveryCaptionTranscript;
 export type DeliveryAudioTarget = DeliveryCaptionTarget | { kind: "voice"; profileId: string; takeId: string };
 
+export interface DeliveryAudioTargetsEntry {
+  profileId: string;
+  onReturn: () => void;
+}
+
+export interface OriginalMixTargetsResume {
+  profileId: string;
+  onResumed: () => void;
+}
+
 export interface DeliveryCaptionResume {
   target: DeliveryCaptionTarget;
   firstCue?: DeliveryCaptionCue;
