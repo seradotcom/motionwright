@@ -16,6 +16,7 @@ export interface TimelineReturnPosition {
 export type TimelineSelection = {
   kind: "transcript" | "beat" | "cue" | "marker" | "object" | "camera" | "music" | "sfx" | "review";
   id: string;
+  sceneId?: string;
 };
 
 /** The Timeline owns its view selection within this source, across revisions. */
@@ -28,26 +29,27 @@ export interface SavedTimelineSelection { target: TimelineSelection; exactTime: 
 export function readSavedTimelineSelection(raw: string | null, project: Project, playhead: number): SavedTimelineSelection | null {
   if (!raw) return null;
   const saved: Partial<SavedTimelineSelection> | null = JSON.parse(raw);
-  if (typeof saved?.target?.kind !== "string" || typeof saved.target.id !== "string" ||
-      !resolveTimelineSelection(project, saved.target)) return null;
-
-  const target = { kind: saved.target.kind, id: saved.target.id };
+  if (typeof saved?.target?.kind !== "string" || typeof saved.target.id !== "string") return null;
   const time = saved.exactTime;
+  let at: RationalTime | null = null;
   if (typeof time?.num === "string" && typeof time.den === "string") {
-    try {
-      const at = parseBeatTime(time.num + "/" + time.den);
-      if (seconds(at) === playhead) return { target, exactTime: at };
-    } catch {
+    try { at = parseBeatTime(time.num + "/" + time.den); }
+    catch {
       // A malformed time hint must not prevent restoration of a live selection.
     }
   }
-  return { target, exactTime: null };
+  const { kind, id, sceneId } = saved.target;
+  const resolved = resolveTimelineSelection(project, { kind, id, sceneId }, at ? seconds(at) : playhead);
+  if (!resolved) return null;
+  const target = kind === "music" ? { kind, id, sceneId: resolved.sceneId } : { kind, id };
+  return { target, exactTime: at && seconds(at) === playhead ? at : null };
 }
 
 /** Resolve current copy and existence without retaining a second resource snapshot. */
 export function resolveTimelineSelection(
   project: Project,
   selection: TimelineSelection | null,
+  legacyMusicTime = 0,
 ): (TimelineSelection & { label: string }) | null {
   if (!selection) return null;
   switch (selection.kind) {
@@ -80,9 +82,18 @@ export function resolveTimelineSelection(
       return camera && scene ? {...selection,label:scene.name+" camera"} : null;
     }
     case "music": {
-      const profile=project.deliverables.find(item=>item.id===selection.id);
-      const asset=project.assets.find(item=>item.id===project.production_design?.delivery_recipes?.[selection.id]?.original_mix?.music_asset_id);
-      return profile && asset ? {...selection,label:asset.name} : null;
+      const profile = project.deliverables.find(item => item.id === selection.id);
+      const asset = project.assets.find(item => item.id === project.production_design?.delivery_recipes?.[selection.id]?.original_mix?.music_asset_id);
+      if (!profile || !asset) return null;
+      const included = new Set(profile.included_scene_ids);
+      const scenes = included.size ? project.scenes.filter(scene => included.has(scene.id)) : project.scenes;
+      const scene = selection.sceneId === undefined
+        ? scenes.find(scene => seconds(scene.start) === legacyMusicTime) ?? scenes.find(scene => {
+          const start = seconds(scene.start);
+          return start <= legacyMusicTime && legacyMusicTime < start + seconds(scene.duration);
+        }) ?? scenes[0]
+        : scenes.find(scene => scene.id === selection.sceneId);
+      return scene ? { ...selection, sceneId: scene.id, label: asset.name } : null;
     }
     case "sfx": {
       const cue=project.audio.sfx_cues?.find(item=>item.id===selection.id);

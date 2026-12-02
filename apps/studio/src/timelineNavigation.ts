@@ -120,7 +120,7 @@ export function sceneAtTimelineTime(project: Project, time: number, duration?: n
 }
 export interface TimelineRangeEntry {
   key: string; selection: TimelineSelection; label: string; start: RationalTime; end: RationalTime;
-  sceneId?: string; historical?: boolean; detail?: string;
+  sceneId?: string; historical?: boolean; detail?: string; accessibleLabel?: string;
 }
 export interface TimelineExtraTracks {
   music: TimelineRangeEntry[]; sfx: TimelineRangeEntry[]; object: TimelineRangeEntry[];
@@ -136,7 +136,8 @@ export function timelineExtraTracks(project: Project, profileId: string | null, 
     const scenes = profile.included_scene_ids.length ? profile.included_scene_ids.map(id => project.scenes.find(scene => scene.id === id)).filter(scene => scene !== undefined) : project.scenes;
     if (!asset) result.issues.push("The saved music mix refers to a missing source.");
     else for (const scene of scenes) result.music.push({ key: profile.id + ":" + scene.id,
-      selection: { kind: "music", id: profile.id }, label: "Music intent · " + asset.name,
+      selection: { kind: "music", id: profile.id, sceneId: scene.id }, label: asset.name,
+      accessibleLabel: "Music in " + scene.name + ": " + asset.name,
       start: scene.start, end: addTimelineTime(scene.start, scene.duration), sceneId: scene.id,
       detail: "Saved mix coverage in project time. Original source duration and PCM remain verified by Native." });
   }

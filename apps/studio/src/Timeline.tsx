@@ -214,21 +214,31 @@ function TimelineResizeHandle({ controls, height, min, max, onResize }: {
     }} />;
 }
 
+function timelineItemSelector({ kind, id, sceneId }: TimelineSelection): string {
+  const source = '[data-timeline-kind="' + kind + '"][data-source-id="' + CSS.escape(id) + '"]';
+  return kind === "music" && sceneId ? source + '[data-timeline-scene-id="' + CSS.escape(sceneId) + '"]' : source;
+}
+
 function RangeLane({ kind, entries, selection, position, span, select }: {
   kind: string; entries: TimelineRangeEntry[]; selection: TimelineSelection | null;
   position: (time: number) => string; span: number; select: (entry: TimelineRangeEntry) => void;
 }) {
   const packed = packTimelineRanges(entries);
   return <div className={"track timeline-range-track timeline-" + kind + "-track"} aria-label={kind + " timeline lane"}>
-    {packed.entries.length ? packed.entries.map(entry => <button type="button" key={entry.key}
-      className={"timeline-range" + (selection?.kind === entry.selection.kind && selection.id === entry.selection.id ? " selected" : "") + (entry.historical ? " historical" : "")}
-      style={{ left: position(seconds(entry.start)), width: ((seconds(entry.end) - seconds(entry.start)) / span) * 100 + "%", top: 3 + entry.row * 25 }}
-      aria-label={kind + ": " + entry.label} aria-pressed={selection?.kind === entry.selection.kind && selection.id === entry.selection.id}
-      data-source-id={entry.selection.id} data-timeline-kind={entry.selection.kind} data-start={entry.start.num + "/" + entry.start.den} data-end={entry.end.num + "/" + entry.end.den}
-      onPointerDown={event => event.stopPropagation()} onClick={() => select(entry)}
-      title={entry.label + (entry.detail ? " (" + entry.detail + ")" : "")}>
-      <span>{entry.label}</span>{entry.historical && <small>historical</small>}
-    </button>) : <span className={kind === "object" ? "timeline-empty-lane" : "sr-only"}>No saved {kind === "object" ? "animation in the selected scene" : kind + " ranges"}</span>}
+    {packed.entries.length ? packed.entries.map(entry => {
+      const selected = selection?.kind === entry.selection.kind && selection.id === entry.selection.id
+        && selection.sceneId === entry.selection.sceneId;
+      return <button type="button" key={entry.key}
+        className={"timeline-range" + (selected ? " selected" : "") + (entry.historical ? " historical" : "")}
+        style={{ left: position(seconds(entry.start)), width: ((seconds(entry.end) - seconds(entry.start)) / span) * 100 + "%", top: 3 + entry.row * 25 }}
+        aria-label={entry.accessibleLabel ?? kind + ": " + entry.label} aria-pressed={selected}
+        data-source-id={entry.selection.id} data-timeline-kind={entry.selection.kind} data-timeline-scene-id={entry.selection.sceneId}
+        data-start={entry.start.num + "/" + entry.start.den} data-end={entry.end.num + "/" + entry.end.den}
+        onPointerDown={event => event.stopPropagation()} onClick={() => select(entry)}
+        title={entry.label + (entry.detail ? " (" + entry.detail + ")" : "")}>
+        <span>{entry.label}</span>{entry.historical && <small>historical</small>}
+      </button>;
+    }) : <span className={kind === "object" ? "timeline-empty-lane" : "sr-only"}>No saved {kind === "object" ? "animation in the selected scene" : kind + " ranges"}</span>}
   </div>;
 }
 
@@ -482,10 +492,7 @@ export default function Timeline({
   useLayoutEffect(() => {
     if (!restored) return;
     const row = restored.pointList ? findPointRow(restored.selection) : null;
-    const id = CSS.escape(restored.selection.id);
-    const match = body.current?.querySelector<HTMLElement>(
-      '[data-timeline-kind="' + restored.selection.kind + '"][data-source-id="' + id + '"]',
-    );
+    const match = body.current?.querySelector<HTMLElement>(timelineItemSelector(restored.selection));
     const clip = match?.getBoundingClientRect();
     const lane = area.current?.getBoundingClientRect();
     const item = clip && lane && clip.right > lane.left && clip.left < lane.right ? match : null;
@@ -512,10 +519,8 @@ export default function Timeline({
     if (trackBounds.width <= 0 || Math.abs(trackBounds.width - pixels) > 1) return;
 
     revealInitialSelection.current = false;
-    const id = CSS.escape(selection.id);
-    const item = track.querySelector<HTMLElement>(
-      '[data-timeline-kind="' + selection.kind + '"][data-source-id="' + id + '"]',
-    ) ?? ((selection.kind === "cue" || selection.kind === "marker")
+    const item = track.querySelector<HTMLElement>(timelineItemSelector(selection))
+      ?? ((selection.kind === "cue" || selection.kind === "marker")
       ? track.querySelector<HTMLElement>(".timeline-point-group.selected") : null);
     if (!item) return;
 
@@ -709,9 +714,9 @@ export default function Timeline({
   };
 
   const inspectSelection = (pointListOrigin = false) => {
-    if (!selection) return;
+    if (!selection || !selectionIdentity) return;
     onEditSelection({
-      selection: { kind: selection.kind, id: selection.id }, playhead,
+      selection: selectionIdentity, playhead,
       exactTime: exactSeek.current?.value === playhead ? exactSeek.current.at : null,
       view, scrollTop: body.current?.scrollTop ?? 0, pointList: pointListOrigin,
     });
