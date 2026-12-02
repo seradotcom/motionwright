@@ -287,6 +287,15 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(dock.getByRole("alert")).toContainText("different project, branch, scene or revision");
   await expect(paste).toHaveAttribute("aria-invalid", "true");
   await expect(paste).toHaveAccessibleDescription(/different project, branch, scene or revision/);
+  await paste.fill(retainedPaste);
+  const openFile = dock.getByRole("button", { name: "Open proposal file", exact: true });
+  const [fileChooser] = await Promise.all([page.waitForEvent("filechooser"), openFile.press("Enter")]);
+  const staleFile = JSON.stringify({ ...proposal, source: { ...request.source, revision: request.source.revision - 1 } });
+  await fileChooser.setFiles({ name: "older-proposal.json", mimeType: "application/json", buffer: Buffer.from(staleFile) });
+  await expect(dock.getByRole("alert")).toContainText("different project, branch, scene or revision");
+  await expect(openFile).toBeFocused();
+  await expect(paste).toHaveValue(retainedPaste);
+  await expect(paste).not.toHaveAttribute("aria-invalid");
   await paste.fill(JSON.stringify({ ...proposal, edits: [{ ...proposal.edits[0], node_id: "other-object" }] }));
   await requestReview.click();
   await expect(dock.getByRole("alert")).toContainText("outside the selected scope");

@@ -4755,7 +4755,7 @@ export default function App() {
           <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}
             role={workspaceOwnsInspector ? undefined : "tabpanel"}
             aria-labelledby={workspaceOwnsInspector ? undefined : "studio-assistant-tab"}>
-            <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene}
+            <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
               showHeader={workspaceOwnsInspector}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}

@@ -2,7 +2,7 @@ import { createScopedDraft, encodeScopedDraft, nodeTransform, queueDraftEdit, se
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { CanvasTransform, Project, Scene } from "./types";
 
-const MAX_EXCHANGE_BYTES = 128 * 1024;
+export const MAX_ASSISTANT_EXCHANGE_BYTES = 128 * 1024;
 const transformFields = ["x", "y", "width", "height", "rotation_deg", "opacity"] as const;
 
 function sourceFor(project: Project, scene: Scene) {
@@ -45,7 +45,7 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
   };
   if (byteLength(intention) > 4000) throw new Error("Keep the editing instruction within 4000 UTF-8 bytes.");
   const raw = JSON.stringify(context, null, 2);
-  if (byteLength(raw) > MAX_EXCHANGE_BYTES) throw new Error("The request exceeds 128 KiB. Choose an individual object.");
+  if (byteLength(raw) > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error("The request exceeds 128 KiB. Choose an individual object.");
   return raw;
 }
 
@@ -62,10 +62,10 @@ function readTransform(raw: unknown): CanvasTransform {
 }
 
 export function readAssistantProposal(raw: string, project: Project, scene: Scene, nodeId: string | null): ScopedChangeDraft {
-  if (byteLength(raw) > MAX_EXCHANGE_BYTES) throw new Error("The proposal exceeds 128 KiB.");
+  if (byteLength(raw) > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error("The proposal exceeds 128 KiB.");
   let decoded: unknown;
   try { decoded = JSON.parse(raw); }
-  catch { throw new Error("Paste the complete proposal as valid JSON."); }
+  catch { throw new Error("Use a complete proposal in valid JSON."); }
   const proposal = record(decoded, ["schema", "source", "rationale", "edits"], "Proposal");
   if (proposal.schema !== "motionwright.assistant-proposal/1") throw new Error("Unsupported proposal schema.");
   const expected = sourceFor(project, scene);
