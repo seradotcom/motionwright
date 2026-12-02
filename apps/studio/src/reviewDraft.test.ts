@@ -167,6 +167,30 @@ describe("original callback acknowledgement and uncertainty", () => {
     returned.reviews[0].anchor.resource = "project:" + project.id;
     expect(() => acknowledgeReviewDraft(draft, attempt, returned)).toThrow(/exact review/);
   });
+  test("replacement acknowledgement preserves the older note and confirms the exact resolved replacement", () => {
+    const project = source(), original = project.reviews[0];
+    const resource = "claim:" + other;
+    original.status = "needs_recheck";
+    original.anchor = { ...original.anchor, resource, branch_id: project.active_branch, revision: 0, claim_binding_sha256: "a".repeat(64) };
+    project.revision = 2;
+    const replacement = { ...original, id: newReview, status: "resolved" as const, resolution: "Current source checked",
+      resolved_at: "2026-01-01T00:00:00Z", anchor: { ...original.anchor, revision: 1, claim_binding_sha256: "b".repeat(64) } };
+    project.reviews = [original, replacement];
+    const draft = editReviewDraft(createReviewDraft(project, { kind: "resolution", id: original.id }),
+      "resolution", "Saved author's local text");
+    const change: ReviewChange = { type: "supersede_claim_review", review_id: original.id, replacement_review_id: replacement.id };
+    const pending = prepareReviewSubmission(draft, project, change, attempt);
+    const copy: ReviewCopy = { schema: "motionwright.review-recovery/1", scope: pending.scope,
+      writerId: other, updatedAt: 100, draft: pending };
+    expect(decodeReviewCopy(encodeReviewCopy(copy), pending.scope, other)).toEqual(copy);
+    const after = structuredClone(project);
+    after.revision++;
+    after.reviews[0] = { ...after.reviews[0], status: "dismissed", superseded_by: replacement.id };
+    expect(acknowledgeReviewDraft(pending, attempt, after).raw.resolution).toBe("Saved author's local text");
+    after.reviews[1].resolution = "A different resolution";
+    expect(() => acknowledgeReviewDraft(pending, attempt, after)).toThrow(/exact review/i);
+  });
+
   test("a later resolution survives both resolution and explicit reopen receipts", () => {
     const project = source(), id = project.reviews[0].id;
     let draft = editReviewDraft(createReviewDraft(project, { kind: "resolution", id }), "resolution", "Submitted reason");

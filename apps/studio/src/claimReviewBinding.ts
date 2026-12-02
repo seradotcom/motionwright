@@ -1,4 +1,4 @@
-import type { Project } from "./types";
+import type { CreativeReview, Project, RationalTime } from "./types";
 
 export function claimReviewBindingInput(project: Project, resource: string): string | null {
   if (!resource.startsWith("claim:")) return null;
@@ -21,4 +21,23 @@ export function claimReviewBindingInput(project: Project, resource: string): str
 export async function claimReviewBindingDigest(input: string): Promise<string> {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function sameTime(left: RationalTime | null, right: RationalTime | null): boolean {
+  return left?.num === right?.num && left?.den === right?.den;
+}
+
+export function claimReviewReplacements(project: Project, original: CreativeReview, currentBinding: string | null): CreativeReview[] {
+  const old = original.anchor;
+  if (!currentBinding || !old.resource.startsWith("claim:") || old.branch_id !== project.active_branch
+    || old.claim_binding_sha256 === currentBinding || (original.status !== "open" && original.status !== "needs_recheck"))
+    return [];
+  return project.reviews.filter(replacement => {
+    const next = replacement.anchor;
+    return replacement.kind === original.kind && replacement.status === "resolved"
+      && !!replacement.resolution?.trim() && !!replacement.resolved_at
+      && next.resource === old.resource && next.branch_id === old.branch_id && next.revision > old.revision
+      && sameTime(next.start, old.start) && sameTime(next.end, old.end)
+      && next.locale === old.locale && next.profile_id === old.profile_id && next.claim_binding_sha256 === currentBinding;
+  });
 }

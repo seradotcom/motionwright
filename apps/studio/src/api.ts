@@ -16,7 +16,7 @@ import { originalVoiceAuditionRequest, verifyOriginalVoiceAuditionBytes, verifyV
 import { readNativeAvAudioQcResponse, readNativeAudioQcReceiptInventoryResponse } from "./nativeAvAudioQc";
 import { claimFields, claimRaw, parseClaimRaw } from "./claimSourceDraft";
 import { claimRetirementBlocker, projectClaimRetirement, requireClaimReviewsCanRetire, retiredClaimResource } from "./claimRetirement";
-import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReviewBinding";
+import { claimReviewBindingDigest, claimReviewBindingInput, claimReviewReplacements } from "./claimReviewBinding";
 export { nativePaidGenerationJournal, nativePaidGenerationPreflight, nativePaidGenerationReservePreflight } from "./generationJournalApi";
 export {nativeNarrationSourceSnapshot,nativeNarrationReplacementImpact} from "./narrationReviewApi";
 import { appendCreativePatchRecord, previewCreativePatchUndo } from "./creativeUndo";
@@ -3263,6 +3263,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const review = next.reviews.find((entry) => entry.id === change.review_id);
       if (!review) throw new Error("resource not found: review:" + change.review_id);
       if (!change.resolution.trim()) throw new Error("review resolution is out of bounds");
+      if (review.status === "dismissed") throw new Error("A dismissed review cannot be resolved.");
       if (review.anchor.resource.startsWith("claim:")) {
         const input = claimReviewBindingInput(next, review.anchor.resource);
         if (!input || review.anchor.branch_id !== next.active_branch
@@ -3276,9 +3277,20 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       review.resolved_at = new Date().toISOString();
       break;
     }
+    case "supersede_claim_review": {
+      const original = next.reviews.find(review => review.id === change.review_id);
+      const input = original && claimReviewBindingInput(next, original.anchor.resource);
+      const digest = input ? await claimReviewBindingDigest(input) : null;
+      if (!original || !claimReviewReplacements(next, original, digest).some(review => review.id === change.replacement_review_id))
+        throw new Error("Select a resolved review of the current claim source with the same review scope.");
+      original.status = "dismissed";
+      original.superseded_by = change.replacement_review_id;
+      break;
+    }
     case "reopen_review": {
       const review = next.reviews.find((entry) => entry.id === change.review_id);
       if (!review) throw new Error("resource not found: review:" + change.review_id);
+      if (review.superseded_by) throw new Error("A superseded claim review is historical.");
       if (retiredClaimResource(next.brief, review.anchor.resource)) throw new Error("Reviews of retired claims are historical.");
       review.status = "needs_recheck";
       review.resolution = null;
@@ -3331,6 +3343,7 @@ async function finishSimulatedChange(next: Project, change: Change, record: bool
     "add_review",
     "resolve_review",
     "reopen_review",
+    "supersede_claim_review",
     "record_model_invocation",
     "set_lock",
     "remove_lock",

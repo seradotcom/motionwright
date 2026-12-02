@@ -376,6 +376,8 @@ pub struct CreativeReview {
     pub resolution: Option<String>,
     pub created_at: UtcTimestamp,
     pub resolved_at: Option<UtcTimestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -390,6 +392,22 @@ pub struct MergeRecord {
 }
 
 impl CreativeReview {
+    fn is_claim_review_replacement(&self, replacement: &Self) -> bool {
+        let old = &self.anchor;
+        let new = &replacement.anchor;
+        old.resource.starts_with("claim:")
+            && old.resource == new.resource
+            && self.kind == replacement.kind
+            && new.branch_id == old.branch_id
+            && new.revision > old.revision
+            && new.start == old.start
+            && new.end == old.end
+            && new.locale == old.locale
+            && new.profile_id == old.profile_id
+            && new.claim_binding_sha256.is_some()
+            && new.claim_binding_sha256 != old.claim_binding_sha256
+    }
+
     fn validate(&self, project: &Project) -> Result<()> {
         // Historical Graph reviews may outlive their target, but their resource
         // identity must retain the same unambiguous spelling as Graph locks.
@@ -604,12 +622,24 @@ impl Project {
             workspace.current_state.validate(&self.assets)?;
         }
 
-        let mut review_ids = HashSet::new();
+        let mut reviews = BTreeMap::new();
         for review in &self.reviews {
-            if !review_ids.insert(review.id) {
+            if reviews.insert(review.id, review).is_some() {
                 return Err(DomainError::Invalid("duplicate review id".into()));
             }
             review.validate(self)?;
+        }
+        for review in &self.reviews {
+            if let Some(replacement_id) = review.superseded_by
+                && (review.status != ReviewStatus::Dismissed
+                    || !reviews
+                        .get(&replacement_id)
+                        .is_some_and(|replacement| review.is_claim_review_replacement(replacement)))
+            {
+                return Err(DomainError::Invalid(
+                    "invalid original claim review replacement".into(),
+                ));
+            }
         }
 
         let mut merge_ids = HashSet::new();
@@ -960,6 +990,7 @@ impl Project {
                     resolution: None,
                     created_at: UtcTimestamp::now(),
                     resolved_at: None,
+                    superseded_by: None,
                 };
                 review.validate(self)?;
                 self.reviews.push(review);
@@ -999,12 +1030,54 @@ impl Project {
                 review.resolution = Some(resolution.clone());
                 review.resolved_at = Some(UtcTimestamp::now());
             }
+            Change::SupersedeClaimReview {
+                review_id,
+                replacement_review_id,
+            } => {
+                let original_index = self
+                    .reviews
+                    .iter()
+                    .position(|review| review.id == *review_id)
+                    .ok_or_else(|| DomainError::NotFound(format!("review:{review_id}")))?;
+                let original = &self.reviews[original_index];
+                let replacement = self
+                    .reviews
+                    .iter()
+                    .find(|review| review.id == *replacement_review_id)
+                    .ok_or_else(|| {
+                        DomainError::NotFound(format!("review:{replacement_review_id}"))
+                    })?;
+                if !matches!(
+                    original.status,
+                    ReviewStatus::Open | ReviewStatus::NeedsRecheck
+                ) || original.anchor.branch_id != self.active_branch
+                    || !original.is_claim_review_replacement(replacement)
+                    || replacement.status != ReviewStatus::Resolved
+                    || !replacement
+                        .resolution
+                        .as_ref()
+                        .is_some_and(|text| !text.trim().is_empty())
+                    || replacement.resolved_at.is_none()
+                    || self.claim_review_binding(&original.anchor.resource)?
+                        != replacement.anchor.claim_binding_sha256
+                {
+                    return Err(DomainError::Invalid("Select a resolved review of the current claim source with the same review scope".into()));
+                }
+                let original = &mut self.reviews[original_index];
+                original.status = ReviewStatus::Dismissed;
+                original.superseded_by = Some(*replacement_review_id);
+            }
             Change::ReopenReview { review_id } => {
                 let review = self
                     .reviews
                     .iter_mut()
                     .find(|review| review.id == *review_id)
                     .ok_or_else(|| DomainError::NotFound(format!("review:{review_id}")))?;
+                if review.superseded_by.is_some() {
+                    return Err(DomainError::Invalid(
+                        "A superseded claim review is historical".into(),
+                    ));
+                }
                 if review
                     .anchor
                     .resource
@@ -1074,6 +1147,7 @@ impl Project {
                 | Change::AddReview { .. }
                 | Change::ResolveReview { .. }
                 | Change::ReopenReview { .. }
+                | Change::SupersedeClaimReview { .. }
                 | Change::SetLock { .. }
                 | Change::RemoveLock { .. }
         );

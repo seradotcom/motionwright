@@ -248,6 +248,119 @@ fn otio_ignores_only_unscoped_reviews_of_inactive_retired_claims() {
 }
 
 #[test]
+fn owner_replaces_an_obsolete_claim_review_with_an_exact_resolved_review() {
+    use motionwright_domain::{ClaimEditableFields, ReviewKind, ReviewStatus, SourceReference};
+
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("replace-claim-review.sqlite3");
+    let service = StudioService::open(&db).unwrap();
+    let mut project = source(&service);
+    let apply = |project: &Project, id, change| {
+        service
+            .apply(project.id, &project.stamp(), id, &change)
+            .unwrap()
+            .project
+    };
+    project = apply(
+        &project,
+        "review-chain:claim",
+        Change::AddClaim {
+            text: "Documented feature".into(),
+            source: Some(SourceReference::ManualNote {
+                label: "Earlier manual".into(),
+            }),
+            context: "Original documentation".into(),
+            source_revision: Some("v1".into()),
+        },
+    );
+    let claim = &project.brief.claims[0];
+    let resource = format!("claim:{}", claim.id);
+    let expected = ClaimEditableFields::from(claim);
+    let update = Change::UpdateClaim {
+        claim_id: claim.id,
+        expected: expected.clone(),
+        replacement: ClaimEditableFields {
+            source_revision: Some("v2".into()),
+            ..expected
+        },
+    };
+    let add_review = |kind| Change::AddReview {
+        kind,
+        resource: resource.clone(),
+        body: "Verify documentation".into(),
+        start: None,
+        end: None,
+        locale: Some("es-MX".into()),
+        profile_id: None,
+    };
+    project = apply(
+        &project,
+        "review-chain:original",
+        add_review(ReviewKind::Technical),
+    );
+    let old_id = project.reviews[0].id;
+    let resolve = |review_id| Change::ResolveReview {
+        review_id,
+        resolution: "Checked the exact source".into(),
+    };
+    project = apply(&project, "review-chain:resolve-v1", resolve(old_id));
+    project = apply(&project, "review-chain:new-source", update);
+    project = apply(
+        &project,
+        "review-chain:current",
+        add_review(ReviewKind::Technical),
+    );
+    let replacement = project.reviews[1].id;
+    let supersede = Change::SupersedeClaimReview {
+        review_id: old_id,
+        replacement_review_id: replacement,
+    };
+    let rejected = service.apply(
+        project.id,
+        &project.stamp(),
+        "review-chain:unresolved",
+        &supersede,
+    );
+    assert!(
+        rejected
+            .unwrap_err()
+            .to_string()
+            .contains("same review scope")
+    );
+    assert_eq!(service.project(project.id).unwrap(), project);
+    project = apply(&project, "review-chain:resolve-v2", resolve(replacement));
+    let cut = Change::ApplyOtioOwnerCutReview {
+        review: Box::new(review(&project)),
+    };
+    assert!(
+        service
+            .apply(
+                project.id,
+                &project.stamp(),
+                "review-chain:blocked-cut",
+                &cut
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("unresolved project review")
+    );
+    let before = project.reviews.clone();
+    project = apply(&project, "review-chain:supersede", supersede);
+    let mut retained = before;
+    retained[0].status = ReviewStatus::Dismissed;
+    retained[0].superseded_by = Some(replacement);
+    assert_eq!(project.reviews, retained);
+    let cut = Change::ApplyOtioOwnerCutReview {
+        review: Box::new(review(&project)),
+    };
+    project = apply(&project, "review-chain:reviewed-cut", cut);
+    assert_eq!(project.reviews[0], retained[0]);
+    drop(service);
+    let reopened = StudioService::open(&db).unwrap();
+    assert_eq!(reopened.project(project.id).unwrap(), project);
+}
+
+#[test]
 fn one_owner_authorized_review_commits_both_cut_operations_with_one_sqlite_cas() {
     let temp = tempfile::tempdir().unwrap();
     let db = temp.path().join("owner-reviewed-otio.sqlite3");
