@@ -29,6 +29,7 @@ import { applyProductionDesignChange, emptyProductionDesign, sameValue, validate
 import { savedDeliveryRecipe, validateDeliveryRecipe } from "./deliveryRecipe";
 import { acceptNativeWindowReceipt, createNativeWindowIntent, type NativeWindowIntent, type NativeWindowReceipt } from "./nativeWindowPreview";
 import { validateBrandGovernance } from "./brandGovernance";
+import { validateVisualLayoutTokens } from "./visualLayout";
 import { validatedSfxCueUpsert, validateSfxProject } from "./semanticSfx";
 import { applyEvaluatorChange, validateEvaluatorState } from "./creativeEvaluator";
 import { applyDistillationChange, validateDistillations } from "./componentDistillation";
@@ -2949,7 +2950,9 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     }
     case "set_visual_language":
       assertUnlocked(next, projectResource(next), ["style"]);
+      validateVisualLayoutTokens(change.visual_language.layout_tokens);
       next.visual_language = structuredClone(change.visual_language);
+      if (next.visual_language.layout_tokens?.length === 0) delete next.visual_language.layout_tokens;
       break;
     case "add_proposal_set": {
       const set = change.proposal_set;

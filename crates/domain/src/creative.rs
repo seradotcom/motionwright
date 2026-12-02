@@ -490,6 +490,8 @@ pub struct VisualLanguage {
     pub name: String,
     pub palette: Vec<VisualToken>,
     pub type_tokens: Vec<VisualToken>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layout_tokens: Vec<VisualToken>,
     pub motion_grammar: Vec<MotionVerb>,
     pub anti_slop_rules: Vec<String>,
     pub fonts: Vec<FontRight>,
@@ -511,6 +513,7 @@ impl Default for VisualLanguage {
                 },
             ],
             type_tokens: vec![],
+            layout_tokens: vec![],
             motion_grammar: vec![],
             anti_slop_rules: vec![],
             fonts: vec![],
@@ -528,6 +531,7 @@ impl VisualLanguage {
         nonempty_bounded_text(&self.name, 256, "visual-language name")?;
         if self.palette.len() > 256
             || self.type_tokens.len() > 256
+            || self.layout_tokens.len() > 256
             || self.motion_grammar.len() > 128
             || self.anti_slop_rules.len() > 512
             || self.fonts.len() > 128
@@ -538,6 +542,26 @@ impl VisualLanguage {
         }
         for token in self.palette.iter().chain(&self.type_tokens) {
             token.validate()?;
+        }
+        let mut roles = HashSet::new();
+        for token in &self.layout_tokens {
+            token.validate()?;
+            if !roles.insert(&token.name) {
+                return Err(DomainError::Invalid(
+                    "layout role names must be unique".into(),
+                ));
+            }
+            if token.name == "safe-area-inset"
+                && !token.value.strip_suffix('%').is_some_and(|value| {
+                    value
+                        .parse::<u8>()
+                        .is_ok_and(|percent| percent < 50 && percent.to_string() == value)
+                })
+            {
+                return Err(DomainError::Invalid(
+                    "safe-area-inset must be a whole percentage from 0% to 49%".into(),
+                ));
+            }
         }
         for verb in &self.motion_grammar {
             verb.validate()?;
@@ -901,6 +925,56 @@ fn bounded_list(values: &[String], max_items: usize, max_item: usize, field: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visual_layout_roles_are_optional_and_validate_named_insets() {
+        let original = VisualLanguage::default();
+        let wire = serde_json::to_value(&original).unwrap();
+        assert!(wire.get("layout_tokens").is_none());
+        assert_eq!(
+            serde_json::from_value::<VisualLanguage>(wire).unwrap(),
+            original
+        );
+
+        let mut updated = original;
+        updated.version += 1;
+        updated.layout_tokens = vec![
+            VisualToken {
+                name: "safe-area-inset".into(),
+                value: "12%".into(),
+            },
+            VisualToken {
+                name: "title-gutter".into(),
+                value: "36 px".into(),
+            },
+        ];
+        updated.validate().unwrap();
+        let bytes = serde_json::to_vec(&updated).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<VisualLanguage>(&bytes).unwrap(),
+            updated
+        );
+
+        for invalid in ["50%", "1.5%", "08%", "12%\n", "NaN%"] {
+            let mut invalid_style = updated.clone();
+            invalid_style.layout_tokens[0].value = invalid.into();
+            assert!(
+                invalid_style
+                    .validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("safe-area-inset")
+            );
+        }
+        updated.layout_tokens[1].name = "safe-area-inset".into();
+        assert!(
+            updated
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("unique")
+        );
+    }
 
     #[test]
     fn measured_audio_rejects_fabricated_hash_shape() {

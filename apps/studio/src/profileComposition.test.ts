@@ -106,6 +106,24 @@ describe("responsive procedural composition in the existing profile path", () =>
     expect(sample.nodes[0].x).toBeLessThan(0);
     expect(p).toEqual(source);
   });
+  it("uses the saved visual layout inset across output aspects without changing geometry", () => {
+    const project = base(), scene = project.scenes[0];
+    const original = fixtureProject.scenes.flatMap(candidate => candidate.nodes).find(node => node.kind === "text")!;
+    const node = { ...structuredClone(original), x: 120, y: 260, width: 220, height: 200,
+      parent_id: null, opacity: 1, rotation_deg: 0, relations: [], keyframes: [] };
+    scene.nodes = [node];
+    for (const [width, height] of [[1920, 1080], [1080, 1080], [1080, 1920]]) {
+      const target = profile(project, width, height);
+      const original = sampleProfileLayout(project, scene, target, 0);
+      const saved = { ...project, visual_language: { ...project.visual_language,
+        layout_tokens: [{ name: "safe-area-inset", value: "12%" }] } };
+      const study = sampleProfileLayout(saved, scene, target, 0);
+      expect(original.boundaryIssues).toEqual([]);
+      expect(study.boundaryIssues).toEqual([node.name + ": sampled geometry crosses the saved 12% layout inset."]);
+      expect(study.nodes).toEqual(original.nodes);
+    }
+    expect(node.x).toBe(120);
+  });
   it("reports authored localized line height overflow inside the safe area and admits the exact edge", async () => {
     const p = base(), scene = p.scenes[0];
     const original = fixtureProject.scenes.flatMap(candidate => candidate.nodes).find(node => node.kind === "text")!;

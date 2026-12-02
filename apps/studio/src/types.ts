@@ -342,6 +342,7 @@ export type RightsStatus = "cleared" | "restricted" | "unknown";
 export interface FontRight { family: string; source: string; rights_status: RightsStatus; }
 export interface VisualLanguage {
   version: number; name: string; palette: VisualToken[]; type_tokens: VisualToken[];
+  layout_tokens?: VisualToken[];
   motion_grammar: MotionVerb[]; anti_slop_rules: string[]; fonts: FontRight[];
 }
 export type ProposalScope =

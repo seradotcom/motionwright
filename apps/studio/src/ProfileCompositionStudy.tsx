@@ -35,6 +35,10 @@ export default function ProfileCompositionStudy({ project, scene, profile, time,
         <CompositionStudy nodes={sampled.nodes} width={profile.width} height={profile.height} time={0}
           background={canvasBackground(project.visual_language.palette)} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={resolvedProfileTextOverrides(sampled.nodes,profile)} label={label}/>
       </div>
+      {!!project.visual_language.layout_tokens?.length && <details className="production-help">
+        <summary>Saved layout tokens · v{project.visual_language.version}</summary>
+        <dl>{project.visual_language.layout_tokens.map(({ name, value }) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      </details>}
       {sampled.boundaryIssues.length > 0 && <div className="production-error" role="status" aria-label={label + " boundary warnings"}>
         <p>{sampled.boundaryIssues.length} sampled object bounds need review. Geometry has not been shrunk or clamped.</p>
         <ul>{sampled.boundaryIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>

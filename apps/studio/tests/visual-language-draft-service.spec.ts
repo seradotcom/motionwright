@@ -441,9 +441,16 @@ test("an empty motion-duration input stays raw and cannot silently become a save
 test("visual input survives a real process restart and remains editable after a second reopen", async ({ page }, info) => scenario(page, info, async proof => {
   const name = "Visual draft surviving closed SQLite and browser reload";
   const color = "#365C46";
-  proof.intentions.push({ before_revision: proof.initial.revision, name, palette_value_1: color, committed: false });
+  const role = { name: "safe-area-inset", value: "12%" };
+  const layoutIndex = (proof.initial.visual_language.layout_tokens?.length ?? 0) + 1;
+  const layoutName = field(page, "Layout tokens name " + layoutIndex);
+  const layoutValue = field(page, "Layout tokens value " + layoutIndex);
+  proof.intentions.push({ before_revision: proof.initial.revision, name, palette_value_1: color, layout: role, committed: false });
   await field(page, "Visual system name").fill(name);
   await field(page, "Palette tokens value 1").fill(color);
+  await panel(page).getByRole("button", { name: "Add layout tokens", exact: true }).click();
+  await layoutName.fill(role.name);
+  await layoutValue.fill(role.value);
   const beforeClose = await checkpoint(proof, "complete oracle before first process close");
   await proof.service.close(); await proof.service.start();
   expect(await proof.service.project(proof.initial.id)).toEqual(beforeClose.project);
@@ -452,8 +459,12 @@ test("visual input survives a real process restart and remains editable after a 
   await page.reload(); await openCanvas(page);
   await expect(field(page, "Visual system name")).toHaveValue(name);
   await expect(field(page, "Palette tokens value 1")).toHaveValue(color);
+  await expect(layoutName).toHaveValue(role.name);
+  await expect(layoutValue).toHaveValue(role.value);
   await panel(page).getByRole("button", { name: "Commit visual system", exact: true }).click();
   const saved = await currentAfterUi(proof, proof.initial.revision + 1, "new explicit edit after reopening");
+  expect(saved.visual_language.version).toBe(proof.initial.visual_language.version + 1);
+  expect(saved.visual_language.layout_tokens).toEqual([...(proof.initial.visual_language.layout_tokens ?? []), role]);
   expect(saved.visual_language.name).toBe(name);
   expect(saved.visual_language.palette[0].value).toBe(color);
   const savedOracle = await checkpoint(proof, "complete oracle before second process close");
@@ -463,6 +474,8 @@ test("visual input survives a real process restart and remains editable after a 
   await page.reload(); await openCanvas(page);
   await expect(field(page, "Visual system name")).toHaveValue(name);
   await expect(field(page, "Palette tokens value 1")).toHaveValue(color);
+  await expect(layoutName).toHaveValue(role.name);
+  await expect(layoutValue).toHaveValue(role.value);
   proof.observations.push({ second_process_restart: true, project_id: saved.id, revision: saved.revision });
 }));
 
