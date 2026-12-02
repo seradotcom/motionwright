@@ -31,6 +31,7 @@ export const audioFieldLabels: Record<string, string> = {
   voiceGain: "Voice gain dB", musicGain: "Music gain dB", targetLufs: "Target LUFS",
   targetPeak: "Target true peak dBFS", start: "Start", end: "End", speaker: "Speaker",
   text: "Transcript", emphasis: "Caption emphasis", at: "Cue time", label: "Cue label", trackId: "Active voice",
+  sourceSegmentId: "Transcript anchor",
 };
 export const audioGroupName = (group: AudioDraftGroup) => group.kind === "active-voice" ? "Active voice" : group.kind === "mix" ? "Mix intent"
   : group.kind === "new-transcript" ? "New transcript" : group.kind === "new-cue" ? "New cue"
@@ -38,7 +39,7 @@ export const audioGroupName = (group: AudioDraftGroup) => group.kind === "active
 export const audioFields = (group: AudioDraftGroup): string[] => group.kind === "active-voice" ? ["trackId"] : group.kind === "mix"
   ? ["voiceGain", "musicGain", "targetLufs", "targetPeak"]
   : group.kind === "transcript" || group.kind === "new-transcript" ? ["start", "end", "speaker", "text", "emphasis"]
-  : ["at", "label"];
+  : ["at", "label", "sourceSegmentId"];
 export const audioDraftScope = (project: Project, group: AudioDraftGroup) =>
   JSON.stringify([project.id, project.generation, project.active_branch, group]);
 const seconds = (time: RationalTime) => String(Number(time.num) / Number(time.den));
@@ -57,7 +58,7 @@ export function audioCanonicalFields(project: Project, group: AudioDraftGroup): 
       emphasis: encodeTranscriptEmphasis(validateTranscriptEmphasis(segment.text, segment.emphasis)) } : null;
   }
   const cue = project.audio.cues.find(item => group.kind === "cue" && item.id === group.id);
-  return cue ? { at: seconds(cue.at), label: cue.label } : null;
+  return cue ? { at: seconds(cue.at), label: cue.label, sourceSegmentId: cue.source_segment_id ?? "" } : null;
 }
 export function parseAudioNumber(raw: string): number {
   const value = raw.trim();
@@ -69,6 +70,7 @@ function comparable(field: string, raw: string): string {
     try { return JSON.stringify(raw.trim() ? JSON.parse(raw) : []); } catch { return "invalid:" + raw; }
   }
   if (["text", "speaker", "label", "trackId"].includes(field)) return raw.trim();
+  if (field === "sourceSegmentId") return raw;
   if (["targetLufs", "targetPeak"].includes(field) && !raw.trim()) return "";
   try {
     const value = parseAudioNumber(raw);
@@ -180,9 +182,12 @@ export function prepareAudioSubmission(input: AudioDraft, project: Project): Aud
   } else {
     const old = group.kind === "cue" ? project.audio.cues.find(cue => cue.id === group.id)! : null;
     if (!old && project.audio.cues.some(cue => cue.id === draft.creationId)) throw new Error("The pending cue already exists in the saved project. Review that cue; this draft cannot silently overwrite it.");
+    const anchor = raw.sourceSegmentId || null;
+    if (anchor !== null && (!uuid.test(anchor) || !project.audio.transcript.some(segment => segment.id === anchor)))
+      throw new Error("The transcript anchor is no longer saved in this project. Choose a saved segment or clear the anchor.");
     change = { type: "upsert_audio_cue", cue: { id: old?.id ?? draft.creationId,
       at: old && !audioFieldHasInput(draft.fields.at) ? structuredClone(old.at) : authoredTime(raw.at),
-      label: bounded(raw.label, 512, true, "Cue label"), source_segment_id: old?.source_segment_id ?? null, evidence: "manual" } };
+      label: bounded(raw.label, 512, true, "Cue label"), source_segment_id: anchor, evidence: "manual" } };
   }
   return { scope: draft.scope, revision: project.revision, raw, change,
     ...(group.kind === "active-voice" ? { selection: { intentId: crypto.randomUUID(), outcome: "UNKNOWN" as const, diagnostic: null } } : {}) };
@@ -266,7 +271,9 @@ function validateStoredAudioAttempt(attempt: AudioSubmission, group: AudioDraftG
     const cue = change.cue;
     if (cue.id !== (group.kind === "cue" ? group.id : creationId) || !uuid.test(cue.id) || !validStoredAudioTime(cue.at)
       || typeof cue.label !== "string" || !cue.label.trim() || bytes(cue.label) > 512
-      || (cue.source_segment_id !== null && !uuid.test(cue.source_segment_id)) || cue.evidence !== "manual") throw new Error("Invalid stored cue values.");
+      || (cue.source_segment_id !== null && (typeof cue.source_segment_id !== "string" || !uuid.test(cue.source_segment_id)))
+      || cue.evidence !== "manual" || attempt.raw.sourceSegmentId !== (cue.source_segment_id ?? ""))
+      throw new Error("Invalid stored cue values.");
   }
 }
 export function decodeAudioRecovery(raw: string, scope: string, group: AudioDraftGroup, writer: string): AudioRecovery {
@@ -285,6 +292,18 @@ export function decodeAudioRecovery(raw: string, scope: string, group: AudioDraf
       throw new Error("Invalid legacy caption recovery.");
     draft.fields.emphasis = { raw: "", base: "", baseRevision: draft.fields.text?.baseRevision };
     if (draft.awaiting) draft.awaiting.raw.emphasis = "";
+  }
+  // Old cue editors could not change the link. Keep it neutral for draft
+  // reconciliation; a pending readback retains the exact link it submitted.
+  if ((group.kind === "cue" || group.kind === "new-cue") && draft?.fields
+    && Object.keys(draft.fields).sort().join() === "at,label") {
+    const pending = draft.awaiting;
+    if (pending && (pending.change?.type !== "upsert_audio_cue" || !pending.raw
+      || Object.keys(pending.raw).sort().join() !== "at,label"))
+      throw new Error("Invalid legacy cue recovery.");
+    const anchor = pending?.change.type === "upsert_audio_cue" ? pending.change.cue?.source_segment_id ?? "" : "";
+    draft.fields.sourceSegmentId = { raw: anchor, base: anchor, baseRevision: draft.fields.at?.baseRevision };
+    if (pending) pending.raw.sourceSegmentId = anchor;
   }
   if (!draft || draft.schema !== "motionwright.audio-draft/1" || draft.scope !== scope || !uuid.test(draft.creationId)
     || JSON.stringify(draft.group) !== JSON.stringify(group) || !draft.fields || Object.keys(draft.fields).sort().join() !== [...keys].sort().join()) throw new Error("Invalid audio recovery scope or fields.");

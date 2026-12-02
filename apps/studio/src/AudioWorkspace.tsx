@@ -246,8 +246,9 @@ function AudioDraftFeedback({ editor, group, fieldId }: { editor: AudioEditor; g
   </div>;
 }
 
-function TranscriptRow({ segment, project, commit, playhead, onSeek }: {
-  segment: TranscriptSegment; project: Project; commit: Commit; playhead: number; onSeek: (seconds: number) => void;
+function TranscriptRow({ segment, project, commit, playhead, onSeek, referencedByCue }: {
+  segment: TranscriptSegment; project: Project; commit: Commit; playhead: number;
+  onSeek: (seconds: number) => void; referencedByCue: boolean;
 }) {
   const group: AudioDraftGroup = { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id };
   const editor = useAudioEditor(project, group, commit);
@@ -265,12 +266,55 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek }: {
     <div className="audio-row-actions">
       <button type="button" className="icon-action" title="Seek project timeline to transcript start" aria-label={"Seek to transcript at " + secondsLabel(segment.start)} onClick={() => onSeek(valueOf(segment.start))}><LocateFixed size={14}/></button>
       <button type="button" className="icon-action" title="Save transcript segment as explicit manual alignment" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
-      <button type="button" className="icon-action" title="Remove transcript segment" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_transcript_segment", segment_id: segment.id })}><Trash2 size={14}/></button>
+      <button type="button" className="icon-action" title="Remove transcript segment"
+        disabled={editor.locked || editor.pending || editor.blocked || referencedByCue}
+        aria-describedby={referencedByCue ? fieldId("removal-reason") : undefined}
+        onClick={() => void editor.remove({ type: "remove_transcript_segment", segment_id: segment.id })}><Trash2 size={14}/></button>
     </div>
+    {referencedByCue && <p id={fieldId("removal-reason")} className="semantic-footnote" style={{ gridColumn: "1 / -1" }}>
+      Move or unlink the cues anchored to this segment before removing it.
+    </p>}
     <TranscriptEmphasisEditor id={fieldId("emphasis")} text={editor.fields.text.raw} raw={editor.fields.emphasis.raw}
       disabled={editor.sourceProtected} onChange={raw => editor.edit("emphasis", raw)}/>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
   </div>;
+}
+
+function CueTranscriptAnchor({ project, editor, id, label }: {
+  project: Project; editor: AudioEditor; id: string; label: string;
+}) {
+  const [open, setOpen] = useState(false), [search, setSearch] = useState("");
+  const anchor = editor.fields.sourceSegmentId.raw;
+  const transcript = project.audio.transcript;
+  const candidates: TranscriptSegment[] = [];
+  const limit = 32;
+  const current = open && anchor ? transcript.find(segment => segment.id === anchor) : undefined;
+  if (open) {
+    const query = search.trim().toLowerCase();
+    for (const segment of transcript) {
+      if (segment.id === anchor || (query && !segment.id.includes(query) && !segment.text.toLowerCase().includes(query))) continue;
+      candidates.push(segment);
+      if (candidates.length === limit) break;
+    }
+  }
+  return <details className="audio-cue-anchor" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Transcript anchor</summary>
+    {open && <>
+      {transcript.length > limit && <label>Search transcript segments
+        <input type="search" value={search} onChange={event => setSearch(event.target.value)}/>
+      </label>}
+      <select id={id} aria-label={label} value={anchor} disabled={editor.sourceProtected}
+        aria-invalid={editor.conflicts.some(conflict => conflict.field === "sourceSegmentId")}
+        onChange={event => editor.edit("sourceSegmentId", event.target.value)}>
+        <option value="">No transcript anchor</option>
+        {anchor && !current && <option value={anchor} disabled>Saved segment unavailable</option>}
+        {[...(current ? [current] : []), ...candidates].map(segment =>
+          <option key={segment.id} value={segment.id}>
+            {segment.text.trim().slice(0, 96) + " · " + secondsLabel(segment.start) + " · " + segment.id.slice(-8)}
+          </option>)}
+      </select>
+    </>}
+  </details>;
 }
 
 function CueRow({ cue, project, commit, playhead, onSeek }: {
@@ -286,6 +330,7 @@ function CueRow({ cue, project, commit, playhead, onSeek }: {
     <button type="button" className="icon-action" title="Seek project timeline to cue" aria-label={"Seek to cue " + cue.label} onClick={() => onSeek(valueOf(cue.at))}><LocateFixed size={14}/></button>
     <button type="button" className="icon-action" title="Save cue" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
     <button type="button" className="icon-action" title="Remove cue" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_audio_cue", cue_id: cue.id })}><Trash2 size={14}/></button>
+    <CueTranscriptAnchor project={project} editor={editor} id={fieldId("sourceSegmentId")} label={"Cue transcript anchor " + cue.id}/>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
   </div>;
 }
@@ -313,6 +358,7 @@ function NewCue({ project, commit }: { project: Project; commit: Commit }) {
     <input id={fieldId("at")} aria-label="New cue time" disabled={editor.sourceProtected} value={editor.fields.at.raw} inputMode="decimal" placeholder="time s" onChange={event => editor.edit("at", event.target.value)}/>
     <input id={fieldId("label")} aria-label="New cue label" disabled={editor.sourceProtected} value={editor.fields.label.raw} maxLength={512} placeholder="Cue label" onChange={event => editor.edit("label", event.target.value)}/>
     <button type="button" className="button" disabled={!editor.canSave} onClick={() => void editor.save()}><Plus size={14}/> Add cue</button>
+    <CueTranscriptAnchor project={project} editor={editor} id={fieldId("sourceSegmentId")} label="New cue transcript anchor"/>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
   </div>;
 }
@@ -426,6 +472,7 @@ function AudioWorkspaceEditor({
   const sourceLocked = !!project.production_design?.narration_take_lock;
   const activeId = project.audio.active_voice_track_id;
   const active = project.audio.voice_tracks.find((track) => track.id === activeId) ?? null;
+  const anchoredSegmentIds = useMemo(() => new Set(project.audio.cues.map(cue => cue.source_segment_id)), [project.audio.cues]);
   const activeSegments = useMemo(
     () => project.audio.transcript
       .filter((segment) => segment.voice_track_id === activeId)
@@ -664,7 +711,10 @@ function AudioWorkspaceEditor({
               <div><strong tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong><span>Saving edited timing records manual evidence.</span></div>
               <span className="mono">{active ? "take:" + active.id.slice(0, 8) : "no-active-take"}</span>
             </header>
-            {activeSegments.map(segment => <TranscriptRow key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })} segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
+            {activeSegments.map(segment => <TranscriptRow
+              key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })}
+              segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}
+              referencedByCue={anchoredSegmentIds.has(segment.id)}/>)}
             <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>
           </section>
 
