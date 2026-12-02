@@ -147,6 +147,20 @@ test("actual editorial reorder preserves UUIDs, unaffected relationships and sce
     for (const binding of bindings) initial = await service.apply(initial,
       narrativeEditChange(initial, { kind: "upsert_binding", binding }));
     const before = applies(service).length; observations.initial = initial; await attach(page, service, initial);
+    const grantsBeforeCycle = calls(service, "issue_effect_grant").length;
+    const relationReason = page.getByLabel("Editorial relationship reason", {exact:true});
+    await page.locator("label").filter({hasText:/^Relation source beat/}).getByRole("combobox").selectOption(ids[1]);
+    await page.locator("label").filter({hasText:/^Relation target beat/}).getByRole("combobox").selectOption(ids[0]);
+    await relationReason.fill("Unsubmitted cycle draft");
+    await button(page, "Save editorial relationship").click();
+    const cycleError = page.getByRole("alert").filter({hasText:"Editorial relation cycle"});
+    await expect(cycleError).toContainText(changed.id);
+    await expect(relationReason).toHaveValue("Unsubmitted cycle draft");
+    await expect(unknown(page)).toHaveCount(0);
+    expect(calls(service,"issue_effect_grant")).toHaveLength(grantsBeforeCycle);
+    expect(applies(service)).toHaveLength(before);
+    expect(await service.project(initial.id)).toEqual(initial);
+
     await button(page, "Move editorial beat " + names[0] + " later").click();
     await expect(page.getByRole("region", { name: "Editorial narrative editor", exact: true })).toContainText("1 declared relationships change");
     expect(applies(service)).toHaveLength(before);
