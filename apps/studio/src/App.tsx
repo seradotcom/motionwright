@@ -38,6 +38,7 @@ import {
   CircleDashed,
   Clock3,
   Columns3,
+  Ellipsis,
   File,
   FileArchive,
   FileOutput,
@@ -71,7 +72,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
 import { canvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
@@ -1943,6 +1944,75 @@ function ProjectRailResizeHandle({ width, onPreview, onResize }: {
     }} />;
 }
 
+function ProjectSceneOrder({ scene, index, count, commit }: {
+  scene: Scene;
+  index: number;
+  count: number;
+  commit: (change: Change) => Promise<void>;
+}) {
+  const actionsId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const inFlight = useRef(false);
+  const restoreFocus = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (moving) return;
+    const target = restoreFocus.current;
+    restoreFocus.current = null;
+    if (!target?.isConnected) return;
+    const { activeElement, body } = target.ownerDocument;
+    if (activeElement === target || activeElement === body) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [moving]);
+
+  async function move(target: HTMLButtonElement, toIndex: number) {
+    if (inFlight.current || toIndex < 0 || toIndex >= count) return;
+    inFlight.current = true;
+    restoreFocus.current = target;
+    setMoving(true);
+    setError(null);
+    try {
+      await commit({ type: "move_scene", scene_id: scene.id, to_index: toIndex });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      inFlight.current = false;
+      setMoving(false);
+    }
+  }
+
+  return <div className="rail-scene-order" onKeyDown={event => {
+    if (event.key !== "Escape" || !open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    trigger.current?.focus();
+  }}>
+    <button className="plain-icon rail-scene-options" type="button" ref={trigger}
+      aria-label={"Scene options for " + scene.name} title="Scene options"
+      aria-expanded={open} aria-controls={open ? actionsId : undefined} onClick={() => setOpen(!open)}>
+      <Ellipsis size={17} aria-hidden="true" />
+    </button>
+    {open && <div className="rail-scene-order-actions" role="group" aria-label="Scene order" id={actionsId}>
+      <button type="button" className="button compact" aria-disabled={moving || index === 0}
+        onClick={event => void move(event.currentTarget, index - 1)}>
+        <ChevronUp size={14} aria-hidden="true" /> Move earlier
+      </button>
+      <button type="button" className="button compact" aria-disabled={moving || index === count - 1}
+        onClick={event => void move(event.currentTarget, index + 1)}>
+        <ChevronDown size={14} aria-hidden="true" /> Move later
+      </button>
+      <p className="sr-only" role="status">{moving ? "Moving scene…" : "Scene " + (index + 1) + " of " + count}</p>
+      {error && <p className="asset-import-error" role="alert">{error}</p>}
+    </div>}
+  </div>;
+}
+
 function ProjectRail({
   project,
   describedAssets,
@@ -2046,10 +2116,11 @@ function ProjectRail({
       <div className="rail-section">
         <div className="rail-section-title">
           <span>Scenes</span>
-          <button type="button" className="plain-icon" aria-label={addingScene ? "Cancel adding scene" : "Add scene"}
+          {(project.scenes.length > 0 || addingScene) && <button type="button" className="plain-icon"
+            aria-label={addingScene ? "Cancel adding scene" : "Add scene"}
             disabled={sceneBusy} onClick={() => { onSceneFormChange(!addingScene); setSceneError(null); }}>
             {addingScene ? <X size={14} /> : <Plus size={14} />}
-          </button>
+          </button>}
         </div>
         {addingScene && (
           <form
@@ -2079,10 +2150,15 @@ function ProjectRail({
             {sceneError && <span className="asset-import-error" role="alert">{sceneError}</span>}
           </form>
         )}
+        {project.scenes.length === 0 && !addingScene && <div className="rail-empty-scene">
+          <p>No scenes yet</p>
+          <button className="button compact" type="button" onClick={() => onSceneFormChange(true)}>
+            <Plus size={14} aria-hidden="true" /> Add scene
+          </button>
+        </div>}
         <div className="tree-list" ref={sceneList}>
-          {listedScenes.map(({ scene, canPreview }) => (
+          {listedScenes.map(({ scene, canPreview }) => <div className="rail-scene-item" key={scene.id}>
             <button
-              key={scene.id}
               type="button"
               className={"tree-row " + (selectedSceneId === scene.id ? "selected" : "")}
               aria-pressed={selectedSceneId === scene.id}
@@ -2098,27 +2174,11 @@ function ProjectRail({
               </span>
               <span className={"scene-state-dot state-" + scene.status} />
             </button>
-          ))}
+            {!searchResults.active && selectedSceneId === scene.id && project.scenes.length > 1 &&
+              <ProjectSceneOrder key={assetScope} scene={scene} index={selectedIndex}
+                count={project.scenes.length} commit={commitRequired} />}
+          </div>)}
         </div>
-        {!searchResults.active && selectedSceneId && project.scenes.length > 1 && (
-          <div className="rail-reorder">
-            <span>Order</span>
-            <IconButton
-              label="Move selected scene earlier"
-              disabled={selectedIndex <= 0}
-              onClick={() => commit({ type: "move_scene", scene_id: selectedSceneId, to_index: selectedIndex - 1 })}
-            >
-              <ChevronUp size={14} />
-            </IconButton>
-            <IconButton
-              label="Move selected scene later"
-              disabled={selectedIndex < 0 || selectedIndex >= project.scenes.length - 1}
-              onClick={() => commit({ type: "move_scene", scene_id: selectedSceneId, to_index: selectedIndex + 1 })}
-            >
-              <ChevronDown size={14} />
-            </IconButton>
-          </div>
-        )}
       </div>
 
       <div className="rail-section">

@@ -1344,20 +1344,76 @@ kbd {
   padding: 0 8px 7px;
 }
 
-.rail-reorder {
-  min-height: 32px;
-  margin: 4px 8px 0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding-left: 5px;
-  border-top: 1px solid var(--border-soft);
-  color: var(--dim);
-  font-size: 10px;
+.rail-empty-scene {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  padding: 0 12px 10px;
 }
 
-.rail-reorder span {
-  flex: 1;
+.rail-empty-scene p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.rail-scene-item {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.rail-scene-item:has(.rail-scene-order) > .tree-row {
+  padding-inline-end: 52px;
+}
+
+.rail-scene-options.plain-icon {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 6px;
+  width: 44px;
+  height: 44px;
+}
+
+.rail-scene-options[aria-expanded="true"] {
+  color: var(--text);
+}
+
+.rail-scene-order-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr));
+  gap: 2px;
+  margin: 3px 6px 5px;
+  padding: 4px;
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.rail-scene-order-actions .button {
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+}
+
+.rail-scene-order-actions .button[aria-disabled="true"] {
+  color: var(--disabled-ink);
+  cursor: default;
+}
+
+.rail-scene-order-actions .button:not([aria-disabled="true"]):hover {
+  background: var(--surface-3);
+}
+
+.rail-scene-order-actions p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@media (max-width: 660px) {
+  .rail-scene-order-actions .button.compact,
+  .rail-empty-scene .button.compact {
+    min-block-size: 44px;
+  }
 }
 
 .center-stack,
