@@ -196,6 +196,7 @@ for (const field of ["premise", "objective"] as const) {
 
 for (const mode of ["unrelated", "committed"] as const) {
   test(`an uncertain Narrative ${mode} outcome survives reload and is reviewed before a separate intent`, async ({ page }, info) => {
+    if (mode === "committed") await page.setViewportSize({ width: 390, height: 844 });
     const service = await setup(page, info), peers: ScopedChangeService[] = [], observations: Record<string, unknown> = { mode };
     const original = service.invoke.bind(service);
     let final: Project | undefined, primary: Failure | undefined;
@@ -230,18 +231,37 @@ for (const mode of ["unrelated", "committed"] as const) {
       await expect(button(page, "Commit premise")).toBeDisabled();
       expect(applies(service)).toHaveLength(1);
       const historyReads = requests(service, "project_history").length;
-      await button(page, "Read saved premise and history").click();
+      const readReview = button(page, "Read saved premise and history");
+      await readReview.focus();
+      await page.keyboard.press("Enter");
       const review = page.getByRole("region", { name: "Saved premise outcome review", exact: true });
+      await expect(review.getByRole("heading", { name: "Saved premise outcome review", exact: true })).toBeFocused();
       await expect(review).toContainText("Read saved revision r" + saved.revision);
       await expect(review).toContainText("does not identify or acknowledge the earlier request");
+      if (mode === "committed") {
+        expect(await review.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+        await expect(review.getByText("Saved now", { exact: true })).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole("region", { name: "Narrative premise conflict", exact: true })).toHaveCount(0);
+        await page.screenshot({ path: info.outputPath("narrative-outcome-review-390.png") });
+      }
       expect(requests(service, "project_history").length).toBeGreaterThan(historyReads);
-      await button(page, "Keep earlier premise attempt and continue editing").click();
+      const resume = button(page, "Keep earlier premise attempt and continue editing");
+      await resume.focus();
+      await page.keyboard.press("Enter");
       await expect(unconfirmed(page)).toHaveCount(0); await expect(premise(page)).toHaveValue(later);
+      if (mode === "committed") {
+        await expect(page.getByRole("heading", { name: "Review overlapping premise changes", exact: true })).toBeFocused();
+      } else {
+        await expect(premise(page)).toBeFocused();
+      }
       expect(await page.evaluate(key => localStorage.getItem(key), earlier.key)).toBe(earlier.raw);
       expect(await peer.project(initial.id)).toEqual(saved);
       expect(await peer.history(initial.id, initial.revision)).toEqual(journal);
       expect(applies(service)).toHaveLength(1);
-      if (mode === "committed") await button(page, "Keep my draft Narrative premise").click();
+      if (mode === "committed") {
+        await button(page, "Keep my draft Narrative premise").press("Enter");
+        await expect(premise(page)).toBeFocused();
+      }
       await button(page, "Commit premise").click(); await revision(page, saved.revision + 1);
       final = await service.project(initial.id);
       expect(final.narrative.premise).toBe(later); expect(final.title).toBe(saved.title);
@@ -303,9 +323,12 @@ test("a real objective validation refusal preserves both fields until fresh revi
     await page.reload(); await openNarrative(page);
     await expect(objective(page)).toHaveValue(invalid); await expect(premise(page)).toHaveValue(unrelated);
     await expect(button(page, "Commit objective")).toBeDisabled();
-    await button(page, "Read saved objective and history").click();
-    await expect(page.getByRole("region", { name: "Saved objective outcome review", exact: true })).toContainText("0 consecutive history records");
-    await button(page, "Keep earlier objective attempt and continue editing").click();
+    await button(page, "Read saved objective and history").press("Enter");
+    const objectiveReview = page.getByRole("region", { name: "Saved objective outcome review", exact: true });
+    await expect(objectiveReview.getByRole("heading", { name: "Saved objective outcome review", exact: true })).toBeFocused();
+    await expect(objectiveReview).toContainText("0 consecutive history records");
+    await button(page, "Keep earlier objective attempt and continue editing").press("Enter");
+    await expect(objective(page)).toBeFocused();
     await objective(page).fill("A corrected scene objective within the real domain limit");
     await button(page, "Commit objective").click(); await revision(page, initial.revision + 1);
     final = await service.project(initial.id);

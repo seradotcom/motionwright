@@ -368,7 +368,7 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
   const renderReviewedField = ({ field, sent, saved }: (typeof reviewedFields)[number]) => (
     <div className="brief-outcome-field" key={field}>
       <h4>{BRIEF_FIELD_LABELS[field]}</h4>
-      <dl className="brief-compare-values">
+      <dl className="editor-compare-values">
         <div><dt>Submitted</dt><dd>{sent || "(empty)"}</dd></div>
         <div><dt>Saved now</dt><dd>{saved || "(empty)"}</dd></div>
       </dl>
@@ -393,7 +393,7 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
       <strong>Unconfirmed Brief change from r{draft.pending.revision}</strong>
       <p>Read the saved Brief before sending another change. The submitted values and your later draft remain available.</p>
       {draft.pending.diagnostic && <p role="status">{draft.pending.diagnostic}</p>}
-      <div className="brief-review-actions">
+      <div className="editor-review-actions">
         <button className="button compact" type="button" disabled={pending} aria-disabled={reviewingOutcome}
           onClick={event => void inspectOutcome(event.currentTarget)}>
           {reviewingOutcome ? "Reading saved Brief…" : "Read saved Brief and history"}
@@ -401,7 +401,7 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
         <button className="button compact" type="button" disabled={pending || reviewingOutcome}
           onClick={() => window.location.reload()}>Reload to inspect saved Brief revision</button>
       </div>
-      {outcomeReview && <section className="brief-outcome-review" aria-label="Saved Brief outcome review">
+      {outcomeReview && <section className="editor-outcome-review" aria-label="Saved Brief outcome review">
         <h3 ref={outcomeHeading} tabIndex={-1}>Saved Brief outcome review</h3>
         <p>Read saved revision r{outcomeReview.project.revision} and {outcomeReview.events.length} consecutive history {outcomeReview.events.length === 1 ? "record" : "records"}.</p>
         <p>{outcomeReview.matchingValueRevisions.length
@@ -409,11 +409,11 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
           : "No matching change values occur in the inspected history."}
           {" "}This observation does not identify or acknowledge the earlier request.</p>
         {reviewedFields.filter(field => field.highlight).map(renderReviewedField)}
-        {otherReviewedFields.length > 0 && <details className="brief-outcome-history">
+        {otherReviewedFields.length > 0 && <details className="editor-outcome-history">
           <summary>{otherReviewedFields.length === reviewedFields.length ? "Submitted fields" : "Other submitted fields"}</summary>
           {otherReviewedFields.map(renderReviewedField)}
         </details>}
-        <details className="brief-outcome-history"><summary>Inspected revision history</summary>
+        <details className="editor-outcome-history"><summary>Inspected revision history</summary>
           <ol role="list">{outcomeReview.events.map(event => <li key={event.revision}>
             <strong>r{event.revision}</strong>
             <span>{event.change.type.replaceAll("_", " ")}</span>
@@ -456,7 +456,7 @@ function BriefEditor({ project, commit, commitClaim }: Props) {
       {conflicts.map(conflict => <section className="brief-conflict-field" key={conflict.field} aria-label={BRIEF_FIELD_LABELS[conflict.field] + " conflict"}>
         <h3 id={fieldId(conflict.field) + "-conflict"} tabIndex={-1}>{BRIEF_FIELD_LABELS[conflict.field]}</h3>
         {conflict.futureRevision && <p>This recovered field came from a later revision. Check the current project before choosing its new base.</p>}
-        <dl className="brief-compare-values">
+        <dl className="editor-compare-values">
           <div><dt>Draft started from</dt><dd>{fieldText(conflict.before) || "(empty)"}</dd></div>
           <div><dt>Saved at r{project.revision}</dt><dd>{fieldText(conflict.current) || "(empty)"}</dd></div>
           <div><dt>Your draft</dt><dd>{draft.fields[conflict.field].raw || "(empty)"}</dd></div>
