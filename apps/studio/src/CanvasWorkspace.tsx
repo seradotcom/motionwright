@@ -1,6 +1,7 @@
 import CraftSourceBar, { type CraftSourceContext } from "./CraftSourceBar";
 import type { ScopedMutationChange } from "./types";
 import { previewTransform } from "./canvasMotion";
+import { writeAssistantReferenceDrag } from "./assistantExchange";
 import { rectangularAncestorClip } from "./canvasClip";
 import { alignmentScale } from "./canvasAlignment";
 import { MAX_ARRANGEMENT_FRAMES } from "./canvasArrangement";
@@ -735,6 +736,7 @@ export default function CanvasWorkspace({
   onAddScene,
   profile,
   busy = false,
+  assistantReferences = false,
   timelineRequest,
   onTimelineRequestHandled,
   filmOpacityRepair,
@@ -776,6 +778,7 @@ export default function CanvasWorkspace({
   onReturnToRender?: () => void;
   onReturnToComparison?: () => void;
   timecodeMode?: TimecodeMode;
+  assistantReferences?: boolean;
   onReturnToReview?: () => void;
   reviewFraming?: ReactNode;
   onReturnToCombination?: () => void;
@@ -1573,6 +1576,8 @@ export default function CanvasWorkspace({
                     data-node-id={node.id}
                     data-parent-id={node.parent_id ?? undefined}
                     data-tree-depth={depth}
+                    draggable={assistantReferences}
+                    onDragStart={assistantReferences ? event => writeAssistantReferenceDrag(event.dataTransfer, project, { sceneId: scene.id, nodeId: node.id }) : undefined}
                     onClick={() => chooseObject(node)}
                   >
                     <Glyph className="canvas-kind" size={15} aria-hidden="true" />

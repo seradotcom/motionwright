@@ -1,8 +1,9 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Ref } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Download, FileUp, MessageSquareText, X } from "lucide-react";
-import { createAssistantRequest, MAX_ASSISTANT_EXCHANGE_BYTES, readAssistantProposal } from "./assistantExchange";
+import { ArrowUp, Download, FileUp, Film, Layers, MessageSquareText, Plus, X } from "lucide-react";
+import { assistantReferenceTransferType, createAssistantRequest, MAX_ASSISTANT_EXCHANGE_BYTES, MAX_ASSISTANT_REFERENCES,
+  readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import { seconds, type Project, type Scene } from "./types";
 
@@ -27,13 +28,34 @@ interface Props {
 }
 
 type ProposalFile = { name: string; raw: string; revision: number; nodeId: string | null };
-type PreparedRequest = { text: string; raw: string; scene: string; scope: string; playhead: number; revision: number };
-export type AssistantComposer = { intention: string; requests: PreparedRequest[] };
-export const emptyAssistantComposer: AssistantComposer = { intention: "", requests: [] };
+type ComposerReference = AssistantReference & { label: string };
+type PreparedRequest = { text: string; raw: string; scene: string; scope: string; playhead: number; revision: number; references: string[] };
+export type AssistantComposer = { intention: string; requests: PreparedRequest[]; references: ComposerReference[] };
+export const emptyAssistantComposer: AssistantComposer = { intention: "", requests: [], references: [] };
 
 export default function AssistantDock({ project, open, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
-  const [{ intention, requests }, setComposer] = useState(initialComposer);
+  const [{ intention, requests, references }, setComposer] = useState(initialComposer);
+  const addReferenceButton = useRef<HTMLButtonElement>(null);
+  const referenceList = useRef<HTMLUListElement>(null);
+  const referenceFocusIndex = useRef<number | null>(null);
+  const [referenceNotice, setReferenceNotice] = useState<{ text: string; visible?: boolean }>({ text: "" });
+  const referenceHelpId = useId();
+  const [referenceDrop, setReferenceDrop] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const clear = () => setReferenceDrop(false);
+    window.addEventListener("dragend", clear, true);
+    return () => window.removeEventListener("dragend", clear, true);
+  }, [open]);
+  useLayoutEffect(() => {
+    const index = referenceFocusIndex.current;
+    if (index === null) return;
+    referenceFocusIndex.current = null;
+    const buttons = referenceList.current?.querySelectorAll("button");
+    const target = buttons?.length ? buttons[Math.min(index, buttons.length - 1)] : addReferenceButton.current;
+    target?.focus();
+  }, [references]);
   const updateComposer = (next: AssistantComposer) => {
     onComposerChange(next);
     setComposer(next);
@@ -109,13 +131,43 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
     setError(null);
   };
   const scopeLabel = nodeId ? scene?.nodes.find(node => node.id === nodeId)?.name ?? "Object unavailable" : "All scene objects";
+  const resolvedReferences = references.map(reference => {
+    const resolved = resolveAssistantReference(project, reference);
+    return { reference, available: Boolean(resolved), label: resolved?.object?.name ?? resolved?.scene.name ?? reference.label };
+  });
+  const selectedObject = scene?.nodes.find(item => item.id === selectedNodeId);
+  const addReference = (reference: AssistantReference | null) => {
+    const resolved = reference ? resolveAssistantReference(project, reference) : null;
+    if (!resolved || !reference) {
+      setReferenceNotice({ text: "That scene or layer is unavailable. Drag again from the current project.", visible: true });
+      return;
+    }
+    const target = { ...reference, label: resolved.object?.name ?? resolved.scene.name };
+    if (references.some(reference => reference.sceneId === target.sceneId && reference.nodeId === target.nodeId)) {
+      setReferenceNotice({ text: "Selection is already attached." });
+    } else if (references.length >= MAX_ASSISTANT_REFERENCES) {
+      setReferenceNotice({ text: "Remove a reference to attach another. You can use up to eight.", visible: true });
+    } else {
+      updateComposer({ intention, requests, references: [...references, target] });
+      setReferenceNotice({ text: "Attached " + target.label + "." });
+    }
+  };
+  const removeReference = (index: number) => {
+    const { label } = resolvedReferences[index];
+    referenceFocusIndex.current = index;
+    updateComposer({ intention, requests, references: references.filter((_, item) => item !== index) });
+    if (error?.field === "instruction") setError(null);
+    setReferenceNotice({ text: "Removed " + label + "." });
+  };
   const prepare = () => {
     if (!open || !scene || !scopeAvailable || !intention.trim()) return;
     setError(null);
     try {
-      const raw = createAssistantRequest(project, scene, nodeId, playhead, intention);
-      const request = { text: intention.trim(), raw, scene: scene.name, scope: scopeLabel, playhead, revision: project.revision };
-      updateComposer({ intention: "", requests: [...requests, request] });
+      const raw = createAssistantRequest(project, scene, nodeId, playhead, intention, references);
+      const request = { text: intention.trim(), raw, scene: scene.name, scope: scopeLabel, playhead,
+        revision: project.revision, references: resolvedReferences.map(item => item.label) };
+      updateComposer({ intention: "", requests: [...requests, request], references: [] });
+      setReferenceNotice({ text: "" });
       instructionInput.current?.focus();
     } catch (reason) {
       setError({ field: "instruction", message: reason instanceof Error ? reason.message : String(reason) });
@@ -190,9 +242,9 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
         <strong>{scene.name}</strong>
         <span>{sceneTime.toFixed(3)} s <span className="assistant-source-revision">Saved at r{project.revision}</span></span>
       </div>
-      {scene.nodes.length > 0 ? <>
-        {scopePicker}
-        <p className="production-help assistant-request-help">Prepare a request here and download it for your model.</p>
+      <>
+        {scene.nodes.length > 0 ? scopePicker :
+          <p className="production-help assistant-request-help">Add an object in Canvas to prepare a request for this scene.</p>}
         <ol className="assistant-requests" aria-label="Prepared requests" aria-live="polite">
           {requests.map((request, index) => <li key={index}>
             <div className="assistant-request-scope">
@@ -204,17 +256,43 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
               </div>
             </div>
             <p dir="auto">{request.text}</p>
+            {request.references.length > 0 && <ul className="assistant-request-references" aria-label="Attached project references">
+              {request.references.map((label, index) => <li key={index}><bdi>{label}</bdi></li>)}
+            </ul>}
             <button className="button compact" type="button" onClick={() => download(request.raw)}>
               <Download size={14} aria-hidden="true" /> Download context
             </button>
           </li>)}
         </ol>
-        <form className="assistant-composer-frame" onSubmit={event => { event.preventDefault(); prepare(); }}>
+        <form className="assistant-composer-frame" data-reference-drop={referenceDrop || undefined}
+          onDragOver={event => {
+            if (!event.dataTransfer.types.includes(assistantReferenceTransferType)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+            setReferenceDrop(true);
+          }} onDragLeave={event => {
+            if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setReferenceDrop(false);
+          }} onDrop={event => {
+            if (!event.dataTransfer.types.includes(assistantReferenceTransferType)) return;
+            event.preventDefault();
+            setReferenceDrop(false);
+            addReference(readAssistantReferenceDrag(event.dataTransfer, project));
+          }} onSubmit={event => { event.preventDefault(); prepare(); }}>
+          {referenceDrop && <span className="assistant-reference-drop-label" aria-hidden="true">Drop as reference</span>}
+          {resolvedReferences.length > 0 && <ul ref={referenceList} className="assistant-project-references" aria-label="Project references">
+            {resolvedReferences.map(({ reference, label, available }, index) => <li key={reference.sceneId + ":" + reference.nodeId}>
+              {reference.nodeId ? <Layers size={14} aria-hidden="true" /> : <Film size={14} aria-hidden="true" />}
+              <span><bdi>{label}</bdi>{!available && <small>Unavailable</small>}</span>
+              <button type="button" className="button compact" aria-label={"Remove reference " + label} onClick={() => removeReference(index)}>
+                <X size={15} aria-hidden="true" />
+              </button>
+            </li>)}
+          </ul>}
           <div className="production-field">
             <label htmlFor={instructionId}>Editing instruction</label>
             <textarea id={instructionId} ref={instructionInput} rows={3} maxLength={4000} value={intention} onChange={event => {
               const next = event.target.value;
-              updateComposer({ intention: next, requests });
+              updateComposer({ intention: next, requests, references });
               if (error?.field === "instruction") setError(null);
             }} onKeyDown={event => {
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -225,12 +303,20 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
             placeholder="Describe a change to the cut" />
           </div>
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
-          <button type="submit" className="button button-primary assistant-prepare-request"
-            aria-label="Prepare request" title="Prepare request" disabled={!scopeAvailable || !intention.trim()}>
-            <ArrowUp size={17} aria-hidden="true" />
-          </button>
+          <div className="assistant-composer-actions">
+            <button type="button" className="button compact" ref={addReferenceButton}
+              aria-describedby={referenceHelpId} onClick={() => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null })}>
+              <Plus size={15} aria-hidden="true" /> Attach selection
+            </button>
+            <span id={referenceHelpId} className="sr-only">Attach the selection as context, or drag a scene or layer into the composer.</span>
+            <button type="submit" className="button button-primary assistant-prepare-request"
+              aria-label="Prepare request" title="Prepare request" disabled={!scopeAvailable || !intention.trim()}>
+              <ArrowUp size={17} aria-hidden="true" />
+            </button>
+          </div>
+          <p className={referenceNotice.visible ? "assistant-request-help production-help" : "sr-only"} role="status">{referenceNotice.text}</p>
         </form>
-      </> : <p className="production-help">Add an object in Canvas to prepare a request.</p>}
+      </>
       <div className="production-button-row assistant-context-actions">
         {scene.nodes.length > 0 && <button type="button" className="button compact" aria-haspopup="dialog"
           onClick={event => onOpenFiles(event.currentTarget)}>Change files</button>}

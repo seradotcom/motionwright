@@ -3,6 +3,43 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { CanvasTransform, Project, Scene } from "./types";
 
 export const MAX_ASSISTANT_EXCHANGE_BYTES = 128 * 1024;
+export const MAX_ASSISTANT_REFERENCES = 8;
+export type AssistantReference = { sceneId: string; nodeId: string | null };
+export const assistantReferenceTransferType = "application/x-motionwright-reference";
+type ReferenceOwner = Pick<Project, "id" | "generation" | "active_branch" | "revision">;
+
+function referenceOwner(project: ReferenceOwner) {
+  return JSON.stringify([project.id, project.generation, project.active_branch, project.revision]);
+}
+
+export function writeAssistantReferenceDrag(transfer: DataTransfer, project: ReferenceOwner, reference: AssistantReference) {
+  transfer.setData(assistantReferenceTransferType, JSON.stringify({ owner: referenceOwner(project), ...reference }));
+  transfer.effectAllowed = "copy";
+}
+
+export function readAssistantReferenceDrag(transfer: DataTransfer, project: ReferenceOwner): AssistantReference | null {
+  const payload = transfer.getData(assistantReferenceTransferType);
+  if (!payload || payload.length > 2048) return null;
+  try {
+    const value = JSON.parse(payload) as Partial<AssistantReference> & { owner?: string } | null;
+    if (value?.owner !== referenceOwner(project) || typeof value.sceneId !== "string" ||
+        (value.nodeId !== null && typeof value.nodeId !== "string")) return null;
+    return { sceneId: value.sceneId, nodeId: value.nodeId };
+  } catch {
+    return null;
+  }
+}
+
+export function resolveAssistantReference(project: Project, reference: AssistantReference) {
+  const scene = project.scenes.find(item => item.id === reference.sceneId);
+  if (!scene) return null;
+  const node = reference.nodeId ? scene.nodes.find(item => item.id === reference.nodeId) : null;
+  if (reference.nodeId && !node) return null;
+  return {
+    scene: { id: scene.id, name: scene.name, objective: scene.objective },
+    object: node ? { id: node.id, name: node.name, kind: node.kind, text: node.text } : null,
+  };
+}
 const transformFields = ["x", "y", "width", "height", "rotation_deg", "opacity"] as const;
 
 function sourceFor(project: Project, scene: Scene) {
@@ -23,9 +60,16 @@ function byteLength(value: string) {
   return new TextEncoder().encode(value).byteLength;
 }
 
-export function createAssistantRequest(project: Project, scene: Scene, nodeId: string | null, playhead: number, intention: string) {
+export function createAssistantRequest(project: Project, scene: Scene, nodeId: string | null, playhead: number, intention: string,
+  references: readonly AssistantReference[] = []) {
   const scope = scene.nodes.filter(node => nodeId === null || node.id === nodeId);
   if (!scope.length) throw new Error("Choose a scope with at least one scene object.");
+  if (references.length > MAX_ASSISTANT_REFERENCES) throw new Error("Use up to eight project references.");
+  const resolved = references.map(reference => {
+    const item = resolveAssistantReference(project, reference);
+    if (!item) throw new Error("Remove unavailable references before preparing the request.");
+    return item;
+  });
   const context = {
     schema: "motionwright.assistant-request/1",
     source: sourceFor(project, scene),
@@ -36,16 +80,20 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
       id: node.id, name: node.name, kind: node.kind, text: node.text,
       transform: nodeTransform(node), property_locks: node.property_locks,
     })),
+    ...(resolved.length ? { references: resolved } : {}),
     response_contract: {
       schema: "motionwright.assistant-proposal/1",
       source: "Copy the source object exactly.",
       rationale: "Describe the visible reason for these edits.",
       edits: "Use {kind: text, node_id, text} or {kind: transform, node_id, transform} with all six transform fields. Edit only objects in scope.",
+      ...(resolved.length ? { references: "Use references for context. Edit only objects listed in scope." } : {}),
     },
   };
   if (byteLength(intention) > 4000) throw new Error("Keep the editing instruction within 4000 UTF-8 bytes.");
   const raw = JSON.stringify(context, null, 2);
-  if (byteLength(raw) > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error("The request exceeds 128 KiB. Choose an individual object.");
+  if (byteLength(raw) > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error(resolved.length
+    ? "The request exceeds 128 KiB. Remove a reference or narrow the editing scope."
+    : "The request exceeds 128 KiB. Choose an individual object.");
   return raw;
 }
 

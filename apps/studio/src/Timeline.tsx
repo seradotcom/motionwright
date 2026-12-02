@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ReactNode } from "react";
 import type { Change, MarkerChange, Project, RationalTime, RendererKind, SceneTimingChange } from "./types";
 import TimelineMarkerEditor from "./TimelineMarkerEditor";
+import { writeAssistantReferenceDrag } from "./assistantExchange";
 import { pointTimeLabel, TimelinePointGlyph, TimelinePointLane, type TimelinePoint } from "./TimelinePoints";
 import TimelineSceneTiming, { type SavedSceneTiming } from "./TimelineSceneTiming";
 import { seconds } from "./types";
@@ -213,6 +214,7 @@ function RangeLane({ kind, entries, selection, position, span, select }: {
 
 export default function Timeline({
   hidden = false,
+  assistantReferences = false,
   project,
   selectedSceneId,
   selectScene,
@@ -250,6 +252,7 @@ export default function Timeline({
   refreshMarkerProject: (project: Project) => Promise<Project>;
   commitSceneTiming: (project: Project, change: SceneTimingChange, requestId: string) => Promise<Project>;
   desktopMode: boolean;
+  assistantReferences?: boolean;
   playing: boolean;
   togglePlayback: () => void;
   stepFrame: (direction: -1 | 1) => void;
@@ -999,6 +1002,8 @@ export default function Timeline({
                   aria-label={scene.name + " " + rendererLabels[scene.renderer]}
                   aria-pressed={selectedSceneId === scene.id}
                   data-scene-id={scene.id}
+                  draggable={assistantReferences}
+                  onDragStart={assistantReferences ? event => writeAssistantReferenceDrag(event.dataTransfer, project, { sceneId: scene.id, nodeId: null }) : undefined}
                   title={scene.name + " (" + rendererLabels[scene.renderer] + ")"}
                   style={{
                     left: position(start),
