@@ -69,6 +69,8 @@ import type {
   Project,
 } from "./types";
 
+const deliveryVariantReviewCopyEn = { open: "Review profile changes" } as const;
+
 type Commit = (change: Change) => Promise<void>;
 
 type CutReviewReturn = {
@@ -1545,6 +1547,22 @@ export default function DeliveryProfiles({
   }, [fromJobs, savedRenderResume]);
   const audioTargetsSection = useRef<HTMLElement>(null);
   const captionReviewSection = useRef<HTMLElement>(null);
+  const variantReviewEntry = useRef<HTMLButtonElement>(null);
+  const offerVariantReview = !emptyCustomCut && Boolean(dirty || draft?.parent_profile_id);
+  const openVariantReview = () => {
+    const target = document.getElementById("delivery-variant-impact");
+    const basis = dirty ? "saved" : "parent";
+    const details = target?.querySelector<HTMLDetailsElement>('[data-variant-basis="' + basis + '"]');
+    const summary = details?.querySelector("summary");
+    if (target && details && summary) {
+      details.open = true;
+      revealDeliverySection(details, summary);
+    }
+  };
+  const returnFromVariantReview = () => {
+    const entry = variantReviewEntry.current;
+    if (entry) revealDeliverySection(entry);
+  };
   const openCaptionReview = () => {
     const section = captionReviewSection.current;
     const details = section?.querySelector("details");
@@ -1675,6 +1693,9 @@ export default function DeliveryProfiles({
                   : targetsDraft.savedValues.target_lufs || targetsDraft.savedValues.target_true_peak_dbtp ? "Saved" : "No targets"}</strong>
               </button>
             </div>
+
+            {offerVariantReview && <button type="button" className="button compact delivery-variant-review-entry"
+              ref={variantReviewEntry} onClick={openVariantReview}>{deliveryVariantReviewCopyEn.open}</button>}
 
             <DeliveryFramingComparison project={project} active={selected} scene={scene}
               playhead={playhead} resume={framingResume} outputStatus={outputStatus}
@@ -1940,7 +1961,8 @@ export default function DeliveryProfiles({
 
             {!emptyCustomCut && <>
               <VariantContinuityReview project={project} profile={draft} saved={selected} />
-              <DeliveryVariantImpactReview project={project} draft={draft} saved={selected} />
+              <DeliveryVariantImpactReview project={project} draft={draft} saved={selected}
+                onBack={offerVariantReview ? returnFromVariantReview : undefined} />
               {selected && <DeliveryFamilyWorkbench key={JSON.stringify([project.id, project.generation, project.active_branch, project.revision, selected.id])}
                 project={project} source={selected} blocked={profileDraftBlocked || recipeDraftBlocked || busy !== null}
                 currentProjectState={currentProjectState} commit={change => { noteNativeInput(); liveFilm.current.ready = false; return commitRecipe(change); }} /> }

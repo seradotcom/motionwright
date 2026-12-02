@@ -6,7 +6,7 @@
   min-width: 0;
   display: grid;
   gap: 13px;
-  padding: 18px 20px;
+  padding: 18px clamp(12px, 2vw, 20px);
 }
 .delivery-impact-heading {
   display: flex;
@@ -115,62 +115,95 @@
   color: var(--text);
   font-size: 12px;
 }
-.variant-impact-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
-  gap: 15px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border-soft);
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-}
-.variant-impact-diff ul { padding: 0; margin: 0; list-style: none; }
-.variant-impact-diff li {
+.variant-impact-diff > ul { padding: 0; margin: 0; list-style: none; }
+.variant-impact-diff > ul > li {
   padding: 11px 0 12px;
-  border-bottom: 1px solid var(--border-soft);
+  border-top: 1px solid var(--border-soft);
   display: grid;
-  gap: 5px;
+  gap: 8px;
 }
-.variant-impact-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
-  gap: 15px;
-  align-items: start;
-}
-.variant-impact-row strong {
-  font-size: 11px;
+
+.variant-impact-row { display: grid; gap: 7px; }
+.variant-impact-row > strong {
+  font-size: 13px;
   font-weight: 650;
   overflow-wrap: anywhere;
   color: var(--text);
 }
-.variant-impact-values {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  min-width: 0;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
+
+.variant-impact-values,
+.variant-impact-sources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
   color: var(--text);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
 }
-.variant-impact-values > span { white-space: pre-line; }
-.variant-impact-arrow { color: var(--muted); }
-.variant-impact-diff li > p {
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.6;
+
+.variant-impact-sources { margin: 2px 0 10px; }
+.variant-impact-sources .variant-impact-source-revision { color: var(--muted); font-size: 11px; }
+.delivery-variant-review-entry { min-block-size: 44px; justify-self: start; }
+.delivery-impact-return { justify-self: start; min-block-size: 44px; }
+.variant-impact-sources > div {
+  padding: 8px 10px;
+  background: var(--surface-1);
+  border-radius: 5px;
+}
+
+.variant-impact-values dt,
+.variant-impact-sources dt { color: var(--muted); font-size: 11px; font-weight: 650; }
+.variant-impact-values dd,
+.variant-impact-sources dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.variant-impact-values dd { white-space: pre-line; }
+.variant-impact-diff > ul > li > p { font-size: 11px; line-height: 1.5; }
+
+.variant-impact-cut {
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.variant-impact-cut-summary {
+  display: grid;
+  gap: 6px;
+  color: var(--text);
+  font-size: 12px;
+}
+.variant-impact-cut-summary ul,
+.variant-impact-order ol { margin: 2px 0 0; padding-inline-start: 20px; }
+
+:is(.variant-impact-order, .variant-impact-provenance) > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+}
+:is(.variant-impact-order, .variant-impact-provenance) > summary::-webkit-details-marker { display: none; }
+:is(.variant-impact-order, .variant-impact-provenance) > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+:is(.variant-impact-order, .variant-impact-provenance)[open] > summary svg { transform: rotate(90deg); }
+.variant-impact-order > summary { font-weight: 600; }
+.variant-impact-order > div { padding-block-end: 6px; }
+
+@media (max-width: 640px) {
+  .variant-impact-values,
+  .variant-impact-sources { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (min-width: 1050px) {
+  .variant-impact-row { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 }
 .variant-impact-provenance {
   border-top: 1px solid var(--border-soft);
   font-size: 12px;
-}
-.variant-impact-provenance summary {
-  display: list-item;
-  min-block-size: 44px;
-  padding-block: 12px;
-  cursor: pointer;
 }
 .variant-impact-provenance dl { display: grid; gap: 6px; margin: 0 0 10px; }
 .variant-impact-provenance dl > div {
@@ -179,10 +212,6 @@
   gap: 8px;
 }
 .variant-impact-provenance dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 900px) {
-  .variant-impact-row { grid-template-columns: 1fr; gap: 4px; }
-  .variant-impact-head { display: none; }
-}
 @media (prefers-reduced-motion: reduce) {
   .variant-impact-set > summary { transition: none; }
 }
