@@ -40,11 +40,16 @@
   min-inline-size: 0;
   inline-size: 100%;
   min-block-size: 42px;
+  padding-inline: 0;
   border: 0;
   background: transparent;
   color: var(--text);
 }
-.media-search:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.media-search:focus-within {
+  border-color: transparent;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
 .media-search input:focus-visible { outline: 0; }
 .media-filters select {
   min-inline-size: 0;
@@ -56,6 +61,58 @@
   background: var(--field-fill);
   color: var(--text);
 }
+.media-filters select:focus-visible {
+  border-color: transparent;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  @media (forced-colors: none) {
+    .app-shell .media-filters select:not([multiple]):not([size]) {
+      -webkit-appearance: base-select;
+      appearance: base-select;
+      display: inline-flex;
+      align-items: center;
+      background-image: none;
+      padding-inline-end: 10px;
+    }
+    .media-filters select::picker(select) { appearance: base-select; }
+    .media-filters select::picker-icon { color: var(--muted); }
+    .media-filters select::picker(select) {
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block;
+      inline-size: max(10.75rem, anchor-size(width));
+      min-inline-size: 0;
+      max-inline-size: calc(100vi - 24px);
+      margin-block-start: 6px;
+      padding: 4px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--surface-1);
+      color: var(--text);
+      box-shadow: 0 8px 24px rgb(0 0 0 / .24);
+    }
+    .media-filters select option {
+      min-block-size: 44px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      line-height: 1.25;
+      cursor: pointer;
+    }
+    .media-filters select option:checked {
+      background: var(--accent-wash);
+      font-weight: 650;
+    }
+    .media-filters select option:hover:not(:checked) { background: var(--tool-hover); }
+    .media-filters select option:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: -2px;
+    }
+  }
+}
+
 .media-layout {
   --media-stacked: 0;
   display: grid;
@@ -187,5 +244,6 @@
 }
 
 @media (forced-colors: active) {
+  .media-search:focus-within, .media-filters select:focus-visible { outline-color: Highlight; }
   .media-asset-row[aria-pressed="true"] { border-inline-start-color: Highlight; }
 }
