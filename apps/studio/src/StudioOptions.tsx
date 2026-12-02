@@ -1,0 +1,96 @@
+import { Ellipsis, FileText, Settings2 } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+
+export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved }: {
+  theme: "dark" | "light";
+  busy: boolean;
+  onAppearance: (theme: "dark" | "light") => void;
+  onBrowseSaved?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const appearance = useRef<HTMLSelectElement>(null);
+  const optionsId = useId();
+  const settingsId = useId();
+  const appearanceId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!open || !element) return;
+    const alignPanel = () => {
+      element.style.removeProperty("--options-panel-shift");
+      const bounds = element.getBoundingClientRect();
+      const margin = 12;
+      const shift = bounds.left < margin ? margin - bounds.left
+        : Math.min(0, window.innerWidth - margin - bounds.right);
+      element.style.setProperty("--options-panel-shift", shift + "px");
+    };
+    alignPanel();
+    window.addEventListener("resize", alignPanel);
+    return () => window.removeEventListener("resize", alignPanel);
+  }, [open]);
+
+  const closeOptions = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+
+  return <div className="studio-options" ref={container}
+    onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}
+    onKeyDown={event => {
+      if (open && event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeOptions();
+      }
+    }}>
+    <button type="button" className="icon-button studio-options-trigger" ref={trigger} title="Options" aria-label="Options"
+      aria-controls={optionsId} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <Ellipsis size={16} aria-hidden="true" />
+    </button>
+    <div id={optionsId} ref={panel} className="studio-options-panel" hidden={!open}>
+      <button type="button" onClick={() => {
+        setOpen(false);
+        dialog.current?.showModal();
+        appearance.current?.focus();
+      }}>
+        <Settings2 size={16} aria-hidden="true" />Settings
+      </button>
+      {onBrowseSaved && <button type="button" disabled={busy} onClick={() => {
+        closeOptions();
+        onBrowseSaved();
+      }}>
+        <FileText size={16} aria-hidden="true" />Saved pages
+      </button>}
+    </div>
+    <dialog ref={dialog} className="studio-settings-dialog" aria-labelledby={settingsId}
+      onClose={() => trigger.current?.focus({ preventScroll: true })}>
+      <header>
+        <h2 id={settingsId}>Settings</h2>
+        <button type="button" className="button compact" onClick={() => dialog.current?.close()}>Done</button>
+      </header>
+      <div className="studio-settings-appearance">
+        <label htmlFor={appearanceId}>Appearance</label>
+        <select id={appearanceId} ref={appearance} value={theme}
+          onChange={event => onAppearance(event.target.value === "light" ? "light" : "dark")}>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </div>
+    </dialog>
+  </div>;
+}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setStudioAppearance } from "./support/studioAppearance";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test as base, type Page } from "@playwright/test";
 import type { Change, Project } from "../src/types";
@@ -361,8 +362,7 @@ test("real CAS rejection, reload and per-field conflict choices preserve other i
     await expect(mixSection(page).getByRole("region", { name: "Voice gain dB conflict", exact: true })).toBeVisible();
     for (const [theme, width] of [["dark", 1440], ["light", 1440], ["light", 1024]] as const) {
       await page.setViewportSize({ width, height: 940 });
-      const changeTheme = button(page, theme === "dark" ? "Use dark theme" : "Use light theme");
-      if (await changeTheme.isVisible()) await changeTheme.click();
+      if (await page.locator("html").getAttribute("data-theme") !== theme) await setStudioAppearance(page, theme);
       await mixSection(page).scrollIntoViewIfNeeded();
       const conflict = mixSection(page).getByRole("region", { name: "Voice gain dB conflict", exact: true });
       expect(await conflict.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

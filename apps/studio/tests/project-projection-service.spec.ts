@@ -156,10 +156,29 @@ test("explicit small-project browsing pages 129 native nodes and preserves off-p
     arranged = await service.apply(arranged, { type: "set_canvas_relations", scene_id: sceneId,
       node_id: ids[1], relations: [{ id: randomUUID(), kind: "follow", target_id: ids[128] }] }); value.expected = arranged;
     observations.nodeArrangement = arranged;
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/"); await expect(page.getByRole("navigation", { name: "Workspaces" })).toBeVisible();
-    await button(page, "Open project library").click();
+    const options = button(page, "Options");
+    await expect(options).toBeVisible();
+    const invoke = service.invoke.bind(service);
+    try {
+      service.invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+        const response = await invoke<T>(command, args);
+        if (command === "project_projection_head") throw new Error("The saved pages response could not be read.");
+        return response;
+      };
+      await bounded("lost saved pages response keeps the full editor", async () => {
+        await options.press("Enter");
+        await button(page, "Saved pages").press("Enter");
+        await expect(page.locator(".error-banner")).toContainText("The saved-page response could not be verified.");
+        await expect(options).toBeFocused();
+        await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + arranged.revision);
+      });
+    } finally { service.invoke = invoke; }
+    await options.press("Enter");
     await bounded("explicit small saved-page choice and node boundary", async () => {
-      await button(page, "Browse pages of " + baseline.title).click();
+      await button(page, "Saved pages").press("Enter");
+      await expect(heading(page, baseline.title)).toBeFocused();
       await button(page, "View nodes of Paged scene 1").click();
       const nodes = page.getByRole("list", { name: "Loaded saved nodes" });
       await expect(nodes.getByRole("listitem")).toHaveCount(128);
