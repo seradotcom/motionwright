@@ -160,7 +160,15 @@ test("copy-only scene beat edits retain exact fractional frame times in SQLite a
       expect(applied(service)).toHaveLength(profileApplyCount + 1);
       await expect(page.getByLabel("Profile name")).toHaveValue(createdProfile.name);
       await page.getByLabel("Profile name").fill("Exact marker NTSC");
-      await page.getByLabel("Frame rate", { exact: true }).selectOption("30000/1001");
+      await button(page, "Timeline").click();
+      await page.getByLabel("Editor preview timebase").selectOption(createdProfile.id);
+      const frameClock = page.getByTitle("Go to timecode", { exact: true });
+      await frameClock.press("Enter");
+      await button(page, "Edit output frame rate").press("Enter");
+      const frameRate = page.getByRole("combobox", { name: "Frame rate", exact: true });
+      await expect(frameRate).toBeFocused();
+      await expect(page.getByLabel("Profile name")).toHaveValue("Exact marker NTSC");
+      await frameRate.selectOption("30000/1001");
       await button(page, "Save profile").click();
       await revision(page, saved.revision + 2);
       const beforeMarker = await observe("NTSC metadata saved on the newly persisted profile before marker authoring");
@@ -177,8 +185,9 @@ test("copy-only scene beat edits retain exact fractional frame times in SQLite a
         { type: "upsert_deliverable", profile: ntscProfile },
       ]);
       expect(applied(service)).toHaveLength(profileApplyCount + 2);
-      await button(page, "Timeline").click();
-      await page.getByLabel("Editor preview timebase").selectOption({ label: "Exact marker NTSC (29.97 fps NDF)" });
+      await button(page, "Back to timeline").press("Enter");
+      await expect(frameClock).toBeFocused();
+      await expect(page.getByLabel("Editor preview timebase").locator("option:checked")).toHaveText("Exact marker NTSC (29.97 fps NDF)");
       const zeroScene = beforeMarker.scenes.find(scene => scene.start.num === "0");
       if (!zeroScene) throw new Error("The observed service project has no scene at zero for the frame-step check.");
       await page.locator(".timeline-clip").filter({ has: page.getByText(zeroScene.name, { exact: true }) }).click();
