@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, ArrowUpRight, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, ArrowUpRight, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Plus, Search, Shapes, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPreviewSupported } from "./assetPreview";
 import { normalizeEditorSearch } from "./editorCommandSearch";
@@ -7,6 +7,7 @@ import type { Asset, Project } from "./types";
 import "./media-workspace.css";
 
 type MediaFileSelection = { query: string; assetType: string; assetId: string };
+export type MediaBrowseState = Omit<MediaFileSelection, "assetId"> & { assetId: string | null };
 export type MediaAssetSelection = MediaFileSelection & { capsuleId: string };
 export type MediaDependencySelection = MediaFileSelection & { launcher: "details" | "preview" };
 export type ImportedMedia = { name: string; mediaType: string; assetId: string | null };
@@ -33,7 +34,7 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, explorerSelection, onReturnToExplorer, onReturnToCapture, returnToProduction, openImporter, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, explorerSelection, onReturnToExplorer, onReturnToCapture, returnToProduction, openImporter, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency, onBrowseComponents, restoredBrowse, onBrowseRestored }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
@@ -51,13 +52,16 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   onInspectDependency: (selection: MediaDependencySelection) => void;
   restoredDependency?: MediaDependencySelection;
   onRestoredDependency: () => void;
+  onBrowseComponents?: (view: MediaBrowseState) => void;
+  restoredBrowse?: MediaBrowseState;
+  onBrowseRestored?: () => void;
 }) {
-  const restoredSelection = restoredDependency ?? restoredSource;
+  const restoredSelection = restoredDependency ?? restoredSource ?? restoredBrowse;
   const entryAssetId = explorerSelection?.assetId ?? originalAssetId;
   const lastExplorerSelection = useRef(explorerSelection);
   const [query, setQuery] = useState(restoredSelection?.query ?? "");
   const [type, setType] = useState(restoredSelection?.assetType ?? "");
-  const [selectedId, setSelectedId] = useState<string | null>(restoredSelection?.assetId ?? entryAssetId ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(restoredSelection ? restoredSelection.assetId : entryAssetId ?? null);
   const [importOpen, setImportOpen] = useState(desktopMode && (openImporter || originalAssetId === null) && !restoredSelection);
   const importer = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -65,6 +69,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   const importLauncher = useRef<HTMLButtonElement>(null);
   const restoreImportLauncher = useRef(false);
   const returnLauncher = useRef<HTMLButtonElement>(null);
+  const componentsLauncher = useRef<HTMLButtonElement>(null);
   const focusAfterImport = useRef(false);
   const lastImported = useRef<ImportedMedia | undefined>(undefined);
   const restoredLauncher = useRef<HTMLButtonElement>(null);
@@ -84,14 +89,17 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     entered.current = true;
     const launcher = restoredDependency?.launcher === "details" ? dependencyLauncher.current
       : restoredDependency?.launcher === "preview" ? previewLauncher.current : restoredLauncher.current;
-    const target = restoredSelection ? launcher ?? selectedRow.current ?? heading.current
+    const target = restoredBrowse && restoredSelection === restoredBrowse ? componentsLauncher.current ?? heading.current
+      : restoredSelection ? launcher ?? selectedRow.current ?? heading.current
       : openImporter ? importer.current?.querySelector("input") ?? heading.current
       : entryAssetId && assets.some(({ asset }) => asset.id === entryAssetId) ? detailHeading.current : heading.current;
     target?.focus({ preventScroll: true });
     if (openImporter || entryAssetId || restoredSelection) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (restoredDependency) onRestoredDependency();
     else if (restoredSource) onRestoredSource?.();
-  }, [openImporter, entryAssetId, assets, restoredSelection, restoredDependency, restoredSource, onRestoredSource, onRestoredDependency]);
+    else if (restoredBrowse) onBrowseRestored?.();
+  }, [openImporter, entryAssetId, assets, restoredSelection, restoredDependency, restoredSource, restoredBrowse,
+    onRestoredSource, onRestoredDependency, onBrowseRestored]);
   useLayoutEffect(() => {
     if (!revealDetail.current) return;
     revealDetail.current = false;
@@ -174,9 +182,13 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   return <section className="workspace-scroll media-workspace" aria-label="Media library">
     <header className="workspace-heading">
       <h2 ref={heading} tabIndex={-1}>Media</h2>
-      {(showHeaderImport || onReturnToExplorer || onReturnToCapture || returnToProduction) && <div className="media-header-actions">
+      {(showHeaderImport || onReturnToExplorer || onReturnToCapture || returnToProduction || onBrowseComponents) && <div className="media-header-actions">
         {onReturnToExplorer && <button type="button" className="button" onClick={onReturnToExplorer}>
           <ArrowLeft size={15} aria-hidden="true" /> Back to project explorer
+        </button>}
+        {onBrowseComponents && <button type="button" ref={componentsLauncher} className="button media-components-action"
+          disabled={busy || importOpen} onClick={() => onBrowseComponents({ query, assetType: currentType, assetId: selected?.asset.id ?? selectedId })}>
+          <Shapes size={16} aria-hidden="true" /> Browse components
         </button>}
         {showHeaderImport && importButton}
         {returnToProduction && <button type="button" className="button" ref={returnLauncher} disabled={busy}

@@ -6,7 +6,7 @@ import CommandPalette, { type EditorCommand } from "./CommandPalette";
 import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import MediaWorkspace, { type AssetDescription, type ImportedMedia } from "./MediaWorkspace";
-import type { MediaAssetSelection, MediaDependencySelection } from "./MediaWorkspace";
+import type { MediaAssetSelection, MediaBrowseState, MediaDependencySelection } from "./MediaWorkspace";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import type { NarrationReviewBaseline } from "./narrationReviewTypes";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
@@ -2625,6 +2625,9 @@ export default function App() {
     profileId: string | null;
   } | null>(null);
   const explorerMediaReturn = useRef<{ scope: string; assetId: string } | null>(null);
+  const [mediaComponents, setMediaComponents] = useState<{
+    position: SourceBoardOrigin; view: MediaBrowseState; returning: boolean;
+  } | null>(null);
   const [mediaDependency, setMediaDependency] = useState<{
     scope: string; revision: number; sceneId: string | null; playhead: number; profileId: string | null;
     view: MediaDependencySelection; returning: boolean;
@@ -3111,6 +3114,12 @@ export default function App() {
   useEffect(() => {
     if (componentNavigation && !activeComponent) setComponentNavigation(null);
   }, [componentNavigation, activeComponent]);
+  const activeMediaComponents = mediaComponents?.position.scope === deliveryScope &&
+    (mediaComponents.returning ? workspace === "Media" : workspace === "Production" || activeComponent?.destination === "Canvas")
+    ? mediaComponents : null;
+  useEffect(() => {
+    if (mediaComponents && !activeMediaComponents) setMediaComponents(null);
+  }, [mediaComponents, activeMediaComponents]);
   const activeCombination = combinationNavigation?.position.scope === deliveryScope
     && (combinationNavigation.returning ? combinationNavigation.origin : "Canvas") === workspace
     && project?.scenes.some(scene => scene.id === combinationNavigation.target.sceneId) ? combinationNavigation : null;
@@ -4149,6 +4158,15 @@ export default function App() {
             : returnToMeasured ? { label: "Back to Measured data", action: returnToMeasured } : undefined}
           originalAssetId={returnToIdentity ? null : activeGeneration?.view.assetId}
           onOpenNativeSource={openNativeSource}
+          onBrowseComponents={!activeExplorerMedia && !activeCapture && !returnToSourceReplacement && !returnToIdentity && !returnToGeneration && !returnToMeasured ? view => {
+            if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            setMediaComponents({ position: rememberProductionPosition("timeline"), view, returning: false });
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Production");
+          } : undefined}
+          restoredBrowse={activeMediaComponents?.returning ? activeMediaComponents.view : undefined}
+          onBrowseRestored={() => setMediaComponents(null)}
           restoredSource={activeNativeSource?.returning && activeNativeSource.origin.workspace === "Media"
             ? activeNativeSource.origin.selection : undefined}
           onRestoredSource={() => setNativeSourceNavigation(null)}
@@ -4315,6 +4333,11 @@ export default function App() {
             setTimelineEditorRequest(null);
             setWorkspace("Canvas");
           }}
+          onReturnToMedia={activeMediaComponents && !activeMediaComponents.returning ? () => {
+            restoreProductionPosition(activeMediaComponents.position);
+            setMediaComponents({ ...activeMediaComponents, returning: true });
+            setWorkspace("Media");
+          } : undefined}
           resumeComponent={activeComponent?.view}
           onComponentResumed={() => setComponentNavigation(null)}
           onOpenComponentCanvas={(view, pattern) => {

@@ -3,6 +3,8 @@
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 16px 22px; border-bottom: 1px solid var(--border-soft);
 }
+.production-workspace-header:has(.production-back-to-media) { flex-wrap: wrap; }
+.production-workspace-header .production-back-to-media { min-block-size: 44px; margin-inline-end: auto; }
 .production-workspace-header h1 { margin: 0; font-size: 1.625rem; font-weight: 650; letter-spacing: -.025em; }
 .production-scene-select { display: grid; gap: 6px; min-width: 0; width: min(16rem, 55%); font-size: 12px; color: var(--muted); }
 .production-workspace select, .production-workspace input:not([type="checkbox"]):not([type="range"]), .production-workspace textarea {
