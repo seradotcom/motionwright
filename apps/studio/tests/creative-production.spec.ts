@@ -265,6 +265,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
       { kind: "transform", node_id: target.id, transform: { ...target.transform, x: target.transform.x + 10 } },
     ],
   };
+  await dock.getByRole("button", { name: "Go to proposal JSON", exact: true }).press("Enter");
   const paste = dock.getByLabel("Proposal JSON");
   const requestReview = dock.getByRole("button", { name: "Review proposal", exact: true });
   const revisionBeforeDismissal = await page.locator(".command-bar .revision-chip").innerText();
@@ -298,7 +299,8 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(paste).not.toHaveAttribute("aria-invalid");
   await paste.fill(JSON.stringify({ ...proposal, edits: [{ ...proposal.edits[0], node_id: "other-object" }] }));
   await requestReview.click();
-  await expect(dock.getByRole("alert")).toContainText("outside the selected scope");
+  await expect(dock.getByRole("group", { name: "Pasted proposal", exact: true }).getByRole("alert"))
+    .toContainText("outside the selected scope");
 
   const review = page.getByRole("region", { name: "Proposal review", exact: true });
   await dock.getByRole("button", { name: "Open scoped changes", exact: true }).click();
