@@ -89,6 +89,42 @@ describe("creative project fixture", () => {
     })).rejects.toThrow("locked");
   });
 
+  it("admits single and paired Canvas keys one exact tick before the exclusive end", async () => {
+    const source = structuredClone(fixtureProject);
+    const scene = source.scenes[0], node = scene.nodes[0];
+    scene.beats = [];
+    scene.duration = { num: "1", den: "1" };
+    node.keyframes = [];
+    const at = { num: "36028797018963968", den: "36028797018963969" };
+    const target = { scene_id: scene.id, node_id: node.id };
+    const key = { at, property: "opacity", value: 0.5, interpolation: "hold" } as const;
+    const single = await applyChange(source, { type: "set_canvas_keyframe", ...target, keyframe: key });
+    const pair = await applyChange(single, {
+      type: "set_canvas_position_keyframe", ...target, at, x: 10, y: 20, interpolation: "hold",
+    });
+    expect(pair.scenes[0].nodes[0].keyframes.map(({ at, property }) => [at, property])).toEqual([
+      [at, "x"], [at, "y"], [at, "opacity"],
+    ]);
+    await expect(applyChange(pair, { type: "set_canvas_keyframe", ...target, keyframe: { ...key, at: scene.duration } }))
+      .rejects.toThrow("out of bounds");
+    await expect(applyChange(pair, {
+      type: "set_canvas_position_keyframe", ...target, at: scene.duration, x: 1, y: 2, interpolation: "hold",
+    })).rejects.toThrow("out of bounds");
+  });
+
+  it("orders Canvas keys by their exact times even when Number gives both the same value", async () => {
+    const source = structuredClone(fixtureProject);
+    const scene = source.scenes[0], node = scene.nodes[0];
+    const earlier = { num: "1", den: "1" };
+    const later = { num: "36028797018963970", den: "36028797018963969" };
+    node.keyframes = [{ at: later, property: "opacity", value: 0.5, interpolation: "hold" }];
+    const saved = await applyChange(source, {
+      type: "set_canvas_position_keyframe", scene_id: scene.id, node_id: node.id,
+      at: earlier, x: 10, y: 20, interpolation: "hold",
+    });
+    expect(saved.scenes[0].nodes[0].keyframes.map(key => key.at)).toEqual([earlier, earlier, later]);
+  });
+
   it("authors exactly four native-linear X/Y source keys in one revision from a saved FPS", async () => {
     const source = structuredClone(fixtureProject);
     const scene = source.scenes[0];

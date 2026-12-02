@@ -2006,6 +2006,16 @@ function applyNodeTransform(node: CanvasNode, transform: CanvasTransform): void 
   Object.assign(node, transform);
 }
 
+const canvasMotionPropertyOrder = ["x", "y", "width", "height", "rotation_deg", "opacity"];
+function compareCanvasKeyframes(left: CanvasKeyframe, right: CanvasKeyframe): number {
+  return compareBeatTimelineTime(left.at, right.at)
+    || canvasMotionPropertyOrder.indexOf(left.property) - canvasMotionPropertyOrder.indexOf(right.property);
+}
+
+function canvasKeyTimeInScene(at: RationalTime, duration: RationalTime): boolean {
+  return compareBeatTimelineTime(at, { num: "0", den: "1" }) >= 0 && compareBeatTimelineTime(at, duration) < 0;
+}
+
 function applyCanvasMotion(next: Project, sceneId: string, nodeId: string, keyframes: CanvasKeyframe[], transform?: CanvasTransform): void {
   assertUnlocked(next, sceneResource(sceneId), ["position", "timing"]);
   const scene = next.scenes.find(entry => entry.id === sceneId);
@@ -2043,11 +2053,7 @@ function applyCanvasMotion(next: Project, sceneId: string, nodeId: string, keyfr
   }
   if (transform) applyNodeTransform(node, transform);
   node.keyframes = structuredClone(keyframes);
-  const propertyOrder = ["x", "y", "width", "height", "rotation_deg", "opacity"];
-  node.keyframes.sort((left, right) => {
-    const delta = BigInt(left.at.num) * BigInt(right.at.den) - BigInt(right.at.num) * BigInt(left.at.den);
-    return delta < 0n ? -1 : delta > 0n ? 1 : propertyOrder.indexOf(left.property) - propertyOrder.indexOf(right.property);
-  });
+  node.keyframes.sort(compareCanvasKeyframes);
 }
 
 function simulationCandidate(project: Project): Project {
@@ -2404,10 +2410,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       const node = scene?.nodes.find((entry) => entry.id === change.node_id);
       if (!scene || !node) throw new Error("resource not found: node:" + change.node_id);
-      const at = Number(change.keyframe.at.num) / Number(change.keyframe.at.den);
-      const duration = Number(scene.duration.num) / Number(scene.duration.den);
-      const { property, value } = change.keyframe;
-      if (!Number.isFinite(at) || at < 0 || at >= duration || !Number.isFinite(value)) {
+      const { at, property, value } = change.keyframe;
+      if (!canvasKeyTimeInScene(at, scene.duration) || !Number.isFinite(value)) {
         throw new Error("canvas keyframe is out of bounds");
       }
       if ((property === "width" || property === "height") && value < 0) {
@@ -2434,11 +2438,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         if (node.keyframes.length >= 128) throw new Error("canvas keyframe budget exceeded");
         node.keyframes.push(structuredClone(change.keyframe));
       }
-      node.keyframes.sort((left, right) => {
-        const leftAt = Number(left.at.num) / Number(left.at.den);
-        const rightAt = Number(right.at.num) / Number(right.at.den);
-        return leftAt - rightAt || left.property.localeCompare(right.property);
-      });
+      node.keyframes.sort(compareCanvasKeyframes);
       break;
     }
     case "set_canvas_motion_keyframes": {
@@ -2450,9 +2450,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       const node = scene?.nodes.find((entry) => entry.id === change.node_id);
       if (!scene || !node) throw new Error("resource not found: node:" + change.node_id);
-      const at = Number(change.at.num) / Number(change.at.den);
-      const duration = Number(scene.duration.num) / Number(scene.duration.den);
-      if (!Number.isFinite(at) || at < 0 || at >= duration ||
+      if (!canvasKeyTimeInScene(change.at, scene.duration) ||
           !Number.isFinite(change.x) || !Number.isFinite(change.y)) {
         throw new Error("atomic canvas position keyframe is out of bounds");
       }
@@ -2478,11 +2476,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         if (index >= 0) node.keyframes[index] = structuredClone(key);
         else node.keyframes.push(structuredClone(key));
       }
-      node.keyframes.sort((left, right) => {
-        const atLeft = Number(left.at.num) / Number(left.at.den);
-        const atRight = Number(right.at.num) / Number(right.at.den);
-        return atLeft - atRight || left.property.localeCompare(right.property);
-      });
+      node.keyframes.sort(compareCanvasKeyframes);
       break;
     }
     case "set_canvas_linear_position_motion":
