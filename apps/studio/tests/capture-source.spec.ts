@@ -2,8 +2,20 @@ import { expect,test } from "@playwright/test";
 
 test("Capture source panel requires imported original evidence and never invents a screenshot",async({page},testInfo)=>{
   await page.goto("/");
+  const clock=page.getByTitle("Go to timecode");
+  await clock.press("Enter");
+  const timecode=page.getByRole("textbox",{name:"Go to timecode",exact:true});
+  await timecode.fill("2.5s");
+  await timecode.press("Enter");
   await page.getByRole("button",{name:"Production",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Components",exact:true})).toBeVisible();
+  await expect(clock).toHaveText("00:02:15");
   const exactButton=(name:string)=>page.getByRole("button",{name,exact:true});
+  await exactButton("Settled").press("Enter");
+  await expect(clock).toHaveText("00:02:00");
+  await clock.press("Enter");
+  await timecode.fill("2.5s");
+  await timecode.press("Enter");
   const tools = page.getByRole("navigation", { name: "Production tools", exact: true });
   const sources = tools.getByRole("button", { name: "Sources", exact: true });
   await expect(sources).toBeVisible();
@@ -24,7 +36,6 @@ test("Capture source panel requires imported original evidence and never invents
   await page.keyboard.press("Tab");
   const openMedia=page.getByRole("button",{name:"Open Media to import files",exact:true});
   await expect(openMedia).toBeFocused();
-  const clock=page.getByTitle("Go to timecode");
   const time=await clock.innerText();
   const revision=await page.locator(".revision-chip").innerText();
   const claim=page.getByLabel("First-party capture claim");
@@ -35,7 +46,13 @@ test("Capture source panel requires imported original evidence and never invents
   await expect(tools.getByRole("button", { name: "Capture sources", exact: true })).toBeHidden();
   await expect(tools.getByText("Current tool", { exact: true })).toBeVisible();
   await expect(claim).toHaveValue(draft);
+  const resume=exactButton("Resume Capture sources");
+  await expect(resume).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("capture-source-browse-1440.png") });
+  await resume.press("Enter");
+  await expect(heading).toBeFocused();
+  await expect(claim).toHaveValue(draft);
+  await tools.getByRole("button", { name: "Plan", exact: true }).press("Enter");
   await page.setViewportSize({ width: 390, height: 844 });
   const area = page.getByRole("combobox", { name: "Production area", exact: true });
   const tool = page.getByRole("combobox", { name: "Production tool", exact: true });
@@ -60,7 +77,12 @@ test("Capture source panel requires imported original evidence and never invents
   await expect(tool).not.toHaveAttribute("aria-describedby");
   await area.selectOption({ label: "Plan" });
   await expect(tool).toHaveValue("");
+  await resume.press("Enter");
+  await expect(heading).toBeFocused();
+  await expect(area).toHaveValue("sources");
+  await expect(tool).toHaveValue("captures");
   await expect(claim).toHaveValue(draft);
+  await expect(clock).toHaveText(time);
   await openMedia.press("Enter");
   await expect(page.getByRole("heading",{name:"Media",exact:true})).toBeFocused();
   await page.getByRole("button",{name:"Back to Capture sources",exact:true}).click();

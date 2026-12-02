@@ -408,20 +408,20 @@ try {
   const programBounds = await program.boundingBox();
   const assistantBounds = await assistant.boundingBox();
   expect(assistantBounds.y + 1).toBeGreaterThanOrEqual(programBounds.y + programBounds.height);
-  const seekAssistant = async (time) => {
+  const seekEditorialTime = async (time) => {
     await savedClock.press("Enter");
     const field = timeline.getByRole("textbox", { name: "Go to timecode", exact: true });
     await field.fill(time);
     await field.press("Enter");
   };
-  await seekAssistant("0s");
+  await seekEditorialTime("0s");
   const transport = program.getByRole("group", { name: "Editorial playback", exact: true });
   const programClock = program.getByRole("timer", { name: "Program timecode", exact: true });
   await button(transport, "Step forward one frame").press("Enter");
   await check(programClock).toHaveText("00:00:01");
   await check(savedClock).toHaveText("00:00:01");
   await check(timeline.getByRole("group", { name: "Editorial playback", exact: true })).toHaveCount(0);
-  await seekAssistant("1.5s");
+  await seekEditorialTime("1.5s");
   const instruction = assistant.getByRole("textbox", { name: "Editing instruction", exact: true });
   const editingScope = assistant.getByRole("combobox", { name: "Editing scope", exact: true });
   const scopeSummary = assistant.locator(".assistant-edit-scope > summary");
@@ -446,7 +446,7 @@ try {
   await attachReference.press("Enter");
   const nextInstruction = "Review the final pose.\nKeep the card legible.";
   await instruction.fill(nextInstruction);
-  await seekAssistant("4.5s");
+  await seekEditorialTime("4.5s");
   await check(instruction).toHaveValue(nextInstruction);
   await check(prepared).toHaveCount(1);
   await check(prepared.first()).toContainText("Slide in");
@@ -609,8 +609,12 @@ try {
   await check(revision).toHaveText("r1");
   console.log("windows-studio-project-rail=PASS");
 
+  await seekEditorialTime("2.5s");
+  const productionTime = await savedClock.innerText();
   await button(page, "Production").press("Enter");
   const production = page.getByRole("region", { name: "Creative production workstation", exact: true });
+  await check(production.getByRole("heading", { name: "Components", exact: true })).toBeVisible();
+  await check(savedClock).toHaveText(productionTime);
   const tools = production.getByRole("navigation", { name: "Production tools", exact: true });
   await button(tools, "Sources").press("Enter");
   await button(tools, "Capture sources").press("Enter");
@@ -625,12 +629,19 @@ try {
   await check(selectedTool).toHaveValue("captures");
   await areas.selectOption({ label: "Plan" });
   await check(selectedTool).toHaveValue("");
+  await button(production, "Resume Capture sources").press("Enter");
+  await check(production.getByRole("heading", { name: "First-party capture provenance", exact: true })).toBeFocused();
+  await check(areas).toHaveValue("sources");
+  await check(selectedTool).toHaveValue("captures");
+  await check(captureDraft).toHaveValue("Capture review draft");
+  await check(savedClock).toHaveText(productionTime);
   const returnOrigin = button(production, "Open Media to import files");
   await returnOrigin.press("Enter");
   await button(page, "Back to Capture sources").press("Enter");
   await check(returnOrigin).toBeFocused();
   await check(areas).toHaveValue("sources");
   await check(captureDraft).toHaveValue("Capture review draft");
+  await check(savedClock).toHaveText(productionTime);
   await check(revision).toHaveText("r1");
   console.log("windows-studio-production-areas=PASS");
 
