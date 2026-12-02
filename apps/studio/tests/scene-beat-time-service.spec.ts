@@ -2,7 +2,8 @@ import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import type { Beat, Project, RationalTime } from "../src/types";
+import { seconds, type Beat, type Project, type RationalTime } from "../src/types";
+import { formatEditorTimecode } from "../src/timecode";
 import { ScopedChangeService } from "./support/scopedChangeService";
 
 test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,
@@ -162,6 +163,11 @@ test("copy-only scene beat edits retain exact fractional frame times in SQLite a
       await page.getByLabel("Profile name").fill("Exact marker NTSC");
       await button(page, "Timeline").click();
       await page.getByLabel("Editor preview timebase").selectOption(createdProfile.id);
+      const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+      const selectedBeat = timeline.getByRole("button", { name: "Beat: " + label, exact: true });
+      await selectedBeat.press("Enter");
+      const zoom = timeline.getByLabel("Timeline zoom", { exact: true });
+      await zoom.selectOption("2");
       const frameClock = page.getByTitle("Go to timecode", { exact: true });
       await frameClock.press("Enter");
       await button(page, "Edit output frame rate").press("Enter");
@@ -185,9 +191,23 @@ test("copy-only scene beat edits retain exact fractional frame times in SQLite a
         { type: "upsert_deliverable", profile: ntscProfile },
       ]);
       expect(applied(service)).toHaveLength(profileApplyCount + 2);
+      await button(page, "Show timeline").press("Enter");
+      await page.getByLabel("Editor preview timebase").selectOption(saved.deliverables[0].id);
+      await zoom.selectOption("4");
+      await frameClock.press("Enter");
+      const address = timeline.getByRole("textbox", { name: "Go to timecode", exact: true });
+      await address.fill("0s");
+      await address.press("Enter");
+      await expect(frameClock).toHaveText("00:00:00");
+
       await button(page, "Back to timeline").press("Enter");
+      await expect(zoom).toHaveValue("2");
+      await expect(selectedBeat).toHaveAttribute("aria-pressed", "true");
+      const beatScene = saved.scenes.find(scene => scene.id === sceneId)!;
+      await expect(frameClock).toHaveText(formatEditorTimecode(seconds(beatScene.start) + seconds(beat.start), ntscProfile.frame_rate, "ndf"));
       await expect(frameClock).toBeFocused();
       await expect(page.getByLabel("Editor preview timebase").locator("option:checked")).toHaveText("Exact marker NTSC (29.97 fps NDF)");
+      await zoom.selectOption("1");
       const zeroScene = beforeMarker.scenes.find(scene => scene.start.num === "0");
       if (!zeroScene) throw new Error("The observed service project has no scene at zero for the frame-step check.");
       await page.locator(".timeline-clip").filter({ has: page.getByText(zeroScene.name, { exact: true }) }).click();

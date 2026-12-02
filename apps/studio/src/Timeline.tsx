@@ -10,7 +10,7 @@ import { seconds } from "./types";
 import { formatEditorTimecode as formatTime, parseEditorSeekTime, rulerTime, supportsDropFrame, timebaseLabel, validEditorRate } from "./timecode";
 import type { TimecodeMode } from "./timecode";
 import { readSavedTimelineSelection, resolveTimelineSelection, timelineSelectionScope } from "./timelineSelection";
-import type { TimelineReturnPosition, TimelineSelection } from "./timelineSelection";
+import type { TimelineResumePosition, TimelineReturnPosition, TimelineSelection, TimelineViewPosition } from "./timelineSelection";
 import { timelineMarkerTime } from "./timelineMarkerTime";
 import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRanges, projectTimelineDuration, readTimelineView, sceneAtTimelineTime, snapTimelineTime,
   timelineExtraTracks, timelineTicks, timelineWindow, zoomTimeline, MAX_TIMELINE_HEIGHT, MIN_TIMELINE_HEIGHT } from "./timelineNavigation";
@@ -292,11 +292,11 @@ export default function Timeline({
   mode: TimecodeMode;
   selectedProfileId: string | null;
   onSelectProfile: (id: string) => void;
-  onOpenOutputFormat?: () => void;
+  onOpenOutputFormat?: (position: TimelineViewPosition) => void;
   onSelectMode: (mode: TimecodeMode) => void;
   rendererLabels: Record<RendererKind,string>;
   onEditSelection: (origin: TimelineReturnPosition) => void;
-  resume?: TimelineReturnPosition;
+  resume?: TimelineResumePosition;
   onResumed: () => void;
 }) {
   const scope = timelineSelectionScope(project);
@@ -346,7 +346,7 @@ export default function Timeline({
   const panelRef = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [restored, setRestored] = useState<TimelineReturnPosition | null>(null);
+  const [restored, setRestored] = useState<TimelineResumePosition | null>(null);
   const [savedTiming, setSavedTiming] = useState<SavedSceneTiming | null>(null);
   const focusedSavedClip = useRef<HTMLButtonElement | null>(null);
   const [returnNotice, setReturnNotice] = useState("");
@@ -491,6 +491,15 @@ export default function Timeline({
   }, [pointsOpen, pointListFocus]);
   useLayoutEffect(() => {
     if (!restored) return;
+    if ("focus" in restored) {
+      if (body.current) body.current.scrollTop = restored.scrollTop;
+      const clock = panelRef.current?.querySelector<HTMLButtonElement>(".timeline-seek-trigger");
+      clock?.focus({ preventScroll: true });
+      clock?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      setReturnNotice("");
+      setRestored(null);
+      return;
+    }
     const row = restored.pointList ? findPointRow(restored.selection) : null;
     const match = body.current?.querySelector<HTMLElement>(timelineItemSelector(restored.selection));
     const clip = match?.getBoundingClientRect();
@@ -713,13 +722,15 @@ export default function Timeline({
     }
   };
 
+  const currentPosition = (pointList = pointsOpen): TimelineViewPosition => ({
+    selection: selectionIdentity, playhead,
+    exactTime: exactSeek.current?.value === playhead ? exactSeek.current.at : null,
+    view, scrollTop: body.current?.scrollTop ?? 0, pointList,
+  });
+
   const inspectSelection = (pointListOrigin = false) => {
     if (!selection || !selectionIdentity) return;
-    onEditSelection({
-      selection: selectionIdentity, playhead,
-      exactTime: exactSeek.current?.value === playhead ? exactSeek.current.at : null,
-      view, scrollTop: body.current?.scrollTop ?? 0, pointList: pointListOrigin,
-    });
+    onEditSelection({ ...currentPosition(pointListOrigin), selection: selectionIdentity });
     if (pointListOrigin) setPointsOpen(false);
   };
 
@@ -787,7 +798,7 @@ export default function Timeline({
           <TimelineSeekField key={rate.num + "/" + rate.den + "/" + mode}
             playhead={playhead} duration={duration} rate={rate} mode={mode}
             outside={outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead}
-            onOpenOutputFormat={onOpenOutputFormat} />
+            onOpenOutputFormat={onOpenOutputFormat ? () => onOpenOutputFormat(currentPosition()) : undefined} />
         </div>
       </div>
       <div className="timeline-navigation" aria-label="Timeline view controls">
