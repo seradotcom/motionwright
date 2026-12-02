@@ -91,6 +91,15 @@
 .saved-node-row { padding: 9px 10px; background: var(--surface-1); border-radius: var(--control-radius); }
 .saved-node-row > div { align-items: baseline; }
 .saved-node-row p { margin: 5px 0 0; }
+.saved-node-references {
+  display: grid;
+  gap: 3px;
+  margin: 5px 0 0;
+  font-size: 12px;
+}
+.saved-node-references > div { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.saved-node-references dt { color: var(--muted); }
+.saved-node-references dd { min-inline-size: 0; margin: 0; }
 .saved-node-id { margin-block-start: 5px; color: var(--muted); font-size: 12px; }
 .saved-node-id summary { cursor: pointer; }
 .saved-node-id code { display: block; margin-block-start: 3px; color: var(--text); font: 11px var(--font-mono); }
@@ -99,5 +108,5 @@
 @media (max-width: 719px) {
   .saved-pages-grid { grid-template-columns: minmax(0, 1fr); }
   .saved-pages-list { max-block-size: min(42dvh, 360px); }
-  .saved-pages-panel .saved-pages-back { display: inline-flex; margin-block-start: 12px; }
+  .saved-pages-panel .saved-pages-back { display: inline-flex; min-block-size: 44px; margin-block-start: 8px; }
 }

@@ -154,7 +154,7 @@ test("explicit small-project browsing pages 129 native nodes and preserves off-p
     arranged = await service.apply(arranged, { type: "reparent_canvas_node", scene_id: sceneId,
       node_id: ids[0], parent_id: ids[128], z_index: 0 }); value.expected = arranged;
     arranged = await service.apply(arranged, { type: "set_canvas_relations", scene_id: sceneId,
-      node_id: ids[1], relations: [{ id: randomUUID(), kind: "follow", target_id: ids[128] }] }); value.expected = arranged;
+      node_id: ids[1], relations: [{ id: randomUUID(), kind: "follow", target_id: ids[2] }] }); value.expected = arranged;
     observations.nodeArrangement = arranged;
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/"); await expect(page.getByRole("navigation", { name: "Workspaces" })).toBeVisible();
@@ -182,8 +182,12 @@ test("explicit small-project browsing pages 129 native nodes and preserves off-p
       await button(page, "View nodes of Paged scene 1").click();
       const nodes = page.getByRole("list", { name: "Loaded saved nodes" });
       await expect(nodes.getByRole("listitem")).toHaveCount(128);
-      await expect(nodes).toContainText("Parent: " + ids[128] + " — not loaded on this page");
-      await expect(nodes).toContainText("follow: " + ids[128] + " — not loaded on this page");
+      const parent = nodes.getByRole("listitem").filter({ has: page.getByText("Stored node 1", { exact: true }) });
+      const follower = nodes.getByRole("listitem").filter({ has: page.getByText("Stored node 2", { exact: true }) });
+      await expect(parent.getByText("Outside this page", { exact: true })).toBeVisible();
+      await expect(follower.getByText("Stored node 3", { exact: true })).toBeVisible();
+      await parent.getByText("Technical identifiers", { exact: true }).press("Enter");
+      await expect(parent.getByText(ids[128], { exact: true })).toBeVisible();
       await button(page, "Next nodes").click(); await expect(heading(page, "Nodes 129–129 of 129")).toBeVisible();
       await expect(nodes.getByRole("listitem")).toHaveCount(1);
       await button(page, "Previous nodes").click(); await expect(heading(page, "Nodes 1–128 of 129")).toBeVisible();
