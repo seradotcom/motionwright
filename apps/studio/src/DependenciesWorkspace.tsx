@@ -192,11 +192,12 @@ export default function DependenciesWorkspace({
     </ul>;
   }
 
+  const backToMedia = onReturnToMedia ? <button type="button" className="button dependency-file-back" onClick={onReturnToMedia}>
+    <ArrowLeft size={14} aria-hidden="true" /> Back to Media
+  </button> : null;
   const header = <header className="workspace-heading">
     <div><h2 ref={heading} tabIndex={-1}>Dependencies</h2></div>
-    {onReturnToMedia ? <button type="button" className="button compact" onClick={onReturnToMedia}>
-      <ArrowLeft size={14} aria-hidden="true" /> Back to Media
-    </button> : <span className="status-pill status-unknown">Graph status unknown</span>}
+    {!focusedAsset && (backToMedia ?? <span className="status-pill status-unknown">Graph status unknown</span>)}
   </header>;
 
   if (focusedAssetId) {
@@ -231,11 +232,14 @@ export default function DependenciesWorkspace({
             <StatusIcon size={17} aria-hidden="true" />
             <div><strong>{state.title}</strong><p>{state.note}</p></div>
           </div>}
-          <button className="button dependency-file-check" type="button"
-            onClick={() => void inspect(null)} disabled={!desktopMode} aria-disabled={busy || undefined}>
-            <RefreshCw size={13} aria-hidden="true" />
-            {busy ? copy.checking : error ? copy.retry : result ? copy.again : copy.check}
-          </button>
+          <div className="dependency-file-actions">
+            <button className="button dependency-file-check" type="button"
+              onClick={() => void inspect(null)} disabled={!desktopMode} aria-disabled={busy || undefined}>
+              <RefreshCw size={13} aria-hidden="true" />
+              {busy ? copy.checking : error ? copy.retry : result ? copy.again : copy.check}
+            </button>
+            {backToMedia}
+          </div>
           <details className="dependency-file-details">
             <summary><ChevronRight size={14} aria-hidden="true" />{copy.details}</summary>
             <dl>

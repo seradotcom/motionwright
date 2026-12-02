@@ -2689,7 +2689,7 @@ export default function App() {
     position: SourceBoardOrigin; view: MediaBrowseState; returning: boolean;
   } | null>(null);
   const [mediaDependency, setMediaDependency] = useState<{
-    scope: string; revision: number; sceneId: string | null; playhead: number; profileId: string | null;
+    scope: string; sceneId: string | null; playhead: number; profileId: string | null;
     view: MediaDependencySelection; returning: boolean;
   } | null>(null);
   const [filmTimingNavigation, setFilmTimingNavigation] = useState<{
@@ -3109,10 +3109,9 @@ export default function App() {
     setRailCollapsed(false);
   };
   const activeMediaDependency = mediaDependency && mediaDependency.scope === deliveryScope
-    && mediaDependency.revision === project?.revision && project.assets.some(asset => asset.id === mediaDependency.view.assetId)
     && (mediaDependency.returning ? workspace === "Media" : workspace === "Dependencies"
       || (workspace === "Timeline" && dependencyReturn?.scope === deliveryScope
-        && dependencyReturn.revision === mediaDependency.revision && dependencyReturn.sceneId === selectedSceneId))
+        && dependencyReturn.revision === project?.revision && dependencyReturn.sceneId === selectedSceneId))
     ? mediaDependency : null;
   useEffect(() => {
     if (mediaDependency && !activeMediaDependency) setMediaDependency(null);
@@ -4250,7 +4249,7 @@ export default function App() {
           onInspectDependency={view => {
             if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
             setDependencyReturn(null);
-            setMediaDependency({ scope: timelineSelectionScope(project), revision: project.revision,
+            setMediaDependency({ scope: timelineSelectionScope(project),
               sceneId: selectedScene?.id ?? null, playhead, profileId: selectedProfile?.id ?? null, view, returning: false });
             setPlaying(false);
             setTimelineEditorRequest(null);
@@ -4738,9 +4737,10 @@ export default function App() {
             ? describedAssets.find(({ asset }) => asset.id === activeMediaDependency.view.assetId)?.qualifier : undefined}
           onReturnToMedia={activeMediaDependency ? () => {
             if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
-            setSelectedSceneId(activeMediaDependency.sceneId);
-            setPlayhead(activeMediaDependency.playhead);
-            setTimebaseProfileId(activeMediaDependency.profileId);
+            const { sceneId, playhead, profileId } = activeMediaDependency;
+            if (sceneId === null || project.scenes.some(scene => scene.id === sceneId)) setSelectedSceneId(sceneId);
+            setPlayhead(Math.min(playhead, editorialDuration));
+            if (profileId === null || project.deliverables.some(profile => profile.id === profileId)) setTimebaseProfileId(profileId);
             setPlaying(false);
             setMediaDependency({ ...activeMediaDependency, returning: true });
             setWorkspace("Media");
