@@ -17,6 +17,8 @@ interface Props {
   busy: boolean;
   reviewing: boolean;
   filesOpen: boolean;
+  initialComposer: AssistantComposer;
+  onComposerChange: (next: AssistantComposer) => void;
   onClose: () => void;
   onOpenFiles: (launcher: HTMLButtonElement) => void;
   onCloseFiles: () => void;
@@ -25,12 +27,18 @@ interface Props {
 }
 
 type ProposalFile = { name: string; raw: string; revision: number; nodeId: string | null };
+type PreparedRequest = { text: string; raw: string; scene: string; scope: string; playhead: number; revision: number };
+export type AssistantComposer = { intention: string; requests: PreparedRequest[] };
+export const emptyAssistantComposer: AssistantComposer = { intention: "", requests: [] };
 
-export default function AssistantDock({ project, open, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
+export default function AssistantDock({ project, open, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
-  const [intention, setIntention] = useState("");
+  const [{ intention, requests }, setComposer] = useState(initialComposer);
+  const updateComposer = (next: AssistantComposer) => {
+    onComposerChange(next);
+    setComposer(next);
+  };
   const [rawProposal, setRawProposal] = useState("");
-  const [requests, setRequests] = useState<Array<{ text: string; raw: string; scope: string }>>([]);
   const filesDialog = useRef<HTMLDialogElement>(null);
   const filesHeading = useRef<HTMLHeadingElement>(null);
   const returnToFileAction = useRef<HTMLButtonElement | null>(null);
@@ -106,8 +114,8 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
     setError(null);
     try {
       const raw = createAssistantRequest(project, scene, nodeId, playhead, intention);
-      setRequests(current => [...current, { text: intention.trim(), raw, scope: scopeLabel }]);
-      setIntention("");
+      const request = { text: intention.trim(), raw, scene: scene.name, scope: scopeLabel, playhead, revision: project.revision };
+      updateComposer({ intention: "", requests: [...requests, request] });
       instructionInput.current?.focus();
     } catch (reason) {
       setError({ field: "instruction", message: reason instanceof Error ? reason.message : String(reason) });
@@ -187,7 +195,14 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
         <p className="production-help assistant-request-help">Prepare a request here and download it for your model.</p>
         <ol className="assistant-requests" aria-label="Prepared requests" aria-live="polite">
           {requests.map((request, index) => <li key={index}>
-            <span className="assistant-request-scope">{request.scope}</span>
+            <div className="assistant-request-scope">
+              <strong dir="auto">{request.scene}</strong>
+              <div className="assistant-request-details">
+                <span dir="auto">{request.scope}</span>
+                <span>{request.playhead.toFixed(3)} s</span>
+                <span>r{request.revision}</span>
+              </div>
+            </div>
             <p dir="auto">{request.text}</p>
             <button className="button compact" type="button" onClick={() => download(request.raw)}>
               <Download size={14} aria-hidden="true" /> Download context
@@ -198,7 +213,8 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
           <div className="production-field">
             <label htmlFor={instructionId}>Editing instruction</label>
             <textarea id={instructionId} ref={instructionInput} rows={3} maxLength={4000} value={intention} onChange={event => {
-              setIntention(event.target.value);
+              const next = event.target.value;
+              updateComposer({ intention: next, requests });
               if (error?.field === "instruction") setError(null);
             }} onKeyDown={event => {
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;

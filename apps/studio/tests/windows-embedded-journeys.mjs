@@ -394,6 +394,29 @@ try {
   const programBounds = await program.boundingBox();
   const assistantBounds = await assistant.boundingBox();
   expect(assistantBounds.y + 1).toBeGreaterThanOrEqual(programBounds.y + programBounds.height);
+  const seekAssistant = async (time) => {
+    await savedClock.press("Enter");
+    const field = timeline.getByRole("textbox", { name: "Go to timecode", exact: true });
+    await field.fill(time);
+    await field.press("Enter");
+  };
+  await seekAssistant("1.5s");
+  const instruction = assistant.getByRole("textbox", { name: "Editing instruction", exact: true });
+  await instruction.fill("Keep the opening card legible.");
+  await instruction.press("Enter");
+  const prepared = assistant.getByRole("list", { name: "Prepared requests", exact: true }).getByRole("listitem");
+  await check(prepared.first()).toContainText("Slide in");
+  await check(prepared.first()).toContainText("1.500 s");
+  const nextInstruction = "Review the final pose.\nKeep the card legible.";
+  await instruction.fill(nextInstruction);
+  await seekAssistant("4.5s");
+  await check(instruction).toHaveValue(nextInstruction);
+  await check(prepared).toHaveCount(1);
+  await check(prepared.first()).toContainText("Slide in");
+  await instruction.press("Enter");
+  await check(prepared).toHaveCount(2);
+  await check(prepared.last()).toContainText("Settle");
+  await check(prepared.last()).toContainText("4.500 s");
   const changeFilesLauncher = button(program, "Change files");
   await changeFilesLauncher.press("Enter");
   const changeFiles = page.getByRole("dialog", { name: "Change files", exact: true });
@@ -573,6 +596,28 @@ try {
   await checkSharedJournal(page, process.argv[2]);
   await viewport(390, 844);
   await checkNarrationComparison(page, check);
+
+  await button(page, "Deliver").press("Enter");
+  const dissolve = page.getByRole("region", { name: "Native MLT dissolve intent", exact: true });
+  const boundary = dissolve.getByRole("combobox", { name: "Dissolve boundary", exact: true });
+  const nextBoundary = await boundary.locator("option").nth(1).getAttribute("value");
+  expect(nextBoundary).toBeTruthy();
+  await boundary.selectOption(nextBoundary);
+  const frames = dissolve.getByRole("textbox", { name: "Dissolve frames", exact: true });
+  await frames.fill("08");
+  const dissolveRevision = await revision.innerText();
+  await prepare.press("Enter");
+  const reviewDissolve = button(render, "Review scene dissolve");
+  await check(reviewDissolve).toBeFocused();
+  await check(render.getByText("Save or resolve the scene dissolve before checking Film.", { exact: true })).toBeInViewport();
+  await check(preflight).toBeDisabled();
+  await reviewDissolve.press("Enter");
+  await check(frames).toBeFocused();
+  await check(frames).toHaveValue("08");
+  await button(dissolve, "Back to Render").press("Enter");
+  await check(reviewDissolve).toBeFocused();
+  await check(revision).toHaveText(dissolveRevision);
+  console.log("windows-studio-dissolve-review=PASS");
 } finally {
   await browser.close();
 }
