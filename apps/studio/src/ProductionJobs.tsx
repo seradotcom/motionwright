@@ -298,7 +298,7 @@ function JobRow({
           {checkOriginal && !continuation && <button type="button" ref={statusButton}
             className={canVerifyWait ? "button job-check-original" : "button button-primary job-check-original"}
             aria-describedby={localWait ? detailId + "-local-wait" : undefined}
-            aria-label="Check original native job status" aria-busy={readingOriginal} aria-disabled={originalReadUnavailable}
+            aria-label="Check original native job status" aria-busy={readingOriginal} aria-disabled={originalReadUnavailable || previewPending}
             onClick={event => onReadOriginalStatus(job, event.currentTarget)}>
             {readingOriginal ? "Reading original status…" : "Check original status"}
           </button>}
@@ -457,7 +457,7 @@ export default function ProductionJobsWorkspace({
   ]));
   const previewScopeRef = useRef(previewScope);
   previewScopeRef.current = previewScope;
-  const activePreview = useRef<{ scope: string } | null>(null);
+  const activePreview = useRef<{ scope: string; jobKey: string } | null>(null);
   const [previewRead, setPreviewRead] = useState<{
     scope: string; jobKey: string; busy: boolean; issue?: PreviewReadIssue;
     continuation?: SavedMotionContinuationHint; focusMessage?: boolean;
@@ -673,9 +673,16 @@ export default function ProductionJobsWorkspace({
     if (!desktopMode || activeOwnerRead.current || !canCheckOriginalStatus(job)
       || job.generation !== project.generation || job.revision !== project.revision) return;
     const ticket = { scope: historyKey, jobKey: productionJobKey(project.id, job) };
+    if (activePreview.current?.jobKey === ticket.jobKey) return;
     activeOwnerRead.current = ticket;
     setOwnerReadBusy(ticket.jobKey);
     setOwnerReadAnnouncement("");
+    setOwnerReadResults(previous => {
+      if (!(ticket.jobKey in previous)) return previous;
+      const results = { ...previous };
+      delete results[ticket.jobKey];
+      return results;
+    });
     let result: OriginalReadResult;
     try {
       const observation = await readOriginalNativeJobStatus(project, job.job_ref);
@@ -771,8 +778,9 @@ export default function ProductionJobsWorkspace({
     if (!desktopMode || activePreview.current || (!verifyWait && !canOpenOriginalPreview(job))
         || job.generation !== project.generation || job.revision !== project.revision) return;
     const jobKey = productionJobKey(project.id, job);
+    if (verifyWait && activeOwnerRead.current?.jobKey === jobKey) return;
     const origin = rememberJobView(jobKey, "preview");
-    const ticket = previewGuard.current.begin(previewScope);
+    const ticket = Object.assign(previewGuard.current.begin(previewScope), { jobKey });
     activePreview.current = ticket;
     const stillCurrent = () => previewGuard.current.isCurrent(ticket, previewScopeRef.current);
     const launcher = document.activeElement;

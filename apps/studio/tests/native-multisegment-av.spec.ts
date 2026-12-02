@@ -297,7 +297,10 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
             throw Error("Verification changed the original job.");
           }
           sessionStorage.setItem("test-original-verification", request.job.job_ref);
-          await new Promise(resolve => setTimeout(resolve, 250));
+          if (sessionStorage.getItem("test-hold-verification") === "1") {
+            sessionStorage.removeItem("test-hold-verification");
+            await new Promise<void>(resolve => { Reflect.set(window, "__FINISH_VERIFICATION__", resolve); });
+          } else await new Promise(resolve => setTimeout(resolve, 250));
           if (!segment && sessionStorage.getItem("test-verify-error") === "1") {
             sessionStorage.removeItem("test-verify-error");
             throw Error("The saved output no longer matches the original receipt.");
@@ -402,7 +405,18 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     await expect(verify).toBeFocused();
     await expect(verify).toHaveClass(/button-primary/);
     expect((await verify.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    await verify.press("Enter");
+    await page.evaluate(() => sessionStorage.setItem("test-hold-verification", "1"));
+    await verify.evaluate(launcher => {
+      const checkStatus = launcher.closest(".job-detail")?.querySelector<HTMLButtonElement>('[aria-label="Check original native job status"]');
+      if (!checkStatus) throw new Error("Missing original status action");
+      launcher.click();
+      checkStatus.click();
+    });
+    await expect(originalJobRow.getByRole("button", { name: "Verifying original output…", exact: true })).toHaveAttribute("aria-busy", "true");
+    await expect(check).toHaveAttribute("aria-disabled", "true");
+    expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").statusReads)).toEqual(["mc:original"]);
+    await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, "__FINISH_VERIFICATION__"))).toBe("function");
+    await page.evaluate(() => Reflect.get(window, "__FINISH_VERIFICATION__")());
     const pending = page.getByRole("status").filter({ hasText: "The original output is still pending." });
     await expect(pending).toBeVisible();
     await expect(verify).toHaveAccessibleDescription(await pending.innerText());
