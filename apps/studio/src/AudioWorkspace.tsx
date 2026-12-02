@@ -18,6 +18,7 @@ import NarrationTakeReview from "./NarrationTakeReview";
 import VoiceTakeAudition from "./VoiceTakeAudition";
 import type { AudioReviewActions } from "./audioReviewClock";
 import type { CraftAudioTarget } from "./craftLibrary";
+import type { TimelineEditorRequest } from "./timelineSelection";
 import NativeOriginalMixReview from "./NativeOriginalMixReview";
 import type {
   AudioCue,
@@ -375,7 +376,9 @@ function MixEditor({ project, commit }: { project: Project; commit: Commit }) {
   </section>;
 }
 
-type AudioWorkspaceProps = { audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void; project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
+type AudioWorkspaceProps = { audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void;
+  timelineRequest?: TimelineEditorRequest | null; onTimelineRequestHandled?: (nonce: number) => void;
+  project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
 
 function AudioRetainedDrafts({ project }: { project: Project }) {
   const [copies, setCopies] = useState<AudioRecoveryCopy[]>([]), [error, setError] = useState<string | null>(null);
@@ -456,6 +459,8 @@ function AudioWorkspaceEditor({
   audioReview,
   craftTarget,
   onCraftTargetHandled,
+  timelineRequest,
+  onTimelineRequestHandled,
 }: AudioWorkspaceProps) {
   const workspace = useRef<HTMLElement>(null);
   const soundPreset = craftTarget === "focus-hit" || craftTarget === "transition-tail" ? craftTarget : undefined;
@@ -726,7 +731,9 @@ function AudioWorkspaceEditor({
 
           <NarrationTakeReview project={project} desktopMode={desktopMode} commit={commit}/>
           <NativeOriginalMixReview project={project} desktopMode={desktopMode} commit={commitRecipe} audioReview={audioReview}
-            initiallyExpanded={craftTarget==="music-source"||craftTarget==="silence-release"}/>
+            initiallyExpanded={craftTarget==="music-source"||craftTarget==="silence-release"}
+            timelineRequest={timelineRequest?.selection.kind === "music" ? timelineRequest : null}
+            onTimelineRequestHandled={onTimelineRequestHandled}/>
           <SemanticSfxWorkbench project={project} commit={commitRecipe} onSeek={onSeek} craftPreset={soundPreset}/>
           <MixEditor project={project} commit={commit}/>
           <AudioRetainedDrafts project={project}/>
