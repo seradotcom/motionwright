@@ -36,7 +36,12 @@ fn check_profile(project: &Project, deliverable_id: Uuid) -> NativeResult<()> {
             "Saved delivery requires the original H.264/AAC Rec.709 MP4 profile",
         ));
     }
-    Ok(())
+    motionwright_domain::validate_authored_narrative_cut(
+        &project.narrative,
+        &project.scenes,
+        profile,
+    )
+    .map_err(|error| invalid(error.to_string()))
 }
 
 impl ProductionCoordinator {

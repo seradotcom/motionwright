@@ -51,18 +51,19 @@ fn invalid_original() -> StorageError {
         .into()
 }
 
-fn check_project(project: &Project, generation: Uuid, deliverable: Uuid) -> Result<()> {
+fn check_project(
+    project: &Project,
+    generation: Uuid,
+    deliverable: Uuid,
+) -> Result<&motionwright_domain::DeliverableProfile> {
     if project.generation != generation {
         return Err(StorageError::GenerationConflict);
     }
-    if !project
+    project
         .deliverables
         .iter()
-        .any(|profile| profile.id == deliverable)
-    {
-        return Err(StorageError::NotFound);
-    }
-    Ok(())
+        .find(|profile| profile.id == deliverable)
+        .ok_or(StorageError::NotFound)
 }
 
 fn check_revision(project: &Project, revision: u64) -> Result<()> {
@@ -257,7 +258,7 @@ impl Store {
     ) -> Result<PrivateDeliveryPlan> {
         let tx = self.conn.unchecked_transaction()?;
         let project = load_project_from_row(&tx, project_id)?;
-        check_project(&project, expected.generation, deliverable_id)?;
+        let profile = check_project(&project, expected.generation, deliverable_id)?;
         if expected.resource != project.resource_key() {
             return Err(StorageError::GenerationConflict);
         }
@@ -273,6 +274,11 @@ impl Store {
         {
             return Ok(current.plan.clone());
         }
+        motionwright_domain::validate_authored_narrative_cut(
+            &project.narrative,
+            &project.scenes,
+            profile,
+        )?;
         let previous_commit_id = current.map(|item| item.commit_id);
         Ok(PrivateDeliveryPlan {
             project_id,
@@ -297,7 +303,7 @@ impl Store {
         let request_id = format!("private-delivery:{identity}");
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let project = load_project_from_row(&tx, plan.project_id)?;
-        check_project(&project, plan.generation, plan.deliverable_id)?;
+        let profile = check_project(&project, plan.generation, plan.deliverable_id)?;
         validate_production_receipt_order_integrity(&tx, Some(plan.project_id))?;
         let history = request_history(&tx, plan.project_id, &request_id)?;
         match history.len() {
@@ -324,6 +330,11 @@ impl Store {
             _ => return Err(StorageError::RequestReuse),
         }
         check_revision(&project, plan.revision)?;
+        motionwright_domain::validate_authored_narrative_cut(
+            &project.narrative,
+            &project.scenes,
+            profile,
+        )?;
         let head = current_slot(&tx, &project, plan.deliverable_id)?.map(|item| item.commit_id);
         if head != plan.previous_commit_id {
             return Err(StorageError::PrivateDeliveryConflict);
@@ -428,6 +439,101 @@ mod tests {
                 }),
             })
             .unwrap()
+    }
+
+    #[test]
+    fn inverted_protected_cut_cannot_receive_a_new_private_delivery() {
+        use motionwright_domain::{
+            Change, NarrativeEditingState, NarrativeRealizationBinding, NarrativeRealizationTarget,
+            NarrativeRelation, NarrativeRelationKind, ProtectedSection,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path().join("studio.sqlite3")).unwrap();
+        let mut project = Project::new("Earlier thirty second cut").unwrap();
+        for (name, duration_seconds) in [("Conclusion", 14), ("Premise", 16)] {
+            project
+                .apply_change(&Change::AddScene {
+                    name: name.into(),
+                    objective: name.into(),
+                    duration_seconds,
+                })
+                .unwrap();
+        }
+        for label in ["Protected premise", "Dependent conclusion"] {
+            project
+                .apply_change(&Change::AddNarrativeBeat {
+                    label: label.into(),
+                    objective: label.into(),
+                    audience_takeaway: label.into(),
+                    claim_ids: vec![],
+                    preferred_duration: None,
+                })
+                .unwrap();
+        }
+        let [premise, conclusion] = std::array::from_fn(|i| project.narrative.beats[i].id);
+        let [explanation, opening] = std::array::from_fn(|i| project.scenes[i].id);
+        let relation_id = Uuid::now_v7();
+        project.narrative.protected_sections.push(ProtectedSection {
+            beat_id: premise,
+            reason: "The explanation requires this premise".into(),
+        });
+        project.narrative.editing = Some(NarrativeEditingState {
+            bindings: [(opening, premise), (explanation, conclusion)]
+                .into_iter()
+                .map(|(scene_id, beat_id)| NarrativeRealizationBinding {
+                    id: Uuid::now_v7(),
+                    beat_id,
+                    target: NarrativeRealizationTarget::Scene { scene_id },
+                })
+                .collect(),
+            relations: vec![NarrativeRelation {
+                id: relation_id,
+                kind: NarrativeRelationKind::Precedes,
+                from_beat_id: premise,
+                to_beat_id: conclusion,
+                reason: "Introduce the premise first".into(),
+            }],
+            ..Default::default()
+        });
+        project.deliverables[0].included_scene_ids = vec![explanation, opening];
+        // An existing document remains readable even when its current cut
+        // would fail new delivery qualification.
+        store.create_project(&project).unwrap();
+
+        let profile = project.deliverables[0].id;
+        let captured = capture_fixture(
+            &store,
+            directory.path(),
+            "original.mp4",
+            b"synthetic original master",
+        );
+        let artifact = captured.descriptor().clone();
+        let receipt = completed_fixture(&mut store, &project, profile, &artifact);
+        assert!(matches!(
+            store.prepare_private_delivery(project.id, &project.stamp(), profile, receipt.id, &artifact.sha256),
+            Err(StorageError::Domain(DomainError::Locked(detail))) if detail.contains(&relation_id.to_string())
+        ));
+        let plan = PrivateDeliveryPlan {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            deliverable_id: profile,
+            mux_receipt_id: receipt.id,
+            previous_commit_id: None,
+            artifact,
+        };
+        let admitted = std::cell::Cell::new(false);
+        assert!(matches!(
+            store.commit_private_delivery(&plan, &captured, || { admitted.set(true); Ok(()) }),
+            Err(StorageError::Domain(DomainError::Locked(detail))) if detail.contains(&relation_id.to_string())
+        ));
+        assert!(!admitted.get());
+        assert_eq!(
+            inspect(&store, project.id, project.generation, profile).unwrap(),
+            None
+        );
+        assert_eq!(store.load_project(project.id).unwrap(), project);
+        assert_eq!(store.production_receipts(project.id, 8).unwrap(), [receipt]);
     }
 
     #[test]
