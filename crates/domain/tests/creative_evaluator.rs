@@ -372,3 +372,44 @@ fn unanimated_sparse_distinct_canvas_does_not_invent_a_style_defect() {
     let backward = serde_json::from_value::<CreativeEvaluationReport>(json).unwrap();
     assert_eq!(&backward, report);
 }
+
+#[test]
+fn motion_advisory_uses_authored_transitions_after_the_initial_pose() {
+    let (mut project, _, _) = project();
+    let scene = &mut project.scenes[0];
+    let key = |num, den, value, interpolation| CanvasKeyframe {
+        at: RationalTime::new(num, den).unwrap(),
+        property: MotionProperty::X,
+        value,
+        interpolation,
+    };
+    use MotionInterpolation::{Hold, Linear};
+    scene.nodes[0].keyframes = vec![key(0, 1, 400.0, Linear)];
+    assert!(observe_style_advisories(scene).is_empty());
+
+    scene.nodes[0].keyframes.extend([
+        key(11, 2, 550.0, Linear),
+        key(7, 2, 400.0, Linear),
+        key(9, 2, 500.0, Linear),
+    ]);
+    scene.nodes[1].keyframes = vec![key(5, 2, 510.0, Hold), key(4, 1, 510.0, Hold)];
+    let advisory_times = observe_style_advisories(scene)
+        .into_iter()
+        .map(|item| (item.source_node_ids, item.interval_start, item.interval_end))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        advisory_times,
+        [
+            (
+                vec![scene.nodes[0].id],
+                RationalTime::new(7, 2).unwrap(),
+                RationalTime::new(11, 2).unwrap(),
+            ),
+            (
+                vec![scene.nodes[1].id],
+                RationalTime::new(5, 2).unwrap(),
+                RationalTime::new(4, 1).unwrap(),
+            ),
+        ]
+    );
+}
