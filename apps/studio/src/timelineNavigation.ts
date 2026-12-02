@@ -59,8 +59,18 @@ export function timelineSceneEnd(scene: Pick<Scene, "start" | "duration">): numb
   return end === null ? seconds(scene.start) + seconds(scene.duration) : seconds(end);
 }
 
-export function timelineSceneAt(project: Pick<Project, "scenes">, time: number): Scene | null {
-  return project.scenes.find(scene => time >= seconds(scene.start) && time < timelineSceneEnd(scene)) ?? null;
+export function timelineSceneAt(project: Pick<Project, "scenes">, time: number, exact?: RationalTime | null): Scene | null {
+  if (!exact || seconds(exact) !== time) {
+    return project.scenes.find(scene => time >= seconds(scene.start) && time < timelineSceneEnd(scene)) ?? null;
+  }
+  const numerator = BigInt(exact.num), denominator = BigInt(exact.den);
+  return project.scenes.find(scene => {
+    const startDenominator = BigInt(scene.start.den);
+    const elapsed = numerator * startDenominator - BigInt(scene.start.num) * denominator;
+    // Compare elapsed time to the duration without constructing a bounded scene end.
+    return elapsed >= 0n && elapsed * BigInt(scene.duration.den)
+      < BigInt(scene.duration.num) * denominator * startDenominator;
+  }) ?? null;
 }
 
 export function snapTimelineTime(project: Project, time: number, mode: TimelineSnap, rate: RationalTime, tolerance: number): RationalTime {

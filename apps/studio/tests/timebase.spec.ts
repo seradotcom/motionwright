@@ -45,6 +45,38 @@ test("stepping onto an exact fractional cut selects the incoming scene", async (
   await expect(sceneName).toHaveText("Reasoning is solved");
 });
 
+test("an authored cue one rational tick before a scene cut selects the outgoing scene", async ({ page }) => {
+  const denominator = 2n ** 55n;
+  const cues = [-1n, 0n, 1n].map((offset, index) => ({
+    id: "00000000-0000-4000-8000-00000000000" + (index + 1),
+    label: ["Before scene cut", "At scene cut", "After scene cut"][index],
+    at: offset === 0n ? { num: "7", den: "1" } : { num: (7n * denominator + offset).toString(), den: denominator.toString() },
+    source_segment_id: null, evidence: "manual",
+  }));
+  expect(cues.map(cue => Number(cue.at.num) / Number(cue.at.den))).toEqual([7, 7, 7]);
+  await page.route("**/src/fixture.ts*", async route => {
+    const response = await route.fetch(), body = await response.text();
+    await route.fulfill({ response, body: body
+      + "\nfixtureProject.audio.cues = " + JSON.stringify(cues)
+      + ";\nfixtureBootstrap.project = structuredClone(fixtureProject);\n" });
+  });
+  await page.goto("/");
+  const revision = page.locator(".command-bar .revision-chip");
+  const before = await revision.innerText();
+  const activeScene = page.locator(".preview-stage .frame-meta span").first();
+  for (const [label, name] of [
+    ["At scene cut", "Pixels are brittle"],
+    ["Before scene cut", "Reasoning is solved"],
+    ["After scene cut", "Pixels are brittle"],
+  ]) {
+    const cue = page.getByRole("button", { name: "Cue: " + label, exact: true });
+    await cue.press("Enter");
+    await expect(cue).toHaveAttribute("aria-pressed", "true");
+    await expect(activeScene).toHaveText(name);
+  }
+  await expect(revision).toHaveText(before);
+});
+
 test("the timeline and canvas use the selected delivery profile's frame duration", async ({ page }) => {
   await page.goto("/");
   const timecode = page.locator(".timeline-header .timecode");
