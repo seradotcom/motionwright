@@ -199,7 +199,8 @@ export function reversedProtectedCutRelations(
   const editing = project.narrative.editing;
   if (!editing || !includedSceneIds.length || !project.narrative.protected_sections.length) return [];
   const protectedBeats = new Set(project.narrative.protected_sections.map(section => section.beat_id));
-  const relations = editing.relations.filter(relation => relation.kind === "precedes" && protectedBeats.has(relation.from_beat_id));
+  // Both declared relation kinds put the source before the target.
+  const relations = editing.relations.filter(relation => protectedBeats.has(relation.from_beat_id));
   if (!relations.length) return [];
   const relevant = new Set(relations.flatMap(relation => [relation.from_beat_id, relation.to_beat_id]));
   // The cut compacts its scenes in selection order. Rank and local time

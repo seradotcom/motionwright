@@ -1640,6 +1640,12 @@ mod tests {
         assert!(
             validate_authored_narrative_cut(&project.narrative, &project.scenes, &cut).is_err()
         );
+        // A direct ordering also cannot put its target before its source.
+        project.narrative.editing.as_mut().unwrap().relations[0].kind =
+            NarrativeRelationKind::Adjacent;
+        assert!(
+            validate_authored_narrative_cut(&project.narrative, &project.scenes, &cut).is_err()
+        );
         project
             .narrative
             .editing

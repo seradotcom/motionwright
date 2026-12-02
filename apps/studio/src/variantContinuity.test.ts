@@ -325,6 +325,8 @@ describe("MW05-E14-02 source-bound narrative variant continuity",()=>{
     opening.start={num:"0",den:"1"};
     explanation.start={num:"32",den:"1"};
     expect(hasConflict()).toBe(true);
+    project.narrative.editing.relations=[{...relation,kind:"adjacent"}];
+    expect(hasConflict()).toBe(true);
     project.narrative.editing.bindings.push({...premiseBinding,id:crypto.randomUUID(),
       target:{kind:"scene",scene_id:explanation.id}});
     expect(hasConflict()).toBe(false);
