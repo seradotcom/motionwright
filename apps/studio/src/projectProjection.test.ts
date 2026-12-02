@@ -135,14 +135,14 @@ describe("saved-page contract and exact custody", () => {
 });
 
 describe("actual saved-open adapter routing with synthetic transport", () => {
-  function transport(count: number, revision = "12", fail?: string) {
+  function transport(count: number, revision = "12", fail?: string, rejection: unknown = { code: "unavailable" }) {
     const project: Project = { ...structuredClone(fixtureBootstrap.project), id: uuid(1), generation: uuid(2), revision: 12 };
     project.scenes = Array.from({ length: count }, (_, index) => ({
       ...structuredClone(fixtureBootstrap.project.scenes[0]), id: uuid(100 + index),
     }));
     const source: ProjectionHead = { ...head(count, revision), title: project.title, schema_version: project.schema_version };
     const invoke = vi.fn(async (command: string, _args?: unknown) => {
-      if (command === fail) throw { code: "unavailable" };
+      if (command === fail) throw rejection;
       if (command === "bootstrap") return { project: null, project_selection: { status: "unselected" },
         native_sdk: { ...fixtureBootstrap.native_sdk, mode: "tauri" } };
       if (command === "project_projection_head") return source;
@@ -162,6 +162,26 @@ describe("actual saved-open adapter routing with synthetic transport", () => {
   it("retains the complete editor at the 64-scene route boundary after its head", async () => {
     const { invoke, project } = transport(64), result = await openSavedProjectView(uuid(1));
     expect(result.kind).toBe("full"); if (result.kind === "full") expect(result.boot.project).toEqual(project);
+    expect(invoke.mock.calls.map(call => call[0])).toEqual(["bootstrap", "project_projection_head", "open_project"]);
+  });
+  it("opens saved pages at the same revision when the complete editor response exceeds its budget", async () => {
+    const { invoke, source } = transport(2, "12", "open_project", { code: "too_large", limit: 1048576 });
+    const result = await openSavedProjectView(uuid(1));
+    expect(result.kind).toBe("projection");
+    if (result.kind === "projection") expect(result.head.identity).toEqual(source.identity);
+    expect(invoke.mock.calls.map(call => call[0])).toEqual([
+      "bootstrap", "project_projection_head", "open_project", "project_scene_page",
+    ]);
+    expect(invoke.mock.calls[3][1]).toMatchObject({ request: { identity: source.identity } });
+  });
+  it.each([
+    { code: "stale_revision", expected: "12", actual: "13" },
+    { code: "too_large", limit: 1024 },
+    { code: "too_large", limit: 1048576, detail: "unverified" },
+    { code: "invalid_request_or_content" },
+  ])("does not open pages after an unrelated editor rejection: %j", async rejection => {
+    const { invoke } = transport(2, "12", "open_project", rejection);
+    await expect(openSavedProjectView(uuid(1))).rejects.toBeDefined();
     expect(invoke.mock.calls.map(call => call[0])).toEqual(["bootstrap", "project_projection_head", "open_project"]);
   });
   it("allows explicit pages for a small project", async () => {

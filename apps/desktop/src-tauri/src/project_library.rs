@@ -14,7 +14,7 @@ use super::local_error::sanitized;
 use motionwright_domain::Project;
 use motionwright_service::{
     ProjectCreationIntent, ProjectCreationOutcome, ProjectCursor, ProjectSummary,
-    ProjectionIdentity, StudioService,
+    ProjectionFailure, ProjectionIdentity, StudioService,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -218,21 +218,40 @@ pub fn open_project(
     service: &StudioService,
     request: OpenProjectRequest,
 ) -> Result<Project, String> {
+    open_requested_project(service, request).map_err(|error| match error {
+        ProjectOpenFailure::Message(message) => message,
+        ProjectOpenFailure::Projection(_) => "The saved revision could not be opened within the automatic size limit. Retry or browse saved pages.".into(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum ProjectOpenFailure {
+    Message(String),
+    Projection(ProjectionFailure),
+}
+
+pub(crate) fn open_requested_project(
+    service: &StudioService,
+    request: OpenProjectRequest,
+) -> Result<Project, ProjectOpenFailure> {
     if let Some(expected) = request.expected {
         return service
             .project_for_bounded_open(request.project_id, &expected)
-            .map_err(|_| "The saved revision could not be opened within the automatic size limit. Retry or browse saved pages.".into());
+            .map_err(|error| ProjectOpenFailure::Projection(error.into()));
     }
     let project = service.project(request.project_id).map_err(|error| {
-        format!(
+        ProjectOpenFailure::Message(format!(
             "The stored project could not be opened: {}",
             sanitized(error)
-        )
+        ))
     })?;
     // A valid document belonging to another index row is still a damaged
     // association, not permission to silently switch the requested identity.
     if project.id != request.project_id {
-        return Err("The stored project identity differs from its index entry.".into());
+        return Err(ProjectOpenFailure::Message(
+            "The stored project identity differs from its index entry.".into(),
+        ));
     }
     Ok(project)
 }

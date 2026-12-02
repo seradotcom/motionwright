@@ -535,13 +535,13 @@ async fn open_project(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: project_library::OpenProjectRequest,
-) -> Result<Project, String> {
+) -> Result<Project, project_library::ProjectOpenFailure> {
     let service = state.service.clone();
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        project_library::open_project(&service, request)
+        project_library::open_requested_project(&service, request)
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| project_library::ProjectOpenFailure::Message(error.to_string()))?
 }
 
 #[tauri::command]
