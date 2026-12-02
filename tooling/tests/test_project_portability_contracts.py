@@ -67,6 +67,7 @@ class PortabilityContractTests(unittest.TestCase):
             "production_jobs": ".production_jobs(",
             "native_hyperframes_source": "hyperframes_source::inspect_source(",
             "export_hyperframes_source_file": "hyperframes_source::export_source(",
+            "export_manim_editable_source": "manim_editable_source::export_source(",
             "export_native_capsule_source": "project_export::export_native_capsule_source(",
             "export_caption_sidecar": "caption_export::export_caption_sidecar(",
             "export_otio": "project_export::export_otio(",
@@ -92,6 +93,8 @@ class PortabilityContractTests(unittest.TestCase):
                     self.assertLess(worker, consume)
                     self.assertLess(consume, call)
                 elif command in (
+                    "export_hyperframes_source_file",
+                    "export_manim_editable_source",
                     "export_native_capsule_source",
                     "export_caption_sidecar",
                     "export_otio",

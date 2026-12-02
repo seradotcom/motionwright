@@ -4796,8 +4796,10 @@ async fn export_hyperframes_source_file(
 ) -> Result<hyperframes_source::ExportResponse, String> {
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
-    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        hyperframes_source::export_source(&service, &grants, request)
+    let worker = owner.worker_owner();
+    let publisher = worker.clone();
+    desktop_owner::spawn_blocking(worker, move || {
+        hyperframes_source::export_source(&service, &grants, request, || publisher.phase())
     })
     .await
     .map_err(export_worker_error)?
@@ -4974,9 +4976,13 @@ async fn export_manim_editable_source(
 ) -> Result<manim_editable_source::ExportResponse, String> {
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
-    desktop_owner::spawn_blocking(owner.worker_owner(), move ||
-        manim_editable_source::export_source(&service, &grants, request))
-        .await.map_err(|_| "The original Manim source export worker did not finish. Inspect the destination; do not retry automatically.".to_string())?
+    let worker = owner.worker_owner();
+    let publisher = worker.clone();
+    desktop_owner::spawn_blocking(worker, move || {
+        manim_editable_source::export_source(&service, &grants, request, || publisher.phase())
+    })
+    .await
+    .map_err(|_| "The original Manim source export worker did not finish. Inspect the destination; do not retry automatically.".to_string())?
 }
 
 #[tauri::command]

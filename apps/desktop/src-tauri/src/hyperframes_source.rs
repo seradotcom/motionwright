@@ -159,10 +159,11 @@ fn subject(request: &ExportRequest) -> String {
     )
 }
 
-pub fn export_source(
+pub fn export_source<P>(
     service: &StudioService,
     grants: &EffectGrantRegistry,
     request: ExportRequest,
+    admit_publication: impl FnOnce() -> Result<P, String>,
 ) -> Result<ExportResponse, String> {
     let project = saved_project(service, &request.source)?;
     let compiled = compile_hyperframes_source(&project, request.source.deliverable_id)
@@ -225,6 +226,7 @@ pub fn export_source(
         return Err("Staged native source bytes changed before publication.".into());
     }
     require_original(service, &project)?;
+    let _permit = admit_publication()?;
     staging.persist_noclobber(destination).map_err(|error| {
         if error.error.kind() == std::io::ErrorKind::AlreadyExists {
             "Destination already exists; the original file was not overwritten.".to_string()
