@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronRight, CircleHelp } from "lucide-react";
+import { ChevronRight, CircleHelp } from "lucide-react";
 import { useMemo } from "react";
 import { inspectVariantImpact, type VariantBaseline, type VariantCutOrder, type VariantImpact, type VariantImpactReport } from "./deliveryVariantImpact";
 import type { DeliverableProfile, Project } from "./types";
@@ -168,9 +168,8 @@ export default function DeliveryVariantImpactReview({
       parent:draft.parent_profile_id?{ basis: parent, report: build(parent,"parent") }:undefined,
     };
   },[project,draft,saved]);
-  return <section id="delivery-variant-impact" className="delivery-impact-review" aria-label="Delivery variant impact comparison">
+  return <section id="delivery-variant-impact" className="delivery-impact-review" tabIndex={-1} aria-label="Delivery variant impact comparison">
     <header className="delivery-impact-heading">
-      <ArrowLeftRight size={17} aria-hidden="true"/>
       <div>
         <h3>Variant change impact</h3>
         <p>Compare profile edits. Verify frames in Render.</p>

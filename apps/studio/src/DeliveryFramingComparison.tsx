@@ -1,5 +1,5 @@
 import { ArrowRight, ChevronRight, PanelsLeftRight } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type Ref } from "react";
 import { lastFramingTime, revealDeliverySection, type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import ProfileCompositionStudy from "./ProfileCompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
@@ -15,6 +15,11 @@ type Props = {
   resume?: DeliveryFramingResume;
 };
 
+const overviewCopy = {
+  prepare: "Prepare render",
+  impact: "See affected outputs",
+};
+
 function scenePreviewTime(scene: Scene, playhead: number) {
   const time = playhead - seconds(scene.start);
   return time >= 0 && time < seconds(scene.duration) ? Math.round(time * 1000) / 1000 : 0;
@@ -27,9 +32,14 @@ function aspectLabel(width: number, height: number) {
   return left ? (width / left) + ":" + (height / left) : "Unavailable";
 }
 
-export default function DeliveryFramingComparison({ outputStatus, audioFormat, ...props }: Props & {
+export default function DeliveryFramingComparison({
+  outputStatus, audioFormat, onPrepareRender, onInspectImpact, impactLauncherRef, ...props
+}: Props & {
   outputStatus: string;
   audioFormat: string;
+  onPrepareRender: MouseEventHandler<HTMLAnchorElement>;
+  onInspectImpact?: MouseEventHandler<HTMLAnchorElement>;
+  impactLauncherRef?: Ref<HTMLAnchorElement>;
 }) {
   const { project, scene, active, playhead } = props;
   const [open, setOpen] = useState(Boolean(props.resume));
@@ -43,13 +53,20 @@ export default function DeliveryFramingComparison({ outputStatus, audioFormat, .
 
   return <div className="delivery-framing-tools">
     <section className="delivery-profile-overview" aria-label="Saved profile overview">
-      <dl>
-        <div><dt>Aspect</dt><dd>{aspectLabel(active.width, active.height)}</dd></div>
-        <div><dt>Resolution</dt><dd>{active.width} × {active.height}</dd></div>
-        <div><dt>Frame rate</dt><dd>{frameRate} fps</dd></div>
-        <div><dt>Audio</dt><dd>{audioFormat}</dd></div>
-        <div className="delivery-overview-output"><dt>Output</dt><dd>{outputStatus}</dd></div>
-      </dl>
+      <div className="delivery-overview-facts">
+        <dl>
+          <div><dt>Aspect</dt><dd>{aspectLabel(active.width, active.height)}</dd></div>
+          <div><dt>Resolution</dt><dd>{active.width} × {active.height}</dd></div>
+          <div><dt>Frame rate</dt><dd>{frameRate} fps</dd></div>
+          <div><dt>Audio</dt><dd>{audioFormat}</dd></div>
+          <div className="delivery-overview-output"><dt>Output</dt><dd>{outputStatus}</dd></div>
+        </dl>
+        <div className="delivery-overview-actions">
+          <a className="button button-primary" href="#delivery-render" onClick={onPrepareRender}>{overviewCopy.prepare}</a>
+          {onInspectImpact && <a ref={impactLauncherRef} className="delivery-cut-link" href="#delivery-variant-impact"
+            onClick={onInspectImpact}>{overviewCopy.impact}</a>}
+        </div>
+      </div>
       {(!open || !canCompare) && <figure className="delivery-profile-preview">
         {previewScene && !images.error && images.status !== "loading"
           ? <ProfileCompositionStudy project={project} scene={previewScene} profile={active}
