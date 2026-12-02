@@ -176,6 +176,21 @@ export interface MusicCutProposal {
   anchors_need_acknowledgement: boolean;
 }
 
+function stageMusicCut(project: Project, index: number, duration: RationalTime, ripple: Fraction): Project {
+  const projected = structuredClone(project);
+  projected.scenes[index].duration = duration;
+  projected.scenes[index].status = "draft";
+  // Keep the authored gaps. Every downstream scene moves by the same exact delta.
+  for (const scene of projected.scenes.slice(index + 1)) {
+    const start = add(fraction(scene.start), ripple);
+    if (compare(start, ZERO) < 0) throw new Error("Music cut ripple puts a downstream scene before the project clock.");
+    add(start, fraction(scene.duration));
+    scene.start = asTime(start);
+    scene.status = "draft";
+  }
+  return projected;
+}
+
 export function inspectMusicCut(
   project: Project, sceneId: string, beatIndex: number, expectedSourceSha256?: string,
 ): MusicCutProposal {
@@ -228,13 +243,7 @@ export function inspectMusicCut(
   const transcriptCount=project.audio.transcript.filter(segment=>compare(fraction(segment.end),firstAffected)>0).length;
   // Evaluate the actual new scene durations/starts, not the current cue
   // schedule, before presenting an actionable preview.
-  const projected=structuredClone(project);
-  projected.scenes[index].duration=asTime(newDuration);
-  let projectedCursor:Fraction=ZERO;
-  for(const item of projected.scenes){
-    item.start=asTime(projectedCursor);
-    projectedCursor=add(projectedCursor,fraction(item.duration));
-  }
+  const projected = stageMusicCut(project, index, asTime(newDuration), delta);
   validateMusicCutClocks(projected, clock.asset_id, new Map([[sceneId, target]]));
   try {validateProjectedAudioRecipes(projected);}
   catch(e) {throw new Error("Music cut would invalidate a saved delivery recipe: "+(e instanceof Error?e.message:String(e)));}
@@ -256,19 +265,9 @@ export function inspectMusicCut(
 }
 
 export function applyMusicCutToProject(project: Project, proposal: MusicCutProposal): void {
-  const scene=project.scenes.find(s=>s.id===proposal.scene_id);
-  if (!scene) throw new Error("Scene is no longer in the project.");
-  const projected=structuredClone(project);
-  const stagedScene=projected.scenes.find(s=>s.id===proposal.scene_id)!;
-  stagedScene.duration=structuredClone(proposal.new_duration);
-  stagedScene.status="draft";
-  let cursor: Fraction=ZERO;
-  for (let i=0;i<projected.scenes.length;i++) {
-    const item=projected.scenes[i];
-    if(compare(fraction(project.scenes[i].start),cursor)!==0)item.status="draft";
-    item.start=asTime(cursor);
-    cursor=add(cursor,fraction(item.duration));
-  }
+  const index = project.scenes.findIndex(scene => scene.id === proposal.scene_id);
+  if (index < 0) throw new Error("Scene is no longer in the project.");
+  const projected = stageMusicCut(project, index, { ...proposal.new_duration }, fraction(proposal.ripple));
   validateProjectedAudioRecipes(projected);
   validateSfxProject(projected);
   project.scenes=projected.scenes;
