@@ -217,6 +217,9 @@ type Workspace =
 
 type Theme = "dark" | "light";
 type EditorialPosition = { sceneId: string | null; playhead: number; canvasNodeId: string | null };
+type SavedPagesEditorOrigin = EditorialPosition & {
+  projectId: string; generation: string; scope: string; profileId: string | null; mode: TimecodeMode;
+};
 type EditorTimebase = { profileId: string; mode: TimecodeMode };
 
 const THEME_STORAGE_KEY = "motionwright.theme";
@@ -2736,6 +2739,8 @@ export default function App() {
   const selectionRef = useRef<ProjectSelectionRead | null>(null);
   const desktopBridge = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const lastEditorialPosition = useRef<({ scope: string } & EditorialPosition) | null>(null);
+  const savedPagesEditorOrigin = useRef<SavedPagesEditorOrigin | null>(null);
+  const savedPagesFocusProject = useRef<Project | null>(null);
   const restoreEditorialPosition = useCallback((next: Project, keepCurrentTimebase: boolean) => {
     const scope = timelineSelectionScope(next);
     const position = desktopBridge ? readEditorialPosition(next, scope)
@@ -2819,6 +2824,7 @@ export default function App() {
   const admitSavedView = useCallback(async (
     id: string, mode: ProjectOpenMode = "auto", expectedBranch?: Pick<Project, "id" | "generation" | "active_branch">,
     savedTarget?: { identity: ProjectionIdentity; scene: ProjectionSceneRef },
+    editorOrigin?: SavedPagesEditorOrigin,
   ): Promise<StudioProjectView> => {
     const source = viewRef.current;
     let savedScene: Scene | undefined;
@@ -2847,8 +2853,38 @@ export default function App() {
       },
       view: projectViewRevision,
       publish: next => {
+        if (next.kind === "projection") {
+          const origin = editorOrigin ?? (source?.kind === "projection" ? savedPagesEditorOrigin.current : null);
+          savedPagesEditorOrigin.current = origin && origin.projectId === next.head.identity.project_id
+            && origin.generation === next.head.identity.generation ? origin : null;
+          publishOpenedView(next);
+          return;
+        }
+        savedPagesEditorOrigin.current = null;
         publishOpenedView(next);
-        if (next.kind !== "full" || !savedScene) return;
+        if (!savedScene) {
+          const current = next.boot.project;
+          if (!editorOrigin || editorOrigin.scope !== timelineSelectionScope(current)) return;
+          const duration = projectTimelineDuration(current);
+          const at = Math.min(editorOrigin.playhead, duration);
+          const scene = current.scenes.find(scene => scene.id === editorOrigin.sceneId)
+            ?? sceneAtTimelineTime(current, at, duration);
+          const nodeId = scene?.nodes.find(node => node.id === editorOrigin.canvasNodeId)?.id ?? null;
+          setSelectedSceneId(scene?.id ?? null);
+          setCanvasSelection(scene && nodeId ? { scope: scopedDraftScope(current, scene), nodeId } : null);
+          setPlayhead(at);
+          const profile = current.deliverables.find(profile => profile.id === editorOrigin.profileId);
+          if (profile) {
+            setTimebaseProfileId(profile.id);
+            setTimecodeMode(supportsDropFrame(profile.frame_rate) ? editorOrigin.mode : "ndf");
+          }
+          lastEditorialPosition.current = {
+            scope: editorOrigin.scope, sceneId: scene?.id ?? null, playhead: at,
+            canvasNodeId: nodeId,
+          };
+          savedPagesFocusProject.current = current;
+          return;
+        }
         setWorkspace("Timeline");
         setSelectedSceneId(savedScene.id);
         setPlayhead(seconds(savedScene.start));
@@ -2906,9 +2942,10 @@ export default function App() {
   }, [admitSavedView, publishOpenedProject]);
 
   const openLibraryProject = useCallback(async (id: string, mode: ProjectOpenMode = "auto",
-    savedTarget?: { identity: ProjectionIdentity; scene: ProjectionSceneRef }): Promise<Pick<Project, "id">> => {
+    savedTarget?: { identity: ProjectionIdentity; scene: ProjectionSceneRef },
+    editorOrigin?: SavedPagesEditorOrigin): Promise<Pick<Project, "id">> => {
     const saved = readProjectSelection();
-    const opened = await admitSavedView(id, mode, undefined, savedTarget);
+    const opened = await admitSavedView(id, mode, undefined, savedTarget, editorOrigin);
     const identity = { id: projectViewId(opened) };
     rememberSelection(identity, saved);
     return identity;
@@ -3514,6 +3551,15 @@ export default function App() {
         : '.canvas-object-tree button[data-node-id="' + CSS.escape(pending.nodeId) + '"]';
     editorShellRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [workspace, proposalScope]);
+  useEffect(() => {
+    if (!project || savedPagesFocusProject.current !== project) return;
+    // Let the reopened workspace finish its own entry focus first.
+    const frame = requestAnimationFrame(() => {
+      savedPagesFocusProject.current = null;
+      editorShellRef.current?.querySelector<HTMLButtonElement>(".studio-options-trigger")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [project]);
 
   const openSourceReview = (nodeId: string | null) => {
     if (!project || !selectedScene) return;
@@ -3898,16 +3944,18 @@ export default function App() {
 
   if (view?.kind === "projection") {
     const id = view.head.identity.project_id;
+    const editorOrigin = savedPagesEditorOrigin.current;
     return (
       <main className="projection-shell">
         <ProjectProjectionWorkspace
           key={JSON.stringify([id, view.head.identity.generation, view.head.identity.revision])}
-          view={view} busy={busy} libraryOpen={libraryOpen} rendererLabels={rendererLabels}
+          view={view} busy={busy} libraryOpen={libraryOpen} returningToEditor={Boolean(editorOrigin)} rendererLabels={rendererLabels}
           notice={[bootError, libraryNotice].filter(Boolean).join(" ") || null}
           read={readProjectedPage} onLibrary={() => setLibraryOpen(true)}
           onReload={async () => { await openLibraryProject(id, "pages"); }}
           onOpenEditor={async scene => {
-            await openLibraryProject(id, "editor", scene ? { identity: view.head.identity, scene } : undefined);
+            await openLibraryProject(id, "editor", scene ? { identity: view.head.identity, scene } : undefined,
+              scene ? undefined : editorOrigin ?? undefined);
           }} />
         {libraryDialog}
       </main>
@@ -5187,7 +5235,12 @@ export default function App() {
           </div>
           <StudioOptions theme={theme} onAppearance={setTheme} busy={busy}
             appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
-            void openLibraryProject(project.id, "pages").catch(reason => {
+            const editorOrigin: SavedPagesEditorOrigin = {
+              projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
+              sceneId: selectedSceneId, playhead, canvasNodeId: selectedAssistantNodeId,
+              profileId: selectedProfile?.id ?? null, mode: displayMode,
+            };
+            void openLibraryProject(project.id, "pages", undefined, editorOrigin).catch(reason => {
               if (!(reason instanceof ProjectReadSupersededError)) {
                 setError(reason instanceof Error ? reason.message : String(reason));
               }
