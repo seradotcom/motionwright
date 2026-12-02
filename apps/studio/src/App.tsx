@@ -876,11 +876,13 @@ export function PreviewSurface({
               ) : (
                 <>
                   <h3>No picture at this time</h3>
-                  {hasNextScene && <span>Next scene at {formatTime(nextSceneAt, rate, mode)}</span>}
+                  {hasNextScene
+                    ? <span>Next scene at {formatTime(nextSceneAt, rate, mode)}</span>
+                    : project.scenes.length > 0 && <span>The playhead is past the last scene.</span>}
                   {(hasNextScene || showSelectedScene) && <div className="program-gap-actions">
                     {hasNextScene && <button type="button" className="button button-primary compact"
                       onClick={() => showSceneAt(nextSceneAt)}>Go to next scene</button>}
-                    {showSelectedScene && <button type="button" className="button compact"
+                    {showSelectedScene && <button type="button" className={hasNextScene ? "button compact" : "button button-primary compact"}
                       onClick={() => showSceneAt(selectedSceneAt)}>Go to selected scene</button>}
                   </div>}
                 </>

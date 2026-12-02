@@ -54,3 +54,20 @@
 .claim-review-source dt, .claim-review-source > p { color: var(--muted); }
 .claim-review-source dd { margin: 0; }
 .claim-review-source > p { margin: 8px 0 0; font-size: 12px; }
+.claim-review-source :is(dd, .claim-origin-note p) { min-inline-size: 0; overflow-wrap: anywhere; }
+.claim-origin-note {
+  margin-block-start: 8px;
+  border-block-start: 1px solid var(--border-soft);
+}
+.claim-origin-note summary {
+  min-block-size: 36px;
+  padding-block: 7px;
+  align-content: center;
+  cursor: pointer;
+}
+.claim-origin-note summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+.claim-origin-note .mono { margin-inline-start: 6px; color: var(--muted); font-size: 12px; }
+.claim-origin-note p { margin: 2px 0 8px; white-space: pre-wrap; }
+@media (max-width: 660px) {
+  .claim-origin-note summary, .claim-editorial-heading .button { min-block-size: 44px; }
+}

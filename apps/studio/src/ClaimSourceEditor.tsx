@@ -244,10 +244,20 @@ function ClaimReviewSource({ project, claim, note }: { project: Project; claim: 
   return <section className="claim-review-source" aria-label="Current saved source">
     <h5>Current saved source</h5>
     <dl>
-      <div><dt>{raw.sourceKind === "none" ? "Source" : sourceNames[raw.sourceKind]}</dt><dd>{value ?? "No source attached"}</dd></div>
+      <div><dt>Claim</dt><dd dir="auto">{claim.text}</dd></div>
+      <div><dt>{raw.sourceKind === "none" ? "Source" : sourceNames[raw.sourceKind]}</dt><dd dir="auto">{value ?? "No source attached"}</dd></div>
       {claim.source_revision && <div><dt>Source version</dt><dd>{claim.source_revision}</dd></div>}
-      <div><dt>Note recorded at</dt><dd>r{note.anchor.revision}</dd></div>
     </dl>
+    <details className="claim-origin-note" onToggle={event => {
+      const disclosure = event.currentTarget;
+      const summary = disclosure.firstElementChild;
+      if (disclosure.open && summary && summary === disclosure.ownerDocument.activeElement) {
+        summary.scrollIntoView({ block: "center" });
+      }
+    }}>
+      <summary>Note from Review <span className="mono">r{note.anchor.revision}</span></summary>
+      <p dir="auto">{note.body}</p>
+    </details>
     {note.anchor.revision !== project.revision && <p>The source at the note’s revision is unavailable here.</p>}
   </section>;
 }

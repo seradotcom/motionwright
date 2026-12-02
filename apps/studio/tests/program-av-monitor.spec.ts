@@ -97,6 +97,8 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   await expect(program.getByRole("heading", { name: "No picture at this time", level: 3, exact: true })).toBeVisible();
   const nextScene = program.getByText("Next scene at 00:16:00", { exact: true });
   await expect(nextScene).toBeVisible();
+  const afterLastScene = gapCard.getByText("The playhead is past the last scene.", { exact: true });
+  await expect(afterLastScene).toHaveCount(0);
   await expect(program.locator(".frame-meta")).toHaveCount(0);
   await expect(scope.getByLabel("Measured voice track Voice tail", { exact: true })).toBeVisible();
   for (const [width, height] of [[320, 568], [390, 844], [768, 800], [1440, 900]]) {
@@ -133,7 +135,11 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   await expect(source).toHaveText("No picture");
   await expect(program.getByText(/^Next scene at /)).toHaveCount(0);
   await expect(nextPicture).toHaveCount(0);
-  await expect(returnFromFrame).toBeVisible();
+  await expect(afterLastScene).toBeVisible();
+  await expect(returnFromFrame).toHaveClass(/button-primary/);
+  await returnFromFrame.press("Enter");
+  await expect(program).toBeFocused();
+  await expect(timecode).toHaveText("00:16:00");
   await seek("32s");
   await expect(timecode).toHaveText("00:32:00");
   await expect(source).toHaveText("No picture");
