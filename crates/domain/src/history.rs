@@ -776,7 +776,8 @@ impl Project {
                 }
                 let before_design = &target.production_design;
                 let after_design = &merged.production_design;
-                if before_design.brand_profile != after_design.brand_profile
+                if before_design.plan != after_design.plan
+                    || before_design.brand_profile != after_design.brand_profile
                     || before_design.brand_exceptions != after_design.brand_exceptions
                     || before_design.taste_profile != after_design.taste_profile
                     || before_design.project_decisions != after_design.project_decisions

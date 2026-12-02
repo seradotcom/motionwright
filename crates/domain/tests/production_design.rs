@@ -441,6 +441,28 @@ fn audience_adaptation_keeps_original_plan_objective_and_approval_in_its_branch(
         .unwrap();
     assert_eq!(reopened.production_design.plan.as_ref(), Some(&original));
 
+    let merge = Change::MergeBranch {
+        source_branch_id: branch_id,
+    };
+    let mut unlocked = reopened.clone();
+    unlocked.apply_change(&merge).unwrap();
+    assert_eq!(unlocked.production_design.plan.as_ref(), Some(&adapted));
+
+    let resource = reopened.resource_key();
+    reopened
+        .apply_change(&Change::SetLock {
+            resource,
+            kind: LockKind::Content,
+            note: "Preserve the approved plan".into(),
+        })
+        .unwrap();
+    let before = reopened.clone();
+    let mut direct = before.clone();
+    let expected = direct.apply_change(&as_saved(adapted.clone())).unwrap_err();
+    assert!(matches!(&expected, DomainError::Locked(_)));
+    assert_eq!(reopened.apply_change(&merge).unwrap_err(), expected);
+    assert_eq!(reopened, before);
+
     let adapted_wire = serde_json::to_value(&adapted).unwrap();
     for invalid in [
         serde_json::Value::Null,

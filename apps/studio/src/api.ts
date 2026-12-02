@@ -3145,7 +3145,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       }
       const beforeDesign = target.production_design;
       const afterDesign = merged.production_design;
-      if (!branchStateEqual(beforeDesign?.brand_profile ?? null, afterDesign?.brand_profile ?? null)
+      if (!branchStateEqual(beforeDesign?.plan ?? null, afterDesign?.plan ?? null)
+          || !branchStateEqual(beforeDesign?.brand_profile ?? null, afterDesign?.brand_profile ?? null)
           || !branchStateEqual(beforeDesign?.brand_exceptions ?? [], afterDesign?.brand_exceptions ?? [])
           || !branchStateEqual(beforeDesign?.taste_profile ?? null, afterDesign?.taste_profile ?? null)
           || !branchStateEqual(beforeDesign?.project_decisions ?? [], afterDesign?.project_decisions ?? [])) {
