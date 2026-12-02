@@ -73,6 +73,7 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
   const filesHeading = useRef<HTMLHeadingElement>(null);
   const returnToFileAction = useRef<HTMLButtonElement | null>(null);
   const [proposalFile, setProposalFile] = useState<ProposalFile | null>(null);
+  const [readingFile, setReadingFile] = useState<string | null>(null);
   const [error, setError] = useState<{ field: "instruction" | "proposal"; message: string } | null>(null);
   const [proposalFileError, setProposalFileError] = useState<string | null>(null);
   const proposalFileInput = useRef<HTMLInputElement>(null);
@@ -121,6 +122,7 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
   const currentFile = proposalFile && proposalFile.revision === project.revision && proposalFile.nodeId === nodeId
     ? proposalFile : null;
   useLayoutEffect(() => {
+    setReadingFile(null);
     return () => { fileRead.current = null; };
   }, [filesVisible, project.revision, nodeId]);
   useLayoutEffect(() => {
@@ -194,6 +196,8 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
     if (!filesVisible || !scene || !scopeAvailable) return;
     const read = Symbol();
     fileRead.current = read;
+    setProposalFile(null);
+    setReadingFile(file.name);
     setProposalFileError(null);
     try {
       if (file.size > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error("The proposal exceeds 128 KiB.");
@@ -212,14 +216,19 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
         const detail = reason instanceof Error ? reason.message : "Check the file and try again.";
         setProposalFileError("Could not open " + file.name + ". " + detail);
       }
+    } finally {
+      if (fileRead.current === read) {
+        fileRead.current = null;
+        setReadingFile(null);
+      }
     }
   };
   const review = (launcher: HTMLButtonElement, source: "file" | "paste") => {
     if (!scene || !scopeAvailable || reviewing || busy) return;
     const fromFile = source === "file";
+    if (fromFile && fileRead.current !== null) return;
     const raw = fromFile ? currentFile?.raw : rawProposal;
     if (!raw) return;
-    fileRead.current = null;
     if (fromFile) setProposalFileError(null);
     else setError(null);
     try {
@@ -379,11 +388,14 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
                 if (file) void loadProposalFile(file);
               }} />
             <button ref={proposalFileButton} type="button" className="button"
-              disabled={!scopeAvailable || reviewing}
+              disabled={!scopeAvailable || reviewing} aria-busy={readingFile !== null}
               aria-describedby={proposalFileError ? fileErrorId : undefined}
               onClick={() => proposalFileInput.current?.click()}>
               <FileUp size={14} aria-hidden="true" /> Open change file
             </button>
+            <p className={readingFile === null ? "sr-only" : "production-help"} role="status">
+              {readingFile === null ? "" : "Opening " + readingFile + "…"}
+            </p>
             {proposalFileError && <p id={fileErrorId} className="production-error" role="alert">{proposalFileError}</p>}
             {proposalFile && <div className="assistant-file-candidate">
               <p id={fileStatusId} aria-live="polite">
