@@ -1,6 +1,6 @@
 import { graphFrameTime } from "./semanticGraph";
-import { editorFps, validEditorRate } from "./timecode";
-import { addTimelineTime } from "./sceneBeatTiming";
+import { editorFps, stepEditorialFrame, validEditorRate } from "./timecode";
+import { addTimelineTime, parseBeatTime } from "./sceneBeatTiming";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { motionKeyRange } from "./timelineMotionRange";
 import { validateSemanticSfx } from "./semanticSfx";
@@ -120,6 +120,39 @@ export function projectTimelineEnd(project: Project): { value: number; at: Ratio
     }
   }
   return end;
+}
+
+export function stepTimelineFrame(
+  project: Project, current: { value: number; at: RationalTime | null }, rate: RationalTime, direction: -1 | 1,
+): { value: number; at: RationalTime | null } {
+  const end = projectTimelineEnd(project);
+  const exact = current.at;
+  if (!exact || seconds(exact) !== current.value || !validEditorRate(rate)) {
+    return { value: stepEditorialFrame(current.value, rate, direction, end.value), at: null };
+  }
+
+  const rateNumerator = BigInt(rate.num), rateDenominator = BigInt(rate.den);
+  const numerator = BigInt(exact.num), denominator = BigInt(exact.den);
+  const scaled = (numerator < 0n ? 0n : numerator) * rateNumerator;
+  const units = denominator * rateDenominator;
+  const frame = scaled / units;
+  const atEnd = end.at
+    ? numerator * BigInt(end.at.den) === BigInt(end.at.num) * denominator
+    : current.value === end.value;
+  // A backward step at a partial-frame out point enters its final visible frame.
+  const next = frame + BigInt(direction === -1 && atEnd && scaled % units !== 0n ? 0 : direction);
+  const frameNumerator = (next < 0n ? 0n : next) * rateDenominator;
+  const value = Number(frameNumerator) / Number(rateNumerator);
+  const reachesEnd = end.at
+    ? frameNumerator * BigInt(end.at.den) >= BigInt(end.at.num) * rateNumerator
+    : value >= end.value;
+  if (reachesEnd) return end;
+  try {
+    const at = parseBeatTime(frameNumerator.toString() + "/" + rateNumerator.toString());
+    return { value: seconds(at), at };
+  } catch {
+    return { value, at: null };
+  }
 }
 
 export function projectTimelineDuration(project: Project): number {

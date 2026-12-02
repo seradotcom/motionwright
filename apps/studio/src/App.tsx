@@ -15,7 +15,7 @@ import { compareBeatTimelineTime } from "./sceneBeatTimeline";
 import { isPaletteShortcut } from "./editorCommandSearch";
 import { timelineSelectionScope, type TimelineSelection, type TimelineEditorRequest } from "./timelineSelection";
 import Timeline from "./Timeline";
-import { projectTimelineDuration, timelineSceneAt } from "./timelineNavigation";
+import { projectTimelineDuration, stepTimelineFrame, timelineSceneAt } from "./timelineNavigation";
 import ProductionDesignWorkspace from "./ProductionDesignWorkspace";
 import HyperframesSourceWorkbench from "./HyperframesSourceWorkbench";
 import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
@@ -147,7 +147,6 @@ import { seconds } from "./types";
 import {
   DEFAULT_EDITOR_RATE,
   formatEditorTimecode as formatTime,
-  stepEditorialFrame,
   supportsDropFrame,
   timebaseLabel,
   validEditorRate,
@@ -2027,11 +2026,11 @@ export default function App() {
     if (!project) return;
     setEditorialSeekSequence(sequence => sequence + 1);
     setPlaying(false);
-    const next = stepEditorialFrame(playhead, timebaseRate, direction, projectTimelineDuration(project));
-    setEditorialClock({ value: next, at: null });
-    const scene = timelineSceneAt(project, next);
+    const next = stepTimelineFrame(project, editorialClock, timebaseRate, direction);
+    setEditorialClock(next);
+    const scene = timelineSceneAt(project, next.value, next.at);
     if (scene) setSelectedSceneId(scene.id);
-  }, [playhead, project, timebaseRate.num, timebaseRate.den]);
+  }, [editorialClock, project, timebaseRate.num, timebaseRate.den]);
 
   useEffect(() => {
     if (!playing || !project) return;
