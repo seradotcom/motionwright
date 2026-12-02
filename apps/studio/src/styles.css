@@ -2958,8 +2958,13 @@ select:focus {
 .concept-details summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .concept-details code { display: block; padding-block-end: 6px; }
 .concept-appearances { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.concept-appearances li { background: var(--surface-2); border-radius: var(--control-radius); padding: 9px 11px; }
-.concept-appearances dl { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); margin: 5px 0 0; }
+.concept-appearances li {
+  display: grid; gap: 6px; justify-items: start; min-inline-size: 0; padding: 9px 11px;
+  border-radius: var(--control-radius); background: var(--surface-2); overflow-wrap: anywhere;
+}
+.concept-appearances li[data-active] { background: var(--accent-wash); }
+.concept-appearance-form legend:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.concept-appearances dl { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); inline-size: 100%; margin: 0; }
 .concept-appearances dt { color: var(--muted); font-size: 12px; }
 .concept-appearances dd { margin: 0; }
 .narrative-editorial pre {

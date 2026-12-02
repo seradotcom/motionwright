@@ -73,11 +73,26 @@ test("reuses a concept across two scenes and reopens its replaced representation
     expect(closing.concept_id).toBe(concept.id);
     expect(opening.id).not.toBe(closing.id);
 
-    await control("Appearance scene").selectOption(evidence.id);
-    await control("Saved appearance").selectOption(opening.id);
-    await control("Appearance representation").selectOption(quoteRep.id);
+    await editor.getByText("Saved concept appearances", { exact: true }).press("Enter");
+    const editOpening = editor.getByRole("button", { name: "Edit link in Evidence scene for Evidence diagram object", exact: true });
+    await expect(editOpening).toBeVisible();
+    await editOpening.press("Enter");
+    const representation = control("Appearance representation");
+    await expect(representation).toBeFocused();
+    await expect(control("Appearance scene")).toHaveValue(evidence.id);
+    await expect(control("Saved appearance")).toHaveValue(opening.id);
+    await representation.selectOption(quoteRep.id);
     await control("Appearance Canvas object").selectOption(quotation.id);
+    await editor.getByRole("button", { name: "Back to saved links", exact: true }).press("Enter");
+    await expect(editOpening).toBeFocused();
+    await editOpening.press("Enter");
+    await expect(representation).toBeFocused();
+    await expect(representation).toHaveValue(quoteRep.id);
+    await expect(control("Appearance Canvas object")).toHaveValue(quotation.id);
+    expect(await service.project(saved.id)).toEqual(saved);
     await commit("Save appearance representation");
+    await editor.getByRole("button", { name: "Back to saved links", exact: true }).press("Enter");
+    await expect(editor.getByRole("button", { name: "Edit link in Evidence scene for Quotation object", exact: true })).toBeFocused();
 
     const current = conceptContinuity(saved);
     expect(current.concepts).toEqual(beforeSwitch.concepts);
@@ -139,6 +154,34 @@ test("reuses a concept across two scenes and reopens its replaced representation
       await expect(appearance.getByText(representation, { exact: true })).toBeVisible();
       await expect(appearance.getByText(node, { exact: true })).toBeVisible();
     }
+
+    saved = await service.apply(saved, {
+      type: "set_lock", resource: "scene:" + evidence.id, kind: "content", note: "Preserve the reviewed quotation",
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await page.getByRole("button", { name: "Narrative", exact: true }).press("Enter");
+    await editor.getByText("Saved concept appearances", { exact: true }).press("Enter");
+    const inspect = editor.getByRole("button", { name: "Inspect link in Evidence scene for Quotation object", exact: true });
+    await inspect.press("Enter");
+    await expect(editor.getByText("Scene appearance", { exact: true })).toBeFocused();
+    await expect(control("Appearance representation")).toBeDisabled();
+    await expect(control("Appearance Canvas object")).toBeDisabled();
+    await expect(editor.getByRole("button", { name: "Save appearance representation", exact: true })).toBeDisabled();
+    await editor.getByRole("button", { name: "Back to saved links", exact: true }).press("Enter");
+    await expect(inspect).toBeFocused();
+    await expect(inspect).toBeInViewport();
+    await expect.poll(() => editor.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: info.outputPath("saved-concept-links-390.png") });
+
+    const editClosing = editor.getByRole("button", { name: "Edit link in Conclusion scene for Conclusion diagram object", exact: true });
+    await editClosing.press("Enter");
+    await commit("Remove scene appearance");
+    await editor.getByRole("button", { name: "Back to saved links", exact: true }).press("Enter");
+    await expect(editor.getByText("Saved concept appearances", { exact: true })).toBeFocused();
+    await expect(editClosing).toHaveCount(0);
+    expect(conceptContinuity(saved).appearances.map(appearance => appearance.id)).toEqual([opening.id]);
+    expect(await service.project(saved.id)).toEqual(saved);
   } catch (error) {
     failure = error;
   }
