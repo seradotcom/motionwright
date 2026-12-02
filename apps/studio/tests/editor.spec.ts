@@ -38,6 +38,7 @@ test("Storyboard opens the selected scene beats, cues and objects without editin
   await expect(details.getByText("Pixel failure",{exact:true})).toBeVisible();
   await expect(details.getByText("Pixel grid",{exact:true})).toBeVisible();
   await expect(details.getByText("Problem contrast",{exact:true})).toBeVisible();
+  await expect(details.getByText("Direct proof", { exact: true })).toBeVisible();
   await expect(details.getByText("Reasoning gap",{exact:true})).toHaveCount(0);
   for (const width of [1440,860]) {
     await page.setViewportSize({width,height:900});
@@ -48,8 +49,14 @@ test("Storyboard opens the selected scene beats, cues and objects without editin
   }
   await page.locator(".story-card").filter({hasText:"Reasoning is solved"}).click();
   await expect(details).toHaveCount(0);
-  await expect(page.getByRole("region",{name:"Scene details for Reasoning is solved",exact:true})
-    .getByText("Reasoning headline",{exact:true})).toBeVisible();
+  const otherDetails = page.getByRole("region", { name: "Scene details for Reasoning is solved", exact: true });
+  await expect(otherDetails.getByText("Reasoning headline", { exact: true })).toBeVisible();
+  await expect(otherDetails.getByText("Direct proof", { exact: true })).toHaveCount(0);
+  await expect(otherDetails.getByRole("button", { name: "Inspect scene alternatives" })).toHaveCount(0);
+  await card.click();
+  await details.getByRole("button", { name: "Inspect scene alternatives" }).click();
+  await expect(page.getByRole("heading", { name: "Alternatives", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Direct proof", exact: true })).toBeVisible();
   await expect(revision).toHaveText(source!);
 });
 

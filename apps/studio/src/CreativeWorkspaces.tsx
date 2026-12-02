@@ -9,7 +9,7 @@ export { default as RichBriefView } from "./BriefWorkspace";
 
 export { default as RichNarrativeView } from "./NarrativeWorkspace";
 
-function visibleProposalSets(sets: ProposalSet[], scene: Scene | null) {
+export function visibleProposalSets(sets: ProposalSet[], scene: Scene | null) {
   const beatsByReference = new Map((scene?.beats ?? []).flatMap(beat => [
     ["beat:" + beat.id, beat], ["narrative-beat:" + beat.id, beat],
   ]));
