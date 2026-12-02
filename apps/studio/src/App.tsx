@@ -4441,7 +4441,7 @@ export default function App() {
             openProductionRender(selectedProfile.id);
           }} />;
       case "Canvas":
-        return <CanvasWorkspace project={project} scene={selectedScene} commit={commit}
+        return <CanvasWorkspace project={project} scene={selectedScene} commit={commit} assistantReferences={assistantOpen}
           commitRequired={commitCamera} commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch}
           playhead={playhead} onSeek={seekTo} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
           onAddScene={() => openSceneForm("Canvas")}
@@ -5306,6 +5306,7 @@ export default function App() {
       <Timeline
         key={timelineSelectionScope(project)}
         hidden={optionalTimeline && !optionalTimelineOpen}
+        assistantReferences={assistantOpen}
         project={project}
         selectedSceneId={selectedSceneId}
         selectScene={selectScene}

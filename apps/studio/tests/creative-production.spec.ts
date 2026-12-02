@@ -231,6 +231,12 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   expect(coldRequest.playhead_seconds).toBe(1.5);
   const project = await readStudioProject(page);
   const next = project.scenes.find(scene => scene.id !== coldRequest.source.scene_id && scene.nodes.length > 0)!;
+  const attach = coldDock.getByRole("button", { name: "Attach selection", exact: true });
+  await expect(attach).toBeVisible();
+  await attach.press("Enter");
+  await attach.press("Enter");
+  const references = coldDock.getByRole("list", { name: "Project references", exact: true });
+  await expect(references.getByRole("listitem")).toHaveCount(1);
   const draftInstruction = "Keep the next scene brief.\nPreserve the current motion.";
   await coldInstruction.fill(draftInstruction);
   await seek(seconds(next.start) + 0.5);
@@ -241,9 +247,12 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const nextRequest = JSON.parse(await downloadRequest(downloadButtons.last()));
   expect(nextRequest.source).toEqual({ ...coldRequest.source, scene_id: next.id });
   expect(nextRequest.intention).toBe(draftInstruction);
+  expect(nextRequest.references).toEqual([{ scene: { id: coldRequest.source.scene_id, ...coldRequest.scene }, object: null }]);
+  expect(nextRequest.scope.every((item: { id: string }) => next.nodes.some(node => node.id === item.id))).toBe(true);
+  await expect(references).toHaveCount(0);
   await seek(coldRequest.playhead_seconds);
-  await expect(requests.getByRole("listitem")).toHaveCount(2);
-  await expect(requests.getByRole("listitem").first()).toContainText("1.500 s");
+  await expect(requests.locator(":scope > li")).toHaveCount(2);
+  await expect(requests.locator(":scope > li").first()).toContainText("1.500 s");
   await requests.screenshot({ path: info.outputPath("assistant-prepared-scenes-390.png") });
   const statement = coldRequest.scope.find((node: { kind: string }) => node.kind === "text");
   expect(statement).toBeDefined();
@@ -296,6 +305,13 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect.poll(() => dock.evaluate(panel => panel.contains(document.activeElement))).toBe(true);
   await expect(dock.getByLabel("Editing scope")).toHaveValue("selection");
   const instruction = dock.getByLabel("Editing instruction");
+  const attachObject = dock.getByRole("button", { name: "Attach selection", exact: true });
+  const removeObject = dock.getByRole("button", { name: "Remove reference ProductHeroReveal / body", exact: true });
+  await attachObject.press("Enter");
+  await expect(removeObject).toBeVisible();
+  await removeObject.press("Enter");
+  await expect(attachObject).toBeFocused();
+  await attachObject.press("Enter");
   await instruction.fill("Shorten the body copy.");
   await instruction.press("End");
   await instruction.press("Shift+Enter");
@@ -311,6 +327,10 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   expect(request.schema).toBe("motionwright.assistant-request/1");
   expect(request.scope).toHaveLength(1);
   expect(request.scope[0].name).toBe("ProductHeroReveal / body");
+  expect(request.references).toEqual([{
+    scene: { id: request.source.scene_id, ...request.scene },
+    object: { id: request.scope[0].id, name: request.scope[0].name, kind: "text", text: request.scope[0].text },
+  }]);
   expect(request.playhead_seconds).toBeGreaterThanOrEqual(1.25);
   const target = request.scope[0];
   const proposal = {
@@ -507,4 +527,35 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(openObject).toBeInViewport();
   await expect(timebase).toHaveValue(priorProfile);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(currentRevision);
+});
+
+test("dragging a scene or layer adds a reference without editing the cut", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.goto("/");
+  const project = await readStudioProject(page);
+  const [scene, next] = project.scenes;
+  const layer = scene.nodes.find(node => node.kind === "text")!;
+  const revision = page.locator(".command-bar .revision-chip");
+  const saved = await revision.innerText();
+  const button = (name: string) => page.getByRole("button", {name, exact: true});
+  await button("Canvas").press("Enter");
+  await button("Assistant").press("Enter");
+  const dock = page.getByRole("complementary", {name: "Assistant", exact: true});
+  const composer = dock.locator(".assistant-composer-frame");
+  const references = dock.getByRole("list", {name: "Project references", exact: true});
+  const draft = dock.getByLabel("Editing instruction");
+  await draft.fill("Preserve this draft.");
+  const tree = page.getByRole("complementary", {name: "Canvas object tree"});
+  await tree.locator('button[data-node-id="' + layer.id + '"]').dragTo(composer, {targetPosition: {x: 24, y: 22}});
+  await expect(references).toContainText(layer.name);
+  await button("Timeline").press("Enter");
+  const clock = page.getByTitle("Go to timecode", {exact: true});
+  const time = await clock.innerText();
+  const clip = page.locator('.timeline-clip[data-scene-id="' + next.id + '"]');
+  await clip.dragTo(composer, {targetPosition: {x: 24, y: 22}});
+  await expect(references).toContainText(next.name);
+  await expect(clip).toHaveAttribute("aria-pressed", "false");
+  await expect(clock).toHaveText(time);
+  await expect(draft).toHaveValue("Preserve this draft.");
+  await expect(revision).toHaveText(saved);
 });
