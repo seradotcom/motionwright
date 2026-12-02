@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import type { RationalTime, TranscriptSegment } from "./types";
+import type { CanvasNode, RationalTime, TranscriptSegment } from "./types";
 
 export type DeliveryFramingSelection = {
   sceneId: string;
@@ -15,7 +15,19 @@ export type DeliveryFramingResume = {
 
 export type DeliveryCanvasTarget =
   | ({ kind: "comparison" } & DeliveryFramingSelection)
-  | { kind: "repair"; sceneId: string; sceneTime: number; profileId: string; nodeId: string };
+  | { kind: "repair"; sceneId: string; sceneTime: number; profileId: string; nodeId: string; opacityKeyAt?: RationalTime };
+
+export interface FilmOpacityRepair {
+  sceneId: string;
+  nodeId: string;
+  revision: number;
+  at: RationalTime;
+}
+
+export function findPartialOpacityKey(node: CanvasNode | null | undefined, at: RationalTime | null | undefined) {
+  return at ? node?.keyframes.find(key => key.property === "opacity" && key.at.num === at.num
+    && key.at.den === at.den && key.value > 0 && key.value < 1) : undefined;
+}
 
 export interface DeliveryCaptionCue {
   kind: "cue";

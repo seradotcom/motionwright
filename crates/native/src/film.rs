@@ -54,12 +54,32 @@ fn unsupported(message: impl Into<String>) -> Error {
 }
 
 const FILM_CANVAS_CANDIDATE_PREFIX: &str = "canvas-node:";
+const FILM_SAFE_AREA: &str = "film-repair:safe-area";
+const FILM_OPACITY_KEY_PREFIX: &str = "film-repair:opacity-key:";
 
-fn unsupported_canvas_node(node: &CanvasNode, message: impl Into<String>) -> Error {
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FilmCanvasRepairCause {
+    SafeArea,
+    OpacityKey { at: RationalTime },
+}
+
+fn unsupported_canvas_node(
+    node: &CanvasNode,
+    cause: FilmCanvasRepairCause,
+    message: impl Into<String>,
+) -> Error {
     let mut error = unsupported(message);
-    error
-        .candidates
-        .push(format!("{FILM_CANVAS_CANDIDATE_PREFIX}{}", node.id));
+    let evidence = match cause {
+        FilmCanvasRepairCause::SafeArea => FILM_SAFE_AREA.to_owned(),
+        FilmCanvasRepairCause::OpacityKey { at } => {
+            format!("{FILM_OPACITY_KEY_PREFIX}{}/{}", at.num, at.den)
+        }
+    };
+    error.candidates = vec![
+        format!("{FILM_CANVAS_CANDIDATE_PREFIX}{}", node.id),
+        evidence,
+    ];
     error
 }
 
@@ -67,30 +87,65 @@ fn unsupported_canvas_node(node: &CanvasNode, message: impl Into<String>) -> Err
 pub struct FilmCanvasRepairTarget {
     pub scene_id: Uuid,
     pub node_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<FilmCanvasRepairCause>,
 }
 
 impl FilmCanvasRepairTarget {
-    /// Resolve only a unique, persisted Canvas layer identified by the planner.
+    /// Resolve one persisted Canvas layer and validate any repair evidence against that layer.
     pub fn from_projection_error(project: &Project, error: &Error) -> Option<Self> {
-        let [candidate] = error.candidates.as_slice() else {
+        let [candidate, evidence @ ..] = error.candidates.as_slice() else {
             return None;
         };
-        if error.code != ErrorCode::Unsupported {
+        if error.code != ErrorCode::Unsupported || evidence.len() > 1 {
             return None;
         }
         let node_id = candidate
             .strip_prefix(FILM_CANVAS_CANDIDATE_PREFIX)?
             .parse()
             .ok()?;
-        let mut owners = project.scenes.iter().filter(|scene| {
-            scene.renderer == RendererKind::MotionCanvas
-                && scene.nodes.iter().any(|node| node.id == node_id)
-        });
-        let scene_id = owners.next()?.id;
+        let mut owners = project
+            .scenes
+            .iter()
+            .filter(|scene| scene.renderer == RendererKind::MotionCanvas)
+            .flat_map(|scene| {
+                scene
+                    .nodes
+                    .iter()
+                    .filter(move |node| node.id == node_id)
+                    .map(move |node| (scene, node))
+            });
+        let (scene, node) = owners.next()?;
         if owners.next().is_some() {
             return None;
         }
-        Some(Self { scene_id, node_id })
+
+        let cause = evidence.first().and_then(|value| {
+            if value == FILM_SAFE_AREA {
+                return Some(FilmCanvasRepairCause::SafeArea);
+            }
+            let (num, den) = value
+                .strip_prefix(FILM_OPACITY_KEY_PREFIX)?
+                .split_once('/')?;
+            let at = RationalTime::new(num.parse().ok()?, den.parse().ok()?).ok()?;
+            if at < RationalTime::ZERO
+                || at > scene.duration
+                || !node.keyframes.iter().any(|key| {
+                    key.property == MotionProperty::Opacity
+                        && key.at == at
+                        && key.value > 0.0
+                        && key.value < 1.0
+                })
+            {
+                return None;
+            }
+            Some(FilmCanvasRepairCause::OpacityKey { at })
+        });
+        Some(Self {
+            scene_id: scene.id,
+            node_id,
+            cause,
+        })
     }
 }
 
@@ -728,10 +783,14 @@ fn native_opacity_spans(
             .min_by_key(|key| key.at);
         if let Some(key) = partial {
             let layer = canvas_layer_label(node);
-            unsupported_canvas_node(node, format!(
-                "{layer} has a partial opacity key ({}). Native Film requires 0 or 1 at opacity keyframes.",
-                key.value
-            ))
+            unsupported_canvas_node(
+                node,
+                FilmCanvasRepairCause::OpacityKey { at: key.at },
+                format!(
+                    "{layer} has a partial opacity key ({}). Native Film requires 0 or 1 at opacity keyframes.",
+                    key.value
+                ),
+            )
         } else {
             unsupported(error.to_string())
         }
@@ -1532,6 +1591,7 @@ fn validate_static_safe_area(
         let layer = canvas_layer_label(node);
         return Err(unsupported_canvas_node(
             node,
+            FilmCanvasRepairCause::SafeArea,
             format!("{layer} crosses the safe area. Move the layer or adjust the scene framing."),
         ));
     }
@@ -5717,6 +5777,7 @@ mod tests {
         let repair = FilmCanvasRepairTarget::from_projection_error(&project, &error).unwrap();
         assert_eq!(repair.scene_id, project.scenes[0].id);
         assert_eq!(repair.node_id, project.scenes[0].nodes[0].id);
+        assert_eq!(repair.cause, Some(FilmCanvasRepairCause::SafeArea));
     }
 
     #[test]
@@ -7504,6 +7565,24 @@ mod tests {
                 FilmCanvasRepairTarget::from_projection_error(&partial_entrance, &error).unwrap();
             assert_eq!(repair.scene_id, partial_entrance.scenes[0].id);
             assert_eq!(repair.node_id, partial_entrance.scenes[0].nodes[0].id);
+            assert_eq!(
+                repair.cause,
+                Some(FilmCanvasRepairCause::OpacityKey {
+                    at: partial_entrance.scenes[0].nodes[0].keyframes[0].at,
+                }),
+            );
+            let key_time = partial_entrance.scenes[0].nodes[0].keyframes[0].at;
+            let encoded = serde_json::to_value(&repair).unwrap();
+            assert_eq!(
+                encoded["cause"],
+                serde_json::json!({
+                    "kind": "opacity_key",
+                    "at": { "num": key_time.num.to_string(), "den": key_time.den.to_string() },
+                }),
+            );
+            let stale_repair =
+                FilmCanvasRepairTarget::from_projection_error(&baseline, &error).unwrap();
+            assert!(stale_repair.cause.is_none());
             assert_eq!(partial_entrance, saved);
         }
 

@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
+import { findPartialOpacityKey, jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { validEditorRate } from "./timecode";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
@@ -867,6 +867,12 @@ export default function DeliveryProfiles({
   const repairTarget = currentPreflight?.verdict === "unsupported" ? currentPreflight.repair_target : null;
   const repairScene = repairTarget && motionScenes.find(scene => scene.id === repairTarget.scene_id);
   const repairLayer = repairScene && repairTarget && repairScene.nodes.find(node => node.id === repairTarget.node_id);
+  const repairCause = repairLayer ? repairTarget?.cause : undefined;
+  const opacityKeyTime = repairCause?.kind === "opacity_key" ? repairCause.at : null;
+  const repairOpacityKey = findPartialOpacityKey(repairLayer, opacityKeyTime);
+  const repairReason = repairCause?.kind === "safe_area" ? "This layer extends outside the output profile's safe area."
+    : repairOpacityKey ? "Film requires 0% or 100% at opacity keyframes."
+    : !repairLayer ? "Review the output profile and scene framing, then check again." : null;
   const restoredLimit = multiSourceToken && returnedRenderedLimit?.scope === multiSourceScope ? returnedRenderedLimit : null;
   const mltReport = currentMultiSource ?? restoredLimit ?? currentPreflight;
   const mltObservationBlocked = !mixedRendererCut && masterProfileSupported && mltReport?.within_mlt_observation_budget === false;
@@ -2157,7 +2163,7 @@ export default function DeliveryProfiles({
                     <div className={"delivery-truth-note delivery-projection-result " +
                       (projectionBlocked || mltObservationBlocked ? "warning" : "")}
                       role="group" aria-label="Native Film preflight result"
-                      aria-describedby={projectionBlocked || projectionDetail ? projectionDetailId : undefined}>
+                      aria-describedby={(projectionBlocked ? !repairReason : projectionDetail) ? projectionDetailId : undefined}>
                       {projectionBlocked
                         ? <CircleDashed size={14} aria-hidden="true" />
                         : <CircleCheck size={14} aria-hidden="true" />}
@@ -2165,9 +2171,8 @@ export default function DeliveryProfiles({
                         {projectionBlocked ? (
                           <>
                             <strong>Film projection blocked</strong>
-                            {(!repairScene || !repairLayer) && <span>Review the scene framing and output profile, then check again.</span>}
-                            <span className="sr-only" id={projectionDetailId}>
-                              {currentPreflight.reason ?? "Review the scene framing and output profile."}
+                            <span className={repairReason ? undefined : "sr-only"} id={projectionDetailId}>
+                              {repairReason ?? currentPreflight.reason ?? "Review the scene framing and output profile."}
                             </span>
                           </>
                         ) : (
@@ -2186,10 +2191,17 @@ export default function DeliveryProfiles({
                           <div><dt>{projectionRepairLabelsEn.scene}</dt><dd><bdi>{repairScene.name}</bdi></dd></div>
                         </dl>
                         <button type="button" className="button delivery-projection-repair"
-                          onClick={() => onOpenCanvas({ kind: "repair", sceneId: repairScene.id, sceneTime: 0, nodeId: repairLayer.id, profileId: selected.id })}>
-                          Open layer in Canvas <ArrowUpRight size={14} aria-hidden="true" />
+                          onClick={() => onOpenCanvas({ kind: "repair", sceneId: repairScene.id, sceneTime: 0,
+                            nodeId: repairLayer.id, profileId: selected.id, opacityKeyAt: repairOpacityKey?.at })}>
+                          {repairOpacityKey ? "Edit opacity key in Canvas" : "Open layer in Canvas"}
+                          <ArrowUpRight size={14} aria-hidden="true" />
                         </button>
                       </>}
+                      {projectionBlocked && !repairLayer && (
+                        <a className="button delivery-projection-repair" href="#delivery-profile-settings" onClick={jumpToDeliverySection}>
+                          Review output profile <ArrowUpRight size={14} aria-hidden="true" />
+                        </a>
+                      )}
                       {projectionBlocked && currentPreflight.reason && (
                         <details className="delivery-recovery delivery-projection-diagnostics">
                           <summary><ChevronRight size={14} aria-hidden="true" />Projection details</summary>

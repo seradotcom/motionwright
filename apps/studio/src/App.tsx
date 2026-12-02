@@ -131,8 +131,8 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
 import type { DeliveryFilmTimingTarget, DeliveryRenderResume, DeliverySavedRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
 import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryAudioTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume,
-  type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
-import { deliveryCaptionCue, jumpToDeliverySection, revealDeliverySection, type DeliveryCaptionCue } from "./deliveryNavigation";
+  type DeliveryFramingResume, type DeliveryFramingSelection, type FilmOpacityRepair } from "./deliveryNavigation";
+import { deliveryCaptionCue, findPartialOpacityKey, jumpToDeliverySection, revealDeliverySection, type DeliveryCaptionCue } from "./deliveryNavigation";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
 import FontPortableCopyEditor from "./FontPortableCopyEditor";
@@ -2393,7 +2393,9 @@ export default function App() {
     target: DeliveryFilmTimingTarget; position: SourceBoardOrigin; revision: number; playhead: number; returning: boolean;
   } | null>(null);
   const [framingReturn, setFramingReturn] = useState<(DeliveryFramingSelection & { scope: string }) | null>(null);
-  const [filmRepairReturn, setFilmRepairReturn] = useState<{ scope: string; profileId: string } | null>(null);
+  const [filmRepairReturn, setFilmRepairReturn] = useState<{
+    scope: string; profileId: string; opacityKey?: FilmOpacityRepair;
+  } | null>(null);
   const pendingEditorFocus = useRef<{
     scope: string;
     workspace: "Canvas" | "Timeline";
@@ -4089,6 +4091,9 @@ export default function App() {
               + Math.min(activeFramingReturn.sceneTime, lastFramingTime(seconds(selectedScene.duration))));
             setWorkspace("Deliver");
           } : undefined}
+          filmOpacityRepair={activeFilmRepairReturn?.opacityKey}
+          onFilmOpacityRepairOpened={request => setFilmRepairReturn(current =>
+            current?.opacityKey === request ? { scope: current.scope, profileId: current.profileId } : current)}
           onReturnToRender={activeFilmRepairReturn ? () => {
             setPlaying(false);
             setWorkspace("Deliver");
@@ -4278,9 +4283,13 @@ export default function App() {
               const scope = scopedDraftScope(project, destination);
               const projectScope = timelineSelectionScope(project);
               const nodeId = target.kind === "repair" ? target.nodeId : null;
+              const at = target.kind === "repair" ? target.opacityKeyAt : undefined;
+              const repairKey = findPartialOpacityKey(destination.nodes.find(node => node.id === nodeId), at);
+              const opacityKey = nodeId && repairKey
+                ? { sceneId: destination.id, nodeId, at: repairKey.at, revision: project.revision } : undefined;
               if (target.kind === "repair") {
                 setFramingReturn(null);
-                setFilmRepairReturn({ scope: projectScope, profileId: target.profileId });
+                setFilmRepairReturn({ scope: projectScope, profileId: target.profileId, opacityKey });
                 selectScene(target.sceneId, false);
                 selectAssistantObject(scope, target.nodeId);
               } else {
@@ -4293,10 +4302,14 @@ export default function App() {
                 setTimebaseProfileId(target.profileId);
                 setTimecodeMode("ndf");
               }
-              pendingEditorFocus.current = { scope, workspace: "Canvas", nodeId };
+              pendingEditorFocus.current = opacityKey ? null : { scope, workspace: "Canvas", nodeId };
               setPlaying(false);
               setTimelineEditorRequest(null);
-              setPlayhead(seconds(destination.start) + target.sceneTime);
+              const duration = seconds(destination.duration);
+              const repairTime = opacityKey ? seconds(opacityKey.at) : null;
+              const previewTime = repairTime === null ? target.sceneTime
+                : repairTime < duration ? repairTime : lastFramingTime(duration);
+              setPlayhead(seconds(destination.start) + previewTime);
               setWorkspace("Canvas");
             }}
             framingResume={activeFramingReturn ? {

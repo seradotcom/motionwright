@@ -10,6 +10,7 @@ import CompositionStudy from "./CompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
+import { findPartialOpacityKey, type FilmOpacityRepair } from "./deliveryNavigation";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import "./canvas-source-study.css";
 import { sampledSceneCamera } from "./cameraReframe";
@@ -731,6 +732,8 @@ export default function CanvasWorkspace({
   busy = false,
   timelineRequest,
   onTimelineRequestHandled,
+  filmOpacityRepair,
+  onFilmOpacityRepairOpened,
   initialSelectedNodeId,
   onObjectSelectionChange,
   onReturnToRender,
@@ -761,6 +764,8 @@ export default function CanvasWorkspace({
   busy?: boolean;
   timelineRequest?: TimelineEditorRequest | null;
   onTimelineRequestHandled?: (nonce:number)=>void;
+  filmOpacityRepair?: FilmOpacityRepair;
+  onFilmOpacityRepairOpened?: (request: FilmOpacityRepair) => void;
   initialSelectedNodeId?: string | null;
   onObjectSelectionChange?: (scope: string, nodeId: string | null) => void;
   onReturnToRender?: () => void;
@@ -812,13 +817,13 @@ export default function CanvasWorkspace({
   const [motionProperty, setMotionProperty] = useState<MotionProperty>("opacity");
   const [motionValue, setMotionValue] = useState(scene?.nodes[0]?.opacity ?? 1);
   const [motionInterpolation, setMotionInterpolation] = useState<MotionInterpolation>("linear");
-  const [keyframeSelection, setKeyframeSelection] = useState<(KeyframeSelection & { playhead: number }) | null>(null);
+  const [keyframeSelection, setKeyframeSelection] = useState<(KeyframeSelection & { playhead: number | null }) | null>(null);
   const [frameChoice, setFrameChoice] = useState<(KeyframeSelection & { profileId: string }) | null>(null);
   const retainMotionInput = useRef(false);
   const motionValueInput = useRef<HTMLInputElement>(null);
   const terminalOpacityInput = useRef<HTMLSelectElement>(null);
   const scenePlayheadInput = useRef<HTMLInputElement>(null);
-  const focusTerminalValue = useRef(false);
+  const focusKeyframeValue = useRef(false);
   // Explicit opt-in: dragging writes one pair of motion keys instead of
   // silently altering the base layout when editing a later animation time.
   const [autoKeyPosition, setAutoKeyPosition] = useState(false);
@@ -933,12 +938,35 @@ export default function CanvasWorkspace({
     onObjectSelectionChange?.(creationScope, selectedNode?.id ?? null);
   }, [creationScope, onObjectSelectionChange, selectedNode?.id]);
 
+  useLayoutEffect(() => {
+    if (!filmOpacityRepair || filmOpacityRepair.sceneId !== scene?.id) return;
+    onFilmOpacityRepairOpened?.(filmOpacityRepair);
+    if (filmOpacityRepair.revision !== project.revision) return;
+    const node = scene.nodes.find(item => item.id === filmOpacityRepair.nodeId);
+    const key = findPartialOpacityKey(node, filmOpacityRepair.at);
+    if (!node || !key) return;
+
+    setSelection(null);
+    setVisualOrigin(null);
+    setScopedToolScope(null);
+    setSelectedNodeId(node.id);
+    setFrameChoice(null);
+    setMotionProperty("opacity");
+    setMotionValue(key.value);
+    setMotionInterpolation(key.interpolation);
+    // The editor retains the authored key while the preview clock is scrubbed.
+    setKeyframeSelection({ scope: creationScope, nodeId: node.id, at: key.at, playhead: null });
+    focusKeyframeValue.current = true;
+  }, [filmOpacityRepair, scene, creationScope, onFilmOpacityRepairOpened, project.revision]);
+
   const exactKeyTime = keyframeSelection?.scope === creationScope
     && keyframeSelection.nodeId === selectedNode?.id && scene
-    && keyframeSelection.playhead === playhead
+    && (keyframeSelection.playhead === null || keyframeSelection.playhead === playhead)
     ? keyframeSelection.at : null;
   const editingSceneEndKey = Boolean(exactKeyTime && scene
     && exactKeyTime.num === scene.duration.num && exactKeyTime.den === scene.duration.den);
+  const editingFilmOpacityKey = Boolean(exactKeyTime && keyframeSelection?.playhead === null && motionProperty === "opacity");
+  const editingVisibilityKey = editingFilmOpacityKey || (editingSceneEndKey && motionProperty === "opacity");
   const exactFrameChoice = frameChoice && scene && frameChoice.scope === creationScope
     && frameChoice.nodeId === selectedNode?.id && frameChoice.profileId === profile?.id
     && seconds(scene.start) + seconds(frameChoice.at) === playhead ? frameChoice.at : null;
@@ -946,15 +974,16 @@ export default function CanvasWorkspace({
   const savedMotionKey = exactKeyTime && selectedNode?.keyframes.find(key =>
     key.property === motionProperty && key.at.num === exactKeyTime.num && key.at.den === exactKeyTime.den);
   const selectedMotionValue = savedMotionKey ? savedMotionKey.value : selectedNode?.[motionProperty];
+  const savedPartialOpacity = editingFilmOpacityKey && savedMotionKey && savedMotionKey.value > 0 && savedMotionKey.value < 1
+    ? savedMotionKey.value : null;
   const selectedMotionCurve = savedMotionKey ? savedMotionKey.interpolation : "linear";
   useLayoutEffect(() => {
-    if (!focusTerminalValue.current) return;
-    focusTerminalValue.current = false;
-    if (!editingSceneEndKey) return;
-    const field = motionProperty === "opacity" ? terminalOpacityInput.current : motionValueInput.current;
+    if (!focusKeyframeValue.current || (!editingSceneEndKey && !editingFilmOpacityKey)) return;
+    focusKeyframeValue.current = false;
+    const field = editingVisibilityKey ? terminalOpacityInput.current : motionValueInput.current;
     field?.scrollIntoView({ block: "center", inline: "nearest" });
     field?.focus({ preventScroll: true });
-  }, [editingSceneEndKey, keyframeSelection, motionProperty]);
+  }, [editingSceneEndKey, editingFilmOpacityKey, editingVisibilityKey, keyframeSelection]);
 
   useEffect(() => {
     if (keyframeSelection && !exactKeyTime) setKeyframeSelection(null);
@@ -1064,18 +1093,19 @@ export default function CanvasWorkspace({
   const maxPlayhead = Math.max(0, sceneDurationSeconds - 0.001);
   const sceneStartSeconds = seconds(scene.start);
   const sharedScenePlayhead = Math.max(0, Math.min(playhead - sceneStartSeconds, maxPlayhead));
-  const scenePlayhead = exactMotionTime ? seconds(exactMotionTime) : sharedScenePlayhead;
+  const scenePlayhead = exactMotionTime && !editingFilmOpacityKey ? seconds(exactMotionTime) : sharedScenePlayhead;
   const sharedSceneTime = canvasSceneSeconds(sharedScenePlayhead);
   const sceneEndTime = canvasSceneSeconds(sceneDurationSeconds);
   const motionTime = exactMotionTime ?? rationalSeconds(scenePlayhead);
   const profileRate = profile?.frame_rate;
-  const framePlacement = profileRate && !editingSceneEndKey ? nearestSceneFrame(motionTime, scene.duration, profileRate) : null;
+  const framePlacement = profileRate && !editingSceneEndKey && !editingFilmOpacityKey
+    ? nearestSceneFrame(motionTime, scene.duration, profileRate) : null;
   const gesture = drag.current;
   const viewTime = gesture && gesture.sceneId === scene.id && sameProjectRevision(project, gesture.source)
     ? gesture.at : scenePlayhead;
   const viewCamera = sampledSceneCamera(scene, project.production_design?.camera_reframes, viewTime);
   const seekSceneTime = (relativeSeconds: number) => {
-    if (editingSceneEndKey) setKeyframeSelection(null);
+    if (editingSceneEndKey && !editingFilmOpacityKey) setKeyframeSelection(null);
     onSeek(sceneStartSeconds + Math.max(0, Math.min(relativeSeconds, maxPlayhead)));
   };
   const returnToScenePlayhead = () => {
@@ -1289,7 +1319,7 @@ export default function CanvasWorkspace({
     if (!selectedNode) return;
     const terminal = keyframe.at.num === scene.duration.num && keyframe.at.den === scene.duration.den;
     const targetPlayhead = terminal ? playhead : sceneStartSeconds + seconds(keyframe.at);
-    focusTerminalValue.current = terminal;
+    focusKeyframeValue.current = terminal;
     setFrameChoice(null);
     setKeyframeSelection({ scope: creationScope, nodeId: selectedNode.id, at: keyframe.at, playhead: targetPlayhead });
     setMotionProperty(keyframe.property);
@@ -1308,7 +1338,8 @@ export default function CanvasWorkspace({
   };
 
   const commitKeyframe = () => {
-    if (!selectedNode || busy || (editingSceneEndKey && !savedMotionKey)) return;
+    if (!selectedNode || busy || ((editingSceneEndKey || editingFilmOpacityKey) && !savedMotionKey)
+      || (editingFilmOpacityKey && motionValue !== 0 && motionValue !== 1)) return;
     void commit({
       type: "set_canvas_keyframe",
       scene_id: scene.id,
@@ -1674,7 +1705,7 @@ export default function CanvasWorkspace({
                     <strong>{selectedNode.keyframes.length} keyframe{selectedNode.keyframes.length === 1 ? "" : "s"}</strong>
                   </div>
                   <span className="mono" title={profile ? "Scene time for " + profile.name : undefined}>
-                    {editingSceneEndKey ? "Scene end" : profileRate && framePlacement
+                    {editingSceneEndKey && !editingFilmOpacityKey ? "Scene end" : profileRate && (framePlacement || editingFilmOpacityKey)
                       ? formatEditorTimecode(scenePlayhead, profileRate, timecodeMode) : scenePlayhead.toFixed(3) + " s"}
                   </span>
                 </div>
@@ -1697,7 +1728,10 @@ export default function CanvasWorkspace({
                     <select
                       aria-label="Motion property"
                       value={motionProperty}
-                      onChange={(event) => setMotionProperty(event.target.value as MotionProperty)}
+                      onChange={(event) => {
+                        if (editingFilmOpacityKey) setKeyframeSelection(null);
+                        setMotionProperty(event.target.value as MotionProperty);
+                      }}
                     >
                       {MOTION_PROPERTIES.filter(property => !editingSceneEndKey || selectedNode.keyframes.some(key =>
                         key.property === property && key.at.num === scene.duration.num && key.at.den === scene.duration.den)).map((property) =>
@@ -1705,12 +1739,15 @@ export default function CanvasWorkspace({
                     </select>
                   </label>
                   <label>
-                    <span>{editingSceneEndKey && motionProperty === "opacity" ? "Scene-end visibility" : "Value"}</span>
-                    {editingSceneEndKey && motionProperty === "opacity" ? (
+                    <span>{editingFilmOpacityKey ? "Opacity key value" : editingVisibilityKey ? "Scene-end visibility" : "Value"}</span>
+                    {editingVisibilityKey ? (
                       <select ref={terminalOpacityInput} value={motionValue}
                         onChange={(event) => setMotionValue(Number(event.target.value))}>
-                        <option value={0}>Hidden</option>
-                        <option value={1}>Visible</option>
+                        {savedPartialOpacity !== null && <option value={savedPartialOpacity} disabled>
+                          {new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 3 }).format(savedPartialOpacity)} saved
+                        </option>}
+                        <option value={0}>{editingFilmOpacityKey ? "0% hidden" : "Hidden"}</option>
+                        <option value={1}>{editingFilmOpacityKey ? "100% visible" : "Visible"}</option>
                       </select>
                     ) : (
                       <input
@@ -1742,13 +1779,15 @@ export default function CanvasWorkspace({
                 <button
                   className="button full"
                   type="button"
-                  disabled={busy || scenePositionLocked || (editingSceneEndKey && !savedMotionKey)
+                  disabled={busy || scenePositionLocked
+                    || ((editingSceneEndKey || editingFilmOpacityKey) && !savedMotionKey)
+                    || (editingFilmOpacityKey && motionValue !== 0 && motionValue !== 1)
                     || selectedNode.property_locks.includes(propertyLock(motionProperty))}
                   onClick={commitKeyframe}
                 >
-                  {editingSceneEndKey ? "Save scene-end keyframe" : "Add or replace keyframe at playhead"}
+                  {editingFilmOpacityKey ? "Save opacity key" : editingSceneEndKey ? "Save scene-end keyframe" : "Add or replace keyframe at playhead"}
                 </button>
-                {editingSceneEndKey && (
+                {(editingSceneEndKey || editingFilmOpacityKey) && (
                   <button className="button compact scene-end-return" type="button" onClick={returnToScenePlayhead}>
                     {canvasPlayheadCopy.backToPlayhead}
                   </button>
