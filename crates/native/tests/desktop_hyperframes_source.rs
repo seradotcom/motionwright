@@ -168,7 +168,7 @@ mod desktop_source_tests {
             let output = dir.path().join(name);
             let mut req = request(&p, &output, format);
             authorize(&grants, &mut req);
-            let receipt = export_source(&service, &grants, req).unwrap();
+            let receipt = export_source(&service, &grants, req, || Ok(())).unwrap();
             assert_eq!(fs::read(output).unwrap(), *bytes);
             assert_eq!(receipt.size_bytes, bytes.len().to_string());
             assert!(
@@ -204,7 +204,7 @@ mod desktop_source_tests {
                 3 => req.source.deliverable_id = Uuid::now_v7(),
                 _ => req.expected_fingerprint = "0".repeat(64),
             }
-            assert!(export_source(&service, &grants, req).is_err());
+            assert!(export_source(&service, &grants, req, || Ok(())).is_err());
             assert!(!output.exists());
         }
         assert_eq!(service.project(p.id).unwrap(), p);
@@ -216,7 +216,13 @@ mod desktop_source_tests {
         let grants = EffectGrantRegistry::default();
         let output = dir.path().join("index.html");
         assert!(
-            export_source(&service, &grants, request(&p, &output, SourceFormat::Html)).is_err()
+            export_source(
+                &service,
+                &grants,
+                request(&p, &output, SourceFormat::Html),
+                || Ok(())
+            )
+            .is_err()
         );
         let mut req = request(&p, &output, SourceFormat::Html);
         authorize(&grants, &mut req);
@@ -228,16 +234,53 @@ mod desktop_source_tests {
             .to_str()
             .unwrap()
             .into();
-        assert!(export_source(&service, &grants, req).is_err());
+        assert!(export_source(&service, &grants, req, || Ok(())).is_err());
         let mut valid = request(&p, &output, SourceFormat::Html);
         authorize(&grants, &mut valid);
         let consumed = valid.effect_grant;
-        export_source(&service, &grants, valid).unwrap();
+        export_source(&service, &grants, valid, || Ok(())).unwrap();
         let mut replay = request(&p, &output, SourceFormat::Html);
         replay.effect_grant = consumed;
-        assert!(export_source(&service, &grants, replay).is_err());
+        assert!(export_source(&service, &grants, replay, || Ok(())).is_err());
         assert_ne!(token, consumed);
         assert!(!dir.path().join("semwright-hyperframes.json").exists());
+    }
+
+    #[test]
+    fn revoked_owner_cannot_publish_hyperframes_source() {
+        let (dir, service, project) = fixture();
+        let grants = EffectGrantRegistry::default();
+        let output = dir.path().join("index.html");
+        let compiled = compile_hyperframes_source(&project, project.deliverables[0].id).unwrap();
+        let mut request = request(&project, &output, SourceFormat::Html);
+        authorize(&grants, &mut request);
+
+        let error = export_source(&service, &grants, request, || {
+            assert!(!output.exists());
+            let staged = fs::read_dir(dir.path())
+                .unwrap()
+                .map(Result::unwrap)
+                .find(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".motionwright-hyperframes-")
+                })
+                .unwrap();
+            assert_eq!(fs::read(staged.path()).unwrap(), compiled.html);
+            Err::<(), _>("The desktop owner is unavailable.".into())
+        })
+        .expect_err("a revoked owner published the staged HyperFrames source");
+        assert_eq!(error, "The desktop owner is unavailable.");
+        assert!(!output.exists());
+        assert!(fs::read_dir(dir.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".motionwright-hyperframes-")
+        }));
+        assert_eq!(service.project(project.id).unwrap(), project);
     }
 
     #[test]
@@ -249,7 +292,7 @@ mod desktop_source_tests {
         let mut req = request(&p, &output, SourceFormat::Html);
         authorize(&grants, &mut req);
         assert!(
-            export_source(&service, &grants, req)
+            export_source(&service, &grants, req, || Ok(()))
                 .unwrap_err()
                 .contains("not overwritten")
         );
@@ -286,7 +329,7 @@ mod desktop_source_tests {
         req.source = binding(&changed);
         let grants = EffectGrantRegistry::default();
         authorize(&grants, &mut req);
-        assert!(export_source(&service, &grants, req).is_err());
+        assert!(export_source(&service, &grants, req, || Ok(())).is_err());
         assert!(!dir.path().join("index.html").exists());
         assert_eq!(service.project(p.id).unwrap(), changed);
     }
@@ -310,7 +353,7 @@ mod desktop_source_tests {
         let grants = EffectGrantRegistry::default();
         let mut req = request(&p, &output, SourceFormat::Html);
         authorize(&grants, &mut req);
-        assert!(export_source(&service, &grants, req).is_err());
+        assert!(export_source(&service, &grants, req, || Ok(())).is_err());
         assert!(!foreign.exists());
         assert!(
             fs::symlink_metadata(output)

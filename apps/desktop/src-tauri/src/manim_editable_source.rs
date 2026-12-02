@@ -212,10 +212,11 @@ fn export_subject(request: &ExportRequest) -> String {
     )
 }
 
-pub fn export_source(
+pub fn export_source<P>(
     service: &StudioService,
     grants: &EffectGrantRegistry,
     request: ExportRequest,
+    admit_publication: impl FnOnce() -> Result<P, String>,
 ) -> Result<ExportResponse, String> {
     let project = saved_project(service, &request.source)?;
     let bytes = compile(service, &project, &request.source)?;
@@ -263,6 +264,7 @@ pub fn export_source(
         return Err("The staged Manim source differs from the inspected package.".into());
     }
     require_current(service, &project)?;
+    let _permit = admit_publication()?;
     staging.persist_noclobber(&destination).map_err(|error| {
         if error.error.kind() == std::io::ErrorKind::AlreadyExists {
             "Destination already exists. The original file was not overwritten.".to_string()
@@ -519,7 +521,7 @@ mod tests {
             )
             .unwrap()
             .token;
-        let response = export_source(service, &grants, request).unwrap();
+        let response = export_source(service, &grants, request, || Ok(())).unwrap();
         assert_eq!(sha(&std::fs::read(path).unwrap()), response.bundle_sha256);
         assert_eq!(response.size_bytes, snapshot.size_bytes);
         assert!(!response.native_execution_performed && !response.project_modified);
@@ -783,6 +785,61 @@ mod tests {
     }
 
     #[test]
+    fn revoked_owner_cannot_publish_manim_source() {
+        let root = tempfile::tempdir().unwrap();
+        let service = StudioService::open(root.path().join("source.sqlite3")).unwrap();
+        let (project, scene_id, _) = fixture(&service);
+        let source = selection(&project, scene_id);
+        let snapshot = inspect_source(&service, source.clone()).unwrap();
+        let grants = EffectGrantRegistry::default();
+        let destination = root.path().join("revoked.mwedit.zip");
+        let mut request = ExportRequest {
+            source,
+            expected_bundle_sha256: snapshot.bundle_sha256.clone(),
+            path: destination.to_str().unwrap().into(),
+            effect_grant: Uuid::nil(),
+        };
+        request.effect_grant = grants
+            .issue(
+                EffectKind::DeliverLocal,
+                EffectScope::project(project.id, project.generation, project.revision),
+                &export_subject(&request),
+            )
+            .unwrap()
+            .token;
+
+        let error = export_source(&service, &grants, request, || {
+            assert!(!destination.exists());
+            let staged = std::fs::read_dir(root.path())
+                .unwrap()
+                .map(Result::unwrap)
+                .find(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".motionwright-manim-source-")
+                })
+                .unwrap();
+            assert_eq!(
+                sha(&std::fs::read(staged.path()).unwrap()),
+                snapshot.bundle_sha256
+            );
+            Err::<(), _>("The desktop owner is unavailable.".into())
+        })
+        .expect_err("a revoked owner published the staged Manim source");
+        assert_eq!(error, "The desktop owner is unavailable.");
+        assert!(!destination.exists());
+        assert!(std::fs::read_dir(root.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".motionwright-manim-source-")
+        }));
+        assert_eq!(service.project(project.id).unwrap(), project);
+    }
+
+    #[test]
     fn manim_source_export_never_overwrites_or_accepts_wrong_grant_or_revision() {
         let root = tempfile::tempdir().unwrap();
         let service = StudioService::open(root.path().join("source.sqlite3")).unwrap();
@@ -803,7 +860,7 @@ mod tests {
             .issue(EffectKind::DeliverLocal, scope, "wrong subject")
             .unwrap()
             .token;
-        assert!(export_source(&service, &grants, request).is_err());
+        assert!(export_source(&service, &grants, request, || Ok(())).is_err());
         let mut request = ExportRequest {
             source: selection(&project, scene_id),
             expected_bundle_sha256: inspect_source(&service, selection(&project, scene_id))
@@ -816,7 +873,7 @@ mod tests {
             .issue(EffectKind::DeliverLocal, scope, &export_subject(&request))
             .unwrap()
             .token;
-        assert!(export_source(&service, &grants, request).is_err());
+        assert!(export_source(&service, &grants, request, || Ok(())).is_err());
         assert_eq!(std::fs::read(&dest).unwrap(), b"original");
         let mut stale = selection(&project, scene_id);
         stale.revision += 1;
