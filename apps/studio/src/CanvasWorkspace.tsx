@@ -872,6 +872,31 @@ export default function CanvasWorkspace({
     return position ? {...base,...position} : base;
   };
 
+  const relationConnectors = [];
+  if (selectedNode && viewCamera.camera && alignment && !alignment.issue && !groupProjectionIssue
+    && alignment.participants.has(selectedNode.id)) {
+    const nodesById = new Map(scene.nodes.map(node => [node.id, node]));
+    for (const node of scene.nodes) {
+      const targets = new Set(node.relations.map(relation => relation.target_id));
+      for (const targetId of targets) {
+        if (node.id !== selectedNode.id && targetId !== selectedNode.id) continue;
+        const target = nodesById.get(targetId);
+        if (!target) continue;
+        const from = stageTransform(node), to = stageTransform(target);
+        const x = from.x + from.width / 2, y = from.y + from.height / 2;
+        const dx = to.x + to.width / 2 - x, dy = to.y + to.height / 2 - y;
+        const length = Math.hypot(dx, dy);
+        if (length === 0) continue;
+        relationConnectors.push(<div key={node.id + "/" + targetId}
+          className="canvas-relation-connector" aria-hidden="true"
+          data-canvas-relation-source={node.id} data-canvas-relation-target={targetId}
+          style={{ left: (x / PROJECT_WIDTH * 100) + "%", top: (y / PROJECT_HEIGHT * 100) + "%",
+            width: (length / PROJECT_WIDTH * 100) + "%", transform: "rotate(" + Math.atan2(dy, dx) + "rad)" }}
+        />);
+      }
+    }
+  }
+
   const beginDrag = (event: React.PointerEvent<HTMLButtonElement>, node: CanvasNode) => {
     if (event.button !== 0 || drag.current || gesturePending.current) return;
     selectNode(node);
@@ -1166,6 +1191,7 @@ export default function CanvasWorkspace({
               data-camera-time={viewTime}
               style={{ transform: viewCamera.camera ? cameraLayerTransform(viewCamera.camera) : undefined,
                 visibility: viewCamera.camera ? undefined : "hidden" }}>
+              {relationConnectors}
               {scene.nodes.map((node) => {
               const transform = stageTransform(node);
               const clips = staticNativeGroupAncestors(node, scene)?.filter(parent => parent.kind === "clip_group") ?? [];

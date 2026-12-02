@@ -31,6 +31,25 @@ test("a context label follows an authored curved and held path with independent 
   await expect(paintedLabel).toHaveText("Measured result");
   await expect(paintedLabel).toHaveAttribute("font-size","32");
   await expect(sourceStudy.locator('[data-canvas-node-id="'+created.sourceId+'"] rect')).toHaveAttribute("width","240");
+  const connector = page.locator('[data-canvas-relation-source="' + created.labelId +
+    '"][data-canvas-relation-target="' + created.sourceId + '"]');
+  const endpoints = () => connector.evaluate(element => {
+    const line = element as HTMLElement;
+    const x = parseFloat(line.style.left) * 1920 / 100;
+    const y = parseFloat(line.style.top) * 1080 / 100;
+    const length = parseFloat(line.style.width) * 1920 / 100;
+    const angle = parseFloat(line.style.transform.slice("rotate(".length));
+    return [x, y, x + length * Math.cos(angle), y + length * Math.sin(angle)]
+      .map(value => Math.round(value * 100) / 100);
+  });
+  await expect(connector).toHaveCount(1);
+  await expect.poll(endpoints).toEqual([840, 532, 840, 480]);
+  await page.getByLabel("Motion playhead",{exact:true}).fill("0.25");
+  await expect.poll(endpoints).toEqual([772.5, 532, 772.5, 480]);
+  await expect(paintedLabel).toHaveAttribute("x","612.5");
+  await expect(paintedLabel).toHaveText("Measured result");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+created.revision);
+  await page.getByLabel("Motion playhead",{exact:true}).fill("1.5");
   for(const width of [1440,1024,1920]){
     await page.setViewportSize({width,height:940});
     const paintedShape=sourceStudy.locator('[data-canvas-node-id="'+created.sourceId+'"] rect');
