@@ -3,6 +3,7 @@ import type { Project } from "./types";
 import { audioMediaToProject, audioReviewScope, buildAudioReviewClock, projectToAudioMedia,
   type AudioReviewClock, type AudioReviewRequest } from "./audioReviewClock";
 import { useLocalAudioElement } from "./audioReviewPlayback";
+import { sliceVoiceReviewWav } from "./voiceAudition";
 import "./audio-review.css";
 
 type Props = { project: Project; request: AudioReviewRequest; playhead: number; editorialPlaying: boolean;
@@ -64,9 +65,19 @@ function MappedAudioReview({
     else frame.current = null;
   };
   useEffect(() => {
-    const next = URL.createObjectURL(request.wav); setUrl(next);
-    return () => { stopFrame(); URL.revokeObjectURL(next); };
-  }, [request.wav]); // media ref cleanup pauses before the verified bytes are released
+    if (!clock.wavSlice) {
+      const next = URL.createObjectURL(request.wav); setUrl(next);
+      return () => { stopFrame(); URL.revokeObjectURL(next); };
+    }
+    let active = true, next: string | undefined;
+    setUrl(undefined);
+    void sliceVoiceReviewWav(request.wav, clock).then(blob => {
+      if (active) { next = URL.createObjectURL(blob); setUrl(next); }
+    }).catch(reason => {
+      if (active) setError(reason instanceof Error ? reason.message : String(reason));
+    });
+    return () => { active = false; stopFrame(); if (next) URL.revokeObjectURL(next); };
+  }, [request.wav, clock]); // media ref cleanup pauses before the verified bytes are released
   useEffect(() => {
     const element = player.element.current;
     if (!element) return;
@@ -136,7 +147,8 @@ function MappedAudioReview({
       </button>
     </div>
     <p className="production-help">Audio drives the shared project playhead. Seeking from another view pauses audio.
-      {request.kind === "mix" ? " The complete saved delivery cut retains its original scene times." : " This active take uses its measured source clock."}
+      {request.comparison ? " Both studies hear one exact window from the verified active take."
+        : request.kind === "mix" ? " The complete saved delivery cut retains its original scene times." : " This active take uses its measured source clock."}
       {" "}Local review is not final audiovisual synchronization or listening approval.</p>
     {(!inside || notice) && <p role="status" className="production-help">{notice ?? "The project playhead is outside this reviewed audio range."}</p>}
     {error && <p role="alert" className="production-error">{error}</p>}

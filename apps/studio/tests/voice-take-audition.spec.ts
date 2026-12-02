@@ -1,9 +1,10 @@
+import type {Page} from "@playwright/test";
 import {createHash} from "node:crypto";
 import {test,expect} from "./support/selectedSyntheticProject";
 import {fixtureBootstrap} from "../src/fixture";
 
-function originalWav(rate:number,channels:number,level:number){
-  const data=rate*channels*2,bytes=Buffer.alloc(44+data);
+function originalWav(rate:number,channels:number,level:number,duration=1){
+  const data=rate*channels*2*duration,bytes=Buffer.alloc(44+data);
   bytes.write("RIFF",0);bytes.writeUInt32LE(36+data,4);bytes.write("WAVEfmt ",8);
   bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(channels,22);
   bytes.writeUInt32LE(rate,24);bytes.writeUInt32LE(rate*channels*2,28);
@@ -12,22 +13,7 @@ function originalWav(rate:number,channels:number,level:number){
   for(let at=44;at<bytes.length;at+=2)bytes.writeInt16LE(level+(at%19),at);
   return Array.from(bytes);
 }
-test("review either retained original voice take, verify its bytes and never change the active take",async({page})=>{
-  // Synthetic transport only: the native test independently covers actual CAS.
-  const boot=structuredClone(fixtureBootstrap);boot.native_sdk.mode="tauri";
-  const p=boot.project;
-  const waves=[originalWav(8000,1,1000),originalWav(48000,2,-1500)];
-  const ids=["11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222"];
-  const assetIds=["33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444"];
-  p.audio.voice_tracks=waves.map((bytes,i)=>{
-    const digest=createHash("sha256").update(Buffer.from(bytes)).digest("hex");
-    p.assets.push({id:assetIds[i],name:"Synthetic original "+i+".wav",media_type:"audio/wav",
-      content_sha256:digest,source_revision:null});
-    return {id:ids[i],asset_id:assetIds[i],label:i===0?"Original active mono":"Alternate stereo take",
-      source_sha256:digest,sample_rate_hz:i===0?8000:48000,channels:i===0?1:2,
-      measured_duration:{num:"1",den:"1"},loudness_lufs:null,true_peak_dbfs:null};
-  });
-  p.audio.active_voice_track_id=ids[0];p.audio.transcript=[];p.audio.cues=[];
+async function attachVoiceFixture(page:Page,boot:typeof fixtureBootstrap,waves:number[][],ids:string[]){
   await page.addInitScript(({boot,waves,ids})=>{
     const runtime=window as unknown as {__TAURI_INTERNALS__:{invoke:(command:string,args?:Record<string,unknown>)=>Promise<unknown>};
       __VOICE_TAKE_CALLS__:unknown[];__VOICE_TAKE_TAMPER__:boolean};
@@ -51,6 +37,25 @@ test("review either retained original voice take, verify its bytes and never cha
       throw new Error("Unexpected command in original take fixture: "+command);
     }};
   },{boot,waves,ids});
+}
+
+test("review either retained original voice take, verify its bytes and never change the active take",async({page})=>{
+  // Synthetic transport only: the native test independently covers actual CAS.
+  const boot=structuredClone(fixtureBootstrap);boot.native_sdk.mode="tauri";
+  const p=boot.project;
+  const waves=[originalWav(8000,1,1000),originalWav(48000,2,-1500)];
+  const ids=["11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222"];
+  const assetIds=["33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444"];
+  p.audio.voice_tracks=waves.map((bytes,i)=>{
+    const digest=createHash("sha256").update(Buffer.from(bytes)).digest("hex");
+    p.assets.push({id:assetIds[i],name:"Synthetic original "+i+".wav",media_type:"audio/wav",
+      content_sha256:digest,source_revision:null});
+    return {id:ids[i],asset_id:assetIds[i],label:i===0?"Original active mono":"Alternate stereo take",
+      source_sha256:digest,sample_rate_hz:i===0?8000:48000,channels:i===0?1:2,
+      measured_duration:{num:"1",den:"1"},loudness_lufs:null,true_peak_dbfs:null};
+  });
+  p.audio.active_voice_track_id=ids[0];p.audio.transcript=[];p.audio.cues=[];
+  await attachVoiceFixture(page,boot,waves,ids);
   await page.goto("/");
   await page.getByRole("button",{name:"Audio",exact:true}).click();
   const panel=page.getByRole("region",{name:"Original voice take listening",exact:true});
@@ -93,4 +98,49 @@ test("review either retained original voice take, verify its bytes and never cha
   await expect(audio).toHaveCount(0);
   expect(await page.evaluate(()=>(window as unknown as {__VOICE_TAKE_CALLS__:unknown[]}).__VOICE_TAKE_CALLS__.length)).toBe(3);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
+});
+
+test("editable A/B studies use one verified voice and no samples outside their shared scene",async({page})=>{
+  const boot=structuredClone(fixtureBootstrap);boot.native_sdk.mode="tauri";
+  const project=boot.project,scene=project.scenes[0],donor=project.branch_workspaces.find(row=>row.branch_id!==project.active_branch)!;
+  const bytes=originalWav(8000,1,1700,2);
+  const digest=createHash("sha256").update(Buffer.from(bytes)).digest("hex");
+  const trackId="11111111-1111-4111-8111-111111111111",assetId="33333333-3333-4333-8333-333333333333";
+  project.assets.push({id:assetId,name:"Shared original.wav",media_type:"audio/wav",content_sha256:digest,source_revision:null});
+  project.audio={...project.audio,active_voice_track_id:trackId,transcript:[],cues:[],voice_tracks:[{
+    id:trackId,asset_id:assetId,label:"Shared measured voice",source_sha256:digest,sample_rate_hz:8000,channels:1,
+    measured_duration:{num:"2",den:"1"},loudness_lufs:null,true_peak_dbfs:null,
+  }]};
+  scene.start={num:"1",den:"4"};scene.duration={num:"1",den:"1"};
+  donor.current_state.scenes[0]=structuredClone(scene);donor.current_state.audio=structuredClone(project.audio);
+  await attachVoiceFixture(page,boot,[bytes],[trackId]);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Review",exact:true}).click();
+  await page.getByRole("button",{name:"Start a combination draft",exact:true}).click();
+  const sceneSelect=page.getByLabel("Combination scene",{exact:true});
+  await page.getByLabel("Combination donor branch",{exact:true}).selectOption(donor.branch_id);
+  await sceneSelect.selectOption(scene.id);
+  const panel=page.getByRole("region",{name:"Editable strategy source studies",exact:true});
+  await expect(panel.getByRole("img")).toHaveCount(2);
+  await panel.getByRole("button",{name:"Listen to the shared active voice",exact:true}).click();
+  const load=panel.getByRole("button",{name:"Load the shared voice window",exact:true});
+  const rights=panel.getByRole("checkbox",{name:"Confirm original take listening rights"});
+  const calls=()=>page.evaluate(()=>(window as unknown as {__VOICE_TAKE_CALLS__:unknown[]}).__VOICE_TAKE_CALLS__.length);
+  await expect(load).toBeDisabled();expect(await calls()).toBe(0);
+  await rights.check();await load.click();
+  const player=page.getByLabel("Timeline audio playback",{exact:true});
+  await expect.poll(()=>player.evaluate(node=>(node as HTMLAudioElement).duration)).toBe(1);
+  const time=panel.getByLabel("Combination comparison time",{exact:true});
+  await expect(time).toHaveValue("0");
+  const originalUrl=await player.getAttribute("src");
+  await player.evaluate(async node=>{const media=node as HTMLAudioElement;media.muted=true;await media.play();});
+  await expect.poll(async()=>Number(await time.inputValue())).toBeGreaterThan(.1);
+  await expect.poll(()=>player.evaluate(node=>(node as HTMLAudioElement).ended)).toBe(true);
+  await expect(time).toHaveValue("1");
+  await expect(player).toHaveAttribute("src",originalUrl!);
+  expect(await calls()).toBe(1);
+  await sceneSelect.selectOption("");
+  await expect(player).toHaveCount(0);
+  expect(await calls()).toBe(1);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+project.revision);
 });

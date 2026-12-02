@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureBootstrap } from "./fixture";
 import { audioMediaToProject, audioReviewScope, audioSampleToProject, buildAudioReviewClock, projectToAudioMedia } from "./audioReviewClock";
 import type { Project } from "./types";
+import { sliceVoiceReviewWav } from "./voiceAudition";
 
 function fixture(duration = { num: "4", den: "1" }): Project {
   const project = structuredClone(fixtureBootstrap.project), id = "11111111-1111-4111-8111-111111111111";
@@ -109,6 +110,47 @@ describe("verified audio review on the saved project clock", () => {
     expect(audioSampleToProject(clock, .5)).toBeNull();
     expect(audioSampleToProject(clock, clock.sampleCount + 1)).toBeNull();
     expect(projectToAudioMedia(clock, 4)).toBe(4);
+  });
+  it("bounds one verified active take to the exact common A/B scene without changing either branch", () => {
+    const p = fixture(), part = structuredClone(p.scenes[0]);
+    part.id = "another-scene";
+    part.start = { num: "1", den: "8" };
+    part.duration = { num: "1001", den: "30000" };
+    p.scenes.push(part);
+    const donor = p.branch_workspaces.find(workspace => workspace.branch_id !== p.active_branch)!;
+    Object.assign(donor.current_state, structuredClone({
+      scenes: p.scenes, audio: p.audio, brief: p.brief, deliverables: p.deliverables,
+      locks: p.locks, production_design: p.production_design,
+    }));
+    const source = { ...voice(p), comparison: { donorBranchId: donor.branch_id, sceneId: part.id } };
+    const before = structuredClone(p), clock = buildAudioReviewClock(p, source);
+    expect(clock.sampleCount).toBe(1601);
+    expect(clock.wavSlice).toEqual({ startFrame: 6000, sourceFrames: 192000, channels: 2 });
+    expect(audioSampleToProject(clock, 0)).toEqual(part.start);
+    expect(audioSampleToProject(clock, 1601)).toEqual({ num: "7601", den: "48000" });
+    expect(projectToAudioMedia(clock, .124)).toBeNull();
+    expect(p).toEqual(before);
+    donor.current_state.scenes[1].duration = { num: "1", den: "30" };
+    expect(() => buildAudioReviewClock(p, source)).toThrow(/same scene window/);
+  });
+  it("keeps only approved original PCM frames even when metadata precedes the data chunk", async () => {
+    const source = new Uint8Array(62), view = new DataView(source.buffer), ascii = new TextEncoder();
+    for (const [offset, marker] of [[0,"RIFF"],[8,"WAVEfmt "],[36,"JUNK"],[46,"data"]] as const)
+      source.set(ascii.encode(marker), offset);
+    for (const [offset, value] of [[4,54],[16,16],[24,8000],[28,16000],[40,1],[50,8]])
+      view.setUint32(offset, value, true);
+    for (const [offset, value] of [[20,1],[22,1],[32,2],[34,16],[54,10],[56,20],[58,30],[60,40]])
+      view.setUint16(offset, value, true);
+    source[44] = 111;
+    const wav = new Blob([source], { type: "audio/wav" });
+    const clock = { sampleRate:8000, sampleCount:2, spans:[],
+      wavSlice:{startFrame:1,sourceFrames:4,channels:1} };
+    const clip = await sliceVoiceReviewWav(wav, clock);
+    expect(clip.size).toBe(48); expect(wav.size).toBe(62);
+    const sliced = new DataView(await clip.arrayBuffer());
+    expect(sliced.getUint32(40, true)).toBe(4);
+    expect([sliced.getInt16(44,true),sliced.getInt16(46,true)]).toEqual([20,30]);
+    await expect(sliceVoiceReviewWav(wav,{...clock,sampleCount:4})).rejects.toThrow(/comparison clock/);
   });
   it("invalidates every project, generation, branch or revision identity change", () => {
     const p = fixture(), original = audioReviewScope(p);

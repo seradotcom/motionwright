@@ -1,3 +1,4 @@
+import type {AudioReviewClock} from "./audioReviewClock";
 import type {Project} from "./types";
 
 export const MAX_VOICE_AUDITION_BYTES=16*1024*1024;
@@ -54,6 +55,54 @@ export async function verifyOriginalVoiceAuditionBytes(value:unknown,expectedSha
     .map(byte=>byte.toString(16).padStart(2,"0")).join("");
   if(hash!==expectedSha)throw new Error("Original take WAV digest differs from the measured source.");
   return owned;
+}
+
+/** An audition window is ephemeral. The caller supplies the exact original
+ * already admitted by the owner command and verified against its saved SHA. */
+export async function sliceVoiceReviewWav(original: Blob, clock: AudioReviewClock): Promise<Blob> {
+  const slice = clock.wavSlice;
+  if (!slice) return original;
+  const reject = () => { throw new Error("The verified WAV does not match the saved comparison clock."); };
+  if (original.size < 44 || original.size > MAX_VOICE_AUDITION_BYTES) return reject();
+  const wav = new DataView(await original.arrayBuffer());
+  const marker = (at: number) => String.fromCharCode(...new Uint8Array(wav.buffer, at, 4));
+  if (marker(0) !== "RIFF" || marker(8) !== "WAVE" || wav.getUint32(4, true) + 8 !== wav.byteLength)
+    return reject();
+  const align = slice.channels * 2, rate = clock.sampleRate;
+  let pos = 12, format = false, dataOffset = 0;
+  for (let chunks = 0; pos < wav.byteLength && chunks < 256; chunks++) {
+    if (pos + 8 > wav.byteLength) return reject();
+    const name = marker(pos), size = wav.getUint32(pos + 4, true), at = pos + 8;
+    pos = at + size + size % 2;
+    if (pos > wav.byteLength) return reject();
+    if (name === "fmt ") {
+      if (format || size < 16 || wav.getUint16(at, true) !== 1 || wav.getUint16(at + 2, true) !== slice.channels
+        || wav.getUint32(at + 4, true) !== rate || wav.getUint32(at + 8, true) !== align * rate
+        || wav.getUint16(at + 12, true) !== align || wav.getUint16(at + 14, true) !== 16) return reject();
+      format = true;
+    } else if (name === "data") {
+      if (dataOffset || size !== slice.sourceFrames * align) return reject();
+      dataOffset = at;
+    }
+  }
+  if (!format || !dataOffset || pos !== wav.byteLength || slice.startFrame + clock.sampleCount > slice.sourceFrames)
+    return reject();
+  const first = dataOffset + slice.startFrame * align, bytes = clock.sampleCount * align;
+  const header = new Uint8Array(44);
+  header.set(new TextEncoder().encode("RIFF"), 0);
+  header.set(new TextEncoder().encode("WAVEfmt "), 8);
+  header.set(new TextEncoder().encode("data"), 36);
+  const output = new DataView(header.buffer);
+  output.setUint32(4, 36 + bytes, true);
+  output.setUint32(16, 16, true);
+  output.setUint16(20, 1, true);
+  output.setUint16(22, slice.channels, true);
+  output.setUint32(24, rate, true);
+  output.setUint32(28, rate * align, true);
+  output.setUint16(32, align, true);
+  output.setUint16(34, 16, true);
+  output.setUint32(40, bytes, true);
+  return new Blob([header, original.slice(first, first + bytes)], { type: "audio/wav" });
 }
 
 /** A derivative has a different digest than the original. The owner command
