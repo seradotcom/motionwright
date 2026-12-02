@@ -1,3 +1,4 @@
+from html.parser import HTMLParser
 import importlib
 from pathlib import Path
 import sys
@@ -10,6 +11,33 @@ with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.p
 
 
 class SyntheticPathInputTests(unittest.TestCase):
+    def test_delivery_markup_is_static_and_uses_implicit_labels(self):
+        class Roster(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.controls = {}
+
+            def handle_starttag(self, tag, attrs):
+                self.assert_no_effects(tag, attrs)
+                attrs = dict(attrs)
+                if "id" in attrs:
+                    self.controls[attrs["id"]] = (tag, attrs)
+
+            @staticmethod
+            def assert_no_effects(tag, attrs):
+                if tag in {"script", "form", "iframe", "img", "audio", "video"} or any(
+                        name.startswith("on") or name in {"href", "src"} for name, _ in attrs):
+                    raise AssertionError("Fixture contains an effectful element or attribute")
+
+        roster = Roster()
+        roster.feed(Path(fixture.__file__).with_name("controlled_variant_delivery.html").read_text(encoding="utf-8"))
+        self.assertEqual(set(roster.controls), {"fixture-" + name for name in (
+            "name", "width", "height", "locale", "voice", "lock", "include-slide", "include-settle",
+            "sidecar", "destination",
+        )})
+        self.assertEqual(roster.controls["fixture-voice"][0], "select")
+        self.assertTrue(all("aria-label" not in attrs for _, attrs in roster.controls.values()))
+
     def test_fixture_html_accepts_only_closed_mode_and_inline_bundle(self):
         document = fixture.fixture_html("void 0", "controlled")
         self.assertIn('data-mode="controlled"', document)
