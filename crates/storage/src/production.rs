@@ -9,10 +9,12 @@ use uuid::Uuid;
 
 pub const MAX_PRODUCTION_JOB_RECEIPTS: usize = 20_000;
 
-pub struct MotionCanvasJobSnapshot {
+pub struct ProductionJobSnapshot {
     pub receipts: Vec<ProductionReceipt>,
     pub dispatch_roots: BTreeMap<String, String>,
 }
+
+pub use ProductionJobSnapshot as MotionCanvasJobSnapshot;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -1085,6 +1087,44 @@ impl Store {
         let roots = query_render_dispatch_roots(&tx, project_id, through, None)?;
         tx.commit()?;
         Ok(roots)
+    }
+
+    /// Read every receipt and its render dispatch roots through the same
+    /// commit-order anchor and SQLite snapshot. The ceiling also bounds direct callers.
+    pub fn production_job_snapshot(
+        &self,
+        project_id: Uuid,
+        through_id: Uuid,
+    ) -> Result<ProductionJobSnapshot> {
+        let tx = self.conn.unchecked_transaction()?;
+        super::root_operation_budget::validate_schema(&tx, 6)?;
+        super::validate_production_receipt_order_integrity(&tx, Some(project_id))?;
+        let through = receipt_anchor(&tx, project_id, through_id)?;
+        let receipts = query_receipts(
+            &tx,
+            "SELECT r.receipt_id,r.project_id,r.generation,r.revision,r.request_id,
+                    r.request_sha256,r.command,r.stage,r.payload_json,r.created_at
+             FROM production_receipts AS r
+             JOIN production_receipt_order AS o ON o.receipt_id=r.receipt_id
+             WHERE r.project_id=?1 AND o.sequence<=?2
+             ORDER BY o.sequence LIMIT ?3",
+            params![
+                project_id.to_string(),
+                through,
+                (MAX_PRODUCTION_JOB_RECEIPTS + 1) as i64,
+            ],
+        )?;
+        if receipts.len() > MAX_PRODUCTION_JOB_RECEIPTS {
+            return Err(StorageError::Domain(DomainError::Invalid(
+                "Production job enumeration exceeds the bounded 20,000-receipt safety budget; no complete claim was made".into(),
+            )));
+        }
+        let dispatch_roots = query_render_dispatch_roots(&tx, project_id, through, None)?;
+        tx.commit()?;
+        Ok(ProductionJobSnapshot {
+            receipts,
+            dispatch_roots,
+        })
     }
 
     /// Read one saved Motion Canvas revision in durable commit order. Distinct
