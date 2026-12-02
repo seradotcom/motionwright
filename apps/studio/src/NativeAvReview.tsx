@@ -59,14 +59,16 @@ export default function NativeAvReview({
   deliverableId?: string | null;
   masterSha256?: string | null;
 } & NativeAvSource) {
-  const [retry, setRetry] = useState(0);
+  const [retry, setRetry] = useState<{ index: number; scope: string | null }>({ index: 0, scope: null });
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const lastRetryRead = useRef<string | null>(null);
   const guard = useRef(createNativeAvReadGuard());
   const selector = receiptHint
     ? "saved-receipt:"+receiptHint.decoded_measurement_receipt_id+":"+receiptHint.master_sha256
     : muxReceiptHint ? "saved-mux:"+muxReceiptHint.mux_receipt_id+":"+muxReceiptHint.master_sha256 : exportToken;
   const identity = nativeAvReadScope(project, selector, deliverableId, masterSha256);
   const timingKey = JSON.stringify(identity);
-  const readKey = guard.current.viewKey(JSON.stringify([identity, retry]));
+  const readKey = guard.current.viewKey(JSON.stringify([identity, retry.index]));
   const visibleKey = useRef(readKey);
   visibleKey.current = readKey;
   const [storedPlayback, storePlayback] = useState<{ key: string; value: PlaybackState } | null>(null);
@@ -83,6 +85,8 @@ export default function NativeAvReview({
   const [storedMetadata, storeMetadata] = useState<{ key: string; value: string | null } | null>(null);
   const metadata = storedMetadata?.key === readKey ? storedMetadata.value : null;
   const setMetadata = (value: string | null) => storeMetadata({ key: readKey, value });
+  const retryPending = retry.scope === timingKey && playback.kind !== "unavailable" && metadata === null;
+  const showReadProgress = playback.kind === "loading" || retryPending;
   const localPlayer = useLocalMediaElement<HTMLVideoElement>();
   const videoRef = localPlayer.element;
   const publishMediaTime = (element: HTMLVideoElement) => {
@@ -95,6 +99,9 @@ export default function NativeAvReview({
   const pendingRef = useRef<{ key: string; promise: Promise<NativeAvPlayback> } | null>(null);
 
   useEffect(() => {
+    if (retry.scope !== null && retry.scope !== timingKey) {
+      setRetry((current) => ({ ...current, scope: null }));
+    }
     const ticket = guard.current.begin(readKey);
     let objectUrl: string | null = null;
     setPlayback({ kind: "loading" });
@@ -179,82 +186,96 @@ export default function NativeAvReview({
         <strong>Native H.264/AAC review</strong>
         <span>Original master from source r{project.revision}.{reviewOnly ? " Review only; export unavailable." : ""}</span>
       </div>
-      {playback.kind === "ready" ? (
-        <video
-          key={playback.url}
-          ref={localPlayer.bind}
-          src={playback.url}
-          controls
-          playsInline
-          preload="metadata"
-          aria-label="Verified native MP4 review player"
-          onLoadedMetadata={(event) => {
-            if (visibleKey.current !== readKey) return;
-            const video = event.currentTarget;
-            if (typeof seekTimeSeconds === "number" && Number.isFinite(seekTimeSeconds)
-              && Number.isFinite(video.duration)) {
-              try {
-                editorSeekRef.current = Math.max(0, Math.min(seekTimeSeconds, video.duration));
-                video.currentTime = editorSeekRef.current;
-              } catch {
-                // Some native decoders reject seeks until the initial frame is ready.
-              }
-            }
-            if (Number.isFinite(video.duration)) {
-              setMetadata(
-                video.videoWidth + " × " + video.videoHeight + ", " + video.duration.toFixed(2) + " s",
-              );
-            }
-          }}
-          onPlay={(event) => {
-            if (event.currentTarget.paused) return;
-            if (visibleKey.current !== readKey) { event.currentTarget.pause(); return; }
-            editorSeekRef.current = null;
-            localPlayer.claim();
-            onMediaPlay?.();
-            publishMediaTime(event.currentTarget);
-          }}
-          onSeeking={(event) => {
-            if (visibleKey.current !== readKey) return;
-            if (editorSeekRef.current !== null && Math.abs(event.currentTarget.currentTime - editorSeekRef.current) < 0.015) return;
-            editorSeekRef.current = null;
-            // A seek made in the media controls owns the clock; a seek applied
-            // from the editor only mirrors it and cannot steal audio playback.
-            localPlayer.claim();
-            publishMediaTime(event.currentTarget);
-          }}
-          onTimeUpdate={(event) => {
-            if (visibleKey.current === readKey && editorSeekRef.current === null) {
-              publishMediaTime(event.currentTarget);
-            }
-          }}
-          onError={() => {
-            if (visibleKey.current !== readKey) return;
-            setPlayback({
-              kind: "unavailable",
-              message:
-                receiptHint || muxReceiptHint ? "This WebView could not decode the recovered original MP4."
-                : reviewOnly
-                  ? "The review-only captioned MP4 cannot be decoded by this WebView. Export remains blocked until original master glyph pixels are verified on this device."
-                  : "This WebView could not decode the verified MP4. Use Export verified MP4 to review the file in a compatible local player.",
-            });
-          }}
-        />
-      ) : playback.kind === "loading" ? (
-        <div className="native-av-review-state" role="status">
-          <CircleDashed size={19} aria-hidden="true" />
-          <span>Checking the original master and preparing local playback…</span>
+      <div className="native-av-review-body">
+        <div className={showReadProgress ? "native-av-review-state" : "sr-only"}
+          role="status" aria-label="Original MP4 readback">
+          {showReadProgress && <>
+            <CircleDashed size={19} aria-hidden="true" />
+            <span>{playback.kind === "loading"
+              ? "Checking the original master…"
+              : "Preparing local playback…"}</span>
+          </>}
         </div>
-      ) : (
-        <div className="native-av-review-state" role="alert">
-          <TriangleAlert size={19} aria-hidden="true" />
-          <strong>Native MP4 review unavailable</strong>
-          <span>{playback.message}</span>
-          <button className="button compact" type="button" onClick={() => setRetry((index) => index + 1)}>
+        {playback.kind === "unavailable" && (
+          <div className="native-av-review-state" role="alert">
+            <TriangleAlert size={19} aria-hidden="true" />
+            <strong>Native MP4 review unavailable</strong>
+            <span>{playback.message}</span>
+          </div>
+        )}
+        {(retryPending || playback.kind === "unavailable") && (
+          <button ref={retryButton} className="button compact native-av-retry" type="button"
+            aria-disabled={retryPending || undefined} onClick={() => {
+              if (playback.kind !== "unavailable" || lastRetryRead.current === readKey) return;
+              lastRetryRead.current = readKey;
+              setRetry((current) => ({ index: current.index + 1, scope: timingKey }));
+            }}>
             <RefreshCw size={13} aria-hidden="true" /> Retry readback
           </button>
-        </div>
-      )}
+        )}
+        {playback.kind === "ready" && (
+          <video
+            key={playback.url}
+            ref={localPlayer.bind}
+            src={playback.url}
+            controls
+            playsInline
+            preload="metadata"
+            tabIndex={0}
+            aria-label="Verified native MP4 review player"
+            onLoadedMetadata={(event) => {
+              if (visibleKey.current !== readKey) return;
+              const video = event.currentTarget;
+              if (typeof seekTimeSeconds === "number" && Number.isFinite(seekTimeSeconds)
+                && Number.isFinite(video.duration)) {
+                try {
+                  editorSeekRef.current = Math.max(0, Math.min(seekTimeSeconds, video.duration));
+                  video.currentTime = editorSeekRef.current;
+                } catch {
+                  // Some native decoders reject seeks until the initial frame is ready.
+                }
+              }
+              if (retryPending && document.activeElement === retryButton.current) video.focus();
+              setMetadata(Number.isFinite(video.duration)
+                ? video.videoWidth + " × " + video.videoHeight + ", " + video.duration.toFixed(2) + " s"
+                : "");
+            }}
+            onPlay={(event) => {
+              if (event.currentTarget.paused) return;
+              if (visibleKey.current !== readKey) { event.currentTarget.pause(); return; }
+              editorSeekRef.current = null;
+              localPlayer.claim();
+              onMediaPlay?.();
+              publishMediaTime(event.currentTarget);
+            }}
+            onSeeking={(event) => {
+              if (visibleKey.current !== readKey) return;
+              if (editorSeekRef.current !== null && Math.abs(event.currentTarget.currentTime - editorSeekRef.current) < 0.015) return;
+              editorSeekRef.current = null;
+              // A seek made in the media controls owns the clock; a seek applied
+              // from the editor only mirrors it and cannot steal audio playback.
+              localPlayer.claim();
+              publishMediaTime(event.currentTarget);
+            }}
+            onTimeUpdate={(event) => {
+              if (visibleKey.current === readKey && editorSeekRef.current === null) {
+                publishMediaTime(event.currentTarget);
+              }
+            }}
+            onError={() => {
+              if (visibleKey.current !== readKey) return;
+              setPlayback({
+                kind: "unavailable",
+                message:
+                  receiptHint || muxReceiptHint ? "This WebView could not decode the recovered original MP4."
+                  : reviewOnly
+                    ? "The review-only captioned MP4 cannot be decoded by this WebView. Export remains blocked until original master glyph pixels are verified on this device."
+                    : "This WebView could not decode the verified MP4. Use Export verified MP4 to review the file in a compatible local player.",
+              });
+            }}
+          />
+        )}
+      </div>
       <div className="native-av-review-footnote">
         {metadata && <span>{metadata}</span>}
         {reviewOnly && <strong className="native-av-caption-warning">Caption playback needs verification. Export remains blocked.</strong>}

@@ -57,9 +57,24 @@ test("a saved original is discovered and decoded without an audio measurement or
   const request=(await calls(page))[1].args!.request;
   expect(request).toEqual({project_id:current.projectId,generation:current.generation,revision:current.revision,
     deliverable_id:current.deliverableId,mux_receipt_id:receipt,expected_master_sha256:sha});
-  await resolve(page,2,descriptor(current,sha,bytes.length));
+  const player = review.getByRole("region",{name:"Native master playback review",exact:true});
+  const retry = player.getByRole("button",{name:"Retry readback",exact:true});
+  await resolve(page,2,descriptor(current,"f".repeat(64),bytes.length));
+  await expect(player.getByRole("alert")).toContainText("Native MP4 review unavailable");
+  await retry.press("Enter");
+  await expect(retry).toBeFocused();
+  await expect(retry).toHaveAttribute("aria-disabled","true");
+  await expect(retry).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath("saved-mp4-retrying-390.png")});
+  await expect(player.getByRole("status",{name:"Original MP4 readback"})).toContainText("Checking the original master");
+  await retry.press("Enter");
+  await expect.poll(async()=>(await calls(page)).length).toBe(3);
+  expect((await calls(page))[2].args!.request).toEqual(request);
+  await resolve(page,3,descriptor(current,sha,bytes.length));
   const video=page.locator("video");
   await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).duration)).toBe(4);
+  await expect(video).toBeFocused();
+  await expect(retry).toHaveCount(0);
   await expect(page.getByText("Recovered for review. Export requires fresh permission.",{exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath("saved-mp4-review-390.png")});
   const original=await video.elementHandle();
@@ -72,14 +87,22 @@ test("a saved original is discovered and decoded without an audio measurement or
   await expect(choose(page)).toBeInViewport({ratio:1});
   await choose(page).press("Enter");
   await expect(reviewHeading).toBeFocused();
-  await expect.poll(async()=>(await calls(page)).length).toBe(3);
-  await resolve(page,3,descriptor(current,sha,bytes.length));
+  await expect.poll(async()=>(await calls(page)).length).toBe(4);
+  await resolve(page,4,descriptor(current,"f".repeat(64),bytes.length));
+  await expect(retry).toBeEnabled();
+  await retry.press("Enter");
+  await expect(retry).toBeFocused();
+  await reviewHeading.focus();
+  await expect.poll(async()=>(await calls(page)).length).toBe(5);
+  await resolve(page,5,descriptor(current,sha,bytes.length));
   await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).duration)).toBe(4);
+  await expect(reviewHeading).toBeFocused();
+  await expect(retry).toHaveCount(0);
   await page.evaluate(value=>window.__NATIVE_AV_AUDIO_QC__.setSelection(value),{...current,revision:current.revision+1});
   await expect(video).toHaveCount(0);
   expect(await original!.evaluate(el=>(el as HTMLVideoElement).paused)).toBe(true);
   await expect(choose(page)).toHaveCount(0);
-  expect((await calls(page)).map(call=>call.command)).toEqual(["native_av_saved_master_inventory","review_native_av_master","review_native_av_master"]);
+  expect((await calls(page)).map(call=>call.command)).toEqual(["native_av_saved_master_inventory",...Array(4).fill("review_native_av_master")]);
   await page.reload();await expect(find(page)).toBeVisible();
   expect(await calls(page)).toEqual([]);
   await expect(page.locator("video")).toHaveCount(0);
@@ -118,8 +141,19 @@ test("a saved original with a mismatched returned hash stays closed without fall
   await resolve(page,2,descriptor(current,"2".repeat(64),1000));
   await expect(page.getByRole("alert")).toContainText("Native MP4 review unavailable");
   await expect(page.locator("video")).toHaveCount(0);
-  await expect(page.getByRole("button",{name:"Retry readback"})).toBeEnabled();
-  expect((await calls(page)).map(call=>call.command)).toEqual(["native_av_saved_master_inventory","review_native_av_master"]);
+  const retry=page.getByRole("button",{name:"Retry readback",exact:true});
+  await expect(retry).toBeEnabled();
+  await retry.press("Enter");
+  await expect(retry).toBeFocused();
+  await expect(retry).toHaveAttribute("aria-disabled","true");
+  await expect.poll(async()=>(await calls(page)).length).toBe(3);
+  await resolve(page,3,descriptor(current,"3".repeat(64),1000));
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  await expect(page.getByRole("alert")).toContainText("Native MP4 review unavailable");
+  expect((await calls(page)).map(call=>call.command)).toEqual([
+    "native_av_saved_master_inventory","review_native_av_master","review_native_av_master",
+  ]);
 });
 
 
