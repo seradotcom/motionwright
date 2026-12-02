@@ -8781,6 +8781,56 @@ mod tests {
             rebuild_saved_motion_canvas_segments(&project, profile_id, &options).unwrap(),
             original
         );
+
+        // The cut contains both realizations but its first scene concludes
+        // before the protected premise in the second has started.
+        let opening = project.scenes[0].id;
+        let closing = project.scenes[1].id;
+        project.deliverables[0].included_scene_ids = vec![opening, closing];
+        project
+            .apply_change(&Change::AddNarrativeBeat {
+                label: "Dependent conclusion".into(),
+                objective: "Read the conclusion".into(),
+                audience_takeaway: String::new(),
+                claim_ids: vec![],
+                preferred_duration: None,
+            })
+            .unwrap();
+        let conclusion = project.narrative.beats.last().unwrap().id;
+        let editing = project.narrative.editing.as_mut().unwrap();
+        editing.bindings[0].target =
+            motionwright_domain::NarrativeRealizationTarget::Scene { scene_id: closing };
+        editing
+            .bindings
+            .push(motionwright_domain::NarrativeRealizationBinding {
+                id: Uuid::now_v7(),
+                beat_id: conclusion,
+                target: motionwright_domain::NarrativeRealizationTarget::Scene {
+                    scene_id: opening,
+                },
+            });
+        let original_cut = plan_motion_canvas_segments(&project, profile_id, &options).unwrap();
+        let relation_id = Uuid::now_v7();
+        project.narrative.editing.as_mut().unwrap().relations.push(
+            motionwright_domain::NarrativeRelation {
+                id: relation_id,
+                from_beat_id: beat_id,
+                to_beat_id: conclusion,
+                kind: motionwright_domain::NarrativeRelationKind::Precedes,
+                reason: "The conclusion assumes the protected premise".into(),
+            },
+        );
+        project.validate().unwrap();
+        for failure in [
+            build_motion_canvas_segments(&project, profile_id, &options).unwrap_err(),
+            plan_motion_canvas_segments(&project, profile_id, &options).unwrap_err(),
+        ] {
+            assert!(failure.to_string().contains(&relation_id.to_string()));
+        }
+        assert_eq!(
+            rebuild_saved_motion_canvas_segments(&project, profile_id, &options).unwrap(),
+            original_cut
+        );
     }
 
     #[test]

@@ -899,16 +899,30 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-service --test otio_cut_commit_persistence "$case" -- --exact --test-threads=1 2>&1 | tee "$log"
           grep -F "test $case ... ok" "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
-      - name: Declared editorial order rejects impossible relationships
+      - name: Editorial order and source cut continuity
         if: inputs.first_use_case == 'narrative-causality'
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          case=narrative_editing::tests::editorial_rejects_an_impossible_order_and_names_its_cycle
           log="$RUNNER_TEMP/narrative-causality-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
-          cargo test --locked --jobs 2 -p motionwright-domain --lib "$case" -- --exact --test-threads=1 2>&1 | tee "$log"
-          grep -F "test $case ... ok" "$log"
-          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          domain_cases=(
+            narrative_editing::tests::editorial_rejects_an_impossible_order_and_names_its_cycle
+            delivery::tests::protected_premise_must_not_follow_its_conclusion_in_a_short_cut
+          )
+          cargo test --locked --jobs 2 -p motionwright-domain --lib -- --exact --test-threads=1 "${domain_cases[@]}" 2>&1 | tee "$log"
+          for case in "${domain_cases[@]}"; do
+            grep -F "test $case ... ok" "$log"
+          done
+          grep -F '2 passed; 0 failed; 0 ignored;' "$log"
+          native_cases=(
+            film::tests::protected_beat_blocks_new_film_and_preserves_original_film_readback
+            hyperframes::tests::saved_hyperframes_cut_rebases_exact_intervals_and_preserves_original_source
+          )
+          cargo test --locked --jobs 2 -p motionwright-native --lib -- --exact --test-threads=1 "${native_cases[@]}" 2>&1 | tee "$log"
+          for case in "${native_cases[@]}"; do
+            grep -F "test $case ... ok" "$log"
+          done
+          grep -F '2 passed; 0 failed; 0 ignored;' "$log"
       - name: Build the exact-source StudioService test transport
         run: cargo build --locked --jobs 2 -p motionwright-service --example studio_review_session
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
