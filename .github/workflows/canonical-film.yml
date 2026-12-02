@@ -33,7 +33,7 @@ on:
         type: boolean
         default: false
       localized_variant_input_fixture:
-        description: Observe the static delivery form in a disposable WebKitGTK window
+        description: Verify the selected profile, profile index, and voice change in a disposable WebKitGTK fixture
         type: boolean
         default: false
       expected_observer_sha:
@@ -361,17 +361,17 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-atspi-2.0 at-spi2-core libatk-adaptor libglib2.0-bin xvfb dbus-x11 x11-utils xauth xdotool
-      - name: Observe the static delivery form via its own accessibility tree
+      - name: Verify profile identities and one controlled fixture selection
         timeout-minutes: 2
         shell: bash
         run: |
           set -euo pipefail
           scope="$RUNNER_TEMP/synthetic-path-input-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          mkdir -m 700 "$scope" "$scope/profile-markup"
+          mkdir -m 700 "$scope" "$scope/profile-controls"
           timeout -k 5s 65s xvfb-run -a -s "-screen 0 1440x940x24" dbus-run-session -- \
             /usr/bin/python3 -B -E -s "$GITHUB_WORKSPACE/tooling/ci_linux_variant_path_input.py" \
-              --case profile-markup --directory "$scope/profile-markup"
-          /usr/bin/python3 -B - "$scope/profile-markup/result.original.json" "$GITHUB_SHA" <<'PY_RESULT'
+              --case profile-controls --directory "$scope/profile-controls"
+          /usr/bin/python3 -B - "$scope/profile-controls/result.original.json" "$GITHUB_SHA" <<'PY_RESULT'
           import json
           from pathlib import Path
           import sys
@@ -381,21 +381,18 @@ jobs:
           assert 0 < len(raw) <= 8192
           result = json.loads(raw)
           assert result["schema"] == "motionwright.synthetic-delivery-profile-markup/1"
-          assert result["source_sha"] == sys.argv[2] and result["case"] == "profile-markup"
-          assert result["status"] == "MARKUP_OBSERVED_NO_INPUT" and result["product_executed"] is False
-          controls = set(result["controls"])
-          assert not controls.intersection(result["missing"])
-          assert controls.union(result["missing"]) == {"fixture-" + name for name in (
-              "name", "width", "height", "locale", "voice", "lock", "include-slide",
-              "include-settle", "sidecar", "destination", "explicit-locale", "explicit-voice",
-          )}
-          print("Static synthetic profile observation captured")
+          assert result["source_sha"] == sys.argv[2] and result["case"] == "profile-controls"
+          assert result["status"] == "PROFILE_CONTROLS_VERIFIED" and result["product_executed"] is False
+          assert all(result[key] is True for key in (
+              "editor_matches", "index_matches", "selection_requested", "voice_change_observed",
+          ))
+          print("Synthetic profile identities and one controlled change observed")
           PY_RESULT
       - name: Retain only the accessibility classifications
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: synthetic-delivery-markup-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
-          path: ${{ runner.temp }}/synthetic-path-input-${{ github.run_id }}-${{ github.run_attempt }}/profile-markup/result.original.json
+          name: synthetic-delivery-controls-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/synthetic-path-input-${{ github.run_id }}-${{ github.run_attempt }}/profile-controls/result.original.json
           if-no-files-found: warn
           retention-days: 14

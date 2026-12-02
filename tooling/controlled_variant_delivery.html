@@ -10,6 +10,28 @@
   .field-label { display: block; text-transform: uppercase; }
 </style>
 <section aria-label="Delivery profiles">
+  <div role="list" aria-label="Delivery profile index">
+    <div role="listitem">
+      <button type="button" aria-pressed="false"><span aria-hidden="true"></span>
+        <span><strong>Motion study 640 x 360</strong><span>640 × 360 · EN-US</span></span>
+        <span>H.264</span>
+      </button>
+    </div>
+    <div role="listitem">
+      <button type="button" aria-pressed="true"><span aria-hidden="true"></span>
+        <span><strong>Square localized cut</strong><span>1080 × 1080 · ES-MX</span></span>
+        <span>H.264</span>
+      </button>
+    </div>
+  </div>
+  <div class="delivery-profile-editor" style="display:grid">
+    <div class="delivery-profile-editor-head" style="display:flex">
+      <div><strong>Square localized cut</strong><span>profile:abcdef12</span></div>
+      <span>CURRENT</span>
+    </div>
+    <section aria-label="Output profile draft review"><p role="status">Showing saved values.</p></section>
+  </div>
+  <button id="fixture-change-indicator" type="button" disabled>Exact voice change observed</button>
   <fieldset aria-label="Output profile settings">
     <div class="delivery-field-grid">
       <label class="span-2"><span class="field-label">Profile name</span>
