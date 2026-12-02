@@ -15,6 +15,7 @@ export interface TimelineView {
   snap: TimelineSnap;
   expanded: boolean;
   height?: number;
+  hideEmptyTracks?: boolean;
 }
 
 export const MIN_TIMELINE_HEIGHT = 190;
@@ -29,7 +30,8 @@ export function readTimelineView(raw: string | null): TimelineView {
     || typeof v.start !== "number" || !Number.isFinite(v.start) || v.start < 0
     || !["off","frames","cues"].includes(String(v.snap)) || typeof v.expanded !== "boolean")
     throw new Error("Invalid timeline view.");
-  const view = { zoom: v.zoom, start: v.start, snap: v.snap as TimelineSnap, expanded: v.expanded };
+  const view: TimelineView = { zoom: v.zoom, start: v.start, snap: v.snap as TimelineSnap, expanded: v.expanded };
+  if (v.hideEmptyTracks === true) view.hideEmptyTracks = true;
   return typeof v.height === "number" && Number.isInteger(v.height)
     && v.height >= MIN_TIMELINE_HEIGHT && v.height <= MAX_TIMELINE_HEIGHT
     ? { ...view, height: v.height }

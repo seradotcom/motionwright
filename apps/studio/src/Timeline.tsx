@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Change, MarkerChange, Project, RationalTime, RendererKind, SceneTimingChange } from "./types";
 import TimelineMarkerEditor from "./TimelineMarkerEditor";
@@ -35,22 +35,28 @@ function revealFocusedClip(clip: HTMLButtonElement, shell: HTMLElement) {
 }
 
 type ExactSeek = { at: RationalTime; value: number };
-type TimelineDrag = { start: number; span: number; width: number } & (
+type TimelineDrag = { pointerId: number; start: number; span: number; width: number } & (
   { kind: "pan"; x: number } |
-  { kind: "seek"; left: number; origin: number; exact: ExactSeek | null }
+  { kind: "seek"; left: number; origin: number; exact: ExactSeek | null; pendingTouch?: { x: number; y: number } }
 );
+
+const touchSeekThreshold = 8;
 
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return <button type="button" className="icon-button" aria-label={label} title={label} onClick={onClick}>{children}</button>;
 }
 type PlayheadEdge = "left" | "right";
-const timelineLayoutText = {
+const timelineCopyEn = {
   fit: "Fit project",
   fitShort: "Fit",
   expand: "Expand timeline",
   expandShort: "Expand",
   compact: "Compact timeline",
   compactShort: "Compact",
+  hideEmptyTracks: "Hide empty tracks",
+  durationUnmeasured: "Duration unmeasured",
+  previewing: "Previewing timeline position. Escape cancels.",
+  navigationHelp: "Drag to preview a position. Release to set the playhead. Escape cancels. Middle-drag pans. Left and Right step frames, Page Up and Page Down pan, plus and minus zoom, and Home and End go to the first and last frames.",
 } as const;
 
 const playheadLocationText = {
@@ -198,7 +204,7 @@ function RangeLane({ kind, entries, selection, position, span, select }: {
       onPointerDown={event => event.stopPropagation()} onClick={() => select(entry)}
       title={entry.label + (entry.detail ? " (" + entry.detail + ")" : "")}>
       <span>{entry.label}</span>{entry.historical && <small>historical</small>}
-    </button>) : <span className="timeline-empty-lane">No saved {kind === "object" ? "animation in the selected scene" : kind + " ranges"}</span>}
+    </button>) : <span className={kind === "object" ? "timeline-empty-lane" : "sr-only"}>No saved {kind === "object" ? "animation in the selected scene" : kind + " ranges"}</span>}
   </div>;
 }
 
@@ -374,6 +380,22 @@ export default function Timeline({
   const [pixels, setPixels] = useState(1000);
   const exactSeek = useRef<ExactSeek | null>(initialSelection?.exactTime ? { at: initialSelection.exactTime, value: playhead } : null);
   const gesture = useRef<TimelineDrag | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const cancelDrag = useCallback((pointerId?: number) => {
+    const drag = gesture.current;
+    if (!drag || (pointerId !== undefined && pointerId !== drag.pointerId)) return;
+    gesture.current = null;
+    if (drag.kind === "seek" && !drag.pendingTouch) {
+      setScrubbing(false);
+      exactSeek.current = drag.exact;
+      setPlayhead(drag.origin, false);
+    }
+    const surface = area.current;
+    if (surface?.hasPointerCapture(drag.pointerId)) surface.releasePointerCapture(drag.pointerId);
+  }, [setPlayhead]);
+  useLayoutEffect(() => {
+    if (hidden) cancelDrag();
+  }, [hidden, cancelDrag]);
   useEffect(() => {
     if (lastSavedView.current === view) return;
     lastSavedView.current = view;
@@ -551,10 +573,6 @@ export default function Timeline({
   const playheadPosition = !outsidePlayhead ? `clamp(5px, ${position(playhead)}, calc(100% - 5px))` : null;
   const extras = useMemo(() => timelineExtraTracks(project, selectedProfileId, selectedSceneId, rate),
     [project, selectedProfileId, selectedSceneId, rate]);
-  const heights = [24, 36, packTimelineRanges(extras.object).height, 28,
-    packTimelineRanges(extras.music).height, packTimelineRanges(extras.sfx).height,
-    28, 28, packTimelineRanges(extras.camera).height, 28, packTimelineRanges(extras.review).height];
-  const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum,height) => sum + height,0) };
   const pan = (amount: number) => setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: timelineWindow(duration,current).start + amount }).start }));
   const revealPlayhead = () => setView(current => centerTimeline(current, duration, playhead));
   const zoom = (value: number) => setView(current => zoomTimeline(current, duration, value, Math.max(windowRange.start, Math.min(windowRange.end, playhead))));
@@ -577,14 +595,6 @@ export default function Timeline({
         setPlayhead(drag.origin, false);
       }
       setViewWarning(reason instanceof Error ? reason.message : String(reason));
-    }
-  };
-  const cancelDrag = () => {
-    const drag = gesture.current;
-    gesture.current = null;
-    if (drag?.kind === "seek") {
-      exactSeek.current = drag.exact;
-      setPlayhead(drag.origin, false);
     }
   };
   const seekToAddress = (at: RationalTime) => {
@@ -623,6 +633,21 @@ export default function Timeline({
       return { scene, beat, start, end };
     }),
   );
+
+  const trackLayout = {
+    object: { label: "Objects", height: packTimelineRanges(extras.object).height, populated: extras.object.length > 0 },
+    voice: { label: "Voice", height: 28, populated: project.audio.voice_tracks.length > 0 || pendingAudio.length > 0 },
+    music: { label: "Music", height: packTimelineRanges(extras.music).height, populated: extras.music.length > 0 },
+    sfx: { label: "SFX", height: packTimelineRanges(extras.sfx).height, populated: extras.sfx.length > 0 },
+    transcript: { label: "Transcript", height: 28, populated: project.audio.transcript.length > 0 },
+    beat: { label: "Beats", height: 28, populated: beatEntries.length > 0 },
+    camera: { label: "Camera", height: packTimelineRanges(extras.camera).height, populated: extras.camera.length > 0 },
+    cues: { label: "Cues", height: 28, populated: points.length > 0 },
+    review: { label: "Reviews", height: packTimelineRanges(extras.review).height, populated: extras.review.length > 0 },
+  };
+  const visibleTracks = new Map(Object.entries(trackLayout).filter(([, track]) => !view.hideEmptyTracks || track.populated));
+  const heights = [24, 36, ...Array.from(visibleTracks.values(), track => track.height)];
+  const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum, height) => sum + height, 0) };
 
   const selectAt = (
     time: number,
@@ -664,13 +689,14 @@ export default function Timeline({
   };
 
   const contextLabel = selection?.label ?? project.scenes.find(scene => scene.id === selectedSceneId)?.name ?? "project";
-  const sizeLabel = view.expanded ? timelineLayoutText.compact : timelineLayoutText.expand;
-  const shortSizeLabel = view.expanded ? timelineLayoutText.compactShort : timelineLayoutText.expandShort;
+  const sizeLabel = view.expanded ? timelineCopyEn.compact : timelineCopyEn.expand;
+  const shortSizeLabel = view.expanded ? timelineCopyEn.compactShort : timelineCopyEn.expandShort;
 
   return (
     <section id="studio-timeline" hidden={hidden} ref={panelRef} className={"timeline-panel timeline-with-navigation"
       + (view.expanded ? " timeline-expanded" : "") + (scrollShell ? " timeline-shell-scroll" : "")}
-      aria-label="Timeline" data-playhead-outside={outsidePlayhead ?? undefined} style={{ minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
+      aria-label="Timeline" data-scrubbing={scrubbing || undefined} data-playhead-outside={outsidePlayhead ?? undefined} style={{ minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
+      <span className="sr-only timeline-scrub-status" role="status">{scrubbing ? timelineCopyEn.previewing : ""}</span>
       <TimelineResizeHandle controls={timelineBodyId} height={panelHeight} min={minPanelHeight} max={maxPanelHeight}
         onResize={height => setView(current => ({ ...current, height }))} />
       <div className="timeline-header">
@@ -738,10 +764,10 @@ export default function Timeline({
       </div>
       <div className="timeline-navigation" aria-label="Timeline view controls">
         <div className="timeline-tool-group timeline-view-primary" role="group" aria-label="Timeline layout">
-          <button type="button" className="button compact" aria-label={timelineLayoutText.fit}
+          <button type="button" className="button compact" aria-label={timelineCopyEn.fit}
             onClick={() => setView(current => ({ ...current, zoom: 1, start: 0 }))}>
-            <span className="timeline-layout-full">{timelineLayoutText.fit}</span>
-            <span className="timeline-layout-short" aria-hidden="true">{timelineLayoutText.fitShort}</span>
+            <span className="timeline-layout-full">{timelineCopyEn.fit}</span>
+            <span className="timeline-layout-short" aria-hidden="true">{timelineCopyEn.fitShort}</span>
           </button>
           <button type="button" className="button compact" aria-label={sizeLabel} aria-expanded={view.expanded} onClick={() =>
             setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
@@ -785,6 +811,12 @@ export default function Timeline({
               <label>Snap <select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
                 <option value="frames">Frames</option><option value="cues">Cues + frames</option><option value="off">Off</option>
               </select></label>
+            </div>
+            <div className="timeline-tool-group" role="group" aria-label="Track visibility">
+              <button type="button" className="button compact timeline-empty-tracks-toggle" aria-pressed={view.hideEmptyTracks === true}
+                onClick={() => setView(current => ({ ...current, hideEmptyTracks: current.hideEmptyTracks ? undefined : true }))}>
+                {timelineCopyEn.hideEmptyTracks}
+              </button>
             </div>
             {view.zoom > 1 && <span className="timeline-window-label">{formatTime(windowRange.start,rate,mode)} to {formatTime(windowRange.end,rate,mode)}</span>}
           </div>
@@ -846,15 +878,7 @@ export default function Timeline({
         <div className="track-labels" style={rows} aria-hidden="true">
           <div className="ruler-label">time</div>
           <div>Scenes</div>
-          <div>Objects</div>
-          <div>Voice</div>
-          <div>Music</div>
-          <div>SFX</div>
-          <div>Transcript</div>
-          <div>Beats</div>
-          <div>Camera</div>
-          <div>Cues</div>
-          <div>Reviews</div>
+          {Array.from(visibleTracks, ([kind, track]) => <div key={kind}>{track.label}</div>)}
         </div>
         <div
           ref={area}
@@ -865,9 +889,19 @@ export default function Timeline({
           aria-label="Timeline navigation surface"
           data-view-start={windowRange.start}
           data-view-end={windowRange.end}
-          title="Drag to seek; middle-drag to pan. Left/right step frames, Page Up/Down pan, +/− zoom, Home/End go to the first or last frame."
+          title={timelineCopyEn.navigationHelp}
+          onBlur={event => {
+            if (event.target === event.currentTarget) cancelDrag();
+          }}
           onKeyDown={event => {
             if (event.target !== event.currentTarget) return;
+            const seeking = gesture.current?.kind === "seek";
+            if (seeking && event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              cancelDrag();
+              return;
+            }
             const actions: Record<string,() => void> = {
               ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
               PageUp: () => pan(-windowRange.span/2), PageDown: () => pan(windowRange.span/2),
@@ -875,38 +909,62 @@ export default function Timeline({
               "+": () => zoom(view.zoom*2), "=": () => zoom(view.zoom*2),
               "-": () => zoom(view.zoom/2), " ": togglePlayback,
             };
-            if (actions[event.key]) { event.preventDefault(); event.stopPropagation(); actions[event.key](); }
+            const action = actions[event.key];
+            if (action) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!seeking) action();
+            }
           }}
           onPointerDown={event => {
             if (!event.isPrimary || gesture.current || (event.button !== 0 && event.button !== 1)) return;
-            event.preventDefault();
+            const directTouch = event.pointerType === "touch" || event.pointerType === "pen";
+            if (!directTouch) event.preventDefault();
             const bounds = event.currentTarget.getBoundingClientRect();
-            const range = { start: windowRange.start, span: windowRange.span, width: Math.max(1, bounds.width) };
+            const range = { pointerId: event.pointerId, start: windowRange.start, span: windowRange.span, width: Math.max(1, bounds.width) };
             const drag: TimelineDrag = event.button === 1 ? { ...range, kind: "pan", x: event.clientX }
-              : { ...range, kind: "seek", left: bounds.left, origin: playhead, exact: exactSeek.current };
+              : { ...range, kind: "seek", left: bounds.left, origin: playhead, exact: exactSeek.current,
+                  pendingTouch: directTouch ? { x: event.clientX, y: event.clientY } : undefined };
             gesture.current = drag;
             event.currentTarget.setPointerCapture(event.pointerId);
-            if (drag.kind === "seek") scrub(drag, event.clientX, false);
+            if (drag.kind === "seek" && !drag.pendingTouch) {
+              event.currentTarget.focus({ preventScroll: true });
+              setScrubbing(true);
+              scrub(drag, event.clientX, false);
+            }
           }}
           onPointerMove={event => {
-            if (!event.isPrimary) return;
             const drag = gesture.current;
-            if (drag?.kind === "pan") {
+            if (!drag || event.pointerId !== drag.pointerId) return;
+            if (drag.kind === "pan") {
               const nextStart = drag.start - (event.clientX - drag.x) / drag.width * drag.span;
               setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: nextStart }).start }));
-            } else if (drag?.kind === "seek") {
+            } else {
+              if (drag.pendingTouch) {
+                const horizontal = Math.abs(event.clientX - drag.pendingTouch.x);
+                const vertical = Math.abs(event.clientY - drag.pendingTouch.y);
+                if (horizontal < touchSeekThreshold || horizontal <= vertical) return;
+                drag.pendingTouch = undefined;
+                event.currentTarget.focus({ preventScroll: true });
+                setScrubbing(true);
+              }
               scrub(drag, event.clientX, false);
             }
           }}
           onPointerUp={event => {
-            if (!event.isPrimary) return;
             const drag = gesture.current;
+            if (!drag || event.pointerId !== drag.pointerId) return;
             gesture.current = null;
-            if (drag?.kind === "seek") scrub(drag, event.clientX, true);
+            if (drag.kind === "seek") {
+              const start = drag.pendingTouch;
+              const tap = start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < touchSeekThreshold;
+              if (!start || tap) scrub(drag, event.clientX, true);
+              setScrubbing(false);
+            }
             if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
           }}
-          onPointerCancel={event => { if (event.isPrimary) cancelDrag(); }}
-          onLostPointerCapture={event => { if (event.isPrimary) cancelDrag(); }}
+          onPointerCancel={event => cancelDrag(event.pointerId)}
+          onLostPointerCapture={event => cancelDrag(event.pointerId)}
         >
           <div className="ruler">
             {ticks.map((tick) => (
@@ -916,6 +974,11 @@ export default function Timeline({
               </span>
             ))}
             {playheadPosition && <i className="timeline-playhead-flag" style={{ left: playheadPosition }} aria-hidden="true" />}
+          </div>
+          <div className="timeline-tick-guides" aria-hidden="true">
+            {ticks.filter(tick => tick > windowRange.start && tick < windowRange.end).map(tick => (
+              <i key={tick} style={{ left: position(tick) }} />
+            ))}
           </div>
           <div className="track scene-track">
             {project.scenes.map((scene, index) => {
@@ -946,9 +1009,9 @@ export default function Timeline({
               );
             })}
           </div>
-          <RangeLane kind="object" entries={extras.object} selection={selection} position={position} span={windowRange.span}
-            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>
-          <div className="track voice-track">
+          {visibleTracks.has("object") && <RangeLane kind="object" entries={extras.object} selection={selection} position={position} span={windowRange.span}
+            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
+          {visibleTracks.has("voice") && <div className="track voice-track">
             {measuredVoice.map((track) => (
               <div
                 className="audio-presence measured"
@@ -969,7 +1032,7 @@ export default function Timeline({
             {project.audio.voice_tracks.length === 0 && pendingAudio.length > 0 && (
               <div className="audio-pending" aria-label="Audio source awaiting measurement">
                 <span>{pendingAudio[0].name}</span>
-                <small>Attached, duration unmeasured</small>
+                <small>{timelineCopyEn.durationUnmeasured}</small>
               </div>
             )}
             {project.audio.voice_tracks.length === 0 && pendingAudio.length === 0 && (
@@ -978,12 +1041,12 @@ export default function Timeline({
                 <small>timeline duration is not inferred from text</small>
               </div>
             )}
-          </div>
-          <RangeLane kind="music" entries={extras.music} selection={selection} position={position} span={windowRange.span}
-            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>
-          <RangeLane kind="sfx" entries={extras.sfx} selection={selection} position={position} span={windowRange.span}
-            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>
-          <div className="track transcript-track">
+          </div>}
+          {visibleTracks.has("music") && <RangeLane kind="music" entries={extras.music} selection={selection} position={position} span={windowRange.span}
+            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
+          {visibleTracks.has("sfx") && <RangeLane kind="sfx" entries={extras.sfx} selection={selection} position={position} span={windowRange.span}
+            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
+          {visibleTracks.has("transcript") && <div className="track transcript-track">
             {project.audio.transcript.length === 0 ? (
               <span className="timeline-empty-lane">No measured or manually aligned transcript</span>
             ) : (
@@ -1012,8 +1075,8 @@ export default function Timeline({
                 );
               })
             )}
-          </div>
-          <div className="track beat-track">
+          </div>}
+          {visibleTracks.has("beat") && <div className="track beat-track">
             {beatEntries.length === 0 ? (
               <span className="timeline-empty-lane">No scene beats authored</span>
             ) : (
@@ -1045,17 +1108,17 @@ export default function Timeline({
                 );
               })
             )}
-          </div>
-          <RangeLane kind="camera" entries={extras.camera} selection={selection} position={position} span={windowRange.span}
-            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>
-          <TimelinePointLane points={points} selection={selection} start={windowRange.start} end={windowRange.end}
+          </div>}
+          {visibleTracks.has("camera") && <RangeLane kind="camera" entries={extras.camera} selection={selection} position={position} span={windowRange.span}
+            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
+          {visibleTracks.has("cues") && <TimelinePointLane points={points} selection={selection} start={windowRange.start} end={windowRange.end}
             span={windowRange.span} width={pixels} onSelect={point => selectPoint(point)} onBrowse={point => {
               setViewOptionsOpen(false);
               setPointsOpen(true);
               setPointListFocus({ kind: point.kind, id: point.id });
-            }} />
-          <RangeLane kind="review" entries={extras.review} selection={selection} position={position} span={windowRange.span}
-            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>
+            }} />}
+          {visibleTracks.has("review") && <RangeLane kind="review" entries={extras.review} selection={selection} position={position} span={windowRange.span}
+            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
           {playheadPosition && <div className="splice-line" style={{ left: playheadPosition }} aria-hidden="true" />}
         </div>
       </div>

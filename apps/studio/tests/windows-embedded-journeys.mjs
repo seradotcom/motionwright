@@ -74,6 +74,7 @@ async function checkSharedJournal(firstPage, binary) {
     const firstRevision = firstPage.locator(".command-bar .revision-chip");
     await expect(firstRevision).toHaveText("r1");
     console.log("windows-studio-shared-render-journal=PASS");
+    await checkVisualConflict(firstPage, secondPage);
   } finally {
     try {
       await secondBrowser?.close();
@@ -81,6 +82,78 @@ async function checkSharedJournal(firstPage, binary) {
       if (secondProcess.exitCode === null && secondProcess.signalCode === null) secondProcess.kill();
       await exited;
     }
+  }
+}
+
+async function checkVisualConflict(firstPage, peerPage) {
+  const check = expect.configure({ timeout: 12_000 });
+  const system = page => page.getByRole("region", { name: "Visual language", exact: true });
+  const field = (page, name) => system(page).getByLabel(name, { exact: true });
+  const button = (within, name) => within.getByRole("button", { name, exact: true });
+  const revision = page => page.locator(".command-bar .revision-chip");
+  const paletteValue = "Palette tokens value 1";
+  const localName = "Local visual draft";
+  const peerName = "Saved peer visual system";
+  const localColor = "#584165";
+  const peerColor = "#315744";
+  const peerRule = "Preserve editable source layers.";
+  async function openVisual(page) {
+    await button(page, "Canvas").press("Enter");
+    if (!await system(page).isVisible()) await button(page, "Visual system").press("Enter");
+    await check(system(page)).toBeVisible();
+  }
+
+  const firstCdp = await firstPage.context().newCDPSession(firstPage);
+  await firstCdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 390, height: 844, deviceScaleFactor: 1, mobile: false,
+  });
+  try {
+    const peerLibrary = peerPage.getByRole("dialog", { name: "Project library", exact: true });
+    await peerLibrary.locator(".project-library-open").press("Enter");
+    await check(peerLibrary).toBeHidden();
+    await openVisual(firstPage);
+    await openVisual(peerPage);
+    await field(firstPage, "Visual system name").fill(localName);
+    await field(firstPage, paletteValue).fill(localColor);
+    await field(peerPage, "Visual system name").fill(peerName);
+    await field(peerPage, paletteValue).fill(peerColor);
+    const ruleCount = await system(peerPage).getByRole("textbox", { name: /^Anti-slop rule / }).count();
+    await button(system(peerPage), "Add anti-slop rule").press("Enter");
+    await field(peerPage, "Anti-slop rule " + (ruleCount + 1)).fill(peerRule);
+    await button(system(peerPage), "Commit visual system").press("Enter");
+    await check(revision(peerPage)).toHaveText("r2");
+
+    await button(firstPage, "Open project library").press("Enter");
+    const library = firstPage.getByRole("dialog", { name: "Project library", exact: true });
+    await library.locator(".project-library-open").press("Enter");
+    await check(library).toBeHidden();
+    await check(revision(firstPage)).toHaveText("r2");
+    await openVisual(firstPage);
+    const nameConflict = system(firstPage).getByRole("region", { name: "Visual conflict: Visual language name", exact: true });
+    const paletteConflict = system(firstPage).getByRole("region", { name: "Visual conflict: Palette", exact: true });
+    await check(nameConflict).toContainText(localName);
+    await check(nameConflict).toContainText(peerName);
+    await check(paletteConflict).toContainText(peerColor);
+    await check(paletteConflict).toContainText(localColor);
+    const commit = button(system(firstPage), "Commit visual system");
+    await check(commit).toBeDisabled();
+    await button(nameConflict, "Use saved Visual language name").press("Enter");
+    await check(paletteConflict.getByRole("heading", { name: "Palette", exact: true })).toBeFocused();
+    await button(paletteConflict, "Keep my Palette").press("Enter");
+    await check(field(firstPage, "Palette tokens name 1")).toBeFocused();
+    await check(revision(firstPage)).toHaveText("r2");
+    await commit.press("Enter");
+    await check(revision(firstPage)).toHaveText("r3");
+
+    await firstPage.reload();
+    await check(revision(firstPage)).toHaveText("r3");
+    await openVisual(firstPage);
+    await check(field(firstPage, "Visual system name")).toHaveValue(peerName);
+    await check(field(firstPage, paletteValue)).toHaveValue(localColor);
+    await check(field(firstPage, "Anti-slop rule " + (ruleCount + 1))).toHaveValue(peerRule);
+    console.log("windows-studio-visual-conflict-review=PASS");
+  } finally {
+    await firstCdp.detach();
   }
 }
 
@@ -109,6 +182,7 @@ async function checkNarrationComparison(page, check) {
   await check(take).toBeVisible();
   if (await take.getAttribute("aria-pressed") !== "true") await take.press("Enter");
   await check(take).toHaveAttribute("aria-pressed", "true");
+  await check(page.locator("#studio-timeline .voice-track")).toContainText(takeLabel);
 
   await audio.getByLabel("New transcript start", { exact: true }).fill("0.25");
   await audio.getByLabel("New transcript end", { exact: true }).fill("1.75");
@@ -118,6 +192,7 @@ async function checkNarrationComparison(page, check) {
   const input = transcript.getByRole("textbox", { name: /^Transcript / });
   const start = transcript.getByRole("textbox", { name: /^Start / });
   await check(input).toHaveValue(originalText);
+  await check(page.locator("#studio-timeline .transcript-track")).toContainText(originalText);
   const referenceRevision = (await revision.innerText()).trim();
   const review = audio.locator(".audio-narration-source-review");
   await review.locator(":scope > summary").press("Enter");
@@ -213,6 +288,10 @@ try {
   const timelineOptions = button(timeline, "View options");
   await timelineOptions.press("Enter");
   await timeline.getByLabel("Timeline zoom", { exact: true }).selectOption("2");
+  const hideEmptyTracks = button(timeline, "Hide empty tracks");
+  await hideEmptyTracks.press("Enter");
+  await check(hideEmptyTracks).toHaveAttribute("aria-pressed", "true");
+  await check(timeline.locator(".timeline-music-track")).toHaveCount(0);
   await timelineOptions.press("Enter");
   await button(page, "Storyboard").press("Enter");
   const board = page.getByRole("group", { name: "Scenes in storyboard order" });
@@ -241,6 +320,11 @@ try {
   await button(header, "Timeline").press("Enter");
   await timelineOptions.press("Enter");
   await check(timeline.getByLabel("Timeline zoom", { exact: true })).toHaveValue("2");
+  await check(hideEmptyTracks).toHaveAttribute("aria-pressed", "true");
+  await check(timeline.locator(".timeline-music-track")).toHaveCount(0);
+  await hideEmptyTracks.press("Enter");
+  await check(timeline.locator(".timeline-music-track")).toHaveCount(1);
+  await hideEmptyTracks.press("Enter");
   await timelineOptions.press("Enter");
   console.log("windows-studio-timeline-view=PASS");
 
