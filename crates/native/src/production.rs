@@ -7047,9 +7047,19 @@ mod tests {
             .observe_original_motion_status(&origin)
             .await
             .unwrap();
-        assert_eq!(original.execute_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(original.execute_calls.load(Ordering::SeqCst), 0);
         assert_eq!(observed.provider_state, "unknown");
-        assert!(!observed.broker_observed);
+        assert_eq!(
+            observed.diagnostic,
+            "non_consuming_provider_observation_unavailable"
+        );
+        assert!(observed.source_authority_checked && observed.read_only);
+        assert!(!observed.provider_generation_matches_original_start && !observed.broker_observed);
+        assert!(
+            !observed.native_result_verified
+                && !observed.output_bytes_verified
+                && !observed.automatic_retry_permitted
+        );
     }
 
     #[cfg(unix)]
@@ -7562,7 +7572,10 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn fake_connection(temp: &tempfile::TempDir, resource: String) -> ProductionConnection {
+    pub(super) fn fake_connection(
+        temp: &tempfile::TempDir,
+        resource: String,
+    ) -> ProductionConnection {
         let executable = temp.path().join("semwright-fake");
         let socket = temp.path().join("broker.sock");
         let session = temp.path().join("session.json");

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::owner_reconciliation::{
     AuthorizedMotionStatusOrigin, OwnerMotionStatusObservation, authorize_original_motion_cancel,
-    original_status_response,
+    unavailable_cold_status,
 };
 use motionwright_domain::Project;
 use motionwright_service::{
@@ -294,78 +294,13 @@ impl ProductionClient {
         &self,
         origin: &AuthorizedManimStatusOrigin,
     ) -> NativeResult<OwnerMotionStatusObservation> {
-        if self.connection().resource != origin.resource
-            || self.connection().identity()? != origin.job.connection
-        {
-            return Ok(original_status_response(
-                &origin.job.job_ref,
-                "unknown",
-                "original_connection_changed",
-                false,
-                false,
-            ));
-        }
-        let reply = self
-            .execute(
-                "driver.manim-community.render.status",
-                json!({"job_ref": origin.job.job_ref}),
-                false,
-            )
-            .await;
-        Ok(classify_original_manim_status(
-            &origin.job,
-            reply.as_ref().ok().map(|reply| &reply.value),
+        let original_connection = self.connection().resource == origin.resource
+            && self.connection().identity()? == origin.job.connection;
+        Ok(unavailable_cold_status(
+            &origin.job.job_ref,
+            original_connection,
         ))
     }
-}
-
-fn classify_original_manim_status(
-    origin: &CancelOrigin,
-    reply: Option<&Value>,
-) -> OwnerMotionStatusObservation {
-    let unknown = |diagnostic, generation_matches| {
-        original_status_response(
-            &origin.job_ref,
-            "unknown",
-            diagnostic,
-            generation_matches,
-            false,
-        )
-    };
-    let Some(reply) = reply else {
-        return unknown("broker_status_unavailable", false);
-    };
-    if reply.get("provenance_checked").and_then(Value::as_bool) != Some(true)
-        || reply
-            .pointer("/execution/provenance/provider")
-            .and_then(Value::as_str)
-            != Some(CancelRenderer::Manim.provider())
-    {
-        return unknown("native_job_identity_unconfirmed", false);
-    }
-    let Some(data) = matching_manim_data(origin, reply) else {
-        return unknown("native_job_identity_unconfirmed", false);
-    };
-    let state = match data.get("state").and_then(Value::as_str) {
-        Some("rendering") => "rendering",
-        Some("cancelling") if data.get("artifact") == Some(&Value::Null) => "cancelling",
-        Some("succeeded") => "succeeded_unverified",
-        Some("failed") => "failed_unverified",
-        Some("cancelled")
-            if data.get("artifact") == Some(&Value::Null)
-                && data.get("original_error") == Some(&Value::Null) =>
-        {
-            "cancelled_unverified"
-        }
-        _ => return unknown("native_state_unrecognized", true),
-    };
-    original_status_response(
-        &origin.job_ref,
-        state,
-        "original_native_job_status_read_only",
-        true,
-        true,
-    )
 }
 
 impl ProductionCoordinator {
@@ -839,46 +774,39 @@ mod tests {
         }
     }
 
-    #[test]
-    fn manim_status_read_keeps_foreign_observations_unknown_and_verifies_no_artifact() {
-        let (origin, mut reply) = manim_reply_fixture();
-        assert_eq!(
-            classify_original_manim_status(&origin, Some(&reply)).provider_state,
-            "cancelling"
-        );
-        reply["data"]["state"] = json!("cancelled");
-        let status = classify_original_manim_status(&origin, Some(&reply));
-        assert_eq!(status.job_ref, origin.job_ref);
-        assert_eq!(status.provider_state, "cancelled_unverified");
-        assert!(
-            status.read_only
-                && status.broker_observed
-                && status.provider_generation_matches_original_start
-        );
-        assert!(
-            !status.native_result_verified
-                && !status.output_bytes_verified
-                && !status.automatic_retry_permitted
-        );
-        for (pointer, replacement) in [
-            ("/execution/provenance/provider_generation", json!(8)),
-            (
-                "/execution/provenance/provider",
-                json!("driver:motion-canvas"),
-            ),
-            ("/provenance_checked", json!(false)),
-            ("/data/profile", json!({})),
-            ("/data/source_file", json!("other.py")),
-            ("/data/artifact", json!({"forged":true})),
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn manim_status_read_keeps_foreign_observations_unknown_and_verifies_no_artifact() {
+        use super::super::tests::fake_connection;
+        use std::sync::atomic::Ordering;
+
+        let (mut original, _) = manim_reply_fixture();
+        let resource = "project:manim-cold-status".to_owned();
+        let temp = tempfile::tempdir().unwrap();
+        let connection = fake_connection(&temp, resource.clone());
+        original.connection = connection.identity().unwrap();
+        let origin = AuthorizedManimStatusOrigin {
+            resource,
+            job: original,
+        };
+        let other = tempfile::tempdir().unwrap();
+        let foreign = fake_connection(&other, origin.resource.clone());
+        for (connection, diagnostic) in [
+            (connection, "non_consuming_provider_observation_unavailable"),
+            (foreign, "original_connection_changed"),
         ] {
-            let mut foreign = reply.clone();
-            *foreign.pointer_mut(pointer).unwrap() = replacement;
-            let status = classify_original_manim_status(&origin, Some(&foreign));
+            let client = ProductionClient::new(connection).unwrap();
+            let status = client.observe_original_manim_status(&origin).await.unwrap();
+            assert_eq!(client.execute_calls.load(Ordering::SeqCst), 0);
+            assert_eq!(status.job_ref, origin.job.job_ref);
             assert_eq!(status.provider_state, "unknown");
+            assert_eq!(status.diagnostic, diagnostic);
+            assert!(status.source_authority_checked && status.read_only);
+            assert!(!status.provider_generation_matches_original_start && !status.broker_observed);
             assert!(
-                !status.broker_observed
-                    && !status.native_result_verified
+                !status.native_result_verified
                     && !status.output_bytes_verified
+                    && !status.automatic_retry_permitted
             );
         }
     }

@@ -2,7 +2,11 @@
 
 **Scope:** A bounded, read-only recovery aid for an existing acknowledged Motion Canvas render. This is **not** a provider lifecycle fix (#49), a new render, terminal-result verification, native MP4 proof, user acceptance or release authorization.
 
-## Workflow
+## Current SDK boundary
+
+With Semwright `d0544270`, collecting a terminal through the Host consumes its retained result. Renderer status can also finish output or diagnostic files in the original work area. Cold Jobs recovery therefore uses the saved SQLite receipts. An explicit provider observation requires a capability that leaves terminal custody and renderer outputs intact.
+
+## Historical workflow
 
 1. Open **Jobs** in an installed Motionwright desktop build with the same original project generation and revision.
 2. On a current Motion Canvas job marked **OUTCOME UNKNOWN** or **CANCEL REQUESTED**, explicitly choose **Check original status**. Browser mode and stale/historical/other-provider rows cannot request the operation.
@@ -12,7 +16,7 @@
 6. Project generation/revision and the independent receipt watermark must still match after the call. Otherwise the response is rejected as stale.
 7. Studio shows a scoped, temporary source status only. The display binds both the response and any error to the observed job and its local receipt projection. A new receipt observation supersedes this display even if the project revision and job state remain the same. The durable historical job projection is not mutated by this check. Even when status reports succeeded, Studio says succeeded unverified: there is **no** result, composition verification, decoded frame, audio, hash or final MP4 validation in this operation. New production requires separate deliberate authorization.
 
-## Security and reliability boundaries
+## Historical security and reliability boundaries
 
 - No arbitrary command or filesystem path is accepted from JavaScript. The command name, read-only bit and minimal job_ref argument are fixed in Rust, after exact local receipt authorization.
 - No retry loop. At most one provider status request follows each explicit user gesture. On failure the owner may inspect and decide, but neither app nor task silently replays a mutation.
@@ -21,7 +25,7 @@
 - The read-only observation is intentionally not persisted as a successful render: that would be wrong without native render.result, composition verification and media digest checks.
 - If original provider generation is gone permanently, operator recovery retains UNKNOWN. Pinned Semwright Driver Host reliability must still be investigated independently.
 
-## Verification
+## Historical contract verification
 
 Pure Rust negative contracts cover acknowledged start correlation, foreign job IDs, foreign generations, unacknowledged starts, false provider status, provider generation changes, and never allowing verified-media or automatic-retry claims. Browser tests check explicit owner click only, exact IPC scope, no rendering/grants/cancels, and rejection of fabricated success. Existing CI separately tests the real pinned native renderer; those unrelated media tests are not owner-installed recovery acceptance.
 

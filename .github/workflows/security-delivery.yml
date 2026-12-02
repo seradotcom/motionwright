@@ -586,6 +586,7 @@ jobs:
             production::motion_cancel::tests::cancellation_ack_distinguishes_active_terminal_and_wrong_job
             production::motion_cancel::tests::manim_cancel_ack_requires_the_same_source_plan_profile_and_generation
             production::motion_cancel::tests::manim_status_read_keeps_foreign_observations_unknown_and_verifies_no_artifact
+            production::tests::original_motion_status_refuses_foreign_connection_before_native_launch
             owner_reconciliation::tests::only_the_active_acknowledged_original_can_authorize_cancellation
           )
           cargo test --locked --jobs 2 -p motionwright-native --lib -- \

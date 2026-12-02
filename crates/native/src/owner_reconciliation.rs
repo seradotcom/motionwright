@@ -1,5 +1,5 @@
-//! v0.1 owner-initiated, read-only reconciliation of an *acknowledged* job.
-//! Never dispatch render.start, retry a native job or treat status as media proof.
+//! Authority checks for an acknowledged original job and its cold status view.
+//! Native observation is unavailable when the pinned Host consumes the terminal.
 use crate::production::ProductionClient;
 use motionwright_domain::{Project, RevisionStamp};
 use motionwright_service::{
@@ -215,132 +215,40 @@ impl ProductionClient {
         &self,
         origin: &AuthorizedMotionStatusOrigin,
     ) -> NativeResult<OwnerMotionStatusObservation> {
-        if self.connection().resource != origin.resource
-            || self.connection().identity()? != origin.connection_identity
-        {
-            return Ok(response(
-                origin,
-                "unknown",
-                "original_connection_changed",
-                false,
-                false,
-            ));
-        }
-        let reply = self
-            .execute(
-                "driver.motion-canvas.render.status",
-                serde_json::json!({"job_ref": origin.job_ref}),
-                false,
-            )
-            .await;
-        Ok(classify_original_motion_status(
-            origin,
-            reply.as_ref().ok().map(|reply| &reply.value),
+        let original_connection = self.connection().resource == origin.resource
+            && self.connection().identity()? == origin.connection_identity;
+        Ok(unavailable_cold_status(
+            &origin.job_ref,
+            original_connection,
         ))
     }
 }
 
-fn response(
-    origin: &AuthorizedMotionStatusOrigin,
-    state: &'static str,
-    diagnostic: &'static str,
-    generation_matches: bool,
-    broker_observed: bool,
-) -> OwnerMotionStatusObservation {
-    original_status_response(
-        &origin.job_ref,
-        state,
-        diagnostic,
-        generation_matches,
-        broker_observed,
-    )
-}
-
-pub(crate) fn original_status_response(
+// The pinned Host's status operation collects the only terminal, and the
+// original render poll may finalize artifacts from it. Keep the legacy
+// response shape and return an unavailable observation before any transport.
+pub(crate) fn unavailable_cold_status(
     job_ref: &str,
-    state: &str,
-    diagnostic: &str,
-    generation_matches: bool,
-    broker_observed: bool,
+    original_connection: bool,
 ) -> OwnerMotionStatusObservation {
     OwnerMotionStatusObservation {
         schema: "motionwright.v01-owner-native-status/1".into(),
         job_ref: job_ref.into(),
-        provider_state: state.into(),
-        diagnostic: diagnostic.into(),
-        provider_generation_matches_original_start: generation_matches,
+        provider_state: "unknown".into(),
+        diagnostic: if original_connection {
+            "non_consuming_provider_observation_unavailable"
+        } else {
+            "original_connection_changed"
+        }
+        .into(),
+        provider_generation_matches_original_start: false,
         source_authority_checked: true,
-        broker_observed,
+        broker_observed: false,
         read_only: true,
         native_result_verified: false,
         output_bytes_verified: false,
         automatic_retry_permitted: false,
     }
-}
-
-/// Classify a single read-only canonical Broker status response. No data
-/// from an unknown generation or job_ref can promote an original job.
-/// Messages are closed, constant labels; private provider text never enters UI.
-fn classify_original_motion_status(
-    origin: &AuthorizedMotionStatusOrigin,
-    broker_response: Option<&Value>,
-) -> OwnerMotionStatusObservation {
-    let Some(reply) = broker_response else {
-        return response(origin, "unknown", "broker_status_unavailable", false, false);
-    };
-    let observed_ref = reply.pointer("/data/job_ref").and_then(Value::as_str);
-    let observed_provider = reply
-        .pointer("/execution/provenance/provider")
-        .and_then(Value::as_str);
-    let observed_generation = reply
-        .pointer("/execution/provenance/provider_generation")
-        .and_then(Value::as_u64);
-    if observed_ref != Some(origin.job_ref.as_str())
-        || observed_provider != Some("driver:motion-canvas")
-    {
-        return response(
-            origin,
-            "unknown",
-            "native_job_identity_unconfirmed",
-            false,
-            false,
-        );
-    }
-    if observed_generation != Some(origin.start_provider_generation) {
-        return response(
-            origin,
-            "unknown",
-            "provider_generation_changed",
-            false,
-            false,
-        );
-    }
-    let Some(state) = reply.pointer("/data/state").and_then(Value::as_str) else {
-        return response(origin, "unknown", "native_state_missing", true, false);
-    };
-    if !matches!(
-        state,
-        "queued" | "starting" | "rendering" | "succeeded" | "failed" | "cancelled"
-    ) {
-        return response(origin, "unknown", "native_state_unrecognized", true, false);
-    }
-    // Even a native SUCCEEDED status is only a status observation, not
-    // render.result + composition.verify + decoded-media proof.
-    response(
-        origin,
-        match state {
-            "queued" => "queued",
-            "starting" => "starting",
-            "rendering" => "rendering",
-            "succeeded" => "succeeded_unverified",
-            "failed" => "failed_unverified",
-            "cancelled" => "cancelled_unverified",
-            _ => unreachable!(),
-        },
-        "original_native_job_status_read_only",
-        true,
-        true,
-    )
 }
 
 #[cfg(test)]
@@ -409,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn exact_acknowledged_start_authorizes_only_one_read() {
+    fn exact_acknowledged_start_is_required_before_cold_observation() {
         let (project, job, start) = scenario();
         let origin = authorize_original_motion_status(
             &project,
@@ -528,55 +436,5 @@ mod tests {
         job.cancellation_requested = false;
         job.provider_generation = Some(8);
         assert!(authorize(&job, &original).is_err());
-    }
-
-    #[test]
-    fn successful_status_is_never_media_result_verification() {
-        let (project, job, start) = scenario();
-        let origin = authorize_original_motion_status(
-            &project,
-            &RevisionStamp::from(&project),
-            &job.job_ref,
-            &job,
-            &pair(&start),
-        )
-        .unwrap();
-        let reply = json!({"data":{"job_ref":origin.job_ref,"state":"succeeded","artifact":{"frame_count":60}},
-            "execution":{"provenance":{"provider":"driver:motion-canvas","provider_generation":7}}});
-        let observed = classify_original_motion_status(&origin, Some(&reply));
-        assert_eq!(observed.provider_state, "succeeded_unverified");
-        assert!(observed.broker_observed);
-        assert!(!observed.native_result_verified);
-        assert!(!observed.output_bytes_verified);
-        assert!(!observed.automatic_retry_permitted);
-    }
-
-    #[test]
-    fn provider_generation_change_foreign_result_and_timeout_fail_closed() {
-        let (project, job, start) = scenario();
-        let origin = authorize_original_motion_status(
-            &project,
-            &RevisionStamp::from(&project),
-            &job.job_ref,
-            &job,
-            &pair(&start),
-        )
-        .unwrap();
-        for bad in [
-            json!({"data":{"job_ref":job.job_ref,"state":"succeeded"},
-                "execution":{"provenance":{"provider":"driver:motion-canvas","provider_generation":8}}}),
-            json!({"data":{"job_ref":"another-job","state":"succeeded"},
-                "execution":{"provenance":{"provider":"driver:motion-canvas","provider_generation":7}}}),
-            json!({"data":{"job_ref":job.job_ref,"state":"arbitrary_terminal"},
-                "execution":{"provenance":{"provider":"driver:motion-canvas","provider_generation":7}}}),
-        ] {
-            let observed = classify_original_motion_status(&origin, Some(&bad));
-            assert_eq!(observed.provider_state, "unknown");
-            assert!(!observed.native_result_verified);
-            assert!(!observed.broker_observed);
-        }
-        let unavailable = classify_original_motion_status(&origin, None);
-        assert_eq!(unavailable.provider_state, "unknown");
-        assert!(!unavailable.broker_observed);
     }
 }

@@ -82,9 +82,9 @@ aesthetic review, or unrestricted creative capability.
    of native MLT projects is allowed. The read-only [MLT lifetime receipt
    inventory](reliability/v01-mlt-cleanup-inventory.md) now exposes an
    incomplete closure disposition without querying or deleting live resources.
-   It does not satisfy the required foreground Broker authorization. The bounded v0.1 [read-only original-job
-   status observation](reliability/v01-owner-native-status-read.md) does not
-   fix provider lifecycle, verify native media or authorize a release.
+   Foreground Broker authorization is required for native cleanup. Cold Jobs recovery relies on
+   saved receipts until the Host offers a [non-collecting original-job observation](reliability/v01-owner-native-status-read.md).
+   Native media verification and release authorization retain their own checks.
    The [sanitized native AV CI failure receipt](reliability/v01-native-av-failure-redaction.md)
    also preserves Timeout-to-inactive-generation evidence without publishing
    owner paths or opaque job IDs, but does not remediate the provider. The
