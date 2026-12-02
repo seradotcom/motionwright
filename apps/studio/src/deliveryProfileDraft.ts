@@ -94,6 +94,7 @@ const profileFields = [
 type ProfileField = typeof profileFields[number];
 const profileUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const profileDecimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+export const DELIVERY_PROFILE_NAME_MAX_BYTES = 160;
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 const fieldKey = (key: string): boolean => (profileFields as readonly string[]).includes(key)
   || key === "cut_mode"
@@ -230,7 +231,7 @@ function parseProfileField(key: string, raw: string): unknown {
     return raw === "true";
   }
   if (key === "name" || key === "language") {
-    const limit = key === "name" ? 160 : 64;
+    const limit = key === "name" ? DELIVERY_PROFILE_NAME_MAX_BYTES : 64;
     if (!raw.trim() || bytes(raw) > limit) throw new Error(key === "name"
       ? "Profile name must contain text and fit within 160 UTF-8 bytes."
       : "Language must contain text and fit within 64 UTF-8 bytes.");
