@@ -115,7 +115,7 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, static-group, static-alignment, static-layout, follow, follow-ui, static-rotation, creative-batch, audio-cut, native-preview-blend, delivery-hero, measured-comparison, series-silence, camera-craft, source-boards, source-boards-ui, asset-media, camera-spatial, project-compatibility, runtime-profiles, code-experiment, motion-cancel, concept-continuity]
+        options: [all, static-group, static-alignment, static-layout, follow, follow-ui, static-rotation, creative-batch, audio-cut, native-preview-blend, delivery-hero, measured-comparison, series-silence, camera-craft, source-boards, source-boards-ui, asset-media, camera-spatial, project-compatibility, runtime-profiles, code-experiment, motion-cancel, concept-continuity, claim-retirement]
       interchange_case:
         description: One original Studio flow for native-otio-real-media; no other suites
         type: choice
@@ -859,6 +859,20 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-domain --test concept_continuity "$case" -- --exact --test-threads=1 2>&1 | tee "$log"
           grep -F "test $case ... ok" "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+      - name: Retired claim source, review, and authoring authority
+        if: inputs.first_use_case == 'claim-retirement'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/claim-retirement-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          cargo test --locked --jobs 2 -p motionwright-domain --test claim_retirement -- --test-threads=1 2>&1 | tee "$log"
+          grep -F 'test retirement_detaches_an_active_claim_and_preserves_its_provenance_and_review ... ok' "$log"
+          grep -F 'test retired_claim_keeps_its_original_asset_reachable ... ok' "$log"
+          grep -F '2 passed; 0 failed; 0 ignored;' "$log"
+          otio_case=otio_ignores_only_unscoped_reviews_of_inactive_retired_claims
+          cargo test --locked --jobs 2 -p motionwright-service --test otio_cut_commit_persistence "$otio_case" -- --exact --test-threads=1 2>&1 | tee "$log"
+          grep -F "test $otio_case ... ok" "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
       - name: Build the exact-source StudioService test transport
         run: cargo build --locked --jobs 2 -p motionwright-service --example studio_review_session
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -919,6 +933,9 @@ jobs:
             concept-continuity)
               specs=(tests/concept-continuity-service.spec.ts)
               selected_cases='reuses a concept across two scenes and reopens its replaced representation from SQLite$' ;;
+            claim-retirement)
+              specs=(tests/claim-retirement-service.spec.ts)
+              selected_cases='retires a sourced claim from active beats and shots and reopens the historical review$' ;;
             source-boards-ui)
               specs=(tests/source-board-service.spec.ts)
               selected_cases='.' ;;
@@ -963,7 +980,7 @@ jobs:
           result = json.loads(Path(os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]).read_text(encoding="utf-8"))
           stats = result["stats"]
           selection = os.environ["MOTIONWRIGHT_FIRST_USE_CASE"]
-          expected = {"all": 14, "static-group": 1, "static-alignment": 1, "static-layout": 2, "follow": 1, "follow-ui": 1, "static-rotation": 2, "creative-batch": 25, "audio-cut": 5, "native-preview-blend": 2, "delivery-hero": 7, "measured-comparison": 4, "series-silence": 5, "camera-craft": 13, "source-boards": 5, "source-boards-ui": 1, "asset-media": 3, "camera-spatial": 6, "concept-continuity": 1}[selection]
+          expected = {"all": 14, "static-group": 1, "static-alignment": 1, "static-layout": 2, "follow": 1, "follow-ui": 1, "static-rotation": 2, "creative-batch": 25, "audio-cut": 5, "native-preview-blend": 2, "delivery-hero": 7, "measured-comparison": 4, "series-silence": 5, "camera-craft": 13, "source-boards": 5, "source-boards-ui": 1, "asset-media": 3, "camera-spatial": 6, "concept-continuity": 1, "claim-retirement": 1}[selection]
           assert stats["expected"] == expected, stats
           assert all(stats.get(key, 0) == 0 for key in ("unexpected","flaky","skipped")), stats
           if selection == "asset-media":
