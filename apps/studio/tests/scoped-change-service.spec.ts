@@ -340,6 +340,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
       throw new Error("The original save reply was lost.");
     };
     await service.attachFixturePage(page);
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     const openAssistantReview = async () => {
       await button(page, "Assistant").click();
@@ -356,16 +357,61 @@ test("assistant checks the original saved proposal after a lost reply and a late
       rationale: "Replace the body with its reviewed line.",
       edits: [{ kind: "text", node_id: target.id, text }],
     });
-    const [picker] = await Promise.all([
-      page.waitForEvent("filechooser"),
-      button(page, "Open proposal file").press("Enter"),
-    ]);
-    await picker.setFiles({ name: "reviewed-proposal.json", mimeType: "application/json", buffer: Buffer.from(proposal) });
-    await expect(page.getByLabel("Proposal JSON")).toHaveValue(proposal);
-    await expect(page.getByLabel("Proposal JSON")).toBeFocused();
+    const pasted = page.getByRole("textbox", { name: "Proposal JSON", exact: true });
+    await expect(pasted).toBeHidden();
+    await button(page, "Go to proposal JSON").press("Enter");
+    const pastedDraft = "Keep this unfinished pasted draft";
+    await pasted.fill(pastedDraft);
+    const openFile = button(page, "Open proposal file");
+    const pick = async (name: string, bytes: Buffer) => {
+      const [picker] = await Promise.all([page.waitForEvent("filechooser"), openFile.press("Enter")]);
+      await picker.setFiles({ name, mimeType: "application/json", buffer: bytes });
+    };
+    await pick("reviewed-proposal.json", Buffer.from(proposal));
+    const fileReview = button(page, "Review file changes");
+    await expect(fileReview).toBeFocused();
+    await expect(fileReview).toBeInViewport({ ratio: 1 });
+    await expect(fileReview).toHaveAccessibleDescription(/reviewed-proposal\.json/);
+    await expect(pasted).toHaveValue(pastedDraft);
+    await page.screenshot({ path: testInfo.outputPath("assistant-proposal-file-390.png") });
+    const scope = page.getByLabel("Editing scope");
+    await scope.selectOption("object:" + other.id);
+    await expect(fileReview).toBeDisabled();
+    await scope.selectOption("object:" + target.id);
+    await expect(fileReview).toBeEnabled();
+
+    await pick("unreadable-proposal.json", Buffer.from([0xc3, 0x28]));
+    await expect(page.getByRole("alert").filter({ hasText: "Choose a readable UTF-8 proposal file." })).toBeVisible();
+    await expect(openFile).toBeFocused();
+    await expect(fileReview).toHaveAccessibleDescription(/reviewed-proposal\.json/);
+    await expect(pasted).toHaveValue(pastedDraft);
     expect(applyCount).toBe(0);
     expect((await service.project(initial.id)).revision).toBe(initial.revision);
-    await button(page, "Review proposal").click();
+
+    const releaseRead = await page.evaluateHandle(() => {
+      const original = File.prototype.arrayBuffer;
+      let release!: () => void;
+      const waiting = new Promise<void>(resolve => { release = resolve; });
+      File.prototype.arrayBuffer = async function () {
+        if (this.name === "later-proposal.json") await waiting;
+        return original.call(this);
+      };
+      return () => { File.prototype.arrayBuffer = original; release(); };
+    });
+    await pick("later-proposal.json", Buffer.from(proposal));
+    await pasted.focus();
+    await releaseRead.evaluate(release => release());
+    await releaseRead.dispose();
+    await expect(fileReview).toHaveAccessibleDescription(/later-proposal\.json/);
+    await expect(pasted).toBeFocused();
+
+    await fileReview.press("Enter");
+    await button(page, "Back to Assistant").press("Enter");
+    await expect(fileReview).toBeFocused();
+    await expect(fileReview).toBeInViewport({ ratio: 1 });
+    await expect(pasted).toHaveValue(pastedDraft);
+    expect(applyCount).toBe(0);
+    await fileReview.press("Enter");
     await page.getByLabel("Patch target object").selectOption(other.id);
     await page.getByLabel("Patch replacement text").fill("Keep this outside the submitted proposal.");
     await button(page, "Preview scoped changes").click();

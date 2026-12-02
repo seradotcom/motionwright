@@ -810,6 +810,21 @@ textarea:focus-visible {
 .assistant-exchange-step textarea[aria-invalid="true"] { border-color: var(--danger); }
 
 .assistant-proposal { padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.assistant-file-exchange, .assistant-paste-fields { display: grid; justify-items: start; gap: 8px; min-inline-size: 0; }
+.assistant-paste-exchange > summary { width: fit-content; padding-block: 6px; cursor: pointer; }
+.assistant-paste-fields { margin-block-start: 6px; }
+.assistant-paste-fields > .production-field { justify-self: stretch; }
+.assistant-file-candidate {
+  display: grid;
+  justify-items: start;
+  inline-size: 100%;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+}
+.assistant-file-candidate p { display: grid; gap: 4px; min-inline-size: 0; overflow-wrap: anywhere; }
+.assistant-file-candidate p > span { color: var(--muted); font-size: 12px; }
 
 .assistant-review-heading {
   display: grid;
