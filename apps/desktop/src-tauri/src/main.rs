@@ -4617,7 +4617,7 @@ async fn native_av_saved_master_inventory(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: av_delivery::SavedMasterInventoryRequest,
-) -> Result<motionwright_native::production::SavedMasterReceiptInventory, String> {
+) -> Result<av_delivery::SavedMasterInventoryResponse, String> {
     let project = state
         .service
         .project(request.project_id)

@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {fixtureBootstrap} from "./fixture";
-import {parseSavedMasterInventory} from "./savedNativeMedia";
+import {parseHistoricalSavedMasterInventory,parseSavedMasterInventory} from "./savedNativeMedia";
 
 const project=fixtureBootstrap.project,profile=project.deliverables[0].id;
 function inventory(){return {schema:"motionwright.saved-master-inventory/1",project_id:project.id,
@@ -38,6 +38,26 @@ describe("saved original media discovery",()=>{
   });
 });
 
+
+describe("historical saved original discovery",()=>{
+  const head={...project,revision:project.revision+5,deliverables:[]};
+  const {deliverable_id,...base}=inventory();
+  const item={...base.items[0],deliverable_id,profile_name:"Original 16:9 master"};
+  const result={...base,schema:"motionwright.saved-master-inventory/2",items:[item]};
+  it("keeps a source-bound master even after its output profile is removed",()=>{
+    expect(parseHistoricalSavedMasterInventory(result,head,project.revision)).toEqual(result);
+  });
+  it("rejects a substituted revision, authority fields, invalid profile or duplicate master",()=>{
+    for(const value of [{...result,revision:head.revision},
+      {...result,items:[{...item,export_token:"forged"}]},
+      {...result,items:[{...item,deliverable_id:"not-a-profile"}]},
+      {...result,items:[{...item,profile_name:" "}]},
+      {...result,items:[item,{...item,deliverable_id:"22222222-2222-4222-8222-222222222222"}]}]){
+      expect(()=>parseHistoricalSavedMasterInventory(value,head,project.revision)).toThrow();
+    }
+    expect(()=>parseHistoricalSavedMasterInventory({...result,revision:head.revision},head,head.revision)).toThrow();
+  });
+});
 
 import {parseSavedMasterExportReceipt} from "./savedNativeMedia";
 describe("saved original copy receipt",()=>{

@@ -104,18 +104,22 @@ if (new URLSearchParams(window.location.search).get("desktop") !== "0") {
 }
 
 function render() {
+  const retiredProfile = new URLSearchParams(window.location.search).get("retired-profile")==="1";
   const project = {
     ...structuredClone(fixtureBootstrap.project),
     id: selection.projectId,
     generation: selection.generation,
     active_branch: selection.branch,
     revision: selection.revision,
+    deliverables: retiredProfile
+      ? fixtureBootstrap.project.deliverables.map(profile=>({...profile,id:"44444444-4444-4444-8444-444444444444"}))
+      : fixtureBootstrap.project.deliverables,
   };
   // Keep the same component instance across identity changes to exercise its
   // own read guard. Unmount/mount below explicitly creates a fresh instance.
   flushSync(() => root.render(mounted ? <StrictMode>
     {new URLSearchParams(window.location.search).get("saved") === "1"
-      ? <SavedNativeMasters project={project} deliverableId={selection.deliverableId}
+      ? <SavedNativeMasters project={project} deliverableId={retiredProfile ? project.deliverables[0].id : selection.deliverableId}
           currentProjectState={privateDeliveryMode || new URLSearchParams(window.location.search).get("export")==="1"
             ? ()=>({project:{id:selection.projectId,generation:selection.generation,active_branch:selection.branch,revision:selection.revision},
                 busy:false,serial:projectSerial}) : undefined} />

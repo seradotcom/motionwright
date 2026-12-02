@@ -569,6 +569,7 @@ jobs:
           log="$RUNNER_TEMP/master-publication-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
           cargo test --locked --jobs 2 -p motionwright-desktop av_delivery::tests:: -- --test-threads=1 | tee "$log"
           grep -F 'optional_portable_integrity_proof_binds_exact_exported_media_and_revision ... ok' "$log"
+          grep -F 'removed_profile_is_available_only_to_historical_playback ... ok' "$log"
           grep -F 'integrity_sidecar_collision_or_tampered_master_never_overwrites_user_files ... ok' "$log"
           if [[ "$RUNNER_OS" != Windows ]]; then
             grep -F 'rejects_symlinked_destination_parents_and_target_collisions ... ok' "$log"

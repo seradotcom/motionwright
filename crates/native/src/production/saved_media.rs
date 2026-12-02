@@ -417,6 +417,24 @@ pub struct SavedMasterReceiptInventory {
     pub truncated: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoricalSavedMasterHint {
+    pub deliverable_id: Uuid,
+    pub profile_name: String,
+    #[serde(flatten)]
+    pub master: SavedMasterReceiptHint,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoricalSavedMasterInventory {
+    pub schema: &'static str,
+    pub project_id: Uuid,
+    pub generation: Uuid,
+    pub revision: u64,
+    pub items: Vec<HistoricalSavedMasterHint>,
+    pub truncated: bool,
+}
+
 fn hint(
     receipt: &ProductionReceipt,
     context: &SavedMasterReceiptContext,
@@ -559,21 +577,57 @@ impl ProductionCoordinator {
         if !project.deliverables.iter().any(|p| p.id == deliverable_id) {
             return Err(invalid("Saved media output profile is unavailable"));
         }
-        let project_digest = source_digest(&project)?;
-        let connection_identity = self.client.connection().identity()?;
-        let mut inventory = SavedMasterReceiptInventory {
+        let (items, truncated) =
+            self.collect_saved_master_hints(&project, expected, Some(deliverable_id))?;
+        Ok(SavedMasterReceiptInventory {
             schema: "motionwright.saved-master-inventory/1",
             project_id,
             generation: project.generation,
             revision: project.revision,
             deliverable_id,
-            items: Vec::new(),
-            truncated: false,
-        };
+            items: items.into_iter().map(|item| item.master).collect(),
+            truncated,
+        })
+    }
+
+    /// List retained masters across the exact historical profile roster.
+    pub fn historical_saved_master_inventory(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        source_revision: u64,
+    ) -> NativeResult<HistoricalSavedMasterInventory> {
+        if source_revision >= expected.revision {
+            return Err(invalid(
+                "Historical media requires an earlier source revision",
+            ));
+        }
+        let project = master_source_project(self, project_id, expected, source_revision)?;
+        let (items, truncated) = self.collect_saved_master_hints(&project, expected, None)?;
+        Ok(HistoricalSavedMasterInventory {
+            schema: "motionwright.saved-master-inventory/2",
+            project_id,
+            generation: project.generation,
+            revision: project.revision,
+            items,
+            truncated,
+        })
+    }
+
+    fn collect_saved_master_hints(
+        &self,
+        project: &Project,
+        expected: &RevisionStamp,
+        deliverable_id: Option<Uuid>,
+    ) -> NativeResult<(Vec<HistoricalSavedMasterHint>, bool)> {
+        let project_digest = source_digest(project)?;
+        let connection_identity = self.client.connection().identity()?;
+        let mut items = Vec::new();
+        let mut truncated = false;
         let mut seen = HashSet::new();
         audio_analysis::receipt_history::visit_history(
             &self.service,
-            project_id,
+            project.id,
             true,
             |receipt| {
                 if receipt.command == COMMAND
@@ -596,24 +650,36 @@ impl ProductionCoordinator {
                 let Some(context) = SavedMasterReceiptContext::from_receipt(receipt)? else {
                     return Ok(());
                 };
-                if context.deliverable_id != deliverable_id {
+                if match deliverable_id {
+                    Some(id) => context.deliverable_id != id,
+                    None => context.connection_identity != connection_identity,
+                } {
                     return Ok(());
                 }
-                context.check_source(&project, &project_digest, &connection_identity)?;
-                let item = hint(receipt, &context)?;
-                if inventory.items.len() == MAX_HINTS {
-                    inventory.truncated = true;
+                context.check_source(project, &project_digest, &connection_identity)?;
+                let master = hint(receipt, &context)?;
+                if items.len() == MAX_HINTS {
+                    truncated = true;
                 } else {
-                    inventory.items.push(item);
+                    let profile = project
+                        .deliverables
+                        .iter()
+                        .find(|profile| profile.id == context.deliverable_id)
+                        .ok_or_else(|| invalid("Original media output profile is unavailable"))?;
+                    items.push(HistoricalSavedMasterHint {
+                        deliverable_id: profile.id,
+                        profile_name: profile.name.clone(),
+                        master,
+                    });
                 }
                 Ok(())
             },
         )?;
-        let latest = master_source_project(self, project_id, expected, source_revision)?;
+        let latest = master_source_project(self, project.id, expected, project.revision)?;
         if source_digest(&latest)? != project_digest {
             return Err(invalid("Original media source changed during discovery"));
         }
-        Ok(inventory)
+        Ok((items, truncated))
     }
 
     pub fn recover_saved_master_review(

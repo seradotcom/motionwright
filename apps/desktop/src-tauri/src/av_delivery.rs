@@ -185,7 +185,7 @@ pub struct SavedMasterInventoryRequest {
     pub project_id: Uuid,
     pub generation: Uuid,
     pub revision: u64,
-    pub deliverable_id: Uuid,
+    pub deliverable_id: Option<Uuid>,
     pub source_revision: Option<u64>,
 }
 
@@ -333,24 +333,39 @@ pub(crate) fn recover_master_review(
     .map_err(|_| UNAVAILABLE.to_owned())?
 }
 
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum SavedMasterInventoryResponse {
+    Profile(motionwright_native::production::SavedMasterReceiptInventory),
+    Historical(motionwright_native::production::HistoricalSavedMasterInventory),
+}
+
 pub(crate) fn read_saved_master_inventory(
     project: &Project,
-    deliverable_id: Uuid,
+    deliverable_id: Option<Uuid>,
     source_revision: Option<u64>,
     service: StudioService,
     connection_path: Option<&Path>,
     custody: &ProductionReceiptCustody,
-) -> Result<motionwright_native::production::SavedMasterReceiptInventory, String> {
+) -> Result<SavedMasterInventoryResponse, String> {
     const UNAVAILABLE: &str = "Saved original media references are unavailable.";
     with_audio_connection(project, service, connection_path, custody, |coordinator| {
-        coordinator
-            .saved_master_inventory_at_revision(
-                project.id,
-                &project.stamp(),
-                deliverable_id,
-                source_revision.unwrap_or(project.revision),
-            )
-            .map_err(|_| UNAVAILABLE.to_owned())
+        let stamp = project.stamp();
+        match (deliverable_id, source_revision) {
+            (Some(id), revision) => coordinator
+                .saved_master_inventory_at_revision(
+                    project.id,
+                    &stamp,
+                    id,
+                    revision.unwrap_or(project.revision),
+                )
+                .map(SavedMasterInventoryResponse::Profile),
+            (None, Some(revision)) => coordinator
+                .historical_saved_master_inventory(project.id, &stamp, revision)
+                .map(SavedMasterInventoryResponse::Historical),
+            (None, None) => return Err(UNAVAILABLE.to_owned()),
+        }
+        .map_err(|_| UNAVAILABLE.to_owned())
     })
     .map_err(|_| UNAVAILABLE.to_owned())?
 }
@@ -386,7 +401,7 @@ pub(crate) fn recover_saved_mux_review(
             .0
             .register_recovered_review(&original, project)
             .ok_or_else(|| UNAVAILABLE.to_owned())?;
-        let source = playback.0.resolve(project, token)?;
+        let source = playback.0.resolve_playback(project, token)?;
         let descriptor = playback.1.prepare(&source, token)?;
         Ok(descriptor.with_saved_master_readback(
             original.saved_hybrid_timing(),
@@ -450,6 +465,7 @@ struct DeliveryHandle {
     /// A captioned master without *device-local decoded pixel verification*
     /// can be previewed from the owner root, NEVER exported as verified.
     review_only: bool,
+    historical_source: bool,
     /// Session recovery hint only; every read must reopen the durable proof.
     audio_analysis: Option<AudioAnalysisSelector>,
 }
@@ -540,6 +556,7 @@ impl NativeMasterDeliveryRegistry {
             relative_path: relative_path.to_owned(),
             sha256: sha256.to_owned(),
             review_only: false,
+            historical_source: false,
             audio_analysis,
         };
         let mut entries = self.entries.lock().ok()?;
@@ -642,6 +659,7 @@ impl NativeMasterDeliveryRegistry {
             relative_path: path.to_owned(),
             sha256: sha256.to_owned(),
             review_only,
+            historical_source: false,
             audio_analysis,
         };
         let mut entries = self.entries.lock().ok()?;
@@ -692,6 +710,7 @@ impl NativeMasterDeliveryRegistry {
             relative_path: relative_path.to_owned(),
             sha256: sha256.to_owned(),
             review_only: true,
+            historical_source: original.stamp().revision < view.revision,
             audio_analysis: None,
         };
         let mut entries = self.entries.lock().ok()?;
@@ -705,6 +724,23 @@ impl NativeMasterDeliveryRegistry {
     /// Resolve a version-bound, already authenticated native master handle.
     /// This read-only step never reveals its owner root or output path to UI.
     pub fn resolve(&self, project: &Project, token: Uuid) -> Result<DeliverySource, String> {
+        self.resolve_handle(project, token, false)
+    }
+
+    pub(super) fn resolve_playback(
+        &self,
+        project: &Project,
+        token: Uuid,
+    ) -> Result<DeliverySource, String> {
+        self.resolve_handle(project, token, true)
+    }
+
+    fn resolve_handle(
+        &self,
+        project: &Project,
+        token: Uuid,
+        playback: bool,
+    ) -> Result<DeliverySource, String> {
         let entry = self
             .entries
             .lock()
@@ -713,13 +749,15 @@ impl NativeMasterDeliveryRegistry {
             .find(|entry| entry.token == token)
             .cloned()
             .ok_or("No session-authorized native AV master is available.")?;
+        let historical_playback = playback && entry.review_only && entry.historical_source;
+        let current_profile = project
+            .deliverables
+            .iter()
+            .any(|profile| profile.id == entry.deliverable_id);
         if entry.project_id != project.id
             || entry.generation != project.generation
             || entry.revision != project.revision
-            || !project
-                .deliverables
-                .iter()
-                .any(|profile| profile.id == entry.deliverable_id)
+            || !(historical_playback || current_profile)
         {
             return Err(
                 "Native master export requires the exact current project and output profile."
@@ -1232,6 +1270,43 @@ mod tests {
 
     // These are registry/read-boundary contract cases using explicit synthetic
     // bytes. They do not manufacture a meter report or native/media acceptance.
+    #[test]
+    fn removed_profile_is_available_only_to_historical_playback() {
+        let project = project();
+        let registry = NativeMasterDeliveryRegistry::default();
+        let token = Uuid::new_v4();
+        let mut entry = DeliveryHandle {
+            token,
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            deliverable_id: Uuid::new_v4(),
+            frame_rate_num: 30,
+            frame_rate_den: 1,
+            frame_count: 60,
+            owner_root: PathBuf::new(),
+            relative_path: "retained.mp4".into(),
+            sha256: "a".repeat(64),
+            review_only: true,
+            historical_source: true,
+            audio_analysis: None,
+        };
+        registry.entries.lock().unwrap().push_back(entry.clone());
+        assert!(
+            !registry
+                .resolve_playback(&project, token)
+                .unwrap()
+                .export_allowed()
+        );
+        assert!(registry.resolve(&project, token).is_err());
+        let mut later = project.clone();
+        later.revision += 1;
+        assert!(registry.resolve_playback(&later, token).is_err());
+        entry.historical_source = false;
+        *registry.entries.lock().unwrap().front_mut().unwrap() = entry;
+        assert!(registry.resolve_playback(&project, token).is_err());
+    }
+
     #[test]
     fn measured_selector_retains_original_identity_across_registry_clone_only() {
         let owner = tempfile::tempdir().unwrap();

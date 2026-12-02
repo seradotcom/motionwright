@@ -1,6 +1,6 @@
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
 import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory} from "./savedMotionCapture";
-import {parseSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
+import {parseHistoricalSavedMasterInventory, parseSavedMasterInventory, type HistoricalSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
 import { MAX_BINARY_REVIEW_BYTES, parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
 import { applyDeliverySettingPropagation, assertDeliveryProfileUnlocked } from "./deliveryFamily";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
@@ -3539,6 +3539,15 @@ export async function readSavedNativeMasterInventory(
       deliverable_id:deliverableId,...(sourceRevision===undefined?{}:{source_revision:sourceRevision})},
   }),project,deliverableId,sourceRevision);
 }
+export async function readHistoricalSavedNativeMasterInventory(
+  project:Project,sourceRevision:number,
+):Promise<HistoricalSavedMasterInventory>{
+  if(!isTauri())throw new Error("Saved original media requires the desktop runtime.");
+  return parseHistoricalSavedMasterInventory(await invoke<unknown>("native_av_saved_master_inventory",{
+    request:{project_id:project.id,generation:project.generation,revision:project.revision,source_revision:sourceRevision},
+  }),project,sourceRevision);
+}
+
 export function openNativeAvPlayback(project: Pick<Project, "id" | "generation" | "revision">, streamToken: string, sha256: string): Promise<void> {
   return invoke<void>("open_native_av_playback", {
     request: { project_id: project.id, generation: project.generation, revision: project.revision,
