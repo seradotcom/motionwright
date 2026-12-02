@@ -63,7 +63,9 @@ pub use motionwright_service::MltCloseDisposition;
 mod mlt_mezzanine;
 mod mlt_multisegment_av;
 mod mlt_timeline;
+mod motion_cancel;
 mod motion_canvas_window;
+pub use motion_cancel::{MotionCancelDisposition, PreparedMotionCancel};
 mod saved_media;
 mod saved_motion;
 mod saved_workflow;
@@ -1382,6 +1384,11 @@ impl ProductionClient {
         args: Value,
         mutation: bool,
     ) -> NativeResult<BrokerResult> {
+        if command == provider_binding::MOTION_CANCEL {
+            return Err(invalid(
+                "Motion Canvas cancellation requires the original bound dispatch",
+            ));
+        }
         self.execute_with_authority(command, args, mutation, None, None)
             .await
     }
@@ -5857,6 +5864,11 @@ impl ProductionCoordinator {
         dispatch_context: Option<ReceiptDispatchContext<'_>>,
     ) -> NativeResult<ReceiptExecutionOutcome> {
         let (command, mutation) = operation;
+        if command == provider_binding::MOTION_CANCEL {
+            return Err(invalid(
+                "Motion Canvas cancellation requires the original bound dispatch",
+            ));
+        }
         if matches!(
             command,
             "driver.mlt-video.transition.add" | "driver.mlt-video.transition.list"

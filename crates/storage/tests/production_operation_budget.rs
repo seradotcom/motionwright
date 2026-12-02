@@ -134,6 +134,66 @@ fn one_dispatch_debits_and_original_receipt_commit_atomically() {
     assert_eq!(state.spent, one());
 }
 #[test]
+fn retained_dispatch_recovers_only_the_exact_original_budget_after_reopen() {
+    let (_tmp, path, mut store, project) = setup();
+    let original_root = start_root(&mut store, &project, "original", ceilings(2));
+    let _other_root = start_root(&mut store, &project, "unrelated", ceilings(50));
+    let RootDispatchBudgetOutcome::Admitted(dispatch) = store
+        .admit_root_operation_dispatch(dispatch(&project, original_root, "start", one()))
+        .unwrap()
+    else {
+        panic!("expected a new dispatch");
+    };
+    drop(store);
+
+    let store = Store::open(&path).unwrap();
+    let recovered = store
+        .root_operation_budget_for_dispatch(&dispatch)
+        .unwrap()
+        .unwrap();
+    assert_eq!(recovered.root_id, original_root);
+    assert_eq!(recovered.spent, one());
+    assert_eq!(recovered.limits, ceilings(2));
+
+    let mut foreign = dispatch.clone();
+    foreign.id = Uuid::now_v7();
+    assert!(
+        store
+            .root_operation_budget_for_dispatch(&foreign)
+            .unwrap()
+            .is_none()
+    );
+
+    let mut changed = dispatch.clone();
+    changed.request_sha256 = "b".repeat(64);
+    assert!(
+        store
+            .root_operation_budget_for_dispatch(&changed)
+            .unwrap()
+            .is_none()
+    );
+
+    let mut stale = dispatch.clone();
+    stale.revision += 1;
+    assert!(
+        store
+            .root_operation_budget_for_dispatch(&stale)
+            .unwrap()
+            .is_none()
+    );
+
+    let mut terminal = dispatch;
+    terminal.stage = "completed".into();
+    assert!(
+        store
+            .root_operation_budget_for_dispatch(&terminal)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(debit_count(&path), 1);
+}
+
+#[test]
 fn unknown_outcome_spends_capacity_and_cannot_be_retried_or_relabelled() {
     let (_tmp, path, mut store, project) = setup();
     let root = start_root(&mut store, &project, "original", ceilings(4));

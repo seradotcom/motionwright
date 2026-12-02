@@ -1295,6 +1295,64 @@ export async function productionJobs(
   });
 }
 
+function motionCancelKey(project: Pick<Project, "id" | "generation" | "revision">, rootRequestId: string) {
+  return "motionwright:motion-cancel:v1:" + JSON.stringify([
+    project.id, project.generation, project.revision, rootRequestId,
+  ]);
+}
+
+export function motionCancelNeedsReceipt(project: Project, rootRequestId: string): boolean {
+  return readPendingEffect(motionCancelKey(project, rootRequestId)) !== null;
+}
+
+export function reconcileMotionCancelReceipt(project: Project, job: ProductionJobProjection): void {
+  if (job.provider !== "driver:motion-canvas" || job.applicability !== "current"
+    || job.generation !== project.generation || job.revision !== project.revision
+    || job.motion_cancellation_attempted !== true) return;
+  const key = motionCancelKey(project, job.root_request_id);
+  const pending = readPendingEffect(key);
+  if (typeof pending === "string") clearPendingEffect(key, pending);
+}
+
+export async function cancelOriginalMotionJob(
+  project: Project, job: ProductionJobProjection,
+): Promise<import("./types").MotionCancelDisposition> {
+  if (!isTauri() || job.provider !== "driver:motion-canvas" || job.applicability !== "current"
+    || job.generation !== project.generation || job.revision !== project.revision
+    || job.motion_cancellation_attempted || job.cancellation_requested
+    || !["queued", "running"].includes(job.state)) {
+    throw new Error("Select an active original Motion Canvas job.");
+  }
+  const key = motionCancelKey(project, job.root_request_id);
+  if (readPendingEffect(key) !== null) return "outcome_unknown";
+  const pending = crypto.randomUUID();
+  localStorage.setItem(key, pending);
+  if (readPendingEffect(key) !== pending) {
+    throw new Error("The cancellation could not be retained before dispatch.");
+  }
+
+  const request = {
+    project_id: project.id, generation: project.generation, revision: project.revision,
+    root_request_id: job.root_request_id, job_ref: job.job_ref, attempt_id: pending,
+  };
+  try {
+    const value = await invoke<unknown>("cancel_original_motion_job", { request });
+    if (value === "requested" || value === "cancelled" || value === "finished"
+      || value === "not_applied") return value;
+  } catch (cause) {
+    const rejection = cause as Record<string, unknown> | null;
+    if (rejection?.kind === "motion_cancel_not_dispatched"
+      && rejection.project_id === request.project_id && rejection.generation === request.generation
+      && rejection.revision === request.revision && rejection.root_request_id === request.root_request_id
+      && rejection.job_ref === request.job_ref && rejection.attempt_id === pending
+      && typeof rejection.message === "string") {
+      clearPendingEffect(key, pending);
+      throw new Error(rejection.message);
+    }
+  }
+  return "outcome_unknown";
+}
+
 /** Explicit owner gesture; the installed backend resolves this local job to
  * its original acknowledged source receipt before making ONE read-only
  * canonical Semwright Broker status query. Never result/verify/retry. */

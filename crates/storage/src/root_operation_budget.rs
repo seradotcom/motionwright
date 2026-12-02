@@ -714,6 +714,45 @@ impl Store {
         Ok(result)
     }
 
+    /// Read the durable accounting root charged for an exact original dispatch.
+    /// This lookup never mints credit and does not authorize a provider call.
+    pub fn root_operation_budget_for_dispatch(
+        &self,
+        dispatch: &ProductionReceipt,
+    ) -> Result<Option<RootOperationBudget>> {
+        if dispatch.stage != "dispatching" {
+            return Ok(None);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        validate_schema(&tx, 6)?;
+        let root_id: Option<String> = tx
+            .query_row(
+                "SELECT root_id FROM production_operation_debits
+                    WHERE project_id=?1 AND request_id=?2 AND receipt_id=?3
+                    AND generation=?4 AND revision=?5 AND request_sha256=?6 AND command=?7",
+                params![
+                    dispatch.project_id.to_string(),
+                    &dispatch.request_id,
+                    dispatch.id.to_string(),
+                    dispatch.generation.to_string(),
+                    to_sql(dispatch.revision)?,
+                    &dispatch.request_sha256,
+                    &dispatch.command,
+                ],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let result = root_id
+            .map(|id| {
+                let id =
+                    Uuid::parse_str(&id).map_err(|_| invalid("stored root id is malformed"))?;
+                root(&tx, dispatch.project_id, id)
+            })
+            .transpose()?;
+        tx.commit()?;
+        Ok(result)
+    }
+
     /// A debit and its dispatching receipt share one IMMEDIATE transaction.
     /// The native effect is allowed only *after* this method returns Admitted.
     /// A timeout must never cause the caller to run the effect again.

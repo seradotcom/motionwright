@@ -158,6 +158,99 @@ test("historical, other-provider and browser-only jobs cannot trigger original s
   await expect(page.getByRole("button",{name:"Check original native job status"})).toHaveCount(0);
 });
 
+for (const result of ["requested", "lost", "declined"] as const) {
+  test(`original Motion Canvas cancellation preserves ${result} without restarting the renderer`, async ({ page }) => {
+    const boot = structuredClone(fixtureBootstrap);
+    boot.native_sdk.mode = "tauri";
+    const job = { ...jobFixture(boot), state: "running", provider_generation: 7 };
+    await page.addInitScript(({ initial, original, result }) => {
+      const app = window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+      };
+      app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+        if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
+          return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial));
+        }
+        if (command === "production_jobs") {
+          const state = sessionStorage.getItem("fixture-runtime-state");
+          return [{ ...original, ...(state ? {
+            state, motion_cancellation_attempted: true, cancellation_requested: state === "cancel_requested",
+          } : {}) }];
+        }
+        if (command === "cancel_original_motion_job") {
+          const request = args?.request as Record<string, unknown>;
+          const prior = JSON.parse(sessionStorage.getItem("fixture-cancel-invokes") ?? "[]") as unknown[];
+          sessionStorage.setItem("fixture-cancel-invokes", JSON.stringify([...prior, request]));
+          const retainedKey = "motionwright:motion-cancel:v1:" + JSON.stringify([
+            request.project_id, request.generation, request.revision, request.root_request_id,
+          ]);
+          if (localStorage.getItem(retainedKey) !== request.attempt_id) throw Error("Dispatch was not fenced.");
+          if (result === "declined") throw {
+            ...request, kind: "motion_cancel_not_dispatched", message: "The cancellation was declined before dispatch.",
+          };
+          if (result === "lost") throw Error("IPC disconnected without an acknowledgement.");
+          sessionStorage.setItem("fixture-runtime-state", "cancel_requested");
+          return "requested";
+        }
+        if (command === "read_original_native_job_status") {
+          sessionStorage.setItem("fixture-status-invokes",
+            String(Number(sessionStorage.getItem("fixture-status-invokes") ?? "0") + 1));
+          return {
+            schema: "motionwright.v01-owner-native-status/1", job_ref: original.job_ref,
+            provider_state: "rendering", diagnostic: "original_native_job_status_read_only",
+            provider_generation_matches_original_start: true, source_authority_checked: true,
+            broker_observed: true, read_only: true,
+            native_result_verified: false, output_bytes_verified: false, automatic_retry_permitted: false,
+          };
+        }
+        sessionStorage.setItem("fixture-unexpected-command", command);
+        throw Error("Unexpected command");
+      }};
+    }, { initial: boot, original: job, result });
+    const openJobs = () => page.getByRole("button", { name: "Jobs", exact: true }).click();
+    const row = page.getByRole("row").filter({ hasText: job.job_ref });
+    const cancel = row.getByRole("button", { name: "Request render cancellation" });
+    await page.goto("/");
+    await openJobs();
+    await cancel.click();
+    if (result === "requested") {
+      await expect(row).toContainText("CANCEL REQUESTED");
+      await expect(row).not.toContainText("CANCELLED");
+      await expect(cancel).toHaveCount(0);
+      await page.evaluate(() => sessionStorage.setItem("fixture-runtime-state", "cancelled"));
+      await page.getByRole("button", { name: "Refresh production receipts" }).click();
+      await expect(row).toContainText("CANCELLED");
+    } else if (result === "lost") {
+      await expect(row).toContainText("Cancellation outcome is unknown");
+      await page.reload();
+      await openJobs();
+      await expect(cancel).toBeDisabled();
+      await page.evaluate(() => sessionStorage.setItem("fixture-runtime-state", "outcome_unknown"));
+      await page.getByRole("button", { name: "Refresh production receipts" }).click();
+      await row.getByRole("button", { name: "Check original native job status" }).click();
+      await expect(row.getByRole("status", { name: "Original native job status observation" })).toContainText("rendering");
+      await expect(row).toContainText("OUTCOME UNKNOWN");
+      await expect(cancel).toHaveCount(0);
+      expect(await page.evaluate(() => sessionStorage.getItem("fixture-status-invokes"))).toBe("1");
+    } else {
+      await expect(page.getByRole("alert")).toContainText("The cancellation was declined before dispatch.");
+      await expect(cancel).toBeEnabled();
+      await page.reload();
+      await openJobs();
+      await expect(cancel).toBeEnabled();
+    }
+    const calls = await page.evaluate(() => ({
+      cancel: JSON.parse(sessionStorage.getItem("fixture-cancel-invokes") ?? "[]"),
+      unexpected: sessionStorage.getItem("fixture-unexpected-command"),
+    }));
+    expect(calls.cancel).toEqual([{
+      project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision,
+      root_request_id: job.root_request_id, job_ref: job.job_ref, attempt_id: expect.any(String),
+    }]);
+    expect(calls.unexpected).toBe(null);
+  });
+}
+
 test("MLT closure uses the original saved job and fences an unconfirmed outcome", async ({ page }) => {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";

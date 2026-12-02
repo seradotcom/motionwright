@@ -77,10 +77,11 @@ use motionwright_native::{
     owner_reconciliation::{OwnerMotionStatusObservation, authorize_original_motion_status},
     production::{
         MltAvMasterEvidence, MltAvMasterRequest, MltCloseDisposition,
-        MltMultisegmentAvMasterRequest, MotionCanvasRenderEvidence, MotionCanvasWindowRequest,
-        MotionCanvasWindowSummary, NativeGraphRecipeClient, ProductionClient, ProductionConnection,
-        ProductionCoordinator, ProductionFontInvocationKind, ProductionFontStagingCustody,
-        ProductionFontStagingOwner, ProductionFontStagingScope, ProductionReceiptCustody,
+        MltMultisegmentAvMasterRequest, MotionCancelDisposition, MotionCanvasRenderEvidence,
+        MotionCanvasWindowRequest, MotionCanvasWindowSummary, NativeGraphRecipeClient,
+        ProductionClient, ProductionConnection, ProductionCoordinator,
+        ProductionFontInvocationKind, ProductionFontStagingCustody, ProductionFontStagingOwner,
+        ProductionFontStagingScope, ProductionReceiptCustody,
     },
 };
 use motionwright_service::{
@@ -1746,6 +1747,101 @@ async fn close_original_mlt_project(
             "generation": generation,
             "revision": revision,
             "root_request_id": selected,
+            "attempt_id": request.attempt_id,
+            "message": message,
+        })
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MotionCancelRequest {
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+    root_request_id: String,
+    job_ref: String,
+    attempt_id: Uuid,
+}
+
+#[tauri::command]
+async fn cancel_original_motion_job(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    request: MotionCancelRequest,
+) -> Result<MotionCancelDisposition, serde_json::Value> {
+    let result: Result<_, String> = async {
+        let MotionCancelRequest { project_id, generation, revision, .. } = request;
+        if request.attempt_id.is_nil()
+            || request.root_request_id.is_empty()
+            || request.root_request_id.len() > 256
+            || request.job_ref.is_empty()
+            || request.job_ref.len() > 512
+            || !request.job_ref.bytes().all(|byte| byte.is_ascii_graphic())
+        {
+            return Err("The original native job selection is invalid.".into());
+        }
+        let project = state.service.project(project_id).map_err(sanitized)?;
+        if project.generation != generation || project.revision != revision {
+            return Err("The project changed before cancellation. Reopen Jobs.".into());
+        }
+        let path = selected_connection_path(&state, project_id)?
+            .ok_or_else(|| "Select the original Semwright production connection first.".to_owned())?;
+        let worker_path = path.clone();
+        let stamp = project.stamp();
+        let start_request = request.root_request_id.clone();
+        let job_ref = request.job_ref.clone();
+        let service = state.service.clone();
+        let (coordinator, prepared, connection) =
+            desktop_owner::spawn_blocking(owner.worker_owner(), move || -> Result<_, String> {
+                let connection = ProductionConnection::load(&worker_path).map_err(sanitized)?;
+                let coordinator = ProductionCoordinator::new(service, connection.clone())
+                    .map_err(sanitized)?;
+                let prepared = coordinator
+                    .prepare_motion_cancel(project_id, &stamp, &start_request, &job_ref)
+                    .map_err(sanitized)?;
+                Ok((coordinator, prepared, connection))
+            }).await.map_err(|_| "The original job could not be read.".to_owned())??;
+
+        // Use the native owner window, after the exact original has been admitted
+        // for inspection. A cancelled dialog writes no dispatch or budget debit.
+        let suffix = &request.job_ref[request.job_ref.len().saturating_sub(12)..];
+        let question = format!(
+            "Request cancellation of the Motion Canvas job ending in {suffix} at revision r{revision}? The renderer may finish before cancellation is confirmed."
+        );
+        let approved = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+            confirm_local_owner(&window, "Cancel original render", question)
+        }).await.map_err(|_| "The cancellation confirmation did not complete.".to_owned())?;
+        if !approved {
+            return Err("The cancellation was declined before dispatch.".into());
+        }
+
+        coordinator.cancel_prepared_motion(prepared, || {
+            let deny = |_| semwright_native_sdk::Error::new(
+                semwright_native_sdk::ErrorCode::PermissionDenied,
+                "The local owner, saved project or production connection changed before cancellation.",
+            );
+            owner.begin_phase().map_err(deny)?;
+            checked_effect_scope(&state, project_id, generation, revision).map_err(deny)?;
+            if selected_connection_path(&state, project_id).map_err(deny)?.as_ref() != Some(&path)
+                || runtime_doctor::require_picked_cli_connection(&path, &project, &connection).is_err()
+            {
+                return Err(deny(String::new()));
+            }
+            Ok(())
+        }).await.map_err(sanitized)
+    }.await;
+    // The coordinator returns a disposition for every path after admission.
+    // Only this exact rejection lets the webview release its pending attempt.
+    result.map_err(|message| {
+        serde_json::json!({
+            "kind": "motion_cancel_not_dispatched",
+            "project_id": request.project_id,
+            "generation": request.generation,
+            "revision": request.revision,
+            "root_request_id": request.root_request_id,
+            "job_ref": request.job_ref,
             "attempt_id": request.attempt_id,
             "message": message,
         })
@@ -6032,6 +6128,7 @@ fn main() {
             mlt_cleanup_inventory,
             read_original_native_job_status,
             close_original_mlt_project,
+            cancel_original_motion_job,
             production_jobs_history,
             native_blender_product_source,
             prepare_blender_product_cycle,

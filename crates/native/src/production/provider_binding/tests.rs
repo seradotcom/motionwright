@@ -1576,6 +1576,172 @@ async fn audio_pair_completed_readback_slot_cannot_overwrite_or_repeat_observati
     assert_eq!(coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reopen() {
+    use super::super::{MotionCancelDisposition, sha256_file};
+    use motionwright_service::{
+        RootBudgetUnits, RootDispatchBudgetInput, RootOperationBudgetInput,
+    };
+    use motionwright_storage::ProductionReceiptInput;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    for (returned_job, expected) in [
+        ("original-job", MotionCancelDisposition::Requested),
+        ("foreign-job", MotionCancelDisposition::OutcomeUnknown),
+    ] {
+        let (temp, service, project, mut coordinator, _) = no_dispatch_fixture();
+        let connection = &mut coordinator.client.connection;
+        let counter = temp.path().join("cancel-invocations");
+        let mut mount = observation();
+        mount.value["data"]["mount"]["root"] = json!("output");
+        mount.value["data"]["mount"]["path"] = json!(&connection.output_root);
+        mount.value["data"]["mount"]["write"] = json!(true);
+        sync_original(&mut mount.value);
+        let mut cancel = completed(MOTION_CANCEL)["result"].clone();
+        cancel["data"]["result"]["data"] = json!({
+            "job_ref": returned_job,
+            "state": "rendering",
+            "error": null,
+            "artifact": null,
+        });
+        sync_original(&mut cancel);
+        let quote = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
+        fs::write(
+            &connection.executable,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$7\" >> {}\ncase \"$7\" in\n{} ) printf '%s\\n' {} ;;\n{} ) printf '%s\\n' {} ;;\n* ) exit 9 ;;\nesac\n",
+                quote(&counter.to_string_lossy()),
+                OBSERVE, quote(&mount.value["original_envelope"].to_string()),
+                EXECUTE, quote(&cancel["original_envelope"].to_string()),
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&connection.executable, fs::Permissions::from_mode(0o700)).unwrap();
+        connection.executable_sha256 = sha256_file(&connection.executable).unwrap();
+        let connection = connection.clone();
+        let stamp = project.stamp();
+        let root = service
+            .create_root_operation_budget(RootOperationBudgetInput {
+                project_id: project.id,
+                generation: project.generation,
+                revision: project.revision,
+                operation_key: "original-motion-root".into(),
+                limits: RootBudgetUnits {
+                    attempts: 2,
+                    render_frames: 1,
+                    output_bytes: 8 * 1024 * 1024,
+                    ..RootBudgetUnits::default()
+                },
+            })
+            .unwrap();
+        let mut start = ProductionReceiptInput {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            request_id: "original-motion-start".into(),
+            request_sha256: "a".repeat(64),
+            command: "driver.motion-canvas.render.start".into(),
+            stage: "dispatching".into(),
+            payload: json!({"connection": connection.identity().unwrap(), "mutation": true}),
+        };
+        service
+            .admit_root_operation_dispatch(RootDispatchBudgetInput {
+                root_id: root.root_id,
+                receipt: start.clone(),
+                units: RootBudgetUnits {
+                    attempts: 1,
+                    render_frames: 1,
+                    ..RootBudgetUnits::default()
+                },
+            })
+            .unwrap();
+        start.stage = "completed".into();
+        start.payload = json!({"result": {
+            "data":{"job_ref":"original-job","state":"rendering"},
+            "provenance_checked":true,
+            "execution":execution(PROVIDER, SourceKind::Driver, Some(9)),
+        }});
+        service.append_production_receipt(start).unwrap();
+        let prepare = |coordinator: &ProductionCoordinator| {
+            coordinator
+                .prepare_motion_cancel(project.id, &stamp, "original-motion-start", "original-job")
+                .unwrap()
+        };
+
+        // A revocation after observing the lease must not write the intent or
+        // send a cancellation, even though the source and root otherwise match.
+        let before = service.production_receipt_watermark(project.id).unwrap();
+        let denied = coordinator
+            .cancel_prepared_motion(prepare(&coordinator), || {
+                Err(Error::new(
+                    ErrorCode::PermissionDenied,
+                    "Revoked fixture owner",
+                ))
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(denied.code, ErrorCode::PermissionDenied);
+        assert_eq!(
+            service.production_receipt_watermark(project.id).unwrap(),
+            before
+        );
+        assert_eq!(
+            fs::read_to_string(&counter).unwrap(),
+            format!("{OBSERVE}\n")
+        );
+
+        let plan = prepare(&coordinator);
+        let duplicate = prepare(&coordinator);
+        let disposition = coordinator
+            .cancel_prepared_motion(plan, || Ok(()))
+            .await
+            .unwrap();
+        assert_eq!(disposition, expected);
+        let original_receipts = service.production_receipt_watermark(project.id).unwrap();
+        assert_eq!(original_receipts.count, before.count + 2);
+        let jobs = service.production_jobs(project.id, 4).unwrap();
+        assert_eq!(jobs[0].job_ref, "original-job");
+        assert_eq!(
+            jobs[0].state,
+            if expected == MotionCancelDisposition::Requested {
+                motionwright_service::ProductionJobState::CancelRequested
+            } else {
+                motionwright_service::ProductionJobState::OutcomeUnknown
+            }
+        );
+
+        drop(coordinator);
+        drop(service);
+        let reopened =
+            motionwright_service::StudioService::open(temp.path().join("studio.sqlite3")).unwrap();
+        let recovery = ProductionCoordinator::new(reopened.clone(), connection).unwrap();
+        assert_eq!(
+            recovery
+                .cancel_prepared_motion(duplicate, || panic!("effect must not be admitted twice"))
+                .await
+                .unwrap(),
+            MotionCancelDisposition::OutcomeUnknown
+        );
+        assert_eq!(
+            reopened.production_receipt_watermark(project.id).unwrap(),
+            original_receipts
+        );
+        assert_eq!(
+            reopened
+                .root_operation_budget(project.id, root.root_id)
+                .unwrap()
+                .spent
+                .attempts,
+            2
+        );
+        assert_eq!(
+            fs::read_to_string(counter).unwrap(),
+            format!("{OBSERVE}\n{OBSERVE}\n{EXECUTE}\n")
+        );
+    }
+}
+
 #[test]
 fn mlt_owner_close_requires_foreground_confirmation_on_both_broker_envelopes() {
     let mut mount = observation();
