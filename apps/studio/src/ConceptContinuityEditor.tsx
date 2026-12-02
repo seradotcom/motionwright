@@ -3,8 +3,11 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { conceptContinuity } from "./narrativeEditing";
 import type { ConceptAppearance, ConceptContinuity, Project } from "./types";
 
+export type CanvasConceptEntry = { appearanceId: string; onReturn: () => void };
+
 interface Props {
   project: Project;
+  canvasEntry?: CanvasConceptEntry;
   blocked: boolean;
   value: (key: string, fallback?: string) => string;
   authored: (key: string, text: string) => void;
@@ -17,11 +20,14 @@ function validText(text: string, maximum: number): boolean {
   return !!text.trim() && new TextEncoder().encode(text).length <= maximum && !/\p{Cc}/u.test(text);
 }
 
-export default function ConceptContinuityEditor({ project, blocked, value, authored, input, conflict, save }: Props) {
+export default function ConceptContinuityEditor({ project, canvasEntry, blocked, value, authored, input, conflict, save }: Props) {
   const saved = conceptContinuity(project);
-  const [conceptId, setConcept] = useState("");
-  const [sceneId, setScene] = useState("");
-  const [appearanceId, setAppearance] = useState("");
+  const enteredAppearance = saved.appearances.find(entry => entry.id === canvasEntry?.appearanceId);
+  const [conceptId, setConcept] = useState(() => enteredAppearance?.concept_id ?? "");
+  const [sceneId, setScene] = useState(() => enteredAppearance?.scene_id ?? "");
+  const [appearanceId, setAppearance] = useState(() => enteredAppearance?.id ?? "");
+  const canvasEntryAvailability = useRef<boolean | null>(null);
+  const canvasReturn = useRef<HTMLButtonElement>(null);
   const [linkVisit, setLinkVisit] = useState<{ appearanceId: string; launcher: HTMLButtonElement } | null>(null);
   const focusOpenedLink = useRef(false);
   const linksSummary = useRef<HTMLElement>(null);
@@ -55,6 +61,19 @@ export default function ConceptContinuityEditor({ project, blocked, value, autho
     && availableNodes.some(node => node.id === nodeId)
     && (appearance?.representation_id !== representationId || appearance?.node_id !== nodeId);
 
+  const editingAppearanceId = appearance?.id;
+  useLayoutEffect(() => {
+    if (!canvasEntry) return;
+    const wasAvailable = canvasEntryAvailability.current;
+    canvasEntryAvailability.current = Boolean(enteredAppearance);
+    const lostFocusWithLink = wasAvailable && !enteredAppearance && document.activeElement === document.body;
+    if (wasAvailable !== null && !lostFocusWithLink) return;
+    const target = enteredAppearance && editingAppearanceId === canvasEntry.appearanceId
+      ? (appearanceLocked ? appearanceHeading.current : representationSelect.current) ?? canvasReturn.current
+      : canvasReturn.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [canvasEntry, editingAppearanceId, enteredAppearance, appearanceLocked]);
   useLayoutEffect(() => {
     if (!focusOpenedLink.current || !linkVisit || linkVisit.appearanceId !== appearance?.id) return;
     focusOpenedLink.current = false;
@@ -87,6 +106,10 @@ export default function ConceptContinuityEditor({ project, blocked, value, autho
   return <fieldset className="concept-editor" aria-label="Concepts and representations">
     <legend>Concepts and representations</legend>
     <p>Link the same idea to different Canvas objects across scenes.</p>
+    {canvasEntry && !enteredAppearance && <div className="concept-canvas-entry">
+      <p role="status">This saved link is no longer available.</p>
+      <button type="button" className="button compact" ref={canvasReturn} onClick={canvasEntry.onReturn}>Back to Canvas</button>
+    </div>}
     {input("New concept meaning", "concept.new.meaning")}
     <button type="button" className="button compact" disabled={blocked || !validText(newMeaning, 1024)} onClick={() => {
       const next = { id: crypto.randomUUID(), meaning: newMeaning };
@@ -145,6 +168,9 @@ export default function ConceptContinuityEditor({ project, blocked, value, autho
       </details>}
       {scene && representations.length > 0 && <fieldset className="concept-appearance-form">
         <legend ref={appearanceHeading} tabIndex={-1}>Scene appearance</legend>
+        {canvasEntry && enteredAppearance && <div className="concept-canvas-entry">
+          <button type="button" className="button compact" ref={canvasReturn} onClick={canvasEntry.onReturn}>Back to Canvas</button>
+        </div>}
         {linkVisit && <button type="button" className="button compact" onClick={returnToSavedLinks}>Back to saved links</button>}
         <label>Appearance scene<select aria-label="Appearance scene" value={scene.id} onChange={event => {
           setScene(event.target.value);

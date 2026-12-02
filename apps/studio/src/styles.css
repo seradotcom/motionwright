@@ -2957,6 +2957,9 @@ select:focus {
 .concept-details[open] > summary svg { transform: rotate(90deg); }
 .concept-details summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .concept-details code { display: block; padding-block-end: 6px; }
+.concept-canvas-entry { display: grid; justify-items: start; gap: 6px; margin-block: 6px; }
+.concept-canvas-entry p { margin: 0; color: var(--muted); }
+.concept-canvas-entry .button.compact { min-block-size: 44px; }
 .concept-appearances { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .concept-appearances li {
   display: grid; gap: 6px; justify-items: start; min-inline-size: 0; padding: 9px 11px;
@@ -5231,6 +5234,10 @@ select:focus {
   align-items: start;
   background: color-mix(in srgb, var(--surface-1) 90%, #7a3030 10%);
 }
+
+.canvas-concept-notice { display: grid; gap: 7px; min-inline-size: 0; }
+.canvas-concept-notice p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.canvas-concept-notice .button.compact { justify-self: start; min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
 
 .destructive-section > span {
   color: var(--dim);

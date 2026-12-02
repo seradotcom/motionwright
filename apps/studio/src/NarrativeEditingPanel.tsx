@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { bootstrap, projectHistory } from "./api";
-import ConceptContinuityEditor from "./ConceptContinuityEditor";
+import ConceptContinuityEditor, { type CanvasConceptEntry } from "./ConceptContinuityEditor";
 import { asEditorialChange, assessEditorialPreferences, editorialTime, inspectEditorialReorder, narrativeEditChange,
   narrativeEditingScope, narrativeEditingState, parseEditorialDuration, sameEditorialValue } from "./narrativeEditing";
 import type { NarrativeEdit, NarrativeEditingChange, NarrativeTimingProposal } from "./narrativeEditing";
@@ -11,7 +11,7 @@ import { acknowledgeEditorialSubmission, adoptEditorialFile, compareEditorialFie
 import type { EditorialDraft, EditorialOutcomeReview, EditorialOutcomeTransport, EditorialSession } from "./narrativeEditingDraft";
 import type { Change, Project } from "./types";
 
-type Props = { project: Project; commit: (change: Change) => Promise<Project>; outcomeTransport?: EditorialOutcomeTransport };
+type Props = { project: Project; commit: (change: Change) => Promise<Project>; outcomeTransport?: EditorialOutcomeTransport; canvasConcept?: CanvasConceptEntry };
 type Live = EditorialSession & { inFlight: boolean; error: string | null; backupError: string | null; notice: string | null; notify?: () => void };
 const liveEditors = new Map<string, Live>();
 const transport: EditorialOutcomeTransport = { readProject: async id => {
@@ -48,7 +48,7 @@ function backup(session: Live): boolean {
 export default function NarrativeEditingPanel(props: Props) {
   return <EditorialOwner key={narrativeEditingScope(props.project)} {...props} />;
 }
-function EditorialOwner({ project, commit, outcomeTransport = transport }: Props) {
+function EditorialOwner({ project, commit, outcomeTransport = transport, canvasConcept }: Props) {
   const [session] = useState(() => getSession(project)), [, redraw] = useState(0);
   const projectRef = useRef(project), mounted = useRef(true); projectRef.current = project;
   const [selectedBeat, setSelectedBeat] = useState(project.narrative.beats[0]?.id ?? "");
@@ -234,7 +234,7 @@ function EditorialOwner({ project, commit, outcomeTransport = transport }: Props
         {reviewReady && <p>The next save is a new explicit operation. The original UNKNOWN record remains retained.</p>}
       </>}
     </section>}
-    <ConceptContinuityEditor project={project} blocked={blocked} value={value} authored={authored}
+    <ConceptContinuityEditor project={project} canvasEntry={canvasConcept} blocked={blocked} value={value} authored={authored}
       input={input} conflict={conflict} save={(continuity, fields) => edit({ kind: "set_concept_continuity", continuity }, fields)} />
     <fieldset><legend>Ordered editorial beats</legend>
       <ol>{ordered.map((id, index) => { const beat = project.narrative.beats.find(beat => beat.id === id); return <li key={id}>
