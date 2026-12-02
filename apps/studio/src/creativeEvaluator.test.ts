@@ -193,3 +193,28 @@ describe("independent versions of evaluator data", () => {
     expect(() => validateEvaluator(mislabeled)).toThrow(/supported criterion/);
   });
 });
+
+describe("motion advisory intervals", () => {
+  const key = (num: string, den: string, value: number, interpolation: "linear" | "hold" = "linear") =>
+    ({ at: { num, den }, property: "x" as const, value, interpolation });
+
+  it("does not report a constant override at the first scene instant as motion", () => {
+    const scene = project().scenes[0];
+    scene.nodes[0].keyframes = [key("0", "1", 400)];
+    expect(observeStyleAdvisories(scene)).toEqual([]);
+  });
+
+  it("keeps the rational interval of late interpolation and starts held changes at their keyframe", () => {
+    const scene = project().scenes[0];
+    scene.duration = { num: "6", den: "1" };
+    const [moving, stepped] = scene.nodes;
+    moving.keyframes = [key("0", "1", 400), key("11", "2", 550), key("7", "2", 400), key("9", "2", 500)];
+    stepped.keyframes = [key("5", "2", 510, "hold"), key("4", "1", 510, "hold")];
+    expect(observeStyleAdvisories(scene).map(({ source_node_ids, interval_start, interval_end }) =>
+      [source_node_ids, interval_start, interval_end]
+    )).toEqual([
+      [[moving.id], { num: "7", den: "2" }, { num: "11", den: "2" }],
+      [[stepped.id], { num: "5", den: "2" }, { num: "4", den: "1" }],
+    ]);
+  });
+});

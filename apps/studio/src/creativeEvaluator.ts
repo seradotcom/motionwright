@@ -3,7 +3,8 @@
  * with a human editor's aesthetic, legal, or creative approval.
  */
 import { emptyProductionDesign, sameValue } from "./creativeProduction";
-import type { Project, Scene, Change, RationalTime } from "./types";
+import { motionProperties } from "./canvasMotion";
+import type { CanvasNode, Project, Scene, Change, RationalTime } from "./types";
 
 export const EVALUATOR_SCHEMA="motionwright.creative-evaluator/1";
 export const REPORT_SCHEMA="motionwright.creative-evaluation/1";
@@ -274,27 +275,44 @@ export function observeStyleAdvisories(scene:Scene):CreativeStyleAdvisory[]{
       visible.length+" visible project-pixel bounds have baseline overdraw index "+index.toFixed(2)+
         "; animation and rendered pixels were not measured.",
       "Inspect hierarchy and overlaps; simplify competing visible objects where appropriate."));
-  const compare=(left:RationalTime,right:RationalTime)=>{
-    const difference=BigInt(left.num)*BigInt(right.den)-BigInt(right.num)*BigInt(left.den);
-    return difference<0n?-1:difference>0n?1:0;
-  };
   for(const node of scene.nodes){
     if(result.length>=32)break;
-    const original:Record<string,number>={
-      x:node.x,y:node.y,width:node.width,height:node.height,
-      rotation_deg:node.rotation_deg,opacity:node.opacity,
-    };
-    const changed=node.keyframes.filter(keyframe=>
-      Math.abs(keyframe.value-original[keyframe.property])>0.0001);
-    if(!changed.length)continue;
-    const end=changed.map(keyframe=>keyframe.at).filter(at=>compare(at,start)>0)
-      .sort(compare)[0]??scene.duration;
-    result.push(make("motion_purpose",[node.id],
-      "A saved node animates an authored property, but the creative purpose of that motion is not machine-verifiable.",
-      "Review its timed narrative purpose; explain the motion or remove redundant keyframes.",end));
+    const window = authoredMotionReviewWindow(node, scene.duration);
+    if (!window) continue;
+    result.push({
+      ...make("motion_purpose", [node.id],
+        "This authored window contains property changes. A held change starts at its keyframe. Creative purpose requires human review.",
+        "Review the changes in context; explain their narrative purpose or remove redundant motion.", window.end),
+      interval_start: window.start,
+    });
   }
   return result;
 }
+
+function authoredMotionReviewWindow(node: CanvasNode, duration: RationalTime) {
+  let window: { start: RationalTime; end: RationalTime } | undefined;
+  for (const property of motionProperties) {
+    const keys = node.keyframes.filter(key => key.property === property)
+      .sort((left, right) => beforeTime(left.at, right.at) ? -1 : beforeTime(right.at, left.at) ? 1 : 0);
+    let previousTime: RationalTime = { num: "0", den: "1" };
+    let previousValue = node[property];
+    for (const [index, key] of keys.entries()) {
+      if (beforeTime(previousTime, key.at) && Math.abs(key.value - previousValue) > 0.0001) {
+        const held = key.interpolation === "hold";
+        const start = held ? key.at : previousTime;
+        const end = held ? keys[index + 1]?.at ?? duration : key.at;
+        window = window ? {
+          start: beforeTime(start, window.start) ? start : window.start,
+          end: beforeTime(window.end, end) ? end : window.end,
+        } : { start, end };
+      }
+      previousTime = key.at;
+      previousValue = key.value;
+    }
+  }
+  return window;
+}
+
 function validAdvisoryTime(time:unknown):time is RationalTime{
   if(!time||typeof time!=="object"||Array.isArray(time))return false;
   const value=time as RationalTime;

@@ -596,43 +596,61 @@ pub fn observe_style_advisories(scene: &Scene) -> Vec<CreativeStyleAdvisory> {
         if result.len() >= 32 {
             break;
         }
-        let changed = node
-            .keyframes
-            .iter()
-            .filter(|keyframe| {
-                let baseline = match keyframe.property {
-                    MotionProperty::X => node.x,
-                    MotionProperty::Y => node.y,
-                    MotionProperty::Width => node.width,
-                    MotionProperty::Height => node.height,
-                    MotionProperty::RotationDeg => node.rotation_deg,
-                    MotionProperty::Opacity => node.opacity,
-                };
-                (keyframe.value - baseline).abs() > 0.0001
-            })
-            .collect::<Vec<_>>();
-        if changed.is_empty() {
+        let Some((start, end)) = authored_motion_review_window(node, scene.duration) else {
             continue;
-        }
-        let end = changed
-            .iter()
-            .map(|keyframe| keyframe.at)
-            .filter(|time| *time > RationalTime::ZERO)
-            .min()
-            .unwrap_or(scene.duration);
+        };
         result.push(CreativeStyleAdvisory {
             kind: CreativeStyleKind::MotionPurpose,
             scene_id: scene.id,
-            interval_start: RationalTime::ZERO,
+            interval_start: start,
             interval_end: end,
             source_node_ids: vec![node.id],
-            rationale: "A saved node animates an authored property, but the creative purpose of that motion is not machine-verifiable.".into(),
-            suggested_action: "Review its timed narrative purpose; explain the motion or remove redundant keyframes.".into(),
+            rationale: "This authored window contains property changes. A held change starts at its keyframe. Creative purpose requires human review.".into(),
+            suggested_action: "Review the changes in context; explain their narrative purpose or remove redundant motion.".into(),
             human_review_required: true,
         });
     }
     result
 }
+
+fn authored_motion_review_window(
+    node: &CanvasNode,
+    duration: RationalTime,
+) -> Option<(RationalTime, RationalTime)> {
+    let mut ordered = node.keyframes.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|key| (key.property, key.at));
+    let mut window = None::<(RationalTime, RationalTime)>;
+    for keys in ordered.chunk_by(|left, right| left.property == right.property) {
+        let mut previous_time = RationalTime::ZERO;
+        let mut previous_value = match keys[0].property {
+            MotionProperty::X => node.x,
+            MotionProperty::Y => node.y,
+            MotionProperty::Width => node.width,
+            MotionProperty::Height => node.height,
+            MotionProperty::RotationDeg => node.rotation_deg,
+            MotionProperty::Opacity => node.opacity,
+        };
+        for (index, key) in keys.iter().enumerate() {
+            if key.at > previous_time && (key.value - previous_value).abs() > 0.0001 {
+                // A held change takes effect at its own keyframe. Include the
+                // following authored segment as review context for the jump.
+                let (start, end) = if key.interpolation == MotionInterpolation::Hold {
+                    (key.at, keys.get(index + 1).map_or(duration, |next| next.at))
+                } else {
+                    (previous_time, key.at)
+                };
+                window = Some(match window {
+                    Some((first, last)) => (first.min(start), last.max(end)),
+                    None => (start, end),
+                });
+            }
+            previous_time = key.at;
+            previous_value = key.value;
+        }
+    }
+    window
+}
+
 pub fn observe(scene: &Scene, criterion: &CreativeCriterion) -> CriterionObservation {
     let (outcome, explanation) = match criterion {
         CreativeCriterion::MinimumNodes { minimum, .. } => {
