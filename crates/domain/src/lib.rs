@@ -1836,9 +1836,7 @@ impl Project {
                         "scene destination index is out of bounds".into(),
                     ));
                 }
-                let scene = self.scenes.remove(from);
-                self.scenes.insert(*to_index, scene);
-                self.reflow_scene_starts()?;
+                scene_timing_guard::move_scene_in_saved_clock(&mut self.scenes, from, *to_index)?;
             }
             Change::UpdateSceneObjective {
                 scene_id,
@@ -3138,17 +3136,6 @@ impl Project {
                         .into(),
                 ));
             }
-        }
-        Ok(())
-    }
-
-    fn reflow_scene_starts(&mut self) -> Result<()> {
-        let mut cursor = RationalTime::ZERO;
-        for scene in &mut self.scenes {
-            scene.start = cursor;
-            cursor = cursor
-                .checked_add(scene.duration)
-                .map_err(|error| DomainError::Invalid(format!("scene time overflow: {error}")))?;
         }
         Ok(())
     }

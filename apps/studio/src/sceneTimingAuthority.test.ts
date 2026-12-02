@@ -63,6 +63,30 @@ describe("general scene timing respects affected resource authority", () => {
     expect(locked).toEqual(before);
   });
 
+  it("reorders only the affected slots and preserves gaps on the saved clock", async () => {
+    let project = original();
+    const [prefix, left, right, suffix] = project.scenes;
+    prefix.start = {num:"1",den:"2"};
+    left.start = {num:"9",den:"1"};
+    right.start = {num:"41",den:"2"};
+    suffix.start = {num:"34",den:"1"};
+    for (const id of [prefix.id,suffix.id]) {
+      project = await applyChange(project,{type:"set_lock",resource:"scene:"+id,kind:"timing",note:"Keep adjacent scope"});
+    }
+    const before = structuredClone(project);
+    const saved = await applyChange(project,{type:"move_scene",scene_id:left.id,to_index:2});
+    expect(saved.scenes).toEqual([
+      before.scenes[0],
+      {...before.scenes[2],start:{num:"9",den:"1"}},
+      {...before.scenes[1],start:{num:"47",den:"2"}},
+      before.scenes[3],
+    ]);
+    expect(saved.locks).toEqual(before.locks);
+    expect(project).toEqual(before);
+    const restored = await applyChange(saved,{type:"move_scene",scene_id:left.id,to_index:1});
+    expect(restored.scenes).toEqual(before.scenes);
+  });
+
   it("appends a scene at the exact saved end after a fractional gap", async () => {
     const project = original();
     const last = project.scenes.at(-1)!;

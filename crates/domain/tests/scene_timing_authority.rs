@@ -190,6 +190,64 @@ fn unchanged_locked_suffix_allows_an_earlier_reorder() {
 }
 
 #[test]
+fn reorder_preserves_rational_gaps_and_unchanged_locked_neighbors() {
+    let mut project = project();
+    project
+        .apply_change(&Change::AddScene {
+            name: "D".into(),
+            objective: "A protected closing scene".into(),
+            duration_seconds: 8,
+        })
+        .unwrap();
+    for (scene, start) in
+        project
+            .scenes
+            .iter_mut()
+            .zip([time(1, 2), time(9, 1), time(41, 2), time(34, 1)])
+    {
+        scene.start = start;
+    }
+    for id in [project.scenes[0].id, project.scenes[3].id] {
+        project
+            .apply_change(&Change::SetLock {
+                resource: format!("scene:{id}"),
+                kind: LockKind::Timing,
+                note: "Keep adjacent scope".into(),
+            })
+            .unwrap();
+    }
+    let before = project.clone();
+    let moved = before.scenes[1].id;
+    project
+        .apply_change(&Change::MoveScene {
+            scene_id: moved,
+            to_index: 2,
+        })
+        .unwrap();
+    for (scene, index, start) in [
+        (0, 0, time(1, 2)),
+        (1, 2, time(9, 1)),
+        (2, 1, time(47, 2)),
+        (3, 3, time(34, 1)),
+    ] {
+        let mut original = before.scenes[index].clone();
+        original.start = start;
+        assert_eq!(project.scenes[scene], original);
+    }
+    assert_eq!(project.locks, before.locks);
+    let mut reopened: Project =
+        serde_json::from_slice(&serde_json::to_vec(&project).unwrap()).unwrap();
+    reopened.validate().unwrap();
+    reopened
+        .apply_change(&Change::MoveScene {
+            scene_id: moved,
+            to_index: 1,
+        })
+        .unwrap();
+    assert_eq!(reopened.scenes, before.scenes);
+}
+
+#[test]
 fn fractional_duration_and_reorder_keep_exact_starts() {
     let mut project = project();
     project
