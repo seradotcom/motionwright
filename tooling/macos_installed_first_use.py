@@ -147,6 +147,51 @@ def is_attached_child(ax, child, parent, process):
     return reported_parent is not None and ax.equal(reported_parent, parent)
 
 
+def diagnostic_attached_group(ax, root, process, deadline):
+    """Count roles and exact fixed labels without turning a remote node into a target."""
+    max_nodes, max_depth = 48, 8
+    roles = {"AXGroup", "AXWebArea", "AXScrollArea", "AXHeading", "AXStaticText",
+             "AXButton", "AXWindow", "AXUnknown"}
+    result = {
+        "roles": {},
+        "exact_project_heading_observed": False,
+        "exact_saved_project_button_observed": False,
+        "exact_library_button_observed": False,
+        "refused_edges": 0,
+        "budget_reached": False,
+    }
+    queue = [(root, 0, None)]
+    for element, depth, parent_role in queue:
+        if time.monotonic() >= deadline:
+            result["budget_reached"] = True
+            break
+        role = ax.text(element, "AXRole")
+        bucket = role if role in roles else "other"
+        result["roles"][bucket] = result["roles"].get(bucket, 0) + 1
+        if role in {"AXHeading", "AXButton"}:
+            labels = {ax.text(element, key) for key in ("AXTitle", "AXDescription", "AXValue")}
+            if role == "AXHeading":
+                result["exact_project_heading_observed"] |= PROJECT_TITLE in labels
+            else:
+                result["exact_saved_project_button_observed"] |= f"Open {PROJECT_TITLE}" in labels
+                result["exact_library_button_observed"] |= "Open project library" in labels
+        elif role == "AXStaticText" and parent_role == "AXHeading":
+            result["exact_project_heading_observed"] |= ax.text(element, "AXValue") == PROJECT_TITLE
+
+        if depth >= max_depth or time.monotonic() >= deadline:
+            result["budget_reached"] = True
+            continue
+        for child in ax.children(element):
+            if len(queue) >= max_nodes or time.monotonic() >= deadline:
+                result["budget_reached"] = True
+                break
+            if is_attached_child(ax, child, element, process):
+                queue.append((child, depth + 1, role))
+            else:
+                result["refused_edges"] += 1
+    return result
+
+
 def controls(ui, name, role, observation=None, *, inspect_boundary=False, read_attached_heading=False):
     ax = ui.ax
     read_attached_heading = read_attached_heading and role == "AXHeading"
@@ -190,13 +235,17 @@ def controls(ui, name, role, observation=None, *, inspect_boundary=False, read_a
                     inspect = inspect_boundary and "foreign_boundary" not in details
                     if inspect or read_attached_heading:
                         boundary = boundary_observation(ax, child, element, window)
+                        linked = (boundary["parent_matches"] and boundary["window_matches"]
+                                  and boundary["top_level_matches"])
                         if inspect:
                             details["foreign_boundary"] = boundary
+                            if linked and boundary["role"] == "AXGroup":
+                                details["attached_group_diagnostic"] = diagnostic_attached_group(
+                                    ax, child, process, deadline,
+                                )
                         # WebKit can present the saved view across a process boundary.
                         # Read only within the branch linked back to this owned window.
-                        if (read_attached_heading and boundary["role"] in {"AXGroup", "AXWebArea"}
-                                and boundary["parent_matches"] and boundary["window_matches"]
-                                and boundary["top_level_matches"]):
+                        if read_attached_heading and linked and boundary["role"] in {"AXGroup", "AXWebArea"}:
                             queue.append((child, depth + 1, process, False))
         if element_role != role or (attached_process is not None and not in_web_area):
             continue
@@ -262,11 +311,14 @@ def observe_cold_reopen(ui, guard, result):
         )
     except TimeoutError:
         if observation.get("foreign_child"):
-            guard()
-            ui.ax.next_snapshot()
             details = result["cold_timeout_ax"] = {}
-            # The diagnostic snapshot collects fixed fields at the first foreign edge.
-            controls(ui, PROJECT_TITLE, "AXHeading", details, inspect_boundary=True)
+            try:
+                guard()
+                ui.ax.next_snapshot()
+                controls(ui, PROJECT_TITLE, "AXHeading", details, inspect_boundary=True)
+                guard()
+            except (ValueError, OSError, TimeoutError, subprocess.SubprocessError):
+                result["cold_timeout_ax"] = {"diagnostic_unavailable": True}
         raise
 
     result["cold_entry"] = entry

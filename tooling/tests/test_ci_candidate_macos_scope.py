@@ -269,8 +269,82 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
                     relations[key] = original
         attributes[("web", "AXRole")] = "AXGroup"
         self.assertIsNone(first_use.cold_entry(ui, {}))
+        diagnostic = {}
+        self.assertIsNone(first_use.controls(
+            ui, "Motion study", "AXHeading", diagnostic, inspect_boundary=True,
+        ))
+        self.assertEqual(diagnostic["attached_group_diagnostic"], {
+            "roles": {"AXGroup": 2, "AXHeading": 1, "AXButton": 1, "AXStaticText": 1},
+            "exact_project_heading_observed": True,
+            "exact_saved_project_button_observed": False,
+            "exact_library_button_observed": True,
+            "refused_edges": 0,
+            "budget_reached": False,
+        })
+        relations[("heading", "AXParent")] = "unrelated"
+        self.assertIsNone(first_use.controls(
+            ui, "Motion study", "AXHeading", diagnostic, inspect_boundary=True,
+        ))
+        self.assertFalse(diagnostic["attached_group_diagnostic"]["exact_project_heading_observed"])
+        self.assertEqual(diagnostic["attached_group_diagnostic"]["refused_edges"], 1)
+        relations[("group", "AXWindow")] = "unrelated"
+        diagnostic = {}
+        self.assertIsNone(first_use.controls(
+            ui, "Motion study", "AXHeading", diagnostic, inspect_boundary=True,
+        ))
+        self.assertNotIn("attached_group_diagnostic", diagnostic)
         ax.actions.assert_not_called()
         ax.perform.assert_not_called()
+
+    def test_attached_group_diagnostic_uses_bounded_buckets_and_refuses_a_second_pid(self) -> None:
+        import sys
+        from unittest.mock import Mock
+
+        sys.path.insert(0, str(ROOT / "tooling"))
+        from macos_installed_first_use import diagnostic_attached_group
+
+        ax = Mock()
+        ax.element_pid.side_effect = lambda element: 3 if element == "foreign" else 2
+        ax.equal.side_effect = lambda left, right: left == right
+        ax.value.return_value = "group"
+        ax.children.side_effect = lambda element: (
+            ("foreign", *(f"child-{index}" for index in range(80))) if element == "group" else ()
+        )
+        ax.text.side_effect = lambda element, key: (
+            ("AXGroup" if element == "group" else "other role with arbitrary text")
+            if key == "AXRole" else ""
+        )
+
+        self.assertEqual(diagnostic_attached_group(ax, "group", 2, float("inf")), {
+            "roles": {"AXGroup": 1, "other": 47},
+            "exact_project_heading_observed": False,
+            "exact_saved_project_button_observed": False,
+            "exact_library_button_observed": False,
+            "refused_edges": 1,
+            "budget_reached": True,
+        })
+        ax.actions.assert_not_called()
+        ax.perform.assert_not_called()
+
+    def test_cold_timeout_keeps_its_result_when_group_diagnostics_are_unavailable(self) -> None:
+        import sys
+        from unittest.mock import Mock
+
+        sys.path.insert(0, str(ROOT / "tooling"))
+        from macos_installed_first_use import observe_cold_reopen
+
+        ui = Mock()
+        result = {}
+        def timeout(_lookup, _description):
+            result["cold_library_ax"]["foreign_child"] = True
+            raise TimeoutError("original cold entry")
+        ui.await_target.side_effect = timeout
+        ui.ax.next_snapshot.side_effect = ValueError("snapshot became unavailable")
+        with self.assertRaisesRegex(TimeoutError, "original cold entry"):
+            observe_cold_reopen(ui, Mock(), result)
+        self.assertEqual(result["cold_phase"], "find_entry")
+        self.assertEqual(result["cold_timeout_ax"], {"diagnostic_unavailable": True})
+        ui.ax.perform.assert_not_called()
 
     def test_cold_saved_button_is_reused_only_while_owned(self) -> None:
         import sys
