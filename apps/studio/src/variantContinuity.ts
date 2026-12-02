@@ -2,6 +2,7 @@
  * Editing and saving variants still use the canonical Semwright Native SDK.
  */
 import { inspectCaptionReadability, type CaptionReadabilityReport } from "./captionReadability";
+import { protectedNarrativeCutFindings } from "./narrativeEditing";
 import type { DeliverableProfile, Project, RationalTime, Scene } from "./types";
 
 export type ContinuitySeverity = "block" | "review";
@@ -171,9 +172,16 @@ export function inspectVariantContinuity(
       }
     }
   }
-  if(project.narrative.protected_sections.length)
-    flag("UNMAPPED_PROTECTED_BEATS","review",
-      "Protected narrative beats have no scene mapping in this document schema; a human must review their inclusion.");
+  for (const {beatId, kind} of protectedNarrativeCutFindings(project.narrative, profile.included_scene_ids)) {
+    const label = project.narrative.beats.find(beat => beat.id === beatId)?.label ?? beatId;
+    if (kind === "omitted") {
+      flag("PROTECTED_BEAT_OMITTED", "block", `The cut omits every scene bound to protected beat “${label}”.`);
+    } else if (kind === "partial") {
+      flag("PROTECTED_BEAT_PARTIAL", "review", `The cut retains only some realizations of protected beat “${label}”. Review continuity.`);
+    } else {
+      flag("UNMAPPED_PROTECTED_BEATS", "review", `Protected beat “${label}” has no authored scene binding. Review its inclusion.`);
+    }
+  }
   const verdict:VariantContinuityReview["verdict"]=
     findings.some(f=>f.severity==="block")?"STRUCTURAL_BLOCKERS":
     findings.some(f=>f.severity==="review")?"EDITOR_REVIEW_REQUIRED":"NO_AUTOMATED_FLAGS";

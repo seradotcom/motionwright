@@ -701,6 +701,16 @@ impl Project {
                         self.ensure_delivery_profile_unlocked(profile_id)?;
                     }
                 }
+                let target_profiles: BTreeMap<_, _> = target
+                    .deliverables
+                    .iter()
+                    .map(|profile| (profile.id, profile))
+                    .collect();
+                for profile in &merged.deliverables {
+                    if target_profiles.get(&profile.id).copied() != Some(profile) {
+                        crate::validate_protected_narrative_cut(&merged.narrative, profile)?;
+                    }
+                }
                 merged.validate(&self.assets)?;
                 self.save_active_workspace()?;
                 self.restore_branch_state(&merged);

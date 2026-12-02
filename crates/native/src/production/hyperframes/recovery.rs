@@ -156,9 +156,11 @@ fn original_start(
     {
         return Err(uncertain());
     }
-    let source =
-        crate::hyperframes::compile_hyperframes_source(&original.project, original.deliverable_id)?
-            .inventory();
+    let source = crate::hyperframes::rebuild_saved_hyperframes_source(
+        &original.project,
+        original.deliverable_id,
+    )?
+    .inventory();
     let job = original_job_id(original, &source);
     let start = completed(
         service,
