@@ -5,9 +5,9 @@ use motionwright_service::StudioService;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{File, OpenOptions},
+    fs::File,
     io::{self, Read, Seek, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 use uuid::Uuid;
 
@@ -59,38 +59,14 @@ pub fn export_caption_sidecar(
     let sidecar =
         caption_sidecar(&project, request.profile_id).map_err(|error| error.to_string())?;
     let destination = absolute_caption_path(&request.path, sidecar.format)?;
-    let parent = destination
-        .parent()
-        .ok_or_else(|| "Caption export destination has no parent directory.".to_string())?;
-    if !parent.is_dir() {
-        return Err("Caption export directory must already exist.".into());
-    }
-    let mut file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&destination)
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::AlreadyExists {
-                "Caption export destination already exists; Motionwright will not overwrite it."
-                    .to_string()
-            } else {
-                "Motionwright could not create the caption sidecar.".to_string()
-            }
-        })?;
-    file.write_all(sidecar.body.as_bytes()).map_err(|_| {
-        "The caption sidecar could not be fully written. A file may exist at the chosen destination; inspect it before another export."
-            .to_string()
-    })?;
-    file.sync_all().map_err(|_| {
-        "The caption sidecar could not be finalized. A file may exist at the chosen destination; inspect it before another export."
-            .to_string()
-    })?;
-    // Read through the same open file so a second path lookup cannot substitute
-    // a different file for the one created by this request.
-    let sidecar_sha256 = read_written_sidecar(&mut file, sidecar.body.as_bytes()).map_err(|_| {
-        "The caption sidecar could not be verified. A file may exist at the chosen destination; inspect it before another export."
-            .to_string()
+    let sidecar_sha256 = publish_caption_with(&destination, |file| {
+        file.write_all(sidecar.body.as_bytes())
+            .map_err(|_| "The caption sidecar could not be fully written.".to_string())?;
+        file.sync_all()
+            .map_err(|_| "The caption sidecar could not be finalized.".to_string())?;
+        // Verify the opened staging file before its final name is published.
+        read_written_sidecar(file, sidecar.body.as_bytes())
+            .map_err(|_| "The caption sidecar could not be verified.".to_string())
     })?;
     // A later edit cannot invalidate an already written historical sidecar or
     // justify deleting it. Return its exact source even if rechecking fails.
@@ -108,6 +84,32 @@ pub fn export_caption_sidecar(
         sidecar_sha256,
         source_current,
     })
+}
+
+fn publish_caption_with(
+    destination: &Path,
+    write_and_verify: impl FnOnce(&mut File) -> Result<String, String>,
+) -> Result<String, String> {
+    let parent = destination
+        .parent()
+        .ok_or("Caption export destination has no parent directory.")?;
+    if !parent.is_dir() {
+        return Err("Caption export directory must already exist.".into());
+    }
+    let mut staged = tempfile::Builder::new()
+        .prefix(".motionwright-caption-")
+        .tempfile_in(parent)
+        .map_err(|_| "Motionwright could not prepare the caption sidecar.")?;
+    let digest = write_and_verify(staged.as_file_mut())?;
+    staged.persist_noclobber(destination).map_err(|error| {
+        if error.error.kind() == io::ErrorKind::AlreadyExists {
+            "Caption export destination already exists; Motionwright will not overwrite it."
+        } else {
+            "Motionwright could not publish the caption sidecar."
+        }
+        .to_string()
+    })?;
+    Ok(digest)
 }
 
 fn read_written_sidecar(file: &mut File, expected: &[u8]) -> io::Result<String> {
@@ -163,6 +165,43 @@ fn absolute_caption_path(value: &str, format: CaptionFormat) -> Result<PathBuf, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_caption_write_leaves_no_final_sidecar() {
+        let root = tempfile::tempdir().unwrap();
+        let destination = root.path().join("captions.vtt");
+        let failure = publish_caption_with(&destination, |file| {
+            file.write_all(b"WEBVTT\n\npartial cue").unwrap();
+            Err("Controlled write failure".to_owned())
+        });
+        assert_eq!(failure.unwrap_err(), "Controlled write failure");
+        assert!(!destination.exists(), "Partial captions were published");
+        assert_eq!(root.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn verified_caption_publication_preserves_an_occupied_destination() {
+        let root = tempfile::tempdir().unwrap();
+        let destination = root.path().join("captions.srt");
+        let expected = b"1\n00:00:00,000 --> 00:00:01,000\nExample\n";
+        let digest = publish_caption_with(&destination, |file| {
+            assert!(!destination.exists());
+            file.write_all(expected).unwrap();
+            file.sync_all().unwrap();
+            Ok(read_written_sidecar(file, expected).unwrap())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&destination).unwrap(), expected);
+        assert_eq!(digest, format!("{:x}", Sha256::digest(expected)));
+
+        let result = publish_caption_with(&destination, |file| {
+            file.write_all(b"replacement").unwrap();
+            Ok(read_written_sidecar(file, b"replacement").unwrap())
+        });
+        assert!(result.unwrap_err().contains("will not overwrite"));
+        assert_eq!(std::fs::read(&destination).unwrap(), expected);
+        assert_eq!(root.path().read_dir().unwrap().count(), 1);
+    }
 
     #[test]
     fn reads_the_written_caption_sidecar_before_confirming_its_digest() {

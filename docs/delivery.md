@@ -41,7 +41,7 @@ The desktop application can write WebVTT and SubRip sidecars from the selected p
 - UNKNOWN alignment blocks export instead of becoming invented timecodes;
 - rational timestamps are converted to milliseconds without floating-point time arithmetic;
 - the destination must be absolute and its parent directory must already exist;
-- Motionwright creates a new file and refuses to overwrite an existing file.
+- Motionwright verifies the staged bytes before publishing the sidecar and refuses to overwrite an existing file.
 
 A profile can also request caption burn-in. Dependency fingerprints distinguish the two cases: a sidecar-only wording change invalidates caption evidence but does not invalidate source frames; a burn-in wording change invalidates frame inputs.
 

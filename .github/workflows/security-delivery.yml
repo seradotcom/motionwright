@@ -541,7 +541,9 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-desktop caption_export::tests:: -- --test-threads=1 | tee "$log"
           grep -F 'reads_the_written_caption_sidecar_before_confirming_its_digest ... ok' "$log"
           grep -F 'refuses_changed_caption_sidecar_bytes_after_write ... ok' "$log"
-          grep -F '2 passed; 0 failed; 0 ignored' "$log"
+          grep -F 'failed_caption_write_leaves_no_final_sidecar ... ok' "$log"
+          grep -F 'verified_caption_publication_preserves_an_occupied_destination ... ok' "$log"
+          grep -F '4 passed; 0 failed; 0 ignored' "$log"
       - name: Original workflow completion read and durable no-replay regressions
         if: inputs.verification_scope == 'desktop-workflow'
         run: |
