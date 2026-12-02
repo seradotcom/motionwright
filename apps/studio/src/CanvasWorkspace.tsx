@@ -10,7 +10,7 @@ import CompositionStudy from "./CompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
-import { findPartialOpacityKey, type FilmOpacityRepair } from "./deliveryNavigation";
+import { findPartialOpacityKey, formatSceneKeyTime, type FilmOpacityRepair } from "./deliveryNavigation";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import "./canvas-source-study.css";
 import { sampledSceneCamera } from "./cameraReframe";
@@ -18,7 +18,7 @@ import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, static
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
 import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Palette, Scan, Square, Tags, Type, Unlock } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
 import {
@@ -57,6 +57,11 @@ import type { CanvasDraftField, CanvasDraftGroup, CanvasRecoveryEntry, CanvasWor
 type Commit = (change: Change) => Promise<Project | void>;
 type CanvasOpacityPreview = { scope: string; value: number };
 type KeyframeSelection = { scope: string; nodeId: string; at: RationalTime };
+type FilmOpacitySave = { selection: KeyframeSelection } & (
+  { kind: "pending" }
+  | { kind: "saved"; revision: number; trigger: HTMLButtonElement }
+  | { kind: "error"; message: string }
+);
 
 function nodeTransform(node: CanvasNode): CanvasTransform {
   return {
@@ -818,6 +823,10 @@ export default function CanvasWorkspace({
   const [motionValue, setMotionValue] = useState(scene?.nodes[0]?.opacity ?? 1);
   const [motionInterpolation, setMotionInterpolation] = useState<MotionInterpolation>("linear");
   const [keyframeSelection, setKeyframeSelection] = useState<(KeyframeSelection & { playhead: number | null }) | null>(null);
+  const [filmOpacitySave, setFilmOpacitySave] = useState<FilmOpacitySave | null>(null);
+  const opacitySavePending = useRef(false);
+  const focusOpacityReturn = useRef<HTMLButtonElement>(null);
+  const opacitySaveMessage = useId();
   const [frameChoice, setFrameChoice] = useState<(KeyframeSelection & { profileId: string }) | null>(null);
   const retainMotionInput = useRef(false);
   const motionValueInput = useRef<HTMLInputElement>(null);
@@ -967,6 +976,17 @@ export default function CanvasWorkspace({
     && exactKeyTime.num === scene.duration.num && exactKeyTime.den === scene.duration.den);
   const editingFilmOpacityKey = Boolean(exactKeyTime && keyframeSelection?.playhead === null && motionProperty === "opacity");
   const editingVisibilityKey = editingFilmOpacityKey || (editingSceneEndKey && motionProperty === "opacity");
+  const activeOpacitySave = editingFilmOpacityKey && filmOpacitySave?.selection === keyframeSelection ? filmOpacitySave : null;
+  const savedOpacityRepair = activeOpacitySave?.kind === "saved" && activeOpacitySave.revision === project.revision
+    ? activeOpacitySave : null;
+  const opacitySaving = activeOpacitySave?.kind === "pending";
+
+  useLayoutEffect(() => {
+    const button = focusOpacityReturn.current;
+    if (!button || !savedOpacityRepair || document.activeElement !== savedOpacityRepair.trigger) return;
+    button.scrollIntoView({ block: "center", inline: "nearest" });
+    button.focus({ preventScroll: true });
+  }, [savedOpacityRepair]);
   const exactFrameChoice = frameChoice && scene && frameChoice.scope === creationScope
     && frameChoice.nodeId === selectedNode?.id && frameChoice.profileId === profile?.id
     && seconds(scene.start) + seconds(frameChoice.at) === playhead ? frameChoice.at : null;
@@ -1337,10 +1357,11 @@ export default function CanvasWorkspace({
     motionValueInput.current?.focus({ preventScroll: true });
   };
 
-  const commitKeyframe = () => {
-    if (!selectedNode || busy || ((editingSceneEndKey || editingFilmOpacityKey) && !savedMotionKey)
+  const commitKeyframe = async (event: MouseEvent<HTMLButtonElement>) => {
+    if (!selectedNode || busy || scenePositionLocked || selectedNode.property_locks.includes(propertyLock(motionProperty))
+      || ((editingSceneEndKey || editingFilmOpacityKey) && !savedMotionKey)
       || (editingFilmOpacityKey && motionValue !== 0 && motionValue !== 1)) return;
-    void commit({
+    const change = {
       type: "set_canvas_keyframe",
       scene_id: scene.id,
       node_id: selectedNode.id,
@@ -1350,7 +1371,31 @@ export default function CanvasWorkspace({
         value: motionValue,
         interpolation: editingSceneEndKey && savedMotionKey ? savedMotionKey.interpolation : motionInterpolation,
       },
-    });
+    } as const;
+    if (!editingFilmOpacityKey || !keyframeSelection) {
+      await commit(change);
+      return;
+    }
+    if (opacitySavePending.current) return;
+    const selection = keyframeSelection;
+    const trigger = event.currentTarget;
+    opacitySavePending.current = true;
+    setFilmOpacitySave({ kind: "pending", selection });
+    try {
+      const saved = await commitRequired(change);
+      const key = saved?.scenes.find(item => item.id === scene.id)?.nodes.find(node => node.id === selectedNode.id)
+        ?.keyframes.find(item => item.property === "opacity" && item.at.num === motionTime.num && item.at.den === motionTime.den);
+      if (!saved || saved.revision !== project.revision + 1 || !key || key.value !== change.keyframe.value
+        || key.interpolation !== change.keyframe.interpolation) {
+        throw new Error("The response did not confirm this opacity key. Reopen the project to inspect the saved value.");
+      }
+      setFilmOpacitySave({ kind: "saved", selection, revision: saved.revision, trigger });
+    } catch (reason) {
+      setFilmOpacitySave({ kind: "error", selection,
+        message: reason instanceof Error ? reason.message : String(reason) });
+    } finally {
+      opacitySavePending.current = false;
+    }
   };
 
   const removeKeyframe = (at: RationalTime, property: MotionProperty) => {
@@ -1437,7 +1482,7 @@ export default function CanvasWorkspace({
             disabled={arrangingDisabled} onClick={onReturnToComparison}>
             <ArrowLeft size={14} aria-hidden="true" /> Back to comparison
           </button>}
-          {onReturnToRender && <button type="button" className="button compact"
+          {onReturnToRender && !savedOpacityRepair && <button type="button" className="button compact"
             disabled={arrangingDisabled} onClick={onReturnToRender}>
             <ArrowLeft size={14} aria-hidden="true" />Back to Render
           </button>}
@@ -1719,7 +1764,7 @@ export default function CanvasWorkspace({
                 )}
                 <details className="motion-keyframe-context" open={exactKeyTime !== null}>
                   <summary>Time precision</summary>
-                  <p>Keyframe time {motionTime.den === "1" ? motionTime.num : motionTime.num + "/" + motionTime.den} s</p>
+                  <p>Keyframe time {formatSceneKeyTime(motionTime)}</p>
                   {profile && <p>Preview profile {profile.name}</p>}
                 </details>
                 <div className="canvas-field-grid motion-fields">
@@ -1741,8 +1786,11 @@ export default function CanvasWorkspace({
                   <label>
                     <span>{editingFilmOpacityKey ? "Opacity key value" : editingVisibilityKey ? "Scene-end visibility" : "Value"}</span>
                     {editingVisibilityKey ? (
-                      <select ref={terminalOpacityInput} value={motionValue}
-                        onChange={(event) => setMotionValue(Number(event.target.value))}>
+                      <select ref={terminalOpacityInput} value={motionValue} disabled={opacitySaving}
+                        onChange={(event) => {
+                          if (editingFilmOpacityKey) setFilmOpacitySave(null);
+                          setMotionValue(Number(event.target.value));
+                        }}>
                         {savedPartialOpacity !== null && <option value={savedPartialOpacity} disabled>
                           {new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 3 }).format(savedPartialOpacity)} saved
                         </option>}
@@ -1767,7 +1815,11 @@ export default function CanvasWorkspace({
                     <select
                       aria-label="Motion interpolation"
                       value={motionInterpolation}
-                      onChange={(event) => setMotionInterpolation(event.target.value as MotionInterpolation)}
+                      disabled={opacitySaving}
+                      onChange={(event) => {
+                        if (editingFilmOpacityKey) setFilmOpacitySave(null);
+                        setMotionInterpolation(event.target.value as MotionInterpolation);
+                      }}
                     >
                       <option value="linear">Linear</option>
                       <option value="ease_in_out">Ease in/out</option>
@@ -1779,14 +1831,27 @@ export default function CanvasWorkspace({
                 <button
                   className="button full"
                   type="button"
-                  disabled={busy || scenePositionLocked
+                  disabled={(!editingFilmOpacityKey && busy) || scenePositionLocked
                     || ((editingSceneEndKey || editingFilmOpacityKey) && !savedMotionKey)
                     || (editingFilmOpacityKey && motionValue !== 0 && motionValue !== 1)
                     || selectedNode.property_locks.includes(propertyLock(motionProperty))}
-                  onClick={commitKeyframe}
+                  aria-disabled={editingFilmOpacityKey && (busy || opacitySaving || !!savedOpacityRepair) || undefined}
+                  onClick={event => {
+                    if (!savedOpacityRepair) void commitKeyframe(event);
+                  }}
                 >
-                  {editingFilmOpacityKey ? "Save opacity key" : editingSceneEndKey ? "Save scene-end keyframe" : "Add or replace keyframe at playhead"}
+                  {opacitySaving ? "Saving opacity key" : editingFilmOpacityKey ? "Save opacity key"
+                    : editingSceneEndKey ? "Save scene-end keyframe" : "Add or replace keyframe at playhead"}
                 </button>
+                {activeOpacitySave?.kind === "error" && <p className="production-error" role="alert">{activeOpacitySave.message}</p>}
+                {savedOpacityRepair && <div className="canvas-opacity-save-result">
+                  <p id={opacitySaveMessage} role="status">
+                    <strong>Opacity key saved at r{savedOpacityRepair.revision}.</strong>
+                    <span>Check Film again in Render.</span>
+                  </p>
+                  {onReturnToRender && <button ref={focusOpacityReturn} type="button" className="button"
+                    aria-describedby={opacitySaveMessage} onClick={onReturnToRender}>Back to Render</button>}
+                </div>}
                 {(editingSceneEndKey || editingFilmOpacityKey) && (
                   <button className="button compact scene-end-return" type="button" onClick={returnToScenePlayhead}>
                     {canvasPlayheadCopy.backToPlayhead}

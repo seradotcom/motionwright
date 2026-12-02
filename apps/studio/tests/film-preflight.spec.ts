@@ -142,11 +142,17 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   profile.included_scene_ids = boot.project.scenes
     .filter(scene => scene.renderer === "motion-canvas")
     .map(scene => scene.id);
+  let finishOpacityRejection: (() => void) | undefined;
+  await page.exposeFunction("__FILM_OPACITY_REJECTION__", () => new Promise<void>(resolve => {
+    finishOpacityRejection = resolve;
+  }));
   await installRecipeAuthoringFixture(page, repair);
   await page.addInitScript(({ initial, sceneId, nodeId, expectedProfileId, opacityAt }) => {
     const runtime = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+      __FILM_OPACITY_REJECTION__: () => Promise<void>;
     };
+    let opacityAttempts = 0;
     runtime.__TAURI_INTERNALS__ = {
       invoke: async (command, args) => {
         // Authoring is counted separately from the native-only operations below.
@@ -160,6 +166,10 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
             const key = recipeRequest.change.keyframe;
             if (key.property !== "opacity" || key.at.num !== opacityAt.num || key.at.den !== opacityAt.den
               || key.value !== 1 || key.interpolation !== "linear") throw new Error("Film repair changed the wrong key.");
+            if (++opacityAttempts === 1) {
+              await runtime.__FILM_OPACITY_REJECTION__();
+              throw new Error("Studio could not save the selected opacity key.");
+            }
           }
           const apply = (window as unknown as { __MW_RECIPE_FIXTURE_APPLY__: (source: RecipeFixtureProject, request: RecipeFixtureRequest) => Promise<RecipeFixtureProject> }).__MW_RECIPE_FIXTURE_APPLY__;
           initial.project = await apply(initial.project, recipeRequest);
@@ -284,6 +294,8 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await page.screenshot({ path: testInfo.outputPath("film-repair-return-390.png") });
   await checkFilm.press("Enter");
   await expect(report).toContainText("Film requires 0% or 100% at opacity keyframes.");
+  await expect(target.locator("dt")).toHaveText(["Layer", "Scene", "Key time"]);
+  await expect(target.locator("dd").last()).toHaveText("4/5 s");
   await expect(render).toBeDisabled();
   await report.getByRole("button", { name: "Edit opacity key in Canvas" }).press("Enter");
   const value = page.getByRole("combobox", { name: "Opacity key value" });
@@ -301,8 +313,27 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await expect(value).toHaveValue("0.22");
   await value.selectOption("1");
   await saveKey.press("Enter");
+  await expect.poll(() => typeof finishOpacityRejection).toBe("function");
+  const savingKey = page.getByRole("button", { name: "Saving opacity key" });
+  await expect(savingKey).toBeFocused();
+  await expect(savingKey).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  finishOpacityRejection!();
+  await expect(page.getByRole("alert").filter({ hasText: "Studio could not save the selected opacity key." })).toBeVisible();
+  await expect(saveKey).toBeFocused();
+  await expect(value).toHaveValue("1");
+  await expect(revision).toHaveText("r" + (savedRevision + 1));
+  await saveKey.press("Enter");
   await expect(revision).toHaveText("r" + (savedRevision + 2));
-  await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
+  const acknowledgement = page.getByRole("status").filter({ hasText: "Opacity key saved" });
+  const returnToRender = page.getByRole("button", { name: "Back to Render", exact: true });
+  await expect(returnToRender).toHaveCount(1);
+  await expect(returnToRender).toBeFocused();
+  await expect(returnToRender).toBeInViewport({ ratio: 1 });
+  await expect(acknowledgement).toContainText("Opacity key saved at r" + (savedRevision + 2));
+  await expect(returnToRender).toHaveAccessibleDescription(/Check Film again/);
+  await page.screenshot({ path: testInfo.outputPath("film-opacity-saved-390.png") });
+  await returnToRender.press("Enter");
   await expect(checkFilm).toBeFocused();
   await expect(render).toBeDisabled();
   await checkFilm.press("Enter");

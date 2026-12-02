@@ -4304,6 +4304,28 @@ select:focus {
 .motion-editor > .button.full {
   width: 100%;
 }
+.motion-editor .button[aria-disabled="true"] {
+  color: var(--muted);
+  background: var(--button-fill);
+  cursor: default;
+}
+.canvas-opacity-save-result {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block: 10px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+}
+.canvas-opacity-save-result p {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.canvas-opacity-save-result strong { color: var(--text); }
+.canvas-opacity-save-result .button { min-block-size: 44px; }
 
 .motion-keyframe-list {
   display: grid;

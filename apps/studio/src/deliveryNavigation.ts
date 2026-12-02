@@ -24,6 +24,10 @@ export interface FilmOpacityRepair {
   at: RationalTime;
 }
 
+export function formatSceneKeyTime(at: RationalTime): string {
+  return (at.den === "1" ? at.num : at.num + "/" + at.den) + " s";
+}
+
 export function findPartialOpacityKey(node: CanvasNode | null | undefined, at: RationalTime | null | undefined) {
   return at ? node?.keyframes.find(key => key.property === "opacity" && key.at.num === at.num
     && key.at.den === at.den && key.value > 0 && key.value < 1) : undefined;
