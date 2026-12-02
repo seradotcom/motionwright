@@ -33,12 +33,14 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, onReturnToCapture, returnToProduction, openImporter, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, explorerSelection, onReturnToExplorer, onReturnToCapture, returnToProduction, openImporter, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
   desktopMode: boolean;
   renderImport: (close: (asset: ImportedMedia | undefined) => void) => ReactNode;
+  explorerSelection?: { assetId: string };
+  onReturnToExplorer?: () => void;
   onReturnToCapture?: () => void;
   returnToProduction?: {label: string; action: (lastImported?: ImportedMedia) => void};
   openImporter?: boolean;
@@ -51,14 +53,17 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   onRestoredDependency: () => void;
 }) {
   const restoredSelection = restoredDependency ?? restoredSource;
+  const entryAssetId = explorerSelection?.assetId ?? originalAssetId;
+  const lastExplorerSelection = useRef(explorerSelection);
   const [query, setQuery] = useState(restoredSelection?.query ?? "");
   const [type, setType] = useState(restoredSelection?.assetType ?? "");
-  const [selectedId, setSelectedId] = useState<string | null>(restoredSelection?.assetId ?? originalAssetId ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(restoredSelection?.assetId ?? entryAssetId ?? null);
   const [importOpen, setImportOpen] = useState(desktopMode && (openImporter || originalAssetId === null) && !restoredSelection);
   const importer = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const importLauncher = useRef<HTMLButtonElement>(null);
+  const restoreImportLauncher = useRef(false);
   const returnLauncher = useRef<HTMLButtonElement>(null);
   const focusAfterImport = useRef(false);
   const lastImported = useRef<ImportedMedia | undefined>(undefined);
@@ -81,12 +86,12 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
       : restoredDependency?.launcher === "preview" ? previewLauncher.current : restoredLauncher.current;
     const target = restoredSelection ? launcher ?? selectedRow.current ?? heading.current
       : openImporter ? importer.current?.querySelector("input") ?? heading.current
-      : originalAssetId && assets.some(({asset})=>asset.id===originalAssetId) ? detailHeading.current : heading.current;
+      : entryAssetId && assets.some(({ asset }) => asset.id === entryAssetId) ? detailHeading.current : heading.current;
     target?.focus({ preventScroll: true });
-    if (openImporter || originalAssetId || restoredSelection) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (openImporter || entryAssetId || restoredSelection) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (restoredDependency) onRestoredDependency();
     else if (restoredSource) onRestoredSource?.();
-  }, [openImporter, originalAssetId, assets, restoredSelection, restoredDependency, restoredSource, onRestoredSource, onRestoredDependency]);
+  }, [openImporter, entryAssetId, assets, restoredSelection, restoredDependency, restoredSource, onRestoredSource, onRestoredDependency]);
   useLayoutEffect(() => {
     if (!revealDetail.current) return;
     revealDetail.current = false;
@@ -102,7 +107,27 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
       return terms.every(term => text.includes(term));
     });
   }, [assets, currentType, query]);
-  const selected = visible.find(item => item.asset.id === selectedId) ?? visible[0];
+  const explorerAssetMissing = explorerSelection && !assets.some(({ asset }) => asset.id === explorerSelection.assetId);
+  const selected = visible.find(item => item.asset.id === selectedId)
+    ?? (explorerAssetMissing && selectedId === explorerSelection?.assetId ? undefined : visible[0]);
+  useLayoutEffect(() => {
+    if (explorerSelection === lastExplorerSelection.current) return;
+    lastExplorerSelection.current = explorerSelection;
+    if (!explorerSelection || explorerAssetMissing) return;
+    const { assetId } = explorerSelection;
+    const visibleAsset = visible.some(({ asset }) => asset.id === assetId);
+    if (visibleAsset && selected?.asset.id === assetId) {
+      setSelectedId(assetId);
+      focusDetail();
+      return;
+    }
+    if (!visibleAsset) {
+      setQuery("");
+      setType("");
+    }
+    setSelectedId(assetId);
+    revealDetail.current = true;
+  }, [explorerAssetMissing, explorerSelection, selected, visible]);
   useLayoutEffect(() => {
     if (busy || importOpen || !focusAfterImport.current) return;
     const id = lastImported.current?.assetId;
@@ -122,6 +147,21 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     else if (id && selected?.asset.id === id) focusDetail();
     else importLauncher.current?.focus();
   }, [assets, busy, importOpen, selected, selectedId, visible]);
+  useLayoutEffect(() => {
+    if (importOpen || !restoreImportLauncher.current) return;
+    restoreImportLauncher.current = false;
+    importLauncher.current?.focus();
+  }, [importOpen]);
+
+  const importButton = <button type="button" className={"button" + (importOpen ? "" : " button-primary")}
+    ref={importLauncher} disabled={busy} aria-expanded={importOpen} onClick={() => {
+      restoreImportLauncher.current = importOpen;
+      setImportOpen(!importOpen);
+    }}>
+    {importOpen ? <><X size={15} aria-hidden="true" /> Close import</>
+      : <><Plus size={15} aria-hidden="true" /> Import asset</>}
+  </button>;
+  const showHeaderImport = desktopMode && (assets.length > 0 || importOpen);
   const inspectSelectedDependencies = (launcher: MediaDependencySelection["launcher"]) => {
     if (selected) onInspectDependency({ query, assetType: currentType, assetId: selected.asset.id, launcher });
   };
@@ -134,11 +174,11 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   return <section className="workspace-scroll media-workspace" aria-label="Media library">
     <header className="workspace-heading">
       <h2 ref={heading} tabIndex={-1}>Media</h2>
-      {(desktopMode || onReturnToCapture || returnToProduction) && <div className="media-header-actions">
-        {desktopMode && <button type="button" className="button button-primary" ref={importLauncher} disabled={busy}
-          aria-expanded={importOpen} onClick={() => setImportOpen(open => !open)}>
-          {importOpen ? <X size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Import asset
+      {(showHeaderImport || onReturnToExplorer || onReturnToCapture || returnToProduction) && <div className="media-header-actions">
+        {onReturnToExplorer && <button type="button" className="button" onClick={onReturnToExplorer}>
+          <ArrowLeft size={15} aria-hidden="true" /> Back to project explorer
         </button>}
+        {showHeaderImport && importButton}
         {returnToProduction && <button type="button" className="button" ref={returnLauncher} disabled={busy}
           onClick={() => returnToProduction.action(lastImported.current)}>
           <ArrowLeft size={15} aria-hidden="true" /> {returnToProduction.label}
@@ -156,7 +196,11 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
       })}
     </div>}
     {!desktopMode && <p className="media-note">Open the desktop app to import or preview original files.</p>}
-    {assets.length === 0 ? <p className="media-note">No assets saved in this project.</p> : <>
+    {explorerAssetMissing && <p className="media-note" role="status">This project file is no longer available.</p>}
+    {assets.length === 0 ? <div className="media-empty-results">
+      <p className="media-note">No assets saved in this project.</p>
+      {desktopMode && !importOpen && importButton}
+    </div> : <>
       <div className="media-filters">
         <label className="media-search"><Search size={16} aria-hidden="true" />
           <input ref={searchInput} type="search" aria-label="Find assets" placeholder="Find assets" value={query}
