@@ -615,18 +615,23 @@ jobs:
             "$budget_test" -- --exact --test-threads=1 2>&1 | tee "$log"
           grep -F "test $budget_test ... ok" "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
-      - name: Target style and governance locks during branch merge
+      - name: Target style, governance, and claim locks during branch merge
         if: runner.os == 'Linux' && inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'motion-cancel'
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           log="$RUNNER_TEMP/history-lock-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
-          case=branch_merge_respects_target_visual_language_and_governance_locks
-          cargo test --locked --jobs 2 -p motionwright-domain --test history "$case" \
-            -- --exact --test-threads=1 2>&1 | tee "$log"
-          grep -F "test $case ... ok" "$log"
-          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          cases=(
+            branch_merge_respects_target_visual_language_and_governance_locks
+            branch_merge_preserves_current_brief_and_claim_source_locks
+          )
+          cargo test --locked --jobs 2 -p motionwright-domain --test history -- \
+            --exact --test-threads=1 "${cases[@]}" 2>&1 | tee "$log"
+          for case in "${cases[@]}"; do
+            grep -F "test $case ... ok" "$log"
+          done
+          grep -F '2 passed; 0 failed; 0 ignored;' "$log"
       - name: Clippy desktop boundary
         run: cargo clippy --locked --jobs 2 -p motionwright-desktop --keep-going --all-targets -- -D warnings
 

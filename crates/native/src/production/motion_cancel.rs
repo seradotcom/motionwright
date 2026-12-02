@@ -262,7 +262,8 @@ fn authorize_original_manim_job(
 
 pub struct AuthorizedManimStatusOrigin {
     resource: String,
-    job: CancelOrigin,
+    job_ref: String,
+    connection: String,
 }
 
 pub fn authorize_original_manim_status(
@@ -283,9 +284,11 @@ pub fn authorize_original_manim_status(
     if project.stamp() != *expected || requested_ref != job.job_ref.as_str() || !unresolved {
         return Err(invalid("Select one unresolved original Manim render"));
     }
+    let original = authorize_original_manim_job(project, job, original_pair)?;
     Ok(AuthorizedManimStatusOrigin {
         resource: expected.resource.clone(),
-        job: authorize_original_manim_job(project, job, original_pair)?,
+        job_ref: original.job_ref,
+        connection: original.connection,
     })
 }
 
@@ -295,9 +298,9 @@ impl ProductionClient {
         origin: &AuthorizedManimStatusOrigin,
     ) -> NativeResult<OwnerMotionStatusObservation> {
         let original_connection = self.connection().resource == origin.resource
-            && self.connection().identity()? == origin.job.connection;
+            && self.connection().identity()? == origin.connection;
         Ok(unavailable_cold_status(
-            &origin.job.job_ref,
+            &origin.job_ref,
             original_connection,
         ))
     }
@@ -780,14 +783,14 @@ mod tests {
         use super::super::tests::fake_connection;
         use std::sync::atomic::Ordering;
 
-        let (mut original, _) = manim_reply_fixture();
+        let (original, _) = manim_reply_fixture();
         let resource = "project:manim-cold-status".to_owned();
         let temp = tempfile::tempdir().unwrap();
         let connection = fake_connection(&temp, resource.clone());
-        original.connection = connection.identity().unwrap();
         let origin = AuthorizedManimStatusOrigin {
             resource,
-            job: original,
+            job_ref: original.job_ref,
+            connection: connection.identity().unwrap(),
         };
         let other = tempfile::tempdir().unwrap();
         let foreign = fake_connection(&other, origin.resource.clone());
@@ -798,7 +801,7 @@ mod tests {
             let client = ProductionClient::new(connection).unwrap();
             let status = client.observe_original_manim_status(&origin).await.unwrap();
             assert_eq!(client.execute_calls.load(Ordering::SeqCst), 0);
-            assert_eq!(status.job_ref, origin.job.job_ref);
+            assert_eq!(status.job_ref, origin.job_ref);
             assert_eq!(status.provider_state, "unknown");
             assert_eq!(status.diagnostic, diagnostic);
             assert!(status.source_authority_checked && status.read_only);
