@@ -390,7 +390,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
     const invalidFile = changeFiles.getByRole("alert").filter({ hasText: "Choose a readable UTF-8 proposal file." });
     await expect(invalidFile).toContainText("unreadable-proposal.json");
     await expect(openFile).toBeFocused();
-    await expect(fileReview).toHaveAccessibleDescription(/reviewed-proposal\.json/);
+    await expect(fileReview).toHaveCount(0);
     await expect(pasted).toHaveValue(pastedDraft);
     expect(applyCount).toBe(0);
     expect((await service.project(initial.id)).revision).toBe(initial.revision);
@@ -406,10 +406,17 @@ test("assistant checks the original saved proposal after a lost reply and a late
       return () => { File.prototype.arrayBuffer = original; release(); };
     });
     await pick("later-proposal.json", Buffer.from(proposal));
-    await pasted.focus();
+    const opening = changeFiles.getByRole("status").filter({ hasText: "Opening later-proposal.json" });
+    await expect(opening).toBeVisible();
+    await expect(openFile).toBeEnabled();
+    await expect(fileReview).toHaveCount(0);
+    await button(changeFiles, "Review pasted changes").press("Enter");
+    await expect(pasted).toBeFocused();
+    await expect(opening).toBeVisible();
     await releaseRead.evaluate(release => release());
     await releaseRead.dispose();
     await expect(fileReview).toHaveAccessibleDescription(/later-proposal\.json/);
+    await expect(opening).toHaveCount(0);
     await expect(pasted).toBeFocused();
 
     await fileReview.press("Enter");

@@ -886,6 +886,7 @@ textarea:focus-visible {
 
 .assistant-proposal { padding-top: 12px; border-top: 1px solid var(--border-soft); }
 .assistant-file-exchange, .assistant-paste-fields { display: grid; justify-items: start; gap: 8px; min-inline-size: 0; }
+.assistant-file-exchange > p { max-inline-size: 100%; overflow-wrap: anywhere; }
 .assistant-paste-exchange > summary { width: fit-content; padding-block: 6px; cursor: pointer; }
 .assistant-paste-fields { margin-block-start: 6px; }
 .assistant-paste-fields > .production-field { justify-self: stretch; }
