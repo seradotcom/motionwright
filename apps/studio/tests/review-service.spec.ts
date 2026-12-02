@@ -403,7 +403,11 @@ test("selected review deliverable, language and rational range persist through a
     await expect(row.getByText(profile.name, { exact: true })).toBeVisible();
     const timebase = page.getByLabel("Editor preview timebase", { exact: true });
     await expect(timebase).toHaveValue(previousProfile.id);
+    const destination = row.getByRole("group", { name: "Editor destination", exact: true });
+    await expect(destination.getByText("Program", { exact: true })).toBeVisible();
+    await expect(destination.getByText(sceneName, { exact: true })).toBeVisible();
     const openAnchor = button(row, "Open scene " + sceneName);
+    await expect(openAnchor).toHaveAccessibleDescription("Program");
     await timebase.selectOption(profile.id);
     await openAnchor.press("Enter");
     await expect(timebase).toHaveValue(profile.id);
@@ -417,7 +421,9 @@ test("selected review deliverable, language and rational range persist through a
     await expect(program).toBeFocused();
     await expect(timebase).toHaveValue(profile.id);
     const framing = program.getByRole("region", { name: "Review framing", exact: true });
-    await expect(framing).toContainText("Saved profile");
+    await expect(framing).toContainText("Current profile");
+    await expect(framing).toContainText("Note reference");
+    await expect(framing).toContainText("r" + added[0].anchor.revision);
     await expect(framing).toContainText(profile.name);
     await expect(framing).toContainText(profile.width + " × " + profile.height);
     await expect.poll(async () => (await program.locator(".preview-stage").boundingBox())?.height ?? 0).toBeGreaterThan(48);

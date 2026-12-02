@@ -265,6 +265,10 @@ export default function ReviewWorkspace({
             const sameBranch = review.anchor.branch_id === project.active_branch;
             const isHistorical = review.status === "needs_recheck" || !sameBranch;
             const destination = reviewAnchorDestination(project, review);
+            const sceneResource = review.anchor.resource.startsWith("scene:");
+            const targetKind = isCanvasReviewResource(review.anchor.resource) ? "object" : sceneResource ? "scene" : null;
+            const destinationId = "review-destination-" + review.id;
+            const opensAtSceneStart = destination && review.anchor.start && destination.time !== seconds(review.anchor.start);
             const claimAnchor = review.anchor.resource.startsWith("claim:");
             const claim = reviewAnchorClaim(project, review);
             const claimContextId = claim ? "review-claim-" + review.id : undefined;
@@ -301,6 +305,16 @@ export default function ReviewWorkspace({
                 {claimAnchor && !claim && <p className="review-history-note">{sameBranch
                   ? "This claim is unavailable on the current branch."
                   : "Open the original branch to view this claim."}</p>}
+                {destination && <div className="review-target-context" role="group" aria-label="Editor destination">
+                  <span id={destinationId}>{destination.node ? "Canvas" : "Program"}</span>
+                  <bdi>{destination.node?.name ?? destination.scene.name}</bdi>
+                  {destination.node && <span id={destinationId + "-scene"}>Scene <bdi>{destination.scene.name}</bdi></span>}
+                  {opensAtSceneStart && <span id={destinationId + "-time"}>Opens at the start of this scene.</span>}
+                </div>}
+                {targetKind && !destination && <p className="review-target-notice">{sameBranch
+                  ? "This " + targetKind + " is unavailable on the current branch."
+                  : branch ? "Open the original branch to view this " + targetKind + "."
+                    : "The original branch for this " + targetKind + " is unavailable."}</p>}
                 {(claim || destination || review.anchor.start) && (
                   <div className="review-time-actions">
                     {claim && <button type="button" className="button compact review-open-claim" data-review-open
@@ -310,9 +324,10 @@ export default function ReviewWorkspace({
                     {destination && (
                       <button type="button" className="button compact" data-review-open
                         aria-label={destination.node ? "Open object " + destination.node.name : "Open scene " + destination.scene.name}
-                        title={destination.node?.name ?? destination.scene.name}
+                        aria-describedby={[destinationId, destination.node && destinationId + "-scene",
+                          opensAtSceneStart && destinationId + "-time"].filter(Boolean).join(" ")}
                         onClick={() => onOpenAnchor(review)}>
-                        <ArrowRight size={13} aria-hidden="true" /> {destination.node ? "Open object" : "Open scene"}
+                        {destination.node ? "Open object" : "Open scene"}
                       </button>
                     )}
                     {review.anchor.start && <>
