@@ -5,6 +5,59 @@ use crate::{Beat, DomainError, LockKind, NarrativeEditSource, Project, RationalT
 use uuid::Uuid;
 
 impl Project {
+    pub(crate) fn ensure_scene_beat_edit_unlocked(
+        &self,
+        beat_id: Uuid,
+        before: Option<&Beat>,
+        after: Option<&Beat>,
+    ) -> Result<()> {
+        if before == after {
+            return Ok(());
+        }
+        let content_changed = match (before, after) {
+            (Some(before), Some(after)) => {
+                before.label != after.label || before.objective != after.objective
+            }
+            _ => true,
+        };
+        let timing_changed = match (before, after) {
+            (Some(before), Some(after)) => {
+                before.start != after.start || before.duration != after.duration
+            }
+            _ => true,
+        };
+        let mut kinds = Vec::with_capacity(2);
+        if content_changed {
+            kinds.push(LockKind::Content);
+        }
+        if timing_changed {
+            kinds.push(LockKind::Timing);
+        }
+        self.ensure_unlocked(&format!("beat:{beat_id}"), &kinds)?;
+        self.ensure_unlocked(&format!("narrative-beat:{beat_id}"), &kinds)
+    }
+
+    pub(crate) fn ensure_scene_beat_roster_unlocked(
+        &self,
+        before: &[Beat],
+        after: &[Beat],
+    ) -> Result<()> {
+        for beat in before {
+            self.ensure_scene_beat_edit_unlocked(
+                beat.id,
+                Some(beat),
+                after.iter().find(|other| other.id == beat.id),
+            )?;
+        }
+        for beat in after
+            .iter()
+            .filter(|beat| !before.iter().any(|other| other.id == beat.id))
+        {
+            self.ensure_scene_beat_edit_unlocked(beat.id, None, Some(beat))?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn edit_scene_beat_timeline(
         &mut self,
         expected: &NarrativeEditSource,
@@ -66,6 +119,7 @@ impl Project {
                 ));
             }
         }
+        self.ensure_scene_beat_roster_unlocked(&original.beats, beats)?;
         let mut candidate = original.clone();
         candidate.beats = beats.to_vec();
         candidate.status = crate::SceneStatus::Draft;

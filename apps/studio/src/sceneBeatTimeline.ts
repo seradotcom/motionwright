@@ -1,4 +1,5 @@
 import { formatBeatTime, inspectBeatCoverage, inspectBeatTiming, parseBeatTime } from "./sceneBeatTiming";
+import { assertSceneBeatRosterUnlocked } from "./sceneBeatLocks";
 import { narrativeEditingSource, preserveEditorialMinimumHolds, sameEditorialValue } from "./narrativeEditing";
 import type { NarrativeEditSource } from "./narrativeEditing";
 import type { Beat, Project, ProjectEvent, RationalTime, Scene } from "./types";
@@ -112,6 +113,7 @@ export function applySceneBeatTimeline(project:Project,change:SceneBeatTimelineC
     if(compareBeatTimelineTime(beat.start,previousEnd)<0)throw new Error("scene beat timeline intervals overlap");
     previousEnd=beatTimelineEnd(beat);
   }
+  assertSceneBeatRosterUnlocked(project, scene.beats, change.beats);
   const updated={...scene,beats:clone(change.beats),status:"draft" as const};
   preserveEditorialMinimumHolds(project,{...project,scenes:project.scenes.map(item=>item.id===scene.id?updated:item)});
   scene.beats=updated.beats;

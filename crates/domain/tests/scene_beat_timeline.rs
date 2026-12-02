@@ -137,6 +137,121 @@ fn all_content_timing_locks_stale_identity_and_changed_source_are_atomic() {
     }
 }
 #[test]
+fn scoped_beat_locks_protect_direct_and_conditional_edits_without_freezing_the_scene() {
+    for (prefix, kind) in [
+        ("beat", LockKind::Timing),
+        ("narrative-beat", LockKind::Content),
+    ] {
+        let mut project = source();
+        let scene = &project.scenes[0];
+        let scene_id = scene.id;
+        let locked = scene.beats[1].clone();
+        let resource = format!("{prefix}:{}", locked.id);
+        let timing = kind == LockKind::Timing;
+        project
+            .apply_change(&Change::SetLock {
+                resource: resource.clone(),
+                kind,
+                note: "Protect only the selected beat".into(),
+            })
+            .unwrap();
+        let mut edited = locked.clone();
+        if timing {
+            edited.duration = time(1, 1);
+        } else {
+            edited.label = "Unauthorised label replacement".into();
+        }
+        let mut roster = project.scenes[0].beats.clone();
+        roster[1] = edited.clone();
+        let rejected = [
+            Change::UpsertSceneBeat {
+                scene_id,
+                beat: edited,
+            },
+            change(&project, roster),
+            Change::RemoveSceneBeat {
+                scene_id,
+                beat_id: locked.id,
+            },
+        ];
+        for operation in rejected {
+            let before = project.clone();
+            assert!(
+                matches!(project.apply_change(&operation), Err(DomainError::Locked(message)) if message.contains(&resource))
+            );
+            assert_eq!(project, before);
+        }
+        if timing {
+            let mut ripple = project.scenes[0].beats.clone();
+            ripple[0].duration = time(3, 2);
+            ripple[1].start = time(3, 2);
+            ripple[2].start = time(7, 2);
+            assert!(matches!(
+                project.apply_change(&change(&project, ripple)),
+                Err(DomainError::Locked(_))
+            ));
+        }
+        let mut allowed = locked;
+        if timing {
+            allowed.objective = "Revised wording keeps the timing".into();
+        } else {
+            allowed.duration = time(1, 1);
+        }
+        project
+            .apply_change(&Change::UpsertSceneBeat {
+                scene_id,
+                beat: allowed.clone(),
+            })
+            .unwrap();
+        project.apply_change(&split(&project)).unwrap();
+        assert_eq!(project.scenes[0].beats[2], allowed);
+    }
+}
+
+#[test]
+fn merge_respects_a_beat_lock_added_in_the_target_after_fork() {
+    let mut project = source();
+    let target = project.active_branch;
+    let scene_id = project.scenes[0].id;
+    let mut beat = project.scenes[0].beats[1].clone();
+    let resource = format!("beat:{}", beat.id);
+    project
+        .apply_change(&Change::CreateBranch {
+            name: "Alternate beat cut".into(),
+        })
+        .unwrap();
+    let source = project
+        .branches
+        .iter()
+        .find(|branch| branch.name == "Alternate beat cut")
+        .unwrap()
+        .id;
+    project
+        .apply_change(&Change::CheckoutBranch { branch_id: source })
+        .unwrap();
+    beat.duration = time(1, 1);
+    project
+        .apply_change(&Change::UpsertSceneBeat { scene_id, beat })
+        .unwrap();
+    project
+        .apply_change(&Change::CheckoutBranch { branch_id: target })
+        .unwrap();
+    project
+        .apply_change(&Change::SetLock {
+            resource: resource.clone(),
+            kind: LockKind::Timing,
+            note: "Target beat timing remains approved".into(),
+        })
+        .unwrap();
+    let before = project.clone();
+    assert!(matches!(
+        project.apply_change(&Change::MergeBranch { source_branch_id: source }),
+        Err(DomainError::Locked(message)) if message.contains(&resource)
+    ));
+    assert_eq!(project, before);
+}
+
+#[test]
 fn malformed_timeline_rejects_overlap_duplicate_foreign_identity_and_noncanonical_order() {
     for case in 0..4 {
         let mut project = source();

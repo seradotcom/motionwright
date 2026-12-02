@@ -1,4 +1,5 @@
 import { formatBeatTime, inspectBeatTiming } from "./sceneBeatTiming";
+import { assertSceneBeatEditUnlocked } from "./sceneBeatLocks";
 import type { Beat, Change, Project, ProjectEvent, RationalTime, Scene } from "./types";
 
 export const BEAT_FIELDS = ["label", "objective", "start", "duration"] as const;
@@ -162,6 +163,7 @@ export function prepareSceneBeatSubmission(draft: SceneBeatDraft, project: Proje
   if (!beat && (!draft.allowCreate || scene.beats.length >= 32)) throw new Error("Review recreation and the 32-beat scene limit before saving.");
   const value = operation === "upsert" ? sceneBeatDraftValue(draft, scene.duration) : null;
   if (operation === "upsert" && sameBeat(value, beat)) throw new Error("This beat already matches the saved project.");
+  assertSceneBeatEditUnlocked(project, draft.beatId, beat ?? undefined, value ?? undefined);
   const change: BeatChange = operation === "upsert"
     ? { type: "upsert_scene_beat", scene_id: draft.sceneId, beat: value! }
     : { type: "remove_scene_beat", scene_id: draft.sceneId, beat_id: draft.beatId };

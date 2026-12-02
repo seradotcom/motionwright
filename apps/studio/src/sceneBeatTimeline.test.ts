@@ -89,6 +89,44 @@ describe("scene beat timing operations as one conditional edit",()=>{
     const before=structuredClone(project);
     expect(()=>applySceneBeatTimeline(project,change)).toThrow(/locked/);expect(project).toEqual(before);
   });
+  it.each(["timing", "content"] as const)("enforces an individual %s lock in preview, apply and direct beat changes", async kind => {
+    const project = source(), scene = project.scenes[0], locked = scene.beats[1];
+    const resource = (kind === "timing" ? "beat:" : "narrative-beat:") + locked.id;
+    project.locks.push({ id: id(90), resource, kind, note: "Protect only this beat" });
+    const before = structuredClone(project);
+    const edited = kind === "timing" ? { ...locked, duration: time(1) } : { ...locked, label: "Changed locked text" };
+    const batch = proposal(project);
+    batch.beats = scene.beats.map(beat => beat.id === locked.id ? edited : beat);
+    for (const operation of [
+      batch,
+      { type: "upsert_scene_beat", scene_id: scene.id, beat: edited } as const,
+      { type: "remove_scene_beat", scene_id: scene.id, beat_id: locked.id } as const,
+    ]) {
+      await expect(applyChange(project, operation)).rejects.toThrow(resource);
+      expect(project).toEqual(before);
+    }
+    await expect(previewSceneBeatTimeline(project, batch)).rejects.toThrow(resource);
+    if (kind === "timing") expect(() => proposal(project, { operation: "ripple", duration: "3/2" })).toThrow(resource);
+    const allowed = kind === "timing" ? { ...locked, label: "Text still editable" } : { ...locked, duration: time(1) };
+    const saved = await applyChange(project, { type: "upsert_scene_beat", scene_id: scene.id, beat: allowed });
+    expect((await applyChange(saved, proposal(saved))).scenes[0].beats[2]).toEqual(allowed);
+  });
+  it("keeps an individually locked target beat when merging an earlier branch", async () => {
+    const project = source(), scene = project.scenes[0], beat = scene.beats[1];
+    const forked = await applyChange(project, { type: "create_branch", name: "Alternate beat cut" });
+    const branchId = forked.branches.find(branch => branch.name === "Alternate beat cut")!.id;
+    const sourceBranch = await applyChange(forked, { type: "checkout_branch", branch_id: branchId });
+    const edited = await applyChange(sourceBranch, {
+      type: "upsert_scene_beat", scene_id: scene.id, beat: { ...beat, duration: time(1) },
+    });
+    const target = await applyChange(edited, { type: "checkout_branch", branch_id: project.active_branch });
+    const locked = await applyChange(target, {
+      type: "set_lock", resource: "beat:" + beat.id, kind: "timing", note: "Target cut is approved",
+    });
+    const before = structuredClone(locked);
+    await expect(applyChange(locked, { type: "merge_branch", source_branch_id: branchId })).rejects.toThrow("beat:" + beat.id);
+    expect(locked).toEqual(before);
+  });
   it.each(["revision","branch","generation","duration","beats"] as const)("refuses changed %s source without mutation",field=>{
     const project=source(),change=proposal(project);
     if(field==="revision")change.expected.base_revision++;
@@ -111,6 +149,38 @@ describe("scene beat timing operations as one conditional edit",()=>{
     project.scenes[1].beats=[];project.scenes[0].beats=Array.from({length:32},(_,i)=>({...project.scenes[0].beats[0],id:id(100+i),start:parseBeatTime(i+"/8"),duration:time(1,8)}));
     expect(()=>proposal(project,{start:"1/16"})).toThrow(/32/);
     expect(()=>proposal(source(),{operation:"move",start:"0"})).toThrow(/already/);
+  });
+  it("rejects a directly authored tail one rational tick outside the scene", async () => {
+    const project = source(), scene = project.scenes[0];
+    scene.duration = time(1);
+    scene.beats = [];
+    const beat: Beat = {
+      id: id(11), label: "Outside cut", objective: "Preserve exact bounds",
+      start: time("36028797018963968", "36028797018963969"),
+      duration: time("2", "36028797018963969"),
+    };
+    const substituteWidth = Number(beat.start.num) / Number(beat.start.den) + Number(beat.duration.num) / Number(beat.duration.den);
+    expect(substituteWidth).toBe(1);
+    const prior = structuredClone(project);
+    const outcome = await applyChange(project, { type: "upsert_scene_beat", scene_id: scene.id, beat })
+      .then(() => "accepted", reason => String(reason));
+    expect(outcome).toMatch(/fit inside|outside editable bounds/);
+    expect(project).toEqual(prior);
+  });
+
+  it("orders distinct direct beat starts even when both round to the same Number", async () => {
+    const project = source(), scene = project.scenes[0];
+    scene.duration = time(1);
+    scene.beats = [];
+    const denominator = "36028797018963969";
+    const earlier: Beat = { id: id(12), label: "Earlier", objective: "Keep exact order",
+      start: time("36028797018963967", denominator), duration: time("1", denominator) };
+    const later = { ...earlier, id: id(11), label: "Later", start: time("36028797018963968", denominator) };
+    const upsert = (p: Project, beat: Beat) => applyChange(p, { type: "upsert_scene_beat", scene_id: scene.id, beat });
+    const saved = await upsert(await upsert(project, later), earlier);
+    expect(saved.scenes[0].beats.map(beat => [beat.id, beat.start])).toEqual([
+      [earlier.id, earlier.start], [later.id, later.start],
+    ]);
   });
   it("retains rational source instants beyond binary64 precision",()=>{
     const project=source(),n="9007199254740993",d="9007199254740995";

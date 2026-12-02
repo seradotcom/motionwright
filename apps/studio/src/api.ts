@@ -99,7 +99,9 @@ import type {
   WorkflowOverview,
 } from "./types";
 import { applyGeneralSceneTiming, assertSceneTimingUnlocked } from "./sceneTimingAuthority";
-import { applySceneBeatTimeline, type SceneBeatTimelineChange } from "./sceneBeatTimeline";
+import { applySceneBeatTimeline, compareBeatTimelineTime, type SceneBeatTimelineChange } from "./sceneBeatTimeline";
+import { formatBeatTime, inspectBeatTiming } from "./sceneBeatTiming";
+import { assertSceneBeatEditUnlocked, assertSceneBeatRosterUnlocked } from "./sceneBeatLocks";
 
 const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 let browserState = structuredClone(fixtureBootstrap);
@@ -2282,20 +2284,14 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       assertUnlocked(next, sceneResource(change.scene_id), ["content", "timing"]);
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       if (!scene) throw new Error("resource not found: scene:" + change.scene_id);
-      const start = Number(change.beat.start.num) / Number(change.beat.start.den);
-      const duration = Number(change.beat.duration.num) / Number(change.beat.duration.den);
-      if (
-        !change.beat.label.trim() ||
-        change.beat.label.length > 160 ||
-        change.beat.objective.length > 4_000 ||
-        !Number.isFinite(start) ||
-        !Number.isFinite(duration) ||
-        start < 0 ||
-        duration <= 0 ||
-        start + duration > Number(scene.duration.num) / Number(scene.duration.den)
-      ) {
+      if (!change.beat.label.trim() || change.beat.label.length > 160 || change.beat.objective.length > 4_000) {
         throw new Error("scene beat is outside editable bounds");
       }
+      const timing = inspectBeatTiming(change.beat, {
+        start: formatBeatTime(change.beat.start),
+        duration: formatBeatTime(change.beat.duration),
+      }, scene.duration);
+      if (!timing.ok) throw new Error(timing.message);
       if (
         next.narrative.beats.some((beat) => beat.id === change.beat.id) ||
         next.scenes.some((entry) =>
@@ -2305,26 +2301,23 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         throw new Error("beat identity already belongs to another project resource");
       }
       const existing = scene.beats.findIndex((beat) => beat.id === change.beat.id);
+      assertSceneBeatEditUnlocked(next, change.beat.id, scene.beats[existing], change.beat);
       if (existing >= 0) {
         scene.beats[existing] = structuredClone(change.beat);
       } else {
         if (scene.beats.length >= 32) throw new Error("scene has more than 32 authored beats");
         scene.beats.push(structuredClone(change.beat));
       }
-      scene.beats.sort((left, right) => {
-        const leftStart = Number(left.start.num) / Number(left.start.den);
-        const rightStart = Number(right.start.num) / Number(right.start.den);
-        return leftStart - rightStart || left.id.localeCompare(right.id);
-      });
+      scene.beats.sort((left, right) => compareBeatTimelineTime(left.start, right.start) || left.id.localeCompare(right.id));
       break;
     }
     case "remove_scene_beat": {
       assertUnlocked(next, sceneResource(change.scene_id), ["content", "timing"]);
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       if (!scene) throw new Error("resource not found: scene:" + change.scene_id);
-      if (!scene.beats.some((beat) => beat.id === change.beat_id)) {
-        throw new Error("resource not found: beat:" + change.beat_id);
-      }
+      const beat = scene.beats.find((beat) => beat.id === change.beat_id);
+      if (!beat) throw new Error("resource not found: beat:" + change.beat_id);
+      assertSceneBeatEditUnlocked(next, change.beat_id, beat, undefined);
       scene.beats = scene.beats.filter((beat) => beat.id !== change.beat_id);
       break;
     }
@@ -3027,6 +3020,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         const resource = sceneResource(before.id);
         if (after && !branchStateEqual(before.beats, after.beats))
           assertUnlocked(next, resource, ["content", "timing"]);
+        assertSceneBeatRosterUnlocked(next, before.beats, after?.beats ?? []);
         if (after && sceneContentChanged(before, after))
           assertUnlocked(next, resource, ["content"]);
         if (after && target.locks.some(lock => lock.resource === resource && lock.kind === "style")
