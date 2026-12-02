@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import ConceptContinuityEditor from "./ConceptContinuityEditor";
 import { bootstrap, projectHistory } from "./api";
 import { asEditorialChange, assessEditorialPreferences, editorialTime, inspectEditorialReorder, narrativeEditChange,
   narrativeEditingScope, narrativeEditingState, parseEditorialDuration, sameEditorialValue } from "./narrativeEditing";
@@ -233,6 +234,8 @@ function EditorialOwner({ project, commit, outcomeTransport = transport }: Props
         {reviewReady && <p>The next save is a new explicit operation. The original UNKNOWN record remains retained.</p>}
       </>}
     </section>}
+    <ConceptContinuityEditor project={project} blocked={blocked} value={value} authored={authored}
+      input={input} conflict={conflict} save={(continuity, fields) => edit({ kind: "set_concept_continuity", continuity }, fields)} />
     <fieldset><legend>Ordered editorial beats</legend>
       <ol>{ordered.map((id, index) => { const beat = project.narrative.beats.find(beat => beat.id === id); return <li key={id}>
         <button onClick={() => setSelectedBeat(id)}>{beat?.label ?? "Missing editorial beat"}</button> <code>{id}</code>

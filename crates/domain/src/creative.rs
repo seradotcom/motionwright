@@ -90,6 +90,8 @@ pub struct Narrative {
     pub protected_sections: Vec<ProtectedSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editing: Option<crate::NarrativeEditingState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concept_continuity: Option<crate::ConceptContinuity>,
 }
 
 impl Narrative {
@@ -112,6 +114,9 @@ impl Narrative {
         }
         if let Some(editing) = &self.editing {
             editing.validate(&self.beats)?;
+        }
+        if let Some(continuity) = &self.concept_continuity {
+            continuity.validate()?;
         }
         Ok(())
     }

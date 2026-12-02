@@ -77,6 +77,9 @@ async function syntheticReceipt(request: EditorialFixtureRequest): Promise<Proje
   } else {
     const edit = change.edit;
     switch (edit.kind) {
+      case "set_concept_continuity":
+        p.narrative.concept_continuity = structuredClone(edit.continuity);
+        break;
       case "set_script": state.script = { id: edit.script_id, version: (edit.expected_version ?? 0) + 1,
         text: edit.text, sha256: await sha256(edit.text), approval: null, last_release: state.script?.last_release ?? null }; break;
       case "update_beat": p.narrative.beats = p.narrative.beats.map(beat => beat.id === edit.beat.id ? structuredClone(edit.beat) : beat); break;
