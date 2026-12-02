@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { expect, test } from "@playwright/test";
 
 test("Deliver comparison shows exactly the saved profile and never mutates the project",async ({page}, info)=>{
@@ -143,7 +144,7 @@ test("real user-created derivative compares with its parent without inventing na
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"Deliver",exact:true}).click();
   const before=await page.locator(".revision-chip").first().innerText();
-  await page.getByRole("button",{name:"Derive selected"}).click();
+  await (await openDeliveryProfileAction(page, "derive")).click();
   const review=page.getByRole("region",{name:"Delivery variant impact comparison"});
   const parent=review.locator("details.variant-impact-set").nth(1);
   const parentSummary=parent.locator(":scope > summary");

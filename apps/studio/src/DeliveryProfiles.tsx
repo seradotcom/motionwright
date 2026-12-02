@@ -487,6 +487,16 @@ export default function DeliveryProfiles({
     onSelectProfile?.(id);
   }, [noteNativeInput, onSelectProfile]);
   const selected = project.deliverables.find((profile) => profile.id === selectedId) ?? project.deliverables[0] ?? null;
+  const [showProfileActions, setShowProfileActions] = useState(false);
+  const [profileCreationFocus, setProfileCreationFocus] = useState<{
+    profileId: string; launcher: HTMLButtonElement; allowBody: boolean;
+  } | null>(null);
+  const manageProfiles = useRef<HTMLButtonElement>(null);
+  const profileNameInput = useRef<HTMLInputElement>(null);
+  const profileActionsId = useId();
+  const profileCreationAlertId = useId();
+  const profileCreationAlert = useRef<HTMLDivElement>(null);
+  const profileActionLauncher = useRef<HTMLButtonElement | null>(null);
   const profileDraft = useProfileMetadataDraft(project, selected?.id ?? "", commitRecipe, currentProjectState);
   const draft = profileDraft.profile;
   const customCut = profileDraft.values.cut_mode === "custom";
@@ -574,12 +584,13 @@ export default function DeliveryProfiles({
   }, [project.id, project.generation, project.active_branch, project.revision, desktopMode, runtimeProbeSerial]);
 
   useEffect(() => {
-    const current = project.deliverables.find((profile) => profile.id === selectedId) ?? project.deliverables[0] ?? null;
-    if (current && current.id !== selectedId) setSelectedId(current.id);
+    if (selected && selected.id !== selectedId && busy !== "new") setSelectedId(selected.id);
+  }, [busy, selected, selectedId, setSelectedId]);
+
+  useEffect(() => {
     setSidecarPath("");
     setOtioLosses([]);
-
-  }, [project.id, project.generation, project.active_branch, project.revision, selectedId, setSelectedId]);
+  }, [project.id, project.generation, project.active_branch, project.revision, selectedId]);
 
   const motionScenes = useMemo(() => {
     const selectedSceneIds = selected?.included_scene_ids ?? [];
@@ -1023,7 +1034,13 @@ export default function DeliveryProfiles({
     );
     return () => { active = false; };
   }, [desktopMode, hybridAttemptKey, receiptReviewRequest]);
-  const deliveryError = error?.action === "render" || error?.action === "verify-media" || error?.action === "continue-capture"
+  const profileCreationError = error?.action === "new" ? error.message : null;
+  useLayoutEffect(() => {
+    if (profileCreationError && document.activeElement === profileActionLauncher.current) {
+      profileCreationAlert.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [profileCreationError]);
+  const deliveryError = error?.action === "new" || error?.action === "render" || error?.action === "verify-media" || error?.action === "continue-capture"
     || (error?.action === "hybrid-render" && currentHybridAttempt?.status === "stopped") ? null : error?.message;
   const runtimeIssue = nativeRuntimeObservationIssue(project, runtimeObservation);
   const canCheckHybridSources = renderReady && mixedRendererCut && hybridReceiptReview === "clear"
@@ -1145,37 +1162,45 @@ export default function DeliveryProfiles({
     }
   };
 
-  const selectCreatedProfile = (profileId: string, inputSerial: number) => {
-    const current = currentProjectState().project;
-    if (liveFilm.current.mounted && nativeInputSerialRef.current === inputSerial
-      && current?.id === project.id && current.generation === project.generation
-      && current.active_branch === project.active_branch) setSelectedId(profileId);
-  };
-  const createProfile = () => void run("new", async () => {
-    const inputSerial = nativeInputSerialRef.current;
-    const profile = freshProfile(project.deliverables.length + 1);
-    await commit({ type: "upsert_deliverable", profile });
-    selectCreatedProfile(profile.id, inputSerial);
-  });
-
-  const deriveProfile = () => {
-    if (!selected) return;
+  const profileActionsBlocked = busy !== null || filmDraft.pending;
+  const manageExistingProfiles = selected !== null && !(busy === "new" && selectedId === "");
+  const saveNewProfile = (profile: DeliverableProfile, launcher: HTMLButtonElement) => {
+    if (profileActionsBlocked) return;
     void run("new", async () => {
       const inputSerial = nativeInputSerialRef.current;
-      const profile = structuredClone(selected);
-      profile.id = crypto.randomUUID();
-      profile.name = selected.name + " variant";
-      profile.parent_profile_id = selected.id;
-      profile.source_revision = project.revision;
-      profile.framing_strategy = "replan";
-      profile.crop_approved = false;
-      profile.timing_locked = true;
-      profile.adaptation_notes = [
-        "Derived from " + selected.name + " at revision r" + project.revision + ".",
-      ];
-      await commit({ type: "upsert_deliverable", profile });
-      selectCreatedProfile(profile.id, inputSerial);
+      const startedFocused = document.activeElement === launcher;
+      profileActionLauncher.current = launcher;
+      const receipt = await commitRecipe({ type: "upsert_deliverable", profile });
+      const saved = receipt.deliverables.find(item => item.id === profile.id);
+      if (receipt.revision !== project.revision + 1 || receipt.id !== project.id || receipt.generation !== project.generation
+        || receipt.active_branch !== project.active_branch || !saved) {
+        throw new Error("The original save response did not confirm this output profile.");
+      }
+      if (!liveFilm.current.mounted || nativeInputSerialRef.current !== inputSerial
+        || !sameProjectRevision(currentProjectState().project, receipt)) return;
+      const allowBody = selected === null && startedFocused;
+      if (document.activeElement === launcher || (allowBody && !launcher.isConnected && document.activeElement === document.body)) {
+        setProfileCreationFocus({ profileId: profile.id, launcher, allowBody });
+      }
+      setSelectedId(profile.id);
     });
+  };
+
+  const createProfile = (launcher: HTMLButtonElement) =>
+    saveNewProfile(freshProfile(project.deliverables.length + 1), launcher);
+
+  const deriveProfile = (launcher: HTMLButtonElement) => {
+    if (!selected) return;
+    const profile = structuredClone(selected);
+    profile.id = crypto.randomUUID();
+    profile.name = selected.name + " variant";
+    profile.parent_profile_id = selected.id;
+    profile.source_revision = project.revision;
+    profile.framing_strategy = "replan";
+    profile.crop_approved = false;
+    profile.timing_locked = true;
+    profile.adaptation_notes = ["Derived from " + selected.name + " at revision r" + project.revision + "."];
+    saveNewProfile(profile, launcher);
   };
 
   const saveProfile = () => {
@@ -1576,6 +1601,14 @@ export default function DeliveryProfiles({
     if (result) revealDeliverySection(result);
   }, [currentPreflight, mltObservationBlocked]);
   const profileHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!profileCreationFocus || profileCreationFocus.profileId !== selected?.id) return;
+    const { launcher, allowBody } = profileCreationFocus;
+    setProfileCreationFocus(null);
+    if (document.activeElement !== launcher && !(allowBody && !launcher.isConnected && document.activeElement === document.body)) return;
+    const input = profileNameInput.current;
+    if (input && revealDeliverySection(input)) setShowProfileActions(false);
+  }, [profileCreationFocus, selected?.id]);
   const fromJobs = Boolean(onReturnToJobs);
   useLayoutEffect(() => {
     if (fromJobs && !savedRenderResume && profileHeading.current) revealDeliverySection(profileHeading.current);
@@ -1685,20 +1718,36 @@ export default function DeliveryProfiles({
       <RetainedProfileDrafts project={project} />
 
       <div className="delivery-profile-layout">
-        <aside className="delivery-profile-selector" aria-label="Output profiles">
+        <aside className="delivery-profile-selector" aria-label="Output profiles" onKeyDown={event => {
+          if (event.key !== "Escape" || !showProfileActions) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setShowProfileActions(false);
+          manageProfiles.current?.focus({ preventScroll: true });
+        }}>
           <header className="delivery-profile-heading">
             <h3>Output profiles</h3>
-            <div className="delivery-profile-tools">
-              <button type="button" className="plain-icon" aria-label="Derive selected" title="Derive selected"
-                disabled={!selected || busy !== null || filmDraft.pending} onClick={deriveProfile}>
-                <Copy size={16} aria-hidden="true" />
-              </button>
-              <button type="button" className="plain-icon" aria-label="New profile" title="New profile"
-                disabled={busy !== null || filmDraft.pending} onClick={createProfile}>
-                <Plus size={16} aria-hidden="true" />
-              </button>
-            </div>
+            {manageExistingProfiles ? <button ref={manageProfiles} key="manage" type="button" className="button compact"
+              aria-expanded={showProfileActions} aria-controls={profileActionsId}
+              onClick={() => setShowProfileActions(open => !open)}>Manage profiles</button>
+              : <button key="first" type="button" className="button compact" aria-disabled={profileActionsBlocked}
+                aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
+                onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</button>}
           </header>
+          {manageExistingProfiles && selected && <div id={profileActionsId} className="delivery-profile-actions" hidden={!showProfileActions}>
+            <button type="button" className="button compact" aria-disabled={profileActionsBlocked}
+              aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
+              onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</button>
+            <button type="button" className="button compact" aria-disabled={profileActionsBlocked}
+              aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
+              onClick={event => deriveProfile(event.currentTarget)}>
+              <Copy size={14} aria-hidden="true" />Create variant of {selected.name}
+            </button>
+          </div>}
+          {profileCreationError && <div ref={profileCreationAlert} id={profileCreationAlertId}
+            className="portable-message error delivery-profile-create-error" role="alert">
+            <strong>Output profile could not be saved</strong><span>{profileCreationError}</span>
+          </div>}
           <div className="delivery-profile-index" role="list" aria-label="Delivery profile index">
             {project.deliverables.map((profile) => (
               <div role="listitem" key={profile.id}>
@@ -1772,7 +1821,8 @@ export default function DeliveryProfiles({
               <div className="delivery-field-grid">
                 <label className="span-2">
                   <span className="field-label">Profile name</span>
-                  <input value={profileDraft.values.name} maxLength={160} onChange={(event) => setProfileField("name", event.target.value)} />
+                  <input ref={profileNameInput} value={profileDraft.values.name} maxLength={160}
+                    onChange={(event) => setProfileField("name", event.target.value)} />
                 </label>
                 <label>
                   <span className="field-label">Width</span>

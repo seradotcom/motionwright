@@ -5150,8 +5150,33 @@ select:focus {
 .delivery-profile-heading h3 {
   font-size: 0.875rem;
 }
-.delivery-profile-tools { display: flex; gap: 2px; }
-.delivery-profile-tools .plain-icon { flex: none; inline-size: 28px; block-size: 28px; }
+.delivery-profile-heading { flex-wrap: wrap; }
+.delivery-profile-heading .button { flex: none; }
+.delivery-profile-actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; }
+.delivery-profile-actions {
+  margin-block: 5px 10px;
+  padding: 8px;
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+}
+.delivery-profile-actions .button { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.delivery-profile-actions .button > svg { flex: none; }
+.delivery-profile-create-error {
+  display: grid;
+  gap: 4px;
+  margin-block: 8px 10px;
+  scroll-margin-block: 8px;
+  overflow-wrap: anywhere;
+}
+.delivery-profile-selector .button[aria-disabled="true"] {
+  color: var(--disabled-ink);
+  background: var(--disabled-fill);
+  cursor: default;
+}
+@media (max-width: 660px) {
+  .delivery-profile-heading .button,
+  .delivery-profile-actions .button { min-block-size: 44px; }
+}
 .caption-export-panel > header > div {
   display: grid;
   gap: 3px;

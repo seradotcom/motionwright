@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { expect,test } from "@playwright/test";
 import { proposalButton as button, readStudioProject } from "./support/scopedPaintMotionJourney";
 
@@ -8,12 +9,12 @@ test("Explicit family propagation changes only the chosen profile in browser Stu
   const select=(id:string)=>page.locator('button[data-profile-id="'+id+'"]').click();
   const atRevision=async(revision:number)=>expect(page.locator(".revision-chip")).toHaveText("r"+revision);
   await select(root.id);
-  await button(page,"Derive selected").click();
+  await (await openDeliveryProfileAction(page, "derive")).click();
   await atRevision(initial.revision+1);
   const first=await readStudioProject(page), child=first.deliverables.find(p=>p.parent_profile_id===root.id)!;
   expect(child).toBeDefined();
   await select(child.id);
-  await button(page,"Derive selected").click();
+  await (await openDeliveryProfileAction(page, "derive")).click();
   await atRevision(first.revision+1);
   const second=await readStudioProject(page), grandchild=second.deliverables.find(p=>p.parent_profile_id===child.id)!;
   expect(grandchild).toBeDefined();

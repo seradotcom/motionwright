@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -144,7 +145,7 @@ test("copy-only scene beat edits retain exact fractional frame times in SQLite a
       // frame marker must survive service persistence just like the beat above.
       await button(page, "Deliver").click();
       const profileApplyCount = applied(service).length;
-      await button(page, "New profile").click();
+      await (await openDeliveryProfileAction(page, "create")).click();
       // New profile persists its defaults; Save profile is a second upsert.
       await revision(page, saved.revision + 1);
       const created = await observe("default profile persisted before NTSC metadata edits");

@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { createHash, randomUUID } from "node:crypto";
 import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -145,7 +146,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     await panel.getByRole("button", { name: "Export sidecar", exact: true }).click(); await expect(page.getByText(/Caption sidecar written.*r12/)).toBeVisible();
     const srt = await readFile(srtPath, "utf8");
     expect(srt).toBe("1\n00:00:00,200 --> 00:00:00,900\nCorrección revisada — capítulo A\n\n2\n00:00:01,100 --> 00:00:02,400\nSegunda decisión\ncontinua durante varios fotogramas\n\n");
-    await button(page, "Derive selected").click(); await revision(page, 13);
+    await (await openDeliveryProfileAction(page, "derive")).click(); await revision(page, 13);
     await field(page, "Profile name").fill("Caption vertical variant"); await field(page, "Width").fill("1080"); await field(page, "Height").fill("1920");
     await button(page, "Save profile").click(); await revision(page, 14);
     project = await source.project(project.id);

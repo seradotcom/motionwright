@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { createHash, randomUUID } from "node:crypto";
 import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -387,9 +388,12 @@ test("Delivery recovers a retained portable import without replaying it", async 
   expect(calls).not.toContain("import_project_bundle");
 });
 
-for (const action of ["New profile", "Derive selected"] as const) {
-  test(`${action}: failed native CAS does not select an unsaved delivery profile`, async ({ page }) => {
-    const initial = { ...fixtureBootstrap, native_sdk: { ...fixtureBootstrap.native_sdk, mode: "tauri" as const } };
+for (const action of ["create", "derive"] as const) {
+  test(`${action}: failed native CAS does not select an unsaved delivery profile`, async ({ page }, info) => {
+    const initial = { ...fixtureBootstrap, project: structuredClone(fixtureBootstrap.project),
+      native_sdk: { ...fixtureBootstrap.native_sdk, mode: "tauri" as const } };
+    if (action === "create") initial.project.deliverables = [];
+    else initial.project.deliverables[0].name = "Master 16:9 with localized layouts for the international release and revised credits";
     await seedSyntheticProjectSelection(page, initial.project.id);
   await page.addInitScript(boot => {
       let project = structuredClone(boot.project);
@@ -427,24 +431,35 @@ for (const action of ["New profile", "Derive selected"] as const) {
       } };
     }, initial);
 
+    await page.setViewportSize(action === "derive" ? { width: 320, height: 720 } : { width: 390, height: 844 });
     await page.goto("/");
     await page.getByRole("button", { name: "Deliver", exact: true }).click();
+    const actionButton = await openDeliveryProfileAction(page, action);
+    await expect(actionButton).toBeVisible();
     const profiles = page.locator(".delivery-profile-row");
     const initialCount = await profiles.count();
     const selectedProfile = page.locator(".delivery-profile-row.selected");
-    const initialSelected = await selectedProfile.textContent();
+    const initialSelected = await selectedProfile.allTextContents();
     const revision = await page.locator(".command-bar .revision-chip").innerText();
-    await page.getByRole("button", { name: action, exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText("Synthetic CAS conflict - no commit");
+    await actionButton.press("Enter");
+    const rejected = page.getByRole("alert").filter({ hasText: "Synthetic CAS conflict - no commit" });
+    await expect(rejected).toBeInViewport({ ratio: 1 });
+    await expect(actionButton).toHaveAccessibleDescription(/Synthetic CAS conflict - no commit/);
+    await expect(actionButton).toBeFocused();
+    await expect(actionButton).toBeInViewport({ ratio: 1 });
+    if (action === "derive") await page.screenshot({ path: info.outputPath("delivery-manage-profiles-320.png") });
     await expect(profiles).toHaveCount(initialCount);
     await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
-    expect(await selectedProfile.textContent()).toBe(initialSelected);
+    expect(await selectedProfile.allTextContents()).toEqual(initialSelected);
     expect(await page.evaluate(() => (window as unknown as {
       __PROFILE_CAS_FIXTURE__: { attempts: number; successfulIds: string[] };
     }).__PROFILE_CAS_FIXTURE__)).toMatchObject({ attempts: 1, successfulIds: [] });
 
-    await page.getByRole("button", { name: action, exact: true }).click();
+    await actionButton.press("Enter");
     await expect(profiles).toHaveCount(initialCount + 1);
+    const newName = page.getByRole("textbox", { name: "Profile name", exact: true });
+    await expect(newName).toBeFocused();
+    await expect(newName).toBeInViewport({ ratio: 1 });
     await expect(page.locator(".command-bar .revision-chip")).toHaveText("r13");
     const ids = await page.evaluate(() => (window as unknown as {
       __PROFILE_CAS_FIXTURE__: { revisions: number[]; successfulIds: string[] };
@@ -452,7 +467,7 @@ for (const action of ["New profile", "Derive selected"] as const) {
     expect(ids.revisions).toEqual([12, 12]);
     expect(ids.successfulIds).toHaveLength(1);
     await expect(selectedProfile).toHaveCount(1);
-    await expect.poll(() => selectedProfile.textContent()).not.toBe(initialSelected);
+    await expect.poll(() => selectedProfile.allTextContents()).not.toEqual(initialSelected);
   });
 }
 

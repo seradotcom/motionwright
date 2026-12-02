@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 /**
  * Synthetic authoring inputs over the existing real StudioService JSONL,
  * grants, CAS and SQLite. Transport timing/storage corruption are explicit
@@ -308,7 +309,7 @@ test("a newly created output profile does not replace the active draft when its 
   await page.goto("/"); await delivery(page, c.a);
   const originalIds = (await c.service.project(c.project.id)).deliverables.map(profile => profile.id);
   const hold = holdProfile(c.service, "after", null); c.gates.push(hold);
-  await button(page, "New profile").click();
+  await (await openDeliveryProfileAction(page, "create")).click();
   const sent = await hold.entered, outcome = await hold.observed;
   expect(sent.change.type).toBe("upsert_deliverable");
   if (sent.change.type !== "upsert_deliverable") throw new Error("The held request did not create an output profile.");
