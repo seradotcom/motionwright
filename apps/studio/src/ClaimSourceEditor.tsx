@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import type { Change, Claim, CreativeReview, Project } from "./types";
 import { claimFields, claimRaw, claimScope } from "./claimSourceDraft";
 import type { ClaimRaw, ClaimSourceChange } from "./claimSourceDraft";
@@ -9,7 +9,13 @@ import { ReviewRecoveryStatus, ReviewResolution } from "./ReviewWorkspace";
 import "./claim-source-editor.css";
 
 type Commit = (change: Change | ClaimSourceChange) => Promise<Project>;
-export type ClaimReviewEntry = { claimId: string; note: CreativeReview; onReturn: () => void };
+export type ClaimReviewEntry = {
+  claimId: string;
+  note: CreativeReview;
+  onReturn: () => void;
+  onOpenSavedAsset?: (assetId: string) => void;
+  restoreAssetId?: string;
+};
 
 function revealHeading(heading: HTMLElement | null | undefined) {
   heading?.focus({ preventScroll: true });
@@ -42,11 +48,15 @@ export default function ClaimSourceEditor({ project, commit, headingRef, reviewE
   const workbench = useRef<HTMLElement>(null);
   const pendingEditorFocus = useRef<string | null>(null);
   const originNoteId = reviewEntry?.note.id;
+  const restoreAssetId = reviewEntry?.restoreAssetId;
   useLayoutEffect(() => {
-    if (originNoteId) revealHeading(
-      workbench.current?.querySelector("[data-claim-editorial-heading]") ?? workbench.current?.querySelector("[data-claims-heading]"),
-    );
-  }, [originNoteId]);
+    if (!originNoteId) return;
+    const editor = workbench.current;
+    const savedAssetAction = restoreAssetId
+      ? editor?.querySelector<HTMLElement>('[data-claim-open-saved-asset="' + CSS.escape(restoreAssetId) + '"]') : null;
+    revealHeading(savedAssetAction ?? editor?.querySelector("[data-claim-editorial-heading]")
+      ?? editor?.querySelector("[data-claims-heading]"));
+  }, [originNoteId, restoreAssetId]);
   const firstClaim = project.brief.claims[0]?.id ?? "new";
   useEffect(() => {
     setSelections(previous => Object.hasOwn(previous, owner) ? previous : { ...previous, [owner]: firstClaim });
@@ -218,7 +228,8 @@ function ClaimReviews({ project, claim, commit, disabled, reviewEntry }: {
         <ArrowLeft size={14} aria-hidden="true" /> Back to Review
       </button>}
     </div>
-    {reviewEntry && <ClaimReviewSource project={project} claim={claim} note={reviewEntry.note} />}
+    {reviewEntry && <ClaimReviewSource project={project} claim={claim} note={reviewEntry.note}
+      onOpenSavedAsset={reviewEntry.onOpenSavedAsset} />}
     <p>A comment records a review at its saved revision.</p>
     <ReviewRecoveryStatus editor={editor} />
     <label><span className="field-label">Claim review comment</span><textarea aria-label="Claim review comment" rows={3}
@@ -235,19 +246,30 @@ function ClaimReviews({ project, claim, commit, disabled, reviewEntry }: {
   </section>;
 }
 
-function ClaimReviewSource({ project, claim, note }: { project: Project; claim: Claim; note: CreativeReview }) {
+function ClaimReviewSource({ project, claim, note, onOpenSavedAsset }: {
+  project: Project;
+  claim: Claim;
+  note: CreativeReview;
+  onOpenSavedAsset?: (assetId: string) => void;
+}) {
+  const sourceId = useId();
   const raw = claimRaw(claimFields(claim));
+  const asset = raw.sourceKind === "asset" ? project.assets.find(asset => asset.id === raw.assetId) : undefined;
   const value = raw.sourceKind === "asset"
-    ? project.assets.find(asset => asset.id === raw.assetId)?.name ?? "Project asset is unavailable"
+    ? asset?.name ?? "Project asset is unavailable"
     : raw.sourceKind === "project_revision" ? "r" + raw.projectRevision
     : raw.sourceKind === "none" ? null : sourceValue(raw);
   return <section className="claim-review-source" aria-label="Current saved source">
     <h5>Current saved source</h5>
     <dl>
       <div><dt>Claim</dt><dd dir="auto">{claim.text}</dd></div>
-      <div><dt>{raw.sourceKind === "none" ? "Source" : sourceNames[raw.sourceKind]}</dt><dd dir="auto">{value ?? "No source attached"}</dd></div>
+      <div><dt>{raw.sourceKind === "none" ? "Source" : sourceNames[raw.sourceKind]}</dt><dd id={sourceId} dir="auto">{value ?? "No source attached"}</dd></div>
       {claim.source_revision && <div><dt>Source version</dt><dd>{claim.source_revision}</dd></div>}
     </dl>
+    {asset && onOpenSavedAsset && <button type="button" className="button claim-saved-source-action"
+      data-claim-open-saved-asset={asset.id} aria-describedby={sourceId} onClick={() => onOpenSavedAsset(asset.id)}>
+      Open saved source in Media
+    </button>}
     <details className="claim-origin-note" onToggle={event => {
       const disclosure = event.currentTarget;
       const summary = disclosure.firstElementChild;

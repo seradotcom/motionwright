@@ -381,7 +381,7 @@ type DeliveryJobsOrigin = {
 
 type ReviewNavigation = { owner: string; reviewId: string } & (
   { destination: "Review" } |
-  { destination: "Brief"; claimId: string } |
+  { destination: "Brief"; claimId: string; assetVisit?: { assetId: string; playhead: number; returning: boolean } } |
   { destination: "Canvas" | "Timeline"; sceneId: string; previousProfileId: string | null }
 );
 
@@ -3393,9 +3393,11 @@ export default function App() {
     if (dependencyReturn && !activeDependencyReturn) setDependencyReturn(null);
   }, [activeDependencyReturn, dependencyReturn]);
 
+  const followingClaimAsset = workspace === "Media" || inspectingMedia;
   const activeReviewNavigation = project && reviewNavigation
     && reviewNavigation.owner === reviewOwner(project)
-    && reviewNavigation.destination === workspace
+    && (reviewNavigation.destination === workspace || (reviewNavigation.destination === "Brief"
+      && reviewNavigation.assetVisit?.returning === false && followingClaimAsset))
     && project.reviews.some(review => review.id === reviewNavigation.reviewId)
     && (reviewNavigation.destination === "Review" || reviewNavigation.destination === "Brief"
       || reviewNavigation.sceneId === selectedScene?.id)
@@ -3403,6 +3405,9 @@ export default function App() {
   useEffect(() => {
     if (reviewNavigation && !activeReviewNavigation) setReviewNavigation(null);
   }, [reviewNavigation, activeReviewNavigation]);
+
+  const claimAssetVisit = workspace === "Media" && activeReviewNavigation?.destination === "Brief"
+    && activeReviewNavigation.assetVisit?.returning === false ? activeReviewNavigation.assetVisit : null;
 
   const returnToReview = activeReviewNavigation && activeReviewNavigation.destination !== "Review" ? () => {
     setPlaying(false);
@@ -4180,7 +4185,7 @@ export default function App() {
       case "Media":
         return <MediaWorkspace key={timelineSelectionScope(project)} project={project} assets={describedAssets}
           desktopMode={boot.native_sdk.mode === "tauri"} busy={busy}
-          explorerSelection={activeExplorerMedia ?? undefined}
+          explorerSelection={activeExplorerMedia ?? claimAssetVisit ?? undefined}
           onReturnToExplorer={activeExplorerMedia ? () => returnToProjectExplorer(activeExplorerMedia) : undefined}
           onReturnToCapture={activeCapture ? () => {
             restoreProductionPosition(activeCapture);
@@ -4188,13 +4193,20 @@ export default function App() {
             setWorkspace("Production");
           } : undefined}
           openImporter={Boolean(returnToSourceReplacement)}
-          returnToProduction={returnToSourceReplacement ? { label: "Back to source replacement", action: returnToSourceReplacement }
+          returnToOrigin={claimAssetVisit && activeReviewNavigation?.destination === "Brief" ? {
+            label: "Back to claim", action: () => {
+              setPlaying(false);
+              setPlayhead(Math.min(claimAssetVisit.playhead, projectTimelineDuration(project)));
+              setReviewNavigation({ ...activeReviewNavigation, assetVisit: { ...claimAssetVisit, returning: true } });
+              setWorkspace("Brief");
+            },
+          } : returnToSourceReplacement ? { label: "Back to source replacement", action: returnToSourceReplacement }
             : returnToIdentity ? { label: "Back to Identity and consent", action: returnToIdentity }
             : returnToGeneration ? { label: "Back to Generation journal", action: returnToGeneration }
             : returnToMeasured ? { label: "Back to Measured data", action: returnToMeasured } : undefined}
           originalAssetId={returnToIdentity ? null : activeGeneration?.view.assetId}
           onOpenNativeSource={openNativeSource}
-          onBrowseComponents={!activeExplorerMedia && !activeCapture && !returnToSourceReplacement && !returnToIdentity && !returnToGeneration && !returnToMeasured ? view => {
+          onBrowseComponents={!claimAssetVisit && !activeExplorerMedia && !activeCapture && !returnToSourceReplacement && !returnToIdentity && !returnToGeneration && !returnToMeasured ? view => {
             if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
             setMediaComponents({ position: rememberProductionPosition("timeline"), view, returning: false });
             setPlaying(false);
@@ -4221,7 +4233,18 @@ export default function App() {
       case "Brief":
         return <RichBriefView project={project} commit={commitReportedRequired} commitClaim={commitCamera}
           claimReview={activeReviewNavigation?.destination === "Brief" && activeReviewNote && returnToReview
-            ? { claimId: activeReviewNavigation.claimId, note: activeReviewNote, onReturn: returnToReview } : undefined} />;
+            ? {
+              claimId: activeReviewNavigation.claimId, note: activeReviewNote, onReturn: returnToReview,
+              restoreAssetId: activeReviewNavigation.assetVisit?.returning ? activeReviewNavigation.assetVisit.assetId : undefined,
+              onOpenSavedAsset: assetId => {
+                const claim = project.brief.claims.find(item => item.id === activeReviewNavigation.claimId);
+                if (!sameProjectRevision(bootRef.current?.project ?? null, project) || claim?.source?.kind !== "asset"
+                  || claim.source.asset_id !== assetId || !project.assets.some(asset => asset.id === assetId)) return;
+                setReviewNavigation({ ...activeReviewNavigation, assetVisit: { assetId, playhead, returning: false } });
+                setPlaying(false);
+                setWorkspace("Media");
+              },
+            } : undefined} />;
       case "Narrative":
         return <RichNarrativeView project={project} scene={selectedScene} commit={commitCamera} />;
       case "Audio":

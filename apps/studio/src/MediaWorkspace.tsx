@@ -34,7 +34,7 @@ function assetKind(mediaType: string): keyof typeof assetKinds {
   return "File";
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, explorerSelection, onReturnToExplorer, onReturnToCapture, returnToProduction, openImporter, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency, onBrowseComponents, restoredBrowse, onBrowseRestored }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, explorerSelection, onReturnToExplorer, onReturnToCapture, returnToOrigin, openImporter, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency, onBrowseComponents, restoredBrowse, onBrowseRestored }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
@@ -43,7 +43,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   explorerSelection?: { assetId: string };
   onReturnToExplorer?: () => void;
   onReturnToCapture?: () => void;
-  returnToProduction?: {label: string; action: (lastImported?: ImportedMedia) => void};
+  returnToOrigin?: {label: string; action: (lastImported?: ImportedMedia) => void};
   openImporter?: boolean;
   originalAssetId?: string | null;
   onOpenNativeSource?: (selection: MediaAssetSelection) => void;
@@ -182,7 +182,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   return <section className="workspace-scroll media-workspace" aria-label="Media library">
     <header className="workspace-heading">
       <h2 ref={heading} tabIndex={-1}>Media</h2>
-      {(showHeaderImport || onReturnToExplorer || onReturnToCapture || returnToProduction || onBrowseComponents) && <div className="media-header-actions">
+      {(showHeaderImport || onReturnToExplorer || onReturnToCapture || returnToOrigin || onBrowseComponents) && <div className="media-header-actions">
         {onReturnToExplorer && <button type="button" className="button" onClick={onReturnToExplorer}>
           <ArrowLeft size={15} aria-hidden="true" /> Back to project explorer
         </button>}
@@ -191,9 +191,9 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
           <Shapes size={16} aria-hidden="true" /> Browse components
         </button>}
         {showHeaderImport && importButton}
-        {returnToProduction && <button type="button" className="button" ref={returnLauncher} disabled={busy}
-          onClick={() => returnToProduction.action(lastImported.current)}>
-          <ArrowLeft size={15} aria-hidden="true" /> {returnToProduction.label}
+        {returnToOrigin && <button type="button" className="button media-origin-return" ref={returnLauncher} disabled={busy}
+          onClick={() => returnToOrigin.action(lastImported.current)}>
+          <ArrowLeft size={15} aria-hidden="true" /> {returnToOrigin.label}
         </button>}
         {onReturnToCapture && <button type="button" className="button" disabled={busy} onClick={onReturnToCapture}>
           <ArrowLeft size={15} aria-hidden="true" /> Back to Capture sources
