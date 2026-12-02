@@ -7,6 +7,7 @@ use crate::owner_reconciliation::{
     AuthorizedMotionStatusOrigin, OwnerMotionStatusObservation, authorize_original_motion_cancel,
     original_status_response,
 };
+use motionwright_domain::Project;
 use motionwright_service::{
     ProductionJobApplicability, ProductionJobProjection, ProductionJobState,
 };
