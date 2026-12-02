@@ -71,7 +71,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
 import { canvasReviewResource, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
@@ -1827,6 +1827,98 @@ function ProjectAssetImportForm({ ingestAsset, onImported }: {
   );
 }
 
+const PROJECT_RAIL_WIDTH_KEY = "motionwright.editor.project-rail-width.v1";
+const PROJECT_RAIL_MIN_WIDTH = 172;
+const PROJECT_RAIL_MAX_WIDTH = 390;
+
+function readProjectRailWidth(): number | undefined {
+  try {
+    const width = Number(window.localStorage.getItem(PROJECT_RAIL_WIDTH_KEY));
+    if (Number.isInteger(width) && width >= PROJECT_RAIL_MIN_WIDTH && width <= PROJECT_RAIL_MAX_WIDTH) return width;
+  } catch {
+    // The editor can still resize the rail for this session.
+  }
+}
+
+function ProjectRailResizeHandle({ width, onPreview, onResize }: {
+  width: number;
+  onPreview: (width: number | undefined) => void;
+  onResize: (width: number | undefined) => void;
+}) {
+  const drag = useRef<{ pointerId: number; x: number; width: number; direction: number } | null>(null);
+  const bound = (value: number) => Math.max(PROJECT_RAIL_MIN_WIDTH, Math.min(PROJECT_RAIL_MAX_WIDTH, Math.round(value)));
+  useEffect(() => () => onPreview(undefined), [onPreview]);
+
+  function cancelDrag(target: HTMLDivElement) {
+    const active = drag.current;
+    if (!active) return;
+    drag.current = null;
+    onPreview(undefined);
+    if (target.hasPointerCapture(active.pointerId)) target.releasePointerCapture(active.pointerId);
+  }
+
+  return <div role="separator" tabIndex={0} aria-label="Resize project rail"
+    aria-controls="studio-project-rail" aria-orientation="vertical"
+    aria-valuemin={PROJECT_RAIL_MIN_WIDTH} aria-valuemax={PROJECT_RAIL_MAX_WIDTH}
+    aria-valuenow={width} aria-valuetext={width + " pixels"}
+    className="project-rail-resize"
+    title="Drag or use Left and Right to resize. Enter or double-click to reset."
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0 || drag.current) return;
+      event.preventDefault();
+      const target = event.currentTarget;
+      target.focus({ preventScroll: true });
+      target.setPointerCapture(event.pointerId);
+      drag.current = { pointerId: event.pointerId, x: event.clientX, width,
+        direction: getComputedStyle(target).direction === "rtl" ? -1 : 1 };
+    }}
+    onPointerMove={event => {
+      const active = drag.current;
+      if (active?.pointerId === event.pointerId) {
+        onPreview(bound(active.width + (event.clientX - active.x) * active.direction));
+      }
+    }}
+    onPointerUp={event => {
+      const active = drag.current;
+      if (active?.pointerId !== event.pointerId) return;
+      const next = bound(active.width + (event.clientX - active.x) * active.direction);
+      cancelDrag(event.currentTarget);
+      if (next !== bound(active.width)) onResize(next);
+    }}
+    onPointerCancel={event => {
+      if (drag.current?.pointerId === event.pointerId) cancelDrag(event.currentTarget);
+    }}
+    onLostPointerCapture={event => {
+      if (drag.current?.pointerId === event.pointerId) cancelDrag(event.currentTarget);
+    }}
+    onBlur={event => cancelDrag(event.currentTarget)}
+    onDoubleClick={() => onResize(undefined)}
+    onKeyDown={event => {
+      if (event.key === "Escape" && drag.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelDrag(event.currentTarget);
+        return;
+      }
+      if (drag.current) return;
+      if (event.key === "Enter") {
+        event.preventDefault();
+        onResize(undefined);
+        return;
+      }
+      const direction = getComputedStyle(event.currentTarget).direction === "rtl" ? -1 : 1;
+      const step = (event.shiftKey ? 48 : 16) * direction;
+      const positions: Record<string, number> = {
+        ArrowLeft: width - step, ArrowRight: width + step, Home: PROJECT_RAIL_MIN_WIDTH, End: PROJECT_RAIL_MAX_WIDTH,
+      };
+      const position = positions[event.key];
+      if (typeof position !== "number") return;
+      event.preventDefault();
+      const next = bound(position);
+      if (next !== width) onResize(next);
+    }} />;
+}
+
 function ProjectRail({
   project,
   describedAssets,
@@ -1905,7 +1997,7 @@ function ProjectRail({
   const thumbnailBackground = canvasBackground(project.visual_language.palette);
   const thumbnailInk = inheritedTextInk(project.visual_language.palette);
   return (
-    <aside className="project-rail" ref={rail}>
+    <aside id="studio-project-rail" className="project-rail" ref={rail}>
       <div className="rail-heading">
         <span>Project</span>
         <IconButton label="Collapse project rail" onClick={() => setCollapsed(true)}>
@@ -2171,8 +2263,21 @@ export default function App() {
   const sceneFormReturn = useRef<{ scope: string; origin: SceneFormOrigin; created: boolean } | null>(null);
   const [wideRailCollapsed, setWideRailCollapsed] = useState(false);
   const [compactRailCollapsed, setCompactRailCollapsed] = useState(true);
+  const [preferredRailWidth, setPreferredRailWidth] = useState(readProjectRailWidth);
+  const [previewRailWidth, setPreviewRailWidth] = useState<number>();
+  const railWidth = previewRailWidth ?? preferredRailWidth ?? 216;
+  function saveRailWidth(width: number | undefined) {
+    setPreferredRailWidth(width);
+    try {
+      if (width === undefined) window.localStorage.removeItem(PROJECT_RAIL_WIDTH_KEY);
+      else window.localStorage.setItem(PROJECT_RAIL_WIDTH_KEY, String(width));
+    } catch {
+      // Keep the current layout if this preference cannot be stored.
+    }
+  }
   const railCollapsed = compactRail ? compactRailCollapsed : wideRailCollapsed;
   const setRailCollapsed = compactRail ? setCompactRailCollapsed : setWideRailCollapsed;
+  const showRailResize = !compactWorkspace && !railCollapsed;
   const [compactInspectorOpen, setCompactInspectorOpen] = useState(false);
   const [wideInspectorOpen, setWideInspectorOpen] = useState(true);
   const [deliveryInspectorOpen, setDeliveryInspectorOpen] = useState(false);
@@ -4508,7 +4613,8 @@ export default function App() {
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
         + (assistantOpen ? " assistant-layout" : workspaceOwnsInspector ? " production-layout" : showWorkspaceInspector ? "" : " inspector-collapsed")
-        + (assistantOpen && workspace === "Timeline" && compactProgramAssistant ? " assistant-after-program" : "")}>
+        + (assistantOpen && workspace === "Timeline" && compactProgramAssistant ? " assistant-after-program" : "")}
+        style={showRailResize ? { "--project-rail-width": railWidth + "px" } as CSSProperties : undefined}>
         <nav className="workspace-bar" aria-label="Workspace tools">
           {toolWorkspaces.map(({ name, icon: Icon }) => (
             <button type="button" key={name} title={name} className={workspace === name ? "active" : ""}
@@ -4535,6 +4641,8 @@ export default function App() {
           }}
           onSceneCreated={() => closeSceneForm(true)}
         />
+        {showRailResize && <ProjectRailResizeHandle width={railWidth}
+          onPreview={setPreviewRailWidth} onResize={saveRailWidth} />}
         <div className={"center-stack" + (activeTimelineOrigin || activeHybridVoice || activeCaption && !activeCaption.returning ? " timeline-context-open" : "")}>
           {activeTimelineOrigin && <div className="timeline-source-return" role="region" aria-label="Timeline selection">
             <button type="button" className="button compact" onClick={returnToTimeline}>

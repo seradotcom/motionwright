@@ -635,6 +635,55 @@ textarea:focus-visible {
 
 .editor-grid > .project-rail { grid-area: 1 / 2; }
 
+.project-rail-resize {
+  grid-area: 1 / 2;
+  justify-self: end;
+  position: relative;
+  inset-inline-end: -12px;
+  z-index: 2;
+  inline-size: 24px;
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.project-rail-resize::before,
+.project-rail-resize::after {
+  content: "";
+  grid-area: 1 / 1;
+  inline-size: 2px;
+}
+
+.project-rail-resize::before {
+  block-size: 100%;
+}
+
+.project-rail-resize::after {
+  inline-size: 3px;
+  block-size: 34px;
+  border-radius: 2px;
+  background: var(--muted);
+}
+
+.project-rail-resize:is(:hover, :focus-visible, :active)::before,
+.project-rail-resize:is(:hover, :focus-visible, :active)::after {
+  background: var(--focus);
+}
+
+.project-rail-resize:focus-visible::after {
+  inline-size: 4px;
+}
+
+@media (forced-colors: active) {
+  .project-rail-resize::before,
+  .project-rail-resize::after { forced-color-adjust: none; }
+  .project-rail-resize::after { background: CanvasText; }
+  .project-rail-resize:is(:hover, :focus-visible, :active)::before,
+  .project-rail-resize:is(:hover, :focus-visible, :active)::after { background: Highlight; }
+}
+
 .editor-grid.assistant-layout { --inspector-width: 330px; }
 
 .workspace-inspector.has-panel-tabs:not([hidden]) { grid-template-rows: auto minmax(0, 1fr); }
@@ -793,7 +842,7 @@ textarea:focus-visible {
 }
 
 .project-rail {
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   overflow-x: hidden;
 }
 
