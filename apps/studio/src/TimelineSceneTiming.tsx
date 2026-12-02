@@ -395,6 +395,12 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
     });
   };
 
+  const showingPreview = preview !== null && attempts.length === 0;
+  const closeButton = <button type="button" className="button compact scene-timing-close" disabled={actionBusy} onClick={() => {
+    closePositionRead();
+    dialog.current?.close();
+  }}>Close</button>;
+
   return <>
     {attempts.length > 0 ? <button data-film-timing-entry type="button" className="button compact" onClick={() => open(operationFor(attempts[0].change))}>
       Check scene {labelFor(operationFor(attempts[0].change))}
@@ -477,7 +483,7 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
           })}
         </div>
       </div>}
-      {preview && attempts.length === 0 && <section className="scene-timing-result" aria-labelledby="scene-timing-result-title">
+      {showingPreview && <section className="scene-timing-result" aria-labelledby="scene-timing-result-title">
         <header>
           <h3 id="scene-timing-result-title" className="scene-trim-preview-heading"
             tabIndex={-1} ref={previewHeading}>
@@ -534,12 +540,10 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
             onClick={save}>{confirmLabel}</button>
           {preview.operation === "history" && <button type="button" className="button compact" disabled={busy}
             onClick={returnToHistory}>Back to history</button>}
+          {closeButton}
         </div>
       </section>}
-      <button type="button" className="button compact" disabled={actionBusy} onClick={() => {
-        closePositionRead();
-        dialog.current?.close();
-      }}>Close</button>
+      {!showingPreview && closeButton}
     </dialog>
   </>;
 }

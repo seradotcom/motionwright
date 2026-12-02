@@ -242,12 +242,12 @@
 }
 .scene-timing-sound-starts li > span:last-child { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .scene-timing-dialog .scene-trim-preview-actions { margin-block-start: 4px; }
-.scene-timing-dialog > .button {
+.scene-timing-dialog .scene-timing-close {
   background: transparent;
   border-color: transparent;
   color: var(--muted);
 }
-.scene-timing-dialog > .button:hover { background: var(--tool-hover); }
+.scene-timing-dialog .scene-timing-close:hover:not(:disabled) { background: var(--tool-hover); }
 
 .timeline-seek { position: relative; display: flex; align-items: center; gap: 6px; }
 .timeline-locate-playhead {
