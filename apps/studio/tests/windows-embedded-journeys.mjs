@@ -329,6 +329,30 @@ try {
   await timelineOptions.press("Enter");
   console.log("windows-studio-timeline-view=PASS");
 
+  const savedClock = timeline.getByTitle("Go to timecode", { exact: true });
+  const clockBeforeFormat = await savedClock.innerText();
+  const previewProfile = await timeline.getByLabel("Editor preview timebase", { exact: true }).inputValue();
+  expect(previewProfile).not.toBe("");
+  await savedClock.press("Enter");
+  await button(timeline, "Edit output frame rate").press("Enter");
+  const frameRate = page.getByRole("combobox", { name: "Frame rate", exact: true });
+  await check(frameRate).toBeFocused();
+  const profiles = page.getByRole("list", { name: "Delivery profile index", exact: true });
+  await check(profiles.locator('button[aria-pressed="true"]')).toHaveAttribute("data-profile-id", previewProfile);
+  const profileTools = page.getByRole("complementary", { name: "Output profiles", exact: true });
+  const manageProfiles = button(profileTools, "Manage profiles");
+  await manageProfiles.press("Enter");
+  const createProfile = button(profileTools, "Create profile");
+  await check(createProfile).toBeVisible();
+  await check(profileTools.getByRole("button", { name: /^Create variant of / })).toBeVisible();
+  await createProfile.press("Escape");
+  await check(manageProfiles).toBeFocused();
+  await button(page, "Back to timeline").press("Enter");
+  await check(savedClock).toBeFocused();
+  await check(savedClock).toHaveText(clockBeforeFormat);
+  await check(revision).toHaveText("r0");
+  console.log("windows-studio-output-format=PASS");
+
   const program = page.getByRole("region", { name: "Program preview", exact: true });
   await check(program.getByRole("heading", { name: "Program", level: 2, exact: true })).toBeVisible();
   const assistantLauncher = button(program, "Assistant for Program");
