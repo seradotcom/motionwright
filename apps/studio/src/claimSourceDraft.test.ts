@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixtureProject } from "./fixture";
+import { applyChange } from "./api";
 import { emptyProductionDesign } from "./creativeProduction";
 import type { Project, ProjectEvent } from "./types";
 import {
@@ -24,6 +25,41 @@ function source(): Project {
   ];
   return p;
 }
+describe("claim source review authority", () => {
+  it("requires a separate review when only the source version changes", async () => {
+    const add = { type: "add_review" as const, kind: "editorial" as const,
+      resource: "claim:" + claimId, body: "Review the exact source",
+      start: null, end: null, locale: null, profile_id: null };
+    const base = await applyChange(source(), add);
+    const oldReview = base.reviews.at(-1)!;
+    expect(oldReview.anchor.claim_binding_sha256).toMatch(/^[0-9a-f]{64}$/);
+    const previous = claimFields(base.brief.claims[0]);
+    const changed = await applyChange(base, {
+      type: "update_claim", claim_id: claimId, expected: previous,
+      replacement: { ...previous, source_revision: "v2" },
+    });
+    const reopened: Project = JSON.parse(JSON.stringify(changed));
+    expect(reopened.brief.claims[0].text).toBe(base.brief.claims[0].text);
+    await expect(applyChange(reopened, {
+      type: "resolve_review", review_id: oldReview.id, resolution: "Old source",
+    })).rejects.toThrow("Add a new review for the current claim source");
+    const reviewed = await applyChange(reopened, add);
+    const fresh = reviewed.reviews.at(-1)!;
+    expect(fresh.anchor.claim_binding_sha256).not.toBe(oldReview.anchor.claim_binding_sha256);
+    const renamed = await applyChange(reviewed, { type: "rename_project", title: "Renamed project" });
+    const resolved = await applyChange(renamed, {
+      type: "resolve_review", review_id: fresh.id, resolution: "New source reviewed separately",
+    });
+    expect(resolved.reviews.at(-1)?.status).toBe("resolved");
+
+    const legacy = structuredClone(reviewed);
+    delete legacy.reviews.at(-1)!.anchor.claim_binding_sha256;
+    await expect(applyChange(legacy, {
+      type: "resolve_review", review_id: fresh.id, resolution: "Legacy anchor has no binding",
+    })).rejects.toThrow("Add a new review for the current claim source");
+  });
+});
+
 function armed() {
   const project = source(), draft = editClaimDraft(createClaimDraft(project, claimId), "url", "https://example.test/v2");
   return { project, draft, prepared: prepareClaimSubmission(draft, project, attempt) };

@@ -174,6 +174,10 @@ test("same-text source edit invalidates its review and supports a new situated r
     expect(edited.brief.claims.find(value => value.id === claim.id)).toEqual({ ...claim, source: { kind: "manual_note", label: "Revised source with unchanged factual text" } });
     expect(edited.brief.claims.find(value => value.id === other.id)).toEqual(other);
     expect(edited.reviews.find(value => value.id === reviewId)).toMatchObject({ status: "needs_recheck", resolution: null });
+    const previousReview = editor.locator('[data-review-id="' + reviewId + '"]');
+    await expect(previousReview).toContainText("This review belongs to an earlier claim source.");
+    await previousReview.getByLabel("Resolution for review " + reviewId, { exact: true }).fill("Must not resolve another source");
+    await expect(button(previousReview, "Resolve")).toBeDisabled();
     await editor.getByLabel("Claim review comment", { exact: true }).fill("Inspect the changed source at this saved revision");
     await button(editor, "Add claim review at r" + edited.revision).click(); await revision(page, edited.revision + 1);
     const commented = await observe("ordinary claim review");

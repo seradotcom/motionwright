@@ -1,5 +1,6 @@
 import { CircleDashed, Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReviewBinding";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import { previewBranchCombination } from "./api";
 import type { AudioReviewActions } from "./audioReviewClock";
@@ -327,19 +328,39 @@ export function ReviewResolution({ project, review, commit }: {
 }) {
   const editor = useReviewDraft(project, { kind: "resolution", id: review.id }, commit);
   const resolution = editor.draft.raw.resolution;
+  const claimReview = review.anchor.resource.startsWith("claim:");
+  const input = claimReviewBindingInput(project, review.anchor.resource);
+  const [observed, setObserved] = useState<{ input: string; digest: string | null } | null>(null);
+  const savedBinding = review.anchor.claim_binding_sha256;
+  useEffect(() => {
+    if (!input || !savedBinding) return;
+    let active = true;
+    void claimReviewBindingDigest(input).then(
+      digest => { if (active) setObserved({ input, digest }); },
+      () => { if (active) setObserved({ input, digest: null }); },
+    );
+    return () => { active = false; };
+  }, [input, savedBinding]);
+  const originalBranch = review.anchor.branch_id === project.active_branch;
+  const checkingClaim = claimReview && originalBranch && !!savedBinding && !!input && observed?.input !== input;
+  const currentClaim = !claimReview || (originalBranch && !!savedBinding
+    && observed?.input === input && observed?.digest === savedBinding);
   return <div>
     <ReviewRecoveryStatus editor={editor} />
+    {!currentClaim && <p role="status">{checkingClaim
+      ? "Checking the original claim source…"
+      : "This review belongs to an earlier claim source. Add a review for the current source."}</p>}
     {(review.status !== "resolved" || resolution.length > 0) && <div className="inline-save-field">
       <input aria-label={"Resolution for review " + review.id} maxLength={4000}
         placeholder="What changed or what evidence closed this review?" value={resolution}
         onChange={event => editor.edit("resolution", event.target.value)} />
       <button className="button compact" type="button"
-        disabled={editor.blocked || review.status === "resolved" || !resolution.trim()}
+        disabled={!currentClaim || editor.blocked || review.status === "resolved" || !resolution.trim()}
         onClick={() => void editor.submit({ type: "resolve_review", review_id: review.id, resolution: resolution.trim() })}>
         Resolve
       </button>
     </div>}
-    {review.status === "resolved" && <button className="button compact" type="button" disabled={editor.blocked}
+    {review.status === "resolved" && <button className="button compact" type="button" disabled={!currentClaim || editor.blocked}
       onClick={() => void editor.submit({ type: "reopen_review", review_id: review.id })}>Reopen for recheck</button>}
   </div>;
 }

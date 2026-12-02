@@ -292,6 +292,71 @@ fn source_change_invalidates_resolved_review_even_when_text_does_not_change() {
 }
 
 #[test]
+fn claim_review_from_another_source_version_cannot_be_resolved_after_reopening() {
+    for resolve_before_edit in [false, true] {
+        let mut project = fixture();
+        let original = project.brief.claims[0].clone();
+        let resource = format!("claim:{}", original.id);
+        let add = || Change::AddReview {
+            kind: ReviewKind::Editorial,
+            resource: resource.clone(),
+            body: "Review this exact source version".into(),
+            start: None,
+            end: None,
+            locale: None,
+            profile_id: None,
+        };
+        commit(&mut project, add());
+        let old_review = project.reviews.last().unwrap().id;
+        if resolve_before_edit {
+            commit(
+                &mut project,
+                Change::ResolveReview {
+                    review_id: old_review,
+                    resolution: "Reviewed the first source version".into(),
+                },
+            );
+        }
+        let expected = ClaimEditableFields::from(&original);
+        let mut replacement = expected.clone();
+        replacement.source_revision = Some("replacement-product-version".into());
+        commit(
+            &mut project,
+            Change::UpdateClaim {
+                claim_id: original.id,
+                expected,
+                replacement,
+            },
+        );
+        assert_eq!(project.brief.claims[0].text, original.text);
+        let mut reopened: Project =
+            serde_json::from_slice(&serde_json::to_vec(&project).unwrap()).unwrap();
+        reopened.validate().unwrap();
+        reject_unchanged(
+            &mut reopened,
+            &Change::ResolveReview {
+                review_id: old_review,
+                resolution: "Old review cannot resolve a new source version".into(),
+            },
+        );
+
+        commit(&mut reopened, add());
+        let new_review = reopened.reviews.last().unwrap().id;
+        commit(
+            &mut reopened,
+            Change::ResolveReview {
+                review_id: new_review,
+                resolution: "Reviewed the replacement source separately".into(),
+            },
+        );
+        assert_eq!(
+            reopened.reviews.last().unwrap().status,
+            ReviewStatus::Resolved
+        );
+    }
+}
+
+#[test]
 fn new_review_requires_an_existing_claim_target() {
     let mut project = fixture();
     reject_unchanged(

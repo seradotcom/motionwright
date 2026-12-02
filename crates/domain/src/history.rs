@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -360,6 +361,8 @@ pub struct ReviewAnchor {
     pub end: Option<RationalTime>,
     pub locale: Option<String>,
     pub profile_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_binding_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -396,6 +399,17 @@ impl CreativeReview {
             || self.anchor.resource.trim().is_empty()
             || self.anchor.resource.len() > 512
             || self.anchor.revision > project.revision
+            || self
+                .anchor
+                .claim_binding_sha256
+                .as_ref()
+                .is_some_and(|digest| {
+                    !self.anchor.resource.starts_with("claim:")
+                        || digest.len() != 64
+                        || !digest
+                            .bytes()
+                            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                })
             || !project
                 .branches
                 .iter()
@@ -424,6 +438,32 @@ impl CreativeReview {
 }
 
 impl Project {
+    fn claim_review_binding(&self, resource: &str) -> Result<Option<String>> {
+        let Some(claim_id) = resource.strip_prefix("claim:") else {
+            return Ok(None);
+        };
+        let claim = self
+            .brief
+            .claims
+            .iter()
+            .find(|claim| claim.id.to_string() == claim_id)
+            .ok_or_else(|| DomainError::NotFound(resource.to_owned()))?;
+        let asset = match &claim.source {
+            Some(SourceReference::Asset { asset_id }) => self
+                .assets
+                .iter()
+                .find(|asset| asset.id == *asset_id)
+                .map(|asset| (&asset.content_sha256, &asset.source_revision)),
+            _ => None,
+        };
+        let bytes =
+            serde_json::to_vec(&("motionwright.claim-review/1", self.generation, claim, asset))
+                .map_err(|_| {
+                    DomainError::Invalid("claim review binding could not be encoded".into())
+                })?;
+        Ok(Some(hex::encode(Sha256::digest(bytes))))
+    }
+
     pub(crate) fn capture_branch_state(&self) -> BranchState {
         BranchState {
             scenes: self.scenes.clone(),
@@ -758,15 +798,7 @@ impl Project {
                     locale.as_deref(),
                     *profile_id,
                 )?;
-                if let Some(claim_id) = resource.strip_prefix("claim:")
-                    && !self
-                        .brief
-                        .claims
-                        .iter()
-                        .any(|claim| claim.id.to_string() == claim_id)
-                {
-                    return Err(DomainError::NotFound(resource.clone()));
-                }
+                let claim_binding_sha256 = self.claim_review_binding(resource)?;
                 if let Some(profile_id) = profile_id
                     && !self
                         .deliverables
@@ -788,6 +820,7 @@ impl Project {
                         end: *end,
                         locale: locale.clone(),
                         profile_id: *profile_id,
+                        claim_binding_sha256,
                     },
                     body: body.clone(),
                     status: ReviewStatus::Open,
@@ -807,11 +840,23 @@ impl Project {
                         "review resolution is out of bounds".into(),
                     ));
                 }
-                let review = self
+                let index = self
                     .reviews
-                    .iter_mut()
-                    .find(|review| review.id == *review_id)
+                    .iter()
+                    .position(|review| review.id == *review_id)
                     .ok_or_else(|| DomainError::NotFound(format!("review:{review_id}")))?;
+                let anchor = &self.reviews[index].anchor;
+                if anchor.resource.starts_with("claim:")
+                    && (anchor.branch_id != self.active_branch
+                        || anchor.claim_binding_sha256.is_none()
+                        || self.claim_review_binding(&anchor.resource)?
+                            != anchor.claim_binding_sha256)
+                {
+                    return Err(DomainError::Invalid(
+                        "add a new review for the current claim source".into(),
+                    ));
+                }
+                let review = &mut self.reviews[index];
                 if matches!(review.status, ReviewStatus::Dismissed) {
                     return Err(DomainError::Invalid(
                         "dismissed review cannot be resolved".into(),

@@ -187,6 +187,7 @@ export interface ReviewAnchor {
   resource: string; branch_id: string; revision: number;
   start: RationalTime | null; end: RationalTime | null;
   locale: string | null; profile_id: string | null;
+  claim_binding_sha256?: string;
 }
 export interface CreativeReview {
   id: string; kind: ReviewKind; anchor: ReviewAnchor; body: string;
