@@ -3057,7 +3057,8 @@ impl Project {
             | Change::MergeBranch { .. }
             | Change::AddReview { .. }
             | Change::ResolveReview { .. }
-            | Change::ReopenReview { .. } => {
+            | Change::ReopenReview { .. }
+            | Change::SupersedeClaimReview { .. } => {
                 self.apply_history_change(change)?;
             }
             Change::SetLock {
@@ -3630,6 +3631,10 @@ pub enum Change {
     },
     ReopenReview {
         review_id: Uuid,
+    },
+    SupersedeClaimReview {
+        review_id: Uuid,
+        replacement_review_id: Uuid,
     },
     SetLock {
         resource: String,

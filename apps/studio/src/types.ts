@@ -192,6 +192,7 @@ export interface ReviewAnchor {
 export interface CreativeReview {
   id: string; kind: ReviewKind; anchor: ReviewAnchor; body: string;
   status: ReviewStatus; resolution: string | null; created_at: string; resolved_at: string | null;
+  superseded_by?: string;
 }
 export interface MergeRecord {
   id: string; source_branch: string; target_branch: string;
@@ -1012,6 +1013,7 @@ export type Change =
     }
   | { type: "resolve_review"; review_id: string; resolution: string }
   | { type: "reopen_review"; review_id: string }
+  | { type: "supersede_claim_review"; review_id: string; replacement_review_id: string }
   | { type: "set_lock"; resource: string; kind: LockKind; note: string }
   | { type: "remove_lock"; lock_id: string };
 

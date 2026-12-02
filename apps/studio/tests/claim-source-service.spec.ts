@@ -188,8 +188,20 @@ test("same-text source edit invalidates its review and supports a new situated r
     await button(row, "Resolve").click(); await revision(page, commented.revision + 1);
     const saved = await observe("manual resolution does not certify factual truth");
     expect(saved.reviews.find(value => value.id === review.id)).toMatchObject({ status: "resolved", resolution: "Recorded this manual editorial review" });
-    expect((await service.history(baseline.id, baseline.revision)).map(event => event.change.type)).toEqual(["update_claim", "add_review", "resolve_review"]);
-    await restart(saved);
+    await expect(button(previousReview, "Replace obsolete review")).toBeDisabled();
+    await button(previousReview, "Review draft on current revision").click();
+    await previousReview.getByLabel("Replacement review for " + reviewId, { exact: true }).selectOption(review.id);
+    await button(previousReview, "Replace obsolete review").click();
+    await revision(page, saved.revision + 1);
+    const replaced = await observe("explicitly superseded obsolete review retains its historical anchor");
+    expect(replaced.reviews.find(value => value.id === reviewId)).toEqual({
+      ...saved.reviews.find(value => value.id === reviewId), status: "dismissed", superseded_by: review.id,
+    });
+    expect(replaced.reviews.find(value => value.id === review.id)).toEqual(saved.reviews.find(value => value.id === review.id));
+    expect((await service.history(baseline.id, baseline.revision)).map(event => event.change.type))
+      .toEqual(["update_claim", "add_review", "resolve_review", "supersede_claim_review"]);
+    await restart(replaced);
+    await expect(previousReview).toContainText("Replaced by review " + review.id);
   });
 });
 

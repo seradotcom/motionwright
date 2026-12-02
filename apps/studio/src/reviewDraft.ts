@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { parseBeatTime } from "./sceneBeatTiming";
 import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
+import { claimReviewReplacements } from "./claimReviewBinding";
 import { graphReviewAnchor, isGraphReviewResource } from "./semanticGraph";
 import type { Change, CreativeReview, Project, ProjectEvent, RationalTime, ReviewKind } from "./types";
 
-export type ReviewChange = Extract<Change, { type: "add_review" | "resolve_review" | "reopen_review" }>;
+export type ReviewChange = Extract<Change, { type: "add_review" | "resolve_review" | "reopen_review" | "supersede_claim_review" }>;
 export type ReviewTarget = { kind: "comment"; id: string } | { kind: "resolution"; id: string } | { kind: "alternative"; id: string };
 export interface ReviewRaw {
   kind: ReviewKind; timeMode: "resource" | "playhead" | "range";
@@ -16,7 +17,7 @@ export interface ReviewRaw {
 }
 export interface ReviewPending {
   id: string; revision: number; sequence: number; change: ReviewChange;
-  raw: ReviewRaw; priorIds: string[]; priorReview: CreativeReview | null;
+  raw: ReviewRaw; priorIds: string[]; priorReview: CreativeReview | null; priorReplacement?: CreativeReview;
   outcome: "UNKNOWN" | "NOT_SENT"; diagnostic?: string;
 }
 export interface ReviewDraft {
@@ -177,9 +178,14 @@ export function prepareReviewSubmission(draft: ReviewDraft, project: Project, ch
   }
   const priorReview = change.type === "add_review" ? null : project.reviews.find(review => review.id === change.review_id) ?? null;
   if (change.type === "resolve_review" && priorReview?.status === "dismissed") throw new Error("A dismissed review cannot be resolved.");
+  const replacement = change.type === "supersede_claim_review"
+    ? project.reviews.find(review => review.id === change.replacement_review_id) : undefined;
+  if (change.type === "supersede_claim_review" && (!priorReview || !replacement
+    || !claimReviewReplacements(project, priorReview, replacement.anchor.claim_binding_sha256 ?? null).includes(replacement)))
+    throw new Error("Choose the exact resolved replacement claim review before saving.");
   return { ...draft, pending: { id, revision: project.revision, sequence: draft.sequence,
     change: clone(change), raw: clone(draft.raw), priorIds: project.reviews.map(review => review.id),
-    priorReview: clone(priorReview), outcome: "UNKNOWN" } };
+    priorReview: clone(priorReview), ...(replacement ? { priorReplacement: clone(replacement) } : {}), outcome: "UNKNOWN" } };
 }
 export function retainReviewFailure(draft: ReviewDraft, id: string, diagnostic: string, notSent = false): ReviewDraft {
   if (draft.pending?.id !== id) return draft;
@@ -201,6 +207,12 @@ function confirmReview(pending: ReviewPending, project: Project): boolean {
   const review = project.reviews.find(item => item.id === change.review_id), prior = pending.priorReview;
   if (!review || !prior || review.id !== prior.id || review.kind !== prior.kind || review.body !== prior.body
     || !same(review.anchor, prior.anchor) || review.created_at !== prior.created_at) return false;
+  if (change.type === "supersede_claim_review") {
+    const replacement = project.reviews.find(item => item.id === change.replacement_review_id);
+    return review.status === "dismissed" && review.superseded_by === change.replacement_review_id
+      && review.resolution === prior.resolution && review.resolved_at === prior.resolved_at
+      && !!replacement && !!pending.priorReplacement && same(replacement, pending.priorReplacement);
+  }
   return change.type === "resolve_review"
     ? review.status === "resolved" && review.resolution === change.resolution && typeof review.resolved_at === "string" && !!review.resolved_at
     : review.status === "needs_recheck" && review.resolution === null && review.resolved_at === null;
@@ -214,9 +226,10 @@ export function acknowledgeReviewDraft(draft: ReviewDraft, originalId: string, r
     throw new Error("The original reply did not confirm this exact review operation. Input and UNKNOWN were kept.");
   const later = draft.sequence !== pending.sequence;
   const target = targetOf(draft), raw = clone(draft.raw);
-  if (!later && pending.change.type !== "reopen_review")
+  const preserveInput = pending.change.type === "reopen_review" || pending.change.type === "supersede_claim_review";
+  if (!later && !preserveInput)
     raw[target.kind === "comment" ? "body" : target.kind === "alternative" ? "rationale" : "resolution"] = "";
-  const retain = later || (pending.change.type === "reopen_review" && reviewHasInput(draft));
+  const retain = later || (preserveInput && reviewHasInput(draft));
   return { ...draft, baseRevision: receipt.revision, raw, clean: retain ? draft.clean : clone(raw), intent: retain, pending: null };
 }
 
@@ -301,6 +314,9 @@ function validRaw(raw: unknown): raw is ReviewRaw {
 function validChange(value: unknown): value is ReviewChange {
   if (!object(value)) return false;
   if (value.type === "reopen_review") return exactKeys(value, ["type", "review_id"]) && uuid(value.review_id);
+  if (value.type === "supersede_claim_review")
+    return exactKeys(value, ["type", "review_id", "replacement_review_id"]) && uuid(value.review_id)
+      && uuid(value.replacement_review_id) && value.replacement_review_id !== value.review_id;
   if (value.type === "resolve_review") return exactKeys(value, ["type", "review_id", "resolution"]) && uuid(value.review_id)
     && typeof value.resolution === "string" && bytes(value.resolution) <= 4000 && !!value.resolution.trim();
   const time = (input: unknown) => input === null || (object(input) && exactKeys(input, ["num", "den"])
@@ -326,11 +342,15 @@ export function decodeReviewCopy(raw: string, scope: string, writerId: string): 
   if (draft.pending !== null) {
     const pending = draft.pending;
     if (!object(pending) || !exactKeys(pending, ["id", "revision", "sequence", "change", "raw", "priorIds", "priorReview", "outcome",
-        ...(pending.diagnostic === undefined ? [] : ["diagnostic"])]) || !uuid(pending.id) || !number(pending.revision) || pending.revision !== draft.baseRevision
+        ...(pending.diagnostic === undefined ? [] : ["diagnostic"]),
+        ...(pending.priorReplacement === undefined ? [] : ["priorReplacement"])]) || !uuid(pending.id) || !number(pending.revision) || pending.revision !== draft.baseRevision
       || !number(pending.sequence) || pending.sequence > draft.sequence || !validRaw(pending.raw) || !validChange(pending.change)
       || !["UNKNOWN", "NOT_SENT"].includes(String(pending.outcome)) || !Array.isArray(pending.priorIds)
       || !pending.priorIds.every(uuid) || new Set(pending.priorIds).size !== pending.priorIds.length
       || !(pending.priorReview === null || object(pending.priorReview))
+      || (pending.change.type === "supersede_claim_review"
+        ? !object(pending.priorReplacement) || pending.priorReplacement.id !== pending.change.replacement_review_id
+        : pending.priorReplacement !== undefined)
       || (pending.diagnostic !== undefined && (typeof pending.diagnostic !== "string" || pending.diagnostic.length > 4000)))
       throw new Error("The review recovery attempt is invalid.");
   }

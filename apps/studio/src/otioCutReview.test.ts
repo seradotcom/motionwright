@@ -39,6 +39,41 @@ describe("OTIO original media selection follows the saved project", () => {
 });
 
 describe("source-bound OTIO cut review is a non-executable proposal",()=>{
+
+  it("allows an explicit current replacement to clear only its matching obsolete claim review", async () => {
+    let project = reviewableOtioProject();
+    project = await applyChange(project, { type: "add_claim", text: "Documented feature",
+      source: { kind: "manual_note", label: "First manual" }, context: "Original documentation", source_revision: "v1" });
+    const claim = project.brief.claims.at(-1)!;
+    const anchor = { type: "add_review", kind: "technical", resource: "claim:" + claim.id,
+      body: "Verify the documentation", start: null, end: null, locale: null, profile_id: null } as const;
+    project = await applyChange(project, anchor);
+    const previousId = project.reviews.at(-1)!.id;
+    project = await applyChange(project, { type: "resolve_review", review_id: previousId, resolution: "Original source checked" });
+    const original = claimFields(claim);
+    project = await applyChange(project, { type: "update_claim", claim_id: claim.id, expected: original,
+      replacement: { ...original, source_revision: "v2" } });
+    project = await applyChange(project, { ...anchor, body: "Verify the replacement documentation" });
+    const replacementId = project.reviews.at(-1)!.id;
+    const supersede = { type: "supersede_claim_review", review_id: previousId, replacement_review_id: replacementId } as const;
+    const inspect = (input: typeof project) => inspectOtioCutPreview(input, JSON.stringify(sampleOtioPreview(input)));
+    expect(() => inspect(project)).toThrow(/resolve existing creative review/i);
+    await expect(applyChange(project, supersede)).rejects.toThrow(/same review scope/i);
+    project = await applyChange(project, { type: "resolve_review", review_id: replacementId, resolution: "Current source checked" });
+    const wrongScope = structuredClone(project);
+    wrongScope.reviews.at(-1)!.anchor.locale = "es-MX";
+    await expect(applyChange(wrongScope, supersede)).rejects.toThrow(/same review scope/i);
+    expect(() => inspect(project)).toThrow(/resolve existing creative review/i);
+    const previous = project.reviews.find(review => review.id === previousId)!;
+    const replacement = project.reviews.find(review => review.id === replacementId)!;
+    const after = await applyChange(project, supersede);
+    expect(after.reviews.find(review => review.id === previousId)).toEqual({
+      ...previous, status: "dismissed", superseded_by: replacementId,
+    });
+    expect(after.reviews.find(review => review.id === replacementId)).toEqual(replacement);
+    await expect(applyChange(after, { type: "reopen_review", review_id: previousId })).rejects.toThrow(/superseded claim review/i);
+    expect(inspect(after).edit_imported).toBe(false);
+  });
   it("keeps active reviews blocking and exempts only an unscoped editorial review of a retired claim", async () => {
     let project = reviewableOtioProject();
     project = await applyChange(project, { type: "add_claim", text: "A now obsolete feature",

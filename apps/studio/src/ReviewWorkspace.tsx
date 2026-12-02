@@ -1,6 +1,6 @@
 import { CircleDashed, Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReviewBinding";
+import { claimReviewBindingDigest, claimReviewBindingInput, claimReviewReplacements } from "./claimReviewBinding";
 import { retiredClaimResource } from "./claimRetirement";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import { previewBranchCombination } from "./api";
@@ -332,20 +332,27 @@ export function ReviewResolution({ project, review, commit }: {
   const claimReview = review.anchor.resource.startsWith("claim:");
   const input = claimReviewBindingInput(project, review.anchor.resource);
   const [observed, setObserved] = useState<{ input: string; digest: string | null } | null>(null);
+  const [replacementId, setReplacementId] = useState("");
   const savedBinding = review.anchor.claim_binding_sha256;
   useEffect(() => {
-    if (!input || !savedBinding) return;
+    if (!input) return;
     let active = true;
     void claimReviewBindingDigest(input).then(
       digest => { if (active) setObserved({ input, digest }); },
       () => { if (active) setObserved({ input, digest: null }); },
     );
     return () => { active = false; };
-  }, [input, savedBinding]);
+  }, [input]);
   const originalBranch = review.anchor.branch_id === project.active_branch;
-  const checkingClaim = claimReview && originalBranch && !!savedBinding && !!input && observed?.input !== input;
+  const checkingClaim = claimReview && originalBranch && !!input && observed?.input !== input;
   const currentClaim = !claimReview || (originalBranch && !!savedBinding
     && observed?.input === input && observed?.digest === savedBinding);
+  const replacements = claimReviewReplacements(project, review, observed?.input === input ? observed?.digest ?? null : null);
+  const selectedReplacement = replacements.find(candidate => candidate.id === replacementId);
+  if (review.superseded_by) return <div>
+    <ReviewRecoveryStatus editor={editor} />
+    <p role="status">Replaced by review <code>{review.superseded_by}</code>.</p>
+  </div>;
   if (retiredClaimResource(project.brief, review.anchor.resource)) return <div>
     <ReviewRecoveryStatus editor={editor} />
     <p role="status">Historical review of a retired claim.</p>
@@ -354,7 +361,21 @@ export function ReviewResolution({ project, review, commit }: {
     <ReviewRecoveryStatus editor={editor} />
     {!currentClaim && <p role="status">{checkingClaim
       ? "Checking the original claim source…"
-      : "This review belongs to an earlier claim source. Add a review for the current source."}</p>}
+      : replacements.length ? "Choose a resolved review of the current claim source to replace this review."
+        : "This review belongs to an earlier claim source. Add a review for the current source."}</p>}
+    {replacements.length > 0 && <div className="inline-save-field">
+      <label>Replacement review<select aria-label={"Replacement review for " + review.id}
+        value={selectedReplacement?.id ?? ""} onChange={event => setReplacementId(event.target.value)}>
+        <option value="">Choose a resolved review</option>
+        {replacements.map(candidate => <option key={candidate.id} value={candidate.id}>
+          {"r" + candidate.anchor.revision + " · " + candidate.body}
+        </option>)}
+      </select></label>
+      <button className="button compact" type="button" disabled={!selectedReplacement || editor.blocked}
+        onClick={() => selectedReplacement && void editor.submit({
+          type: "supersede_claim_review", review_id: review.id, replacement_review_id: selectedReplacement.id,
+        })}>Replace obsolete review</button>
+    </div>}
     {(review.status !== "resolved" || resolution.length > 0) && <div className="inline-save-field">
       <input aria-label={"Resolution for review " + review.id} maxLength={4000}
         placeholder="What changed or what evidence closed this review?" value={resolution}
