@@ -1,6 +1,6 @@
 use motionwright_domain::{
-    Change, DeliverableProfile, DeliverySettingPropagation, DeliverySettingTarget, LockKind,
-    Project, RationalTime, ReviewKind, SharedDeliverySetting,
+    Change, DeliverableProfile, DeliveryRecipe, DeliverySettingPropagation, DeliverySettingTarget,
+    DomainError, LockKind, Project, RationalTime, ReviewKind, SharedDeliverySetting,
 };
 use uuid::Uuid;
 
@@ -237,4 +237,190 @@ fn exact_frame_rate_updates_do_not_replace_brand_or_derivation() {
         Some(&first)
     );
     reject_unchanged(&mut project, propagation);
+}
+
+fn empty_recipe() -> DeliveryRecipe {
+    serde_json::from_value(serde_json::json!({
+        "schema": "motionwright.delivery-recipe/1",
+        "scene_intents": [],
+        "original_mix": null
+    }))
+    .unwrap()
+}
+
+fn commit(project: &mut Project, change: Change) {
+    project.apply_change(&change).unwrap();
+    project
+        .commit_revision(project.revision + 1, &change)
+        .unwrap();
+}
+
+#[test]
+fn direct_writes_respect_profile_lock_and_allow_a_new_derivative() {
+    let (mut project, source, _, _, profile) = fixture();
+    let clear_recipe = Change::SetDeliveryRecipe {
+        deliverable_profile_id: profile.id,
+        recipe: None,
+    };
+    commit(
+        &mut project,
+        Change::SetDeliveryRecipe {
+            deliverable_profile_id: profile.id,
+            recipe: Some(empty_recipe()),
+        },
+    );
+    let mut changed_profile = profile.clone();
+    changed_profile.brand_profile = source.brand_profile.clone();
+    let mut updated = project.clone();
+    commit(
+        &mut updated,
+        Change::UpsertDeliverable {
+            profile: changed_profile.clone(),
+        },
+    );
+    commit(&mut updated, clear_recipe.clone());
+    commit(
+        &mut updated,
+        Change::RemoveDeliverable {
+            profile_id: profile.id,
+        },
+    );
+
+    commit(
+        &mut project,
+        Change::SetLock {
+            resource: format!("deliverable:{}", profile.id),
+            kind: LockKind::Style,
+            note: "Preserve this delivery version".into(),
+        },
+    );
+    let prior = project.clone();
+    for change in [
+        Change::UpsertDeliverable {
+            profile: changed_profile,
+        },
+        clear_recipe,
+    ] {
+        assert!(matches!(
+            project.apply_change(&change),
+            Err(DomainError::Locked(_))
+        ));
+        assert_eq!(project, prior);
+    }
+    let mut derivation = profile.clone();
+    derivation.id = Uuid::new_v4();
+    derivation.name = "Next delivery version".into();
+    derivation.parent_profile_id = Some(profile.id);
+    derivation.source_revision = Some(project.revision);
+    commit(
+        &mut project,
+        Change::UpsertDeliverable {
+            profile: derivation.clone(),
+        },
+    );
+    assert!(project.deliverables.contains(&profile));
+    assert!(project.deliverables.contains(&derivation));
+
+    let (mut without_recipe, _, _, _, removable) = fixture();
+    commit(
+        &mut without_recipe,
+        Change::SetLock {
+            resource: format!("deliverable:{}", removable.id),
+            kind: LockKind::Renderer,
+            note: "Preserve the original profile".into(),
+        },
+    );
+    let prior = without_recipe.clone();
+    assert!(matches!(
+        without_recipe.apply_change(&Change::RemoveDeliverable {
+            profile_id: removable.id,
+        }),
+        Err(DomainError::Locked(_))
+    ));
+    assert_eq!(without_recipe, prior);
+}
+
+#[test]
+fn merge_rejects_profile_edit_recipe_removal_or_deletion_before_the_target_lock() {
+    enum AlternateEdit {
+        Profile,
+        RemoveRecipe,
+        DeleteProfile,
+    }
+    for edit in [
+        AlternateEdit::Profile,
+        AlternateEdit::RemoveRecipe,
+        AlternateEdit::DeleteProfile,
+    ] {
+        let (mut project, source, _, _, profile) = fixture();
+        if matches!(edit, AlternateEdit::RemoveRecipe) {
+            commit(
+                &mut project,
+                Change::SetDeliveryRecipe {
+                    deliverable_profile_id: profile.id,
+                    recipe: Some(empty_recipe()),
+                },
+            );
+        }
+        let target_branch = project.active_branch;
+        commit(
+            &mut project,
+            Change::CreateBranch {
+                name: "Alternate delivery".into(),
+            },
+        );
+        let source_branch = project
+            .branches
+            .iter()
+            .find(|branch| branch.parent_branch == Some(target_branch))
+            .unwrap()
+            .id;
+        commit(
+            &mut project,
+            Change::CheckoutBranch {
+                branch_id: source_branch,
+            },
+        );
+        let authored = match edit {
+            AlternateEdit::Profile => Change::UpsertDeliverable {
+                profile: DeliverableProfile {
+                    brand_profile: source.brand_profile.clone(),
+                    ..profile.clone()
+                },
+            },
+            AlternateEdit::RemoveRecipe => Change::SetDeliveryRecipe {
+                deliverable_profile_id: profile.id,
+                recipe: None,
+            },
+            AlternateEdit::DeleteProfile => Change::RemoveDeliverable {
+                profile_id: profile.id,
+            },
+        };
+        commit(&mut project, authored);
+        commit(
+            &mut project,
+            Change::CheckoutBranch {
+                branch_id: target_branch,
+            },
+        );
+        let merge = Change::MergeBranch {
+            source_branch_id: source_branch,
+        };
+        let mut unlocked = project.clone();
+        commit(&mut unlocked, merge.clone());
+        commit(
+            &mut project,
+            Change::SetLock {
+                resource: format!("deliverable:{}", profile.id),
+                kind: LockKind::Timing,
+                note: "Preserve the target cut".into(),
+            },
+        );
+        let prior = project.clone();
+        assert!(matches!(
+            project.apply_change(&merge),
+            Err(DomainError::Locked(_))
+        ));
+        assert_eq!(project, prior);
+    }
 }

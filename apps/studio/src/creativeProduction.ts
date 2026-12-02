@@ -1,3 +1,4 @@
+import { assertDeliveryProfileUnlocked } from "./deliveryFamily";
 import type { CreativePatchRecord } from "./creativeUndo";
 import { recipeVoiceCutBinding, validateDeliveryRecipe, type DeliveryRecipe } from "./deliveryRecipe";
 import { requireCurrentVoiceCut } from "./voiceCut";
@@ -742,6 +743,7 @@ export async function applyProductionDesignChange(project: Project, change: Prod
       if (change.plan) await validateProductionPlan(project,change.plan);
       design.plan = structuredClone(change.plan); break;
     case "set_delivery_recipe": {
+      assertDeliveryProfileUnlocked(project, change.deliverable_profile_id);
       if (!project.deliverables.some(profile => profile.id === change.deliverable_profile_id)) throw new Error("The delivery profile no longer exists.");
       if (change.recipe) {
         validateDeliveryRecipe(project, change.deliverable_profile_id, change.recipe);
