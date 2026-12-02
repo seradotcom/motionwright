@@ -16,6 +16,7 @@ const PROVIDER: &str = "driver:motion-canvas";
 const AUDIO_PROVIDER: &str = "driver:mlt-video";
 const AUDIO_DERIVE: &str = "driver.mlt-video.audio.derive";
 pub(super) const MLT_CLOSE: &str = "driver.mlt-video.project.close";
+pub(super) const MOTION_CANCEL: &str = "driver.motion-canvas.render.cancel";
 
 // Fixed internal specializations. No Deserialize, provider string, extension
 // trait or caller-supplied command set can construct a different profile.
@@ -24,19 +25,20 @@ enum BindingProfile {
     Fonts,
     AudioDerivative,
     MltClose,
+    MotionCancel,
 }
 
 impl BindingProfile {
     fn root(self) -> &'static str {
         match self {
-            Self::MltClose => "output",
+            Self::MltClose | Self::MotionCancel => "output",
             Self::Fonts | Self::AudioDerivative => "media",
         }
     }
 
     fn provider(self) -> &'static str {
         match self {
-            Self::Fonts => PROVIDER,
+            Self::Fonts | Self::MotionCancel => PROVIDER,
             Self::AudioDerivative | Self::MltClose => AUDIO_PROVIDER,
         }
     }
@@ -52,7 +54,8 @@ impl BindingProfile {
                 "driver.motion-canvas.project.create" | "driver.motion-canvas.asset.import",
             )
             | (Self::AudioDerivative, AUDIO_DERIVE)
-            | (Self::MltClose, MLT_CLOSE) => Ok(true),
+            | (Self::MltClose, MLT_CLOSE)
+            | (Self::MotionCancel, MOTION_CANCEL) => Ok(true),
             _ => Err(Error::new(
                 ErrorCode::Unsupported,
                 "Provider-bound command is outside its closed handoff profile",
@@ -65,6 +68,7 @@ impl BindingProfile {
             Self::Fonts => "motionwright.provider-bound-font/1",
             Self::AudioDerivative => "motionwright.provider-bound-audio-derive/1",
             Self::MltClose => "motionwright.provider-bound-mlt-close/1",
+            Self::MotionCancel => "motionwright.provider-bound-motion-cancel/1",
         }
     }
 
@@ -73,6 +77,7 @@ impl BindingProfile {
             Self::Fonts => "provider_bound_font",
             Self::AudioDerivative => "provider_bound_audio_derive",
             Self::MltClose => "provider_bound_mlt_close",
+            Self::MotionCancel => "provider_bound_motion_cancel",
         }
     }
 
@@ -81,12 +86,13 @@ impl BindingProfile {
             Self::Fonts => "font_qualification",
             Self::AudioDerivative => "audio_derive_qualification",
             Self::MltClose => "mlt_close_qualification",
+            Self::MotionCancel => "motion_cancel_qualification",
         }
     }
 
     fn transport_budget_secs(self) -> u64 {
         match self {
-            Self::Fonts => super::DEFAULT_DEADLINE_SECS,
+            Self::Fonts | Self::MotionCancel => super::DEFAULT_DEADLINE_SECS,
             Self::AudioDerivative | Self::MltClose => super::MLT_DEADLINE_SECS,
         }
     }
@@ -385,7 +391,11 @@ impl BoundMediaContext {
                 .components()
                 .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
             || !mount.mount.read
-            || mount.mount.write != (profile == BindingProfile::MltClose)
+            || mount.mount.write
+                != matches!(
+                    profile,
+                    BindingProfile::MltClose | BindingProfile::MotionCancel
+                )
             || mount.mount.execute
         {
             return Err(Error::new(
@@ -661,12 +671,26 @@ impl BoundMediaContext {
 
 impl ProductionClient {
     pub(super) async fn bind_mlt_close(&self, generation: u64) -> NativeResult<BoundMediaContext> {
+        self.bind_output(BindingProfile::MltClose, generation).await
+    }
+
+    pub(super) async fn bind_motion_cancel(
+        &self,
+        generation: u64,
+    ) -> NativeResult<BoundMediaContext> {
+        self.bind_output(BindingProfile::MotionCancel, generation)
+            .await
+    }
+
+    async fn bind_output(
+        &self,
+        profile: BindingProfile,
+        generation: u64,
+    ) -> NativeResult<BoundMediaContext> {
         let root = &self.connection().output_root;
-        let observed = self
-            .observe_bound_media(root, BindingProfile::MltClose)
-            .await?;
+        let observed = self.observe_bound_media(root, profile).await?;
         let binding = BoundMediaContext::from_observation(
-            BindingProfile::MltClose,
+            profile,
             self.connection().identity()?,
             root,
             observed,
@@ -674,7 +698,7 @@ impl ProductionClient {
         if binding.provider_generation != generation {
             return Err(Error::new(
                 ErrorCode::StaleReference,
-                "The original MLT provider generation is unavailable",
+                "The original provider generation is unavailable",
             ));
         }
         Ok(binding)

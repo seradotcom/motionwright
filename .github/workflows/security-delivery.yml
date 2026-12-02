@@ -115,7 +115,7 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, static-group, static-alignment, static-layout, follow, follow-ui, static-rotation, creative-batch, audio-cut, native-preview-blend, delivery-hero, measured-comparison, series-silence, camera-craft, source-boards, source-boards-ui, asset-media, camera-spatial, project-compatibility, runtime-profiles, code-experiment]
+        options: [all, static-group, static-alignment, static-layout, follow, follow-ui, static-rotation, creative-batch, audio-cut, native-preview-blend, delivery-hero, measured-comparison, series-silence, camera-craft, source-boards, source-boards-ui, asset-media, camera-spatial, project-compatibility, runtime-profiles, code-experiment, motion-cancel]
       interchange_case:
         description: One original Studio flow for native-otio-real-media; no other suites
         type: choice
@@ -573,6 +573,29 @@ jobs:
           if [[ "$RUNNER_OS" != Windows ]]; then
             grep -F 'rejects_symlinked_destination_parents_and_target_collisions ... ok' "$log"
           fi
+      - name: Original Motion Canvas cancellation and budget custody
+        if: runner.os == 'Linux' && inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'motion-cancel'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/motion-cancel-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          cases=(
+            production::provider_binding::tests::motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reopen
+            production::motion_cancel::tests::cancellation_ack_distinguishes_active_terminal_and_wrong_job
+            owner_reconciliation::tests::only_the_active_acknowledged_original_can_authorize_cancellation
+          )
+          cargo test --locked --jobs 2 -p motionwright-native --lib -- \
+            --exact --test-threads=1 "${cases[@]}" 2>&1 | tee "$log"
+          for test_name in "${cases[@]}"; do
+            grep -F "test $test_name ... ok" "$log"
+          done
+          grep -F '3 passed; 0 failed; 0 ignored;' "$log"
+          budget_test=retained_dispatch_recovers_only_the_exact_original_budget_after_reopen
+          cargo test --locked --jobs 2 -p motionwright-storage --test production_operation_budget \
+            "$budget_test" -- --exact --test-threads=1 2>&1 | tee "$log"
+          grep -F "test $budget_test ... ok" "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
       - name: Clippy desktop boundary
         run: cargo clippy --locked --jobs 2 -p motionwright-desktop --keep-going --all-targets -- -D warnings
 

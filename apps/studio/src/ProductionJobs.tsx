@@ -8,8 +8,9 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  closeOriginalMltProject, inspectMltCleanupInventory, mltClosureNeedsReceipt,
-  productionJobs, productionJobsHistory, readOriginalNativeJobStatus, reconcileMltClosureReceipt,
+  cancelOriginalMotionJob, closeOriginalMltProject, inspectMltCleanupInventory, mltClosureNeedsReceipt,
+  motionCancelNeedsReceipt, productionJobs, productionJobsHistory, readOriginalNativeJobStatus,
+  reconcileMltClosureReceipt, reconcileMotionCancelReceipt,
 } from "./api";
 import { RECEIPT_RECHECK_MS, shouldAutoRecheckReceipts } from "./jobRefresh";
 import { nativeRecoveryWarning } from "./nativeRecovery";
@@ -17,6 +18,7 @@ import type {
   ProductionJobProjection,
   MltCleanupInventory,
   MltCloseDisposition,
+  MotionCancelDisposition,
   OwnerMotionStatusObservation,
   ProductionJobsHistoryCursor,
   ProductionJobsHistoryPage,
@@ -109,9 +111,29 @@ const mltCloseLabels: Record<MltCloseDisposition, string> = {
   outcome_unknown: "Closure could not be confirmed. Reconcile the original request with the Broker before any further action.",
 };
 
+function canRequestMotionCancellation(job: ProductionJobProjection): boolean {
+  return job.provider === "driver:motion-canvas" && job.applicability === "current"
+    && job.provider_generation != null && !job.motion_cancellation_attempted
+    && !job.cancellation_requested && (job.state === "queued" || job.state === "running");
+}
+
+function canObserveMotionStatus(job: ProductionJobProjection): boolean {
+  return job.state === "outcome_unknown" || job.state === "cancel_requested"
+    || (job.motion_cancellation_attempted === true && (job.state === "queued" || job.state === "running"));
+}
+
+const motionCancelLabels: Record<MotionCancelDisposition, string> = {
+  requested: "Cancellation requested. The original renderer has not confirmed termination.",
+  cancelled: "The original renderer confirmed cancellation.",
+  finished: "The original render reached a terminal state.",
+  not_applied: "The original renderer did not apply the cancellation.",
+  outcome_unknown: "Cancellation outcome is unknown. Check the original status before any further action.",
+};
+
 function JobRow({
   job, desktopMode, ownerReadBusy, ownerObservation, onReadOriginalStatus,
   onCloseMlt, closeBusy, closePending, closure,
+  onCancelMotion, cancelPending, cancelBusy, cancelDisposition,
 }: {
   job: ProductionJobProjection;
   desktopMode: boolean;
@@ -122,6 +144,10 @@ function JobRow({
   closeBusy: boolean;
   closePending: boolean;
   closure?: MltCloseDisposition;
+  onCancelMotion?: (job: ProductionJobProjection) => void;
+  cancelPending: boolean;
+  cancelBusy: boolean;
+  cancelDisposition?: MotionCancelDisposition;
 }) {
   const progress = job.progress
     ? job.progress.total == null
@@ -152,7 +178,7 @@ function JobRow({
         )}
         {desktopMode && job.applicability === "current"
           && job.provider === "driver:motion-canvas"
-          && (job.state === "outcome_unknown" || job.state === "cancel_requested") && (
+          && canObserveMotionStatus(job) && (
             <button type="button" className="button compact"
               aria-label="Check original native job status"
               disabled={ownerReadBusy}
@@ -160,6 +186,16 @@ function JobRow({
               {ownerReadBusy ? "Reading original status…" : "Check original status"}
             </button>
           )}
+        {desktopMode && onCancelMotion && canRequestMotionCancellation(job) && (
+          <button type="button" className="button compact"
+            disabled={cancelBusy || cancelDisposition !== undefined}
+            onClick={() => onCancelMotion(job)}>
+            {cancelPending ? "Waiting for confirmation…" : "Request render cancellation"}
+          </button>
+        )}
+        {cancelDisposition && (
+          <span role="status" className="job-secondary-state">{motionCancelLabels[cancelDisposition]}</span>
+        )}
         {desktopMode && onCloseMlt && canCloseMlt(job) && (
           <button type="button" className="button compact"
             disabled={closeBusy || (closure !== undefined && closure !== "confirmation_unavailable")}
@@ -228,6 +264,10 @@ export default function ProductionJobsWorkspace({
   const [closingJobKey, setClosingJobKey] = useState<string | null>(null);
   const [closeError, setCloseError] = useState<string | null>(null);
   const [closures, setClosures] = useState<Record<string, MltCloseDisposition>>({});
+  const activeMotionCancel = useRef<string | null>(null);
+  const [cancellingJobKey, setCancellingJobKey] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<{ scope: string; message: string } | null>(null);
+  const [cancelDispositions, setCancelDispositions] = useState<Record<string, MotionCancelDisposition>>({});
   const [ownerReadBusy, setOwnerReadBusy] = useState<string | null>(null);
   const [ownerReadFailure, setOwnerReadFailure] = useState<{ scope: string; observationKey: string } | null>(null);
   const [ownerStatusByJob, setOwnerStatusByJob] = useState<Record<string, {
@@ -306,7 +346,10 @@ export default function ProductionJobsWorkspace({
       try {
         const next = await readOnce();
         if (disposed) return;
-        for (const job of next) reconcileMltClosureReceipt(project, job);
+        for (const job of next) {
+          reconcileMltClosureReceipt(project, job);
+          reconcileMotionCancelReceipt(project, job);
+        }
         latestJobs = next;
         setJobs(next);
         setLastReadAt(new Date().toISOString());
@@ -440,7 +483,7 @@ export default function ProductionJobsWorkspace({
     if (!desktopMode || ownerReadBusy || job.applicability !== "current"
       || job.provider !== "driver:motion-canvas"
       || job.generation !== project.generation || job.revision !== project.revision
-      || !["outcome_unknown", "cancel_requested"].includes(job.state)) return;
+      || !canObserveMotionStatus(job)) return;
     const currentKey = historyKey;
     const selectedJobKey = productionJobKey(project.id, job);
     const observationKey = originalJobObservationKey(project.id, job);
@@ -468,6 +511,46 @@ export default function ProductionJobsWorkspace({
       }
     } finally {
       if (historyKeyRef.current === currentKey) setOwnerReadBusy(null);
+    }
+  }
+
+  function motionCancellationFor(job: ProductionJobProjection): MotionCancelDisposition | undefined {
+    if (job.provider !== "driver:motion-canvas" || job.applicability !== "current") return;
+    if (job.state === "cancelled") return job.motion_cancellation_attempted ? "cancelled" : undefined;
+    if (job.state === "cancel_requested") return job.motion_cancellation_attempted ? "requested" : undefined;
+    if (job.state === "succeeded" || job.state === "failed") {
+      return job.motion_cancellation_attempted ? "finished" : undefined;
+    }
+    const local = cancelDispositions[productionJobKey(project.id, job)];
+    if (local !== undefined) return local;
+    if (motionCancelNeedsReceipt(project, job.root_request_id)
+      || (job.motion_cancellation_attempted && job.state === "outcome_unknown")) {
+      return "outcome_unknown";
+    }
+  }
+
+  async function requestMotionCancellation(job: ProductionJobProjection) {
+    const view = closeView.current;
+    if (!view || activeMotionCancel.current || !canRequestMotionCancellation(job)
+      || motionCancellationFor(job) !== undefined
+      || job.generation !== project.generation || job.revision !== project.revision) return;
+    const key = productionJobKey(project.id, job);
+    activeMotionCancel.current = key;
+    setCancellingJobKey(key);
+    setCancelError(null);
+    try {
+      const disposition = await cancelOriginalMotionJob(project, job);
+      if (closeView.current === view) {
+        setCancelDispositions(prior => ({ ...prior, [key]: disposition }));
+        refreshRef.current();
+      }
+    } catch (reason) {
+      if (closeView.current === view) {
+        setCancelError({ scope: historyKey, message: reason instanceof Error ? reason.message : "Cancellation could not be prepared." });
+      }
+    } finally {
+      activeMotionCancel.current = null;
+      setCancellingJobKey(null);
     }
   }
 
@@ -681,6 +764,9 @@ export default function ProductionJobsWorkspace({
         </div>
       )}
       {closeError && <div className="jobs-inline-error" role="alert">{closeError}</div>}
+      {cancelError?.scope === historyKey && (
+        <div className="jobs-inline-error" role="alert">{cancelError.message}</div>
+      )}
       {showOwnerReadFailure && (
         <div className="jobs-inline-error" role="alert" aria-label="Original native status read not confirmed">
           <TriangleAlert size={15} aria-hidden="true" />
@@ -758,6 +844,11 @@ export default function ProductionJobsWorkspace({
               closeBusy={closingJobKey !== null}
               closePending={!historyOpen && closingJobKey === mltClosureRowKey(project.id, job)}
               closure={closureFor(job)}
+              onCancelMotion={historyOpen ? undefined : (entry) => { void requestMotionCancellation(entry); }}
+              cancelBusy={cancellingJobKey !== null}
+              cancelPending={!historyOpen && cancellingJobKey === productionJobKey(project.id, job)}
+              cancelDisposition={historyOpen || cancellingJobKey === productionJobKey(project.id, job)
+                ? undefined : motionCancellationFor(job)}
               onReadOriginalStatus={(entry) => { void readOwnerOriginal(entry); }}
             />)}
           </div>

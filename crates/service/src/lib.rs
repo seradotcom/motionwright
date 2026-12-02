@@ -1308,6 +1308,15 @@ impl StudioService {
     }
 
     /// Transactionally retain debit and original dispatching intent before effect.
+    pub fn root_operation_budget_for_dispatch(
+        &self,
+        dispatch: &ProductionReceipt,
+    ) -> StorageResult<Option<RootOperationBudget>> {
+        self.store
+            .lock()
+            .root_operation_budget_for_dispatch(dispatch)
+    }
+
     pub fn admit_root_operation_dispatch(
         &self,
         input: RootDispatchBudgetInput,

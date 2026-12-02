@@ -46,6 +46,7 @@
     "allow-mlt-cleanup-inventory",
     "allow-read-original-native-job-status",
     "allow-close-original-mlt-project",
+    "allow-cancel-original-motion-job",
     "allow-production-jobs-history",
     "allow-native-blender-product-source",
     "allow-prepare-blender-product-cycle",

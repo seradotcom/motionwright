@@ -423,6 +423,8 @@ export type ProductionObservationState = "observed" | "failed_known" | "outcome_
 export interface ProductionJobProgress {
   completed: number; total: number | null; message: string | null;
 }
+export type MotionCancelDisposition = "requested" | "cancelled" | "finished" | "not_applied" | "outcome_unknown";
+
 export interface ProductionJobProjection {
   job_ref: string;
   provider: string;
@@ -431,6 +433,7 @@ export interface ProductionJobProjection {
   revision: number;
   state: ProductionJobState;
   cancellation_requested: boolean;
+  motion_cancellation_attempted?: boolean;
   applicability: ProductionJobApplicability;
   last_command: string;
   created_at: string;

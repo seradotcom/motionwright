@@ -11,10 +11,22 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthorizedMotionStatusOrigin {
-    job_ref: String,
-    start_provider_generation: u64,
+    pub(crate) job_ref: String,
+    pub(crate) start_provider_generation: u64,
     resource: String,
-    connection_identity: String,
+    pub(crate) connection_identity: String,
+}
+
+#[cfg(test)]
+impl AuthorizedMotionStatusOrigin {
+    pub(crate) fn from_cancel_fixture(job_ref: &str, generation: u64) -> Self {
+        Self {
+            job_ref: job_ref.to_owned(),
+            start_provider_generation: generation,
+            resource: "project:test".into(),
+            connection_identity: "a".repeat(64),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -48,6 +60,50 @@ pub fn authorize_original_motion_status(
     job: &ProductionJobProjection,
     original_pair: &[ProductionReceipt],
 ) -> NativeResult<AuthorizedMotionStatusOrigin> {
+    let unresolved = matches!(
+        job.state,
+        ProductionJobState::OutcomeUnknown | ProductionJobState::CancelRequested
+    ) || (job.motion_cancellation_attempted
+        && matches!(
+            job.state,
+            ProductionJobState::Queued | ProductionJobState::Running
+        ));
+    if !unresolved {
+        return Err(deny("This job has no unresolved status to observe"));
+    }
+    authorize_original_motion_start(project, expected, requested_ref, job, original_pair)
+}
+
+/// Cancellation requires an acknowledged active job. An uncertain cancellation
+/// may be observed through the separate status operation, never resubmitted here.
+pub(crate) fn authorize_original_motion_cancel(
+    project: &Project,
+    expected: &RevisionStamp,
+    requested_ref: &str,
+    job: &ProductionJobProjection,
+    original_pair: &[ProductionReceipt],
+) -> NativeResult<AuthorizedMotionStatusOrigin> {
+    if job.cancellation_requested
+        || job.motion_cancellation_attempted
+        || !matches!(
+            job.state,
+            ProductionJobState::Queued | ProductionJobState::Running
+        )
+    {
+        return Err(deny(
+            "Only an acknowledged active original render can be cancelled",
+        ));
+    }
+    authorize_original_motion_start(project, expected, requested_ref, job, original_pair)
+}
+
+fn authorize_original_motion_start(
+    project: &Project,
+    expected: &RevisionStamp,
+    requested_ref: &str,
+    job: &ProductionJobProjection,
+    original_pair: &[ProductionReceipt],
+) -> NativeResult<AuthorizedMotionStatusOrigin> {
     let [dispatch, acknowledged_start] = original_pair else {
         return Err(deny(
             "Original native render dispatch and acknowledgement are required",
@@ -67,10 +123,6 @@ pub fn authorize_original_motion_status(
         || job.generation != project.generation
         || job.revision != project.revision
         || job.applicability != ProductionJobApplicability::Current
-        || !matches!(
-            job.state,
-            ProductionJobState::OutcomeUnknown | ProductionJobState::CancelRequested
-        )
         || job.root_request_id != acknowledged_start.request_id
         || dispatch.request_id != acknowledged_start.request_id
         || dispatch.request_sha256 != acknowledged_start.request_sha256
@@ -313,6 +365,7 @@ mod tests {
             revision: project.revision,
             state: ProductionJobState::OutcomeUnknown,
             cancellation_requested: false,
+            motion_cancellation_attempted: false,
             applicability: ProductionJobApplicability::Current,
             last_command: "driver.motion-canvas.render.status".into(),
             created_at: start.created_at.clone(),
@@ -429,6 +482,33 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn only_the_active_acknowledged_original_can_authorize_cancellation() {
+        let (project, mut job, start) = scenario();
+        let stamp = project.stamp();
+        let original = pair(&start);
+        let authorize = |job: &ProductionJobProjection, pair: &[ProductionReceipt]| {
+            authorize_original_motion_cancel(
+                &project,
+                &stamp,
+                start.payload["result"]["data"]["job_ref"].as_str().unwrap(),
+                job,
+                pair,
+            )
+        };
+        assert!(authorize(&job, &original).is_err());
+        job.state = ProductionJobState::Queued;
+        assert!(authorize(&job, &original).is_ok());
+        job.state = ProductionJobState::Running;
+        assert!(authorize(&job, &original).is_ok());
+        assert!(authorize(&job, &original[1..]).is_err());
+        job.cancellation_requested = true;
+        assert!(authorize(&job, &original).is_err());
+        job.cancellation_requested = false;
+        job.provider_generation = Some(8);
+        assert!(authorize(&job, &original).is_err());
     }
 
     #[test]

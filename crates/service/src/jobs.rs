@@ -58,6 +58,8 @@ pub struct ProductionJobProjection {
     pub revision: u64,
     pub state: ProductionJobState,
     pub cancellation_requested: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub motion_cancellation_attempted: bool,
     pub applicability: ProductionJobApplicability,
     pub last_command: String,
     pub created_at: String,
@@ -106,6 +108,108 @@ fn classify(command: &str) -> Option<(&'static str, RenderCommand)> {
         return None;
     };
     Some((provider, kind))
+}
+
+const MOTION_CANCEL: &str = "driver.motion-canvas.render.cancel";
+const MOTION_START: &str = "driver.motion-canvas.render.start";
+const MOTION_CANCEL_PREFIX: &str = "motion-canvas.cancel:";
+
+fn is_bound_motion_cancel_attempt(
+    attempt: &ProductionReceipt,
+    start: &ProductionReceipt,
+    dispatch: &ProductionReceipt,
+    job_ref: &str,
+) -> bool {
+    start.command == MOTION_START
+        && dispatch.command == MOTION_START
+        && dispatch.request_id == start.request_id
+        && dispatch.request_sha256 == start.request_sha256
+        && [attempt, dispatch].iter().all(|receipt| {
+            receipt.project_id == start.project_id
+                && receipt.generation == start.generation
+                && receipt.revision == start.revision
+        })
+        && attempt.request_id == format!("{MOTION_CANCEL_PREFIX}{}", dispatch.id)
+        && attempt.payload.get("start_dispatch") == Some(&serde_json::json!(dispatch.id))
+        && attempt.payload.get("start_request").and_then(Value::as_str)
+            == Some(start.request_id.as_str())
+        && attempt.payload.get("job_ref").and_then(Value::as_str) == Some(job_ref)
+        && attempt.payload.get("mutation").and_then(Value::as_bool) == Some(true)
+        && attempt.payload["connection"]
+            .as_str()
+            .is_some_and(|connection| {
+                dispatch.payload["connection"].as_str() == Some(connection)
+                    && attempt.payload["provider_binding"]["connection_identity"].as_str()
+                        == Some(connection)
+            })
+        && start
+            .payload
+            .pointer("/result/execution/provenance/provider_generation")
+            .and_then(Value::as_u64)
+            .is_some_and(|generation| {
+                attempt.payload["provider_binding"]["provider_generation"].as_u64()
+                    == Some(generation)
+            })
+}
+
+fn bound_motion_cancel_outcome(
+    receipt: &ProductionReceipt,
+    intent: Option<&ProductionReceipt>,
+) -> Result<bool, ()> {
+    let intent = intent.ok_or(())?;
+    if receipt.project_id != intent.project_id
+        || receipt.generation != intent.generation
+        || receipt.revision != intent.revision
+        || receipt.request_sha256 != intent.request_sha256
+        || [
+            "job_ref",
+            "provider_binding",
+            "start_dispatch",
+            "start_request",
+            "connection",
+            "mutation",
+        ]
+        .iter()
+        .any(|key| receipt.payload.get(*key) != intent.payload.get(*key))
+    {
+        return Err(());
+    }
+    if receipt.stage != "completed" {
+        return Ok(false);
+    }
+    let result = &receipt.payload["result"];
+    let binding = &intent.payload["provider_binding"];
+    if result["provenance_checked"].as_bool() != Some(true)
+        || result
+            .pointer("/execution/provenance/source")
+            .and_then(Value::as_str)
+            != Some("driver")
+        || result
+            .pointer("/execution/provenance/execution_provider")
+            .and_then(Value::as_str)
+            != Some("driver:motion-canvas")
+        || result
+            .pointer("/execution/dry_run")
+            .and_then(Value::as_bool)
+            != Some(false)
+        || !binding["binding_ref"].as_str().is_some_and(|reference| {
+            result
+                .pointer("/provider_bound/original/data/binding_ref")
+                .and_then(Value::as_str)
+                == Some(reference)
+        })
+    {
+        return Err(());
+    }
+    match (
+        receipt.payload["cancellation"].as_str(),
+        result.pointer("/data/state").and_then(Value::as_str),
+    ) {
+        (Some("requested"), Some("queued" | "starting" | "rendering")) => Ok(true),
+        (Some("cancelled"), Some("cancelled"))
+        | (Some("finished"), Some("succeeded" | "failed")) => Ok(false),
+        _ => Err(()),
+    }
 }
 
 fn completed_wrapper(receipt: &ProductionReceipt) -> Option<&Value> {
@@ -295,11 +399,48 @@ pub(crate) fn derive_production_jobs_all(
     let mut jobs: BTreeMap<(String, Uuid, u64, String), (usize, ProductionJobProjection)> =
         BTreeMap::new();
     let mut observed_starts = BTreeSet::new();
+    let mut motion_start_intents = BTreeMap::new();
+    let mut motion_cancel_intents = BTreeMap::new();
     for (position, receipt) in receipts_in_commit_order.iter().enumerate() {
         let Some((provider, kind)) = classify(&receipt.command) else {
             continue;
         };
+        let typed_motion_cancel = receipt.command == MOTION_CANCEL
+            && receipt.request_id.starts_with(MOTION_CANCEL_PREFIX);
         if receipt.stage == "dispatching" {
+            if receipt.command == MOTION_START {
+                motion_start_intents
+                    .insert((receipt.project_id, receipt.request_id.as_str()), receipt);
+            } else if typed_motion_cancel
+                && let Some(job_ref) = job_ref_from_receipt(receipt)
+                && let Some(start) = acknowledged_starts
+                    .get(&(
+                        provider.to_owned(),
+                        job_ref.to_owned(),
+                        receipt.generation,
+                        receipt.revision,
+                    ))
+                    .filter(|roots| roots.len() == 1)
+                    .map(|roots| roots[0].1)
+                && let Some(dispatch) =
+                    motion_start_intents.get(&(start.project_id, start.request_id.as_str()))
+                && let Some((_, job)) = jobs.get_mut(&(
+                    provider.to_owned(),
+                    receipt.generation,
+                    receipt.revision,
+                    job_ref.to_owned(),
+                ))
+                && job.root_request_id == start.request_id
+                && is_bound_motion_cancel_attempt(receipt, start, dispatch, job_ref)
+            {
+                job.motion_cancellation_attempted = true;
+                job.last_observation = ProductionObservationState::OutcomeUnknown;
+                if !job.state.definitive_terminal() {
+                    job.state = ProductionJobState::OutcomeUnknown;
+                }
+                motion_cancel_intents
+                    .insert((receipt.project_id, receipt.request_id.as_str()), receipt);
+            }
             continue;
         }
         let Some(job_ref) = job_ref_from_receipt(receipt).map(str::to_owned) else {
@@ -345,16 +486,28 @@ pub(crate) fn derive_production_jobs_all(
                 .and_then(|roots| roots.first())
                 .and_then(|(generation, _)| *generation)
                 .is_some_and(|expected| wrapper.and_then(provider_generation) != Some(expected));
-        let unbound_observation = matches!(observation_source, Some(Err(())))
+        let motion_cancel_observation = if typed_motion_cancel {
+            bound_motion_cancel_outcome(
+                receipt,
+                motion_cancel_intents
+                    .get(&(receipt.project_id, receipt.request_id.as_str()))
+                    .copied(),
+            )
+        } else {
+            Ok(false)
+        };
+        let unbound_observation = motion_cancel_observation.is_err()
+            || matches!(observation_source, Some(Err(())))
             || ambiguous_original
             || foreign_returned_job
             || foreign_provider
             || provider_generation_drift;
         let cancellation_requested = !unbound_observation
-            && data
-                .and_then(|value| value.get("cancellation_requested"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            && (motion_cancel_observation == Ok(true)
+                || data
+                    .and_then(|value| value.get("cancellation_requested"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false));
         let observed_state = if unbound_observation {
             Some(ProductionJobState::OutcomeUnknown)
         } else {
@@ -397,6 +550,7 @@ pub(crate) fn derive_production_jobs_all(
                         revision: source_revision,
                         state: initial_state,
                         cancellation_requested,
+                        motion_cancellation_attempted: false,
                         applicability: ProductionJobApplicability::Current,
                         last_command: receipt.command.clone(),
                         created_at: root_receipt.created_at.clone(),
