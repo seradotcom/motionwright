@@ -683,8 +683,11 @@ commands.deny = ["bootstrap"]
 
     def test_source_roster_and_independent_provider_byte_expectations(self):
         # The registration/capability test compares every command identity.
-        self.assertEqual(len(self.policy), 123)
-        self.assertEqual(sum(map(len, self.policy.values())), 55590)
+        self.assertEqual(len(self.policy), 124)
+        self.assertEqual(sum(map(len, self.policy.values())), 56058)
+        self.assertEqual(hashlib.sha256(
+            self.policy[gate.GENERATED_PERMISSION_ROOT + "hyperframes_render_admission.toml"]).hexdigest(),
+            "80f7f3ffde8242b6a16ccd0d352f248c26dcf7df48d4b644ad68197bffb0f6ac")
         self.assertEqual(hashlib.sha256(
             self.policy[gate.GENERATED_PERMISSION_ROOT + "native_production_admission.toml"]).hexdigest(),
             "02c313949a8140c43da52445960e664b426a4bc646f6ec7ec59e40cab35019b2")
