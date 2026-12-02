@@ -146,15 +146,26 @@ impl OriginalMltRender {
             return None;
         }
         let state = data["state"].as_str()?;
-        let requested = data["cancellation_requested"].as_bool()?;
+        data["cancellation_requested"].as_bool()?;
         if pending_snapshot(data, true) {
             return Some(MltRenderCancellation::Requested);
         }
         data["completed_at_ms"].as_u64()?;
         match state {
             "succeeded"
-                if data["artifact"].is_object()
-                    && data["media"].is_object()
+                if data.pointer("/artifact/root").and_then(Value::as_str) == Some("output")
+                    && data.pointer("/artifact/path").and_then(Value::as_str)
+                        == Some(self.source.output.as_str())
+                    && data
+                        .pointer("/artifact/sha256")
+                        .and_then(Value::as_str)
+                        .is_some_and(digest)
+                    && data
+                        .pointer("/artifact/bytes")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|n| (1..=1024 * 1024 * 1024).contains(&n))
+                    && data.pointer("/media/video").and_then(Value::as_bool) == Some(true)
+                    && data.pointer("/media/audio").and_then(Value::as_bool) == Some(false)
                     && data.get("error").is_some_and(Value::is_null) =>
             {
                 Some(MltRenderCancellation::Finished)
@@ -173,8 +184,7 @@ impl OriginalMltRender {
                 Some(MltRenderCancellation::Finished)
             }
             "cancelled"
-                if requested
-                    && no_artifact(data)
+                if no_artifact(data)
                     && data.pointer("/error/code").and_then(Value::as_str) == Some("Cancelled")
                     && data
                         .pointer("/error/outcome_known")
