@@ -13,6 +13,16 @@ import {
   type HyperframesRenderAdmission, type HyperframesRenderHistory, type HyperframesRenderIntent, type HyperframesRenderResponse,
 } from "./hyperframesRenderApi";
 
+const hyperframesRenderCopyEn = {
+  savedProject: "Saved project revision",
+  inspectedSource: "Inspected source revision",
+  outputProfile: "Output profile",
+  originalRevision: "Original render revision",
+  originalAction: "Review the retained request before starting a new render.",
+  checkReady: "Saved render history checked",
+  noBlocker: "No saved render is blocking this revision.",
+} as const;
+
 export default function HyperframesRenderPanel({ project, source, desktopMode }: {
   project: Project; source: HyperframesSourceSnapshot | null; desktopMode: boolean;
 }) {
@@ -25,6 +35,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
   const [history, setHistory] = useState<HyperframesRenderHistory | null>(null);
   const [admission, setAdmission] = useState<HyperframesRenderAdmission | "unavailable" | null>(null);
   const [checkingAdmission, setCheckingAdmission] = useState(false);
+  const [keepAdmissionVisible, setKeepAdmissionVisible] = useState(false);
   const [discoveredOriginal, setDiscoveredOriginal] = useState<HyperframesRenderIntent | null>(null);
   const admissionTurn = useRef(0);
   const originalSelect = useRef<HTMLSelectElement>(null);
@@ -44,6 +55,8 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
     ? [...saved, discoveredOriginal] : saved;
   const savedBlocker = admission === "unavailable" ? null : admission?.blocked;
   const blockingOriginal = savedBlocker?.original;
+  const inspectedProfile = source?.project.deliverables.find(profile => profile.id === source.deliverable_id);
+  const showAdmission = desktopMode && (Boolean(savedBlocker) || admission === "unavailable" || keepAdmissionVisible);
   const admissionReady = !checkingAdmission && admission !== "unavailable" && admission?.blocked === null;
 
   const checkAdmission = async () => {
@@ -90,6 +103,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
   }, [scope]);
   useLayoutEffect(() => {
     setAdmission(null);
+    setKeepAdmissionVisible(false);
     setDiscoveredOriginal(null);
     setCheckingAdmission(false);
     if (desktopMode) void checkAdmission();
@@ -132,7 +146,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
     busy.current = true;
     if (kind !== "render") setPhase(kind);
     setError(null);
-    if (kind === "render" || kind === "read" || kind === "observe") { setResponse(null); setDecoded(null); }
+    if (kind === "read" || kind === "observe") { setResponse(null); setDecoded(null); }
     else if (kind === "profiles" || kind === "runtime") { setRuntime(""); setVerifiedProfile(null); }
     try {
       if (kind === "history" || kind === "older") {
@@ -176,6 +190,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
         if (!current() || !report || report.blocked) return;
         setPhase("render");
         const intent = prepareHyperframesRender(project, source, runtime);
+        setResponse(null); setDecoded(null);
         setSelected(intent.request_id); refresh();
         result = await dispatchHyperframesRender(project, source, intent, beforeDispatch);
       } else if (kind === "observe" && currentAttempt) {
@@ -197,11 +212,58 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
       if (current()) { busy.current = false; setPhase(null); }
     }
   };
+  const reviewBlockingOriginal = (request: HyperframesRenderIntent) => {
+    const reveal = () => {
+      if (!live.current || scopeRef.current !== scope) return;
+      const select = originalSelect.current;
+      select?.focus({ preventScroll: true });
+      select?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    if (selected === request.request_id) { reveal(); return; }
+    setSelected(request.request_id);
+    setResponse(null); setDecoded(null);
+    window.requestAnimationFrame(reveal);
+  };
+  const recheckSavedRenders = () => {
+    if (checkingAdmission || phase !== null) return;
+    setKeepAdmissionVisible(true);
+    void checkAdmission();
+  };
+
   return <section aria-label="HyperFrames native PNG rendering" className="hyperframes-native-render">
     <h4>Render a native PNG sequence</h4>
-    <p className="production-help">Use the saved composition with the explicitly installed HyperFrames 0.8.181 profile
-      and the Semwright connection selected in Integrations. The provider checks the runtime before changing its native source.
-      This action does not install software or grant provider permissions.</p>
+    <dl className="hyperframes-render-scope">
+      <div>
+        <dt>{source ? hyperframesRenderCopyEn.inspectedSource : hyperframesRenderCopyEn.savedProject}</dt>
+        <dd>r{source?.project.revision ?? project.revision}</dd>
+      </div>
+      {inspectedProfile && <div>
+        <dt>{hyperframesRenderCopyEn.outputProfile}</dt>
+        <dd><bdi>{inspectedProfile.name}</bdi></dd>
+      </div>}
+    </dl>
+    {showAdmission && <div className="production-notice hyperframes-admission" data-blocked={Boolean(savedBlocker)}>
+      <div role="status" id={id + "-admission"}>
+        <strong>{savedBlocker ? "Saved HyperFrames render needs review" : admission === "unavailable"
+          ? "Saved HyperFrames renders could not be checked" : hyperframesRenderCopyEn.checkReady}</strong>
+        {blockingOriginal && <dl className="hyperframes-render-scope">
+          <div><dt>{hyperframesRenderCopyEn.originalRevision}</dt><dd>r{blockingOriginal.source.revision}</dd></div>
+        </dl>}
+        {blockingOriginal && <p>{hyperframesRenderCopyEn.originalAction}</p>}
+        {savedBlocker && !blockingOriginal && <p>Original request details are unavailable for this saved project.</p>}
+        {!savedBlocker && admissionReady && <p>{hyperframesRenderCopyEn.noBlocker}</p>}
+      </div>
+      <div className="portable-actions">
+        {blockingOriginal && <button type="button" className="button"
+          disabled={phase !== null} onClick={() => reviewBlockingOriginal(blockingOriginal)}>Review blocking render</button>}
+        <button type="button" className="button" aria-disabled={checkingAdmission || phase !== null}
+          onClick={recheckSavedRenders}>
+          {checkingAdmission ? "Checking saved renders…" : "Recheck saved renders"}
+        </button>
+      </div>
+    </div>}
+    {desktopMode && checkingAdmission && admission === null && <p role="status">Checking saved HyperFrames renders…</p>}
+    <p className="production-help">Use HyperFrames 0.8.181 and the Semwright connection selected in Integrations.</p>
     <fieldset disabled={!desktopMode || phase !== null || checkingAdmission || !!storageError}>
       <legend>Installed runtime</legend>
       <button type="button" className="button" onClick={() => void perform("profiles")}>
@@ -227,28 +289,10 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
       </details>
       <button type="button" className="button"
         disabled={!source || !hyperframesRuntimeDigest(runtime) || pending || !admissionReady}
+        aria-describedby={showAdmission ? id + "-admission" : undefined}
         onClick={() => void perform("render")}>Render saved HyperFrames source</button>
     </fieldset>
-    {desktopMode && (savedBlocker || admission === "unavailable") && <div className="production-notice hyperframes-admission">
-      <div role="status">
-        <strong>{savedBlocker ? "Saved HyperFrames render needs review" : "Saved HyperFrames renders could not be checked"}</strong>
-        {savedBlocker && !savedBlocker.original && <p>Original request details are unavailable for this saved project.</p>}
-      </div>
-      <div className="portable-actions">
-        {blockingOriginal && <button type="button" className="button"
-          disabled={phase !== null} onClick={() => {
-            setSelected(blockingOriginal.request_id);
-            setResponse(null); setDecoded(null);
-            originalSelect.current?.focus();
-          }}>Review blocking render</button>}
-        <button type="button" className="button" aria-disabled={checkingAdmission || phase !== null}
-          onClick={() => { if (!checkingAdmission && phase === null) void checkAdmission(); }}>
-          {checkingAdmission ? "Checking saved renders…" : "Recheck saved renders"}
-        </button>
-      </div>
-    </div>}
-    {desktopMode && checkingAdmission && admission === null && <p role="status">Checking saved HyperFrames renders…</p>}
-    {pending && <p role="status">An original request is retained and has not been confirmed.
+    {pending && !savedBlocker && <p role="status">An original request is retained and has not been confirmed.
       Read that operation before starting another render.</p>}
     <div className="portable-actions">
       <button type="button" className="button" disabled={!desktopMode || phase !== null}
