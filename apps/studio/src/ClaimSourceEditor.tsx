@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Change, Claim, Project } from "./types";
+import type { Change, Claim, Project, ReviewKind } from "./types";
 import { claimFields, claimRaw, claimScope } from "./claimSourceDraft";
 import { claimRetirementBlocker, claimRetirementReferences } from "./claimRetirement";
 import type { ClaimRaw, ClaimSourceChange } from "./claimSourceDraft";
@@ -186,6 +186,14 @@ function ClaimReviews({ project, claim, commit, disabled }: { project: Project; 
   return <section className="claim-reviews" aria-label="Claim reviews">
     <h4>Review this claim</h4><p>A comment records a review at its saved revision. Resolving it does not verify the claim's truth or approve a delivery.</p>
     <ReviewRecoveryStatus editor={editor} />
+    <label><span className="field-label">Claim review type</span>
+      <select aria-label="Claim review type" value={editor.draft.raw.kind}
+        onChange={event => editor.edit("kind", event.target.value as ReviewKind)}>
+        <option value="creative">Creative</option>
+        <option value="technical">Technical</option>
+        <option value="editorial">Editorial</option>
+      </select>
+    </label>
     <label><span className="field-label">Claim review comment</span><textarea aria-label="Claim review comment" rows={3}
       value={editor.draft.raw.body} onChange={event => editor.edit("body", event.target.value)} /></label>
     <button className="button compact" type="button" disabled={disabled || editor.blocked || !editor.draft.raw.body.trim()}
