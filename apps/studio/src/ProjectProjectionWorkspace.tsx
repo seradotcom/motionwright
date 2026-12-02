@@ -15,6 +15,7 @@ interface Props {
   rendererLabels: Record<ProjectionSceneSummary["renderer"], string>;
   notice: string | null;
   read: <R>(load: () => Promise<R>, publish: (result: R) => void) => Promise<R>;
+  returningToEditor?: boolean;
   onLibrary: () => void;
   onReload: () => Promise<void>;
   onOpenEditor: (scene?: ProjectionSceneRef) => Promise<void>;
@@ -35,7 +36,7 @@ function range(label: string, start: number, length: number, total: number): str
 }
 
 /** Bounded presentation of saved observations, never a partial editor Project. */
-export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, rendererLabels, notice, read, onLibrary, onReload, onOpenEditor }: Props) {
+export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, rendererLabels, notice, read, returningToEditor, onLibrary, onReload, onOpenEditor }: Props) {
   const [scenes, setScenes] = useState(view.scenes);
   const [selected, setSelected] = useState<ProjectionSceneSummary | null>(null);
   const [nodes, setNodes] = useState<ProjectionNodePage | null>(null);
@@ -110,7 +111,7 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
           <BookOpen size={15} aria-hidden="true" /> Open project library
         </button>
         <button type="button" className="button button-primary" aria-disabled={busy}
-          onClick={() => void perform(onOpenEditor)}>Open editor</button>
+          onClick={() => void perform(onOpenEditor)}>{returningToEditor ? "Back to editor" : "Open editor"}</button>
       </div>
     </header>
     <div className="saved-pages-status">

@@ -303,16 +303,37 @@ test("bounded observations retain an original committed Review UNKNOWN and later
     const before = await ownCopy();
     expect(before.value.draft.pending.outcome).toBe("UNKNOWN");
     const applyCount = requests(service).filter(entry => entry.command === "apply_change").length;
-    await button(page, "Open project library").click();
+    const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+    const timebase = timeline.getByLabel("Editor preview timebase");
+    const previewProfile = baseline.deliverables[1].id;
+    await timebase.selectOption(previewProfile);
+    const clock = timeline.getByTitle("Go to timecode", { exact: true });
+    await clock.press("Enter");
+    const seek = timeline.getByRole("textbox", { name: "Go to timecode", exact: true });
+    await seek.fill("2.5s");
+    await seek.press("Enter");
+    await expect(clock).toHaveText("00:02:15");
+    const options = button(page, "Options");
+    await options.press("Enter");
     await bounded("same-project pages observe saved result without acknowledgement", async () => {
-      await button(page, "Browse pages of " + baseline.title).click();
+      await button(page, "Saved pages").press("Enter");
       await expect(heading(page, baseline.title)).toBeVisible();
       await button(page, "View nodes of Paged scene 1").click(); await expect(heading(page, "Nodes 0–0 of 0")).toBeVisible();
       expect((await ownCopy()).value.draft).toEqual(before.value.draft);
     });
     // This explicit complete open is outside the bounded phase and is retained
     // in the original transcript. It must not acknowledge the earlier request.
-    await button(page, "Open editor").click(); await button(page, "Review").click();
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("motionwright.editor-timebase.v1:") || key.startsWith("motionwright.editorial-position.v1:")) {
+          localStorage.removeItem(key);
+        }
+      }
+    });
+    await button(page, "Back to editor").press("Enter");
+    await expect(clock).toHaveText("00:02:15");
+    await expect(timebase).toHaveValue(previewProfile);
+    await expect(options).toBeFocused();
     await expect(page.getByLabel("Review comment", { exact: true })).toHaveValue("  Later authored comment\n  kept verbatim  ");
     await expect(button(page, "Add anchored review")).toBeDisabled();
     const after = await ownCopy();
