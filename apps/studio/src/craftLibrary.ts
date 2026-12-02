@@ -1,7 +1,9 @@
-import type { CanvasNode } from "./types";
+import type { CanvasNode, Scene } from "./types";
+import { sampleProfileLayout } from "./profileComposition";
 import { defaultHeroConfig, realizeProductHero, type HeroConfig } from "./creativeProduction";
 import { defaultProductStageConfig, realizeProductStage, type ProductStageConfig } from "./productStage";
-import { defaultProceduralConfig, defaultProceduralInfluence, defaultProceduralPath, realizeProceduralField, type ProceduralConfig } from "./proceduralField";
+import { defaultProceduralConfig, defaultProceduralInfluence, defaultProceduralPath,
+  realizeProceduralField, realizeProceduralFieldForOutput, type ProceduralConfig } from "./proceduralField";
 
 export const CRAFT_FAMILIES=["typography","product","layout","transition","camera","data","procedural","sound"] as const;
 export type CraftFamily=typeof CRAFT_FAMILIES[number];
@@ -77,6 +79,11 @@ export const CRAFT_LIBRARY:readonly CraftDefinition[]=[
 ];
 const previewId="00000000-0000-4000-8000-000000000031";
 export const craftDefinition=(id:string)=>CRAFT_LIBRARY.find(item=>item.id===id);
+
+export function craftExampleSupportsAspect(example: CraftExample): boolean {
+  return example.kind !== "procedural"
+    || (example.config.distribution === "adaptive_grid" && example.config.reveal_step_frames === 0);
+}
 /** Use the actual first-party typed generators, never thumbnails from another
  * component. Procedural example is intentionally the authored stage study. */
 export async function realizeCraftExample(definition:CraftDefinition,width:number,height:number):Promise<{nodes:CanvasNode[];width:number;height:number}>{
@@ -84,7 +91,19 @@ export async function realizeCraftExample(definition:CraftDefinition,width:numbe
   const example=structuredClone(definition.example);
   if(example.kind==="hero")return {nodes:await realizeProductHero(previewId,example.config,width,height),width,height};
   if(example.kind==="stage")return {nodes:await realizeProductStage(previewId,example.config,width,height),width,height};
-  return {nodes:await realizeProceduralField(previewId,example.config),width:1920,height:1080};
+  if(!craftExampleSupportsAspect(example))
+    return {nodes:await realizeProceduralField(previewId,example.config),width:1920,height:1080};
+
+  const scene: Scene = {
+    id: previewId, name: definition.title, objective: definition.detail, renderer: "motion-canvas", status: "draft",
+    start: { num: "0", den: "1" }, duration: { num: "2", den: "1" }, beats: [],
+    camera: { center_x: 960, center_y: 540, zoom: 1, rotation_deg: 0, safe_margin: .05 },
+    nodes: await realizeProceduralFieldForOutput(previewId, example.config, width, height),
+  };
+  const study = sampleProfileLayout({}, scene, {
+    width, height, framing_strategy: "replan", frame_rate: { num: "30", den: "1" },
+  }, 0);
+  return { nodes: study.nodes, width, height };
 }
 /** Example loading is explicit and never writes a project. A synthetic rights
  * declaration used by the preview must not enter an owner's authoring draft. */

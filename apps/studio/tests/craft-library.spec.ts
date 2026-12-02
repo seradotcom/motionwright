@@ -15,6 +15,22 @@ test("library previews the real generator and explicitly loads a recoverable aut
   await expect(library.getByRole("button",{name:"Open authoring editor"})).toBeEnabled();
   await expect(library.getByRole("img")).toHaveCount(0);
   await expect(library.getByText("Open the source editor and select real project inputs to inspect this pattern.")).toBeVisible();
+  await library.getByLabel("Craft family").selectOption("procedural");
+  await library.getByRole("button",{name:/^Responsive grid/}).click();
+  await library.getByRole("button",{name:"16:9",exact:true}).click();
+  const grid=library.getByRole("img",{name:"Responsive grid library source study",exact:true});
+  await expect(grid).toHaveAttribute("viewBox","0 0 1920 1080");
+  const gridIds=await grid.locator("[data-canvas-node-id]").evaluateAll(nodes=>nodes.map(node=>node.getAttribute("data-canvas-node-id")));
+  await expect(grid.locator("ellipse")).toHaveCount(24);
+  await library.getByRole("button",{name:"9:16",exact:true}).click();
+  await expect(grid).toHaveAttribute("viewBox","0 0 1080 1920");
+  const layout=await grid.locator("ellipse").evaluateAll(nodes=>nodes.map(node=>({
+    id:node.parentElement?.getAttribute("data-canvas-node-id"), x:node.getAttribute("cx"), rx:node.getAttribute("rx"),ry:node.getAttribute("ry"),
+  })));
+  expect(layout.map(node=>node.id)).toEqual(gridIds);
+  expect(new Set(layout.map(node=>node.x)).size).toBe(4);
+  expect(layout.every(node=>node.rx===node.ry)).toBe(true);
+  expect(await readStudioProject(page)).toEqual(original);
   await library.getByLabel("Craft family").selectOption("typography");
   await library.getByRole("button",{name:/Headline focus/}).click();
   await library.getByRole("button",{name:"9:16",exact:true}).click();
