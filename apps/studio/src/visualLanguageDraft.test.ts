@@ -66,6 +66,34 @@ function retain(storage: MemoryStorage, value: VisualRecovery, expectedRaw: stri
 }
 
 describe("visual-language intent and acknowledgement", () => {
+  it("records layout roles as an independently reviewed visual revision and preserves older submissions", () => {
+    const project = source(), initial = createVisualDraft(project);
+    const roles = [{ name: "safe-area-inset", value: "12%" }, { name: "title-gutter", value: "36 px" }];
+    const edited = roundTrip(editVisualField(initial, "layout_tokens", roles));
+    expect(visualDraftInput(edited).layout_tokens).toEqual(roles);
+    const submitted = prepareVisualSubmission(edited, project, "layout");
+    expect(submitted.change.visual_language.layout_tokens).toEqual(roles);
+    expect(submitted.change.visual_language.version).toBe(project.visual_language.version + 1);
+    const peer = next(project, { layout_tokens: [{ name: "safe-area-inset", value: "10%" }] });
+    expect(visualDraftConflicts(edited, peer).map(conflict => conflict.field)).toEqual(["layout_tokens"]);
+    const invalid = editVisualField(initial, "layout_tokens", [{ name: "safe-area-inset", value: "50%" }]);
+    expect(visualDraftIssue(invalid, project)).toMatch(/0% to 49%/);
+    const ambiguous = editVisualField(initial, "layout_tokens", [...roles, { name: "safe-area-inset", value: "8%" }]);
+    expect(visualDraftIssue(ambiguous, project)).toMatch(/unique/i);
+
+    const old = prepareVisualSubmission(nameDraft(project), project, "legacy");
+    expect(old.change.visual_language).not.toHaveProperty("layout_tokens");
+    const historical = copy(old.draft);
+    const oldRaw = JSON.stringify(historical, (key, value) => key === "layout_tokens" ? undefined : value);
+    const recovered = decodeVisualRecovery(oldRaw, historical.scope, historical.writerId).draft!;
+    expect(recovered.awaiting).toMatchObject({ id: "legacy", revision: project.revision });
+    const saved = acknowledged(project, old.change.visual_language);
+    expect(visualDraftHasWork(reconcileVisualDraft(recovered, saved))).toBe(false);
+    const peerResult = next(project, { ...old.change.visual_language, layout_tokens: roles });
+    peerResult.visual_language.version = old.change.visual_language.version;
+    expect(visualSubmissionMatches(peerResult, recovered, recovered.awaiting!)).toBe(false);
+  });
+
   it.each(["", " ", "-", "1e", " 1.25e+ ", "0x10", "Infinity", "NaN"])("retains the exact incomplete duration %j without turning it into zero", raw => {
     const project = source(), draft = motionDraft(raw, project), frozenProject = JSON.stringify(project);
     const recovered = reconcileVisualDraft(roundTrip(draft), next(project));

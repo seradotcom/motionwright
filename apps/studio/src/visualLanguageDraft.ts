@@ -1,14 +1,18 @@
 import type { Change, FontRight, MotionVerb, Project, VisualLanguage, VisualToken } from "./types";
+import { validateVisualLayoutTokens } from "./visualLayout";
 
 // Local editing intent only. A recovered submission is neither permission nor
 // proof of a commit, and this module never dispatches or retries a command.
-export const VISUAL_DRAFT_FIELDS = ["name", "palette", "type_tokens", "motion_grammar", "anti_slop_rules", "fonts"] as const;
+const LEGACY_VISUAL_DRAFT_FIELDS = ["name", "palette", "type_tokens", "motion_grammar", "anti_slop_rules", "fonts"] as const;
+export const VISUAL_DRAFT_FIELDS = [...LEGACY_VISUAL_DRAFT_FIELDS, "layout_tokens"] as const;
 export type VisualDraftField = typeof VISUAL_DRAFT_FIELDS[number];
 export const VISUAL_FIELD_LABELS: Record<VisualDraftField, string> = {
   name: "Visual language name", palette: "Palette", type_tokens: "Type tokens",
   motion_grammar: "Motion grammar", anti_slop_rules: "Anti-slop rules", fonts: "Fonts and rights",
+  layout_tokens: "Layout tokens",
 };
-export type VisualLanguageInput = Omit<VisualLanguage, "version" | "motion_grammar"> & {
+export type VisualLanguageInput = Omit<VisualLanguage, "version" | "motion_grammar" | "layout_tokens"> & {
+  layout_tokens: VisualToken[];
   motion_grammar: (Omit<MotionVerb, "duration_ms"> & { duration_ms: string })[];
 };
 export interface VisualFieldDraft {
@@ -58,11 +62,14 @@ function textValue(value: unknown): string {
   if (typeof value !== "string") throw new Error("The visual-language input must be text.");
   return value;
 }
+function isTokenField(field: VisualDraftField): field is "palette" | "type_tokens" | "layout_tokens" {
+  return field === "palette" || field === "type_tokens" || field === "layout_tokens";
+}
 function shapedField(field: VisualDraftField, value: unknown, raw: boolean): unknown {
   if (field === "name") return textValue(value);
   const items = collection(value);
   if (field === "anti_slop_rules") return items.map(textValue);
-  if (field === "palette" || field === "type_tokens") return items.map(item => {
+  if (isTokenField(field)) return items.map(item => {
     if (!closed(item, ["name", "value"])) throw new Error("The visual token has unknown or missing fields.");
     return { name: textValue(item.name), value: textValue(item.value) };
   });
@@ -85,10 +92,13 @@ function shapedField(field: VisualDraftField, value: unknown, raw: boolean): unk
 function validateSavedField(field: VisualDraftField, value: unknown, newInput = false): void {
   if (field === "name") { boundedText(value as string, 256, "Visual-language name"); return; }
   const items = value as unknown[];
-  const limit = field === "palette" || field === "type_tokens" ? 256 : field === "anti_slop_rules" ? 512 : 128;
+  const limit = isTokenField(field) ? 256 : field === "anti_slop_rules" ? 512 : 128;
   if (items.length > limit) throw new Error(VISUAL_FIELD_LABELS[field] + " must contain at most " + limit + " entries.");
-  if (field === "palette" || field === "type_tokens") for (const token of items as VisualToken[]) {
-    boundedText(token.name, 128, "Token name"); boundedText(token.value, 1024, "Token value");
+  if (isTokenField(field)) {
+    for (const token of items as VisualToken[]) {
+      boundedText(token.name, 128, "Token name"); boundedText(token.value, 1024, "Token value");
+    }
+    if (field === "layout_tokens") validateVisualLayoutTokens(items);
   }
   else if (field === "motion_grammar") for (const verb of items as MotionVerb[]) {
     boundedText(verb.name, 128, "Motion verb"); boundedText(verb.meaning, 1000, "Motion meaning");
@@ -127,7 +137,8 @@ function rawOf(field: VisualDraftField, value: unknown): string {
 }
 function rawBase(field: VisualDraftField, base: string): string { return rawOf(field, savedField(field, base)); }
 function canonicalField(language: VisualLanguage, field: VisualDraftField): string {
-  const value = shapedField(field, language[field], false);
+  const value = shapedField(field,
+    field === "layout_tokens" && language.layout_tokens === undefined ? [] : language[field], false);
   validateSavedField(field, value);
   return encode(field, value);
 }
@@ -141,7 +152,7 @@ function targetField(field: VisualDraftField, raw: string): string {
   const input = inputField(field, raw);
   let value: unknown;
   if (field === "name") value = (input as string).trim();
-  else if (field === "palette" || field === "type_tokens") value = (input as VisualToken[]).map(token => ({ name: token.name.trim(), value: token.value.trim() }));
+  else if (isTokenField(field)) value = (input as VisualToken[]).map(token => ({ name: token.name.trim(), value: token.value.trim() }));
   else if (field === "motion_grammar") value = (input as VisualLanguageInput["motion_grammar"]).map(verb => ({
     name: verb.name.trim(), meaning: verb.meaning.trim(), duration_ms: duration(verb.duration_ms), reduced_motion: verb.reduced_motion,
   }));
@@ -275,7 +286,7 @@ export function prepareVisualSubmission(draft: VisualLanguageDraft, project: Pro
     const input = fields[field], canonical = canonicalField(language, field);
     const value = visualFieldHasInput(field, input) ? targetField(field, input.raw) : canonical;
     submission.fields[field] = { raw: input.raw, sequence: input.sequence, value };
-    Object.assign(values, { [field]: savedField(field, value) });
+    if (field !== "layout_tokens" || value !== "[]") Object.assign(values, { [field]: savedField(field, value) });
     if (value !== canonical) fields[field] = { ...input, intent: true };
   }
   return { draft: { ...current, fields, awaiting: structuredClone(submission) }, submission,
@@ -330,9 +341,11 @@ export function decodeVisualRecovery(raw: string, scope: string, writerId: strin
   if (value.draft !== null) {
     const saved = value.draft;
     if (!closed(saved, ["schema", "scope", "fields", "awaiting"]) || saved.schema !== "motionwright.visual-draft/1"
-      || saved.scope !== scope || !closed(saved.fields, VISUAL_DRAFT_FIELDS)) throw new Error("The visual draft has an invalid project scope or fields.");
+      || saved.scope !== scope || !closed(saved.fields, LEGACY_VISUAL_DRAFT_FIELDS, ["layout_tokens"])) throw new Error("The visual draft has an invalid project scope or fields.");
+    const hasLayout = Object.hasOwn(saved.fields, "layout_tokens");
+    const storedFields = hasLayout ? VISUAL_DRAFT_FIELDS : LEGACY_VISUAL_DRAFT_FIELDS;
     const fields = {} as VisualLanguageDraft["fields"];
-    for (const field of VISUAL_DRAFT_FIELDS) {
+    for (const field of storedFields) {
       const input = saved.fields[field];
       if (!closed(input, ["raw", "base", "baseRevision", "sequence"], ["intent"])
         || typeof input.raw !== "string" || typeof input.base !== "string" || !safeInteger(input.baseRevision)
@@ -340,16 +353,19 @@ export function decodeVisualRecovery(raw: string, scope: string, writerId: strin
       fields[field] = { raw: encode(field, inputField(field, input.raw)), base: encode(field, savedField(field, input.base)),
         baseRevision: input.baseRevision, sequence: input.sequence, ...(input.intent ? { intent: true as const } : {}) };
     }
+    // Older copies had no layout group. Keep the missing group empty while
+    // reconciling their original snapshot, unless a current save actually has roles.
+    if (!hasLayout) fields.layout_tokens = { raw: "[]", base: "[]", baseRevision: fields.name.baseRevision, sequence: 0 };
     let awaiting: VisualSubmission | null = null;
     if (saved.awaiting !== null) {
       const sent = saved.awaiting;
       if (!closed(sent, ["id", "scope", "revision", "version", "fields"]) || typeof sent.id !== "string" || !sent.id || sent.id.length > 128
         || sent.scope !== scope || !safeInteger(sent.revision) || sent.revision === Number.MAX_SAFE_INTEGER
-        || !safeInteger(sent.version) || sent.version < 2 || sent.version > 1000 || !closed(sent.fields, VISUAL_DRAFT_FIELDS)) {
+        || !safeInteger(sent.version) || sent.version < 2 || sent.version > 1000 || !closed(sent.fields, storedFields)) {
         throw new Error("The visual submission snapshot is unreadable.");
       }
       awaiting = { id: sent.id, scope, revision: sent.revision, version: sent.version, fields: {} as VisualSubmission["fields"] };
-      for (const field of VISUAL_DRAFT_FIELDS) {
+      for (const field of storedFields) {
         const input = sent.fields[field];
         if (!closed(input, ["raw", "sequence", "value"]) || typeof input.raw !== "string" || typeof input.value !== "string"
           || !safeInteger(input.sequence) || input.sequence > fields[field].sequence) throw new Error("The visual submission contains an invalid field snapshot.");
@@ -357,6 +373,7 @@ export function decodeVisualRecovery(raw: string, scope: string, writerId: strin
         if (rawInput !== rawBase(field, target) && proposed(field, rawInput) !== target) throw new Error("The visual submission does not match its input snapshot.");
         awaiting.fields[field] = { raw: rawInput, value: target, sequence: input.sequence };
       }
+      if (!hasLayout) awaiting.fields.layout_tokens = { raw: "[]", value: "[]", sequence: 0 };
     }
     draft = { schema: "motionwright.visual-draft/1", scope, fields, awaiting };
   }

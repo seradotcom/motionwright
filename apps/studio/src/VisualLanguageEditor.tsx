@@ -44,7 +44,7 @@ function describeVisualGroup(field: VisualDraftField, raw: string): string {
     const values = JSON.parse(raw) as unknown[];
     if (values.length === 0) return "No entries";
     if (field === "anti_slop_rules") return (values as string[]).map((rule, index) => (index + 1) + ". " + (rule || "(empty rule)")).join("\n");
-    if (field === "palette" || field === "type_tokens") return (values as VisualToken[])
+    if (field === "palette" || field === "type_tokens" || field === "layout_tokens") return (values as VisualToken[])
       .map(token => (token.name || "(unnamed token)") + ": " + (token.value || "(empty value)")).join("\n");
     if (field === "fonts") return (values as FontRight[]).map(font => (font.family || "(unnamed font)")
       + " · rights: " + font.rights_status + "\n" + (font.source || "No source reference")).join("\n\n");
@@ -184,9 +184,9 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
     }
     setError(null); setNotice(null); setResetPending(false); replace(edited);
   }
-  const patchToken = (collection: "palette" | "type_tokens", index: number, patch: Partial<VisualToken>) =>
+  const patchToken = (collection: "palette" | "type_tokens" | "layout_tokens", index: number, patch: Partial<VisualToken>) =>
     setDraft(current => ({ ...current, [collection]: current[collection].map((token, i) => i === index ? { ...token, ...patch } : token) }));
-  const removeToken = (collection: "palette" | "type_tokens", index: number) =>
+  const removeToken = (collection: "palette" | "type_tokens" | "layout_tokens", index: number) =>
     setDraft(current => ({ ...current, [collection]: current[collection].filter((_, i) => i !== index) }));
   const patchMotion = (index: number, patch: Partial<VisualLanguageInput["motion_grammar"][number]>) =>
     setDraft(current => ({ ...current, motion_grammar: current.motion_grammar.map((verb, i) => i === index ? { ...verb, ...patch } : verb) }));
@@ -227,7 +227,8 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
     setError(null); setNotice(choice === "saved" ? "Kept the saved " + VISUAL_FIELD_LABELS[field] + ". Other inputs are unchanged."
       : "Kept your " + VISUAL_FIELD_LABELS[field] + " against r" + project.revision + ". Commit explicitly to apply it.");
     const label = field === "name" ? "Visual system name" : field === "palette" ? "Palette tokens name 1"
-      : field === "type_tokens" ? "Type tokens name 1" : field === "motion_grammar" ? "Motion verb name 1"
+      : field === "type_tokens" ? "Type tokens name 1" : field === "layout_tokens" ? "Layout tokens name 1"
+        : field === "motion_grammar" ? "Motion verb name 1"
         : field === "anti_slop_rules" ? "Anti-slop rule 1" : "Font family 1";
     window.setTimeout(() => {
       const target = document.querySelector<HTMLInputElement>('[aria-label="' + label + '"]');
@@ -445,6 +446,16 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
             type_tokens: [...current.type_tokens, emptyToken()],
           }))
         }
+      />
+
+      <TokenSection
+        title="Layout tokens"
+        collection={draft.layout_tokens}
+        help="Use safe-area-inset with a whole percentage from 0% to 49% to review framing across output profiles."
+        disabled={Boolean(styleLock)}
+        onPatch={(index, patch) => patchToken("layout_tokens", index, patch)}
+        onRemove={(index) => removeToken("layout_tokens", index)}
+        onAdd={() => setDraft((current) => ({ ...current, layout_tokens: [...current.layout_tokens, emptyToken()] }))}
       />
 
       <div className="visual-editor-section">
@@ -684,6 +695,7 @@ function VisualLanguageDraftEditor({ project, commit }: { project: Project; comm
 function TokenSection({
   title,
   collection,
+  help,
   disabled,
   onPatch,
   onRemove,
@@ -691,6 +703,7 @@ function TokenSection({
 }: {
   title: string;
   collection: VisualToken[];
+  help?: string;
   disabled: boolean;
   onPatch: (index: number, patch: Partial<VisualToken>) => void;
   onRemove: (index: number) => void;
@@ -710,6 +723,7 @@ function TokenSection({
           <Plus size={13} />
         </button>
       </div>
+      {help && <p className="production-help">{help}</p>}
       <div className="visual-list">
         {collection.map((token, index) => (
           <div className="token-row" key={index}>

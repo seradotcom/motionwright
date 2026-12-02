@@ -8,6 +8,7 @@ import { resolveCanvasRelations } from "./canvasFollow";
 import { alignmentScale } from "./canvasAlignment";
 import { nativeGroupOrderIssue } from "./nativeGroupHierarchy";
 import { deliveryTextSourceConflict, protectedDeliveryText } from "./deliveryTextSources";
+import { visualLayoutInset } from "./visualLayout";
 
 /** Additional line breaks follow actual retained box/font geometry, never
  * resize the type or change an authored character. Native glyphs are unmeasured. */
@@ -168,7 +169,7 @@ export interface ProfileLayoutSample { nodes: CanvasNode[]; boundaryIssues: stri
 /** Samples the authored geometry before applying Film's position/size projection.
  * This is an editorial layout, not font shaping, decoded media or native pixels. */
 export function sampleProfileLayout(
-  project: Pick<Project, "production_design">,
+  project: Pick<Project, "production_design"> & Partial<Pick<Project, "visual_language">>,
   scene: Scene,
   profile: Pick<DeliverableProfile, "width" | "height" | "framing_strategy" | "frame_rate">,
   time: number,
@@ -201,6 +202,11 @@ export function sampleProfileLayout(
   const offsetX = (replan ? 0 : (profile.width - 1920 * baseScale) / 2) + (960 - sampled.camera.center_x) * sx;
   const offsetY = (replan ? 0 : (profile.height - 1080 * baseScale) / 2) + (540 - sampled.camera.center_y) * sy;
   const boundaryIssues: string[] = [];
+  const layoutInset = visualLayoutInset(project.visual_language?.layout_tokens);
+  const cameraMargin = replan ? sampled.camera.safe_margin : 0;
+  const extraLayoutMargin = (layoutInset ?? 0) / 100;
+  const safeMargin = Math.max(cameraMargin, extraLayoutMargin);
+  const boundary = extraLayoutMargin > cameraMargin ? "saved " + layoutInset + "% layout inset" : "output safe area";
   const nodes = scene.nodes.map(node => {
     const track = alignment.tracks.get(node.id);
     const pose = { ...previewTransform(track ? { ...node, keyframes: track } : node, time), ...alignment.positions.get(node.id) };
@@ -212,14 +218,15 @@ export function sampleProfileLayout(
         profile.height/2+((pose.y+pose.height/2)*sy+offsetY-profile.height/2)*zoom-height/2,width,height,
       style: { ...node.style, font_size: node.style.font_size === null ? null : node.style.font_size * scale,
         stroke_width: node.style.stroke_width * scale }, keyframes: [], relations: [] };
-    if (replan && !["group", "clip_group"].includes(node.kind) && pose.opacity > 0) {
+    if ((replan || extraLayoutMargin > 0) && !["group", "clip_group"].includes(node.kind) && pose.opacity > 0) {
       const radians = pose.rotation_deg * Math.PI / 180;
       const halfX = (Math.abs(width * Math.cos(radians)) + Math.abs(height * Math.sin(radians))) / 2;
       const halfY = (Math.abs(width * Math.sin(radians)) + Math.abs(height * Math.cos(radians))) / 2;
       const x = projected.x + width / 2, y = projected.y + height / 2;
-      const mx = profile.width * sampled.camera.safe_margin, my = profile.height * sampled.camera.safe_margin;
-      if (x - halfX < mx || y - halfY < my || x + halfX > profile.width - mx || y + halfY > profile.height - my)
-        boundaryIssues.push(node.name + ": sampled geometry crosses the output safe area.");
+      const mx = profile.width * safeMargin, my = profile.height * safeMargin;
+      if (x - halfX < mx || y - halfY < my || x + halfX > profile.width - mx || y + halfY > profile.height - my) {
+        boundaryIssues.push(node.name + ": sampled geometry crosses the " + boundary + ".");
+      }
     }
     return projected;
   });
