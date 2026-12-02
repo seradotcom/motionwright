@@ -68,7 +68,8 @@ export default function ConceptContinuityEditor({ project, blocked, value, autho
     const target = launcher?.isConnected && launcher.getClientRects().length ? launcher : linksSummary.current;
     setLinkVisit(null);
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const row = target?.closest(".concept-appearances > li");
+    (row ?? target)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   function saveAppearance() {
