@@ -5788,6 +5788,16 @@ select:focus {
   color: var(--muted);
   font-size: 10px;
 }
+.native-av-review-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.native-av-review.in-program .native-av-review-body {
+  overflow-y: auto;
+}
 .native-av-review video {
   display: block;
   width: 100%;
@@ -5812,6 +5822,18 @@ select:focus {
 }
 .native-av-review-state svg { color: var(--warning); }
 .native-av-review-state span { max-width: 57ch; }
+.native-av-review .native-av-retry {
+  align-self: center;
+  flex: none;
+  min-block-size: 44px;
+}
+.native-av-review .native-av-retry[aria-disabled="true"] {
+  border-color: transparent;
+  background: var(--button-fill);
+  color: var(--muted);
+  cursor: progress;
+  transform: none;
+}
 .native-av-review-footnote {
   justify-content: flex-start;
   line-height: 1.45;
@@ -5880,6 +5902,7 @@ select:focus {
 }
 .native-av-review.in-program video {
   display: block;
+  flex: 1 1 0;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -5888,8 +5911,8 @@ select:focus {
   border-radius: 0;
 }
 .native-av-review.in-program .native-av-review-state {
+  flex: 1 0 auto;
   min-height: 0;
-  overflow-y: auto;
 }
 @media (max-width: 1040px) {
   .caption-controls { grid-template-columns: 1fr; }
