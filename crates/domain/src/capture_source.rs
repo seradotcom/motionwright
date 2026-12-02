@@ -151,7 +151,7 @@ impl CaptureSourceRecord {
                 "Capture requires independently imported content-addressed PNG and JSON evidence assets".into(),
             ));
         }
-        if !project.brief.claims.iter().any(|claim| {
+        if !project.brief.all_claims().any(|claim| {
             claim.id == self.claim_id
                 && claim.context == "synthetic-first-party-capture-validation"
                 && matches!(claim.source.as_ref(), Some(SourceReference::ProjectRevision { revision }) if *revision == self.source_revision)
@@ -175,6 +175,16 @@ impl Project {
         {
             return Err(DomainError::Invalid(
                 "Capture evidence collection full or duplicate append-only identity".into(),
+            ));
+        }
+        if !self
+            .brief
+            .claims
+            .iter()
+            .any(|claim| claim.id == record.claim_id)
+        {
+            return Err(DomainError::Invalid(
+                "New capture requires an active claim".into(),
             ));
         }
         record.validate(self)?;

@@ -263,9 +263,10 @@ export interface Claim {
   context: string; source_revision: string | null;
 }
 export type ClaimEditableFields = Pick<Claim, "text" | "source" | "context" | "source_revision">;
+export interface RetiredClaim { claim: Claim; reason: string; }
 export interface Brief {
   objective: string; audience: string; constraints: string[];
-  exclusions: string[]; claims: Claim[];
+  exclusions: string[]; claims: Claim[]; retired_claims?: RetiredClaim[];
 }
 export interface NarrativeBeat {
   id: string; label: string; objective: string; audience_takeaway: string;
@@ -948,6 +949,7 @@ export type Change =
   | { type: "set_brief"; objective: string; audience: string; constraints: string[]; exclusions: string[] }
   | { type: "add_claim"; text: string; source: SourceReference | null; context: string; source_revision: string | null }
   | { type: "update_claim"; claim_id: string; expected: ClaimEditableFields; replacement: ClaimEditableFields }
+  | { type: "retire_claim"; claim_id: string; expected: ClaimEditableFields; reason: string }
   | { type: "set_narrative_premise"; premise: string }
   | { type: "add_scene"; name: string; objective: string; duration_seconds: number }
   | { type: "move_scene"; scene_id: string; to_index: number }

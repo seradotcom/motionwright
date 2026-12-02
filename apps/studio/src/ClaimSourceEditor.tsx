@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Change, Claim, Project } from "./types";
 import { claimFields, claimRaw, claimScope } from "./claimSourceDraft";
+import { claimRetirementBlocker, claimRetirementReferences } from "./claimRetirement";
 import type { ClaimRaw, ClaimSourceChange } from "./claimSourceDraft";
 import { useClaimSourceDraft } from "./useClaimSourceDraft";
 import { useReviewDraft } from "./reviewDraft";
@@ -31,7 +32,9 @@ export default function ClaimSourceEditor({ project, commit }: { project: Projec
   }, [owner, firstClaim]);
   const target = selections[owner] ?? firstClaim;
   const setSelected = (value: string) => setSelections(previous => ({ ...previous, [owner]: value }));
-  const missing = target !== "new" && !project.brief.claims.some(claim => claim.id === target);
+  const archive = project.brief.retired_claims ?? [];
+  const missing = target !== "new" && !project.brief.claims.some(claim => claim.id === target)
+    && !archive.some(entry => entry.claim.id === target);
   return <section className="claims-workbench" aria-label="Claims and sources">
     <div className="section-title-row"><div><h3>Claims and sources</h3>
       <p>Keep a claim connected to its source, context and version as the project changes.</p></div>
@@ -46,7 +49,10 @@ export default function ClaimSourceEditor({ project, commit }: { project: Projec
         </button>)}
         {missing && <button className="claim-choice" type="button" aria-pressed="true" onClick={() => setSelected(target)}>
           <strong>Unavailable selected claim</strong><span>Its local draft remains accessible</span></button>}
-        {!project.brief.claims.length && <p>No claims recorded. Add one with the context you want to preserve.</p>}
+        {archive.map(entry => <button className="claim-choice" type="button" key={entry.claim.id}
+          aria-pressed={target === entry.claim.id} aria-label={"Retired claim: " + entry.claim.text}
+          onClick={() => setSelected(entry.claim.id)}><strong>{entry.claim.text}</strong><span>Retired</span></button>)}
+        {!project.brief.claims.length && <p>No active claims recorded.</p>}
       </nav>
       <ClaimEditForm key={claimScope(project, target)} project={project} target={target} commit={commit} />
     </div>
@@ -55,13 +61,26 @@ export default function ClaimSourceEditor({ project, commit }: { project: Projec
 function ClaimEditForm({ project, target, commit }: { project: Project; target: string; commit: Commit }) {
   const editor = useClaimSourceDraft(project, target, commit), { draft, session } = editor, raw = draft.raw;
   const saved = project.brief.claims.find(claim => claim.id === target);
+  const retired = project.brief.retired_claims?.find(entry => entry.claim.id === target);
+  const [reason, setReason] = useState("");
+  const references = saved ? claimRetirementReferences(project, saved.id) : null;
+  const retirementBlocker = saved ? claimRetirementBlocker(project, saved.id) : null;
   const captures = (project.production_design?.captures ?? []).filter(capture => capture.claim_id === target);
   return <div className="claim-editor" data-claim-id={target}>
-    <div className="section-title-row"><h4>{target === "new" ? "New claim" : "Edit claim"}</h4>
+    <div className="section-title-row"><h4>{retired ? "Retired claim" : target === "new" ? "New claim" : "Edit claim"}</h4>
       <span>Base of this edit: r{draft.baseRevision}</span></div>
     {saved && <details className="claim-identity"><summary>Claim identity</summary><code>{saved.id}</code></details>}
-    {!saved && target !== "new" && <p role="status">This claim is absent from the current saved branch.
+    {retired && <section aria-label="Retired claim record">
+      <p>{retired.reason}</p>
+      <code>{retired.claim.id}</code>
+      <Comparison title="Retained claim and source" raw={claimRaw(claimFields(retired.claim))} />
+      {project.reviews.filter(review => review.anchor.resource === "claim:" + retired.claim.id).map(review =>
+        <article key={review.id}><h5>Historical review at r{review.anchor.revision}</h5><p>{review.body}</p>
+          {review.resolution && <p>Original resolution: {review.resolution}</p>}</article>)}
+    </section>}
+    {!retired && !saved && target !== "new" && <p role="status">This claim is absent from the current saved branch.
       Its local input remains here for recovery or export; another claim has not replaced the selected draft.</p>}
+    {(!retired || draft.intent) && <>
     <label><span className="field-label">Claim text</span>
       <textarea aria-label="Claim text" rows={3} value={raw.text} onChange={event => editor.edit("text", event.target.value)} /></label>
     <label><span className="field-label">Claim context</span>
@@ -89,6 +108,7 @@ function ClaimEditForm({ project, target, commit }: { project: Project; target: 
       onChange={event => editor.edit("pinEnabled", event.target.checked)} />Record a source version</label>
     {raw.pinEnabled && <label><span className="field-label">Source version</span>
       <input aria-label="Claim source version" value={raw.pin} onChange={event => editor.edit("pin", event.target.value)} /></label>}
+    </>}
     {captures.length > 0 && <p className="claim-help">This claim is linked to {captures.length} saved capture record(s).
       Its context and source revision must keep those original links. Other edits remain subject to the saved project rules.</p>}
     {editor.locked && <p role="status">Claim content is locked. Keep drafting here; saving requires the existing content lock to be released.</p>}
@@ -121,12 +141,25 @@ function ClaimEditForm({ project, target, commit }: { project: Project; target: 
     {session.error && <p role="alert">{session.error}</p>}
     {session.notice && <p role="status">{session.notice}</p>}
     {draft.intent && editor.validation && !editor.unknown && <p className="claim-help" role="status">{editor.validation}</p>}
-    <div className="sheet-actions">
+    {!retired && <div className="sheet-actions">
       <span>{session.custody.expectedRaw && !session.storageError ? "Recoverable in this browser" : "Local input"}
         {" · "}Saving a content change makes resolved reviews on this branch need recheck.</span>
       <button className="button button-primary" type="button" disabled={editor.blocked} onClick={() => void editor.save()}>
         {target === "new" ? "Add claim" : "Save claim changes"}</button>
-    </div>
+    </div>}
+    {saved && references && <fieldset aria-label="Retire saved claim">
+      <legend>Retire saved claim</legend>
+      <p>Remove this claim from the active brief and its {references.beats.length} editorial beat links
+        and {references.shots.length} planned shot links. Keep its original source and reviews in history.
+        {references.shots.length > 0 && " The updated production plan will need approval again."}</p>
+      {retirementBlocker && <p role="status">{retirementBlocker}</p>}
+      <label>Retirement reason<input aria-label="Retirement reason" value={reason} maxLength={2000}
+        onChange={event => setReason(event.target.value)} /></label>
+      <button className="button compact" type="button"
+        disabled={editor.saving || editor.conflict || !!session.storageError || !!draft.pending || draft.intent
+          || !!retirementBlocker || !reason.trim() || new TextEncoder().encode(reason).length > 2000}
+        onClick={() => void editor.save(reason)}>Retire claim</button>
+    </fieldset>}
     <details className="claim-recovery"><summary>Claim draft recovery · {session.copies.length} copies</summary>
       <p>Copies retain complete raw input and uncertain attempts. They do not carry permission to change a project.</p>
       <div className="sheet-actions"><button className="button compact" type="button" onClick={() => editor.download()}>Export claim draft</button>
