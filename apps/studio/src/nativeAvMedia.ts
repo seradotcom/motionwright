@@ -64,6 +64,7 @@ export interface NativeAvPlaybackScope {
   masterSha256?:string|null;
   savedHybridFrameCount?:number;
   savedMaster?:SavedMasterHint;
+  sourceRevision?:number;
 }
 
 export const MAX_BINARY_REVIEW_BYTES=16*1024*1024;
@@ -119,7 +120,7 @@ function parseSavedMasterObservation(
   if (!hint || !scope.deliverableId || scope.exportToken !== null ||
       (!hasEncoding && data.schema !== "motionwright.saved-master-technical-readback/1") ||
       data.project_id !== scope.project.id || data.generation !== scope.project.generation ||
-      data.revision !== scope.project.revision || data.deliverable_id !== scope.deliverableId ||
+      data.revision !== (scope.sourceRevision ?? scope.project.revision) || data.deliverable_id !== scope.deliverableId ||
       data.mux_receipt_id !== hint.mux_receipt_id || data.artifact_sha256 !== hint.master_sha256 ||
       data.artifact_sha256 !== scope.masterSha256 || data.artifact_bytes !== bytes) {
     throw new Error("The technical observation belongs to another saved master.");
@@ -178,6 +179,8 @@ export function parseNativeAvPlayback(data:unknown,scope:NativeAvPlaybackScope):
   if(nativeWindow) allowed.add("native_window");
   if(Object.keys(value).some(key=>!allowed.has(key))||Object.keys(value).length!==allowed.size||
     (!version2&&!version3&&value.schema!=="motionwright.native-av-review/1")||
+    (scope.sourceRevision!==undefined&&(!version3||!Number.isSafeInteger(scope.sourceRevision)
+      ||scope.sourceRevision<0||scope.sourceRevision>=scope.project.revision))||
     (timing&&(scope.exportToken!==null||frameCount===undefined||!Number.isSafeInteger(frameCount)||frameCount<30||frameCount>180))||
     value.project_id!==scope.project.id||
     value.generation!==scope.project.generation||value.revision!==scope.project.revision||

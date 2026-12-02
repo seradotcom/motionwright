@@ -59,6 +59,7 @@ impl ProductionCoordinator {
             mux_receipt_id,
             deliverable_id,
             expected_master_sha256,
+            expected.revision,
         )?;
         let data = context.original(&receipt)?;
         let root = &self.client.connection().output_root;

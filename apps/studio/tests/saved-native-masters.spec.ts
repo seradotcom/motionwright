@@ -60,6 +60,53 @@ test("a saved original is discovered and decoded without an audio measurement or
   await expect(page.locator("video")).toHaveCount(0);
 });
 
+test("opens the exact historical master for review without activating its source", async ({page}) => {
+  await page.goto("/tests/fixtures/native-av-audio-qc.html?saved=1&playback=1&export=1");
+  const initial = await selection(page);
+  const current = {...initial, revision: initial.revision + 5};
+  await page.evaluate(value => window.__NATIVE_AV_AUDIO_QC__.setSelection(value), current);
+  const oldRevision = current.revision - 2;
+  const sha = "1".repeat(64);
+  await page.getByLabel("Earlier source revision", {exact:true}).fill(String(oldRevision));
+  await find(page).click();
+  const currentScope = {project_id:current.projectId, generation:current.generation, revision:current.revision,
+    deliverable_id:current.deliverableId, source_revision:oldRevision};
+  await expect.poll(() => calls(page)).toEqual([expect.objectContaining({
+    command:"native_av_saved_master_inventory", args:{request:currentScope},
+  })]);
+  const result = inventory({...current,revision:oldRevision},sha);
+  result.items[0].fps_num = 24;
+  await resolve(page,1,result);
+  await choose(page).click();
+  await expect.poll(async () => (await calls(page)).at(-1)).toMatchObject({
+    command:"review_native_av_master", args:{request:{...currentScope,mux_receipt_id:receipt,expected_master_sha256:sha}},
+  });
+  const size = 16*1024*1024+1;
+  const recovered = {...descriptor(current,sha,size), schema:"motionwright.native-av-review/3",
+    url:"motionwright-media://localhost/"+stream, native_window:true,
+    saved_master_technical_readback:{
+      schema:"motionwright.saved-master-technical-readback/1",project_id:current.projectId,generation:current.generation,
+      revision:oldRevision,deliverable_id:current.deliverableId,mux_receipt_id:receipt,artifact_sha256:sha,
+      artifact_bytes:size,observation:{status:"unknown"},
+    },
+  };
+  await resolve(page,2,{...recovered,saved_master_technical_readback:{...recovered.saved_master_technical_readback,
+    revision:current.revision}});
+  await expect(page.getByRole("button",{name:"Open original in native player"})).toHaveCount(0);
+  await page.getByRole("button",{name:"Retry readback"}).click();
+  await expect.poll(async () => (await calls(page)).length).toBe(3);
+  await resolve(page,3,recovered);
+  await expect(page.getByRole("button",{name:"Open original in native player"})).toBeVisible();
+  await expect(page.getByText("Historical original master from source r"+oldRevision+".")).toBeVisible();
+  await expect(page.getByRole("button",{name:/export.*original|prepare.*delivery/i})).toHaveCount(0);
+  expect((await selection(page)).revision).toBe(current.revision);
+  expect((await calls(page)).map(call=>call.command)).toEqual([
+    "native_av_saved_master_inventory","review_native_av_master","review_native_av_master",
+  ]);
+  await page.evaluate(value=>window.__NATIVE_AV_AUDIO_QC__.setSelection(value),{...current,revision:current.revision+1});
+  await expect(page.getByRole("button",{name:"Open original in native player"})).toHaveCount(0);
+});
+
 test("a large original requires an explicit native playback gesture and closes on revision change",async({page})=>{
   await open(page);const current=await selection(page), sha="1".repeat(64);
   await find(page).click();await expect.poll(async()=>(await calls(page)).length).toBe(1);
