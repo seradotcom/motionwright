@@ -1802,6 +1802,11 @@ function describeProjectAssets(assets: Project["assets"], design: Project["produ
   });
 }
 
+function formOwnsFocus(form: HTMLFormElement) {
+  const { activeElement, body } = form.ownerDocument;
+  return form.isConnected && (activeElement === body || form.contains(activeElement));
+}
+
 function ProjectAssetImportForm({ ingestAsset, onImported }: {
   ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
   onImported: (asset: ImportedMedia | undefined, formActive: boolean) => void;
@@ -1834,8 +1839,7 @@ function ProjectAssetImportForm({ ingestAsset, onImported }: {
       const form = event.currentTarget;
       void run("import", async () => {
         const asset = await ingestAsset(source);
-        const { activeElement, body } = form.ownerDocument;
-        onImported(asset, form.isConnected && (activeElement === body || form.contains(activeElement)));
+        onImported(asset, formOwnsFocus(form));
       });
     }}>
       <input autoFocus aria-label="Local asset path" value={path} disabled={operation !== null}
@@ -1951,9 +1955,10 @@ function ProjectSceneOrder({ scene, index, count, commit }: {
   scene: Scene;
   index: number;
   count: number;
-  commit: (change: Change) => Promise<void>;
+  commit: (change: Change) => Promise<unknown>;
 }) {
   const actionsId = useId();
+  const actions = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
   const restoreFocus = useRef<HTMLButtonElement>(null);
@@ -1969,9 +1974,10 @@ function ProjectSceneOrder({ scene, index, count, commit }: {
     const { activeElement, body } = target.ownerDocument;
     if (activeElement === target || activeElement === body) {
       target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const reveal = error && actions.current ? actions.current : target;
+      reveal.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
-  }, [moving]);
+  }, [error, moving]);
 
   async function move(target: HTMLButtonElement, toIndex: number) {
     if (inFlight.current || toIndex < 0 || toIndex >= count) return;
@@ -2001,7 +2007,7 @@ function ProjectSceneOrder({ scene, index, count, commit }: {
       aria-expanded={open} aria-controls={open ? actionsId : undefined} onClick={() => setOpen(!open)}>
       <Ellipsis size={17} aria-hidden="true" />
     </button>
-    {open && <div className="rail-scene-order-actions" role="group" aria-label="Scene order" id={actionsId}>
+    {open && <div ref={actions} className="rail-scene-order-actions" role="group" aria-label="Scene order" id={actionsId}>
       <button type="button" className="button compact" aria-disabled={moving || index === 0}
         onClick={event => void move(event.currentTarget, index - 1)}>
         <ChevronUp size={14} aria-hidden="true" /> Move earlier
@@ -2026,13 +2032,14 @@ function ProjectRail({
   selectedSceneId,
   selectScene,
   commit,
-  commitRequired,
+  mutateScene,
   ingestAsset,
   onInspectAsset,
   desktopMode,
   collapsed,
   setCollapsed,
   addingScene,
+  contextualSceneForm,
   onSceneFormChange,
   onSceneCreated,
 }: {
@@ -2041,15 +2048,16 @@ function ProjectRail({
   selectedSceneId: string | null;
   selectScene: (id: string) => void;
   commit: (change: Change) => Promise<void>;
-  commitRequired: (change: Change) => Promise<void>;
+  mutateScene: (change: Change) => Promise<Project>;
   ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
   onInspectAsset: (assetId: string) => void;
   desktopMode: boolean;
   collapsed: boolean;
   setCollapsed: (value: boolean) => void;
   addingScene: boolean;
+  contextualSceneForm: boolean;
   onSceneFormChange: (open: boolean) => void;
-  onSceneCreated: () => void;
+  onSceneCreated: (sceneId: string | null) => void;
 }) {
   const sceneName = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -2059,9 +2067,23 @@ function ProjectRail({
   const [sceneBusy, setSceneBusy] = useState(false);
   const sceneSubmitting = useRef(false);
   const [sceneError, setSceneError] = useState<string | null>(null);
-  const assetScope = JSON.stringify([project.id, project.generation, project.active_branch]);
+  const railScope = timelineSelectionScope(project);
+  const sceneFocus = useRef<{ scope: string; sceneId: string | null } | null>(null);
+
+  useLayoutEffect(() => {
+    const field = sceneName.current;
+    if (sceneError && field?.form && formOwnsFocus(field.form)) field.focus();
+  }, [sceneError]);
+
+  function cancelSceneForm() {
+    if (sceneSubmitting.current) return;
+    if (!contextualSceneForm) sceneFocus.current = { scope: railScope, sceneId: null };
+    setNewName("New scene");
+    setSceneError(null);
+    onSceneFormChange(false);
+  }
   const [assetImport, setAssetImport] = useState<{ scope: string } | null>(null);
-  const addingAsset = assetImport?.scope === assetScope;
+  const addingAsset = assetImport?.scope === railScope;
   const [projectSearch, setProjectSearch] = useState("");
   const assetImportButton = useRef<HTMLButtonElement>(null);
   const importFocus = useRef<{ scope: string; assetId: string | null } | null>(null);
@@ -2088,9 +2110,28 @@ function ProjectRail({
   const visibleThumbnails = useVisibleSceneThumbnails(rail, sceneList, collapsed ? null : listedScenes);
 
   useLayoutEffect(() => {
+    const pending = sceneFocus.current;
+    if (!pending || addingScene || collapsed) return;
+    if (pending.scope !== railScope) {
+      sceneFocus.current = null;
+      return;
+    }
+    const row = pending.sceneId
+      ? sceneList.current?.querySelector<HTMLButtonElement>('[data-project-scene-id="' + CSS.escape(pending.sceneId) + '"]') : null;
+    if (!row && searchResults.active && project.scenes.some(scene => scene.id === pending.sceneId)) {
+      setProjectSearch("");
+      return;
+    }
+    sceneFocus.current = null;
+    const target = row ?? rail.current?.querySelector<HTMLButtonElement>("[data-rail-add-scene]");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [addingScene, collapsed, project.scenes, railScope, searchResults.active]);
+
+  useLayoutEffect(() => {
     const pending = importFocus.current;
     if (!pending || addingAsset || collapsed) return;
-    if (pending.scope !== assetScope) {
+    if (pending.scope !== railScope) {
       importFocus.current = null;
       return;
     }
@@ -2103,7 +2144,7 @@ function ProjectRail({
     const target = button ?? assetImportButton.current;
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [addingAsset, assetScope, collapsed, project.assets, searchResults.active]);
+  }, [addingAsset, collapsed, project.assets, railScope, searchResults.active]);
 
   if (collapsed) {
     return (
@@ -2146,23 +2187,37 @@ function ProjectRail({
         <div className="rail-section-title">
           <span>Scenes</span>
           {(project.scenes.length > 0 || addingScene) && <button type="button" className="plain-icon"
-            aria-label={addingScene ? "Cancel adding scene" : "Add scene"}
-            disabled={sceneBusy} onClick={() => { onSceneFormChange(!addingScene); setSceneError(null); }}>
+            aria-label={addingScene ? "Cancel adding scene" : "Add scene"} data-rail-add-scene={!addingScene || undefined}
+            disabled={sceneBusy} onClick={addingScene ? cancelSceneForm : () => onSceneFormChange(true)}>
             {addingScene ? <X size={14} /> : <Plus size={14} />}
           </button>}
         </div>
         {addingScene && (
           <form
             className="add-scene-form"
+            onKeyDown={event => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              cancelSceneForm();
+            }}
             onSubmit={async (event) => {
               event.preventDefault();
+              const form = event.currentTarget;
               if (!newName.trim() || sceneSubmitting.current) return;
               sceneSubmitting.current = true;
               setSceneBusy(true);
               setSceneError(null);
               try {
-                await commitRequired({ type: "add_scene", name: newName.trim(), objective: "", duration_seconds: 6 });
-                onSceneCreated();
+                const saved = await mutateScene({ type: "add_scene", name: newName.trim(), objective: "", duration_seconds: 6 });
+                let addedId = null;
+                if (!contextualSceneForm && formOwnsFocus(form)) {
+                  const earlierIds = new Set(project.scenes.map(scene => scene.id));
+                  const additions = saved.scenes.filter(scene => !earlierIds.has(scene.id));
+                  addedId = additions.length === 1 ? additions[0].id : null;
+                  sceneFocus.current = { scope: railScope, sceneId: addedId };
+                }
+                onSceneCreated(addedId);
                 setNewName("New scene");
               } catch (reason) {
                 setSceneError(reason instanceof Error ? reason.message : String(reason));
@@ -2181,7 +2236,7 @@ function ProjectRail({
         )}
         {project.scenes.length === 0 && !addingScene && <div className="rail-empty-scene">
           <p>No scenes yet</p>
-          <button className="button compact" type="button" onClick={() => onSceneFormChange(true)}>
+          <button className="button compact" type="button" data-rail-add-scene onClick={() => onSceneFormChange(true)}>
             <Plus size={14} aria-hidden="true" /> Add scene
           </button>
         </div>}
@@ -2191,6 +2246,7 @@ function ProjectRail({
               type="button"
               className={"tree-row " + (selectedSceneId === scene.id ? "selected" : "")}
               aria-pressed={selectedSceneId === scene.id}
+              data-project-scene-id={scene.id}
               data-scene-preview-id={canPreview ? scene.id : undefined}
               onClick={() => selectScene(scene.id)}
             >
@@ -2204,8 +2260,8 @@ function ProjectRail({
               <span className={"scene-state-dot state-" + scene.status} />
             </button>
             {!searchResults.active && selectedSceneId === scene.id && project.scenes.length > 1 &&
-              <ProjectSceneOrder key={assetScope} scene={scene} index={selectedIndex}
-                count={project.scenes.length} commit={commitRequired} />}
+              <ProjectSceneOrder key={railScope} scene={scene} index={selectedIndex}
+                count={project.scenes.length} commit={mutateScene} />}
           </div>)}
         </div>
       </div>
@@ -2223,15 +2279,15 @@ function ProjectRail({
               aria-expanded={addingAsset}
               disabled={!desktopMode}
               title={desktopMode ? "Import a local file into the content-addressed project store" : "Asset import requires the desktop runtime"}
-              onClick={() => setAssetImport(addingAsset ? null : { scope: assetScope })}
+              onClick={() => setAssetImport(addingAsset ? null : { scope: railScope })}
             >
               {addingAsset ? <X size={14} /> : <Plus size={14} />}
             </button>
           </div>
         </div>
         {addingAsset && (
-          <ProjectAssetImportForm key={assetScope} ingestAsset={ingestAsset} onImported={(asset, formActive) => {
-            if (formActive) importFocus.current = { scope: assetScope, assetId: asset?.assetId ?? null };
+          <ProjectAssetImportForm key={railScope} ingestAsset={ingestAsset} onImported={(asset, formActive) => {
+            if (formActive) importFocus.current = { scope: railScope, assetId: asset?.assetId ?? null };
             setAssetImport(current => current === assetImport ? null : current);
           }} />
         )}
@@ -4913,18 +4969,30 @@ export default function App() {
           selectedSceneId={selectedSceneId}
           selectScene={selectScene}
           commit={commit}
-          commitRequired={commitRequired}
+          mutateScene={commitCamera}
           ingestAsset={ingestAsset}
           onInspectAsset={inspectExplorerAsset}
           desktopMode={boot.native_sdk.mode === "tauri"}
           collapsed={railCollapsed}
           setCollapsed={setRailCollapsed}
           addingScene={activeSceneForm !== null}
+          contextualSceneForm={Boolean(activeSceneForm?.origin)}
           onSceneFormChange={open => {
             if (open && deliveryScope) setSceneForm({ scope: deliveryScope });
             else closeSceneForm(false);
           }}
-          onSceneCreated={() => closeSceneForm(true)}
+          onSceneCreated={sceneId => {
+            const current = bootRef.current?.project;
+            if (current && activeSceneForm && activeSceneForm.scope === timelineSelectionScope(current)) {
+              const created = current.scenes.find(scene => scene.id === sceneId);
+              if (created) {
+                setSelectedSceneId(created.id);
+                setPlaying(false);
+                setPlayhead(seconds(created.start));
+              }
+            }
+            closeSceneForm(true);
+          }}
         />
         {showRailResize && <ProjectRailResizeHandle width={railWidth}
           onPreview={setPreviewRailWidth} onResize={saveRailWidth} />}
