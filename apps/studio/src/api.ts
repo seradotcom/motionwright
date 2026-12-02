@@ -85,6 +85,7 @@ import type {
   PortableBundlePlan,
   Project,
   ProjectEvent,
+  RationalTime,
   SceneBoundaryContextRequest,
   SceneBoundaryAuthoringContext,
   ProductionJobProjection,
