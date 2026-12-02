@@ -5410,6 +5410,21 @@ select:focus {
   font-size: 0.9375rem;
   font-weight: 650;
 }
+.saved-master-result,
+.saved-master-review-heading h4 { margin: 0; width: fit-content; font-size: 15px; scroll-margin-block: 12px; }
+.saved-master-result:focus-visible,
+.saved-master-review-heading h4:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+.saved-master-review-panel { display: grid; gap: 10px; min-inline-size: 0; }
+.saved-master-review-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.saved-master-review-heading .button { min-block-size: 44px; }
+.saved-master-review-scope,
+.saved-master-receipt-scope { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.saved-master-review-scope { margin: 0; }
+.saved-master-review-scope > div { display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: 12px; }
+.saved-master-review-scope dt { color: var(--muted); }
+.saved-master-review-scope dd { margin: 0; overflow-wrap: anywhere; }
+
 .saved-master-list {
   display: grid;
   gap: 10px;
@@ -5429,7 +5444,7 @@ select:focus {
 }
 .saved-master-list > li > div { display: grid; gap: 2px; }
 .saved-master-list > li span { color: var(--muted); font-size: 12px; }
-.saved-master-list > li > .button { min-block-size: 44px; white-space: normal; }
+.saved-master-list > li > .button { min-block-size: 44px; scroll-margin-block: 12px; white-space: normal; }
 .saved-master-file-details {
   grid-column: 1 / -1;
   min-inline-size: 0;
