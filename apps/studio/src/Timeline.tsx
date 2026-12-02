@@ -39,6 +39,7 @@ export default function Timeline({
   selectedSceneId,
   selectScene,
   playhead,
+  exactPlayhead,
   setPlayhead,
   commit,
   playing,
@@ -56,7 +57,8 @@ export default function Timeline({
   selectedSceneId: string | null;
   selectScene: (id: string, seekToStart?: boolean) => void;
   playhead: number;
-  setPlayhead: (value: number) => void;
+  exactPlayhead: RationalTime | null;
+  setPlayhead: (value: number, at?: RationalTime | null) => void;
   commit: (change: Change) => Promise<void>;
   playing: boolean;
   togglePlayback: () => void;
@@ -86,7 +88,6 @@ export default function Timeline({
   const [viewWarning, setViewWarning] = useState(initialView.warning);
   const area = useRef<HTMLDivElement>(null);
   const [pixels, setPixels] = useState(1000);
-  const exactSeek = useRef<{ at: RationalTime; value: number } | null>(null);
   const gesture = useRef<{ kind: "seek" | "pan"; x: number; start: number; span: number; width: number } | null>(null);
   useEffect(() => {
     try { window.sessionStorage.setItem(storageKey, JSON.stringify(view)); }
@@ -98,9 +99,6 @@ export default function Timeline({
     observer.observe(area.current);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    if (playing || exactSeek.current?.value !== playhead) exactSeek.current = null;
-  }, [playhead, playing]);
   const { value: duration, at: durationTime } = projectTimelineEnd(project);
   const windowRange = timelineWindow(duration, view);
   const position = (time: number) => ((time - windowRange.start) / windowRange.span) * 100 + "%";
@@ -119,8 +117,8 @@ export default function Timeline({
         : exact;
       const value = exact === undefined && at !== null
         ? Math.max(0, Math.min(duration, seconds(at))) : bounded;
-      exactSeek.current = at !== null && seconds(at) === value ? { at, value } : null;
-      setSelection(null); setPlayhead(value);
+      setSelection(null);
+      setPlayhead(value, at);
       const target = timelineSceneAt(project, value);
       if (target && target.id !== selectedSceneId) selectScene(target.id, false);
     } catch (reason) { setViewWarning(reason instanceof Error ? reason.message : String(reason)); }
@@ -150,8 +148,7 @@ export default function Timeline({
     exactAt?: RationalTime,
   ) => {
     const bounded = Math.max(0, Math.min(duration, time));
-    exactSeek.current = exactAt ? { at:{...exactAt},value:bounded } : null;
-    setPlayhead(bounded);
+    setPlayhead(bounded, exactAt);
     setSelection(nextSelection);
     const targetScene = sceneId
       ? project.scenes.find((scene) => scene.id === sceneId) ?? null
@@ -225,7 +222,7 @@ export default function Timeline({
             className="button compact"
             onClick={() => commit({
               type: "add_marker",
-              at: exactSeek.current?.value === playhead ? exactSeek.current.at : timelineMarkerTime(playhead, rate),
+              at: exactPlayhead ?? timelineMarkerTime(playhead, rate),
               label: "Marker " + (project.markers.length + 1),
             })}
           >
