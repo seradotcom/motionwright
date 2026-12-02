@@ -3,8 +3,9 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import types
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 import wave
 
 from tooling import observe_installed_variant as observer
@@ -65,7 +66,7 @@ class InstalledVariantObserverTests(unittest.TestCase):
             )
             self.assertEqual(guard.call_count, 2)
             self.assertEqual([call.args[0] for call in journal.put.call_args_list],
-                             ["voice-field-x11-focus-intent", "voice-field-x11-focus-acknowledged"])
+                             ["voice-field-focus-intent", "voice-field-focus-acknowledged"])
 
     def test_foreign_focus_cannot_be_changed(self):
         guard, journal = Mock(), Mock()
@@ -84,7 +85,30 @@ class InstalledVariantObserverTests(unittest.TestCase):
                 observer.bind_keyboard_focus({"window": "0x400001"}, guard, journal, "voice-field")
             self.assertEqual(run.call_count, 1)
             self.assertEqual([call.args[0] for call in journal.put.call_args_list],
-                             ["voice-field-x11-focus-intent"])
+                             ["voice-field-focus-intent"])
+
+    def test_focus_receipts_pass_the_actual_disk_journal_name_gate(self):
+        import importlib
+        import sys
+
+        with patch.object(sys, "path", [str(Path(observer.__file__).parent), *sys.path]):
+            access = importlib.import_module("linux_first_use_accessible")
+        journal = access.DiskJournal.__new__(access.DiskJournal)
+        journal.fd = 42
+        io = types.SimpleNamespace(
+            open=Mock(return_value=43), fdopen=Mock(return_value=MagicMock()), fsync=Mock(),
+            O_WRONLY=1, O_CREAT=2, O_EXCL=4, O_NOFOLLOW=8,
+        )
+        binding = {"window": "0x400001", "pid": 123}
+        with patch.object(access, "os", io), patch.object(observer.subprocess, "run"), \
+             patch.object(observer, "read_x11_focus", side_effect=[1, int(binding["window"], 16)]):
+            observer.bind_keyboard_focus(binding, Mock(), journal, "voice-path")
+            self.assertEqual([call.args[0] for call in io.open.call_args_list],
+                             ["voice-path-focus-intent.json", "voice-path-focus-acknowledged.json"])
+            for name in observer.FIELD_RECORD_KEYS.values():
+                journal.put(name + "-input-intent", {})
+        self.assertEqual(len(set(observer.FIELD_RECORD_KEYS.values())), len(observer.FIELD_RECORD_KEYS))
+        self.assertEqual(observer.FIELD_RECORD_KEYS["Destination · absolute path"], "sidecar-path")
 
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
