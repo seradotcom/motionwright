@@ -3,6 +3,7 @@
   min-inline-size: 0;
   margin-block: 12px;
   border-block: 1px solid var(--border-soft);
+  container: narration-review / inline-size;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -93,36 +94,68 @@
 .audio-narration-source-review dd { margin-block-start: 2px; font-size: 13px; }
 .narration-review-details { border-block-start: 1px solid var(--border-soft); }
 
-.narration-review-intervals {
+.audio-narration-source-impact { gap: 8px; padding-inline: 8px; }
+.audio-narration-source-impact h4 {
+  inline-size: fit-content;
+  border-radius: 2px;
+  scroll-margin-block-start: 52px;
+}
+.audio-narration-source-impact h4:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.audio-narration-source-impact > .narration-review-values {
+  grid-template-columns: repeat(auto-fit, minmax(min(84px, 100%), 1fr));
+  gap: 8px;
+}
+.narration-review-segments {
   display: grid;
-  gap: 6px;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
-.narration-review-intervals li {
+.narration-review-segments li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  justify-items: start;
   gap: 8px;
-  min-inline-size: 0;
-  padding: 6px 8px;
-  border-radius: var(--control-radius);
-  background: var(--surface-2);
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border-soft);
 }
-
-.narration-review-intervals li > div { display: grid; gap: 3px; min-inline-size: 0; }
-.narration-review-intervals strong { font-size: 13px; font-variant-numeric: tabular-nums; }
-.narration-review-intervals span { color: var(--muted); font-size: 12px; line-height: 1.4; }
-.narration-review-wording { display: grid; gap: 5px; }
-.narration-review-wording > div {
+.narration-review-segments li > strong { font-size: 14px; }
+.narration-review-segments .button { scroll-margin-block: 80px; }
+.narration-review-versions {
   display: grid;
-  grid-template-columns: minmax(65px, auto) minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  inline-size: 100%;
 }
-.audio-narration-source-review .narration-review-wording dd { margin: 0; font-size: 12px; line-height: 1.4; }
+.narration-review-versions > div { min-inline-size: 0; padding: 8px 10px; }
+.narration-review-versions > div:first-child { border-inline-start: 1px solid var(--border-soft); }
+.narration-review-versions .narration-review-current {
+  background: var(--surface-3);
+  border-radius: var(--control-radius);
+}
+.narration-review-versions dt { font-weight: 650; }
+.narration-review-versions dd { display: grid; gap: 3px; line-height: 1.45; }
+.narration-review-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.narration-review-missing { color: var(--muted); }
+.narration-review-shared-text { margin: 0; padding-inline: 10px; font-size: 13px; line-height: 1.45; }
+.audio-transcript-row[data-timeline-audio-row],
+.audio-transcript-row[data-timeline-audio-row] > textarea { scroll-margin-block-start: 64px; }
+.narration-transcript-return {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+@container narration-review (max-width: 420px) {
+  .narration-review-versions { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .narration-review-current { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
 .audio-narration-source-impact > .button,
 .narration-protection-form > .button { align-self: flex-start; }
 

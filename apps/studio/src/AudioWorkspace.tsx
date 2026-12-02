@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import SemanticSfxWorkbench from "./SemanticSfxWorkbench";
-import NarrationTakeReview from "./NarrationTakeReview";
+import NarrationTakeReview, { narrationComparisonCopy } from "./NarrationTakeReview";
 import type { NarrationReviewBaseline } from "./narrationReviewTypes";
 import VoiceTakeAudition from "./VoiceTakeAudition";
 import type { AudioReviewActions } from "./audioReviewClock";
@@ -258,8 +258,17 @@ function AudioDraftFeedback({ editor, group, fieldId }: { editor: AudioEditor; g
   </div>;
 }
 
-function TranscriptRow({ segment, project, commit, playhead, onSeek }: {
+function focusAudioField(workspace: HTMLElement | null, fieldId: string | null): HTMLElement | null {
+  const field = fieldId ? document.getElementById(fieldId) : null;
+  if (!field || !workspace?.contains(field)) return null;
+  const target = field.matches(":disabled") ? field.closest<HTMLElement>("[data-timeline-audio-row]") : field;
+  target?.focus();
+  return target;
+}
+
+function TranscriptRow({ segment, project, commit, playhead, onSeek, onReturnToComparison }: {
   segment: TranscriptSegment; project: Project; commit: Commit; playhead: number; onSeek: (seconds: number) => void;
+  onReturnToComparison?: () => void;
 }) {
   const group: AudioDraftGroup = { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id };
   const editor = useAudioEditor(project, group, commit);
@@ -280,6 +289,9 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek }: {
       <button type="button" className="icon-action" title="Save transcript segment as explicit manual alignment" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
       <button type="button" className="icon-action" title="Remove transcript segment" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_transcript_segment", segment_id: segment.id })}><Trash2 size={14}/></button>
     </div>
+    {onReturnToComparison && <button type="button" className="button narration-transcript-return" onClick={onReturnToComparison}>
+      <ChevronLeft size={14} aria-hidden="true"/>{narrationComparisonCopy.backToChanges}
+    </button>}
     <TranscriptEmphasisEditor id={fieldId("emphasis")} text={editor.fields.text.raw} raw={editor.fields.emphasis.raw}
       disabled={editor.sourceProtected} onChange={raw => editor.edit("emphasis", raw)}/>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
@@ -506,15 +518,61 @@ function AudioWorkspaceEditor({
     if (!audioRequest || audioTarget?.kind === "music" || audioTarget?.kind === "sfx") return;
     const fieldId = audioTarget?.kind === "transcript" ? "audio-transcript-" + audioTarget.id + "-text"
       : audioTarget?.kind === "cue" ? "audio-cue-" + audioTarget.id + "-label" : null;
-    const field = fieldId ? document.getElementById(fieldId) : null;
     if (requestedTranscript) setViewedTakeId(requestedTranscript.voice_track_id === activeId ? null : requestedTranscript.voice_track_id);
-    if (field && workspace.current?.contains(field)) {
-      (field.matches(":disabled") ? field.closest<HTMLElement>("[data-timeline-audio-row]") : field)?.focus();
-    } else {
-      workspace.current?.focus();
-    }
+    if (!focusAudioField(workspace.current, fieldId)) workspace.current?.focus();
     onTimelineRequestHandled?.(audioRequest.nonce);
   }, [audioRequest, audioTarget?.kind, audioTarget?.id, requestedTranscript, activeId, onTimelineRequestHandled]);
+
+  const [narrationJump, setNarrationJump] = useState<{
+    revision: number; segmentId: string; trigger: HTMLButtonElement;
+    originTime: number; originTakeId: string | null;
+  } | null>(null);
+  const pendingNarrationJump = useRef<HTMLButtonElement | null>(null);
+  const currentNarrationJump = narrationJump?.revision === project.revision ? narrationJump : null;
+  useLayoutEffect(() => {
+    if (!narrationJump) return;
+    if (!currentNarrationJump) {
+      pendingNarrationJump.current = null;
+      setNarrationJump(null);
+      return;
+    }
+    if (visibleTakeId === activeId && pendingNarrationJump.current === currentNarrationJump.trigger) {
+      pendingNarrationJump.current = null;
+      const target = focusAudioField(workspace.current, "audio-transcript-" + currentNarrationJump.segmentId + "-text");
+      if (target) target.scrollIntoView({ block: "start", inline: "nearest" });
+      else transcriptHeading.current?.focus();
+    }
+  }, [activeId, currentNarrationJump, narrationJump, visibleTakeId]);
+
+  function openNarrationTranscript(segment: TranscriptSegment, trigger: HTMLButtonElement) {
+    pendingNarrationJump.current = trigger;
+    setNarrationJump({
+      revision: project.revision,
+      segmentId: segment.id,
+      trigger,
+      originTime: currentNarrationJump?.originTime ?? playhead,
+      originTakeId: currentNarrationJump ? currentNarrationJump.originTakeId : viewedTakeId,
+    });
+    setViewedTakeId(null);
+    onSeek(valueOf(segment.start));
+  }
+
+  function clearNarrationReturn() {
+    pendingNarrationJump.current = null;
+    setNarrationJump(null);
+  }
+
+  function returnToNarrationComparison() {
+    if (!currentNarrationJump) return;
+    const { trigger, originTakeId, originTime } = currentNarrationJump;
+    setViewedTakeId(originTakeId);
+    onSeek(originTime);
+    const review = trigger.closest<HTMLDetailsElement>("details");
+    if (review) review.open = true;
+    trigger.focus({ preventScroll: true });
+    trigger.scrollIntoView({ block: "nearest", inline: "nearest" });
+    clearNarrationReturn();
+  }
 
   const [path, setPath] = useState("");
   const [takeLabel, setTakeLabel] = useState("");
@@ -748,7 +806,10 @@ function AudioWorkspaceEditor({
               </header>
               {viewedTake && <p className="production-help">Viewing {viewedTake.label}</p>}
               {missingCaptionTake && <p role="status" className="production-help">The original take is no longer saved.</p>}
-              {transcriptSegments.map(segment => <TranscriptRow key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })} segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}/>)}
+              {transcriptSegments.map(segment => <TranscriptRow
+                key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })}
+                segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}
+                onReturnToComparison={currentNarrationJump?.segmentId === segment.id ? returnToNarrationComparison : undefined}/>)}
               {draftTakeId !== undefined &&
                 <NewTranscript key={draftTakeId ?? "no-voice"} project={project} commit={commitTranscriptCreation ?? commit} voiceId={draftTakeId}/>}
             </section>
@@ -760,7 +821,8 @@ function AudioWorkspaceEditor({
             </section>
 
             <NarrationTakeReview project={project} desktopMode={desktopMode} commit={commitRequired}
-              savedBaseline={narrationBaseline} onBaseline={onNarrationBaseline} onSeek={onSeek}/>
+              savedBaseline={narrationBaseline} onBaseline={onNarrationBaseline}
+              onOpenTranscript={openNarrationTranscript} onClearTranscriptReturn={clearNarrationReturn}/>
           </div>
         </div>
       </section>
