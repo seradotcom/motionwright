@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REF = "refs/heads/integrate/phase1-final-composition-20261027"
 IDENTIFIER = "com.seradotcom.motionwright"
 PROJECT_TITLE = "Motion study"
+SAVED_PROJECT_LABELS = (f"Open {PROJECT_TITLE}", f"Reopen {PROJECT_TITLE}")
 
 
 def admit_runner(env, system, machine):
@@ -173,7 +174,7 @@ def diagnostic_attached_group(ax, root, process, deadline):
             if role == "AXHeading":
                 result["exact_project_heading_observed"] |= PROJECT_TITLE in labels
             else:
-                result["exact_saved_project_button_observed"] |= f"Open {PROJECT_TITLE}" in labels
+                result["exact_saved_project_button_observed"] |= not labels.isdisjoint(SAVED_PROJECT_LABELS)
                 result["exact_library_button_observed"] |= "Open project library" in labels
         elif role == "AXStaticText" and parent_role == "AXHeading":
             result["exact_project_heading_observed"] |= ax.text(element, "AXValue") == PROJECT_TITLE
@@ -194,6 +195,7 @@ def diagnostic_attached_group(ax, root, process, deadline):
 
 def controls(ui, name, role, observation=None, *, inspect_boundary=False, read_attached_heading=False):
     ax = ui.ax
+    names = (name,) if isinstance(name, str) else name
     read_attached_heading = read_attached_heading and role == "AXHeading"
     main = ui.top_window()
     windows = []
@@ -249,7 +251,7 @@ def controls(ui, name, role, observation=None, *, inspect_boundary=False, read_a
                             queue.append((child, depth + 1, process, False))
         if element_role != role or (attached_process is not None and not in_web_area):
             continue
-        if not any(ax.text(element, key) == name for key in ("AXTitle", "AXDescription", "AXValue")):
+        if not any(ax.text(element, key) in names for key in ("AXTitle", "AXDescription", "AXValue")):
             if role != "AXHeading" or not any(
                 (ax.owns(child) if attached_process is None
                  else is_attached_child(ax, child, element, attached_process))
@@ -279,16 +281,19 @@ def press_selected_button(ui, name, button, guard):
             "macos_first_use_press_not_acknowledged")
 
 
-def press(ui, name, guard):
-    button = ui.await_target(lambda: controls(ui, name, "AXButton"), name)
-    press_selected_button(ui, name, button, guard)
+def press_saved_project(ui, button, guard):
+    guard()
+    labels = {ui.ax.text(button, key) for key in ("AXTitle", "AXDescription", "AXValue")}
+    selected = labels.intersection(SAVED_PROJECT_LABELS)
+    require(len(selected) == 1, "macos_first_use_exact_saved_project_label_missing")
+    press_selected_button(ui, next(iter(selected)), button, guard)
 
 
 def cold_entry(ui, observation):
     opened = controls(ui, PROJECT_TITLE, "AXHeading", observation, read_attached_heading=True)
     if opened:
         return "opened", None
-    saved = controls(ui, f"Open {PROJECT_TITLE}", "AXButton", observation)
+    saved = controls(ui, SAVED_PROJECT_LABELS, "AXButton", observation)
     if saved:
         return "saved", saved
     library = controls(ui, "Open project library", "AXButton", observation)
@@ -327,10 +332,13 @@ def observe_cold_reopen(ui, guard, result):
             result["cold_phase"] = "press_library"
             press_selected_button(ui, "Open project library", button, guard)
             result["cold_phase"] = "select_saved_project"
-            press(ui, f"Open {PROJECT_TITLE}", guard)
-        else:
-            result["cold_phase"] = "select_saved_project"
-            press_selected_button(ui, f"Open {PROJECT_TITLE}", button, guard)
+            saved_observation = result["cold_saved_project_ax"] = {}
+            button = ui.await_target(
+                lambda: controls(ui, SAVED_PROJECT_LABELS, "AXButton", saved_observation),
+                "saved project control",
+            )
+        result["cold_phase"] = "select_saved_project"
+        press_saved_project(ui, button, guard)
         result["cold_phase"] = "observe_project_heading"
         observe_project(ui, cold=True)
     result["cold_phase"] = "heading_verified"

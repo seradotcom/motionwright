@@ -346,6 +346,44 @@ class IsolatedMacOSBundleScopeTests(unittest.TestCase):
         self.assertEqual(result["cold_timeout_ax"], {"diagnostic_unavailable": True})
         ui.ax.perform.assert_not_called()
 
+    def test_cold_library_opens_the_current_project_with_its_reopen_label(self) -> None:
+        import sys
+        from unittest.mock import Mock, call, patch
+
+        sys.path.insert(0, str(ROOT / "tooling"))
+        import macos_installed_first_use as first_use
+
+        ui, guard = Mock(), Mock()
+        ui.ax.equal.side_effect = lambda left, right: left == right
+
+        def await_control(lookup, description):
+            control = lookup()
+            if control is None:
+                raise TimeoutError(description)
+            return control
+
+        ui.await_target.side_effect = await_control
+        result = {}
+
+        def controls(_ui, name, role, *args, **kwargs):
+            if role == "AXHeading":
+                return "saved-head" if result.get("cold_phase") == "observe_project_heading" else None
+            names = (name,) if isinstance(name, str) else name
+            if "Reopen Motion study" in names and result.get("cold_phase") == "select_saved_project":
+                return "current-button"
+            return "library-button" if "Open project library" in names else None
+
+        ui.ax.text.return_value = "Reopen Motion study"
+        with patch.object(first_use, "controls", side_effect=controls), patch.object(
+            first_use, "press_selected_button",
+        ) as press:
+            first_use.observe_cold_reopen(ui, guard, result)
+            self.assertEqual(press.call_args_list, [
+                call(ui, "Open project library", "library-button", guard),
+                call(ui, "Reopen Motion study", "current-button", guard),
+            ])
+        self.assertEqual(result["cold_phase"], "heading_verified")
+
     def test_cold_saved_button_is_reused_only_while_owned(self) -> None:
         import sys
         from unittest.mock import Mock
