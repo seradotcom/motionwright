@@ -11,33 +11,10 @@ import time
 from ci_linux_webkit_atspi_keyboard_fixture import admission, drain, locate_title
 from ci_linux_webkit_editable_matrix import enable_session, record
 from linux_first_use_accessible import AtspiBridge, DiskJournal, ProbeError
-from observe_installed_variant import bind_keyboard_focus, read_x11_focus, require
+from observe_installed_variant import bind_keyboard_focus, observe_keyboard_text, read_x11_focus, require
 
 FIXTURE_TITLE = "Motionwright AT-SPI Widget Matrix"
 VALUE = "/home/runner/work/_temp/localized-variant-desktop/session/fixtures/parent-timing-fixture.wav"
-
-
-def classify(actual, expected):
-    if actual == expected:
-        return "exact"
-    if not actual:
-        return "empty"
-    return "prefix" if expected.startswith(actual) else "other"
-
-
-def readback(guard, read, pump, *, timeout=3):
-    guard()
-    initial = classify(read(), VALUE)
-    latest = initial
-    reads = 1
-    deadline = time.monotonic() + timeout
-    while latest != "exact" and time.monotonic() < deadline:
-        pump()
-        time.sleep(0.15)
-        guard()
-        latest = classify(read(), VALUE)
-        reads += 1
-    return {"immediate": initial, "observed": latest, "reads": reads}
 
 
 def sample(method, child, output, state):
@@ -92,7 +69,7 @@ def sample(method, child, output, state):
                     "Synthetic registry input returned without acknowledgement")
         journal.put("keyboard-returned", {"method": method})
         state["stage"] = "readback"
-        return readback(focused, lambda: bridge.read_text(field.node), lambda: drain(GLib))
+        return observe_keyboard_text(VALUE, focused, lambda: bridge.read_text(field.node), lambda: drain(GLib))
     finally:
         journal.close()
 

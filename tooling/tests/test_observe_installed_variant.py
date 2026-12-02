@@ -106,9 +106,35 @@ class InstalledVariantObserverTests(unittest.TestCase):
             self.assertEqual([call.args[0] for call in io.open.call_args_list],
                              ["voice-path-focus-intent.json", "voice-path-focus-acknowledged.json"])
             for name in observer.FIELD_RECORD_KEYS.values():
-                journal.put(name + "-input-intent", {})
+                for event in ("intent", "returned", "readback"):
+                    journal.put(name + "-input-" + event, {})
         self.assertEqual(len(set(observer.FIELD_RECORD_KEYS.values())), len(observer.FIELD_RECORD_KEYS))
         self.assertEqual(observer.FIELD_RECORD_KEYS["Destination · absolute path"], "sidecar-path")
+
+    def test_delayed_full_text_requires_guarded_readback(self):
+        expected = "/fixture/parent.wav"
+        guard = Mock()
+        read = Mock(side_effect=[expected[:8], expected])
+        pump = Mock()
+        with patch.object(observer.time, "monotonic", side_effect=[0, 1]), \
+             patch.object(observer.time, "sleep"):
+            result = observer.observe_keyboard_text(expected, guard, read, pump)
+        self.assertEqual(result, {"immediate": "prefix", "observed": "exact", "reads": 2})
+        self.assertEqual(guard.call_count, 3)
+        self.assertEqual(read.call_count, 2)
+        pump.assert_called_once_with()
+
+    def test_exact_text_cannot_advance_after_focus_is_lost(self):
+        expected = "/fixture/parent.wav"
+        guard = Mock(side_effect=[None, ValueError("Focus changed")])
+        read = Mock(return_value=expected)
+        with self.assertRaisesRegex(ValueError, "Focus changed"):
+            observer.observe_keyboard_text(expected, guard, read, Mock())
+        read.assert_called_once_with()
+
+    def test_invalid_text_readback_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "keyboard text readback is invalid"):
+            observer.observe_keyboard_text("/fixture/parent.wav", Mock(), Mock(return_value=None), Mock())
 
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
