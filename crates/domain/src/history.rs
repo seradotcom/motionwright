@@ -691,6 +691,10 @@ impl Project {
                     if after.is_some_and(|scene| before.beats != scene.beats) {
                         self.ensure_unlocked(&resource, &[LockKind::Content, LockKind::Timing])?;
                     }
+                    self.ensure_scene_beat_roster_unlocked(
+                        &before.beats,
+                        after.map_or(&[], |scene| scene.beats.as_slice()),
+                    )?;
                     if after.is_some_and(|scene| scene_content_changed(before, scene)) {
                         self.ensure_unlocked(&resource, &[LockKind::Content])?;
                     }

@@ -1910,11 +1910,17 @@ impl Project {
                         "beat identity already belongs to another project resource".into(),
                     ));
                 }
-                let scene = self
+                let scene_index = self
                     .scenes
-                    .iter_mut()
-                    .find(|scene| scene.id == *scene_id)
+                    .iter()
+                    .position(|scene| scene.id == *scene_id)
                     .ok_or_else(|| DomainError::NotFound(resource.clone()))?;
+                let existing = self.scenes[scene_index]
+                    .beats
+                    .iter()
+                    .find(|candidate| candidate.id == beat.id);
+                self.ensure_scene_beat_edit_unlocked(beat.id, existing, Some(beat))?;
+                let scene = &mut self.scenes[scene_index];
                 let end = beat.start.checked_add(beat.duration).map_err(|error| {
                     DomainError::Invalid(format!("beat time overflow: {error}"))
                 })?;
@@ -1950,16 +1956,18 @@ impl Project {
             Change::RemoveSceneBeat { scene_id, beat_id } => {
                 let resource = format!("scene:{scene_id}");
                 self.ensure_unlocked(&resource, &[LockKind::Content, LockKind::Timing])?;
-                let scene = self
+                let scene_index = self
                     .scenes
-                    .iter_mut()
-                    .find(|scene| scene.id == *scene_id)
-                    .ok_or_else(|| DomainError::NotFound(resource.clone()))?;
-                let before = scene.beats.len();
-                scene.beats.retain(|beat| beat.id != *beat_id);
-                if before == scene.beats.len() {
-                    return Err(DomainError::NotFound(format!("beat:{beat_id}")));
-                }
+                    .iter()
+                    .position(|scene| scene.id == *scene_id)
+                    .ok_or(DomainError::NotFound(resource))?;
+                let beats = &self.scenes[scene_index].beats;
+                let position = beats
+                    .iter()
+                    .position(|beat| beat.id == *beat_id)
+                    .ok_or_else(|| DomainError::NotFound(format!("beat:{beat_id}")))?;
+                self.ensure_scene_beat_edit_unlocked(*beat_id, Some(&beats[position]), None)?;
+                self.scenes[scene_index].beats.remove(position);
             }
             Change::ConformScenesToMusic {
                 targets,

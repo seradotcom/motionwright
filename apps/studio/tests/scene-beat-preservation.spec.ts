@@ -89,6 +89,35 @@ test("the original beat reply preserves later raw edits through remount and a se
   expect(await requests(page)).toEqual([]);
 });
 
+test("a beat timing lock disables timing and removal while text can save and reopen", async ({ page }) => {
+  const target = await row(page);
+  const before = await page.evaluate(async () => {
+    const harness = window.__BEAT_AUTHORITY__;
+    await harness.externalChange({
+      type: "set_lock", resource: "beat:" + harness.beatId(), kind: "timing", note: "Preserve exact timing",
+    });
+    return harness.project();
+  });
+  await expect(input(target, "start")).toBeDisabled();
+  await expect(input(target, "duration")).toBeDisabled();
+  await expect(target.getByRole("button", { name: /^Remove beat / })).toBeDisabled();
+  await expect(target.getByRole("status")).toContainText("This beat's timing is locked.");
+  await expect(input(target, "objective")).toBeEnabled();
+  expect(await requests(page)).toEqual([]);
+  await input(target, "objective").fill("Text edit keeps the approved clock");
+  const request = await submit(page, target);
+  expect(request.change).toMatchObject({
+    type: "upsert_scene_beat",
+    beat: { ...before.scenes[0].beats[0], objective: "Text edit keeps the approved clock" },
+  });
+  await page.evaluate(id => window.__BEAT_AUTHORITY__.resolve(id), request.id);
+  await page.reload();
+  await expect(input(target, "objective")).toHaveValue("Text edit keeps the approved clock");
+  await expect(input(target, "start")).toHaveValue("1001/30000");
+  await expect(input(target, "start")).toBeDisabled();
+  expect(await requests(page)).toEqual([]);
+});
+
 test("returning to the old objective during a save remains a later decision after the original ACK", async ({ page }) => {
   const target = await row(page), original = await input(target, "objective").inputValue();
   await input(target, "objective").fill("Submitted replacement"); const request = await submit(page, target);

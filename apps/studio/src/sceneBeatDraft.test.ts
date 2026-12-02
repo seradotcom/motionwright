@@ -69,6 +69,22 @@ describe("beat author intent and original response authority", () => {
     expect(() => sceneBeatDraftValue(draft, project.scenes[0].duration)).toThrow("Complete");
   });
 
+  it("keeps raw input and refuses a timing change or removal before preparing an attempt", () => {
+    const project = source(), draft = typed(project);
+    const resource = "beat:" + draft.beatId;
+    project.locks.push({ id: uuid(93), resource, kind: "timing", note: "Exact cue" });
+    const moved = editSceneBeatDraft(draft, "start", "1");
+    const before = structuredClone(project);
+    expect(() => prepareSceneBeatSubmission(moved, project, "upsert", uuid(1))).toThrow(resource);
+    expect(() => prepareSceneBeatSubmission(draft, project, "remove", uuid(1))).toThrow(resource);
+    expect(moved.raw.start).toBe("1");
+    expect(moved.pending).toBeNull();
+    expect(project).toEqual(before);
+    expect(prepareSceneBeatSubmission(draft, project, "upsert", uuid(1)).change).toMatchObject({
+      type: "upsert_scene_beat", beat: { objective: draft.raw.objective, start: sourceBeat().start },
+    });
+  });
+
   it("advances an unrelated revision without erasing unsent raw input", () => {
     const project = source(), draft = editSceneBeatDraft(typed(project), "start", "1e");
     const unrelated = { ...project, title: "Peer title", revision: 13 };

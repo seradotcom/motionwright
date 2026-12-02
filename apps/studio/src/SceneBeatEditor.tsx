@@ -11,6 +11,7 @@ import {
 } from "./sceneBeatDraft";
 import type { BeatCopy, BeatCopyEntry, BeatCustody, BeatField, BeatOperation, BeatOutcomeReview, SceneBeatDraft } from "./sceneBeatDraft";
 import { formatBeatTime, inspectBeatCoverage, inspectBeatTiming } from "./sceneBeatTiming";
+import { sceneBeatEditLock, sceneBeatPropertyLock } from "./sceneBeatLocks";
 import type { Beat, Change, Project, RationalTime, Scene } from "./types";
 import { seconds } from "./types";
 import { formatEditorTimecode as formatTime, type TimecodeMode } from "./timecode";
@@ -337,7 +338,10 @@ function SceneBeatRow({ session, project, scene, locked, commit, rate, mode }: {
   let proposed: Beat | null = null, validation: string | null = null;
   try { proposed = sceneBeatDraftValue(draft, scene.duration); } catch (reason) { validation = message(reason); }
   const timing = inspectBeatTiming(draft.base ?? { start: { num: "0", den: "1" }, duration: { num: "1", den: "1" } }, draft.raw, scene.duration);
-  const blocked = locked || busy || session.backupError !== null || beatUnconfirmed(draft) || conflict !== null || !proposed || sameBeat(proposed, target.beat);
+  const contentLock = sceneBeatPropertyLock(project, draft.beatId, ["content"]);
+  const timingLock = sceneBeatPropertyLock(project, draft.beatId, ["timing"]);
+  const editLock = proposed && sceneBeatEditLock(project, draft.beatId, target.beat ?? undefined, proposed);
+  const blocked = locked || !!editLock || busy || session.backupError !== null || beatUnconfirmed(draft) || conflict !== null || !proposed || sameBeat(proposed, target.beat);
 
   function edit(field: BeatField, raw: string) {
     session.error = null; session.notice = null; setReview(null);
@@ -388,16 +392,16 @@ function SceneBeatRow({ session, project, scene, locked, commit, rate, mode }: {
     }
   }
   return <div className="scene-beat-row" data-beat-id={draft.beatId} data-beat-scope={draft.scope}>
-    <div className="scene-beat-row-head"><input aria-label="Beat label" value={draft.raw.label} disabled={locked} maxLength={160}
+    <div className="scene-beat-row-head"><input aria-label="Beat label" value={draft.raw.label} disabled={locked || !!contentLock} maxLength={160}
       onChange={event => edit("label", event.target.value)} />
       <button type="button" className="plain-icon" aria-label={"Remove beat " + (target.beat?.label ?? draft.raw.label)}
-        disabled={locked || busy || !target.beat || beatUnconfirmed(draft) || conflict !== null || session.backupError !== null}
+        disabled={locked || !!contentLock || !!timingLock || busy || !target.beat || beatUnconfirmed(draft) || conflict !== null || session.backupError !== null}
         onClick={() => { setReview(null); void submit(session, projectRef.current, commit, "remove"); }}><X size={12} /></button></div>
-    <textarea aria-label="Beat objective" value={draft.raw.objective} disabled={locked} rows={2} maxLength={4000}
+    <textarea aria-label="Beat objective" value={draft.raw.objective} disabled={locked || !!contentLock} rows={2} maxLength={4000}
       onChange={event => edit("objective", event.target.value)} />
     <div className="scene-beat-time-grid">{(["start", "duration"] as const).map(field => <label key={field}>
       <span>{field === "start" ? "Start" : "Duration"}</span><input aria-label={"Beat " + field + " seconds"} type="text" inputMode="decimal" maxLength={96}
-        value={draft.raw[field]} disabled={locked} aria-invalid={!timing.ok} aria-describedby={hintId}
+        value={draft.raw[field]} disabled={locked || !!timingLock} aria-invalid={!timing.ok} aria-describedby={hintId}
         onChange={event => edit(field, event.target.value)} /></label>)}</div>
     <div id={hintId} className="renderer-note">{validation ? <span role="alert" aria-label="Beat timing validation">{validation}</span>
       : "Seconds accept decimals or fractions. Text edits preserve exact saved times."}</div>
@@ -407,6 +411,10 @@ function SceneBeatRow({ session, project, scene, locked, commit, rate, mode }: {
       <button type="button" className="button compact" disabled={blocked}
         onClick={() => { setReview(null); void submit(session, projectRef.current, commit, "upsert"); }}>{target.beat ? "Save beat" : "Recreate beat"}</button></div>
     {locked && <p role="status">Content or timing is locked. Your retained draft is kept.</p>}
+    {!locked && (contentLock || timingLock) && <p role="status">
+      {contentLock && timingLock ? "This beat's content and timing are locked."
+        : contentLock ? "This beat's content is locked." : "This beat's timing is locked."} Your retained draft is kept.
+    </p>}
     {!target.beat && <p role="status">This beat is absent from the saved scene. Retained input never recreates it automatically.</p>}
     {session.notice && <p className="production-notice" role="status">{session.notice}</p>}
     {session.error && <p className="production-error" role="alert">{session.error}</p>}
