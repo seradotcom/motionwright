@@ -170,7 +170,7 @@ test("reuses a concept across two scenes and reopens its replaced representation
     await expect(editor.getByRole("button", { name: "Save appearance representation", exact: true })).toBeDisabled();
     await editor.getByRole("button", { name: "Back to saved links", exact: true }).press("Enter");
     await expect(inspect).toBeFocused();
-    await expect(inspect).toBeInViewport();
+    await expect(inspect.locator("xpath=ancestor::li")).toBeInViewport({ ratio: 1 });
     await expect.poll(() => editor.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: info.outputPath("saved-concept-links-390.png") });
 
