@@ -213,8 +213,14 @@ test("an author-file download retains exact target raw and UNKNOWN during inacce
   await info.attach("delivery-target-author-input", { path, contentType: "application/json" });
 });
 
-test("Studio saves a selected dissolve by profile through the existing recipe action", async ({ page }) => {
+test("Studio saves a selected dissolve by profile through the existing recipe action", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await open(page);
+  await page.locator("#delivery-recipe-root").evaluate(root => {
+    root.classList.add("workspace-scroll");
+    root.style.blockSize = "100dvh";
+    root.style.overflowY = "auto";
+  });
   const before = await project(page);
   const [outgoing, incoming] = before.scenes;
   const boundary = outgoing.id + ":" + incoming.id;
@@ -225,6 +231,28 @@ test("Studio saves a selected dissolve by profile through the existing recipe ac
   const duration = pane.getByRole("textbox", { name: "Dissolve frames", exact: true });
   await chooseBoundary.selectOption(boundary);
   await duration.fill("08");
+  const prepare = page.getByRole("link", { name: "Prepare render", exact: true });
+  await prepare.press("Enter");
+  const render = page.getByRole("region", { name: "Native Motion Canvas production", exact: true });
+  const filmCheck = button(page, "Check Film projection");
+  const reviewDissolve = render.getByRole("button", { name: "Review scene dissolve", exact: true });
+  await expect(reviewDissolve).toBeFocused();
+  await expect(reviewDissolve).toBeInViewport();
+  await expect(render.getByText("Save or resolve the scene dissolve before checking Film.", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(filmCheck).toBeDisabled();
+  await page.screenshot({ path: info.outputPath("render-dissolve-draft-390.png") });
+  await reviewDissolve.press("Enter");
+  await expect(duration).toBeFocused();
+  await expect(duration).toBeInViewport();
+  await expect(duration).toHaveValue("08");
+  const backToRender = pane.getByRole("button", { name: "Back to Render", exact: true });
+  await backToRender.press("Enter");
+  await expect(reviewDissolve).toBeFocused();
+  await reviewDissolve.press("Enter");
+  await expect(duration).toBeFocused();
+  await expect(duration).toHaveValue("08");
+  expect(await requests(page)).toHaveLength(0);
+  expect(await project(page)).toEqual(before);
   await button(page, "Save dissolve intent").click();
   await expect.poll(async () => (await requests(page)).length).toBe(1);
   const first = (await requests(page))[0];
@@ -243,6 +271,11 @@ test("Studio saves a selected dissolve by profile through the existing recipe ac
   const saved = await project(page);
   expect(saved.scenes).toEqual(before.scenes);
   expect(saved.audio).toEqual(before.audio);
+  await expect(reviewDissolve).toHaveCount(0);
+  await backToRender.press("Enter");
+  const nextRenderControl = await filmCheck.isEnabled() ? filmCheck : render.getByRole("heading", { name: "Render the cut" });
+  await expect(nextRenderControl).toBeFocused();
+  expect(await requests(page)).toHaveLength(1);
   await profile(page, secondProfile.name);
   await expect(chooseBoundary).toHaveValue("");
   await profile(page, before.deliverables[0].name);
