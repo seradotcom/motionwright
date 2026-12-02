@@ -10,6 +10,7 @@ import { RecipeDraftReview, containRecipeKeyboard } from "./DeliveryProfiles";
 import { savedDeliveryRecipe, useDeliveryRecipeDraft, validateDeliveryRecipe, type DeliveryRecipe } from "./deliveryRecipe";
 import { ORIGINAL_MIX_SAMPLE_PEAK_GUARD_DBFS, type OriginalMixPreviewOptions } from "./nativeMixTypes";
 import type { Change, Project, VoiceTrack } from "./types";
+import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
 
 const explain = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 const wavTypes = ["audio/wav", "audio/x-wav", "audio/wave"];
@@ -34,15 +35,20 @@ function measuredVoiceProblem(voice: VoiceTrack): string | null {
   return null;
 }
 
-export default function NativeOriginalMixReview({ project, desktopMode, commit, audioReview, initiallyExpanded = false }: {
+export default function NativeOriginalMixReview({
+  project, desktopMode, commit, audioReview, initiallyExpanded = false, timelineRequest, onTimelineRequestHandled,
+}: {
   project: Project;
   desktopMode: boolean;
   commit: (change: Change) => Promise<Project>;
   audioReview?: AudioReviewActions;
   initiallyExpanded?: boolean;
+  timelineRequest?: TimelineEditorRequest | null;
+  onTimelineRequestHandled?: (nonce: number) => void;
 }) {
   const player = useLocalAudioElement();
   const [expanded, setExpanded] = useState(initiallyExpanded);
+  const musicWindowInput = useRef<HTMLInputElement>(null);
   const panelId = useId();
   const [profileId, setProfileId] = useState(() => project.deliverables.find(profile =>
     savedDeliveryRecipe(project, profile.id)?.original_mix || savedDeliveryRecipe(project, profile.id)?.voice_only_cut_sha256)?.id ?? project.deliverables[0]?.id ?? "");
@@ -113,6 +119,27 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
     setError(null);
     setAttestedScope(null);
   };
+  useEffect(() => {
+    if (!timelineRequest || timelineRequest.selection.kind !== "music") return;
+    if (timelineRequest.scope !== timelineSelectionScope(project) || !resolveTimelineSelection(project, timelineRequest.selection)) {
+      onTimelineRequestHandled?.(timelineRequest.nonce);
+      return;
+    }
+    const targetId = timelineRequest.selection.id;
+    if (selectedProfile?.id !== targetId) {
+      setProfileId(targetId);
+      invalidateAudition();
+      setExpanded(true);
+      return;
+    }
+    if (!expanded) {
+      setExpanded(true);
+      return;
+    }
+    musicWindowInput.current?.focus();
+    onTimelineRequestHandled?.(timelineRequest.nonce);
+  }, [timelineRequest, project, selectedProfile?.id, expanded, invalidateAudition, onTimelineRequestHandled]);
+
   const setField = (field: string, value: string) => {
     invalidateAudition();
     mixDraft.set(field, value);
@@ -279,7 +306,7 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
     </label>)}
     <label className="production-field">
       <span>Music source start sample</span>
-      <input id={fields.music_source_start_sample.controlId} aria-label="Music source start sample"
+      <input ref={musicWindowInput} id={fields.music_source_start_sample.controlId} aria-label="Music source start sample"
         type="text" inputMode="numeric" maxLength={128} placeholder="Whole original source"
         value={mixDraft.values.music_source_start_sample ?? ""} disabled={inputsDisabled || mixDraft.values.enabled !== "true"}
         aria-invalid={mixDraft.conflicts.includes("music_source_start_sample")}
