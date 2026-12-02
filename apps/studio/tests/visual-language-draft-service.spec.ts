@@ -556,28 +556,28 @@ test("a real stale visual save rejects without overwriting the peer and retains 
 test("explicit visual conflict resolution keeps disjoint peer decisions and permits another save after reopen", async ({ page }, info) => scenario(page, info, async proof => {
   const peer = await proof.service.peer(); proof.services.push(peer);
   const name = "Human visual choice after an explicit overlap review", color = "#584165";
-  const peerName = "Peer saved visual name requiring review";
+  const peerName = "Peer saved visual name requiring review", peerColor = "#315744";
   const peerRule = "Keep the second diagnostic object independently editable through every revision.";
   proof.intentions.push({ before_revision: proof.initial.revision, pending_name: name, pending_palette: color,
-    peer_name: peerName, peer_disjoint_rule: peerRule });
+    peer_name: peerName, peer_palette: peerColor, peer_disjoint_rule: peerRule });
   await field(page, "Visual system name").fill(name);
   await field(page, "Palette tokens value 1").fill(color);
   let winner = await peer.apply(proof.initial, { type: "set_visual_language", visual_language: {
     ...proof.initial.visual_language, version: proof.initial.visual_language.version + 1,
     name: peerName, anti_slop_rules: [...proof.initial.visual_language.anti_slop_rules, peerRule],
+    palette: proof.initial.visual_language.palette.map((token, index) => index ? token : { ...token, value: peerColor }),
   } });
   await checkpoint(proof, "peer visual name and disjoint rule saved before conflict review", winner);
   winner = await peer.apply(winner, { type: "set_brief", objective: "Review the consequences while preserving each contributor's decisions.",
     audience: winner.brief.audience, constraints: winner.brief.constraints, exclusions: winner.brief.exclusions });
   await checkpoint(proof, "another real peer revision before resolving the visual overlap", winner);
+  await page.setViewportSize({ width: 390, height: 844 });
   await reopenSaved(page, winner);
   const conflict = panel(page).getByRole("region", { name: "Visual conflict: Visual language name", exact: true });
   await expect(conflict).toContainText(name); await expect(conflict).toContainText(peerName);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await conflict.scrollIntoViewIfNeeded();
+  await expect(conflict.getByRole("heading", { name: "Visual language name", exact: true })).toBeInViewport({ ratio: 1 });
   const overflows = await conflict.locator("dl").evaluate(comparison => comparison.scrollWidth > comparison.clientWidth);
   expect(overflows).toBe(false);
-  await page.screenshot({ path: info.outputPath("visual-conflict-390.png") });
   await expect(field(page, "Palette tokens value 1")).toHaveValue(color);
   await expect(field(page, "Anti-slop rule " + winner.visual_language.anti_slop_rules.length)).toHaveValue(peerRule);
   await expect(visualCommit(page)).toBeDisabled();
@@ -587,7 +587,23 @@ test("explicit visual conflict resolution keeps disjoint peer decisions and perm
   expect(await keep.evaluate(action => action.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
   await keep.focus(); await keep.press("Enter");
   await expect(conflict).toHaveCount(0);
-  await expect(field(page, "Visual system name")).toBeFocused();
+  const paletteConflict = panel(page).getByRole("region", { name: "Visual conflict: Palette", exact: true });
+  const paletteHeading = paletteConflict.getByRole("heading", { name: "Palette", exact: true });
+  await expect(paletteHeading).toBeFocused();
+  await expect(paletteHeading).toBeInViewport({ ratio: 1 });
+  await expect(paletteConflict).toContainText(peerColor);
+  await expect(paletteConflict).toContainText(color);
+  expect(await paletteConflict.locator("dl").evaluate(comparison => comparison.scrollWidth <= comparison.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: info.outputPath("visual-conflict-390.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => paletteConflict.locator("dl").evaluate(comparison =>
+    getComputedStyle(comparison).gridTemplateColumns.split(" ").length)).toBe(3);
+  await expect(visualCommit(page)).toBeDisabled();
+  await paletteConflict.getByRole("button", { name: "Keep my Palette", exact: true }).press("Enter");
+  await expect(paletteConflict).toHaveCount(0);
+  await expect(field(page, "Palette tokens name 1")).toBeFocused();
+  expect(applied(proof.service)).toHaveLength(0);
+  expect(await proof.service.project(winner.id)).toEqual(winner);
   await expect(visualCommit(page)).toBeEnabled();
   await visualCommit(page).click();
   const saved = await currentAfterUi(proof, winner.revision + 1, "human overlap choice committed with peer groups retained");
