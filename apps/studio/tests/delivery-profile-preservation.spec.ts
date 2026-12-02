@@ -141,6 +141,27 @@ async function recoveryCopies(page: Page) {
     .map(key => ({ key, raw: localStorage.getItem(key)! })), PROFILE_DRAFT_STORAGE_PREFIX);
 }
 
+test("delivery profile metadata exposes exact accessible names and separate timing lock help", async ({ page, profileCase: c }) => {
+  await page.goto("/");
+  await delivery(page, c.a);
+  const profile = page.getByRole("region", { name: "Delivery profiles", exact: true });
+  const settings = profile.getByRole("group", { name: "Output profile settings", exact: true });
+  for (const name of ["Profile name", "Width", "Height", "Language / locale"]) {
+    await expect(settings.getByRole("textbox", { name, exact: true })).toBeVisible();
+  }
+  await expect(settings.getByRole("combobox", { name: "Voice take", exact: true })).toBeVisible();
+  const lock = settings.getByRole("checkbox", { name: /^Lock source timing/ });
+  await expect(lock).toHaveAccessibleName("Lock source timing");
+  await expect(lock).toHaveAccessibleDescription(
+    "Reject changed measured VO duration instead of silently stretching it.",
+  );
+  const captions = profile.getByRole("region", { name: "Caption sidecar export", exact: true });
+  await expect(captions.getByRole("textbox", { name: "Destination · absolute path", exact: true })).toBeVisible();
+  await revision(page, c.project.revision);
+  expect(await c.service.project(c.project.id)).toEqual(c.project);
+  c.observations.behaviorAssertionsCompleted = true;
+});
+
 test("raw fields survive A-B-A, an unrelated real revision, in-app reopen and browser reload without a profile write", async ({ page, profileCase: c }) => {
   await page.goto("/"); await delivery(page, c.a);
   const count = profileRequests(c.service, c.a.id).length;
