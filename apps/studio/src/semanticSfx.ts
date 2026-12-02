@@ -4,7 +4,8 @@
  * It never invents audio, reads a path or certifies WAV/rights/loudness.
  * The owner-local storage and native PCM mixer verify real imported bytes.
  */
-import type { Project } from "./types";
+import type { Project, RationalTime, Scene } from "./types";
+import { selectedAudioScenes } from "./audioRecipeContract";
 
 export const SFX_CUE_SCHEMA="motionwright.semantic-sfx/1";
 export type SfxEvent="scene_reveal"|"beat_emphasis"|"ui_focus"|"confirmation"|"impact"|"transition";
@@ -42,15 +43,18 @@ function exactly(source:object, keys:string[]):void{
   const a=Object.keys(source).sort(),b=[...keys].sort();
   if(a.length!==b.length || a.some((x,i)=>x!==b[i]))invalid("Unknown or missing semantic SFX schema fields.");
 }
-function frame(time:{num:string;den:string}):number{
+function exactFrame(time: RationalTime): bigint {
   if(!/^-?\d+$/.test(time.num)||!/^-?\d+$/.test(time.den))
     invalid("Invalid rational SFX time.");
   const n=BigInt(time.num),d=BigInt(time.den);
   if(d<=0n||n<0n || (n*30n)%d!==0n)
     invalid("SFX timeline anchors must be exact at 30 fps; no implicit snap.");
-  const q=n*30n/d;
-  if(q>36000n)invalid("SFX source timeline is too long.");
-  return Number(q);
+  return n * 30n / d;
+}
+function frame(time: RationalTime): number {
+  const index = exactFrame(time);
+  if (index > 36_000n) invalid("SFX source timeline is too long.");
+  return Number(index);
 }
 export function validateSemanticSfx(project:Project,cue:SemanticSfxCue):ScheduledSfx{
   if(!cue || typeof cue!=="object" || Array.isArray(cue))invalid("Invalid SFX cue schema.");
@@ -100,38 +104,68 @@ export function validateSemanticSfx(project:Project,cue:SemanticSfxCue):Schedule
     },0);
     if(at+cue.source_frames>remaining)invalid("SFX source tail exceeds the complete project cut; no implicit trim.");
   }
-  // This source placement remains distinct from the canonical domain service's
-  // selected-delivery-cut admission and the native mixer's real PCM readback.
+  // Preserve editorial positions for source review. Saved cuts rebase them separately.
   if(end>36000)invalid("SFX placement exceeds bounded native film.");
   return {cue_id:cue.id,absolute_start_frame:begin,absolute_end_frame:end,
     first_sample:begin*1600,sample_count:cue.source_frames*1600};
 }
-export function validateSfxProject(project:Project):ScheduledSfx[]{
-  const cues=project.audio.sfx_cues??[];
-  if(cues.length>64)invalid("SFX cue collection exceeds budget.");
-  const seen=new Set<string>();
-  const scheduled=cues.map(cue=>{
-    if(seen.has(cue.id))invalid("Duplicate semantic SFX identity.");
-    seen.add(cue.id);
-    return validateSemanticSfx(project,cue);
-  }).sort((a,b)=>a.absolute_start_frame-b.absolute_start_frame||a.cue_id.localeCompare(b.cue_id));
-  const ending:number[]=[];
-  for(const item of scheduled){
-    for(let i=ending.length-1;i>=0;i--)if(ending[i]<=item.absolute_start_frame)ending.splice(i,1);
-    if(ending.length>=4)invalid("SFX simultaneous mix exceeds four imported sources.");
+function checkedSchedule(scheduled: ScheduledSfx[]): ScheduledSfx[] {
+  scheduled.sort((a, b) => a.absolute_start_frame - b.absolute_start_frame || a.cue_id.localeCompare(b.cue_id));
+  let ending: number[] = [];
+  for (const item of scheduled) {
+    ending = ending.filter(end => end > item.absolute_start_frame);
+    if (ending.length >= 4) invalid("SFX simultaneous mix exceeds four imported sources.");
     ending.push(item.absolute_end_frame);
   }
   return scheduled;
 }
-export function upsertSfxCue(project:Project,cue:SemanticSfxCue):void{
+
+function checkSfxCut(scenes: Scene[], byScene: Map<string, ScheduledSfx[]>): void {
+  if (!scenes.some(scene => byScene.has(scene.id))) return;
+  const total = scenes.reduce((frames, scene) => frames + exactFrame(scene.duration), 0n);
+  const cut: ScheduledSfx[] = [];
+  let cursor = 0n;
+  for (const scene of scenes) {
+    const sourceStart = exactFrame(scene.start);
+    for (const placement of byScene.get(scene.id) ?? []) {
+      const start = cursor + BigInt(placement.absolute_start_frame) - sourceStart;
+      const end = start + BigInt(placement.absolute_end_frame - placement.absolute_start_frame);
+      if (end > total || end > 36_000n) invalid("SFX tail exceeds the selected delivery cut; no implicit trim.");
+      cut.push({ ...placement, absolute_start_frame: Number(start), absolute_end_frame: Number(end), first_sample: Number(start) * 1600 });
+    }
+    cursor += exactFrame(scene.duration);
+  }
+  checkedSchedule(cut);
+}
+
+export function validateSfxProject(project: Project): ScheduledSfx[] {
+  const cues = project.audio.sfx_cues ?? [];
+  if (cues.length > 64) invalid("SFX cue collection exceeds budget.");
+  const seen = new Set<string>();
+  const byScene = new Map<string, ScheduledSfx[]>();
+  const source = checkedSchedule(cues.map(cue => {
+    if (seen.has(cue.id)) invalid("Duplicate semantic SFX identity.");
+    seen.add(cue.id);
+    const placement = validateSemanticSfx(project, cue);
+    const placements = byScene.get(cue.scene_id) ?? [];
+    placements.push(placement);
+    byScene.set(cue.scene_id, placements);
+    return placement;
+  }));
+  // Like Domain, keep legacy scene-local admission and validate cuts when a tail opts in.
+  if (cues.some(cue => cue.tail_policy === "continue_across_cuts")) {
+    for (const profile of project.deliverables) checkSfxCut(selectedAudioScenes(project, profile.id), byScene);
+  }
+  return source;
+}
+
+export function validatedSfxCueUpsert(project: Project, cue: SemanticSfxCue): SemanticSfxCue[] {
   const old=project.audio.sfx_cues??[];
   const idx=old.findIndex(c=>c.id===cue.id);
   if(idx>=0 && old[idx].scene_id!==cue.scene_id)invalid("SFX identity cannot move scenes.");
   const next=[...old];
   if(idx>=0)next[idx]=structuredClone(cue);
   else next.push(structuredClone(cue));
-  const copy=structuredClone(project);
-  copy.audio.sfx_cues=next;
-  validateSfxProject(copy);
-  project.audio.sfx_cues=next;
+  validateSfxProject({ ...project, audio: { ...project.audio, sfx_cues: next } });
+  return next;
 }

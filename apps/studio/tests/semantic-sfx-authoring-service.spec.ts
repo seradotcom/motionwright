@@ -404,11 +404,11 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
   info.annotations.push({ type: "requires", description: requiredComposition });
   await withSfx(page, info, async ({ service, baseline, assetA, initialCounts, observations, observe, restart }) => {
     observations.requiredComposition = requiredComposition;
-    // Author both sides of a bounded cut through the actual service. Existing
-    // explicit profiles exclude these new IDs; complete profiles include both.
+    // Author a bounded two-scene cut with one later scene in the full project.
+    // A tail can fit the project while overrunning the selected delivery cut.
     let arranged = baseline;
     const addedScenes: Scene[] = [];
-    for (const name of ["Synthetic SFX tail source", "Synthetic SFX tail receiving scene"]) {
+    for (const name of ["Synthetic SFX tail source", "Synthetic SFX tail receiving scene", "Synthetic scene outside the cut"]) {
       const priorIds = new Set(arranged.scenes.map(scene => scene.id));
       arranged = await service.apply(arranged, {
         type: "add_scene", name, objective: "Persist an explicit sound tail across this authored cut.", duration_seconds: 1,
@@ -419,9 +419,10 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
       expect(added[0].renderer).toBe("motion-canvas");
       addedScenes.push(added[0]);
     }
-    const [sourceScene, receivingScene] = addedScenes;
+    const [sourceScene, receivingScene, excludedScene] = addedScenes;
     const sourceStart = exactFrames(sourceScene.start), sourceFrames = exactFrames(sourceScene.duration);
     expect(exactFrames(receivingScene.start)).toBe(sourceStart + sourceFrames);
+    expect(exactFrames(excludedScene.start)).toBe(sourceStart + 60);
     expect(arranged.locks.filter(lock => ["content", "timing"].includes(lock.kind) &&
       ["project:" + arranged.id, "scene:" + sourceScene.id].includes(lock.resource))).toEqual([]);
     for (const profile of arranged.deliverables) {
@@ -434,7 +435,7 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
     };
     arranged = await service.apply(arranged, { type: "upsert_deliverable", profile });
     expect(arranged.deliverables.find(value => value.id === profile.id)).toEqual(profile);
-    expect(arranged.revision).toBe(baseline.revision + 3);
+    expect(arranged.revision).toBe(baseline.revision + 4);
     expect(arranged.audio).toEqual(baseline.audio);
     expect(arranged.assets).toEqual(baseline.assets);
     expect(arranged.production_design?.delivery_recipes).toEqual(baseline.production_design?.delivery_recipes);
@@ -449,8 +450,8 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
     expect(sourceStart + endInCut).toBeLessThanOrEqual(
       arranged.scenes.reduce((total, scene) => total + exactFrames(scene.duration), 0));
     const counts = mutationCounts(service);
-    expect(counts.apply).toBe(initialCounts.apply + 3);
-    expect(counts.projectEditGrants).toBe(initialCounts.projectEditGrants + 3);
+    expect(counts.apply).toBe(initialCounts.apply + 4);
+    expect(counts.projectEditGrants).toBe(initialCounts.projectEditGrants + 4);
     observations.crossCutArrangement = {
       project: arranged, sourceSceneId: sourceScene.id, receivingSceneId: receivingScene.id,
       profileId: profile.id, sourceStartFrame: sourceStart, sourceSceneFrames: sourceFrames,
@@ -486,6 +487,14 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
     await expect(field(editor, "SFX Tail policy")).toHaveValue("continue_across_cuts");
     await expect(field(editor, "SFX imported WAV")).toHaveValue(assetA.id);
     expect(mutationCounts(service)).toEqual(counts);
+    const overflowingFrames = selectedFrames - onsetInCut + 1;
+    expect(overflowingFrames + onsetInCut).toBeLessThan(selectedFrames + exactFrames(excludedScene.duration));
+    await field(editor, "SFX Source frames").fill(String(overflowingFrames));
+    await expect(editor.getByRole("status").filter({ hasText: "SFX tail exceeds the selected delivery cut" })).toBeVisible();
+    await expect(button(editor, "Add sound event")).toBeDisabled();
+    expect(mutationCounts(service)).toEqual(counts);
+    expect(await observe("delivery overrun blocked before a project edit grant")).toEqual(arranged);
+    await field(editor, "SFX Source frames").fill(String(tailFrames));
     await expect(button(editor, "Add sound event"), requiredComposition).toBeEnabled();
     const rawBeforeAdd = await ownCopy(page, arranged, "new");
     expect(rawBeforeAdd.value.draft.raw.tailPolicy).toBe("continue_across_cuts");
@@ -508,6 +517,25 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
     const afterAddCounts = mutationCounts(service);
     expect(afterAddCounts.apply).toBe(counts.apply + 1);
     expect(afterAddCounts.projectEditGrants).toBe(counts.projectEditGrants + 1);
+
+    await button(page, "Deliver").click();
+    await page.locator('.delivery-profile-row[data-profile-id="' + profile.id + '"]').click();
+    const cut = page.getByRole("region", { name: "Variant content", exact: true });
+    const receiving = cut.locator(".variant-scene-row").filter({ hasText: receivingScene.name })
+      .getByRole("checkbox", { name: "Include", exact: true });
+    await expect(receiving).toBeChecked();
+    await receiving.uncheck();
+    await button(page, "Save profile").click();
+    const rejectedCut = page.getByRole("alert").filter({ hasText: "SFX tail exceeds the selected delivery cut" });
+    const awaitingCut = page.getByText("SAVE UNCONFIRMED", { exact: true });
+    await expect(rejectedCut.or(awaitingCut).first()).toBeVisible();
+    expect(mutationCounts(service)).toEqual(afterAddCounts);
+    await expect(rejectedCut).toBeVisible();
+    await expect(awaitingCut).toHaveCount(0);
+    await expect(receiving).not.toBeChecked();
+    expect(await observe("shortening a cut with a saved cross-cut tail needs no grant")).toEqual(saved);
+    await receiving.check();
+
     await page.reload(); await revision(page, saved.revision); await openSound(page, savedCue.id);
     await expect(field(editor, "SFX Tail policy")).toHaveValue("continue_across_cuts");
     await expect(field(editor, "SFX Offset frames")).toHaveValue("15");

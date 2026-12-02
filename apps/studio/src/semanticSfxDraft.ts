@@ -1,6 +1,6 @@
 import type { Change, Project, ProjectEvent } from "./types";
 import type { SemanticSfxCue } from "./semanticSfx";
-import { SFX_CUE_SCHEMA, validateSemanticSfx } from "./semanticSfx";
+import { SFX_CUE_SCHEMA, validateSemanticSfx, validatedSfxCueUpsert } from "./semanticSfx";
 import { sameValue } from "./creativeProduction";
 import { sameProjectRevision } from "./projectMutation";
 
@@ -151,6 +151,7 @@ export function sfxChange(draft: SfxDraft, project: Project, createdId?: string)
   if (draft.target === "new" && project.audio.sfx_cues?.some(item => item.id === id)) throw new Error("A new sound event needs a distinct identity.");
   if (draft.base && cue.scene_id !== draft.base.scene_id) throw new Error("An existing sound identity cannot move to another scene.");
   if (draft.base && sameCue(draft.base, cue)) throw new Error("There are no changes to this saved sound event.");
+  validatedSfxCueUpsert(project, cue);
   return { type: "upsert_semantic_sfx", cue };
 }
 export function prepareSfxSubmission(draft: SfxDraft, project: Project, id: string,
