@@ -255,6 +255,8 @@ impl Project {
                 scene.start = mapped.new_start;
                 scene.duration = mapped.new_duration;
             }
+            let selected_ends: Vec<_> = selected.iter().map(|(&id, &(_, end))| (id, end)).collect();
+            projected.validate_music_cut_clocks(*asset_id, &selected_ends)?;
             projected
                 .production_design
                 .validate_delivery_recipes(
