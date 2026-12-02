@@ -6131,6 +6131,39 @@ select:focus {
 }
 .waveform-page-controls .mono { min-width: 88px; text-align: center; }
 .audio-editor-section { border-bottom: 1px solid var(--border); }
+.original-mix-source-help { margin-block: 0 12px; }
+.original-mix-source-help summary {
+  display: list-item;
+  width: fit-content;
+  padding-block: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.audio-editor-section .audio-narration-source-evidence > audio {
+  inline-size: min(100%, 32rem);
+}
+.audio-editor-section .original-mix-permission {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-block-size: 44px;
+  padding-block: 6px;
+}
+.audio-editor-section .original-mix-permission > input {
+  inline-size: 16px;
+  block-size: 16px;
+  min-block-size: 0;
+  padding: 0;
+  margin: 2px 0 0;
+}
+.original-mix-audition-action[aria-disabled="true"] {
+  border-color: var(--border);
+  background: var(--button-fill);
+  color: var(--muted);
+  cursor: progress;
+  transform: none;
+}
 .voice-take-audition,
 .voice-take-audition-options {
   display: grid;

@@ -264,12 +264,12 @@ def admitted_build(args, context):
     result["sdk_source"] = source.source_observation(sdk_root, context["sdk_sha"], SDK_PATHS)
     return result
 
-RIGHTS = ("I confirm I have permission to use these exact original sources for local audition only. "
+RIGHTS = ("I have permission to audition these exact sources locally. "
           "This is not an independently verified rights grant.")
-SUMMARY = "Voice / music / SFX · original source mix"
+SUMMARY = "Edit original source mix"
 AUDITION = "Create local original PCM audition"
-PREVIEW = "Local source PCM only · 48 kHz · not a mastered deliverable"
-AUDITION_PCM_READY = AUDITION + " · " + PREVIEW
+PREVIEW = "Local PCM preview at 48 kHz"
+AUDITION_PCM_READY = AUDITION + " again"
 NUMBERS = {"SFX gain dB": "-8", "Music duck attenuation dB": "14",
            "Attack (samples at 48 kHz)": "2400", "Release (samples at 48 kHz)": "4800"}
 
@@ -879,7 +879,7 @@ class AudioUI:
     def observe_original_pcm_near_owned_button(self, original_button):
         self.pcm_preview = None
         # The original accessible audition button survives Native PCM output.
-        # React changes only its ARIA label after currentAudition is real.
+        # React updates the button's name after the PCM response is available.
         # Observe that exact already-authenticated node; WebKit media children
         # can expose >2048 descendants and must never be enumerated here.
         self.identity()
