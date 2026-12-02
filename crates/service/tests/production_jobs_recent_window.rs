@@ -169,7 +169,7 @@ fn original_render_reopens_after_the_full_job_history_reaches_its_limit() {
     let profile = project.deliverables[0].id;
     let request_id = Uuid::new_v4();
     let start_request = format!("{request_id}:motion:0:render-start");
-    let limits = RootBudgetUnits {
+    let attempt = RootBudgetUnits {
         attempts: 1,
         ..RootBudgetUnits::default()
     };
@@ -182,9 +182,28 @@ fn original_render_reopens_after_the_full_job_history_reaches_its_limit() {
                 "motion-canvas/{}/{}/{}/{}",
                 project.id, project.generation, project.revision, profile
             ),
-            limits,
+            limits: RootBudgetUnits {
+                attempts: 3,
+                ..attempt
+            },
         })
         .unwrap();
+    let record = |service: &StudioService, receipt: ProductionReceiptInput, payload| {
+        service
+            .admit_root_operation_dispatch(RootDispatchBudgetInput {
+                root_id: root.root_id,
+                receipt: receipt.clone(),
+                units: attempt,
+            })
+            .unwrap();
+        service
+            .append_production_receipt(ProductionReceiptInput {
+                stage: "completed".into(),
+                payload,
+                ..receipt
+            })
+            .unwrap();
+    };
     let context = json!({"index":0,"source":{"segment_count":1}});
     let dispatch = ProductionReceiptInput {
         project_id: project.id,
@@ -196,30 +215,32 @@ fn original_render_reopens_after_the_full_job_history_reaches_its_limit() {
         stage: "dispatching".into(),
         payload: json!({"mutation":true,"original_motion_reopen":context}),
     };
-    service
-        .admit_root_operation_dispatch(RootDispatchBudgetInput {
-            root_id: root.root_id,
-            receipt: dispatch.clone(),
-            units: limits,
-        })
-        .unwrap();
-    service.append_production_receipt(ProductionReceiptInput {
-        stage: "completed".into(),
-        payload: json!({
+    record(
+        &service,
+        dispatch.clone(),
+        json!({
             "full_motion_start":true, "job_ref":"mc:durable-original", "original_motion_reopen":context,
             "result":{
                 "provenance_checked":true, "data":{"job_ref":"mc:durable-original","state":"queued"},
                 "execution":{"provenance":{"provider_generation":13}}
             }
         }),
-        ..dispatch
-    }).unwrap();
-    add_observation(
+    );
+    record(
         &service,
-        &project,
-        &format!("{request_id}:motion:0:render-status:0"),
-        "driver.motion-canvas.render.status",
-        "running",
+        ProductionReceiptInput {
+            request_id: format!("{request_id}:motion:0:render-status:0"),
+            command: "driver.motion-canvas.render.status".into(),
+            payload: json!({"job_ref":"mc:durable-original","mutation":false}),
+            ..dispatch.clone()
+        },
+        json!({
+            "job_ref":"mc:durable-original",
+            "result":{
+                "provenance_checked":true, "data":{"job_ref":"mc:durable-original","state":"rendering"},
+                "execution":{"provenance":{"provider_generation":13}}
+            }
+        }),
     );
     let watermark = service.production_receipt_watermark(project.id).unwrap();
     drop(service);
@@ -241,7 +262,9 @@ fn original_render_reopens_after_the_full_job_history_reaches_its_limit() {
     assert!(
         reopened
             .production_jobs_snapshot(project.id, &watermark)
-            .is_err()
+            .unwrap_err()
+            .to_string()
+            .contains("bounded 20,000-receipt safety budget")
     );
     let jobs = reopened
         .production_jobs_for_motion_render(project.id, scope)
@@ -270,12 +293,20 @@ fn original_render_reopens_after_the_full_job_history_reaches_its_limit() {
 
     // Another acknowledgement at this exact stamp makes the provider reference
     // ambiguous even if it is outside the requested render's request prefix.
-    add_observation(
+    record(
         &reopened,
-        &project,
-        "other-start-with-same-job-ref",
-        "driver.motion-canvas.render.start",
-        "queued",
+        ProductionReceiptInput {
+            request_id: "other-start-with-same-job-ref".into(),
+            payload: json!({"mutation":true}),
+            ..dispatch
+        },
+        json!({
+            "job_ref":"mc:durable-original",
+            "result":{
+                "data":{"job_ref":"mc:durable-original","state":"queued"},
+                "execution":{"provenance":{"provider_generation":13}}
+            }
+        }),
     );
     assert!(
         reopened
