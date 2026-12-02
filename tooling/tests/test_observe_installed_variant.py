@@ -281,14 +281,15 @@ class InstalledVariantObserverTests(unittest.TestCase):
             "index": ("list", "Delivery profile index"),
             "draft": ("section", "Output profile draft review"),
             "other": ("section", "Native Motion Canvas production"),
+            "propagate": ("section", "Propagate saved delivery setting"),
             "captions": ("section", "Caption sidecar export"),
             "path": ("entry", "Destination · absolute path"),
             "export": ("button", "Export sidecar"),
         }
         children = {
             "app": ["outer", "panel"], "outer": [None],
-            "panel": ["index", "editor"], "editor": ["draft", "other", "captions"],
-            "other": [None], "captions": ["path", "export"],
+            "panel": ["index", "editor"], "editor": ["draft", "other", "propagate", "captions"],
+            "other": [None], "propagate": [None], "captions": ["path", "export"],
         }
 
         def read_children(node):
@@ -309,8 +310,9 @@ class InstalledVariantObserverTests(unittest.TestCase):
         output = read()
         self.assertEqual({item.node for item in output}, {"panel", "index", "draft", "captions", "path", "export"})
         visited = [call.args[0] for call in bridge.children.call_args_list]
-        self.assertNotIn("outer", visited)
-        self.assertNotIn("other", visited)
+        self.assertTrue({"outer", "other", "propagate"}.isdisjoint(visited))
+        with self.assertRaisesRegex(ValueError, "tree budget"):
+            observer.sidecar_profile_views(bridge, "app", max_nodes=8, max_depth=12)
 
         for node in ("index", "draft", "captions"):
             with self.subTest(scope=node):
