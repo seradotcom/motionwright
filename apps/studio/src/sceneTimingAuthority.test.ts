@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applyChange } from "./api";
 import { fixtureProject } from "./fixture";
 import type { Change, Project } from "./types";
@@ -16,6 +16,44 @@ function timingChange(project: Project, kind: typeof changes[number]): Change {
     ? { type: "set_scene_duration", scene_id: project.scenes[0].id, duration: { num: "8", den: "1" } }
     : { type: "move_scene", scene_id: project.scenes[0].id, to_index: 1 };
 }
+
+function withDissolve(explicitCut = false) {
+  const project = original();
+  project.schema_version = 2;
+  const [outgoing, incoming] = project.scenes;
+  const profile = project.deliverables[0];
+  if (explicitCut) profile.included_scene_ids = [outgoing.id, incoming.id];
+  const recipe = {
+    schema: "motionwright.delivery-recipe/1" as const, scene_intents: [], original_mix: null,
+    mlt_dissolve: { outgoing_scene_id: outgoing.id, incoming_scene_id: incoming.id,
+      duration_frames: 8, mode: "hold_outgoing_last_frame" as const },
+  };
+  project.production_design = { plan: null, capsules: [], heroes: [], delivery_recipes: { [profile.id]: recipe } };
+  return { project, outgoing, incoming, profile, recipe };
+}
+
+describe("saved dissolves during scene reorder", () => {
+  it("reports the affected profile and both scenes before issuing a Desktop grant", async () => {
+    const { project, outgoing, incoming, profile } = withDissolve();
+    const before = structuredClone(project);
+    const invoke = vi.fn(async () => { throw new Error("Unexpected Desktop action"); });
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: { invoke } });
+    try {
+      await expect(applyChange(project, timingChange(project, "reorder")))
+        .rejects.toThrow('The saved dissolve from "' + outgoing.name + '" to "' + incoming.name + '" in "' + profile.name + '" blocks this reorder.');
+      expect(invoke).not.toHaveBeenCalled();
+      expect(project).toEqual(before);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("preserves a dissolve in a fixed output cut when the storyboard order changes", async () => {
+    const { project, outgoing, incoming, profile, recipe } = withDissolve(true);
+    const saved = await applyChange(project, timingChange(project, "reorder"));
+    expect(saved.scenes.slice(0, 2).map(scene => scene.id)).toEqual([incoming.id, outgoing.id]);
+    expect(saved.production_design?.delivery_recipes?.[profile.id]).toEqual(recipe);
+    expect(saved.deliverables[0].included_scene_ids).toEqual([outgoing.id, incoming.id]);
+  });
+});
 
 describe("general scene timing respects affected resource authority", () => {
   for (const kind of changes) for (const resource of ["project", "downstream"] as const) {

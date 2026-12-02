@@ -26,7 +26,7 @@ import { browserCreativeDoctor } from "./creativeDoctor";
 import { applyMusicCutToProject, inspectMusicCut, inspectMusicConform, applyMusicConformToProject } from "./musicClock";
 import { applyProductionDesignChange, emptyProductionDesign, sameValue, validateCraftDisclosures, validateMetricSourceNoticesOnEdit,
   parseSceneBoundaryContextRequest, parseSceneBoundaryAuthoringContext } from "./creativeProduction";
-import { savedDeliveryRecipe, validateDeliveryRecipe } from "./deliveryRecipe";
+import { savedDeliveryRecipe, validateDeliveryRecipe, validateMltDissolveCut } from "./deliveryRecipe";
 import { acceptNativeWindowReceipt, createNativeWindowIntent, type NativeWindowIntent, type NativeWindowReceipt } from "./nativeWindowPreview";
 import { validateBrandGovernance } from "./brandGovernance";
 import { validateVisualLayoutTokens } from "./visualLayout";
@@ -2011,6 +2011,29 @@ export async function previewBranchCombination(project: Project, input: BranchCo
   return invoke<unknown>("preview_branch_combination", { request });
 }
 
+function preflightSceneReorderDissolves(project: Project, change: Extract<Change, { type: "move_scene" }>): void {
+  if (!project.production_design?.delivery_recipes) return;
+  const affected = project.deliverables.flatMap(profile => {
+    // A fixed output cut keeps its listed order and scene durations.
+    const dissolve = profile.included_scene_ids.length === 0 && savedDeliveryRecipe(project, profile.id)?.mlt_dissolve;
+    return dissolve ? [{ profile, dissolve }] : [];
+  });
+  if (!affected.length) return;
+  const projected = { ...project };
+  applyGeneralSceneTiming(projected, change);
+  const scenesById = new Map(project.scenes.map(scene => [scene.id, scene.name]));
+  for (const { profile, dissolve } of affected) {
+    try {
+      validateMltDissolveCut(projected, profile, dissolve);
+    } catch (reason) {
+      const outgoing = scenesById.get(dissolve.outgoing_scene_id) ?? dissolve.outgoing_scene_id;
+      const incoming = scenesById.get(dissolve.incoming_scene_id) ?? dissolve.incoming_scene_id;
+      const detail = reason instanceof Error ? reason.message : String(reason);
+      throw new Error(`The saved dissolve from "${outgoing}" to "${incoming}" in "${profile.name}" blocks this reorder. ${detail}`, { cause: reason });
+    }
+  }
+}
+
 export async function applyChange(project: Project, change: Change, retainedGraphRequestId?: string): Promise<Project> {
   const graphChange = change.type === "upsert_semantic_graph" || change.type === "remove_semantic_graph";
   // Graph persists its original application key before requesting a grant.
@@ -2019,6 +2042,7 @@ export async function applyChange(project: Project, change: Change, retainedGrap
     throw new Error("Retain the original Graph request identity before dispatch.");
   if (!graphChange && retainedGraphRequestId !== undefined)
     throw new Error("A retained Graph request identity cannot authorize another editor change.");
+  if (change.type === "move_scene") preflightSceneReorderDissolves(project, change);
   const requestId = retainedGraphRequestId ?? crypto.randomUUID();
   if (isTauri()) {
     const grant = await issueEffectGrant("project_edit", project, requestId);
