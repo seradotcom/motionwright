@@ -1633,6 +1633,13 @@ mod tests {
         assert!(
             validate_authored_narrative_cut(&project.narrative, &project.scenes, &cut).is_err()
         );
+        // The source clock can differ from the order of the compacted cut.
+        project.scenes[0].start = RationalTime { num: 32, den: 1 };
+        project.scenes[1].start = RationalTime::ZERO;
+        project.validate().unwrap();
+        assert!(
+            validate_authored_narrative_cut(&project.narrative, &project.scenes, &cut).is_err()
+        );
         project
             .narrative
             .editing

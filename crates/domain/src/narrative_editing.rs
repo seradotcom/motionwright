@@ -58,12 +58,16 @@ impl NarrativeRealizationTarget {
             .iter()
             .find(|scene| scene.id == id)
             .ok_or_else(|| DomainError::NotFound(format!("scene:{id}")))?;
-        self.interval_in_scene(scene)
+        self.interval_in_scene(scene, scene.start)
     }
 
-    fn interval_in_scene(&self, scene: &Scene) -> Result<(RationalTime, RationalTime)> {
+    fn interval_in_scene(
+        &self,
+        scene: &Scene,
+        origin: RationalTime,
+    ) -> Result<(RationalTime, RationalTime)> {
         match self {
-            Self::Scene { .. } => Ok((scene.start, add(scene.start, scene.duration)?)),
+            Self::Scene { .. } => Ok((origin, add(origin, scene.duration)?)),
             Self::SceneBeat { scene_beat_id, .. } => {
                 let beat = scene
                     .beats
@@ -72,7 +76,7 @@ impl NarrativeRealizationTarget {
                     .ok_or_else(|| {
                         DomainError::NotFound(format!("scene:{}/beat:{scene_beat_id}", scene.id))
                     })?;
-                let start = add(scene.start, beat.start)?;
+                let start = add(origin, beat.start)?;
                 Ok((start, add(start, beat.duration)?))
             }
         }
@@ -490,19 +494,28 @@ pub(crate) fn reversed_protected_cut_relation<'a>(
         return Ok(None);
     }
 
-    let included: BTreeSet<_> = included_scene_ids.iter().copied().collect();
+    // Compaction follows the saved cut order, including when source start
+    // stamps differ. Rank plus scene-local time avoids rebuilding that clock.
+    let order: BTreeMap<_, _> = included_scene_ids
+        .iter()
+        .enumerate()
+        .map(|(rank, id)| (*id, rank))
+        .collect();
     let retained: BTreeMap<_, _> = scenes
         .iter()
-        .filter(|scene| included.contains(&scene.id))
-        .map(|scene| (scene.id, scene))
+        .filter_map(|scene| order.get(&scene.id).map(|&rank| (scene.id, (rank, scene))))
         .collect();
-    let mut earliest = BTreeMap::<Uuid, (RationalTime, RationalTime)>::new();
+    type CutPosition = (usize, RationalTime);
+    let mut earliest = BTreeMap::<Uuid, (CutPosition, CutPosition)>::new();
     for binding in &editing.bindings {
         if !relevant.contains(&binding.beat_id) {
             continue;
         }
-        if let Some(scene) = retained.get(&binding.target.scene_id()) {
-            let (start, end) = binding.target.interval_in_scene(scene)?;
+        if let Some(&(rank, scene)) = retained.get(&binding.target.scene_id()) {
+            let (local_start, local_end) = binding
+                .target
+                .interval_in_scene(scene, RationalTime::ZERO)?;
+            let (start, end) = ((rank, local_start), (rank, local_end));
             earliest
                 .entry(binding.beat_id)
                 .and_modify(|bounds| {
