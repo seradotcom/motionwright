@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { defaultOriginalMix } from "./deliveryRecipe";
 import { fixtureProject } from "./fixture";
-import { resolveTimelineSelection, timelineSelectionScope } from "./timelineSelection";
+import { readSavedTimelineSelection, resolveTimelineSelection, timelineSelectionScope } from "./timelineSelection";
 import type { TimelineSelection } from "./timelineSelection";
-import type { Project } from "./types";
+import { seconds, type Project } from "./types";
 
 // Pure view-selection checks. App owns the keyed Timeline lifetime; these
 // helpers do not grant authority, commit a revision or exercise a native host.
@@ -71,6 +72,28 @@ describe("timeline selection source and current resource identity", () => {
       expect(resolveTimelineSelection(next, identity(kind))).toStrictEqual({ kind, id: sharedId, label });
       expect(resolveTimelineSelection(project, identity(kind))?.label).not.toBe(label);
     }
+  });
+
+  it("restores the exact scene of a shared music source and retires an excluded range", () => {
+    const project = structuredClone(fixtureProject);
+    const [first, second] = project.scenes;
+    const profile = project.deliverables[0];
+    const music = project.assets[0];
+    profile.included_scene_ids = [first.id, second.id];
+    project.production_design = {
+      plan: null, heroes: [], capsules: [], delivery_recipes: {
+        [profile.id]: { schema: "motionwright.delivery-recipe/1", scene_intents: [],
+          original_mix: { ...defaultOriginalMix(), music_asset_id: music.id } },
+      },
+    };
+    const legacy = { kind: "music", id: profile.id };
+    const playhead = seconds(second.start);
+    const target = { ...legacy, sceneId: second.id };
+    expect(readSavedTimelineSelection(JSON.stringify({ target: legacy, exactTime: second.start }), project, playhead))
+      .toEqual({ target, exactTime: second.start });
+    expect(resolveTimelineSelection(project, { ...target, kind: "music" })).toMatchObject({ sceneId: second.id, label: music.name });
+    profile.included_scene_ids = [first.id];
+    expect(readSavedTimelineSelection(JSON.stringify({ target, exactTime: second.start }), project, playhead)).toBeNull();
   });
 
   it("keeps lane kinds distinct when identifiers coincide", () => {

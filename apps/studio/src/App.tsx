@@ -3116,11 +3116,22 @@ export default function App() {
   useEffect(() => {
     if (mediaDependency && !activeMediaDependency) setMediaDependency(null);
   }, [mediaDependency, activeMediaDependency]);
-  const activeTimelineOrigin = timelineEditorOrigin?.scope === deliveryScope && timelineEditorOrigin.destination === workspace
-    ? timelineEditorOrigin : null;
+  const activeAudioTargetsNavigation = audioTargetsNavigation && project
+    && workspace === (audioTargetsNavigation.returning ? "Audio" : "Deliver")
+    && audioTargetsNavigation.position.scope === deliveryScope
+    && project.deliverables.some(profile => profile.id === audioTargetsNavigation.profileId)
+    ? audioTargetsNavigation : null;
   useEffect(() => {
-    if (timelineEditorOrigin && !activeTimelineOrigin) setTimelineEditorOrigin(null);
-  }, [timelineEditorOrigin, activeTimelineOrigin]);
+    if (audioTargetsNavigation && !activeAudioTargetsNavigation) setAudioTargetsNavigation(null);
+  }, [audioTargetsNavigation, activeAudioTargetsNavigation]);
+
+  const scopedTimelineOrigin = timelineEditorOrigin?.scope === deliveryScope ? timelineEditorOrigin : null;
+  const activeTimelineOrigin = scopedTimelineOrigin?.destination === workspace ? scopedTimelineOrigin : null;
+  const visitingAudioTargets = scopedTimelineOrigin?.destination === "Audio"
+    && activeAudioTargetsNavigation?.returning === false;
+  useEffect(() => {
+    if (timelineEditorOrigin && !activeTimelineOrigin && !visitingAudioTargets) setTimelineEditorOrigin(null);
+  }, [timelineEditorOrigin, activeTimelineOrigin, visitingAudioTargets]);
   const activeCaption = captionNavigation?.position.scope === deliveryScope
     && workspace === (captionNavigation.returning ? "Deliver" : "Audio") ? captionNavigation : null;
   const activeCaptionCue = activeCaption?.target.kind === "cue" ? activeCaption.target : null;
@@ -3284,15 +3295,6 @@ export default function App() {
     clock?.focus({ preventScroll: true });
     clock?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [workspace]);
-
-  const activeAudioTargetsNavigation = audioTargetsNavigation && project
-    && workspace === (audioTargetsNavigation.returning ? "Audio" : "Deliver")
-    && audioTargetsNavigation.position.scope === deliveryScope
-    && project.deliverables.some(profile => profile.id === audioTargetsNavigation.profileId)
-    ? audioTargetsNavigation : null;
-  useEffect(() => {
-    if (audioTargetsNavigation && !activeAudioTargetsNavigation) setAudioTargetsNavigation(null);
-  }, [audioTargetsNavigation, activeAudioTargetsNavigation]);
 
   const activeFilmRepairReturn = filmRepairReturn && project
     && (workspace === "Canvas" || workspace === "Deliver")

@@ -53,7 +53,7 @@ describe("shared Timeline viewport and saved-source lanes",()=>{
     const frozen=structuredClone(project), tracks=timelineExtraTracks(project,profile.id,scene.id,profile.frame_rate);
     expect(tracks.object[0]).toMatchObject({key:node.id,sceneId:scene.id,end:{num:"3",den:"2"}});
     expect(tracks.camera[0].end).toEqual({num:"3",den:"1"});
-    expect(tracks.music[0].label).toBe("Music intent · Original music");
+    expect(tracks.music[0]).toMatchObject({ label: "Original music", selection: { kind:"music", id:profile.id, sceneId:scene.id } });
     expect(tracks.review[0].historical).toBe(true);
     for(const entry of [...tracks.object,...tracks.camera,...tracks.music,...tracks.review])
       expect(resolveTimelineSelection(project,entry.selection)).not.toBeNull();
