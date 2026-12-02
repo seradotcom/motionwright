@@ -25,6 +25,34 @@ test("editor exposes real workspaces and browser-demo mutations", async ({ page 
   await page.screenshot({ path: "test-results/motionwright-editor.png", fullPage: true });
 });
 
+test("Storyboard opens the selected scene beats, cues and objects without editing it", async ({ page }, info) => {
+  await page.goto("/");
+  const revision = page.locator(".command-bar .revision-chip");
+  const source = await revision.textContent();
+  await page.getByRole("button", {name:"Storyboard",exact:true}).click();
+  const card = page.locator(".story-card").filter({hasText:"Pixels are brittle"});
+  await card.focus();
+  await card.press("Enter");
+  const details = page.getByRole("region", {name:"Scene details for Pixels are brittle",exact:true});
+  await expect(card).toHaveAttribute("aria-pressed","true");
+  await expect(details.getByText("Pixel failure",{exact:true})).toBeVisible();
+  await expect(details.getByText("Pixel grid",{exact:true})).toBeVisible();
+  await expect(details.getByText("Problem contrast",{exact:true})).toBeVisible();
+  await expect(details.getByText("Reasoning gap",{exact:true})).toHaveCount(0);
+  for (const width of [1440,860]) {
+    await page.setViewportSize({width,height:900});
+    await details.scrollIntoViewIfNeeded();
+    await expect(details).toBeVisible();
+    expect(await details.evaluate(region=>region.scrollWidth<=region.clientWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath("storyboard-"+width+".png")});
+  }
+  await page.locator(".story-card").filter({hasText:"Reasoning is solved"}).click();
+  await expect(details).toHaveCount(0);
+  await expect(page.getByRole("region",{name:"Scene details for Reasoning is solved",exact:true})
+    .getByText("Reasoning headline",{exact:true})).toBeVisible();
+  await expect(revision).toHaveText(source!);
+});
+
 test("project heading and revision remain visible in compact editor windows", async ({ page }, testInfo) => {
   await page.goto("/");
   const header = page.locator(".command-bar");

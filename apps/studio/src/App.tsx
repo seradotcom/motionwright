@@ -9,6 +9,8 @@ import { audioReviewScope, audioSampleToProject, buildAudioReviewClock, type Aud
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
 import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
+import { addTimelineTime, formatBeatTime, subtractTimelineTime } from "./sceneBeatTiming";
+import { compareBeatTimelineTime } from "./sceneBeatTimeline";
 import { isPaletteShortcut } from "./editorCommandSearch";
 import { timelineSelectionScope, type TimelineSelection, type TimelineEditorRequest } from "./timelineSelection";
 import Timeline from "./Timeline";
@@ -58,7 +60,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { compareDecimalRevision, ProjectMutationGate, ProjectReadSupersededError } from "./projectMutation";
 import { ProjectLibraryDialog } from "./ProjectLibraryDialog";
 import ProjectProjectionWorkspace from "./ProjectProjectionWorkspace";
@@ -694,6 +696,46 @@ export function PreviewSurface({
   );
 }
 
+function StoryboardSceneDetails({ scene, audio }: { scene: Scene; audio: Project["audio"] }) {
+  const cues = useMemo(() => {
+    try {
+      const end = addTimelineTime(scene.start, scene.duration);
+      return audio.cues
+        .filter(cue => compareBeatTimelineTime(cue.at, scene.start) >= 0 && compareBeatTimelineTime(cue.at, end) < 0)
+        .map(cue => ({ ...cue, sceneTime: subtractTimelineTime(cue.at, scene.start) }));
+    } catch {
+      return null;
+    }
+  }, [audio.cues, scene.start, scene.duration]);
+
+  return <section className="story-scene-details" aria-label={"Scene details for " + scene.name}>
+    <div>
+      <h3>Beats</h3>
+      {scene.beats.length ? <ul>{scene.beats.map(beat =>
+        <li key={beat.id}>
+          <div className="story-detail-title"><strong>{beat.label}</strong><span>{formatBeatTime(beat.start)} s</span></div>
+          {beat.objective && <p>{beat.objective}</p>}
+        </li>,
+      )}</ul> : <p>No authored beats in this scene.</p>}
+    </div>
+    <div>
+      <h3>Audio cues</h3>
+      {cues === null ? <p>The saved scene range could not be read.</p>
+        : cues.length ? <ul>{cues.map(cue =>
+          <li key={cue.id} className="story-detail-title">
+            <strong>{cue.label}</strong><span>{formatBeatTime(cue.sceneTime)} s</span>
+          </li>,
+        )}</ul> : <p>No audio cues within the saved scene range.</p>}
+    </div>
+    <div>
+      <h3>Canvas objects</h3>
+      {scene.nodes.length ? <ul>{scene.nodes.map(node =>
+        <li key={node.id} className="story-detail-title"><strong>{node.name}</strong><span>{node.kind}</span></li>,
+      )}</ul> : <p>No authored Canvas objects in this scene.</p>}
+    </div>
+  </section>;
+}
+
 function StoryboardView({
   project,
   selectedSceneId,
@@ -721,28 +763,31 @@ function StoryboardView({
       </header>
       <div className="storyboard-strip">
         {project.scenes.map((scene, index) => (
-          <button
-            key={scene.id}
-            type="button"
-            className={"story-card " + (scene.id === selectedSceneId ? "selected" : "")}
-            onClick={() => onSelect(scene.id)}
-          >
-            <div className="story-frame">
-              <span>{String(index + 1).padStart(2, "0")}</span>
-              <div className="story-frame-mark">{scene.name.slice(0, 1)}</div>
-            </div>
-            <div className="story-copy">
-              <div className="story-title-row">
-                <strong>{scene.name}</strong>
-                <StatusPill state={scene.status} />
+          <Fragment key={scene.id}>
+            <button
+              type="button"
+              className={"story-card " + (scene.id === selectedSceneId ? "selected" : "")}
+              aria-pressed={scene.id === selectedSceneId}
+              onClick={() => onSelect(scene.id)}
+            >
+              <div className="story-frame">
+                <span>{String(index + 1).padStart(2, "0")}</span>
+                <div className="story-frame-mark">{scene.name.slice(0, 1)}</div>
               </div>
-              <p>{scene.objective || "No objective yet."}</p>
-              <div className="story-meta">
-                <span>{formatTime(seconds(scene.duration), rate, mode)}</span>
-                <span>{rendererLabels[scene.renderer]}</span>
+              <div className="story-copy">
+                <div className="story-title-row">
+                  <strong>{scene.name}</strong>
+                  <StatusPill state={scene.status} />
+                </div>
+                <p>{scene.objective || "No objective yet."}</p>
+                <div className="story-meta">
+                  <span>{formatTime(seconds(scene.duration), rate, mode)}</span>
+                  <span>{rendererLabels[scene.renderer]}</span>
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
+            {scene.id === selectedSceneId && <StoryboardSceneDetails scene={scene} audio={project.audio} />}
+          </Fragment>
         ))}
       </div>
     </div>

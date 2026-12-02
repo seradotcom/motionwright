@@ -1411,6 +1411,59 @@ select:focus {
   font-size: 9px;
 }
 
+.story-scene-details {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 16px 24px;
+  padding: 14px 0 17px;
+  border-block: 1px solid var(--border-soft);
+  overflow-wrap: anywhere;
+}
+
+.story-scene-details h3 {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.story-scene-details ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.story-scene-details li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.story-scene-details li:last-child {
+  border-bottom: 0;
+}
+
+.story-scene-details p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.story-detail-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.story-detail-title span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .alternatives-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
