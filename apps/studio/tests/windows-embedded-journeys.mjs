@@ -84,6 +84,81 @@ async function checkSharedJournal(firstPage, binary) {
   }
 }
 
+async function checkNarrationComparison(page, check) {
+  const source = join(process.env.RUNNER_TEMP, "studio-smoke-narration.wav");
+  const wavScript = [
+    "import struct, sys, wave",
+    "with wave.open(sys.argv[1], 'wb') as wav:",
+    "    wav.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))",
+    "    wav.writeframes(struct.pack('<hh', 6554, -6554) * 48000)",
+  ].join("\n");
+  await promisify(execFile)("python", ["-I", "-B", "-c", wavScript, source], {
+    timeout: 15_000, windowsHide: true,
+  });
+  const button = (within, name) => within.getByRole("button", { name, exact: true });
+  const revision = page.locator(".command-bar .revision-chip");
+  const audio = page.getByRole("region", { name: "Audio workspace", exact: true });
+  const originalText = "The original narration starts here.";
+  const currentText = "The reviewed narration starts here.";
+  const takeLabel = "Measured narration smoke audio";
+  await button(page, "Audio").press("Enter");
+  await audio.getByLabel("Voice file absolute path", { exact: true }).fill(source);
+  await audio.getByLabel("Voice take label", { exact: true }).fill(takeLabel);
+  await button(audio, "Import + measure").press("Enter");
+  const take = button(audio, "Activate voice " + takeLabel);
+  await check(take).toBeVisible();
+  if (await take.getAttribute("aria-pressed") !== "true") await take.press("Enter");
+  await check(take).toHaveAttribute("aria-pressed", "true");
+
+  await audio.getByLabel("New transcript start", { exact: true }).fill("0.25");
+  await audio.getByLabel("New transcript end", { exact: true }).fill("1.75");
+  await audio.getByLabel("New transcript text", { exact: true }).fill(originalText);
+  await button(audio, "Add manual segment").press("Enter");
+  const transcript = audio.locator(".audio-transcript-row");
+  const input = transcript.getByRole("textbox", { name: /^Transcript / });
+  const start = transcript.getByRole("textbox", { name: /^Start / });
+  await check(input).toHaveValue(originalText);
+  const referenceRevision = (await revision.innerText()).trim();
+  const review = audio.locator(".audio-narration-source-review");
+  await review.locator(":scope > summary").press("Enter");
+  await button(review, "Review measured source").press("Enter");
+  const sourceSnapshot = review.getByRole("region", { name: "Original narration source snapshot", exact: true });
+  await check(sourceSnapshot).toContainText("Saved revision " + referenceRevision);
+  await check(sourceSnapshot).toContainText(takeLabel);
+
+  await input.fill(currentText);
+  await start.fill("0.5");
+  await button(transcript, "Save transcript segment as explicit manual alignment").press("Enter");
+  const currentRevision = "r" + (Number(referenceRevision.slice(1)) + 1);
+  await check(revision).toHaveText(currentRevision);
+  await button(page.locator(".command-bar"), "Timeline").press("Enter");
+  await button(page, "Audio").press("Enter");
+  const compare = button(review, "Compare newer revision");
+  await check(compare).toBeEnabled();
+  await compare.press("Enter");
+  const impact = review.getByRole("region", { name: "Narration edit impact", exact: true });
+  await check(impact.getByRole("heading", { name: "Narration changes", exact: true })).toBeFocused();
+  await check(impact.getByRole("listitem")).toHaveCount(1);
+  await check(impact.getByText(originalText, { exact: true })).toBeVisible();
+  await check(impact.getByText(currentText, { exact: true })).toBeVisible();
+  const previousTime = (await audio.locator(".audio-playhead-chip strong").innerText()).trim();
+  const openCurrent = button(impact, "Open current transcript");
+  await openCurrent.press("Enter");
+  await check(input).toBeFocused();
+  await check(audio.locator(".audio-playhead-chip strong")).toHaveText("0.50 s");
+  await button(transcript, "Back to narration changes").press("Enter");
+  await check(openCurrent).toBeFocused();
+  await check(audio.locator(".audio-playhead-chip strong")).toHaveText(previousTime);
+  await check(revision).toHaveText(currentRevision);
+
+  await page.reload();
+  await check(revision).toHaveText(currentRevision);
+  await button(page, "Audio").press("Enter");
+  await check(input).toHaveValue(currentText);
+  await check(start).toHaveValue("0.5");
+  console.log("windows-studio-narration-comparison=PASS");
+}
+
 const browser = await connectWindow(19384);
 try {
   const pages = browser.contexts().flatMap(context => context.pages());
@@ -238,6 +313,8 @@ try {
   await check(revision).toHaveText("r1");
   console.log("windows-studio-original-media=PASS");
   await checkSharedJournal(page, process.argv[2]);
+  await viewport(390, 844);
+  await checkNarrationComparison(page, check);
 } finally {
   await browser.close();
 }

@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BookOpenCheck, ChevronRight, GitCompareArrows, LockKeyhole } from "lucide-react";
+import { ArrowRight, BookOpenCheck, ChevronRight, GitCompareArrows, LockKeyhole } from "lucide-react";
 import { nativeNarrationReplacementImpact, nativeNarrationSourceSnapshot } from "./api";
 import type { NarrationReplacementResponse, NarrationReviewBaseline } from "./narrationReviewTypes";
 import { projectTimelineDuration } from "./timelineNavigation";
-import { seconds, type Change, type Project } from "./types";
+import { formatBeatTime } from "./sceneBeatTiming";
+import { seconds, type Change, type Project, type TranscriptSegment } from "./types";
 import "./narration-review.css";
 
 type Props = {
@@ -12,15 +13,53 @@ type Props = {
   commit: (change: Change) => Promise<void>;
   savedBaseline: NarrationReviewBaseline | null;
   onBaseline: (baseline: NarrationReviewBaseline) => void;
-  onSeek: (time: number) => void;
+  onOpenTranscript: (segment: TranscriptSegment, trigger: HTMLButtonElement) => void;
+  onClearTranscriptReturn: () => void;
 };
 
-const intervalBatchSize = 24;
-const timeLabel = (value: number) => value.toFixed(3) + " s";
+const segmentBatchSize = 24;
 
-export default function NarrationTakeReview({ project, desktopMode, commit, savedBaseline, onBaseline, onSeek }: Props) {
+export const narrationComparisonCopy = {
+  heading: "Narration changes",
+  savedRevisions: (reference: number, current: number) => "Saved revisions r" + reference + " to r" + current,
+  affected: "Affected transcript segments",
+  reference: (revision: number) => "Reference r" + revision,
+  current: (revision: number) => "Current r" + revision,
+  noReference: "No reference transcript",
+  noCurrent: "No current transcript",
+  added: "Segment added",
+  removed: "Segment removed",
+  wording: "Wording changed",
+  timing: "Timing changed",
+  wordingAndTiming: "Wording and timing changed",
+  affectedSegment: "Segment affected",
+  range: (start: string, end: string) => start + " to " + end + " s",
+  openTranscript: "Open current transcript",
+  backToChanges: "Back to narration changes",
+  more: "Show more segments",
+};
+
+function segmentComparison(
+  before: TranscriptSegment | undefined,
+  after: TranscriptSegment | undefined,
+) {
+  function range(segment: TranscriptSegment | undefined) {
+    return segment && [formatBeatTime(segment.start), formatBeatTime(segment.end)] as const;
+  }
+  const referenceRange = range(before), currentRange = range(after);
+  const wording = before?.text !== after?.text;
+  const timing = referenceRange?.[0] !== currentRange?.[0] || referenceRange?.[1] !== currentRange?.[1];
+  const copy = narrationComparisonCopy;
+  const title = !before ? copy.added : !after ? copy.removed :
+    wording && timing ? copy.wordingAndTiming : wording ? copy.wording : timing ? copy.timing : copy.affectedSegment;
+  return { title, referenceRange, currentRange, sharedText: before && after && !wording ? after.text : null };
+}
+
+export default function NarrationTakeReview({
+  project, desktopMode, commit, savedBaseline, onBaseline, onOpenTranscript, onClearTranscriptReturn,
+}: Props) {
   const [comparison, setComparison] = useState<NarrationReplacementResponse | null>(null);
-  const [visibleIntervals, setVisibleIntervals] = useState(intervalBatchSize);
+  const [visibleSegments, setVisibleSegments] = useState(segmentBatchSize);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -29,6 +68,9 @@ export default function NarrationTakeReview({ project, desktopMode, commit, save
   const [confirmed, setConfirmed] = useState(false);
   const sourceScope = JSON.stringify([project.id, project.generation, project.active_branch, project.revision]);
   const serial = useRef(0);
+  const compareOrigin = useRef<HTMLButtonElement | null>(null);
+  const comparisonHeading = useRef<HTMLHeadingElement>(null);
+  const copy = narrationComparisonCopy;
   const selection = desktopMode && savedBaseline?.branchId === project.active_branch
     && savedBaseline.source.project_id === project.id && savedBaseline.source.generation === project.generation
     && savedBaseline.source.revision <= project.revision ? savedBaseline : null;
@@ -40,15 +82,27 @@ export default function NarrationTakeReview({ project, desktopMode, commit, save
     && confirmed && reviewer.trim().length >= 2 && reason.trim().length > 0;
 
   useLayoutEffect(() => {
+    compareOrigin.current = null;
     setBusy(false);
     setComparison(null);
-    setVisibleIntervals(intervalBatchSize);
+    setVisibleSegments(segmentBatchSize);
     setError(null);
     setNotice(null);
     setConfirmed(false);
     // Retire any read on revision change or when this workspace closes.
     return () => { serial.current++; };
   }, [sourceScope]);
+
+  useLayoutEffect(() => {
+    const origin = compareOrigin.current;
+    if (!origin || busy) return;
+    compareOrigin.current = null;
+    const heading = comparisonHeading.current;
+    if (comparison && heading && document.activeElement === origin) {
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start", inline: "nearest" });
+    }
+  }, [busy, comparison]);
 
   async function readSource() {
     if (!desktopMode || busy || !project.audio.active_voice_track_id) return;
@@ -64,6 +118,7 @@ export default function NarrationTakeReview({ project, desktopMode, commit, save
         source: result.source,
         recordableSha256: result.recordable_content_sha256,
       });
+      onClearTranscriptReturn();
       setComparison(null);
     } catch (failure) {
       if (serial.current === request) setError(failure instanceof Error ? failure.message : String(failure));
@@ -72,14 +127,16 @@ export default function NarrationTakeReview({ project, desktopMode, commit, save
     }
   }
 
-  async function compare() {
+  async function compare(trigger: HTMLButtonElement) {
     if (!canCompare || !baseline) return;
     const request = ++serial.current;
+    compareOrigin.current = trigger;
+    onClearTranscriptReturn();
     setBusy(true);
     setError(null);
     setNotice(null);
     setComparison(null);
-    setVisibleIntervals(intervalBatchSize);
+    setVisibleSegments(segmentBatchSize);
     try {
       const result = await nativeNarrationReplacementImpact(project, baseline);
       if (serial.current === request) setComparison(result);
@@ -124,6 +181,7 @@ export default function NarrationTakeReview({ project, desktopMode, commit, save
   const timeline = comparison?.timeline_review;
   const presentation = useMemo(() => comparison ? {
     projectEnd: projectTimelineDuration(project),
+    segmentIds: [...new Set(comparison.impact.affected_spans.map(span => span.source_segment_id))],
     sceneNames: new Map(project.scenes.map(scene => [scene.id, scene.name])),
     profileNames: new Map(project.deliverables.map(profile => [profile.id, profile.name])),
     oldSegments: new Map(baseline?.transcript.map(segment => [segment.id, segment])),
@@ -145,7 +203,8 @@ export default function NarrationTakeReview({ project, desktopMode, commit, save
         <BookOpenCheck size={14} aria-hidden="true" />
         {baseline ? "Use current source as reference" : "Review measured source"}
       </button>
-      <button type="button" className="button" disabled={!canCompare} onClick={() => void compare()}>
+      <button type="button" className="button" disabled={!desktopMode || !baseline || baseline.revision >= project.revision}
+        aria-disabled={busy || undefined} onClick={event => void compare(event.currentTarget)}>
         <GitCompareArrows size={14} aria-hidden="true" /> Compare newer revision
       </button>
     </div>
@@ -170,37 +229,51 @@ export default function NarrationTakeReview({ project, desktopMode, commit, save
       </details>
     </section>}
     {impact && timeline && presentation && <section className="audio-narration-source-impact" aria-label="Narration edit impact">
-      <header><h4>Narration changes</h4><p>Saved revisions r{impact.previous_project_revision} to r{impact.next_project_revision}</p></header>
+      <header>
+        <h4 ref={comparisonHeading} tabIndex={-1}>{copy.heading}</h4>
+        <p>{copy.savedRevisions(impact.previous_project_revision, impact.next_project_revision)}</p>
+      </header>
       <dl className="narration-review-values">
         <div><dt>Changed segments</dt><dd>{impact.changed_segment_ids.length}</dd></div>
         <div><dt>Affected cues</dt><dd>{impact.changed_cue_ids.length}</dd></div>
         <div><dt>Voice file</dt><dd>{impact.voice_media_replaced ? "Replaced" : "Unchanged"}</dd></div>
       </dl>
-      {impact.affected_spans.length > 0 && <>
-        <h5>Affected intervals</h5>
-        <ul className="narration-review-intervals" role="list">
-          {impact.affected_spans.slice(0, visibleIntervals).map((span, index) => {
-            const start = seconds(span.start), end = seconds(span.end);
-            const before = presentation.oldSegments.get(span.source_segment_id);
-            const after = presentation.newSegments.get(span.source_segment_id);
-            const segment = after && seconds(after.start) === start && seconds(after.end) === end ? after : before;
-            return <li key={span.source_segment_id + "-" + index}>
-              <div>
-                <strong>{timeLabel(start)} to {timeLabel(end)}</strong>
-                {before && after && before.text !== after.text
-                  ? <dl className="narration-review-wording">
-                    <div><dt>Reference</dt><dd>{before.text}</dd></div>
-                    <div><dt>Current</dt><dd>{after.text}</dd></div>
-                  </dl>
-                  : segment && <span>{segment.text}</span>}
-              </div>
-              {start >= 0 && start <= presentation.projectEnd && <button type="button" className="button compact"
-                aria-label={"Seek to " + timeLabel(start)} onClick={() => onSeek(start)}>Seek</button>}
+      {presentation.segmentIds.length > 0 && <>
+        <h5>{copy.affected}</h5>
+        <ul className="narration-review-segments" role="list">
+          {presentation.segmentIds.slice(0, visibleSegments).map(id => {
+            const before = presentation.oldSegments.get(id);
+            const after = presentation.newSegments.get(id);
+            const { title, referenceRange, currentRange, sharedText } = segmentComparison(before, after);
+            const start = after ? seconds(after.start) : null;
+            return <li key={id}>
+              <strong>{title}</strong>
+              <dl className="narration-review-versions">
+                <div>
+                  <dt>{copy.reference(impact.previous_project_revision)}</dt>
+                  <dd>{referenceRange
+                    ? <><span className="narration-review-time">{copy.range(...referenceRange)}</span>
+                        {sharedText === null && <span>{before?.text}</span>}</>
+                    : <span className="narration-review-missing">{copy.noReference}</span>}</dd>
+                </div>
+                <div className={currentRange ? "narration-review-current" : undefined}>
+                  <dt>{copy.current(impact.next_project_revision)}</dt>
+                  <dd>{currentRange
+                    ? <><span className="narration-review-time">{copy.range(...currentRange)}</span>
+                        {sharedText === null && <span>{after?.text}</span>}</>
+                    : <span className="narration-review-missing">{copy.noCurrent}</span>}</dd>
+                </div>
+              </dl>
+              {sharedText !== null && <p className="narration-review-shared-text">{sharedText}</p>}
+              {after && start !== null && start >= 0 && start <= presentation.projectEnd &&
+                <button type="button" className="button" onClick={event => onOpenTranscript(after, event.currentTarget)}>
+                  {copy.openTranscript}<ArrowRight size={14} aria-hidden="true" />
+                </button>}
             </li>;
           })}
         </ul>
-        {visibleIntervals < impact.affected_spans.length && <button type="button" className="button compact"
-          onClick={() => setVisibleIntervals(value => value + intervalBatchSize)}>Show more intervals</button>}
+        {visibleSegments < presentation.segmentIds.length && <button type="button" className="button compact"
+          onClick={() => setVisibleSegments(value => value + segmentBatchSize)}>{copy.more}</button>}
       </>}
       <details className="narration-review-details" aria-label="Narration source dependency map">
         <summary><ChevronRight size={14} aria-hidden="true" /> Downstream review</summary>
