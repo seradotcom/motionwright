@@ -1,6 +1,10 @@
 #[path = "hyperframes_job_observation.rs"]
 mod hyperframes_job_observation;
 
+use crate::mlt_render_cancel::{
+    MLT_CANCEL_PREFIX, MLT_RENDER_CANCEL, MLT_RENDER_PROVIDER, MltRenderCancellation,
+    OriginalMltRender, original_mlt_render,
+};
 use motionwright_storage::ProductionReceipt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -62,6 +66,10 @@ pub struct ProductionJobProjection {
     pub motion_cancellation_attempted: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub manim_cancellation_attempted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mlt_cancellation_attempted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mlt_cancellation_eligible: bool,
     pub applicability: ProductionJobApplicability,
     pub last_command: String,
     pub created_at: String,
@@ -143,9 +151,22 @@ fn is_bound_cancel_attempt(
         {
             MANIM_CANCEL_PREFIX
         }
+        (MLT_RENDER_PROVIDER, MLT_RENDER_CANCEL) => MLT_CANCEL_PREFIX,
         _ => return false,
     };
     let binding = &attempt.payload["provider_binding"];
+    if provider == MLT_RENDER_PROVIDER {
+        let Some(origin) = original_mlt_render(dispatch, start, job_ref) else {
+            return false;
+        };
+        if binding["schema"].as_str() != Some("motionwright.provider-bound-mlt-render-cancel/1")
+            || binding["provider"].as_str() != Some(provider)
+            || serde_json::to_value(origin).ok().as_ref()
+                != attempt.payload.get("mlt_cancel_origin")
+        {
+            return false;
+        }
+    }
     if provider == "driver:manim-community"
         && (binding["schema"].as_str() != Some("motionwright.provider-bound-manim-cancel/1")
             || binding["provider"].as_str() != Some(provider))
@@ -200,6 +221,7 @@ fn bound_cancel_outcome(
             "start_request",
             "connection",
             "mutation",
+            "mlt_cancel_origin",
         ]
         .iter()
         .any(|key| receipt.payload.get(*key) != intent.payload.get(*key))
@@ -232,6 +254,19 @@ fn bound_cancel_outcome(
         })
     {
         return Err(());
+    }
+    if provider == MLT_RENDER_PROVIDER {
+        let origin: OriginalMltRender =
+            serde_json::from_value(intent.payload["mlt_cancel_origin"].clone()).map_err(|_| ())?;
+        return match (
+            receipt.payload["cancellation"].as_str(),
+            origin.classify(&result["data"]),
+        ) {
+            (Some("requested"), Some(MltRenderCancellation::Requested)) => Ok(true),
+            (Some("cancelled"), Some(MltRenderCancellation::Cancelled))
+            | (Some("finished"), Some(MltRenderCancellation::Finished)) => Ok(false),
+            _ => Err(()),
+        };
     }
     let state = result.pointer("/data/state").and_then(Value::as_str);
     if provider == "driver:manim-community"
@@ -440,8 +475,9 @@ pub(crate) fn derive_production_jobs_all(
     let mut jobs: BTreeMap<(String, Uuid, u64, String), (usize, ProductionJobProjection)> =
         BTreeMap::new();
     let mut observed_starts = BTreeSet::new();
-    let mut motion_start_intents = BTreeMap::new();
-    let mut motion_cancel_intents = BTreeMap::new();
+    let mut render_start_intents = BTreeMap::new();
+    let mut acknowledged_mlt_pairs = BTreeMap::new();
+    let mut render_cancel_intents = BTreeMap::new();
     for (position, receipt) in receipts_in_commit_order.iter().enumerate() {
         let Some((provider, kind)) = classify(&receipt.command) else {
             continue;
@@ -449,12 +485,16 @@ pub(crate) fn derive_production_jobs_all(
         let typed_cancel = (receipt.command == MOTION_CANCEL
             && receipt.request_id.starts_with(MOTION_CANCEL_PREFIX))
             || (receipt.command == MANIM_CANCEL
-                && receipt.request_id.starts_with(MANIM_CANCEL_PREFIX));
+                && receipt.request_id.starts_with(MANIM_CANCEL_PREFIX))
+            || (receipt.command == MLT_RENDER_CANCEL
+                && receipt.request_id.starts_with(MLT_CANCEL_PREFIX));
         if receipt.stage == "dispatching" {
-            if (provider == "driver:motion-canvas" || provider == "driver:manim-community")
-                && matches!(kind, RenderCommand::Start)
+            if matches!(
+                provider,
+                "driver:motion-canvas" | "driver:manim-community" | MLT_RENDER_PROVIDER
+            ) && matches!(kind, RenderCommand::Start)
             {
-                motion_start_intents
+                render_start_intents
                     .insert((receipt.project_id, receipt.request_id.as_str()), receipt);
             } else if typed_cancel
                 && let Some(job_ref) = job_ref_from_receipt(receipt)
@@ -467,8 +507,10 @@ pub(crate) fn derive_production_jobs_all(
                     ))
                     .filter(|roots| roots.len() == 1)
                     .map(|roots| roots[0].1)
+                && (provider != MLT_RENDER_PROVIDER
+                    || acknowledged_mlt_pairs.contains_key(&start.id))
                 && let Some(dispatch) =
-                    motion_start_intents.get(&(start.project_id, start.request_id.as_str()))
+                    render_start_intents.get(&(start.project_id, start.request_id.as_str()))
                 && let Some((_, job)) = jobs.get_mut(&(
                     provider.to_owned(),
                     receipt.generation,
@@ -480,6 +522,8 @@ pub(crate) fn derive_production_jobs_all(
             {
                 if provider == "driver:manim-community" {
                     job.manim_cancellation_attempted = true;
+                } else if provider == MLT_RENDER_PROVIDER {
+                    job.mlt_cancellation_attempted = true;
                 } else {
                     job.motion_cancellation_attempted = true;
                 }
@@ -487,7 +531,7 @@ pub(crate) fn derive_production_jobs_all(
                 if !job.state.definitive_terminal() {
                     job.state = ProductionJobState::OutcomeUnknown;
                 }
-                motion_cancel_intents
+                render_cancel_intents
                     .insert((receipt.project_id, receipt.request_id.as_str()), receipt);
             }
             continue;
@@ -495,6 +539,14 @@ pub(crate) fn derive_production_jobs_all(
         let Some(job_ref) = job_ref_from_receipt(receipt).map(str::to_owned) else {
             continue;
         };
+        if provider == MLT_RENDER_PROVIDER
+            && matches!(kind, RenderCommand::Start)
+            && let Some(dispatch) =
+                render_start_intents.get(&(receipt.project_id, receipt.request_id.as_str()))
+            && let Some(origin) = original_mlt_render(dispatch, receipt, &job_ref)
+        {
+            acknowledged_mlt_pairs.insert(receipt.id, origin);
+        }
 
         let observation_source = original_observations.source_revision(receipt, position);
         let source_revision = match observation_source {
@@ -550,10 +602,18 @@ pub(crate) fn derive_production_jobs_all(
                             })
                         })
                 });
+        let foreign_mlt_observation = provider == MLT_RENDER_PROVIDER
+            && receipt.stage == "completed"
+            && matches!(kind, RenderCommand::Status | RenderCommand::Result)
+            && original_start
+                .and_then(|start| acknowledged_mlt_pairs.get(&start.id))
+                .is_some_and(|origin| {
+                    !data.is_some_and(|observed| origin.matches_observation(observed))
+                });
         let bound_cancellation = if typed_cancel {
             bound_cancel_outcome(
                 receipt,
-                motion_cancel_intents
+                render_cancel_intents
                     .get(&(receipt.project_id, receipt.request_id.as_str()))
                     .copied(),
                 provider,
@@ -567,6 +627,7 @@ pub(crate) fn derive_production_jobs_all(
             || foreign_returned_job
             || foreign_provider
             || foreign_manim_plan
+            || foreign_mlt_observation
             || provider_generation_drift;
         let manim_cancelling = provider == "driver:manim-community"
             && data
@@ -626,6 +687,8 @@ pub(crate) fn derive_production_jobs_all(
                         cancellation_requested,
                         motion_cancellation_attempted: false,
                         manim_cancellation_attempted: false,
+                        mlt_cancellation_attempted: false,
+                        mlt_cancellation_eligible: false,
                         applicability: ProductionJobApplicability::Current,
                         last_command: receipt.command.clone(),
                         created_at: root_receipt.created_at.clone(),
@@ -686,9 +749,11 @@ pub(crate) fn derive_production_jobs_all(
                         entry.progress =
                             progress_from_data(data).or_else(|| entry.progress.clone());
                     }
-                    // A cancellation may race a successful render. Only an original
-                    // Manim status/result may advertise an available artifact.
-                    if provider != "driver:manim-community" || kind != RenderCommand::Cancel {
+                    // A cancellation may race a successful render. Require an
+                    // original status/result to advertise artifact availability.
+                    if !matches!(provider, "driver:manim-community" | MLT_RENDER_PROVIDER)
+                        || kind != RenderCommand::Cancel
+                    {
                         entry.artifact_available |= artifact_available(data);
                     }
                 }
@@ -724,6 +789,31 @@ pub(crate) fn derive_production_jobs_all(
     let mlt_closures = crate::mlt_cleanup::MltClosures::new(receipts_in_commit_order);
     for (_, job) in jobs.values_mut() {
         job.mlt_closure = mlt_closures.for_job(job);
+        if job.provider == MLT_RENDER_PROVIDER
+            && job.generation == current_generation
+            && job.revision == current_revision
+            && !job.mlt_cancellation_attempted
+            && !job.cancellation_requested
+            && matches!(
+                job.state,
+                ProductionJobState::Queued | ProductionJobState::Running
+            )
+        {
+            job.mlt_cancellation_eligible = acknowledged_starts
+                .get(&(
+                    job.provider.clone(),
+                    job.job_ref.clone(),
+                    job.generation,
+                    job.revision,
+                ))
+                .filter(|starts| starts.len() == 1)
+                .and_then(|starts| starts.first())
+                .map(|(_, start)| *start)
+                .is_some_and(|start| {
+                    start.request_id == job.root_request_id
+                        && acknowledged_mlt_pairs.contains_key(&start.id)
+                });
+        }
         job.applicability =
             if job.generation == current_generation && job.revision == current_revision {
                 ProductionJobApplicability::Current
@@ -1750,6 +1840,157 @@ mod tests {
             );
             assert_eq!(jobs[0].state, ProductionJobState::Cancelled);
         }
+    }
+
+    #[test]
+    fn bound_mlt_cancellation_requires_original_budget_marker_and_correct_snapshot() {
+        use crate::{MLT_RENDER_SOURCE, MLT_RENDER_SOURCE_SCHEMA, MLT_RENDER_START};
+        let generation = Uuid::now_v7();
+        let connection = "a".repeat(64);
+        let when = "2026-10-20T01:00:00Z";
+        let source = json!({
+            "schema":MLT_RENDER_SOURCE_SCHEMA,"root_id":Uuid::now_v7(),"native_revision":"r19",
+            "profile":"lossless-video-only","output":"fixture-visual.mkv"
+        });
+        let snapshot = json!({
+            "job":"original-mlt","project_revision":"r19","profile":"lossless-video-only",
+            "output":"fixture-visual.mkv","state":"running","cancellation_requested":false,
+            "created_at_ms":100,"started_at_ms":101,"completed_at_ms":null,"progress":null,
+            "artifact":null,"media":null,"error":null
+        });
+        let wrapper = json!({
+            "data":snapshot,"provenance_checked":true,
+            "execution":{"dry_run":false,"provenance":{
+                "provider":MLT_RENDER_PROVIDER,"execution_provider":MLT_RENDER_PROVIDER,"source":"driver",
+                "descriptor_sha256":"a".repeat(64),"provider_generation":9
+            }}
+        });
+        let mut dispatch = receipt(
+            generation,
+            7,
+            "original-mlt-start",
+            MLT_RENDER_START,
+            "dispatching",
+            json!({"mutation":true,"connection":connection}),
+            when,
+        );
+        dispatch.payload[MLT_RENDER_SOURCE] = source;
+        let mut start = dispatch.clone();
+        start.id = Uuid::now_v7();
+        start.stage = "completed".into();
+        start.payload["result"] = wrapper.clone();
+        let project =
+            |rows: &[ProductionReceipt]| derive_production_jobs(rows, generation, 7, 16).remove(0);
+        assert!(project(&[dispatch.clone(), start.clone()]).mlt_cancellation_eligible);
+        assert!(!project(&[start.clone()]).mlt_cancellation_eligible);
+        assert!(!project(&[start.clone(), dispatch.clone()]).mlt_cancellation_eligible);
+        let mut legacy = start.clone();
+        legacy
+            .payload
+            .as_object_mut()
+            .unwrap()
+            .remove(MLT_RENDER_SOURCE);
+        assert!(!project(&[dispatch.clone(), legacy]).mlt_cancellation_eligible);
+
+        let original = original_mlt_render(&dispatch, &start, "original-mlt").unwrap();
+        let request = format!("{MLT_CANCEL_PREFIX}{}", dispatch.id);
+        let attempt = receipt(
+            generation,
+            7,
+            &request,
+            MLT_RENDER_CANCEL,
+            "dispatching",
+            json!({
+                "job_ref":"original-mlt","mutation":true,"connection":connection,
+                "start_dispatch":dispatch.id,"start_request":start.request_id,"mlt_cancel_origin":original,
+                "provider_binding":{
+                    "schema":"motionwright.provider-bound-mlt-render-cancel/1","binding_ref":"binding",
+                    "provider":MLT_RENDER_PROVIDER,"provider_generation":9,"connection_identity":connection
+                }
+            }),
+            when,
+        );
+        let mut terminal = attempt.clone();
+        terminal.id = Uuid::now_v7();
+        terminal.stage = "completed".into();
+        terminal.payload["cancellation"] = json!("requested");
+        terminal.payload["result"] = wrapper;
+        terminal.payload["result"]["data"]["cancellation_requested"] = json!(true);
+        terminal.payload["result"]["provider_bound"] =
+            json!({"original":{"data":{"binding_ref":"binding"}}});
+
+        let attempted = project(&[dispatch.clone(), start.clone(), attempt.clone()]);
+        assert!(attempted.mlt_cancellation_attempted && !attempted.mlt_cancellation_eligible);
+        assert_eq!(attempted.state, ProductionJobState::OutcomeUnknown);
+        let orphan = project(&[dispatch.clone(), start.clone(), terminal.clone()]);
+        assert_eq!(orphan.state, ProductionJobState::OutcomeUnknown);
+        assert!(!orphan.cancellation_requested);
+        let requested = project(&[
+            dispatch.clone(),
+            start.clone(),
+            attempt.clone(),
+            terminal.clone(),
+        ]);
+        assert_eq!(requested.state, ProductionJobState::CancelRequested);
+        for (field, value) in [
+            ("cancellation_requested", json!(false)),
+            ("project_revision", json!("r20")),
+            ("profile", json!("lossless")),
+            ("output", json!("other-visual.mkv")),
+            ("created_at_ms", json!(200)),
+        ] {
+            let mut different = terminal.clone();
+            different.payload["result"]["data"][field] = value;
+            let job = project(&[dispatch.clone(), start.clone(), attempt.clone(), different]);
+            assert_eq!(job.state, ProductionJobState::OutcomeUnknown, "{field}");
+            assert!(job.mlt_cancellation_attempted && !job.mlt_cancellation_eligible);
+        }
+
+        let mut cancelled = terminal.clone();
+        cancelled.payload["cancellation"] = json!("cancelled");
+        let data = &mut cancelled.payload["result"]["data"];
+        data["state"] = json!("cancelled");
+        data["completed_at_ms"] = json!(200);
+        data["error"] = json!({"code":"Cancelled","outcome_known":true});
+        let job = project(&[
+            dispatch.clone(),
+            start.clone(),
+            attempt.clone(),
+            cancelled.clone(),
+        ]);
+        assert_eq!(job.state, ProductionJobState::Cancelled);
+        let mut status = receipt(
+            generation,
+            7,
+            "original-mlt-status",
+            "driver.mlt-video.render.status",
+            "completed",
+            json!({"job_ref":"original-mlt","result":cancelled.payload["result"]}),
+            when,
+        );
+        let job = project(&[
+            dispatch.clone(),
+            start.clone(),
+            attempt.clone(),
+            status.clone(),
+        ]);
+        assert_eq!(job.state, ProductionJobState::Cancelled);
+        status.payload["result"]["data"]["project_revision"] = json!("r20");
+        let job = project(&[dispatch.clone(), start.clone(), attempt.clone(), status]);
+        assert_eq!(job.state, ProductionJobState::OutcomeUnknown);
+        cancelled.payload["result"]["data"]["error"]["outcome_known"] = json!(false);
+        let job = project(&[dispatch.clone(), start.clone(), attempt.clone(), cancelled]);
+        assert_eq!(job.state, ProductionJobState::OutcomeUnknown);
+
+        terminal.payload["cancellation"] = json!("finished");
+        let data = &mut terminal.payload["result"]["data"];
+        data["state"] = json!("succeeded");
+        data["completed_at_ms"] = json!(200);
+        data["artifact"] = json!({"path":"fixture-visual.mkv"});
+        data["media"] = json!({"frames":2});
+        let job = project(&[dispatch, start, attempt, terminal]);
+        assert_eq!(job.state, ProductionJobState::Succeeded);
+        assert!(!job.artifact_available && !job.result_available);
     }
 
     #[test]

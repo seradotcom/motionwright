@@ -1579,13 +1579,45 @@ async fn audio_pair_completed_readback_slot_cannot_overwrite_or_repeat_observati
 #[cfg(unix)]
 #[tokio::test]
 async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reopen() {
+    exercise_original_render_cancel(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn mlt_render_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reopen() {
+    exercise_original_render_cancel(true).await;
+}
+
+#[cfg(unix)]
+async fn exercise_original_render_cancel(mlt: bool) {
     use super::super::{MOTION_ROOT_FRAME_RESERVE_MIN_BYTES, MotionCancelDisposition, sha256_file};
+    use motionwright_service::{
+        MLT_RENDER_CANCEL, MLT_RENDER_SOURCE, MLT_RENDER_SOURCE_SCHEMA, MLT_RENDER_START,
+    };
     use motionwright_service::{
         RootBudgetUnits, RootDispatchBudgetInput, RootOperationBudgetInput,
     };
     use motionwright_storage::ProductionReceiptInput;
     use std::{fs, os::unix::fs::PermissionsExt};
 
+    let (provider, start_command, cancel_command, output_bytes) = if mlt {
+        (AUDIO_PROVIDER, MLT_RENDER_START, MLT_RENDER_CANCEL, 0)
+    } else {
+        (
+            PROVIDER,
+            "driver.motion-canvas.render.start",
+            MOTION_CANCEL,
+            MOTION_ROOT_FRAME_RESERVE_MIN_BYTES,
+        )
+    };
+    let snapshot = |job, requested| {
+        json!({
+            "job":job, "project_revision":"r19", "profile":"lossless-video-only",
+            "output":"fixture-visual.mkv","state":"running","cancellation_requested":requested,
+            "created_at_ms":100,"started_at_ms":101,"completed_at_ms":null,"progress":null,
+            "artifact":null,"media":null,"error":null
+        })
+    };
     for (returned_job, expected) in [
         ("original-job", MotionCancelDisposition::Requested),
         ("foreign-job", MotionCancelDisposition::OutcomeUnknown),
@@ -1597,23 +1629,33 @@ async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reo
         mount.value["data"]["mount"]["root"] = json!("output");
         mount.value["data"]["mount"]["path"] = json!(&connection.output_root);
         mount.value["data"]["mount"]["write"] = json!(true);
+        mount.value["data"]["provider"] = json!(provider);
         sync_original(&mut mount.value);
-        let mut cancel = completed(MOTION_CANCEL)["result"].clone();
-        cancel["data"]["result"]["data"] = json!({
-            "job_ref": returned_job,
-            "state": "rendering",
-            "error": null,
-            "artifact": null,
-        });
+        let mut cancel = completed(cancel_command)["result"].clone();
+        cancel["data"]["result"]["execution"] = execution(provider, SourceKind::Driver, Some(9));
+        cancel["data"]["result"]["data"] = if mlt {
+            snapshot(returned_job, true)
+        } else {
+            json!({"job_ref":returned_job,"state":"rendering","error":null,"artifact":null})
+        };
         sync_original(&mut cancel);
         let quote = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
+        let expected_args = if mlt {
+            json!({"job":"original-job"})
+        } else {
+            json!({"job_ref":"original-job"})
+        };
+        let expected_transport = json!({
+            "binding_ref": "fixture-live-reference",
+            "request":{"command":cancel_command,"args":expected_args,"backend":provider,"dry_run":false}
+        });
         fs::write(
             &connection.executable,
             format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$7\" >> {}\ncase \"$7\" in\n{} ) printf '%s\\n' {} ;;\n{} ) printf '%s\\n' {} ;;\n* ) exit 9 ;;\nesac\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$7\" >> {}\ncase \"$7\" in\n{} ) printf '%s\\n' {} ;;\n{} ) [ \"$9\" = {} ] || exit 10; printf '%s\\n' {} ;;\n* ) exit 9 ;;\nesac\n",
                 quote(&counter.to_string_lossy()),
                 OBSERVE, quote(&mount.value["original_envelope"].to_string()),
-                EXECUTE, quote(&cancel["original_envelope"].to_string()),
+                EXECUTE, quote(&expected_transport.to_string()), quote(&cancel["original_envelope"].to_string()),
             ),
         )
         .unwrap();
@@ -1630,7 +1672,7 @@ async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reo
                 limits: RootBudgetUnits {
                     attempts: 2,
                     render_frames: 1,
-                    output_bytes: MOTION_ROOT_FRAME_RESERVE_MIN_BYTES,
+                    output_bytes,
                     ..RootBudgetUnits::default()
                 },
             })
@@ -1641,10 +1683,16 @@ async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reo
             revision: project.revision,
             request_id: "original-motion-start".into(),
             request_sha256: "a".repeat(64),
-            command: "driver.motion-canvas.render.start".into(),
+            command: start_command.into(),
             stage: "dispatching".into(),
             payload: json!({"connection": connection.identity().unwrap(), "mutation": true}),
         };
+        if mlt {
+            start.payload[MLT_RENDER_SOURCE] = json!({
+                "schema":MLT_RENDER_SOURCE_SCHEMA, "root_id":root.root_id, "native_revision":"r19",
+                "profile":"lossless-video-only","output":"fixture-visual.mkv"
+            });
+        }
         service
             .admit_root_operation_dispatch(RootDispatchBudgetInput {
                 root_id: root.root_id,
@@ -1657,30 +1705,53 @@ async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reo
             })
             .unwrap();
         start.stage = "completed".into();
-        start.payload = json!({"result": {
-            "data":{"job_ref":"original-job","state":"rendering"},
+        start.payload["result"] = json!({
+            "data":if mlt { snapshot("original-job", false) } else {
+                json!({"job_ref":"original-job","state":"rendering"})
+            },
             "provenance_checked":true,
-            "execution":execution(PROVIDER, SourceKind::Driver, Some(9)),
-        }});
+            "execution":execution(provider, SourceKind::Driver, Some(9)),
+        });
         service.append_production_receipt(start).unwrap();
         let prepare = |coordinator: &ProductionCoordinator| {
-            coordinator
-                .prepare_motion_cancel(project.id, &stamp, "original-motion-start", "original-job")
-                .unwrap()
+            if mlt {
+                coordinator.prepare_mlt_render_cancel(
+                    project.id,
+                    &stamp,
+                    "original-motion-start",
+                    "original-job",
+                )
+            } else {
+                coordinator.prepare_motion_cancel(
+                    project.id,
+                    &stamp,
+                    "original-motion-start",
+                    "original-job",
+                )
+            }
+            .unwrap()
         };
 
         // A revocation after observing the lease must not write the intent or
         // send a cancellation, even though the source and root otherwise match.
         let before = service.production_receipt_watermark(project.id).unwrap();
-        let denied = coordinator
-            .cancel_prepared_motion(prepare(&coordinator), || {
-                Err(Error::new(
-                    ErrorCode::PermissionDenied,
-                    "Revoked fixture owner",
-                ))
-            })
-            .await
-            .unwrap_err();
+        let denied_plan = prepare(&coordinator);
+        let revoke = || {
+            Err(Error::new(
+                ErrorCode::PermissionDenied,
+                "Revoked fixture owner",
+            ))
+        };
+        let denied = if mlt {
+            coordinator
+                .cancel_prepared_mlt_render(denied_plan, revoke)
+                .await
+        } else {
+            coordinator
+                .cancel_prepared_motion(denied_plan, revoke)
+                .await
+        }
+        .unwrap_err();
         assert_eq!(denied.code, ErrorCode::PermissionDenied);
         assert_eq!(
             service.production_receipt_watermark(project.id).unwrap(),
@@ -1693,15 +1764,23 @@ async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reo
 
         let plan = prepare(&coordinator);
         let duplicate = prepare(&coordinator);
-        let disposition = coordinator
-            .cancel_prepared_motion(plan, || Ok(()))
-            .await
-            .unwrap();
+        let disposition = if mlt {
+            coordinator
+                .cancel_prepared_mlt_render(plan, || Ok(()))
+                .await
+        } else {
+            coordinator.cancel_prepared_motion(plan, || Ok(())).await
+        }
+        .unwrap();
         assert_eq!(disposition, expected);
         let original_receipts = service.production_receipt_watermark(project.id).unwrap();
         assert_eq!(original_receipts.count, before.count + 2);
         let jobs = service.production_jobs(project.id, 4).unwrap();
         assert_eq!(jobs[0].job_ref, "original-job");
+        if mlt {
+            assert!(jobs[0].mlt_cancellation_attempted);
+            assert!(!jobs[0].mlt_cancellation_eligible);
+        }
         assert_eq!(
             jobs[0].state,
             if expected == MotionCancelDisposition::Requested {
@@ -1716,13 +1795,14 @@ async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reo
         let reopened =
             motionwright_service::StudioService::open(temp.path().join("studio.sqlite3")).unwrap();
         let recovery = ProductionCoordinator::new(reopened.clone(), connection).unwrap();
-        assert_eq!(
-            recovery
-                .cancel_prepared_motion(duplicate, || panic!("effect must not be admitted twice"))
-                .await
-                .unwrap(),
-            MotionCancelDisposition::OutcomeUnknown
-        );
+        let forbid = || panic!("effect must not be admitted twice");
+        let replay = if mlt {
+            recovery.cancel_prepared_mlt_render(duplicate, forbid).await
+        } else {
+            recovery.cancel_prepared_motion(duplicate, forbid).await
+        }
+        .unwrap();
+        assert_eq!(replay, MotionCancelDisposition::OutcomeUnknown);
         assert_eq!(
             reopened.production_receipt_watermark(project.id).unwrap(),
             original_receipts
@@ -1732,7 +1812,7 @@ async fn motion_cancel_keeps_one_budgeted_attempt_and_the_original_job_after_reo
             .unwrap()
             .spent;
         assert_eq!(spent.attempts, 2);
-        assert_eq!(spent.output_bytes, MOTION_ROOT_FRAME_RESERVE_MIN_BYTES);
+        assert_eq!(spent.output_bytes, output_bytes);
         assert_eq!(
             fs::read_to_string(counter).unwrap(),
             format!("{OBSERVE}\n{OBSERVE}\n{EXECUTE}\n")

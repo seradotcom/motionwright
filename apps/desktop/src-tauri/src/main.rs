@@ -1782,6 +1782,13 @@ struct MotionCancelRequest {
     attempt_id: Uuid,
 }
 
+#[derive(Clone, Copy)]
+enum OriginalCancelRenderer {
+    MotionCanvas,
+    ManimCommunity,
+    MltVideo,
+}
+
 #[tauri::command]
 async fn cancel_original_motion_job(
     owner: desktop_owner::OwnerInvocation,
@@ -1789,7 +1796,14 @@ async fn cancel_original_motion_job(
     window: tauri::WebviewWindow,
     request: MotionCancelRequest,
 ) -> Result<MotionCancelDisposition, serde_json::Value> {
-    cancel_original_render_job(owner, state, window, request, false).await
+    cancel_original_render_job(
+        owner,
+        state,
+        window,
+        request,
+        OriginalCancelRenderer::MotionCanvas,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1799,7 +1813,31 @@ async fn cancel_original_manim_job(
     window: tauri::WebviewWindow,
     request: MotionCancelRequest,
 ) -> Result<MotionCancelDisposition, serde_json::Value> {
-    cancel_original_render_job(owner, state, window, request, true).await
+    cancel_original_render_job(
+        owner,
+        state,
+        window,
+        request,
+        OriginalCancelRenderer::ManimCommunity,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn cancel_original_mlt_render_job(
+    owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    request: MotionCancelRequest,
+) -> Result<MotionCancelDisposition, serde_json::Value> {
+    cancel_original_render_job(
+        owner,
+        state,
+        window,
+        request,
+        OriginalCancelRenderer::MltVideo,
+    )
+    .await
 }
 
 async fn cancel_original_render_job(
@@ -1807,8 +1845,15 @@ async fn cancel_original_render_job(
     state: State<'_, AppState>,
     window: tauri::WebviewWindow,
     request: MotionCancelRequest,
-    manim: bool,
+    renderer: OriginalCancelRenderer,
 ) -> Result<MotionCancelDisposition, serde_json::Value> {
+    let (renderer_name, not_dispatched) = match renderer {
+        OriginalCancelRenderer::MotionCanvas => ("Motion Canvas", "motion_cancel_not_dispatched"),
+        OriginalCancelRenderer::ManimCommunity => {
+            ("Manim Community", "manim_cancel_not_dispatched")
+        }
+        OriginalCancelRenderer::MltVideo => ("MLT", "mlt_cancel_not_dispatched"),
+    };
     let result: Result<_, String> = async {
         let MotionCancelRequest { project_id, generation, revision, .. } = request;
         if request.attempt_id.is_nil()
@@ -1836,10 +1881,16 @@ async fn cancel_original_render_job(
                 let connection = ProductionConnection::load(&worker_path).map_err(sanitized)?;
                 let coordinator = ProductionCoordinator::new(service, connection.clone())
                     .map_err(sanitized)?;
-                let prepared = if manim {
-                    coordinator.prepare_manim_cancel(project_id, &stamp, &start_request, &job_ref)
-                } else {
-                    coordinator.prepare_motion_cancel(project_id, &stamp, &start_request, &job_ref)
+                let prepared = match renderer {
+                    OriginalCancelRenderer::MotionCanvas => {
+                        coordinator.prepare_motion_cancel(project_id, &stamp, &start_request, &job_ref)
+                    }
+                    OriginalCancelRenderer::ManimCommunity => {
+                        coordinator.prepare_manim_cancel(project_id, &stamp, &start_request, &job_ref)
+                    }
+                    OriginalCancelRenderer::MltVideo => {
+                        coordinator.prepare_mlt_render_cancel(project_id, &stamp, &start_request, &job_ref)
+                    }
                 }.map_err(sanitized)?;
                 Ok((coordinator, prepared, connection))
             }).await.map_err(|_| "The original job could not be read.".to_owned())??;
@@ -1847,9 +1898,8 @@ async fn cancel_original_render_job(
         // Use the native owner window, after the exact original has been admitted
         // for inspection. A cancelled dialog writes no dispatch or budget debit.
         let suffix = &request.job_ref[request.job_ref.len().saturating_sub(12)..];
-        let renderer = if manim { "Manim Community" } else { "Motion Canvas" };
         let question = format!(
-            "Request cancellation of the {renderer} job ending in {suffix} at revision r{revision}? The renderer may finish before cancellation is confirmed."
+            "Request cancellation of the {renderer_name} job ending in {suffix} at revision r{revision}? The renderer may finish before cancellation is confirmed."
         );
         let approved = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
             confirm_local_owner(&window, "Cancel original render", question)
@@ -1872,17 +1922,23 @@ async fn cancel_original_render_job(
             }
             Ok(())
         };
-        if manim {
-            coordinator.cancel_prepared_manim(prepared, authorize_dispatch).await
-        } else {
-            coordinator.cancel_prepared_motion(prepared, authorize_dispatch).await
+        match renderer {
+            OriginalCancelRenderer::MotionCanvas => {
+                coordinator.cancel_prepared_motion(prepared, authorize_dispatch).await
+            }
+            OriginalCancelRenderer::ManimCommunity => {
+                coordinator.cancel_prepared_manim(prepared, authorize_dispatch).await
+            }
+            OriginalCancelRenderer::MltVideo => {
+                coordinator.cancel_prepared_mlt_render(prepared, authorize_dispatch).await
+            }
         }.map_err(sanitized)
     }.await;
     // The coordinator returns a disposition for every path after admission.
     // Only this exact rejection lets the webview release its pending attempt.
     result.map_err(|message| {
         serde_json::json!({
-            "kind": if manim { "manim_cancel_not_dispatched" } else { "motion_cancel_not_dispatched" },
+            "kind": not_dispatched,
             "project_id": request.project_id,
             "generation": request.generation,
             "revision": request.revision,
@@ -6205,6 +6261,7 @@ fn main() {
             close_original_mlt_project,
             cancel_original_motion_job,
             cancel_original_manim_job,
+            cancel_original_mlt_render_job,
             production_jobs_history,
             native_blender_product_source,
             prepare_blender_product_cycle,

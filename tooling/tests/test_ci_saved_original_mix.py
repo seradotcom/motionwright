@@ -685,8 +685,8 @@ commands.deny = ["bootstrap"]
 
     def test_source_roster_and_independent_provider_byte_expectations(self):
         # The registration and capability test checks each command identity.
-        self.assertEqual(len(self.policy), 125)
-        self.assertEqual(sum(map(len, self.policy.values())), 56316)
+        self.assertEqual(len(self.policy), 126)
+        self.assertEqual(sum(map(len, self.policy.values())), 56796)
         self.assertEqual(self.policy[gate.GENERATED_PERMISSION_ROOT + "bootstrap.toml"], self.BOOTSTRAP)
         self.assertEqual(hashlib.sha256(self.BOOTSTRAP).hexdigest(),
                          "e249330f5e035d21dbf7ed00caa59fd1795c8f9500d4e5c5da7d8f989eb21c3e")
@@ -722,6 +722,7 @@ commands.deny = ["bootstrap"]
                         "preview_otio_media_cut", "choose_portable_project_source", "verify_project_bundle_export",
                         "cancel_original_motion_job",
                         "cancel_original_manim_job",
+                        "cancel_original_mlt_render_job",
                         "hyperframes_render_history", "native_hybrid_preflight",
                         "render_native_hybrid_master", "open_native_av_playback",
                         "close_native_av_playback", "prepare_code_experiment",

@@ -5999,6 +5999,11 @@ impl ProductionCoordinator {
         let receipt_context = receipt_context.map(|context| context.payload());
         let media_context =
             media_binding.map(|binding| (binding.receipt_key(), binding.receipt_context()));
+        let mlt_cancel_source = self
+            .active_hybrid_budget
+            .as_ref()
+            .filter(|_| command == motionwright_service::MLT_RENDER_START && mutation)
+            .and_then(|scope| scope.mlt_cancel_source(&args));
         let with_context = |mut payload: Value| {
             if let Some((key, context)) = &media_context {
                 payload[*key] = context.clone();
@@ -6014,6 +6019,9 @@ impl ProductionCoordinator {
             }
             if let Some(source) = &mlt_source {
                 payload[mlt_timeline::TIMELINE_SOURCE] = source.clone();
+            }
+            if let Some(source) = &mlt_cancel_source {
+                payload[motionwright_service::MLT_RENDER_SOURCE] = json!(source);
             }
             payload
         };

@@ -436,6 +436,8 @@ export interface ProductionJobProjection {
   cancellation_requested: boolean;
   motion_cancellation_attempted?: boolean;
   manim_cancellation_attempted?: boolean;
+  mlt_cancellation_attempted?: boolean;
+  mlt_cancellation_eligible?: boolean;
   applicability: ProductionJobApplicability;
   last_command: string;
   created_at: string;

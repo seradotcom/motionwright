@@ -26,6 +26,7 @@ enum BindingProfile {
     Fonts,
     AudioDerivative,
     MltClose,
+    MltRenderCancel,
     MotionCancel,
     ManimCancel,
 }
@@ -33,7 +34,7 @@ enum BindingProfile {
 impl BindingProfile {
     fn root(self) -> &'static str {
         match self {
-            Self::MltClose | Self::MotionCancel => "output",
+            Self::MltClose | Self::MltRenderCancel | Self::MotionCancel => "output",
             Self::ManimCancel => "manim-output",
             Self::Fonts | Self::AudioDerivative => "media",
         }
@@ -42,7 +43,7 @@ impl BindingProfile {
     fn provider(self) -> &'static str {
         match self {
             Self::Fonts | Self::MotionCancel => PROVIDER,
-            Self::AudioDerivative | Self::MltClose => AUDIO_PROVIDER,
+            Self::AudioDerivative | Self::MltClose | Self::MltRenderCancel => AUDIO_PROVIDER,
             Self::ManimCancel => "driver:manim-community",
         }
     }
@@ -59,6 +60,7 @@ impl BindingProfile {
             )
             | (Self::AudioDerivative, AUDIO_DERIVE)
             | (Self::MltClose, MLT_CLOSE)
+            | (Self::MltRenderCancel, motionwright_service::MLT_RENDER_CANCEL)
             | (Self::MotionCancel, MOTION_CANCEL)
             | (Self::ManimCancel, MANIM_CANCEL) => Ok(true),
             _ => Err(Error::new(
@@ -73,6 +75,7 @@ impl BindingProfile {
             Self::Fonts => "motionwright.provider-bound-font/1",
             Self::AudioDerivative => "motionwright.provider-bound-audio-derive/1",
             Self::MltClose => "motionwright.provider-bound-mlt-close/1",
+            Self::MltRenderCancel => "motionwright.provider-bound-mlt-render-cancel/1",
             Self::MotionCancel => "motionwright.provider-bound-motion-cancel/1",
             Self::ManimCancel => "motionwright.provider-bound-manim-cancel/1",
         }
@@ -83,6 +86,7 @@ impl BindingProfile {
             Self::Fonts => "provider_bound_font",
             Self::AudioDerivative => "provider_bound_audio_derive",
             Self::MltClose => "provider_bound_mlt_close",
+            Self::MltRenderCancel => "provider_bound_mlt_render_cancel",
             Self::MotionCancel => "provider_bound_motion_cancel",
             Self::ManimCancel => "provider_bound_manim_cancel",
         }
@@ -93,6 +97,7 @@ impl BindingProfile {
             Self::Fonts => "font_qualification",
             Self::AudioDerivative => "audio_derive_qualification",
             Self::MltClose => "mlt_close_qualification",
+            Self::MltRenderCancel => "mlt_render_cancel_qualification",
             Self::MotionCancel => "motion_cancel_qualification",
             Self::ManimCancel => "manim_cancel_qualification",
         }
@@ -100,7 +105,9 @@ impl BindingProfile {
 
     fn transport_budget_secs(self) -> u64 {
         match self {
-            Self::Fonts | Self::MotionCancel | Self::ManimCancel => super::DEFAULT_DEADLINE_SECS,
+            Self::Fonts | Self::MotionCancel | Self::ManimCancel | Self::MltRenderCancel => {
+                super::DEFAULT_DEADLINE_SECS
+            }
             Self::AudioDerivative | Self::MltClose => super::MLT_DEADLINE_SECS,
         }
     }
@@ -403,6 +410,7 @@ impl BoundMediaContext {
                 != matches!(
                     profile,
                     BindingProfile::MltClose
+                        | BindingProfile::MltRenderCancel
                         | BindingProfile::MotionCancel
                         | BindingProfile::ManimCancel
                 )
@@ -682,6 +690,14 @@ impl BoundMediaContext {
 impl ProductionClient {
     pub(super) async fn bind_mlt_close(&self, generation: u64) -> NativeResult<BoundMediaContext> {
         self.bind_output(BindingProfile::MltClose, generation).await
+    }
+
+    pub(super) async fn bind_mlt_render_cancel(
+        &self,
+        generation: u64,
+    ) -> NativeResult<BoundMediaContext> {
+        self.bind_output(BindingProfile::MltRenderCancel, generation)
+            .await
     }
 
     pub(super) async fn bind_motion_cancel(

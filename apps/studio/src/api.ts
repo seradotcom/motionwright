@@ -1355,34 +1355,53 @@ export async function productionJobs(
   });
 }
 
+const renderCancelContracts = {
+  "driver:motion-canvas": {
+    prefix: "motion", command: "cancel_original_motion_job", attempted: "motion_cancellation_attempted",
+  },
+  "driver:manim-community": {
+    prefix: "manim", command: "cancel_original_manim_job", attempted: "manim_cancellation_attempted",
+  },
+  "driver:mlt-video": {
+    prefix: "mlt", command: "cancel_original_mlt_render_job", attempted: "mlt_cancellation_attempted",
+  },
+} as const;
+
+function renderCancelContract(job: ProductionJobProjection) {
+  const provider = job.provider as keyof typeof renderCancelContracts;
+  return Object.hasOwn(renderCancelContracts, provider) ? renderCancelContracts[provider] : undefined;
+}
+
 export function renderCancellationAttempted(job: ProductionJobProjection): boolean {
-  if (job.provider === "driver:motion-canvas") return job.motion_cancellation_attempted === true;
-  if (job.provider === "driver:manim-community") return job.manim_cancellation_attempted === true;
-  return false;
+  const contract = renderCancelContract(job);
+  return contract !== undefined && job[contract.attempted] === true;
 }
 
 export function canRequestOriginalRenderCancellation(job: ProductionJobProjection): boolean {
-  return (job.provider === "driver:motion-canvas" || job.provider === "driver:manim-community")
+  return renderCancelContract(job) !== undefined
+    && (job.provider !== "driver:mlt-video" || job.mlt_cancellation_eligible === true)
     && job.applicability === "current" && job.provider_generation != null
     && !renderCancellationAttempted(job) && !job.cancellation_requested
     && (job.state === "queued" || job.state === "running");
 }
 
-function renderCancelKey(project: Pick<Project, "id" | "generation" | "revision">, job: ProductionJobProjection) {
-  const provider = job.provider === "driver:manim-community" ? "manim" : "motion";
-  return "motionwright:" + provider + "-cancel:v1:" + JSON.stringify([
+function renderCancelKey(project: Pick<Project, "id" | "generation" | "revision">, job: ProductionJobProjection, prefix: string) {
+  return "motionwright:" + prefix + "-cancel:v1:" + JSON.stringify([
     project.id, project.generation, project.revision, job.root_request_id,
   ]);
 }
 
 export function renderCancelNeedsReceipt(project: Project, job: ProductionJobProjection): boolean {
-  return readPendingEffect(renderCancelKey(project, job)) !== null;
+  const contract = renderCancelContract(job);
+  return contract !== undefined && readPendingEffect(renderCancelKey(project, job, contract.prefix)) !== null;
 }
 
 export function reconcileRenderCancelReceipt(project: Project, job: ProductionJobProjection): void {
   if (job.applicability !== "current" || job.generation !== project.generation
     || job.revision !== project.revision || !renderCancellationAttempted(job)) return;
-  const key = renderCancelKey(project, job);
+  const contract = renderCancelContract(job);
+  if (contract === undefined) return;
+  const key = renderCancelKey(project, job, contract.prefix);
   const pending = readPendingEffect(key);
   if (typeof pending === "string") clearPendingEffect(key, pending);
 }
@@ -1390,12 +1409,12 @@ export function reconcileRenderCancelReceipt(project: Project, job: ProductionJo
 export async function cancelOriginalRenderJob(
   project: Project, job: ProductionJobProjection,
 ): Promise<import("./types").MotionCancelDisposition> {
-  if (!isTauri() || !canRequestOriginalRenderCancellation(job)
+  const contract = renderCancelContract(job);
+  if (contract === undefined || !isTauri() || !canRequestOriginalRenderCancellation(job)
     || job.generation !== project.generation || job.revision !== project.revision) {
     throw new Error("Select an active original render job.");
   }
-  const manim = job.provider === "driver:manim-community";
-  const key = renderCancelKey(project, job);
+  const key = renderCancelKey(project, job, contract.prefix);
   if (readPendingEffect(key) !== null) return "outcome_unknown";
   const pending = crypto.randomUUID();
   localStorage.setItem(key, pending);
@@ -1408,13 +1427,12 @@ export async function cancelOriginalRenderJob(
     root_request_id: job.root_request_id, job_ref: job.job_ref, attempt_id: pending,
   };
   try {
-    const command = manim ? "cancel_original_manim_job" : "cancel_original_motion_job";
-    const value = await invoke<unknown>(command, { request });
+    const value = await invoke<unknown>(contract.command, { request });
     if (value === "requested" || value === "cancelled" || value === "finished"
       || value === "not_applied") return value;
   } catch (cause) {
     const rejection = cause as Record<string, unknown> | null;
-    if (rejection?.kind === (manim ? "manim_cancel_not_dispatched" : "motion_cancel_not_dispatched")
+    if (rejection?.kind === contract.prefix + "_cancel_not_dispatched"
       && rejection.project_id === request.project_id && rejection.generation === request.generation
       && rejection.revision === request.revision && rejection.root_request_id === request.root_request_id
       && rejection.job_ref === request.job_ref && rejection.attempt_id === pending

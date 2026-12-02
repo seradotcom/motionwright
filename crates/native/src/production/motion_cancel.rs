@@ -9,7 +9,8 @@ use crate::owner_reconciliation::{
 };
 use motionwright_domain::Project;
 use motionwright_service::{
-    ProductionJobApplicability, ProductionJobProjection, ProductionJobState,
+    MLT_RENDER_CANCEL, MLT_RENDER_PROVIDER, MltRenderCancellation, OriginalMltRender,
+    ProductionJobApplicability, ProductionJobProjection, ProductionJobState, original_mlt_render,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -26,6 +27,7 @@ pub enum MotionCancelDisposition {
 enum CancelRenderer {
     MotionCanvas,
     Manim,
+    Mlt,
 }
 
 impl CancelRenderer {
@@ -33,6 +35,7 @@ impl CancelRenderer {
         match self {
             Self::MotionCanvas => MOTION_CANCEL,
             Self::Manim => MANIM_CANCEL,
+            Self::Mlt => MLT_RENDER_CANCEL,
         }
     }
 
@@ -40,6 +43,7 @@ impl CancelRenderer {
         match self {
             Self::MotionCanvas => "driver:motion-canvas",
             Self::Manim => "driver:manim-community",
+            Self::Mlt => MLT_RENDER_PROVIDER,
         }
     }
 
@@ -47,6 +51,7 @@ impl CancelRenderer {
         match self {
             Self::MotionCanvas => "motion-canvas.cancel",
             Self::Manim => "manim-community.cancel",
+            Self::Mlt => "mlt-video.cancel",
         }
     }
 }
@@ -62,6 +67,7 @@ struct CancelOrigin {
     generation: u64,
     connection: String,
     manim: Option<ManimCancelOrigin>,
+    mlt: Option<OriginalMltRender>,
 }
 
 impl From<AuthorizedMotionStatusOrigin> for CancelOrigin {
@@ -71,6 +77,7 @@ impl From<AuthorizedMotionStatusOrigin> for CancelOrigin {
             generation: origin.start_provider_generation,
             connection: origin.connection_identity,
             manim: None,
+            mlt: None,
         }
     }
 }
@@ -109,6 +116,17 @@ fn classify_cancel_reply(
     origin: &CancelOrigin,
     result: &Value,
 ) -> NativeResult<MotionCancelDisposition> {
+    if let Some(mlt) = &origin.mlt {
+        return match mlt.classify(&result["data"]) {
+            Some(MltRenderCancellation::Requested) => Ok(MotionCancelDisposition::Requested),
+            Some(MltRenderCancellation::Cancelled) => Ok(MotionCancelDisposition::Cancelled),
+            Some(MltRenderCancellation::Finished) => Ok(MotionCancelDisposition::Finished),
+            None => Err(backend(
+                "MLT cancellation outcome is not confirmed for the original render",
+            )
+            .uncertain()),
+        };
+    }
     if origin.manim.is_some() {
         let data = matching_manim_data(origin, result).ok_or_else(|| {
             backend("Manim cancellation does not identify the original execution").uncertain()
@@ -233,6 +251,7 @@ fn authorize_original_manim_job(
         job_ref: job.job_ref.clone(),
         generation,
         connection: connection.to_owned(),
+        mlt: None,
         manim: Some(ManimCancelOrigin {
             plan_sha256: plan_sha256.to_owned(),
             profile: profile.clone(),
@@ -382,6 +401,22 @@ impl ProductionCoordinator {
         )
     }
 
+    pub fn prepare_mlt_render_cancel(
+        &self,
+        project_id: Uuid,
+        stamp: &RevisionStamp,
+        start_request: &str,
+        job_ref: &str,
+    ) -> NativeResult<PreparedMotionCancel> {
+        self.prepare_cancel(
+            project_id,
+            stamp,
+            start_request,
+            job_ref,
+            CancelRenderer::Mlt,
+        )
+    }
+
     fn prepare_cancel(
         &self,
         project_id: Uuid,
@@ -434,6 +469,38 @@ impl ProductionCoordinator {
                 }
                 authorize_original_manim_job(&project, job, &pair)?
             }
+            CancelRenderer::Mlt => {
+                if !job.mlt_cancellation_eligible
+                    || job.mlt_cancellation_attempted
+                    || job.cancellation_requested
+                    || job.applicability != ProductionJobApplicability::Current
+                    || !matches!(
+                        job.state,
+                        ProductionJobState::Queued | ProductionJobState::Running
+                    )
+                {
+                    return Err(invalid(
+                        "Only an active, original budgeted hybrid MLT render can be cancelled",
+                    ));
+                }
+                let [dispatch, start] = pair.as_slice() else {
+                    return Err(invalid("The original MLT start pair is missing"));
+                };
+                let mlt = original_mlt_render(dispatch, start, job_ref)
+                    .filter(|original| {
+                        Some(original.provider_generation) == job.provider_generation
+                    })
+                    .ok_or_else(|| {
+                        invalid("The original MLT render lost its source or provider binding")
+                    })?;
+                CancelOrigin {
+                    job_ref: mlt.job.clone(),
+                    generation: mlt.provider_generation,
+                    connection: mlt.connection.clone(),
+                    manim: None,
+                    mlt: Some(mlt),
+                }
+            }
         };
         if origin.connection != self.client.connection().identity()? {
             return Err(invalid("The original production connection changed"));
@@ -457,6 +524,13 @@ impl ProductionCoordinator {
                 "Cancellation cannot prove the original render budget and order",
             ));
         }
+        if let Some(mlt) = &origin.mlt
+            && (mlt.source.root_id != budget.root_id
+                || budget.limits.attempts.saturating_sub(budget.spent.attempts)
+                    < super::hybrid_budget::MLT_RENDER_CANCEL_ATTEMPTS)
+        {
+            return Err(invalid("Original MLT cancellation budget is unavailable"));
+        }
         let request_id = format!("{}:{}", renderer.request_prefix(), dispatch.id);
         let mut source = json!({
             "project_id": project_id,
@@ -472,6 +546,9 @@ impl ProductionCoordinator {
             source["plan_sha256"] = json!(manim.plan_sha256);
             source["profile"] = manim.profile.clone();
             source["source_file"] = json!(manim.source_file);
+        }
+        if let Some(mlt) = &origin.mlt {
+            source["mlt_cancel_origin"] = json!(mlt);
         }
         let request_sha256 = request_digest(renderer.command(), &source)?;
         if self
@@ -523,6 +600,18 @@ impl ProductionCoordinator {
             .await
     }
 
+    pub async fn cancel_prepared_mlt_render(
+        &self,
+        prepared: PreparedMotionCancel,
+        authorize_dispatch: impl FnOnce() -> NativeResult<()>,
+    ) -> NativeResult<MotionCancelDisposition> {
+        if prepared.renderer != CancelRenderer::Mlt {
+            return Err(invalid("Cancellation belongs to another renderer"));
+        }
+        self.cancel_prepared_render(prepared, authorize_dispatch)
+            .await
+    }
+
     async fn cancel_prepared_render(
         &self,
         prepared: PreparedMotionCancel,
@@ -547,6 +636,11 @@ impl ProductionCoordinator {
             CancelRenderer::Manim => {
                 self.client
                     .bind_manim_cancel(prepared.origin.generation)
+                    .await?
+            }
+            CancelRenderer::Mlt => {
+                self.client
+                    .bind_mlt_render_cancel(prepared.origin.generation)
                     .await?
             }
         };
@@ -585,6 +679,9 @@ impl ProductionCoordinator {
                 "start_request": prepared.start_request,
             }),
         };
+        if let Some(mlt) = &prepared.origin.mlt {
+            receipt.payload["mlt_cancel_origin"] = json!(mlt);
+        }
         authorize_dispatch()?;
         let debit = self
             .service
@@ -592,10 +689,13 @@ impl ProductionCoordinator {
                 root_id: prepared.root_id,
                 receipt: receipt.clone(),
                 units: RootBudgetUnits {
-                    attempts: 1,
+                    attempts: match prepared.renderer {
+                        CancelRenderer::Mlt => super::hybrid_budget::MLT_RENDER_CANCEL_ATTEMPTS,
+                        _ => 1,
+                    },
                     output_bytes: match prepared.renderer {
                         CancelRenderer::MotionCanvas => MOTION_ROOT_FRAME_RESERVE_MIN_BYTES,
-                        CancelRenderer::Manim => 0,
+                        CancelRenderer::Manim | CancelRenderer::Mlt => 0,
                     },
                     ..RootBudgetUnits::default()
                 },
@@ -608,9 +708,13 @@ impl ProductionCoordinator {
             }
             Err(error) => return Err(storage_error(error)),
         }
+        let args = match prepared.renderer {
+            CancelRenderer::Mlt => json!({"job": job_ref}),
+            _ => json!({"job_ref": job_ref}),
+        };
         let transport = self
             .client
-            .execute_bound_media_transport(&binding, command, json!({"job_ref": job_ref}), true)
+            .execute_bound_media_transport(&binding, command, args, true)
             .await;
         let disposition = match transport {
             Ok(observed) => {
@@ -676,6 +780,7 @@ mod tests {
             job_ref: "manim-0123456789abcdef0123456789abcdef".into(),
             generation: 7,
             connection: "b".repeat(64),
+            mlt: None,
             manim: Some(ManimCancelOrigin {
                 plan_sha256: "a".repeat(64),
                 profile: json!({"frame_rate":30,"first_frame":0,"end_frame_exclusive":10}),
