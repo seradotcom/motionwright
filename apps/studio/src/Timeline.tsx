@@ -64,11 +64,12 @@ const playheadLocationText = {
   right: (time: string) => "Locate playhead to the right at " + time,
 };
 
-function TimelineSeekField({ playhead, duration, rate, mode, outside, onSeek, onLocate }: {
+function TimelineSeekField({ playhead, duration, rate, mode, outside, onSeek, onLocate, onOpenOutputFormat }: {
   playhead: number; duration: number; rate: RationalTime; mode: TimecodeMode;
   outside: PlayheadEdge | null;
   onSeek: (time: RationalTime) => void;
   onLocate: () => void;
+  onOpenOutputFormat?: () => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -138,8 +139,10 @@ function TimelineSeekField({ playhead, duration, rate, mode, outside, onSeek, on
         value={draft} maxLength={96} autoComplete="off" spellCheck={false}
         aria-invalid={!!error} aria-describedby={id + "-hint" + (error ? " " + id + "-error" : "")}
         onChange={event => { setDraft(event.target.value); setError(""); }} />
-      <button type="submit" className="button compact">Go</button>
-      <span id={id + "-hint"} className="timeline-seek-hint">{timebaseLabel(rate, mode)} (try 2.5s or 60f)</span>
+      <button type="submit" className="button button-primary compact">Go</button>
+      <span id={id + "-hint"} className="timeline-seek-hint">Preview clock at {timebaseLabel(rate, mode)}. Try 2.5s or 60f.</span>
+      {onOpenOutputFormat && <button type="button" className="button compact timeline-output-format"
+        onClick={() => { close(false); onOpenOutputFormat(); }}>Edit output frame rate</button>}
       {error && <span id={id + "-error"} role="alert" className="timeline-seek-error">{error}</span>}
     </form>}
   </div>;
@@ -228,6 +231,7 @@ export default function Timeline({
   mode,
   selectedProfileId,
   onSelectProfile,
+  onOpenOutputFormat,
   onSelectMode,
   rendererLabels,
   onEditSelection,
@@ -253,6 +257,7 @@ export default function Timeline({
   mode: TimecodeMode;
   selectedProfileId: string | null;
   onSelectProfile: (id: string) => void;
+  onOpenOutputFormat?: () => void;
   onSelectMode: (mode: TimecodeMode) => void;
   rendererLabels: Record<RendererKind,string>;
   onEditSelection: (origin: TimelineReturnPosition) => void;
@@ -759,7 +764,8 @@ export default function Timeline({
           </button>
           <TimelineSeekField key={rate.num + "/" + rate.den + "/" + mode}
             playhead={playhead} duration={duration} rate={rate} mode={mode}
-            outside={outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead} />
+            outside={outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead}
+            onOpenOutputFormat={onOpenOutputFormat} />
         </div>
       </div>
       <div className="timeline-navigation" aria-label="Timeline view controls">

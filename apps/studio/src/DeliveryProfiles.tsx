@@ -408,6 +408,11 @@ function DeliveryTextRow({ nodeName, sceneName, sourceText, value, retained, loc
   );
 }
 
+export interface DeliveryFrameRateEntry {
+  profileId: string;
+  onReturn: () => void;
+}
+
 export default function DeliveryProfiles({
   project,
   scene,
@@ -423,6 +428,7 @@ export default function DeliveryProfiles({
   framingResume,
   captionResume,
   audioTargetsEntry,
+  frameRateEntry,
   rememberedProfileId,
   onSelectProfile,
   commit,
@@ -453,6 +459,7 @@ export default function DeliveryProfiles({
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   audioTargetsEntry?: DeliveryAudioTargetsEntry;
+  frameRateEntry?: DeliveryFrameRateEntry;
   rememberedProfileId?: string;
   onSelectProfile?: (profileId: string) => void;
   commit: Commit;
@@ -476,7 +483,7 @@ export default function DeliveryProfiles({
     setNativeInputSerial(next);
   }, []);
   const [selectedId, setSelectedIdValue] = useState(() =>
-    project.deliverables.find(profile => profile.id === (audioTargetsEntry?.profileId ?? savedRenderResume?.profileId ?? renderResume?.profileId
+    project.deliverables.find(profile => profile.id === (frameRateEntry?.profileId ?? audioTargetsEntry?.profileId ?? savedRenderResume?.profileId ?? renderResume?.profileId
       ?? framingResume?.selection.profileId ?? captionResume?.target.profileId))?.id
       ?? project.deliverables.find(profile => profile.id === rememberedProfileId)?.id
       ?? project.deliverables.find(profile => profile.id === renderEvidence?.deliverable_id)?.id
@@ -1621,6 +1628,17 @@ export default function DeliveryProfiles({
       revealedAudioTargets.current = revealDeliverySection(section);
     }
   }, [audioTargetsEntry, selected?.id]);
+  const frameRateField = useRef<HTMLSelectElement>(null);
+  const frameRateHeading = useRef<HTMLHeadingElement>(null);
+  const revealedFrameRate = useRef(false);
+  useLayoutEffect(() => {
+    const field = frameRateField.current;
+    const heading = frameRateHeading.current;
+    if (!revealedFrameRate.current && frameRateEntry?.profileId === selected?.id && field && heading) {
+      const target = field.matches(":disabled") ? heading : field;
+      revealedFrameRate.current = revealDeliverySection(target);
+    }
+  }, [frameRateEntry, selected?.id]);
   const captionReviewSection = useRef<HTMLElement>(null);
   const variantReviewEntry = useRef<HTMLAnchorElement>(null);
   const offerVariantReview = !emptyCustomCut && Boolean(dirty || draft?.parent_profile_id);
@@ -1817,7 +1835,7 @@ export default function DeliveryProfiles({
             )}
 
             <section className="delivery-settings-group" aria-label="Format">
-              <h4>Format</h4>
+              <h4 ref={frameRateHeading} tabIndex={-1}>Format</h4>
               <div className="delivery-field-grid">
                 <label className="span-2">
                   <span className="field-label">Profile name</span>
@@ -1853,6 +1871,7 @@ export default function DeliveryProfiles({
                 <label>
                   <span className="field-label">Frame rate</span>
                   <select
+                    ref={frameRateField}
                     aria-label="Frame rate"
                     value={draft.frame_rate.num + "/" + draft.frame_rate.den}
                     onChange={(event) => {
@@ -1870,6 +1889,11 @@ export default function DeliveryProfiles({
                     <option value="60/1">60 fps</option>
                   </select>
                 </label>
+                {frameRateEntry && <div className="span-2 delivery-framerate-return">
+                  <button type="button" className="button compact" onClick={frameRateEntry.onReturn}>
+                    Back to timeline
+                  </button>
+                </div>}
                 <label>
                   <span className="field-label">Color space</span>
                   <select value={draft.color_space} onChange={(event) => setDraft({ ...draft, color_space: event.target.value as DeliverableProfile["color_space"] })}>

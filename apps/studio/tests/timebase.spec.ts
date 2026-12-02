@@ -213,8 +213,45 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await address.fill("60f");
   await address.press("Enter");
   await expect(timecode).toHaveText("00:02:10");
-  await expect(page.getByRole("region", { name: "Program preview" }).locator(".timecode")).toHaveText("00:02:10");
+  const programClock = page.getByRole("region", { name: "Program preview" }).locator(".timecode");
+  await expect(programClock).toHaveText("00:02:10");
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
+
+  await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  const profileIndex = page.getByRole("list", { name: "Delivery profile index", exact: true });
+  await profileIndex.getByRole("button", { name: /Master 16:9/ }).click();
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const frameRate = page.getByRole("combobox", { name: "Frame rate", exact: true });
+  const outputFormat = page.getByRole("button", { name: "Edit output frame rate", exact: true });
+  const back = page.getByRole("button", { name: "Back to timeline", exact: true });
+  const openFormat = async () => {
+    await timecode.press("Enter");
+    await expect(outputFormat).toBeInViewport({ ratio: 1 });
+    await outputFormat.press("Enter");
+    await expect(frameRate).toBeFocused();
+    await expect(frameRate).toBeInViewport({ ratio: 1 });
+    await expect(profileIndex.getByRole("button", { name: /PAL editorial/ })).toHaveAttribute("aria-pressed", "true");
+  };
+  await openFormat();
+  await expect(frameRate).toHaveValue("25/1");
+  await frameRate.selectOption("30/1");
+  await back.press("Enter");
+  await expect(timecode).toBeFocused();
+  await expect(timecode).toHaveText("00:02:10");
+  await expect(page.locator(".revision-chip").first()).toHaveText(revision);
+
+  await openFormat();
+  await expect(frameRate).toHaveValue("30/1");
+  await page.getByRole("button", { name: "Save profile", exact: true }).press("Enter");
+  await expect(page.locator(".revision-chip").first()).toHaveText("r" + (Number(revision.slice(1)) + 1));
+  await back.press("Enter");
+  await expect(timecode).toBeFocused();
+  await expect(timecode).toHaveText("00:02:12");
+  await expect(programClock).toHaveText("00:02:12");
+  await page.screenshot({ path: info.outputPath("timeline-output-rate-390.png") });
+  await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await expect(profileIndex.getByRole("button", { name: /Master 16:9/ })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("drop-frame timecode is a deliberate display mode, not inferred by fractional fps", async ({ page }) => {

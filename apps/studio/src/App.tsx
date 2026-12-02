@@ -130,7 +130,7 @@ import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
-import type { DeliveryFilmTimingTarget, DeliveryRenderResume, DeliverySavedRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
+import type { DeliveryFilmTimingTarget, DeliveryFrameRateEntry, DeliveryRenderResume, DeliverySavedRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
 import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryAudioTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume,
   type DeliveryFramingResume, type DeliveryFramingSelection, type DeliveryAudioTargetsEntry, type FilmOpacityRepair } from "./deliveryNavigation";
 import { deliveryCaptionCue, findPartialOpacityKey, jumpToDeliverySection, revealDeliverySection, type DeliveryCaptionCue } from "./deliveryNavigation";
@@ -1265,6 +1265,7 @@ function DeliverView({
   framingResume,
   captionResume,
   audioTargetsEntry,
+  frameRateEntry,
   onRevealBackup,
   rememberedProfileId,
   onSelectProfile,
@@ -1299,6 +1300,7 @@ function DeliverView({
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
   audioTargetsEntry?: DeliveryAudioTargetsEntry;
+  frameRateEntry?: DeliveryFrameRateEntry;
   onRevealBackup?: () => void;
   rememberedProfileId?: string;
   onSelectProfile: (profileId: string) => void;
@@ -1510,7 +1512,7 @@ function DeliverView({
         onReviewFilmTiming={onReviewFilmTiming}
         renderResume={renderResume} savedRenderResume={savedRenderResume} onConfigureRuntime={onConfigureRuntime}
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
-        captionResume={captionResume} audioTargetsEntry={audioTargetsEntry}
+        captionResume={captionResume} audioTargetsEntry={audioTargetsEntry} frameRateEntry={frameRateEntry}
         rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
         onReturnToJobs={onReturnToJobs} onInspectDeliveryJobs={onInspectDeliveryJobs}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
@@ -2427,6 +2429,8 @@ export default function App() {
     target: DeliveryFilmTimingTarget; position: SourceBoardOrigin; revision: number; playhead: number; returning: boolean;
   } | null>(null);
   const [framingReturn, setFramingReturn] = useState<(DeliveryFramingSelection & { scope: string }) | null>(null);
+  const [frameRateOrigin, setFrameRateOrigin] = useState<{ scope: string; profileId: string } | null>(null);
+  const focusTimelineClock = useRef(false);
   const [audioTargetsNavigation, setAudioTargetsNavigation] = useState<{
     position: SourceBoardOrigin; profileId: string; returning: boolean;
   } | null>(null);
@@ -2951,6 +2955,20 @@ export default function App() {
     setProductionOutputRequest({ scope: deliveryScope, profileId });
     setWorkspace("Deliver");
   };
+  const activeFrameRateOrigin = frameRateOrigin && workspace === "Deliver" &&
+    frameRateOrigin.scope === deliveryScope &&
+    project?.deliverables.some(profile => profile.id === frameRateOrigin.profileId) ? frameRateOrigin : null;
+  useEffect(() => {
+    if (frameRateOrigin && !activeFrameRateOrigin) setFrameRateOrigin(null);
+  }, [frameRateOrigin, activeFrameRateOrigin]);
+  useLayoutEffect(() => {
+    if (workspace !== "Timeline" || !focusTimelineClock.current) return;
+    focusTimelineClock.current = false;
+    const clock = editorShellRef.current?.querySelector<HTMLButtonElement>(".timeline-seek-trigger");
+    clock?.focus({ preventScroll: true });
+    clock?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [workspace]);
+
   const activeAudioTargetsNavigation = audioTargetsNavigation && project
     && workspace === (audioTargetsNavigation.returning ? "Audio" : "Deliver")
     && audioTargetsNavigation.position.scope === deliveryScope
@@ -4474,6 +4492,15 @@ export default function App() {
               ? { profileId: activeJobsNavigation.profileId, handoff: activeJobsNavigation.view.continuation } : undefined}
             onRevealBackup={backupExportScope && backupExportScope === deliveryScope
               ? () => setBackupExportScope(null) : undefined}
+            frameRateEntry={activeFrameRateOrigin ? {
+              profileId: activeFrameRateOrigin.profileId,
+              onReturn: () => {
+                if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+                focusTimelineClock.current = true;
+                setFrameRateOrigin(null);
+                setWorkspace("Timeline");
+              },
+            } : undefined}
             audioTargetsEntry={activeAudioTargetsNavigation && !activeAudioTargetsNavigation.returning ? {
               profileId: activeAudioTargetsNavigation.profileId,
               onReturn: () => {
@@ -4916,6 +4943,12 @@ export default function App() {
         mode={displayMode}
         selectedProfileId={selectedProfile?.id ?? null}
         onSelectProfile={id => selectEditorTimebase(id, "ndf")}
+        onOpenOutputFormat={workspace === "Timeline" && selectedProfile && !activeFilmTiming && !activeReviewNavigation ? () => {
+          if (!deliveryScope || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+          setPlaying(false);
+          setFrameRateOrigin({ scope: deliveryScope, profileId: selectedProfile.id });
+          setWorkspace("Deliver");
+        } : undefined}
         rendererLabels={rendererLabels}
         onEditSelection={openTimelineEditor}
         resume={timelineResume?.scope === deliveryScope ? timelineResume?.position : undefined}

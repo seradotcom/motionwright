@@ -549,3 +549,28 @@
     white-space: nowrap;
   }
 }
+
+.delivery-framerate-return .button.compact { min-height: 44px; }
+.timeline-with-navigation .timeline-seek-form {
+  padding: 10px;
+  border: 0;
+  background: var(--surface-1);
+  box-shadow: 0 8px 24px #0004;
+}
+.timeline-with-navigation .timeline-seek-form input,
+.timeline-with-navigation .timeline-seek-form .button { min-height: 44px; }
+.timeline-with-navigation .timeline-seek-form input:focus-visible {
+  border-color: transparent;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  .timeline-with-navigation .timeline-seek-form { border: 1px solid CanvasText; }
+  .timeline-with-navigation .timeline-seek-form input:focus-visible { outline-color: Highlight; }
+}
+.timeline-seek-form .timeline-output-format {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 44px;
+}
