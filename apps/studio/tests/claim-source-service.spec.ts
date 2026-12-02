@@ -246,6 +246,51 @@ test("same-text source edit invalidates its review and supports a new situated r
   });
 });
 
+test("opening a saved claim asset keeps the draft and the original review destination", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await withClaim(page, info, async ({ service, baseline, reviewId, editor, observe }) => {
+    const asset = baseline.assets[0];
+    if (!asset) throw new Error("The arranged project needs one saved asset.");
+    await editor.getByLabel("Claim source type", { exact: true }).selectOption("asset");
+    await editor.getByLabel("Claim source asset", { exact: true }).selectOption(asset.id);
+    await button(editor, "Save claim changes").press("Enter");
+    await revision(page, baseline.revision + 1);
+    const saved = await observe("saved asset before opening the review");
+    await editor.getByLabel("Claim text", { exact: true }).fill("Uncommitted claim changes");
+    const writes = applies(service).length;
+
+    await button(page, "Review").press("Enter");
+    const original = page.getByRole("region", { name: "Review history" }).locator('[data-review-id="' + reviewId + '"]');
+    const claim = button(original, "Open claim in Brief");
+    await claim.press("Enter");
+    const clock = page.getByTitle("Go to timecode", { exact: true });
+    const seek = async (time: string) => {
+      await clock.press("Enter");
+      const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+      await address.fill(time);
+      await address.press("Enter");
+    };
+    await seek("1.5s");
+    await expect(clock).toHaveText("00:01:15");
+    const source = button(editor, "Open saved source in Media");
+    await expect(source).toHaveAccessibleDescription(asset.name);
+    await source.press("Enter");
+    const media = page.getByRole("region", { name: "Media library" });
+    const detail = media.getByRole("region", { name: "Selected asset" });
+    await expect(detail.getByRole("heading", { name: asset.name, exact: true })).toBeFocused();
+    await seek("2.5s");
+    await expect(clock).toHaveText("00:02:15");
+    await button(media, "Back to claim").press("Enter");
+    await expect(source).toBeFocused();
+    await expect(clock).toHaveText("00:01:15");
+    await expect(editor.getByLabel("Claim text", { exact: true })).toHaveValue("Uncommitted claim changes");
+    await button(editor, "Back to Review").press("Enter");
+    await expect(claim).toBeFocused();
+    expect(applies(service)).toHaveLength(writes);
+    expect(await observe("same project after returning to the originating review")).toEqual(saved);
+  });
+});
+
 test("a committed lost Claim reply stays UNKNOWN through reload and only a separate intent writes again", async ({ page }, info) => {
   await withClaim(page, info, async ({ service, baseline, claim, editor, applyCount, observations, cleanup, observe, restart }) => {
     const original = service.invoke.bind(service); let armed = true;

@@ -196,3 +196,5 @@
   .media-search:focus-within { outline-color: Highlight; }
   .media-asset-row[aria-pressed="true"] { border-inline-start-color: Highlight; }
 }
+
+.media-header-actions .media-origin-return { min-block-size: 44px; }
