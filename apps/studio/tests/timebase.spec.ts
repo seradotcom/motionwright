@@ -155,6 +155,10 @@ test("the timeline and canvas use the selected delivery profile's frame duration
     await expect(page.locator(".revision-chip").first()).toHaveText(revisionBeforeResize);
     await expect(timecode).toHaveText(timeBeforeShortResize);
     await page.screenshot({ path: info.outputPath("short-timeline-" + width + "x" + height + ".png") });
+    const picture = page.getByRole("img", { name: "Program Canvas editorial study: not native output", exact: true });
+    await picture.scrollIntoViewIfNeeded();
+    await expect(picture).toBeInViewport({ ratio: 0.98 });
+    expect((await picture.boundingBox())!.height).toBeGreaterThan(80);
     await compactTimeline.press("Enter");
   }
   await page.setViewportSize({ width: 390, height: 850 });
