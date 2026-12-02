@@ -873,8 +873,50 @@ async function inspectPortableFromLibrary(page: Page, path: string) {
 test("portable library imports original media into an empty Store, edits and reopens without a placeholder project", async ({ page, lifecycle }, testInfo) => {
   const { service } = lifecycle;
   const original = await originalPortableFixture(testInfo);
-  await inspectPortableFromLibrary(page, original.path);
-  await dialog(page).getByRole("button", { name: "Import inspected project", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/"); await openLibrary(page);
+  const library = dialog(page);
+  const source = library.getByLabel("Project folder or archive path", { exact: true });
+  const inspect = library.getByRole("button", { name: "Inspect portable project", exact: true });
+  await source.fill(testInfo.outputPath("missing-backup"));
+  await inspect.press("Enter");
+  const error = library.getByRole("alert");
+  await expect(error).toBeFocused();
+  await expect(error).toBeInViewport();
+  await page.keyboard.press("Tab");
+  const changeSource = library.getByRole("button", { name: "Change source", exact: true });
+  await expect(changeSource).toBeFocused();
+  await changeSource.press("Enter");
+  await expect(source).toBeFocused();
+  await source.fill(original.path);
+
+  const invoke = service.invoke.bind(service);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  service.invoke = async <T = unknown>(command: string, args: Record<string, unknown> = {}) => {
+    const result = await invoke<T>(command, args);
+    if (command === "inspect_project_bundle") await pending;
+    return result;
+  };
+  try {
+    await inspect.press("Enter");
+    const inspecting = library.getByRole("button", { name: "Inspecting…", exact: true });
+    await expect(inspecting).toBeFocused();
+    await expect(inspecting).toBeDisabled();
+    await inspecting.press("Enter");
+  } finally {
+    release();
+    service.invoke = invoke;
+  }
+  const result = library.getByRole("heading", { name: "Bundle inspected", exact: true });
+  await expect(result).toBeFocused();
+  await expect(result).toBeInViewport({ ratio: 1 });
+  expect(calls(service, "inspect_project_bundle")).toHaveLength(2);
+  expect(calls(service, "issue_effect_grant")).toHaveLength(0);
+  await page.keyboard.press("Tab");
+  const confirm = library.getByRole("button", { name: "Import inspected project", exact: true });
+  await expect(confirm).toBeFocused();
+  await confirm.press("Enter");
   await revision(page, original.project.revision);
   const imported = await service.project(original.project.id);
   expect(imported.generation).not.toBe(original.project.generation);
