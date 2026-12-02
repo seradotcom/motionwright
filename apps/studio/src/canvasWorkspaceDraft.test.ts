@@ -1079,6 +1079,28 @@ describe("Canvas object removal uses the existing scoped recovery without claimi
     expect(draft.awaiting).toBeNull();
   });
 
+  it("blocks a linked appearance before creating a removal attempt and keeps the author draft", async () => {
+    const { prepareCanvasRemovalSubmission } = await import("./canvasWorkspaceDraft");
+    const project = source();
+    const draft = draftFor(project);
+    const concept = { id: "concept", meaning: "Retain the concept" };
+    const representation = { id: "representation", concept_id: concept.id, label: "Diagram" };
+    const appearance = { id: "appearance", concept_id: concept.id, representation_id: representation.id,
+      scene_id: draft.sceneId, node_id: draft.nodeId };
+    project.narrative.concept_continuity = { concepts: [concept], representations: [representation], appearances: [appearance] };
+    const before = structuredClone(draft);
+    expect(() => prepareCanvasRemovalSubmission(draft, project, "linked-removal")).toThrow(/unlink.*Narrative/i);
+    expect(draft).toEqual(before);
+    expect(draft.awaiting).toBeNull();
+
+    const foreignScene = structuredClone(project);
+    foreignScene.narrative.concept_continuity!.appearances[0].scene_id = "other-scene";
+    expect(prepareCanvasRemovalSubmission(draft, foreignScene, "independent-removal").change).toEqual({
+      type: "remove_canvas_node", scene_id: draft.sceneId, node_id: draft.nodeId,
+    });
+    expect(draft).toEqual(before);
+  });
+
   it("retains an exact removal intent and blocks another submission until explicit review", async () => {
     const { prepareCanvasRemovalSubmission, canvasRemovalObservation } = await import("./canvasWorkspaceDraft");
     const project = source(), prepared = prepareCanvasRemovalSubmission(draftFor(project), project, "local-removal");

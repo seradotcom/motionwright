@@ -19,7 +19,7 @@ import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReview
 export { nativePaidGenerationJournal, nativePaidGenerationPreflight, nativePaidGenerationReservePreflight } from "./generationJournalApi";
 export {nativeNarrationSourceSnapshot,nativeNarrationReplacementImpact} from "./narrationReviewApi";
 import { appendCreativePatchRecord, previewCreativePatchUndo } from "./creativeUndo";
-import { canvasRemovalLockIssue, proposeCanvasReparent } from "./canvasWorkspaceDraft";
+import { canvasConceptRemovalIssue, canvasRemovalLockIssue, proposeCanvasReparent } from "./canvasWorkspaceDraft";
 import { staticNativeGroupParent } from "./nativeGroupHierarchy";
 import { browserCreativeDoctor } from "./creativeDoctor";
 import { applyMusicCutToProject, inspectMusicCut, inspectMusicConform, applyMusicConformToProject } from "./musicClock";
@@ -2440,8 +2440,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       if (!scene) throw new Error("resource not found: scene:" + change.scene_id);
       const node = scene.nodes.find((node) => node.id === change.node_id);
       if (!node) throw new Error("resource not found: node:" + change.node_id);
-      const locked = canvasRemovalLockIssue(node);
-      if (locked) throw new Error(locked);
+      const removalIssue = canvasRemovalLockIssue(node) ?? canvasConceptRemovalIssue(next, scene.id, node.id);
+      if (removalIssue) throw new Error(removalIssue);
       if (scene.nodes.some((node) => node.parent_id === change.node_id)) throw new Error("canvas node still has children; reparent them before removal");
       if (scene.nodes.some((node) => node.relations.some((relation) => relation.target_id === change.node_id))) {
         throw new Error("canvas node still has incoming relations; remove them before removal");
