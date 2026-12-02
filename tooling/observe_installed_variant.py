@@ -149,6 +149,27 @@ def profile_scope_index(scopes, expected):
     return indices[0] if indices else None
 
 
+def exact_profile_view(views, label, within=None, role=None):
+    matches = [item for item in views if item.name == label and "visible" in item.states
+               and "defunct" not in item.states and (role is None or item.role == role)
+               and (within is None or within(item.node))]
+    require(len(matches) == 1, f"Expected one visible profile control: {label}")
+    return matches[0]
+
+
+def within_profile(bridge, node, ancestor):
+    seen = []
+    for _ in range(16):
+        if node == ancestor:
+            return True
+        if node is None:
+            return False
+        require(node not in seen, "Profile control ancestry is cyclic")
+        seen.append(node)
+        node = bridge.call(node.get_parent)
+    return False
+
+
 def labels_in(bridge, root, *, limit=None):
     from linux_first_use_accessible import walk
 
@@ -281,20 +302,32 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
     def view(label, within=None):
         return wait_for(bridge, lambda: lookup(label, within), seconds=9)
 
-    def press(label, step, within=None):
+    def guard_control(item, scope=None):
+        same_window(bridge, binding, item)
+        require(scope is None or within_profile(bridge, item.node, scope.node),
+                "The profile control was detached from its admitted scope")
+
+    def press(label, step, control=None, scope=None):
         def ready():
-            item = exact(bridge, binding, label, button=True, within=within)
+            item = control if control is not None else exact(bridge, binding, label, button=True)
             item = bridge.refresh_view(item.node)
-            require(item.name == label and item.role == "button",
+            if scope is not None:
+                guard_control(item, scope)
+            require(item.name == label and item.role == "button"
+                    and "visible" in item.states and "defunct" not in item.states,
                     "The exact installed button changed before dispatch")
             if not {"enabled", "sensitive"} <= item.states:
                 raise ui.NotReady("THE_EXACT_BUTTON_IS_NOT_READY")
             return item
         invoke(bridge, binding, wait_for(bridge, ready, seconds=9), journal, step)
 
-    def fill(label, value, within=None):
+    def fill(label, value, control=None, scope=None):
         require(value.isascii() and 0 < len(value) <= 192, "Unadmitted fixture input")
-        item = bring_into_view(bridge, binding, view(label, within))
+        item = view(label) if control is None else bridge.refresh_view(control.node)
+        item = bring_into_view(bridge, binding, item)
+        if scope is not None:
+            guard_control(item, scope)
+            require(item.name == label, "The exact editor name changed")
         require(item.role in {"entry", "text"}
                 and {"editable", "enabled", "sensitive"} <= item.states
                 and "Text" in bridge.call(item.node.get_interfaces), "The exact editor is unavailable")
@@ -303,7 +336,7 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         require(bridge.focus_title(item.node), "The exact editor could not be focused")
 
         def require_focus():
-            same_window(bridge, binding, item)
+            guard_control(item, scope)
             require(read_x11_focus() == int(binding["window"], 16)
                     and bridge.call(item.node.get_state_set).contains(Atspi.StateType.FOCUSED),
                     "The editor and installed window do not share focus")
@@ -329,22 +362,22 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         journal.put(key + "-input-readback", observation)
         require(observation["observed"] == "exact", "The fixture input did not round-trip")
 
-    def select_voice(name, panel):
-        control = bring_into_view(bridge, binding, view("Voice take", panel))
+    def select_voice(name, control, scope):
+        control = bring_into_view(bridge, binding, bridge.refresh_view(control.node))
+        guard_control(control, scope)
         previous, target = VOICE_ROSTER[:2] if name == PARENT else VOICE_ROSTER[1:]
         def mark_intent():
             journal.put("voice-selection-intent", {
                 "binding": binding, "take": name, "method": "typeahead", "automatic_retry": False,
             })
         select_voice_option(bridge, control, previous, target, binding,
-                            lambda item: same_window(bridge, binding, item), journal, mark_intent)
+                            lambda item: guard_control(item, scope), journal, mark_intent)
         journal.put("voice-selection-observed", {"binding": binding, "selected_once": True})
 
-    def checkbox(labels, checked, step=None, *, panel, region=None, index=None):
-        root = view(region, panel).node if region else panel
-        items = ui.walk(bridge, root)
-        candidates = [item for item in items if item.name in labels and item.role == "check box"
-                      and "visible" in item.states and "defunct" not in item.states]
+    def checkbox(labels, checked, step=None, *, views, scope, index=None):
+        candidates = [item for item in views if item.name in labels and item.role == "check box"
+                      and "visible" in item.states and "defunct" not in item.states
+                      and within_profile(bridge, item.node, scope.node)]
         if index is None:
             item = ui.unique(candidates, "PRECISE_VARIANT_CHECKBOX")
         else:
@@ -352,7 +385,7 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
             item = candidates[index]
         item = bring_into_view(bridge, binding, item)
         current = bridge.refresh_view(item.node)
-        same_window(bridge, binding, current)
+        guard_control(current, scope)
         require(current.name in labels and current.role == "check box"
                 and {"visible", "enabled", "sensitive"} <= current.states,
                 "The exact checkbox changed")
@@ -365,8 +398,10 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         require(len(actions) == 1, "The checkbox does not offer a unique standard action")
         journal.put(step + "-intent", {"binding": binding, "automatic_retry": False})
         require(bridge.invoke(current.node, actions[0]) is True, "The checkbox was not acknowledged")
-        same_window(bridge, binding, current)
-        require(bridge.call(current.node.get_state_set).contains(Atspi.StateType.CHECKED) == checked,
+        current = bridge.refresh_view(current.node)
+        guard_control(current, scope)
+        require(current.name in labels and current.role == "check box" and "defunct" not in current.states
+                and bridge.call(current.node.get_state_set).contains(Atspi.StateType.CHECKED) == checked,
                 "The checkbox selection did not round-trip")
 
     def timed_cue(start, end, text):
@@ -375,25 +410,9 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         fill("New transcript text", text)
         press("Add manual segment", "add-manual-segment")
 
-    def panel_for_profile():
-        require(isinstance(inputs, dict) and set(inputs) == {"id", "title", "format", "codec"},
-                "The profile stage is missing its exact SQLite binding")
-        def selected_editor():
-            panel = lookup("Delivery profiles")
-            draft = lookup("Output profile draft review", panel.node)
-            same_window(bridge, binding, panel)
-            same_window(bridge, binding, draft)
-            if not profile_editor_matches(bridge, draft, binding["pid"], inputs):
-                raise ui.NotReady("BOUND_PROFILE_EDITOR_NOT_CURRENT")
-            return panel.node
-
-        return wait_for(bridge, selected_editor, seconds=9)
-
-    def assert_locked_conflict(panel):
-        review = view("Narrative cut continuity review", panel)
-        same_window(bridge, binding, review)
-        draft = view("Output profile draft review", panel)
-        same_window(bridge, binding, draft)
+    def assert_locked_conflict(review, draft, panel):
+        guard_control(review, panel)
+        guard_control(draft, panel)
         findings, messages = labels_in(bridge, review.node), labels_in(bridge, draft.node)
         require(any(REVIEW_CODE in text for text in findings)
                 and any(FIT_CONFLICT in text for text in messages)
@@ -401,19 +420,90 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
                 "The exact retryable localized timing conflict was not observed")
         journal.put("locked-conflict-observed", {"binding": binding, "retryable_draft": True})
 
-    def opened_profile():
-        press("Deliver", "open-deliver")
-        require(isinstance(inputs, dict) and inputs.get("title") == "Square localized cut",
-                "The saved variant binding differs")
-        panel = view("Delivery profiles")
-        listing = view("Delivery profile index", panel.node)
-        same_window(bridge, binding, listing)
-        row = profile_index_match(bridge, listing, inputs, lambda item: same_window(bridge, binding, item))
-        invoke(bridge, binding, row, journal, "select-saved-variant")
-        panel_for_profile()
-        journal.put("cold-variant-observed", {"binding": binding, "profile_id": inputs["id"]})
+    def profile_stage():
+        require(isinstance(inputs, dict) and set(inputs) == {"id", "title", "format", "codec"},
+                "The profile stage is missing its exact SQLite binding")
+        if stage == "reopen":
+            require(inputs["title"] == "Square localized cut", "The saved variant binding differs")
+            press("Deliver", "open-deliver")
+        # The installed view can exhaust its very next full tree walk. Reuse
+        # this one snapshot, and read fresh state only on the chosen controls.
+        snapshot = bridge.tree(binding)
+        panel = exact_profile_view(snapshot, "Delivery profiles", role="section")
+        guard_control(panel)
+        journal.put("profile-tree-observed", {"binding": binding, "views": len(snapshot)})
 
-    lock_labels = {"Lock source timing"}
+        def control(label, scope=panel, role=None):
+            return exact_profile_view(snapshot, label,
+                                      lambda node: within_profile(bridge, node, scope.node), role)
+
+        draft = control("Output profile draft review", role="section")
+
+        def verify_editor():
+            guard_control(panel)
+            current = bridge.refresh_view(draft.node)
+            guard_control(current, panel)
+            require((current.name, current.role) == ("Output profile draft review", "section")
+                    and "defunct" not in current.states
+                    and profile_editor_matches(bridge, current, binding["pid"], inputs),
+                    "The bound profile editor is no longer current")
+
+        if stage == "reopen":
+            listing = control("Delivery profile index", role="list")
+            guard_control(listing, panel)
+            row = profile_index_match(bridge, listing, inputs, lambda item: guard_control(item, listing))
+            invoke(bridge, binding, row, journal, "select-saved-variant")
+            verify_editor()
+            journal.put("cold-variant-observed", {"binding": binding, "profile_id": inputs["id"]})
+            return
+
+        verify_editor()
+        if stage == "derive":
+            press("Derive selected", "derive-one-profile", control("Derive selected", role="button"), panel)
+            return
+        if stage == "sidecar":
+            captions = control("Caption sidecar export", role="section")
+            fill("Destination · absolute path", str(fixture_dir / "localized-square.vtt"),
+                 control("Destination · absolute path", captions, "entry"), captions)
+            verify_editor()
+            press("Export sidecar", "export-exact-localized-sidecar",
+                  control("Export sidecar", captions, "button"), captions)
+            return
+
+        settings = control("Output profile settings")
+        save = control("Save profile", settings, "button")
+
+        def edit(label, value):
+            fill(label, value, control(label, settings, "entry"), settings)
+
+        lock_labels = {"Lock source timing"}
+        if stage == "parent-profile":
+            captions = control("Caption sidecar export", role="section")
+            edit("Language / locale", "en-US")
+            select_voice(PARENT, control("Voice take", settings, "combo box"), settings)
+            checkbox({"Sidecar"}, True, "enable-sidecar", views=snapshot, scope=captions)
+            verify_editor()
+            press("Save profile", "save-parent-profile", save, settings)
+        elif stage == "locked-save":
+            content = control("Variant content", role="section")
+            review = control("Narrative cut continuity review", role="section")
+            edit("Profile name", "Square localized cut")
+            edit("Width", "1080")
+            edit("Height", "1080")
+            edit("Language / locale", "es-MX")
+            select_voice(LOCALE, control("Voice take", settings, "combo box"), settings)
+            press("Customize cut", "customize-cut", control("Customize cut", content, "button"), content)
+            checkbox({"Include"}, False, "omit-settle", views=snapshot, scope=content, index=1)
+            checkbox(lock_labels, True, views=snapshot, scope=settings)
+            verify_editor()
+            press("Save profile", "request-locked-localized-save", save, settings)
+            verify_editor()
+            assert_locked_conflict(review, draft, panel)
+        elif stage == "unlocked-save":
+            checkbox(lock_labels, False, "explicitly-unlock-source-timing", views=snapshot, scope=settings)
+            verify_editor()
+            press("Save profile", "save-unlocked-localized-variant", save, settings)
+
     try:
         if stage == "create":
             press("Create editable motion example", "create-motion-study")
@@ -432,35 +522,8 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
             timed_cue("3", "3.25", "Texto fuera del corte")
         elif stage == "deliver":
             press("Deliver", "open-deliver")
-        elif stage == "parent-profile":
-            panel = panel_for_profile()
-            fill("Language / locale", "en-US", panel)
-            select_voice(PARENT, panel)
-            checkbox({"Sidecar"}, True, "enable-sidecar", panel=panel, region="Caption sidecar export")
-            press("Save profile", "save-parent-profile", panel_for_profile())
-        elif stage == "derive":
-            press("Derive selected", "derive-one-profile", panel_for_profile())
-        elif stage == "locked-save":
-            panel = panel_for_profile()
-            fill("Profile name", "Square localized cut", panel)
-            fill("Width", "1080", panel)
-            fill("Height", "1080", panel)
-            fill("Language / locale", "es-MX", panel)
-            select_voice(LOCALE, panel)
-            press("Customize cut", "customize-cut", panel)
-            checkbox({"Include"}, False, "omit-settle", panel=panel, region="Variant content", index=1)
-            checkbox(lock_labels, True, panel=panel)
-            press("Save profile", "request-locked-localized-save", panel_for_profile())
-            assert_locked_conflict(panel_for_profile())
-        elif stage == "unlocked-save":
-            checkbox(lock_labels, False, "explicitly-unlock-source-timing", panel=panel_for_profile())
-            press("Save profile", "save-unlocked-localized-variant", panel_for_profile())
-        elif stage == "sidecar":
-            panel = panel_for_profile()
-            fill("Destination · absolute path", str(fixture_dir / "localized-square.vtt"), panel)
-            press("Export sidecar", "export-exact-localized-sidecar", panel_for_profile())
-        elif stage == "reopen":
-            opened_profile()
+        elif stage in {"parent-profile", "derive", "locked-save", "unlocked-save", "sidecar", "reopen"}:
+            profile_stage()
         else:
             raise ValueError("Unknown observer stage")
     finally:

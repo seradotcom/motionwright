@@ -181,6 +181,34 @@ class InstalledVariantObserverTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     observer.voice_typeahead_key(observed, current, target)
 
+    def test_profile_control_requires_one_panel_and_excludes_a_foreign_homonym(self):
+        def view(node, name):
+            return types.SimpleNamespace(node=node, name=name, role="section", states={"visible"})
+
+        panel = view("panel", "Delivery profiles")
+        duplicate = view("duplicate", "Delivery profiles")
+        with self.assertRaisesRegex(ValueError, "Expected one visible profile control"):
+            observer.exact_profile_view([panel, duplicate], "Delivery profiles")
+        wanted = view("wanted", "Output profile draft review")
+        foreign = view("foreign", "Output profile draft review")
+        inside = lambda node: node == wanted.node
+        self.assertIs(observer.exact_profile_view([wanted, foreign], wanted.name, inside), wanted)
+        with self.assertRaisesRegex(ValueError, "Expected one visible profile control"):
+            observer.exact_profile_view([foreign], wanted.name, inside)
+
+    def test_profile_ancestry_refuses_detached_and_cyclic_references(self):
+        root, ancestor, leaf = (types.SimpleNamespace() for _ in range(3))
+        root.get_parent = Mock(return_value=None)
+        ancestor.get_parent = Mock(return_value=root)
+        leaf.get_parent = Mock(return_value=ancestor)
+        bridge = types.SimpleNamespace(call=lambda operation: operation())
+        self.assertTrue(observer.within_profile(bridge, leaf, root))
+        ancestor.get_parent.return_value = None
+        self.assertFalse(observer.within_profile(bridge, leaf, root))
+        ancestor.get_parent.return_value = leaf
+        with self.assertRaisesRegex(ValueError, "Profile control ancestry is cyclic"):
+            observer.within_profile(bridge, leaf, root)
+
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
         self.assertEqual(observer.STAGES[-4:], ("locked-save", "unlocked-save", "sidecar", "reopen"))
