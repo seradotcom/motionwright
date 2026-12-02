@@ -395,6 +395,7 @@ test("an original Motion Canvas observation never decorates another provider or 
     boot.native_sdk.mode = "tauri";
     const original: ProductionJobProjection = {
       ...identityJob(boot), state: "outcome_unknown",
+      original_provider_observation_available: true,
       last_command: "driver.motion-canvas.render.status",
       progress: null, artifact_available: false, result_available: false,
       last_observation: "outcome_unknown",
@@ -402,7 +403,8 @@ test("an original Motion Canvas observation never decorates another provider or 
     const jobs: ProductionJobProjection[] = [
       original,
       { ...original, provider: "driver:manim-community", root_request_id: "manim-start",
-        last_command: "driver.manim-community.render.status", provider_generation: 31 },
+        last_command: "driver.manim-community.render.status", provider_generation: 31,
+        original_provider_observation_available: false },
       { ...original, generation: "018f0000-0000-7000-8000-000000009999",
         root_request_id: "historical-generation-start", applicability: "stale" },
       { ...original, revision: boot.project.revision - 1,

@@ -20,7 +20,7 @@ receipt as a successful native output.
 2. Reconcile that **same** job only through the authorized original Semwright
    Broker / Driver Host. A different job, provider generation, project
    revision or existing local PNG cannot prove the original outcome.
-3. For an existing acknowledged Motion Canvas job, the optional [owner-initiated original status read](v01-owner-native-status-read.md) checks the same job and provider generation through one read-only Semwright Broker operation after owner action. This is a status observation, not media verification or a mutation. The local persisted Jobs ledger remains unchanged.
+3. Refresh the saved production receipts in Jobs. The pinned Host collects its terminal on a status request, so cold provider observation is held until a dedicated capability can preserve terminal custody. See the [original status observation boundary](v01-owner-native-status-read.md).
 4. If the provider generation is unavailable or the terminal result cannot
    be verified, leave the original state UNKNOWN and avoid automatic mutation.
    An independently approved new production request must be a deliberately

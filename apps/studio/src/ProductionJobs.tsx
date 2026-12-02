@@ -59,7 +59,7 @@ function originalJobObservationKey(projectId: string, job: ProductionJobProjecti
   return JSON.stringify([
     productionJobKey(projectId, job), job.root_request_id, job.provider_generation,
     job.state, job.applicability, job.last_command, job.last_observation,
-    job.last_observed_at, job.local_observations,
+    job.last_observed_at, job.local_observations, job.original_provider_observation_available === true,
   ]);
 }
 
@@ -113,7 +113,8 @@ const mltCloseLabels: Record<MltCloseDisposition, string> = {
 };
 
 function canObserveOriginalJob(job: ProductionJobProjection): boolean {
-  if (job.provider !== "driver:motion-canvas" && job.provider !== "driver:manim-community") return false;
+  if (job.original_provider_observation_available !== true
+    || (job.provider !== "driver:motion-canvas" && job.provider !== "driver:manim-community")) return false;
   return job.state === "outcome_unknown" || job.state === "cancel_requested"
     || (renderCancellationAttempted(job) && (job.state === "queued" || job.state === "running"));
 }

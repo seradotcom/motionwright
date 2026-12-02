@@ -14,6 +14,7 @@ const jobFixture = (boot: typeof fixtureBootstrap) => ({
   created_at: "2026-10-12T07:00:00Z",
   last_observed_at: "2026-10-12T07:01:00Z",
   local_observations: 2,
+  original_provider_observation_available: true,
   provider_generation: null,
   progress: null,
   artifact_available: false,
@@ -156,6 +157,37 @@ test("historical, other-provider and browser-only jobs cannot trigger original s
   await page.goto("/");
   await page.getByRole("button",{name:"Jobs",exact:true}).click();
   await expect(page.getByRole("button",{name:"Check original native job status"})).toHaveCount(0);
+});
+
+test("Jobs retains current cold receipts when provider observation has no admission", async ({ page }) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const job = { ...jobFixture(boot), provider_generation: 7, original_provider_observation_available: undefined };
+  await page.addInitScript(({ initial, original }) => {
+    const app = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    };
+    app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+      if (command === "bootstrap" || command === "project_projection_head" || command === "open_project")
+        return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(initial));
+      if (command === "production_jobs") return [
+        original,
+        { ...original, provider: "driver:manim-community", job_ref: "cold-manim-original", root_request_id: "cold-manim-start" },
+      ];
+      sessionStorage.setItem("cold-unexpected-command", command);
+      throw Error("Unexpected command");
+    }};
+  }, { initial: boot, original: job });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  const ledger = page.getByRole("table", { name: "Canonical production job receipts" });
+  await expect(ledger.getByTitle(job.job_ref, { exact: true })).toBeVisible();
+  await expect(ledger.getByTitle("cold-manim-original", { exact: true })).toBeVisible();
+  await expect(ledger.getByRole("button", { name: "Check original native job status" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Refresh production receipts" }).click();
+  await expect(ledger).toContainText("OUTCOME UNKNOWN");
+  expect(await page.evaluate(() => sessionStorage.getItem("cold-unexpected-command"))).toBe(null);
 });
 
 for (const result of ["requested", "lost", "declined"] as const) {
