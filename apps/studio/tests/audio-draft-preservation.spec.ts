@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setStudioAppearance } from "./support/studioAppearance";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test as base, type Page } from "@playwright/test";
-import type { Change, Project } from "../src/types";
+import { seconds, type Change, type Project } from "../src/types";
 import type { NarrationSourceSnapshot, NarrationReplacementResponse } from "../src/narrationReviewTypes";
 import { ScopedChangeService, type StoreFinalization } from "./support/scopedChangeService";
 
@@ -242,8 +242,26 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await mixSection(page).scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath("audio-mix-saved.png") });
 
   await page.setViewportSize({ width: 390, height: 900 });
+  const previewProfile = { ...saved.deliverables[0], frame_rate: { num: "30000", den: "1001" } };
+  const tailTime = Math.ceil(Math.max(...saved.scenes.map(scene => seconds(scene.start) + seconds(scene.duration)))) + 2;
+  const withPreviewProfile = await service.apply(saved, { type: "upsert_deliverable", profile: previewProfile });
+  const captionOrigin = await service.apply(withPreviewProfile, {
+    type: "add_marker", at: { num: String(tailTime), den: "1" }, label: "Caption review outside picture",
+  });
+  await openAudioAfterReload(page);
+  await revision(page, captionOrigin.revision);
+  await field(page, "Editor preview timebase").selectOption(previewProfile.id);
+  await field(page, "Timecode numbering").selectOption("df");
+  const clock = page.getByTitle("Go to timecode", { exact: true });
+  await clock.press("Enter");
+  const timeAddress = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+  await timeAddress.fill(tailTime + "s");
+  await timeAddress.press("Enter");
+  await expect(page.locator(".audio-playhead-chip strong")).toHaveText(tailTime.toFixed(2) + " s");
+  const captionOriginClock = await clock.innerText();
+  expect(captionOriginClock).toContain(";");
   await button(page, "Deliver").click();
-  const profile = saved.deliverables[1];
+  const profile = captionOrigin.deliverables[1];
   await page.locator('button[data-profile-id="' + profile.id + '"]').click();
   const check = page.getByRole("button", { name: /^Caption check / });
   await check.press("Enter");
@@ -253,13 +271,16 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await opening.press("Enter");
   await expect(field(page, "Transcript " + segmentId)).toBeFocused();
   await expect(field(page, "Editor preview timebase")).toHaveValue(profile.id);
-  await revision(page, saved.revision);
+  await revision(page, captionOrigin.revision);
 
   await field(page, "Transcript " + segmentId).fill("A short line.");
   await transcriptRow(page, segmentId).getByTitle("Save transcript segment as explicit manual alignment", { exact: true }).click();
-  await revision(page, saved.revision + 1);
+  await revision(page, captionOrigin.revision + 1);
   await button(page, "Back to caption check").press("Enter");
   await expect(opening).toBeFocused();
+  await expect(field(page, "Editor preview timebase")).toHaveValue(previewProfile.id);
+  await expect(field(page, "Timecode numbering")).toHaveValue("df");
+  await expect(clock).toHaveText(captionOriginClock);
   await expect(report).toContainText("Reviewed cue");
   await expect(report).toContainText("A short line.");
   await report.screenshot({ path: testInfo.outputPath("caption-cue-repaired-390.png") });

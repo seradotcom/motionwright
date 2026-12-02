@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { defaultOriginalMix, type DeliveryRecipe } from "../src/deliveryRecipe";
-import type { Change, DeliverableProfile, Project } from "../src/types";
+import { seconds, type Change, type DeliverableProfile, type Project } from "../src/types";
 import { ScopedChangeService, type StoreFinalization } from "./support/scopedChangeService";
 
 // Real StudioService + effect grants + SQLite + actual App components. Only reply
@@ -235,6 +235,8 @@ test("all three bus automation envelopes save together, reopen and continue on t
     let project = await service.apply(base.project, { type: "upsert_deliverable", profile });
     project = await service.apply(project, { type: "set_delivery_recipe", deliverable_profile_id: profile.id,
       recipe: savedRecipe(base.project, base.profile.id) });
+    const tailTime = Math.ceil(Math.max(...project.scenes.map(scene => seconds(scene.start) + seconds(scene.duration)))) + 2;
+    project = await service.apply(project, { type: "add_marker", at: { num: String(tailTime), den: "1" }, label: "Review beyond the cut" });
     final = project;
     await page.setViewportSize({ width: 390, height: 844 });
     await attach(page, service, project, "film", base.profile);
@@ -242,8 +244,10 @@ test("all three bus automation envelopes save together, reopen and continue on t
     const clock = page.getByTitle("Go to timecode", { exact: true });
     await clock.click();
     const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
-    await address.fill("0.5s");
+    await address.fill(tailTime + "s");
     await address.press("Enter");
+    const audioPlayhead = page.locator(".audio-playhead-chip strong");
+    await expect(audioPlayhead).toHaveText(tailTime.toFixed(2) + " s");
     const originalTime = await clock.innerText();
     const fade = page.getByLabel("Voice fade-in samples", { exact: true });
     await fade.fill("90");

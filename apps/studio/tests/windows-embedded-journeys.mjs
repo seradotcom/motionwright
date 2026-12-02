@@ -164,7 +164,7 @@ async function checkNarrationComparison(page, check) {
     "import struct, sys, wave",
     "with wave.open(sys.argv[1], 'wb') as wav:",
     "    wav.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))",
-    "    wav.writeframes(struct.pack('<hh', 6554, -6554) * 48000)",
+    "    wav.writeframes(struct.pack('<hh', 6554, -6554) * (48000 * 4))",
   ].join("\n");
   await promisify(execFile)("python", ["-I", "-B", "-c", wavScript, source], {
     timeout: 15_000, windowsHide: true,
@@ -233,6 +233,37 @@ async function checkNarrationComparison(page, check) {
   await check(input).toHaveValue(currentText);
   await check(start).toHaveValue("0.5");
   console.log("windows-studio-narration-comparison=PASS");
+
+  const clock = page.getByTitle("Go to timecode", { exact: true });
+  await clock.press("Enter");
+  const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+  await address.fill("7.5s");
+  await address.press("Enter");
+  await check(audio.locator(".audio-playhead-chip strong")).toHaveText("7.50 s");
+  const originalMix = audio.getByRole("region", { name: "Original three-bus native PCM audition", exact: true });
+  const editMix = button(originalMix, "Edit original source mix");
+  const targetsLink = button(originalMix, "Review output audio targets");
+  if (await editMix.getAttribute("aria-expanded") === "false") await editMix.press("Enter");
+  const profileId = await originalMix.getByLabel("Delivery language / profile", { exact: true }).inputValue();
+  await targetsLink.press("Enter");
+  const targets = page.getByRole("region", { name: "Delivery audio targets", exact: true });
+  await check(targets).toBeFocused();
+  const profiles = page.getByRole("list", { name: "Delivery profile index", exact: true });
+  await check(profiles.locator('button[aria-pressed="true"]')).toHaveAttribute("data-profile-id", profileId);
+  await targets.getByLabel("Integrated loudness target (LUFS)", { exact: true }).fill("-16");
+  await button(targets, "Save audio targets").press("Enter");
+  const targetsRevision = "r" + (Number(currentRevision.slice(1)) + 1);
+  await check(revision).toHaveText(targetsRevision);
+  await button(targets, "Back to original mix").press("Enter");
+  await check(targetsLink).toBeFocused();
+  await check(audio.locator(".audio-playhead-chip strong")).toHaveText("7.50 s");
+  await check(originalMix.getByLabel("Saved delivery audio targets", { exact: true })).toContainText("-16 LUFS");
+  await page.reload();
+  await check(revision).toHaveText(targetsRevision);
+  await button(page, "Audio").press("Enter");
+  await editMix.press("Enter");
+  await check(originalMix.getByLabel("Saved delivery audio targets", { exact: true })).toContainText("-16 LUFS");
+  console.log("windows-studio-audio-target-return=PASS");
 }
 
 const browser = await connectWindow(19384);
