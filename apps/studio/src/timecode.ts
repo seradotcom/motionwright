@@ -33,9 +33,17 @@ export function timebaseLabel(rate: RationalTime, mode: TimecodeMode): string {
   return display + " fps " + (supportsDropFrame(rate) && mode === "df" ? "DF" : "NDF");
 }
 
-export function projectFrameIndex(seconds: number, rate: RationalTime): number {
+export function projectFrameIndex(seconds: number, rate: RationalTime, exact?: RationalTime | null): number {
   if (!Number.isFinite(seconds)) throw new Error("editorial time must be finite");
-  return Math.max(0, Math.floor(Math.max(0, seconds) * editorFps(rate) + 1e-7));
+  const fps = editorFps(rate);
+  if (exact && Number(exact.num) / Number(exact.den) === seconds) {
+    const numerator = BigInt(exact.num), denominator = BigInt(exact.den);
+    if (denominator > 0n) {
+      if (numerator <= 0n) return 0;
+      return Number(numerator * BigInt(rate.num) / (denominator * BigInt(rate.den)));
+    }
+  }
+  return Math.max(0, Math.floor(Math.max(0, seconds) * fps + 1e-7));
 }
 
 export function stepEditorialFrame(
@@ -94,8 +102,9 @@ export function formatEditorTimecode(
   seconds: number,
   rate: RationalTime,
   mode: TimecodeMode = "ndf",
+  exact?: RationalTime | null,
 ): string {
-  return formatFrameTimecode(projectFrameIndex(seconds, rate), rate, mode);
+  return formatFrameTimecode(projectFrameIndex(seconds, rate, exact), rate, mode);
 }
 
 export function rulerTime(seconds: number): string {

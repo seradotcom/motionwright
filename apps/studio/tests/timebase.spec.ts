@@ -74,6 +74,8 @@ test("an authored cue one rational tick before a scene cut selects the outgoing 
     await expect(cue).toHaveAttribute("aria-pressed", "true");
     await expect(activeScene).toHaveText(name);
     if (label === "Before scene cut") {
+      await expect(page.locator(".timeline-header .timecode")).toHaveText("00:06:29");
+      await expect(page.getByRole("region", { name: "Program preview" }).locator(".preview-toolbar .timecode")).toHaveText("00:06:29");
       await page.getByRole("button", { name: "Step forward one frame", exact: true }).click();
       await expect(page.locator(".timeline-header .timecode")).toHaveText("00:07:00");
       await expect(activeScene).toHaveText("Pixels are brittle");

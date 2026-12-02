@@ -263,6 +263,7 @@ export function PreviewSurface({
   scene,
   project,
   playhead,
+  exactPlayhead,
   rate,
   mode,
   profile,
@@ -281,6 +282,7 @@ export function PreviewSurface({
   scene: Scene | null;
   project: Project;
   playhead: number;
+  exactPlayhead?: RationalTime | null;
   rate: RationalTime;
   mode: TimecodeMode;
   profile: Project["deliverables"][number] | null;
@@ -510,7 +512,7 @@ export function PreviewSurface({
           onClick={() => selectPreviewSource(showingWindow ? "design" : "window")}>
           {showingWindow ? "Show design" : "Show window frames"}
         </button>}
-        <div className="timecode">{formatTime(playhead, rate, mode)}</div>
+        <div className="timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>
         {onWindowEditors && <details style={{ flex: "1 1 100%", minWidth: 0, paddingBottom: 6 }}>
           <summary>Native window preview</summary>
           <div role="region" aria-label="Native window controls" style={{ display: "grid", gap: 6, minWidth: 0, overflowWrap: "anywhere", paddingTop: 7 }}>
@@ -2481,7 +2483,7 @@ export default function App() {
             project.id, project.generation, project.active_branch,
             selectedProfile?.id,
           ])}
-          scene={selectedScene} project={project} playhead={playhead}
+          scene={selectedScene} project={project} playhead={playhead} exactPlayhead={playing ? null : exactPlayhead}
           rate={timebaseRate} mode={displayMode} profile={selectedProfile}
           renderEvidence={nativeRenderReceipt}
           avEvidence={nativeRenderReceipt && nativeRenderReceipt.segments.length > 1 ? nativeMultiAvReceipt : nativeAvReceipt}
