@@ -197,6 +197,35 @@ function branchStateEqual(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+function assertAudioMergeUnlocked(project: Project, before: Project["audio"], after: Project["audio"]) {
+  const resource = projectResource(project);
+  const contentAndTiming: LockKind[] = ["content", "timing"];
+  const oldSfx = before.sfx_cues ?? [];
+  const newSfx = after.sfx_cues ?? [];
+  const sfxChanged = !branchStateEqual(oldSfx, newSfx);
+  if (!branchStateEqual(before.voice_tracks, after.voice_tracks)
+      || !branchStateEqual(before.transcript, after.transcript) || sfxChanged) {
+    assertUnlocked(project, resource, contentAndTiming);
+  }
+  if (before.active_voice_track_id !== after.active_voice_track_id || !branchStateEqual(before.mix, after.mix)) {
+    assertUnlocked(project, resource, ["content"]);
+  }
+  if (!branchStateEqual(before.cues, after.cues)) {
+    assertUnlocked(project, resource, ["timing"]);
+  }
+  if (sfxChanged) {
+    const oldCues = new Map(oldSfx.map(cue => [cue.id, cue]));
+    const newCues = new Map(newSfx.map(cue => [cue.id, cue]));
+    for (const [cues, counterpart] of [[oldCues, newCues], [newCues, oldCues]]) {
+      for (const [id, cue] of cues) {
+        if (!branchStateEqual(cue, counterpart.get(id))) {
+          assertUnlocked(project, sceneResource(cue.scene_id), contentAndTiming);
+        }
+      }
+    }
+  }
+}
+
 function sceneContentChanged(before: BranchState["scenes"][number], after: BranchState["scenes"][number]): boolean {
   return before.name !== after.name || before.objective !== after.objective || before.status !== after.status
     || before.nodes.length !== after.nodes.length
@@ -3057,6 +3086,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const target = captureBranchState(next);
       const merged = mergeBranchState(sourceWorkspace.base_state, target, sourceWorkspace.current_state);
       assertSceneTimingUnlocked(next, merged.scenes);
+      assertAudioMergeUnlocked(next, target.audio, merged.audio);
       const mergedScenes = new Map(merged.scenes.map(scene => [scene.id, scene]));
       const forkCapsules = sourceWorkspace.base_state.production_design?.capsules ?? [];
       for (const before of target.scenes) {

@@ -11,6 +11,161 @@ fn apply(project: &mut Project, change: Change) {
 }
 
 #[test]
+fn branch_merge_respects_target_audio_locks() {
+    use motionwright_domain::{
+        AlignmentEvidence, AudioCue, CueEvidence, RationalTime, SFX_CUE_SCHEMA, SemanticSfxCue,
+        SfxAnchor, SfxEvent, TranscriptSegment, VoiceTrack,
+    };
+
+    let mut seed = Project::new("Protected audio").unwrap();
+    for name in ["Opening", "Closing"] {
+        apply(
+            &mut seed,
+            Change::AddScene {
+                name: name.into(),
+                objective: "An editorial point".into(),
+                duration_seconds: 6,
+            },
+        );
+    }
+    let asset = Asset {
+        id: Uuid::now_v7(),
+        name: "Original voice.wav".into(),
+        media_type: "audio/wav".into(),
+        content_sha256: Some("a".repeat(64)),
+        source_revision: None,
+    };
+    let track = VoiceTrack {
+        id: Uuid::now_v7(),
+        asset_id: asset.id,
+        label: asset.name.clone(),
+        sample_rate_hz: 48_000,
+        channels: 2,
+        measured_duration: RationalTime::new(12, 1).unwrap(),
+        source_sha256: asset.content_sha256.clone().unwrap(),
+        loudness_lufs: None,
+        true_peak_dbfs: None,
+    };
+    apply(
+        &mut seed,
+        Change::ImportMeasuredVoice {
+            asset,
+            track: track.clone(),
+        },
+    );
+    let active_branch = seed.active_branch;
+    let project_resource = seed.resource_key();
+    let opening = seed.scenes[0].id;
+    let closing = seed.scenes[1].id;
+    let transcript = Change::UpsertTranscriptSegment {
+        segment: TranscriptSegment {
+            id: Uuid::now_v7(),
+            voice_track_id: track.id,
+            start: RationalTime::ZERO,
+            end: RationalTime::new(1, 1).unwrap(),
+            text: "Alternate voice wording".into(),
+            speaker: None,
+            alignment: AlignmentEvidence::Manual,
+            emphasis: Vec::new(),
+        },
+    };
+    let cue = Change::UpsertAudioCue {
+        cue: AudioCue {
+            id: Uuid::now_v7(),
+            label: "Alternate cue".into(),
+            at: RationalTime::new(1, 1).unwrap(),
+            source_segment_id: None,
+            evidence: CueEvidence::Manual,
+        },
+    };
+    let mut mix = seed.audio.mix.clone();
+    mix.voice_gain_db = 3.0;
+    let mix = Change::SetMixIntent { mix };
+    let sfx = SemanticSfxCue {
+        schema: SFX_CUE_SCHEMA.into(),
+        id: Uuid::now_v7(),
+        scene_id: opening,
+        event: SfxEvent::UiFocus,
+        anchor: SfxAnchor::SceneStart,
+        offset_frames: 0,
+        source_asset_id: track.asset_id,
+        source_sha256: track.source_sha256,
+        source_frames: 30,
+        gain_milli_db: -12000,
+        attack_frames: 3,
+        release_frames: 8,
+        tail_policy: Default::default(),
+        original_source_attestation: "I authored the fixture sound".into(),
+    };
+    let place_sfx = Change::UpsertSemanticSfx { cue: sfx.clone() };
+    let remove_sfx = Change::RemoveSemanticSfx { cue_id: sfx.id };
+    for (edit, scene, kind, allowed) in [
+        (&transcript, None, LockKind::Content, false),
+        (&transcript, None, LockKind::Timing, false),
+        (&cue, None, LockKind::Timing, false),
+        (&cue, None, LockKind::Content, true),
+        (&mix, None, LockKind::Content, false),
+        (&mix, None, LockKind::Timing, true),
+        (&place_sfx, Some(opening), LockKind::Timing, false),
+        (&remove_sfx, Some(opening), LockKind::Content, false),
+        (&place_sfx, Some(closing), LockKind::Timing, true),
+    ] {
+        let resource = scene.map_or_else(|| project_resource.clone(), |id| format!("scene:{id}"));
+        let mut target = seed.clone();
+        if matches!(edit, Change::RemoveSemanticSfx { .. }) {
+            apply(&mut target, place_sfx.clone());
+        }
+        apply(
+            &mut target,
+            Change::CreateBranch {
+                name: "Alternate audio".into(),
+            },
+        );
+        let source_branch_id = target.branches.last().unwrap().id;
+        apply(
+            &mut target,
+            Change::CheckoutBranch {
+                branch_id: source_branch_id,
+            },
+        );
+        apply(&mut target, edit.clone());
+        apply(
+            &mut target,
+            Change::CheckoutBranch {
+                branch_id: active_branch,
+            },
+        );
+        let error_resource = format!("{resource} ({kind:?})");
+        apply(
+            &mut target,
+            Change::SetLock {
+                resource,
+                kind,
+                note: "Reviewed audio".into(),
+            },
+        );
+        let merge = Change::MergeBranch { source_branch_id };
+        let mut direct = target.clone();
+        if allowed {
+            apply(&mut direct, edit.clone());
+            let locks = target.locks.clone();
+            apply(&mut target, merge);
+            assert_eq!(target.audio, direct.audio);
+            assert_eq!(target.locks, locks);
+        } else {
+            let before = target.clone();
+            assert!(
+                matches!(direct.apply_change(edit), Err(DomainError::Locked(message)) if message == error_resource)
+            );
+            assert!(
+                matches!(target.apply_change(&merge), Err(DomainError::Locked(message)) if message == error_resource)
+            );
+            assert_eq!(target, before);
+        }
+    }
+}
+
+#[test]
 fn branch_merge_rejects_localized_timing_conflict_with_target_voice() {
     use motionwright_domain::{RationalTime, VoiceTrack, validate_deliverable_voice_authority};
 

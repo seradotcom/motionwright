@@ -438,6 +438,44 @@ impl CreativeReview {
 }
 
 impl Project {
+    fn ensure_merge_preserves_audio_locks(
+        &self,
+        before: &AudioState,
+        after: &AudioState,
+    ) -> Result<()> {
+        let resource = self.resource_key();
+        let content_and_timing = [LockKind::Content, LockKind::Timing];
+        let sfx_changed = before.sfx_cues != after.sfx_cues;
+        if before.voice_tracks != after.voice_tracks
+            || before.transcript != after.transcript
+            || sfx_changed
+        {
+            self.ensure_unlocked(&resource, &content_and_timing)?;
+        }
+        if before.active_voice_track_id != after.active_voice_track_id || before.mix != after.mix {
+            self.ensure_unlocked(&resource, &[LockKind::Content])?;
+        }
+        if before.cues != after.cues {
+            self.ensure_unlocked(&resource, &[LockKind::Timing])?;
+        }
+        if sfx_changed {
+            let old_cues: BTreeMap<_, _> =
+                before.sfx_cues.iter().map(|cue| (cue.id, cue)).collect();
+            let new_cues: BTreeMap<_, _> = after.sfx_cues.iter().map(|cue| (cue.id, cue)).collect();
+            for (cues, counterpart) in [(&old_cues, &new_cues), (&new_cues, &old_cues)] {
+                for (id, cue) in cues {
+                    if counterpart.get(id) != Some(cue) {
+                        self.ensure_unlocked(
+                            &format!("scene:{}", cue.scene_id),
+                            &content_and_timing,
+                        )?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn claim_review_binding(&self, resource: &str) -> Result<Option<String>> {
         let Some(claim_id) = resource.strip_prefix("claim:") else {
             return Ok(None);
@@ -679,6 +717,7 @@ impl Project {
                     ))
                 })?;
                 self.ensure_scene_timing_unlocked(&merged.scenes)?;
+                self.ensure_merge_preserves_audio_locks(&target.audio, &merged.audio)?;
                 let merged_scenes: BTreeMap<_, _> = merged
                     .scenes
                     .iter()
