@@ -186,6 +186,16 @@ pub fn project_creation_subject(
     Ok(format!("project-create:v1:{:x}", Sha256::digest(bytes)))
 }
 
+/// Bind a portable import permission to the single inspected source. The
+/// underlying Store still validates the fingerprint against the captured bytes.
+pub fn portable_import_subject(path: &str, fingerprint: &str) -> Result<String, String> {
+    let path = path.trim();
+    validate_subject(path)?;
+    let bytes = serde_json::to_vec(&("motionwright.portable-import-grant/1", path, fingerprint))
+        .map_err(|_| "Portable import intent could not be encoded.".to_string())?;
+    Ok(format!("portable-import:v1:{:x}", Sha256::digest(bytes)))
+}
+
 impl EffectGrantRegistry {
     pub fn issue(
         &self,
@@ -412,21 +422,36 @@ mod tests {
     fn project_import_is_the_only_supported_unscoped_grant() {
         let registry = EffectGrantRegistry::default();
         let unscoped = EffectScope::unscoped_import();
-        let grant = registry
-            .issue(
-                EffectKind::ImportLocal,
-                unscoped,
-                "/tmp/project.motionwright",
-            )
-            .unwrap();
+        let effect = EffectKind::ImportLocal;
+        let path = r#"/portable/Edición "original".motionwright"#;
+        let fingerprint = "a".repeat(64);
+        let subject = portable_import_subject(path, &fingerprint).unwrap();
+        assert_eq!(
+            subject,
+            "portable-import:v1:b3965cce296081ec8f2d5d400320800a3470d56e78683df37a179942c7954802"
+        );
+
+        for other_subject in [
+            path.to_owned(),
+            portable_import_subject(path, &"b".repeat(64)).unwrap(),
+            portable_import_subject("/portable/another.motionwright", &fingerprint).unwrap(),
+        ] {
+            let original = registry.issue(effect, unscoped, &subject).unwrap();
+            assert!(
+                registry
+                    .consume(original.token, effect, unscoped, &other_subject)
+                    .is_err()
+            );
+        }
+        let original = registry.issue(effect, unscoped, &subject).unwrap();
         registry
-            .consume(
-                grant.token,
-                EffectKind::ImportLocal,
-                unscoped,
-                "/tmp/project.motionwright",
-            )
+            .consume(original.token, effect, unscoped, &subject)
             .unwrap();
+        assert!(
+            registry
+                .consume(original.token, effect, unscoped, &subject)
+                .is_err()
+        );
 
         assert!(
             registry

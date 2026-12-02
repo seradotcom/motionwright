@@ -42,7 +42,7 @@ import type { CreativePatch, ScopedCanvasEdit } from "./creativeProduction";
 import { invoke } from "@tauri-apps/api/core";
 import { assertWorkflowResponse, readWorkflowPayload, workflowCommand, workflowDiagnostic, workflowGrantToken, WorkflowNotDispatchedError } from "./workflowActionDraft";
 import { openProjectFromLibrary } from "./projectLibrary";
-import { checkedBundlePlan, PortableImportGrantError } from "./projectBundleImport";
+import { checkedBundlePlan, portableImportGrantSubject, PortableImportGrantError } from "./projectBundleImport";
 import type { ProjectionRevision } from "./projectMutation";
 import { graphUuid } from "./semanticGraph";
 import {
@@ -1065,8 +1065,10 @@ export async function importProjectBundle(
   // refreshes it, and the existing one-time grant is still required.
   requireBundleFingerprint(fingerprint);
   let grant: EffectGrantReceipt;
-  try { grant = await issueEffectGrant("import_local", null, path); }
-  catch (reason) { throw new PortableImportGrantError(reason); }
+  try {
+    const subject = await portableImportGrantSubject(path, fingerprint);
+    grant = await issueEffectGrant("import_local", null, subject);
+  } catch (reason) { throw new PortableImportGrantError(reason); }
   beforeDispatch();
   return invoke<ProjectionRevision>("import_project_bundle", {
     request: { path, fingerprint, effect_grant: grant.token },

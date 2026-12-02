@@ -5547,11 +5547,13 @@ async fn import_project_bundle(
     let worker = owner.worker_owner();
     let publisher = worker.clone();
     desktop_owner::spawn_blocking(worker, move || {
+        let subject =
+            effect_grants::portable_import_subject(&request.path, request.fingerprint.as_str())?;
         grants.consume(
             request.effect_grant,
             EffectKind::ImportLocal,
             EffectScope::unscoped_import(),
-            request.path.trim(),
+            &subject,
         )?;
         let source = absolute_bundle_path(&request.path)?;
         service

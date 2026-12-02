@@ -15,6 +15,7 @@ import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { isDeepStrictEqual } from "node:util";
 import type { Page } from "@playwright/test";
+import { portableImportGrantSubject } from "../../src/projectBundleImport.ts";
 import { isPortableImportSourceRefusal, type PortableImportSourceRefusal } from "../../src/projectBundleImportError.ts";
 import { decodeGraphMutationError, type GraphMutationError } from "../../src/semanticGraphMutationError.ts";
 import { decodeGraphContextFailure, type GraphContextFailure } from "../../src/semanticGraphContextFailure.ts";
@@ -1022,7 +1023,8 @@ export class ScopedChangeService {
 
   /** Use a caller's explicit inspection; never re-inspect inside an import. */
   async importBundle(path: string, fingerprint: string): Promise<Project> {
-    const grant = await this.grant("import_local", null, path);
+    const subject = await portableImportGrantSubject(path, fingerprint);
+    const grant = await this.grant("import_local", null, subject);
     const result = await this.invoke<ProjectionRevision>("import_project_bundle", {
       request: { path, fingerprint, effect_grant: grant.token },
     });

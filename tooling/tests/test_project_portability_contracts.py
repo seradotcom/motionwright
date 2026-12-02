@@ -56,7 +56,7 @@ class PortabilityContractTests(unittest.TestCase):
             "import_project_bundle": ".import_project_bundle_inspected_checked(",
             "bootstrap": "project_library::bootstrap_project(",
             "list_projects": "project_library::list_projects(",
-            "open_project": "project_library::open_project(",
+            "open_project": "project_library::open_requested_project(",
             "create_project": "project_library::create_project(",
             "recover_project_creation": "project_library::recover_project_creation(",
             "project_history": ".history(",

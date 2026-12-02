@@ -64,8 +64,10 @@ grant permission, prove native consent or identify an earlier import operation.
 
 A caller must retain the stamp and fingerprint actually presented for review.
 Loading a new stamp or inspecting again immediately before dispatch changes the
-input being approved. The original input must reach the effect boundary, along
-with the real caller authorization required by that boundary.
+input being approved. Studio requests the single-use desktop import grant for
+the selected path and exact inspected fingerprint together. Desktop derives the
+same subject from the import request before it reads the selected source. A new
+inspection with a different fingerprint needs its own grant.
 
 The existing export and bundle APIs retain their signatures for compatibility.
 Callers that need a reviewed-input guarantee must use the new methods. The

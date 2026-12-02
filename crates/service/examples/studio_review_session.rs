@@ -526,11 +526,15 @@ impl Session {
             "apply_change" => self.apply_change(args),
             "import_project_bundle" => {
                 let request: ImportBundleRequest = request(args)?;
+                let subject = effect_grants::portable_import_subject(
+                    &request.path,
+                    request.fingerprint.as_str(),
+                )?;
                 self.grants.consume(
                     request.effect_grant,
                     EffectKind::ImportLocal,
                     EffectScope::unscoped_import(),
-                    request.path.trim(),
+                    &subject,
                 )?;
                 let source = absolute_bundle_path(&request.path)?;
                 encoded(
