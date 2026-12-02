@@ -292,13 +292,19 @@ pub(super) fn discovery_inventory(
         .map_err(storage_error)?;
     let mut decoded = BTreeMap::<String, DecodedHint>::new();
     let mut muxes = BTreeMap::<String, MuxHint>::new();
+    let mut unresolved = HashSet::new();
     visit_history(service, project_id, true, |row| {
         if row.generation != expected.generation || row.revision != expected.revision {
             return Ok(());
         }
-        // The traversal is newest first. A later failure/UNKNOWN/dispatch
-        // must suppress a former completed row for the same original key.
-        if row.command == MEASURE_COMMAND && row.request_id.ends_with(":measure-decoded") {
+        let decoded_measurement =
+            row.command == MEASURE_COMMAND && row.request_id.ends_with(":measure-decoded");
+        if (decoded_measurement || row.command == MUX_COMMAND) && row.stage == "outcome_unknown" {
+            unresolved.insert(row.request_id.clone());
+        }
+        // Discovery uses the latest row but preserves uncertainty from any
+        // earlier row of the same atomic request.
+        if decoded_measurement {
             if let std::collections::btree_map::Entry::Vacant(entry) =
                 decoded.entry(row.request_id.clone())
             {
@@ -352,7 +358,7 @@ pub(super) fn discovery_inventory(
         if context.deliverable_id != deliverable_id {
             continue;
         }
-        if !decoded.completed {
+        if !decoded.completed || unresolved.contains(&request_id) {
             unavailable_count += 1;
             continue;
         }
@@ -364,7 +370,7 @@ pub(super) fn discovery_inventory(
             unavailable_count += 1;
             continue;
         };
-        if !parent.completed {
+        if !parent.completed || unresolved.contains(&mux_key) {
             unavailable_count += 1;
             continue;
         }
