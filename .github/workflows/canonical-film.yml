@@ -188,7 +188,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: candidate
-          ref: 533945d81d92fef1a09b9afb7b954c874dfa0856
+          ref: 4fb268dae8b1f38f5639d9e3976b553b134af3a3
           persist-credentials: false
       - name: Validate the admitted source and readback method
         env:
@@ -231,28 +231,28 @@ jobs:
                   capture_output=True, timeout=30, check=True,
               ).stdout)
 
-          source = "533945d81d92fef1a09b9afb7b954c874dfa0856"
-          run = metadata("runs/46842416226")
+          source = "4fb268dae8b1f38f5639d9e3976b553b134af3a3"
+          run = metadata("runs/46861607581")
           if (run["id"], run["run_attempt"], run["head_sha"], run["head_branch"], run["event"],
               run["conclusion"], run["path"]) != (
-                  46842416226, 1, source, "integrate/phase1-final-composition-20261027",
+                  46861607581, 1, source, "integrate/phase1-final-composition-20261027",
                   "workflow_dispatch", "success", ".github/workflows/package-candidate.yml"):
               raise SystemExit("The original retaining run did not match")
-          job = metadata("jobs/143326773633")
+          job = metadata("jobs/143392838208")
           if (job["id"], job["run_id"], job["name"], job["conclusion"]) != (
-                  143326773633, 46842416226, "linux", "success"):
+                  143392838208, 46861607581, "linux", "success"):
               raise SystemExit("The exact Linux package job did not succeed")
-          artifact = metadata("artifacts/15585667489")
+          artifact = metadata("artifacts/15595149130")
           if (artifact["id"], artifact["name"], artifact["expired"], artifact["size_in_bytes"],
               artifact["digest"], artifact["workflow_run"]["id"], artifact["workflow_run"]["head_sha"]) != (
-                  15585667489, "motionwright-linux-candidate", False, 215469416,
-                  "sha256:62ebc1dafbe5bf336c9e7ee3895090fb15584b0e3859062e5673fc8fa1c094b1",
-                  46842416226, source):
+                  15595149130, "motionwright-linux-candidate", False, 215506390,
+                  "sha256:c2bc1c156cd5a1c56901975e177c473f36786b5a1247634596c460f437856795",
+                  46861607581, source):
               raise SystemExit("The retained artifact metadata did not match")
           archive = Path(os.environ["RUNNER_TEMP"]) / "original-localized-variant-candidate.zip"
           with archive.open("xb") as stream:
               subprocess.run(
-                  ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/15585667489/zip"],
+                  ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/15595149130/zip"],
                   stdout=stream, timeout=180, check=True,
               )
           PY_ARTIFACT
@@ -361,13 +361,27 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-atspi-2.0 at-spi2-core libatk-adaptor libglib2.0-bin xvfb dbus-x11 x11-utils xauth xdotool
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Bundle only the synthetic voice control with locked React
+        shell: bash
+        run: |
+          set -euo pipefail
+          scope="$RUNNER_TEMP/synthetic-path-input-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 "$scope" "$scope/profile-controls"
+          npm ci --prefix apps/studio --ignore-scripts --no-audit --no-fund
+          NODE_PATH="$GITHUB_WORKSPACE/apps/studio/node_modules" \
+            apps/studio/node_modules/.bin/esbuild tooling/controlled_variant_voice.tsx \
+            --bundle --platform=browser --target=es2020 --format=iife --minify \
+            --define:process.env.NODE_ENV='"production"' --outfile="$scope/controlled-input.js"
       - name: Verify profile identities and one controlled fixture selection
         timeout-minutes: 2
         shell: bash
         run: |
           set -euo pipefail
           scope="$RUNNER_TEMP/synthetic-path-input-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          mkdir -m 700 "$scope" "$scope/profile-controls"
           timeout -k 5s 65s xvfb-run -a -s "-screen 0 1440x940x24" dbus-run-session -- \
             /usr/bin/python3 -B -E -s "$GITHUB_WORKSPACE/tooling/ci_linux_variant_path_input.py" \
               --case profile-controls --directory "$scope/profile-controls"
