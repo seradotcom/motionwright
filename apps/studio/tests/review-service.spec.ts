@@ -323,6 +323,30 @@ test("an actual saved alternative retains raw rationale and records only an open
     expect(saved.production_design).toEqual(baseline.production_design);
     expect((await service.history(baseline.id, baseline.revision)).map(event => event.change.type)).toEqual(["add_review"]);
     await restart(saved);
+
+    const technical = page.locator(".review-entry").filter({
+      has: page.getByText("Technical evidence", { exact: true }),
+    });
+    await expect(technical.getByText("UNKNOWN", { exact: true })).toBeVisible();
+    await page.getByLabel("Creative alternative branch", { exact: true }).selectOption(alternativeId);
+    await button(page, "Positive study").click();
+    const rationale = "This saved alternative explains the objective with excellent narrative clarity.";
+    await field.fill(rationale);
+    await button(page, "Record manual positive observation").click();
+    await revision(page, saved.revision + 1);
+    const praised = await observe("favorable creative review with no attached technical readback");
+    const positive = praised.reviews.filter(item => !saved.reviews.some(prior => prior.id === item.id));
+    expect(positive).toHaveLength(1);
+    expect(positive[0]).toMatchObject({ kind: "creative", status: "open", resolution: null });
+    expect(positive[0].body).toContain("MANUAL POSITIVE CREATIVE ALTERNATIVE REVIEW");
+    expect(positive[0].body).toContain(rationale);
+    expect(praised.production_design).toEqual(saved.production_design);
+    expect(applies(service)).toHaveLength(applyCount + 2);
+    expect((await service.history(baseline.id, baseline.revision)).map(event => event.change.type))
+      .toEqual(["add_review", "add_review"]);
+    await restart(praised);
+    await expect(technical.getByText("UNKNOWN", { exact: true })).toBeVisible();
+    await expect(technical.getByText("PASS", { exact: true })).toHaveCount(0);
   });
 });
 
