@@ -3105,6 +3105,18 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const merged = mergeBranchState(sourceWorkspace.base_state, target, sourceWorkspace.current_state);
       assertSceneTimingUnlocked(next, merged.scenes);
       assertAudioMergeUnlocked(next, target.audio, merged.audio);
+      const resource = projectResource(next);
+      if (!branchStateEqual(target.visual_language, merged.visual_language)) {
+        assertUnlocked(next, resource, ["style"]);
+      }
+      const beforeDesign = target.production_design;
+      const afterDesign = merged.production_design;
+      if (!branchStateEqual(beforeDesign?.brand_profile ?? null, afterDesign?.brand_profile ?? null)
+          || !branchStateEqual(beforeDesign?.brand_exceptions ?? [], afterDesign?.brand_exceptions ?? [])
+          || !branchStateEqual(beforeDesign?.taste_profile ?? null, afterDesign?.taste_profile ?? null)
+          || !branchStateEqual(beforeDesign?.project_decisions ?? [], afterDesign?.project_decisions ?? [])) {
+        assertUnlocked(next, resource, ["content"]);
+      }
       const mergedScenes = new Map(merged.scenes.map(scene => [scene.id, scene]));
       const forkCapsules = sourceWorkspace.base_state.production_design?.capsules ?? [];
       for (const before of target.scenes) {

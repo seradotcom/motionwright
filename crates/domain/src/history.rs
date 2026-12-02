@@ -718,6 +718,19 @@ impl Project {
                 })?;
                 self.ensure_scene_timing_unlocked(&merged.scenes)?;
                 self.ensure_merge_preserves_audio_locks(&target.audio, &merged.audio)?;
+                let project_resource = self.resource_key();
+                if target.visual_language != merged.visual_language {
+                    self.ensure_unlocked(&project_resource, &[LockKind::Style])?;
+                }
+                let before_design = &target.production_design;
+                let after_design = &merged.production_design;
+                if before_design.brand_profile != after_design.brand_profile
+                    || before_design.brand_exceptions != after_design.brand_exceptions
+                    || before_design.taste_profile != after_design.taste_profile
+                    || before_design.project_decisions != after_design.project_decisions
+                {
+                    self.ensure_unlocked(&project_resource, &[LockKind::Content])?;
+                }
                 let merged_scenes: BTreeMap<_, _> = merged
                     .scenes
                     .iter()
