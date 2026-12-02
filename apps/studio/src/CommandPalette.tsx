@@ -38,6 +38,7 @@ export default function CommandPalette({ commands, onClose }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
+  const guideRef = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLElement | null>(null);
   const restoreOrigin = useRef(true);
   const labelId = useId();
@@ -49,7 +50,10 @@ export default function CommandPalette({ commands, onClose }: Props) {
     () => GROUPS.flatMap((group) => matches.filter((command) => command.group === group)),
     [matches],
   );
-  const currentIndex = Math.min(selectedIndex, Math.max(filtered.length - 1, 0));
+  const selected = filtered[selectedIndex];
+  const currentIndex = selected && !selected.disabled
+    ? selectedIndex
+    : filtered.findIndex((command) => !command.disabled);
   const activeCommand = filtered[currentIndex];
   const optionId = (id: string) => listId + "-" + id;
 
@@ -64,7 +68,7 @@ export default function CommandPalette({ commands, onClose }: Props) {
   }, []);
 
   useEffect(() => {
-    if (!showGuide) inputRef.current?.focus();
+    (showGuide ? guideRef.current : inputRef.current)?.focus();
   }, [showGuide]);
 
   function run(command: EditorCommand | undefined) {
@@ -75,7 +79,7 @@ export default function CommandPalette({ commands, onClose }: Props) {
   }
 
   function moveSelection(direction: 1 | -1) {
-    if (filtered.length === 0) return;
+    if (currentIndex < 0) return;
     let index = currentIndex;
     for (let offset = 0; offset < filtered.length; offset += 1) {
       index = (index + direction + filtered.length) % filtered.length;
@@ -89,23 +93,26 @@ export default function CommandPalette({ commands, onClose }: Props) {
   }
 
   function onSearchKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       moveSelection(event.key === "ArrowDown" ? 1 : -1);
-    } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+    } else if (event.key === "Enter") {
       event.preventDefault();
       run(activeCommand);
     }
   }
 
   function onDialogKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       onClose();
     }
     if (event.key !== "Tab" || !dialogRef.current) return;
-    const candidates = [...dialogRef.current.querySelectorAll<HTMLElement>("input, button:not(:disabled)")];
+    const candidates = [...dialogRef.current.querySelectorAll<HTMLElement>("input, button:not(:disabled), [tabindex=\"0\"]")]
+      .filter((element) => element.tabIndex >= 0);
     const first = candidates[0];
     const last = candidates[candidates.length - 1];
     if (!first || !last) return;
@@ -141,7 +148,7 @@ export default function CommandPalette({ commands, onClose }: Props) {
         </header>
 
         {showGuide ? (
-          <div className="command-palette-guide" aria-label="Keyboard shortcut reference">
+          <div className="command-palette-guide" role="region" aria-label="Keyboard shortcut reference" ref={guideRef} tabIndex={0}>
             <p>Shortcuts operate on the current editor view. They never approve a render or commit a creative revision.</p>
             <dl>
               {HOTKEYS.map(([hotkey, meaning]) => (
@@ -176,7 +183,10 @@ export default function CommandPalette({ commands, onClose }: Props) {
               />
               <span className="command-palette-count">{filtered.length} commands</span>
             </div>
-            <div className="command-palette-results" ref={resultsRef} id={listId} role="listbox" aria-label="Editor commands">
+            {filtered.length > 0 && !activeCommand && <p className="command-palette-unavailable" role="status">
+              Matching commands are unavailable in this view.
+            </p>}
+            <div className="command-palette-results" ref={resultsRef} id={listId} role="listbox" aria-label="Editor commands" tabIndex={-1}>
               {filtered.length === 0 ? (
                 <div className="command-palette-empty" role="status">
                   <Search size={20} aria-hidden="true" />
@@ -198,11 +208,12 @@ export default function CommandPalette({ commands, onClose }: Props) {
                           id={optionId(command.id)}
                           type="button"
                           role="option"
+                          tabIndex={-1}
                           aria-selected={index === currentIndex}
                           disabled={command.disabled}
                           data-active={index === currentIndex ? "true" : undefined}
                           className="command-palette-option"
-                          onMouseMove={() => { if (index !== currentIndex) setSelectedIndex(index); }}
+                          onMouseMove={() => { if (!command.disabled && index !== currentIndex) setSelectedIndex(index); }}
                           onClick={() => run(command)}
                         >
                           <Icon size={16} aria-hidden="true" />

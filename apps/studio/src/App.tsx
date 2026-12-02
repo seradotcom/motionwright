@@ -3486,14 +3486,14 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (libraryOpen || !project || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (libraryOpen || !project || event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector("dialog[open]")) return;
       if (isPaletteShortcut(event)) {
         event.preventDefault();
         event.stopPropagation();
         setPaletteOpen((open) => !open);
         return;
       }
-      if (paletteOpen || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      if (paletteOpen || event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (
         target &&
@@ -4878,13 +4878,15 @@ export default function App() {
     },
     {
       id: "change-files", group: "Navigate", label: "Change files",
-      description: "Open the change file dialog for the selection", keywords: "proposal open paste import json",
+      description: selectedScene?.nodes.length ? "Open the change file dialog for the selection" : "Select a scene with objects to open change files",
+      keywords: "proposal open paste import json",
       icon: FileText, movesFocus: true, disabled: !selectedScene?.nodes.length,
       run: origin => openChangeFiles(origin ?? editorShellRef.current?.querySelector<HTMLElement>(".quick-command-trigger") ?? null),
     },
     {
       id: "prepare-render", group: "Navigate", label: "Prepare render",
-      description: "Open Render for the current output profile", keywords: "deliver film production preflight",
+      description: selectedProfile ? "Open Render for the current output profile" : "Create an output profile in Deliver first",
+      keywords: "deliver film production preflight",
       icon: FileOutput, movesFocus: true, disabled: !selectedProfile,
       run: () => {
         const currentDeliveryId = workspace === "Deliver"
