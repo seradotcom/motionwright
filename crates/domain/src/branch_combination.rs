@@ -248,9 +248,15 @@ impl Project {
                 }),
                 BranchCombinationField::Motion => {
                     structural |= before.keyframes != after.keyframes;
-                    // Replace the chosen motion schedule, including removals. Do not
-                    // append a donor's keys on top of unrelated existing animation.
-                    for key in &before.keyframes {
+                    // Match the donor schedule without editing identical keys.
+                    // The ordinary changes still enforce locks on every removed,
+                    // added or replaced slot.
+                    for key in before.keyframes.iter().filter(|key| {
+                        !after
+                            .keyframes
+                            .iter()
+                            .any(|donor| donor.at == key.at && donor.property == key.property)
+                    }) {
                         changes.push(Change::RemoveCanvasKeyframe {
                             scene_id: source.id,
                             node_id: before.id,
@@ -258,7 +264,11 @@ impl Project {
                             property: key.property,
                         });
                     }
-                    for key in &after.keyframes {
+                    for key in after
+                        .keyframes
+                        .iter()
+                        .filter(|key| !before.keyframes.contains(key))
+                    {
                         changes.push(Change::SetCanvasKeyframe {
                             scene_id: source.id,
                             node_id: before.id,
