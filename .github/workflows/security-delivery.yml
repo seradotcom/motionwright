@@ -115,7 +115,7 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, static-group, static-alignment, static-layout, follow, follow-ui, static-rotation, creative-batch, audio-cut, native-preview-blend, delivery-hero, measured-comparison, series-silence, camera-craft, source-boards, source-boards-ui, asset-media, camera-spatial, project-compatibility, runtime-profiles, code-experiment, motion-cancel, concept-continuity, claim-retirement, claim-review-replacement, historical-master-review, narrative-causality]
+        options: [all, static-group, static-alignment, static-layout, follow, follow-ui, static-rotation, creative-batch, audio-cut, native-preview-blend, delivery-hero, measured-comparison, series-silence, camera-craft, source-boards, source-boards-ui, asset-media, camera-spatial, project-compatibility, runtime-profiles, code-experiment, motion-cancel, concept-continuity, claim-retirement, claim-review-replacement, historical-master-review, narrative-causality, audience-plans]
       interchange_case:
         description: One original Studio flow for native-otio-real-media; no other suites
         type: choice
@@ -927,6 +927,24 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-storage --lib "$storage_case" -- --exact --test-threads=1 2>&1 | tee "$log"
           grep -F "test $storage_case ... ok" "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+      - name: Scene reorder custody and audience plan branches
+        if: inputs.first_use_case == 'audience-plans'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/audience-plans-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          reorder=reorder_preserves_rational_gaps_and_unchanged_locked_neighbors
+          cargo test --locked --jobs 2 -p motionwright-domain --test scene_timing_authority 2>&1 | tee "$log"
+          grep -F "test $reorder ... ok" "$log"
+          grep -F '10 passed; 0 failed; 0 ignored;' "$log"
+          plan=audience_adaptation_keeps_original_plan_objective_and_approval_in_its_branch
+          cargo test --locked --jobs 2 -p motionwright-domain --test production_design "$plan" -- --exact --test-threads=1 2>&1 | tee "$log"
+          grep -F "test $plan ... ok" "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          authority=persisted_aesthetic_approval_never_issues_or_converts_external_effect_grants
+          cargo test --locked --jobs 2 -p motionwright-native --test creative_approval_authority "$authority" -- --exact --test-threads=1 2>&1 | tee "$log"
+          grep -F "test $authority ... ok" "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
       - name: Build the exact-source StudioService test transport
         run: cargo build --locked --jobs 2 -p motionwright-service --example studio_review_session
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -996,6 +1014,9 @@ jobs:
             narrative-causality)
               specs=(tests/narrative-editing-service.spec.ts tests/caption-continuity-service.spec.ts)
               selected_cases='actual editorial reorder preserves UUIDs, unaffected relationships and scenes through closed SQLite reopen$|a saved cut with a reversed protected premise keeps review but blocks production$' ;;
+            audience-plans)
+              specs=(tests/production-design-service.spec.ts)
+              selected_cases='Production plan raw drafts, claim references and content-bound approval survive actual App navigation and SQLite restart$' ;;
             source-boards-ui)
               specs=(tests/source-board-service.spec.ts)
               selected_cases='.' ;;
@@ -1040,7 +1061,7 @@ jobs:
           result = json.loads(Path(os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]).read_text(encoding="utf-8"))
           stats = result["stats"]
           selection = os.environ["MOTIONWRIGHT_FIRST_USE_CASE"]
-          expected = {"all": 14, "static-group": 1, "static-alignment": 1, "static-layout": 2, "follow": 1, "follow-ui": 1, "static-rotation": 2, "creative-batch": 25, "audio-cut": 5, "native-preview-blend": 2, "delivery-hero": 7, "measured-comparison": 4, "series-silence": 5, "camera-craft": 13, "source-boards": 5, "source-boards-ui": 1, "asset-media": 3, "camera-spatial": 6, "concept-continuity": 1, "claim-retirement": 1, "claim-review-replacement": 1, "narrative-causality": 2}[selection]
+          expected = {"all": 14, "static-group": 1, "static-alignment": 1, "static-layout": 2, "follow": 1, "follow-ui": 1, "static-rotation": 2, "creative-batch": 25, "audio-cut": 5, "native-preview-blend": 2, "delivery-hero": 7, "measured-comparison": 4, "series-silence": 5, "camera-craft": 13, "source-boards": 5, "source-boards-ui": 1, "asset-media": 3, "camera-spatial": 6, "concept-continuity": 1, "claim-retirement": 1, "claim-review-replacement": 1, "narrative-causality": 2, "audience-plans": 1}[selection]
           assert stats["expected"] == expected, stats
           assert all(stats.get(key, 0) == 0 for key in ("unexpected","flaky","skipped")), stats
           if selection == "asset-media":
