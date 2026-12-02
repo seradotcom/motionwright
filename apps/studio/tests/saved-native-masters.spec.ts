@@ -58,9 +58,14 @@ test("a saved original is discovered and decoded without an audio measurement or
   expect(request).toEqual({project_id:current.projectId,generation:current.generation,revision:current.revision,
     deliverable_id:current.deliverableId,mux_receipt_id:receipt,expected_master_sha256:sha});
   const player = review.getByRole("region",{name:"Native master playback review",exact:true});
+  await expect(review.getByText("Project revision",{exact:true})).toHaveCount(1);
+  await expect(player.getByText("H.264/AAC",{exact:true})).toBeVisible();
+  await expect(player.getByText(/Original master from source/)).toHaveCount(0);
+  await expect(player.getByText(/Recovered for review/)).toHaveCount(0);
   const retry = player.getByRole("button",{name:"Retry readback",exact:true});
   await resolve(page,2,descriptor(current,"f".repeat(64),bytes.length));
   await expect(player.getByRole("alert")).toContainText("Native MP4 review unavailable");
+  await expect(player.getByText(/Recovered for review/)).toHaveCount(0);
   await retry.press("Enter");
   await expect(retry).toBeFocused();
   await expect(retry).toHaveAttribute("aria-disabled","true");

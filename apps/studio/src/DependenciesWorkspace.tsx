@@ -31,6 +31,8 @@ const fileVerificationCopy = {
   idle: { title: "Not checked", note: "Check the local copy against the saved file." },
   browser: { title: "Desktop check required", note: "Open Studio Desktop to verify this local file." },
   error: "Could not check this file",
+  errorNote: "Try again to read the same saved file.",
+  diagnostic: "Reader error",
   details: "Verification details",
   digest: "Saved SHA-256",
   type: "File type",
@@ -224,7 +226,7 @@ export default function DependenciesWorkspace({
           </header>
           {error ? <div className="dependency-file-result" data-tone="problem" role="alert">
             <TriangleAlert size={17} aria-hidden="true" />
-            <div><strong>{copy.error}</strong><p>{error}</p></div>
+            <div><strong>{copy.error}</strong><p>{copy.errorNote}</p></div>
           </div> : <div className="dependency-file-result" data-tone={tone} role="status" aria-atomic="true">
             <StatusIcon size={17} aria-hidden="true" />
             <div><strong>{state.title}</strong><p>{state.note}</p></div>
@@ -240,6 +242,7 @@ export default function DependenciesWorkspace({
               <div><dt>{copy.type}</dt><dd>{focusedAsset.media_type}</dd></div>
               {result?.size_bytes != null && <div><dt>{copy.size}</dt><dd>{copy.bytes(result.size_bytes)}</dd></div>}
               {focusedAsset.content_sha256 && <div><dt>{copy.digest}</dt><dd><code>{focusedAsset.content_sha256}</code></dd></div>}
+              {error && <div><dt>{copy.diagnostic}</dt><dd>{error}</dd></div>}
             </dl>
           </details>
         </section>

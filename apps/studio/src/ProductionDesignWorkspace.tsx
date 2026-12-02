@@ -1409,6 +1409,9 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   const activeArea = browse ?? selectedArea.id;
   const toolArea = productionToolGroups.find(group => group.id === activeArea) ?? selectedArea;
   const selectedToolName = selectedArea.tools.find(([id]) => id === tab)?.[1];
+  const browsingOtherArea = activeArea !== selectedArea.id;
+  const compactToolDescription = useId();
+  const currentTool = <><span>{productionNavigationCopy.currentTool}</span>{" "}<strong>{selectedToolName}</strong></>;
   const setTab = (next: ProductionTool) => {
     setBrowse(null);
     setActiveTool(next);
@@ -1572,9 +1575,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
             </div>
           </div>;
         })}
-        {activeArea !== selectedArea.id && <div className="production-visible-tool">
-          <span>{productionNavigationCopy.currentTool}</span><strong>{selectedToolName}</strong>
-        </div>}
+        {browsingOtherArea && <div className="production-visible-tool">{currentTool}</div>}
       </nav>
       <div className="production-tool-select">
         <label>
@@ -1589,15 +1590,17 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
         </label>
         <label>
           <span>{productionNavigationCopy.tool}</span>
-          <select aria-label={productionNavigationCopy.toolLabel} value={activeArea === selectedArea.id ? tab : ""}
+          <select aria-label={productionNavigationCopy.toolLabel} value={browsingOtherArea ? "" : tab}
+            aria-describedby={browsingOtherArea ? compactToolDescription : undefined}
             onChange={event => {
               const tool = toolArea.tools.find(([id]) => id === event.target.value);
               if (tool) selectTool(tool[0]);
             }}>
-            {activeArea !== selectedArea.id && <option value="" disabled>{productionNavigationCopy.chooseTool}</option>}
+            {browsingOtherArea && <option value="" disabled>{productionNavigationCopy.chooseTool}</option>}
             {toolArea.tools.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
+        {browsingOtherArea && <div className="production-visible-tool" id={compactToolDescription}>{currentTool}</div>}
       </div>
       <div className="production-tool-content">
         {tab !== "library" && catalogChoice && props.craftContext &&

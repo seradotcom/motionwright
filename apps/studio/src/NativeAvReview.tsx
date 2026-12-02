@@ -183,8 +183,8 @@ export default function NativeAvReview({
     <div className={"native-av-review" + (embedded ? " in-program" : "")}
       role="region" aria-label="Native master playback review">
       <div className="native-av-review-header">
-        <strong>Native H.264/AAC review</strong>
-        <span>Original master from source r{project.revision}.{reviewOnly ? " Review only; export unavailable." : ""}</span>
+        <strong>{muxReceiptHint ? "H.264/AAC" : "Native H.264/AAC review"}</strong>
+        {!muxReceiptHint && <span>Original master from source r{project.revision}.{reviewOnly ? " Review only; export unavailable." : ""}</span>}
       </div>
       <div className="native-av-review-body">
         <div className={showReadProgress ? "native-av-review-state" : "sr-only"}
@@ -280,7 +280,9 @@ export default function NativeAvReview({
         {metadata && <span>{metadata}</span>}
         {reviewOnly && <strong className="native-av-caption-warning">Caption playback needs verification. Export remains blocked.</strong>}
         <span>{receiptHint || muxReceiptHint
-          ? "Recovered for review. Export requires fresh permission."
+          ? playback.kind === "ready" && metadata !== null
+            ? "Recovered for review. Export requires fresh permission."
+            : "Export requires fresh permission."
           : embedded
           ? "Playback follows the editor when you seek."
           : "Playback has its own clock."}</span>

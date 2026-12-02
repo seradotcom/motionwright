@@ -41,6 +41,8 @@ test("Capture source panel requires imported original evidence and never invents
   const tool = page.getByRole("combobox", { name: "Production tool", exact: true });
   await expect(area).toHaveValue("plan");
   await expect(tool).toHaveValue("");
+  await expect(tool).toHaveAccessibleDescription("Current tool Capture sources");
+  await expect(page.locator(".production-tool-select").getByText("Current tool", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 720 });
   await expect.poll(async () => (await area.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await expect.poll(async () => (await tool.boundingBox())?.height).toBeGreaterThanOrEqual(44);
@@ -51,6 +53,7 @@ test("Capture source panel requires imported original evidence and never invents
   await expect.poll(async () => (await tool.boundingBox())!.width > (await area.boundingBox())!.width).toBe(true);
   await area.selectOption({ label: "Sources" });
   await expect(tool).toHaveValue("captures");
+  await expect(tool).not.toHaveAttribute("aria-describedby");
   await area.selectOption({ label: "Plan" });
   await expect(tool).toHaveValue("");
   await expect(claim).toHaveValue(draft);

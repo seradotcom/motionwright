@@ -52,10 +52,16 @@ test("Dependencies shows bounded integrity results and keeps saved references di
       approval: null,
     },
   };
-  await page.addInitScript((initial) => {
+  const readerError = "The local integrity reader closed before returning the file.";
+  let finishRead: (() => void) | undefined;
+  await page.exposeFunction("__FINISH_FILE_CHECK__", () => new Promise<void>(resolve => {
+    finishRead = resolve;
+  }));
+  await page.addInitScript(({ initial, readerError }) => {
     const app = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
       __ASSET_INSPECTIONS__: Array<Record<string, unknown>>;
+      __FINISH_FILE_CHECK__: () => Promise<void>;
     };
     let project = structuredClone(initial.project);
     let titleEditSubject: string | null = null;
@@ -81,6 +87,11 @@ test("Dependencies shows bounded integrity results and keeps saved references di
           throw new Error("Project revision changed during asset verification");
         }
         const offset = request.offset ?? 0;
+        if (offset === 9 && request.limit === 1) {
+          const checkCount = app.__ASSET_INSPECTIONS__.filter(item => item.offset === 9 && item.limit === 1).length;
+          if (checkCount === 1) throw new Error(readerError);
+          await app.__FINISH_FILE_CHECK__();
+        }
         const end = Math.min(project.assets.length, offset + request.limit);
         return {
           project_id: request.project_id,
@@ -125,7 +136,7 @@ test("Dependencies shows bounded integrity results and keeps saved references di
       }
       throw new Error("Unexpected synthetic operation: " + command);
     } };
-  }, boot);
+  }, { initial: boot, readerError });
 
   await page.goto("/");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -196,10 +207,30 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   const checkFile = focusedAudit.getByRole("button", { name: "Check this file" });
   await expect(checkFile).toBeVisible();
   await checkFile.press("Enter");
+  const warning = focusedAudit.getByRole("alert");
+  await expect(warning).toContainText("Could not check this file");
+  await expect(warning).toContainText("Try again to read the same saved file.");
+  await expect(warning).not.toContainText(readerError);
+  const retry = focusedAudit.getByRole("button", { name: "Try again", exact: true });
+  await expect(retry).toBeFocused();
+  const details = focusedAudit.getByText("Verification details", { exact: true });
+  const diagnostic = focusedAudit.getByText(readerError, { exact: true });
+  await expect(diagnostic).not.toBeVisible();
+  await page.screenshot({ path: info.outputPath("focused-asset-integrity-retry-390.png") });
+  await details.press("Enter");
+  await expect(diagnostic).toBeVisible();
+  await retry.press("Enter");
+  await expect.poll(() => typeof finishRead).toBe("function");
+  const checking = focusedAudit.getByRole("button", { name: "Checking…", exact: true });
+  await expect(checking).toBeFocused();
+  await expect(checking).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  finishRead!();
   await expect(focusedAudit.getByRole("status")).toContainText("Local file verified");
+  await expect(diagnostic).toHaveCount(0);
   await expect(focusedAudit.getByRole("status")).toContainText("Preview availability is separate");
   await expect(focusedAudit.getByRole("button", { name: "Check again" })).toBeFocused();
-  const details = focusedAudit.locator("summary");
+  await details.press("Enter");
   const digest = focusedAudit.getByText(boot.project.assets[9].content_sha256!, { exact: true });
   await expect(digest).not.toBeVisible();
   await details.press("Enter");
@@ -266,7 +297,7 @@ test("Dependencies shows bounded integrity results and keeps saved references di
   const requests = await page.evaluate(() => (
     window as unknown as { __ASSET_INSPECTIONS__: Array<Record<string, unknown>> }
   ).__ASSET_INSPECTIONS__);
-  expect(requests.map(({ offset, limit }) => [offset, limit])).toEqual([[9, 1], [null, 8], [8, 8]]);
+  expect(requests.map(({ offset, limit }) => [offset, limit])).toEqual([[9, 1], [9, 1], [null, 8], [8, 8]]);
   expect(requests.every((request) => request.project_id === boot.project.id
     && request.generation === boot.project.generation
     && request.revision === boot.project.revision

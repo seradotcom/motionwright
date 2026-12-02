@@ -13,7 +13,7 @@ const savedMasterCopyEn = {
   review: "Review saved MP4",
   close: "Close MP4 review",
   outputProfile: "Output profile",
-  checkedRevision: "Checked revision",
+  projectRevision: "Project revision",
 } as const;
 
 function revealControl(target: HTMLElement | null) {
@@ -132,7 +132,7 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
       </div>
       <dl className="saved-master-review-scope">
         {profile&&<div><dt>{savedMasterCopyEn.outputProfile}</dt><dd><bdi>{profile.name}</bdi></dd></div>}
-        <div><dt>{savedMasterCopyEn.checkedRevision}</dt><dd>r{project.revision}</dd></div>
+        <div><dt>{savedMasterCopyEn.projectRevision}</dt><dd>r{project.revision}</dd></div>
       </dl>
       <NativeAvReview project={project} muxReceiptHint={hint} deliverableId={deliverableId}
         masterSha256={hint.master_sha256}
