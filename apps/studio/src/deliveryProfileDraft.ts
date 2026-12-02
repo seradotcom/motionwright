@@ -85,6 +85,7 @@ import { deliveryAuthoringLock } from "./deliveryFamily";
 import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
 import { assertProtectedNarrativeCut } from "./narrativeEditing";
+import { localizedVoiceConflict } from "./localizedVoice";
 import type { Change, DeliverableProfile, Project, ProjectEvent } from "./types";
 
 const profileFields = [
@@ -989,6 +990,8 @@ export function useProfileMetadataDraft(
       if (actor.busy || !sameProjectRevision(actor.project, state.project)) throw new Error("The current project operation changed. Review the current profile before saving.");
       proposed = proposedProfileMetadata(state.profile, state.draft);
       assertProtectedNarrativeCut(state.project.narrative, proposed.included_scene_ids);
+      const voiceConflict = localizedVoiceConflict(state.project, proposed);
+      if (voiceConflict) throw new Error(voiceConflict.detail);
       sent = submitProfileMetadata(state.draft, state.profile, state.project.revision, originalId);
     } catch (failure) { report(String(failure)); return; }
     const unsent = state.draft;

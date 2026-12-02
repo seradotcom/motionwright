@@ -5,6 +5,7 @@ import { MAX_BINARY_REVIEW_BYTES, parseNativeAvPlayback, verifiedNativeReviewByt
 import { applyDeliverySettingPropagation, assertDeliveryProfileUnlocked } from "./deliveryFamily";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
 import { assertProtectedNarrativeCut } from "./narrativeEditing";
+import { localizedVoiceConflict } from "./localizedVoice";
 import { requiresRendererFidelityReview } from "./rendererFidelityReview";
 import type { NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse } from "./types";
 import { validateTranscriptEmphasis } from "./transcriptEmphasis";
@@ -2646,26 +2647,11 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         throw new Error("deliverable parent profile does not exist");
       }
       if (parent && profile.language !== parent.language) {
-        if (parent.voice_track_id && profile.voice_track_id === parent.voice_track_id) {
-          throw new Error("localized deliverable cannot reuse the parent language voice track");
-        }
         if (textNodes.some((node) => !profile.text_overrides[node.id]?.trim())) {
           throw new Error("localized deliverable requires explicit text for every canvas text node in its cut");
         }
-        if (profile.timing_locked && parent.voice_track_id) {
-          if (!profile.voice_track_id) {
-            throw new Error("localized deliverable with locked timing requires an explicit locale voice track");
-          }
-          const parentVoice = next.audio.voice_tracks.find((track) => track.id === parent.voice_track_id);
-          const localizedVoice = next.audio.voice_tracks.find((track) => track.id === profile.voice_track_id);
-          if (!parentVoice || !localizedVoice) throw new Error("deliverable voice track does not exist");
-          if (
-            parentVoice.measured_duration.num !== localizedVoice.measured_duration.num ||
-            parentVoice.measured_duration.den !== localizedVoice.measured_duration.den
-          ) {
-            throw new Error("localized deliverable cannot keep source timing when measured voice duration changes; re-time the variant or disable timing lock");
-          }
-        }
+        const voiceConflict = localizedVoiceConflict(next, profile);
+        if (voiceConflict) throw new Error(voiceConflict.detail);
       }
       const lineage = new Map(next.deliverables.map((candidate) => [candidate.id, candidate]));
       lineage.set(profile.id, profile);

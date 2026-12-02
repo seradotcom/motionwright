@@ -15,8 +15,8 @@ const field = (page: Page, name: string) => page.getByLabel(name, { exact: true 
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const revision = (page: Page, value: number) => expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + value);
 
-function timingPcm() {
-  const rate = 48_000, frames = rate * 6, bytes = Buffer.alloc(44 + frames * 4);
+function timingPcm(seconds = 6) {
+  const rate = 48_000, frames = rate * seconds, bytes = Buffer.alloc(44 + frames * 4);
   bytes.write("RIFF"); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write("WAVEfmt ", 8); bytes.writeUInt32LE(16, 16);
   bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(2, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 4, 28);
   bytes.writeUInt16LE(4, 32); bytes.writeUInt16LE(16, 34); bytes.write("data", 36); bytes.writeUInt32LE(frames * 4, 40);
@@ -393,6 +393,109 @@ for (const target of [
     }
   });
 }
+
+test("localized square cut keeps its own caption source and resolves a changed voice duration before save", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const service = await ScopedChangeService.create({
+    databasePath: info.outputPath("source", "studio.sqlite3"), desktopInvokeFixture: true,
+  });
+  const observations: Record<string, unknown> = {};
+  try {
+    let project = (await service.fixtureBootstrap()).project;
+    const included = project.scenes[0], excluded = project.scenes[1];
+    const parentPath = info.outputPath("parent-clock.wav"), localePath = info.outputPath("locale-clock.wav");
+    const parentBytes = timingPcm(), localeBytes = timingPcm(12);
+    await writeFile(parentPath, parentBytes);
+    await writeFile(localePath, localeBytes);
+    project = await service.importVoice(project, parentPath, "Parent timing fixture");
+    const parentVoice = project.audio.voice_tracks.at(-1)!;
+    project = await service.importVoice(project, localePath, "Localized timing fixture");
+    const localeVoice = project.audio.voice_tracks.at(-1)!;
+    expect(parentVoice).toMatchObject({ source_sha256: hash(parentBytes), measured_duration: { num: "6", den: "1" } });
+    expect(localeVoice).toMatchObject({ source_sha256: hash(localeBytes), measured_duration: { num: "12", den: "1" } });
+    const cues = [
+      { voice: parentVoice.id, start: { num: "1", den: "5" }, end: { num: "4", den: "5" }, text: "Parent caption" },
+      { voice: localeVoice.id, start: { num: "1", den: "4" }, end: { num: "3", den: "4" }, text: "Texto de la variante" },
+      { voice: localeVoice.id, start: excluded.start,
+        end: { num: String(BigInt(excluded.start.num) * 4n + BigInt(excluded.start.den)), den: String(BigInt(excluded.start.den) * 4n) },
+        text: "Texto fuera del corte" },
+    ];
+    for (const { voice, ...cue } of cues) {
+      project = await service.apply(project, { type: "upsert_transcript_segment", segment: {
+        ...cue, id: randomUUID(), voice_track_id: voice, speaker: null, alignment: { kind: "manual" },
+      } });
+    }
+    const parent = { ...project.deliverables[0], language: "en-US", voice_track_id: parentVoice.id, captions: true,
+      caption_format: "web_vtt" as const, burn_in_captions: false };
+    project = await service.apply(project, { type: "upsert_deliverable", profile: parent });
+    await service.attachFixturePage(page, project.id);
+    await page.goto("/");
+    await revision(page, project.revision);
+    await button(page, "Deliver").click();
+    await page.locator('[data-profile-id="' + parent.id + '"]').click();
+    await button(page, "Derive selected").click();
+    await revision(page, project.revision + 1);
+    const beforeSave = await service.project(project.id);
+    const derived = beforeSave.deliverables.find(item => item.parent_profile_id === parent.id)!;
+    expect(derived.source_revision).toBe(project.revision);
+
+    await field(page, "Profile name").fill("Square localized cut");
+    await field(page, "Width").fill("1080");
+    await field(page, "Height").fill("1080");
+    await field(page, "Language / locale").fill("es-MX");
+    await page.getByRole("combobox", { name: "Voice take", exact: true }).selectOption(localeVoice.id);
+    const timingLock = page.getByRole("checkbox", { name: /^Lock source timing/ });
+    await expect(timingLock).toBeChecked();
+    await button(page, "Customize cut").click();
+    for (const scene of project.scenes.slice(1)) {
+      const row = page.locator(".variant-scene-row").filter({ has: page.getByText(scene.name, { exact: true }) });
+      await row.getByRole("checkbox", { name: "Include", exact: true }).uncheck();
+    }
+    for (const node of included.nodes.filter(item => item.kind === "text")) {
+      await field(page, "Delivery text for " + node.name + " in " + included.name)
+        .fill("Una explicación localizada con espacio para revisión editorial.");
+    }
+    const mutations = () => service.transcript.filter(entry => entry.direction === "request" && "command" in entry.payload
+      && ["issue_effect_grant", "apply_change"].includes(entry.payload.command)).length;
+    const beforeMutation = mutations();
+    await button(page, "Save profile").click();
+    const editor = page.getByRole("region", { name: "Output profile draft review" });
+    await expect(editor.getByRole("alert")).toContainText("cannot keep source timing when measured voice duration changes");
+    await expect(page.getByText("SAVE UNCONFIRMED", { exact: true })).toHaveCount(0);
+    expect(mutations()).toBe(beforeMutation);
+    expect(await service.project(project.id)).toEqual(beforeSave);
+    const continuity = page.getByRole("region", { name: "Narrative cut continuity review" });
+    await expect(continuity).toContainText("LOCALIZED VOICE DURATION CHANGED");
+
+    await timingLock.uncheck();
+    await button(page, "Save profile").click();
+    await revision(page, beforeSave.revision + 1);
+    const saved = await service.project(project.id);
+    const variant = saved.deliverables.find(item => item.id === derived.id)!;
+    expect(variant).toMatchObject({ name: "Square localized cut", width: 1080, height: 1080, language: "es-MX",
+      parent_profile_id: parent.id, source_revision: project.revision, included_scene_ids: [included.id],
+      voice_track_id: localeVoice.id, timing_locked: false, framing_strategy: "replan" });
+    expect(saved.deliverables.find(item => item.id === parent.id)).toEqual(parent);
+    expect(saved.audio).toEqual(beforeSave.audio);
+    const sidecarPath = info.outputPath("localized-square.vtt");
+    const receipt = await exportSidecar(service, saved, sidecarPath, variant.id);
+    const expected = "WEBVTT\n\n00:00:00.250 --> 00:00:00.750\nTexto de la variante\n\n";
+    expect(await readFile(sidecarPath, "utf8")).toBe(expected);
+    expect(receipt).toMatchObject({ profile_id: variant.id, sidecar_sha256: hash(Buffer.from(expected)), cue_count: 1 });
+    expect(await service.reopen(saved.id)).toEqual(saved);
+    await page.reload();
+    await revision(page, saved.revision);
+    await button(page, "Deliver").click();
+    await page.locator('[data-profile-id="' + derived.id + '"]').click();
+    await expect(field(page, "Width")).toHaveValue("1080");
+    await expect(timingLock).not.toBeChecked();
+    observations.variant = variant;
+    observations.sidecar = receipt;
+    observations.lockedAttempt = { revision: beforeSave.revision, additionalMutations: 0 };
+  } finally {
+    await finish(info, [service], [page], observations);
+  }
+});
 
 test("a caption-enabled silent cut blocks sidecar export before requesting a grant", async ({ page }, info) => {
   const service = await ScopedChangeService.create({ databasePath: info.outputPath("source", "studio.sqlite3"), desktopInvokeFixture: true });
