@@ -31,6 +31,46 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Editorial beats, script and timing", exact: true })).toBeVisible();
 });
 
+test("authors a concept appearance and switches to a distinct representation with the same identity", async ({ page }) => {
+  const getProject = () => page.evaluate(() => window.__EDITORIAL_FIXTURE__.project());
+  const editor = page.getByRole("group", { name: "Concepts and representations", exact: true });
+  const control = (name: string) => editor.getByLabel(name, { exact: true });
+  const initial = await getProject();
+  const scene = initial.scenes.find(entry => entry.nodes.length >= 2)!;
+  const [beforeNode, afterNode] = scene.nodes;
+  await control("New concept meaning").fill("Source identifies the claim");
+  await button(page, "Add concept").click();
+  await settle(page, 1);
+  for (const [index, label] of ["Diagram", "Quotation"].entries()) {
+    await control("New representation label").fill(label);
+    await button(page, "Add representation").click();
+    await settle(page, index + 2);
+  }
+  let state = (await getProject()).narrative.concept_continuity!;
+  const [diagram, quotation] = state.representations;
+  await control("Appearance scene").selectOption(scene.id);
+  await control("Appearance representation").selectOption(diagram.id);
+  await control("Appearance Canvas object").selectOption(beforeNode.id);
+  await button(page, "Add scene appearance").click();
+  await settle(page, 4);
+  state = (await getProject()).narrative.concept_continuity!;
+  const initialAppearance = state.appearances[0];
+  await control("Appearance representation").selectOption(quotation.id);
+  await control("Appearance Canvas object").selectOption(afterNode.id);
+  await button(page, "Save appearance representation").click();
+  await settle(page, 5);
+  expect((await getProject()).narrative.concept_continuity?.appearances).toEqual([
+    { ...initialAppearance, representation_id: quotation.id, node_id: afterNode.id },
+  ]);
+  expect((await getProject()).scenes).toEqual(initial.scenes);
+  await page.reload();
+  await editor.getByText("Saved concept appearances", { exact: true }).press("Enter");
+  const appearance = editor.getByRole("list", { name: "Saved concept appearances", exact: true }).getByRole("listitem");
+  await expect(appearance.getByText(scene.name, { exact: true })).toBeVisible();
+  await expect(appearance.getByText("Quotation", { exact: true })).toBeVisible();
+  await expect(appearance.getByText(afterNode.name, { exact: true })).toBeVisible();
+});
+
 test("editorial content is available without a selected scene and remount preserves raw subbuffers", async ({ page }) => {
   const raw = "  Author wording\nwith deliberate whitespace  \n";
   await script(page).fill(raw);

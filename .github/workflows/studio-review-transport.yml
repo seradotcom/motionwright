@@ -40,7 +40,7 @@ jobs:
           python -B tooling/source_policy.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B tooling/public_surface_policy.py
-      - name: Verify scene timing persistence and build the test transport
+      - name: Verify scene timing and concept continuity and build the test transport
         run: |
           $ErrorActionPreference = 'Stop'
           $source = (git rev-parse HEAD).Trim()
@@ -90,6 +90,14 @@ jobs:
             if ($result -ne 0 -or $lines -cnotcontains "test $native ... ok") {
               throw "Native scene split failed: $native"
             }
+          }
+
+          $conceptCase = 'two_scenes_share_a_concept_when_one_changes_representation'
+          $lines = @(cargo test --locked --jobs 2 -p motionwright-domain --test concept_continuity $conceptCase -- --exact)
+          $result = $LASTEXITCODE
+          $lines | Write-Output
+          if ($result -ne 0 -or $lines -cnotcontains "test $conceptCase ... ok") {
+            throw 'The concept continuity contract did not pass.'
           }
 
           cargo clippy --locked --jobs 2 -p motionwright-domain -- -D warnings

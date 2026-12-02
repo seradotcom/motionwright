@@ -541,6 +541,10 @@ impl Project {
                         conflicts.join(", ")
                     ))
                 })?;
+                self.ensure_concept_continuity_unlocked(
+                    target.narrative.concept_continuity.as_ref(),
+                    merged.narrative.concept_continuity.as_ref(),
+                )?;
                 merged.validate(&self.assets)?;
                 self.restore_branch_state(&merged);
                 self.merges.push(MergeRecord {

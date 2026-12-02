@@ -655,6 +655,13 @@ export function prepareCanvasRelationSubmission(
       node_id: current.nodeId, relations } };
 }
 
+export function canvasConceptRemovalIssue(project: Project, sceneId: string, nodeId: string): string | null {
+  const linked = project.narrative.concept_continuity?.appearances.some(
+    appearance => appearance.scene_id === sceneId && appearance.node_id === nodeId,
+  );
+  return linked ? "Unlink this object's concept appearance in Narrative before removing it." : null;
+}
+
 /** Local removal tracking shares the existing Canvas recovery and mutation
  * gate. It holds intent, not an effect grant or a native request receipt. */
 export function prepareCanvasRemovalSubmission(
@@ -663,6 +670,8 @@ export function prepareCanvasRemovalSubmission(
   const current = reconcileCanvasDraft(draft, project);
   if (canvasDraftHasWork(current)) throw new Error("Commit or review the retained Canvas draft before removing this object.");
   const node = canvasDraftNode(current, project);
+  const conceptIssue = canvasConceptRemovalIssue(project, current.sceneId, current.nodeId);
+  if (conceptIssue) throw new Error(conceptIssue);
   const submission: CanvasSubmission = { id, scope: current.scope, revision: project.revision,
     group: "removal", context: nodeContext(node), fields: {} };
   return { draft: { ...current, awaiting: submission }, submission,
