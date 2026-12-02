@@ -487,6 +487,7 @@ test("real pagination preserves all identities and library keyboard focus surviv
 });
 
 test("editable bundled example is created from the empty library, edited and reopened from its original Store", async ({ page, lifecycle }, testInfo) => {
+  test.setTimeout(60_000);
   const { service } = lifecycle;
   await page.goto("/"); await openLibrary(page);
   await expect(dialog(page).getByText("No saved projects", { exact:true })).toBeVisible();
@@ -551,6 +552,48 @@ test("editable bundled example is created from the empty library, edited and reo
     (window as Window & { editorPositionWrites?: string[] }).editorPositionWrites ?? []);
   const surface = page.getByRole("group", { name: "Timeline navigation surface" });
   const ruler = surface.locator(".ruler");
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tracks = timeline.locator(".timeline-body");
+  const music = surface.locator(".timeline-music-track");
+  await music.scrollIntoViewIfNeeded();
+  const beforeVerticalScroll = await tracks.evaluate(element => element.scrollTop);
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  try {
+    const row = (await music.boundingBox())!;
+    const x = Math.round(row.x + row.width * 0.28);
+    const y = Math.round(row.y + row.height / 2);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (const distance of [10, 24, 42, 60, 82]) {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - distance }] });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(() => tracks.evaluate(element => element.scrollTop)).toBeGreaterThan(beforeVerticalScroll);
+    await expect(playhead).toHaveValue(beforeScrub);
+    await expect(sceneToolbar).toContainText("Settle");
+    await expect(layer).toHaveAttribute("aria-pressed", "true");
+    expect(await positionWrites()).toEqual([]);
+
+    const rulerBounds = (await ruler.boundingBox())!;
+    const seekX = Math.round(rulerBounds.x + rulerBounds.width * 0.15);
+    const seekY = Math.round(rulerBounds.y + rulerBounds.height / 2);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: seekX, y: seekY }] });
+    await expect(timeline).not.toHaveAttribute("data-scrubbing", "true");
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: seekX + 44, y: seekY }] });
+    await expect(timeline).toHaveAttribute("data-scrubbing", "true");
+    await expect(playhead).not.toHaveValue(beforeScrub);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    await expect(timeline).not.toHaveAttribute("data-scrubbing", "true");
+    await expect(playhead).toHaveValue(beforeScrub);
+    expect(await positionWrites()).toEqual([]);
+  } finally {
+    await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await touch.detach();
+  }
+  await tracks.evaluate(element => { element.scrollTop = 0; });
+  await page.setViewportSize(viewport);
   await expect(ruler).toBeInViewport();
   const bounds = (await ruler.boundingBox())!;
   const windowStart = Number(await surface.getAttribute("data-view-start"));
@@ -559,30 +602,52 @@ test("editable bundled example is created from the empty library, edited and reo
   const length = Number(settle.duration.num) / Number(settle.duration.den);
   const pointerX = (fraction: number) => bounds.x + bounds.width * (start + fraction * length - windowStart) / (windowEnd - windowStart);
   const pointerY = bounds.y + bounds.height / 2;
-  for (const complete of [false, true]) {
+  for (const ending of ["escape", "pointerCancel", "release"]) {
+    const clock = timeline.locator(".timeline-seek-trigger");
+    await clock.focus();
     await page.mouse.move(pointerX(0.25), pointerY);
     await page.mouse.down();
     await page.mouse.move(pointerX(0.65), pointerY, { steps: 8 });
+    await expect(surface).toBeFocused();
+    await expect(timeline).toHaveAttribute("data-scrubbing", "true");
     await expect(playhead).not.toHaveValue(beforeScrub);
     expect(await readPosition()).toBe(savedBeforeScrub);
     expect(await positionWrites()).toEqual([]);
-    if (!complete) {
-      await ruler.dispatchEvent("pointercancel", { pointerId: 1, pointerType: "mouse", isPrimary: true });
+    if (ending !== "release") {
+      if (ending === "escape") await page.keyboard.press("Escape");
+      else await ruler.dispatchEvent("pointercancel", { pointerId: 1, pointerType: "mouse", isPrimary: true });
+      await expect(playhead).toHaveValue(beforeScrub);
+      await page.mouse.move(pointerX(0.4), pointerY);
       await page.mouse.up();
       await expect(playhead).toHaveValue(beforeScrub);
       expect(await positionWrites()).toEqual([]);
+      await expect(layer).toHaveAttribute("aria-pressed", "true");
     } else {
       await page.mouse.up();
       await expect.poll(positionWrites).toHaveLength(1);
     }
+    await expect(timeline).not.toHaveAttribute("data-scrubbing", "true");
   }
   const pausedAt = await playhead.inputValue();
   expect(Number(pausedAt)).toBeGreaterThan(0);
   expect(pausedAt).not.toBe(beforeScrub);
   expect(await readPosition()).toBe((await positionWrites())[0]);
   const mutationsBeforeReopen = calls(service, "apply_change").length;
-  const viewport = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
+  const viewOptions = button(timeline, "View options");
+  const hideEmpty = button(timeline, "Hide empty tracks");
+  await viewOptions.press("Enter");
+  await expect(hideEmpty).toHaveAttribute("aria-pressed", "false");
+  await hideEmpty.press("Enter");
+  await expect(hideEmpty).toBeFocused();
+  await expect(hideEmpty).toHaveAttribute("aria-pressed", "true");
+  await expect(music).toHaveCount(0);
+  await expect(surface.locator(".scene-track .timeline-clip")).toHaveCount(2);
+  await expect(surface.locator(".timeline-object-track .timeline-range")).not.toHaveCount(0);
+  await hideEmpty.press("Escape");
+  await expect(viewOptions).toBeFocused();
+  await expect(playhead).toHaveValue(pausedAt);
+  expect(await positionWrites()).toHaveLength(1);
   await service.close(); await service.start(); await page.reload();
   await revision(page, 1);
   await button(page, "Canvas").click();
@@ -593,7 +658,13 @@ test("editable bundled example is created from the empty library, edited and reo
   await expect(activeLayer.locator("bdi")).toHaveText(selectedLayer.name);
   await expect(activeLayer).toBeInViewport({ ratio: 1 });
   await expect(activeLayer).toHaveCSS("text-transform", "none");
+  await expect(music).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("editor-position-reopened-390.png") });
+  await viewOptions.press("Enter");
+  await expect(hideEmpty).toHaveAttribute("aria-pressed", "true");
+  await hideEmpty.press("Enter");
+  await expect(music).toHaveCount(1);
+  await hideEmpty.press("Escape");
   await page.setViewportSize({ width: 320, height: 720 });
   await expect(activeLayer).toBeInViewport({ ratio: 1 });
   await page.setViewportSize(viewport);
