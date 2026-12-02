@@ -47,7 +47,7 @@ test("browser-only Audio cannot fabricate a mixed WAV or rights receipt",async({
   await expect(desk.locator("audio")).toHaveCount(0);
 });
 
-test("explicit desktop audition reads a saved recipe and leaves that project revision unchanged",async({page})=>{
+test("explicit desktop audition reads a saved recipe and leaves that project revision unchanged",async({page},info)=>{
   const boot=structuredClone(fixtureBootstrap);
   boot.native_sdk.mode="tauri";
   const project=boot.project;
@@ -71,11 +71,16 @@ test("explicit desktop audition reads a saved recipe and leaves that project rev
     start:{num:"0",den:"1"},end:{num:"1",den:"1"},
     text:"Source words manually reviewed",speaker:null,alignment:{kind:"manual"},
   }];
+  let finishAudition: (() => void) | undefined;
+  await page.exposeFunction("__MW_MIX_FINISH__", () => new Promise<void>(resolve => {
+    finishAudition = resolve;
+  }));
   await installRecipeAuthoringFixture(page);
   await page.addInitScript(({boot,selectedMusic,selectedSfx})=>{
     const runtime=window as unknown as {
       __TAURI_INTERNALS__:{invoke:(command:string,args?:Record<string,unknown>)=>Promise<unknown>};
       __MIX_TEST_CALLS__:Array<{name:string;request?:Record<string,unknown>}>;
+      __MW_MIX_FINISH__:()=>Promise<void>;
     };
     const calls:Array<{name:string;request?:Record<string,unknown>}>=[];
     runtime.__MIX_TEST_CALLS__=calls;
@@ -108,6 +113,7 @@ test("explicit desktop audition reads a saved recipe and leaves that project rev
            request?.music_asset_id!==selectedMusic || request?.sfx_asset_id!==selectedSfx ||
            request?.owner_attests_preview_rights!==true)
           throw new Error("Synthetic local PCM source scope not acknowledged.");
+        await runtime.__MW_MIX_FINISH__();
         // Synthetic transport fixture, not evidence of real audio mastering.
         const pcm=48_000*4;
         const bytes=new Uint8Array(44+pcm),view=new DataView(bytes.buffer);
@@ -124,6 +130,7 @@ test("explicit desktop audition reads a saved recipe and leaves that project rev
       throw new Error("Unexpected synthetic desktop operation: "+command);
     }};
   },{boot,selectedMusic:music,selectedSfx:sfx});
+  await page.setViewportSize({width:390,height:844});
   const desk=await openAudition(page);
   await desk.getByLabel("Delivery language / profile").selectOption(project.deliverables[0].id);
   await desk.getByLabel("Original music asset").selectOption(music);
@@ -132,27 +139,48 @@ test("explicit desktop audition reads a saved recipe and leaves that project rev
   const before=await page.locator(".revision-chip").innerText();
   const request=desk.getByRole("button",{name:"Create local original PCM audition"});
   await expect(request).toBeDisabled();
-  await desk.getByLabel(/I confirm I have permission to use these exact original sources/).check();
+  await desk.getByLabel(/I have permission to audition these exact sources locally/).check();
   await expect(request).toBeEnabled();
-  await request.click();
+  await request.press("Enter");
+  await expect.poll(()=>typeof finishAudition).toBe("function");
+  await expect(request).toBeFocused();
+  await expect(request).toHaveAttribute("aria-disabled","true");
+  await expect(desk.getByRole("status",{name:"Original mix audition",exact:true})).toContainText("Preparing");
+  await page.keyboard.press("Enter");
+  finishAudition!();
   // Native IPC returned a real WAV, but WebKit must not eagerly construct
   // its media subtree before an explicit user request to hear the result.
   const playback = desk.getByRole("button",{name:"Enable local original PCM playback controls"});
-  await expect(playback).toBeVisible();
+  await expect(playback).toBeFocused();
+  await expect(playback).toBeInViewport({ratio:1});
   await expect(desk.locator('audio[controls]')).toHaveCount(0);
-  await expect(desk).toContainText("not a mastered deliverable");
-  await playback.click();
-  await expect(desk.locator('audio[controls][preload="none"]')).toBeVisible();
+  await expect(desk).toContainText("Local PCM preview at 48 kHz");
+  await page.screenshot({path:info.outputPath("original-mix-preview-390.png")});
+  await playback.press("Enter");
+  const player=desk.locator('audio[controls][preload="none"]');
+  await expect(player).toBeInViewport({ratio:1});
+  await expect(player).toBeFocused();
+  finishAudition=undefined;
+  await request.press("Enter");
+  await expect.poll(()=>typeof finishAudition).toBe("function");
+  const mixEditor=desk.getByRole("button",{name:"Edit original source mix",exact:true});
+  await mixEditor.focus();
+  finishAudition!();
+  await expect(playback).toBeVisible();
+  await expect(mixEditor).toBeFocused();
+  await expect(player).toHaveCount(0);
   await expect(page.locator(".revision-chip")).toHaveText(before);
   const calls=await page.evaluate(()=>(window as unknown as {
     __MIX_TEST_CALLS__:Array<{name:string;request?:Record<string,unknown>}>
   }).__MIX_TEST_CALLS__);
-  expect(calls.filter(call=>call.name==="native_original_mix_audition")).toHaveLength(1);
+  const auditions=calls.filter(call=>call.name==="native_original_mix_audition");
+  expect(auditions).toHaveLength(2);
+  expect(auditions[1]).toEqual(auditions[0]);
   // Recipe authoring was acknowledged above; the isolated audition call log
   // must still contain no editing, rendering, release or provider operation.
   expect(calls.some(call=>/apply_change|provider|render|payment|release/.test(call.name))).toBe(false);
   await desk.getByLabel("Original music asset").selectOption("");
-  await expect(desk.getByLabel(/I confirm I have permission to use these exact original sources/)).not.toBeChecked();
+  await expect(desk.getByLabel(/I have permission to audition these exact sources locally/)).not.toBeChecked();
   await expect(desk.locator("audio")).toHaveCount(0);
   await expect(desk.getByRole("button",{name:"Enable local original PCM playback controls"})).toHaveCount(0);
   await expect(request).toBeDisabled();

@@ -775,7 +775,7 @@ test("Film and PCM guards use saved options and expose unsupported combinations 
   await panel.getByLabel("Original music asset", { exact: true }).selectOption(music!);
   await panel.getByLabel("Original SFX asset", { exact: true }).selectOption(sfx!);
   project = await save(page, service, project.id, "Save original mix recipe");
-  const rights = panel.getByRole("checkbox", { name: /^I confirm I have permission to use these exact original sources/ });
+  const rights = panel.getByRole("checkbox", { name: /^I have permission to audition these exact sources locally/ });
   await expect(rights).toBeEnabled(); await rights.check();
   await expect(button(panel, "Create local original PCM audition")).toBeEnabled();
   await expect(panel.getByLabel("Saved global mix and audition policy", { exact: true })).toContainText("-1 dBFS (fixed)");
@@ -800,7 +800,7 @@ test("Film and PCM guards use saved options and expose unsupported combinations 
   await mix(page, b); await mix(page, a);
   await expect(rights).not.toBeChecked();
   await page.reload(); panel = await mix(page, a);
-  await expect(panel.getByRole("checkbox", { name: /^I confirm I have permission to use these exact original sources/ })).not.toBeChecked();
+  await expect(panel.getByRole("checkbox", { name: /^I have permission to audition these exact sources locally/ })).not.toBeChecked();
   const beforeUnsupported = project;
   const sourcePath = info.outputPath("second-measured-voice.wav");
   await writeFile(sourcePath, syntheticWav(4096, 190));
@@ -826,7 +826,7 @@ test("Film and PCM guards use saved options and expose unsupported combinations 
   // A source-bound cue must survive reload without manufacturing PCM or rights.
   await expect(panel.getByText("Authored SFX cues in this cut: 1", { exact: false })).toBeVisible();
   await expect(panel.getByRole("region", { name: "Original mix audition requirements", exact: true })).toHaveCount(0);
-  const semanticRights = panel.getByRole("checkbox", { name: /^I confirm I have permission to use these exact original sources/ });
+  const semanticRights = panel.getByRole("checkbox", { name: /^I have permission to audition these exact sources locally/ });
   await expect(semanticRights).not.toBeChecked();
   await expect(button(panel, "Create local original PCM audition")).toBeDisabled();
   await semanticRights.check();

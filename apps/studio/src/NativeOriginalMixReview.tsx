@@ -76,6 +76,9 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
   // A real decoded PCM is available before WebKit builds media controls.
   // Defer their subtree until the user actually asks to listen.
   const [playbackEnabled, setPlaybackEnabled] = useState(false);
+  const auditionButton = useRef<HTMLButtonElement>(null);
+  const enablePlaybackButton = useRef<HTMLButtonElement>(null);
+  const focusPlayback = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const serial = useRef(0);
   const inFlight = useRef(false);
@@ -89,6 +92,17 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
   liveScope.current = scope;
   const selfAttested = attestedScope === scope;
   const currentAudition = audition?.scope === scope ? audition : null;
+  useLayoutEffect(() => {
+    if (currentAudition && document.activeElement === auditionButton.current) {
+      enablePlaybackButton.current?.focus();
+    }
+  }, [currentAudition]);
+  useLayoutEffect(() => {
+    if (playbackEnabled && focusPlayback.current) {
+      focusPlayback.current = false;
+      player.element.current?.focus();
+    }
+  }, [playbackEnabled, player.element]);
   const fields = Object.fromEntries([
     ["enabled", "Enable original mix recipe"],
     ["music_asset_id", "Original music asset"],
@@ -195,7 +209,8 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
         blockers.push("Voice-only cut cannot discard selected authored SFX. Save an original mix instead.");
     } catch (failure) { blockers.push(explain(failure)); }
   }
-  const eligible = blockers.length === 0 && selfAttested && !working;
+  const auditionBlocked = blockers.length > 0 || !selfAttested;
+  const eligible = !auditionBlocked && !working;
   const inputsDisabled = !selectedProfile || mixDraft.locked || mixDraft.sourceBehind;
 
   const preview = async () => {
@@ -241,10 +256,18 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
   return <section className="audio-editor-section" aria-label="Original three-bus native PCM audition" onKeyDown={containRecipeKeyboard}>
     <button type="button" className="button button-secondary" aria-expanded={expanded || Boolean(requestedProfile)}
       aria-controls={panelId} onClick={() => { player.pause(); setPlaybackEnabled(false); setExpanded(value => !value); }}>
-      <AudioWaveform size={15} aria-hidden="true" /> Voice / music / SFX · original source mix
+      <AudioWaveform size={15} aria-hidden="true" /> Edit original source mix
     </button>
     <div id={panelId} hidden={!expanded && !requestedProfile}>
-    <p className="production-help">Save an original mix recipe for each delivery profile, then request a local PCM audition of its exact saved sources and automation. The mixer decodes the imported voice and music, an optional imported SFX base, and the authored SFX cues in this delivery cut. Voice uses the original stereo 48-kHz take. A reviewed montage binding conforms it by selected scene ranges. Imported SFX base must already match the output cut; semantic cues follow the saved scene schedule. Choose an explicit music start sample to consume a matching contiguous window of a longer original WAV. The native service validates cue timing and source bytes.</p>
+    <p className="production-help">Set up voice, music and effects for this output profile. Save the recipe before auditioning.</p>
+    <details className="original-mix-source-help">
+      <summary>Source requirements</summary>
+      <ul className="production-help">
+        <li>Use the original stereo 48 kHz voice. A saved voice cut selects the original scene ranges.</li>
+        <li>Choose a music start sample to use part of a longer WAV.</li>
+        <li>Match any imported effects bed to the cut. Authored effects follow the saved scene timing.</li>
+      </ul>
+    </details>
     <label className="production-field"><span>Delivery language / profile</span>
       <select aria-label="Delivery language / profile" value={selectedProfile?.id ?? ""} disabled={project.deliverables.length === 0}
         onChange={event => { setProfileId(event.target.value); invalidateAudition(); }}>
@@ -392,12 +415,12 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
       <div><span>Sample peak guard policy</span><strong>{voiceOnly ? "Not applied to voice-only source" : ORIGINAL_MIX_SAMPLE_PEAK_GUARD_DBFS + " dBFS (fixed)"}</strong></div>
     </div>
     <p className="production-help">{voiceOnly
-      ? "Voice-only audition copies the reviewed original PCM16 sample ranges without gain, music, SFX or normalization. It does not change the active Audio take."
-      : <>Audition uses the delivery's explicitly bound measured voice{selectedVoice ? " (" + selectedVoice.label + ")" : ""} and the saved global voice/music gains shown above. It does not change the active Audio take. The sample peak guard is a native mixer policy; it is separate from LUFS and true-peak targets.</>}</p>
+      ? "Audition the original PCM16 ranges from the saved voice cut."
+      : selectedVoice && <>Audition the output profile with <strong>{selectedVoice.label}</strong> and its saved mix.</>}</p>
     {blockers.length > 0 && <section aria-label="Original mix audition requirements">
       <ul className="production-help">{blockers.map(reason => <li key={reason}>{reason}</li>)}</ul>
     </section>}
-    <label className="production-check">
+    <label className="production-check original-mix-permission">
       <input type="checkbox" checked={selfAttested} disabled={blockers.length > 0 || working}
         onChange={event => {
           if(selectedProfile) audioReview?.invalidate({kind:"mix",sourceId:selectedProfile.id});
@@ -407,24 +430,29 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
           setError(null);
           setAttestedScope(event.target.checked ? scope : null);
         }} />
-      I confirm I have permission to use these exact original sources for local audition only. This is not an independently verified rights grant.
+      I have permission to audition these exact sources locally. This is not an independently verified rights grant.
     </label>
-    <p className="production-help">This confirmation is required again after an input, source, profile or saved revision changes, and when reopening the workspace. It is never stored in the recipe or a recovery copy.</p>
+    <p className="production-help">Confirm again when the recipe, sources or profile change, or when you reopen the workspace.</p>
     {error && <p className="portable-message error" role="alert">{error}</p>}
-    <button type="button" className="button button-primary" disabled={!eligible}
-      aria-label={currentAudition
-        ? "Create local original PCM audition · Local source PCM only · 48 kHz · not a mastered deliverable"
-        : "Create local original PCM audition"}
+    <button ref={auditionButton} type="button" className="button button-primary original-mix-audition-action"
+      disabled={auditionBlocked} aria-disabled={working || undefined}
       onClick={() => void preview()}><ShieldCheck size={14} aria-hidden="true" />
-      {working ? "Mixing verified sources…" : "Create local original PCM audition"}
+      {currentAudition ? "Create local original PCM audition again" : "Create local original PCM audition"}
     </button>
+    <p className={working ? "production-help" : "sr-only"} role="status" aria-label="Original mix audition">
+      {working && "Preparing audio from the saved sources…"}
+    </p>
     {currentAudition && <div aria-label="Unmastered original PCM preview" className="audio-narration-source-evidence">
-      <strong>Local source PCM only · 48 kHz · not a mastered deliverable</strong>
+      <strong>Local PCM preview at 48 kHz</strong>
       {playbackEnabled
-        ? <audio aria-label="Original mix playback" ref={player.bind} onPlay={player.claim} controls preload="none" src={currentAudition.url} />
-        : <button type="button" className="button button-secondary"
+        ? <audio controls preload="none" src={currentAudition.url} tabIndex={0}
+            aria-label="Original mix playback" ref={player.bind} onPlay={player.claim} />
+        : <button ref={enablePlaybackButton} type="button" className="button button-secondary"
             aria-label="Enable local original PCM playback controls"
-            onClick={() => setPlaybackEnabled(true)}>
+            onClick={event => {
+              focusPlayback.current = document.activeElement === event.currentTarget;
+              setPlaybackEnabled(true);
+            }}>
             Enable playback controls
           </button>}
       {audioReview&&<div>
@@ -436,7 +464,7 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
         </button>
         {reviewProblem&&<p role="status" className="production-help">{reviewProblem}</p>}
       </div>}
-      <p>{voiceOnly ? "Original source and exact selected sample clock verified. No mixing or sample-peak normalization was performed." : "Source, clock and sample-peak guards passed for this PCM."} Integrated LUFS, true peak, listening intelligibility and editorial approval require separate measurement and review. No timeline event or mastered deliverable was created.</p>
+      <p>{voiceOnly ? "Original voice ranges and sample clock verified." : "Source audio, sample clock and peak guard verified."} Loudness, true peak and editorial approval require separate review.</p>
     </div>}
     </div>
   </section>;

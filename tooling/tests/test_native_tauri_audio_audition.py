@@ -328,7 +328,7 @@ class AudioJoinTests(unittest.TestCase):
         original_ack = draft.index('session.message = "Saved recipe at revision r"', acknowledged)
         self.assertLess(receipt, acknowledged)
         self.assertLess(acknowledged, original_ack)
-        view = (ROOT / "apps/studio/src/DeliveryProfiles.tsx").read_text(encoding="utf-8")
+        view = (ROOT / "apps/studio/src/RecipeDraftReview.tsx").read_text(encoding="utf-8")
         self.assertIn('{controller.message && <p className="production-help" role="status">', view)
         before, binding, _, _, _, ui, _, _ = data()
         self.assertIsNone(GUARDS.validate_ui_observation(ui, before, binding))
@@ -564,9 +564,7 @@ class AudioJoinTests(unittest.TestCase):
 
     def test_pcm_ready_label_depends_on_real_current_audition_and_proven_close(self):
         source=(ROOT/"apps/studio/src/NativeOriginalMixReview.tsx").read_text(encoding="utf-8")
-        self.assertIn('aria-label={currentAudition', source)
-        self.assertIn('? "'+GUARDS.AUDITION_PCM_READY+'"', source)
-        self.assertIn(': "'+GUARDS.AUDITION+'"}', source)
+        self.assertIn('{currentAudition ? "'+GUARDS.AUDITION_PCM_READY+'" : "'+GUARDS.AUDITION+'"}', source)
         self.assertIn('{currentAudition && <div aria-label="Unmastered original PCM preview"', source)
         self.assertIn('const [playbackEnabled, setPlaybackEnabled] = useState(false);', source)
         self.assertIn('{playbackEnabled', source)
@@ -602,15 +600,17 @@ class AudioJoinTests(unittest.TestCase):
         source=(ROOT/"apps/studio/src/NativeOriginalMixReview.tsx").read_text(encoding="utf-8")
         production=source.split('{currentAudition && <div aria-label="Unmastered original PCM preview"', 1)[1]
         self.assertIn('{playbackEnabled', production)
-        self.assertIn('onClick={() => setPlaybackEnabled(true)}', production)
+        self.assertRegex(production, r'onClick=\{event => \{[^}]+setPlaybackEnabled\(true\);')
         self.assertIn('preload="none"', production)
         self.assertNotIn('preload="metadata"', production)
-        self.assertEqual(source.count("setPlaybackEnabled(false);"), 4)
-        self.assertIn('aria-label={currentAudition', source)
-        self.assertIn('URL.createObjectURL(new Blob([owned.buffer]', source)
+        # Clear playback on scope, draft, audition, panel and consent changes.
+        self.assertEqual(source.count("setPlaybackEnabled(false);"), 5)
+        self.assertIn('{currentAudition ? "'+GUARDS.AUDITION_PCM_READY+'" : "'+GUARDS.AUDITION+'"}', source)
+        self.assertIn('const verifiedWav = new Blob([owned.buffer]', source)
+        self.assertIn('URL.createObjectURL(verifiedWav)', source)
         playwright=(ROOT/"apps/studio/tests/native-original-mix.spec.ts").read_text(encoding="utf-8")
         self.assertIn("await expect(desk.locator('audio[controls]')).toHaveCount(0);", playwright)
-        self.assertIn("await playback.click();", playwright)
+        self.assertIn('await playback.press("Enter");', playwright)
         self.assertIn("audio[controls][preload=", playwright)
 
     def test_source_draft_status_may_scroll_but_must_retain_exact_live_text(self):

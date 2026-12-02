@@ -54,7 +54,7 @@ async function open(page: Page, group: Group, profile: DeliverableProfile) {
   if (group === "film") await page.locator(".delivery-profile-row").filter({ hasText: profile.name }).click();
   else {
     const panel = page.getByRole("region", { name: "Original three-bus native PCM audition", exact: true });
-    const toggle = panel.getByRole("button", { name: "Voice / music / SFX · original source mix", exact: true });
+    const toggle = panel.getByRole("button", { name: "Edit original source mix", exact: true });
     if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
     await panel.getByRole("combobox", { name: "Delivery language / profile", exact: true }).selectOption(profile.id);
   }

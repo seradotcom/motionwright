@@ -11,7 +11,7 @@ const sfxId = "00000000-0000-4000-8000-000000000152";
 const missingBinding = "Explicitly bind this delivery profile to a measured voice take before auditioning.";
 const otherAssetId = "00000000-0000-4000-8000-000000000156";
 const differentBinding = "Music ducking requires every transcript interval for the delivery voice";
-const permissionLabel = /I confirm I have permission to use these exact original sources/;
+const permissionLabel = /I have permission to audition these exact sources locally/;
 
 // Reuses the selected-project and browser authoring fixtures. Bootstrap and
 // runtime status are simulated; read-only waveform requests remain unavailable.
@@ -121,7 +121,7 @@ test("an unbound saved profile blocks audition before permission or a native req
   const { desk, revision } = await openBindingFixture(page, "absent");
   await expect(desk.getByRole("region", { name: "Original mix audition requirements" }))
     .toContainText(missingBinding);
-  await expect(desk).toContainText("It does not change the active Audio take.");
+  await expect(desk.getByText("Audition the output profile with", { exact: false })).toHaveCount(0);
   await expect(desk).not.toContainText("An unbound profile uses that active voice.");
   await expect(desk.getByLabel(permissionLabel)).toBeDisabled();
   await expect(desk.getByLabel(permissionLabel)).not.toBeChecked();
@@ -161,7 +161,7 @@ test("a matching saved voice binding enables local confirmation without dispatch
 test("an explicitly bound reviewed alternate voice is eligible without changing the active take", async ({ page }) => {
   const { desk, revision } = await openBindingFixture(page, "different-reviewed");
   await expect(desk.getByRole("region", { name: "Original mix audition requirements" })).toHaveCount(0);
-  await expect(desk).toContainText("explicitly bound measured voice (Other measured take)");
+  await expect(desk).toContainText("Audition the output profile with Other measured take and its saved mix.");
   await desk.getByLabel(permissionLabel).check();
   await expect(desk.getByRole("button", { name: "Create local original PCM audition" })).toBeEnabled();
   await expectNoNativeOrWrite(page, revision);
