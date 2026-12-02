@@ -136,6 +136,36 @@ class InstalledVariantObserverTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "keyboard text readback is invalid"):
             observer.observe_keyboard_text("/fixture/parent.wav", Mock(), Mock(return_value=None), Mock())
 
+    def test_saved_profile_identity_is_derived_from_an_exact_sqlite_slot(self):
+        source = {"id": "12345678-2400-4000-8000-000000000001", "name": "Source profile",
+                  "width": 640, "height": 360, "language": "en-US", "video_codec": "h264"}
+        variant = {**source, "id": "abcdef12-2400-4000-8000-000000000002",
+                   "name": "Square localized cut", "width": 1080, "height": 1080, "language": "es-MX"}
+        state = {"document": {"deliverables": [source, variant]}}
+        self.assertEqual(observer.saved_profile_binding(state, 1), {
+            "id": variant["id"], "title": variant["name"], "format": "1080 × 1080 · ES-MX", "codec": "H.264",
+        })
+        colliding = {**variant, "id": "12345678-2400-4000-8000-000000000002"}
+        with self.assertRaisesRegex(ValueError, "editor markers are not unique"):
+            observer.saved_profile_binding({"document": {"deliverables": [source, colliding]}}, 1)
+
+    def test_exact_profile_scope_refuses_foreign_duplicate_and_split_evidence(self):
+        title, shape, codec = "Square localized cut", "1080 × 1080 · ES-MX", "H.264"
+        expected = (title, shape, codec)
+        scopes = [
+            ["Square localized cut preview 1080 × 1080 · ES-MX H.264"],
+            [title + shape + " " + codec],
+        ]
+        self.assertEqual(observer.profile_scope_index(scopes, expected), 1)
+        self.assertIsNone(observer.profile_scope_index([[title], [shape, codec]], expected))
+        self.assertIsNone(observer.profile_scope_index([[title, shape, "HEVC"]], expected))
+        with self.assertRaisesRegex(ValueError, "Ambiguous observed profile"):
+            observer.profile_scope_index([[title, shape, codec], [title + " " + shape + codec]], expected)
+        marker = "profile:abcdef12"
+        self.assertEqual(observer.profile_scope_index([[title, marker]], (title, marker)), 0)
+        self.assertIsNone(observer.profile_scope_index([[title, "profile:12345678"]], (title, marker)))
+        self.assertIsNone(observer.profile_scope_index([[title], [marker]], (title, marker)))
+
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
         self.assertEqual(observer.STAGES[-4:], ("locked-save", "unlocked-save", "sidecar", "reopen"))
