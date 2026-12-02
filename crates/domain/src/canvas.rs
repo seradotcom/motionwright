@@ -221,6 +221,45 @@ pub enum NodeProperty {
     Order,
 }
 
+impl CanvasNode {
+    pub(crate) fn ensure_merge_preserves_property_locks(&self, proposed: &Self) -> Result<()> {
+        for property in &self.property_locks {
+            let field_changed = match property {
+                NodeProperty::Position => {
+                    self.x != proposed.x
+                        || self.y != proposed.y
+                        || self.coordinate_space != proposed.coordinate_space
+                        || self.relations != proposed.relations
+                }
+                NodeProperty::Size => {
+                    self.width != proposed.width || self.height != proposed.height
+                }
+                NodeProperty::Rotation => self.rotation_deg != proposed.rotation_deg,
+                NodeProperty::Opacity => self.opacity != proposed.opacity,
+                NodeProperty::Text => self.text != proposed.text,
+                NodeProperty::Style => self.style != proposed.style,
+                NodeProperty::Parent => self.parent_id != proposed.parent_id,
+                NodeProperty::Order => self.z_index != proposed.z_index,
+            };
+            let affected = |key: &&CanvasKeyframe| key.property.node_property() == *property;
+            if !proposed.property_locks.contains(property)
+                || field_changed
+                || !self
+                    .keyframes
+                    .iter()
+                    .filter(affected)
+                    .eq(proposed.keyframes.iter().filter(affected))
+            {
+                return Err(DomainError::Locked(format!(
+                    "node:{} ({property:?}) must retain its locked value and lock when merging",
+                    self.id
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MotionProperty {

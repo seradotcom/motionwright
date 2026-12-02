@@ -176,6 +176,50 @@ it("refuses a direct or merged deletion of a locked target node", async () => {
   expect(target).toEqual(before);
 });
 
+it.each(["unlock only", "position", "position animation", "text"] as const)(
+  "validates the target's node lock when the alternate edits %s",
+  async field => {
+    const project = structuredClone(fixtureProject);
+    const scene = project.scenes[1], node = scene.nodes[0];
+    const lock = { type: "set_node_property_lock", scene_id: scene.id, node_id: node.id, property: "position" } as const;
+    const protectedProject = await applyChange(project, { ...lock, locked: true });
+    const fork = await applyChange(protectedProject, { type: "create_branch", name: "Alternative with a protected node" });
+    const sourceId = fork.branches.at(-1)!.id;
+    let source = await applyChange(fork, { type: "checkout_branch", branch_id: sourceId });
+    if (field !== "text") source = await applyChange(source, { ...lock, locked: false });
+    if (field === "position") {
+      source = await applyChange(source, {
+        type: "transform_canvas_node", scene_id: scene.id, node_id: node.id,
+        transform: { x: node.x + 10, y: node.y, width: node.width, height: node.height, rotation_deg: node.rotation_deg, opacity: node.opacity },
+      });
+    }
+    if (field === "position animation") {
+      source = await applyChange(source, {
+        type: "set_canvas_keyframe", scene_id: scene.id, node_id: node.id,
+        keyframe: { at: { num: "1", den: "1" }, property: "x", value: node.x + 10, interpolation: "linear" },
+      });
+    }
+    if (field === "position" || field === "position animation") {
+      // The resulting lock roster is identical; compare the actual channel.
+      source = await applyChange(source, { ...lock, locked: true });
+    }
+    if (field === "text") source = await applyChange(source, {
+      type: "update_canvas_text", scene_id: scene.id, node_id: node.id, text: "An allowed editorial edit",
+    });
+    const target = await applyChange(source, { type: "checkout_branch", branch_id: project.active_branch });
+    const before = structuredClone(target), merge = { type: "merge_branch", source_branch_id: sourceId } as const;
+    if (field === "text") {
+      const saved = await applyChange(target, merge);
+      expect(saved.scenes[1].nodes[0]).toEqual({ ...before.scenes[1].nodes[0], text: "An allowed editorial edit" });
+    } else {
+      const result = await applyChange(target, merge).then(() => "accepted", reason => String(reason));
+      expect(result).toContain("node:" + node.id);
+      expect(result).toContain("position");
+    }
+    expect(target).toEqual(before);
+  },
+);
+
 describe("browser branch canvas authority", () => {
   it("protects a locked canvas from alternate transforms without blocking text edits", async () => {
     const project = structuredClone(fixtureProject);
