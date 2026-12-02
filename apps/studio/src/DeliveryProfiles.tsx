@@ -29,7 +29,7 @@ import { useVoiceCutReview } from "./useVoiceCutReview";
 import { useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
 import { RecipeDraftReview, containRecipeKeyboard, type RecipeFieldDescription } from "./RecipeDraftReview";
 import {
-  captureDeliveryDispatch, useProfileMetadataDraft, retainedProfileMetadataCopies,
+  captureDeliveryDispatch, DELIVERY_PROFILE_NAME_MAX_BYTES, useProfileMetadataDraft, retainedProfileMetadataCopies,
   type DeliveryProjectState, type RetainedProfileMetadataCopy,
 } from "./deliveryProfileDraft";
 import {
@@ -259,10 +259,50 @@ function firstMissingSceneIntentField(values: Record<string, string>, sceneId: s
   return motionArchetypes.some(option => option.value === values[motion]) ? null : motion;
 }
 
-function freshProfile(index: number): DeliverableProfile {
+function trimDeliveryProfileName(name: string): string {
+  return name.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+}
+
+function availableProfileName(
+  profiles: readonly DeliverableProfile[],
+  makeName: (index: number) => string,
+  first = 1,
+): string {
+  const names = new Set(profiles.map(profile => trimDeliveryProfileName(profile.name).toLowerCase()));
+  let index = first;
+  let candidate = makeName(index);
+  while (names.has(candidate.toLowerCase())) {
+    candidate = makeName(++index);
+  }
+  return candidate;
+}
+
+function variantProfileName(parent: string, index: number): string {
+  const suffix = index === 1 ? " variant" : " variant " + index;
+  const name = trimDeliveryProfileName(parent);
+  const encoder = new TextEncoder();
+  const maxBytes = DELIVERY_PROFILE_NAME_MAX_BYTES - encoder.encode(suffix).byteLength;
+  if (encoder.encode(name).byteLength <= maxBytes) return name + suffix;
+
+  const segments = typeof Intl.Segmenter === "function"
+    ? Array.from(new Intl.Segmenter().segment(name), ({ segment }) => segment)
+    : Array.from(name);
+  const ellipsis = "…";
+  let remaining = maxBytes - encoder.encode(ellipsis).byteLength;
+  let shortened = "";
+  for (const segment of segments) {
+    const size = encoder.encode(segment).byteLength;
+    if (size > remaining) break;
+    shortened += segment;
+    remaining -= size;
+  }
+  return trimDeliveryProfileName(shortened) + ellipsis + suffix;
+}
+
+function freshProfile(name: string): DeliverableProfile {
   return {
     id: crypto.randomUUID(),
-    name: "Delivery " + index,
+    name,
     width: 1920,
     height: 1080,
     language: "en",
@@ -1225,14 +1265,16 @@ export default function DeliveryProfiles({
     });
   };
 
-  const createProfile = (launcher: HTMLButtonElement) =>
-    saveNewProfile(freshProfile(project.deliverables.length + 1), launcher);
+  const createProfile = (launcher: HTMLButtonElement) => {
+    const name = availableProfileName(project.deliverables, index => "Delivery " + index, project.deliverables.length + 1);
+    saveNewProfile(freshProfile(name), launcher);
+  };
 
   const deriveProfile = (launcher: HTMLButtonElement) => {
     if (!selected) return;
     const profile = structuredClone(selected);
     profile.id = crypto.randomUUID();
-    profile.name = selected.name + " variant";
+    profile.name = availableProfileName(project.deliverables, index => variantProfileName(selected.name, index));
     profile.parent_profile_id = selected.id;
     profile.source_revision = project.revision;
     profile.framing_strategy = "replan";
