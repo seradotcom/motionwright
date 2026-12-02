@@ -1159,3 +1159,83 @@ test("project rail width follows the viewport and survives reopening the editor"
   await expectWidth(216);
   await revision(page, 0);
 });
+
+test("project explorer keeps the selected scene and keyboard focus while saving its order", async ({ page, lifecycle }, testInfo) => {
+  const { service } = lifecycle;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await createFromUi(page, "Scene order project");
+  await revision(page, 0);
+  const project = (await service.fixtureBootstrap()).project;
+  const rail = page.locator(".project-rail");
+  const expand = button(rail, "Open project rail");
+  if (await expand.isVisible()) await expand.press("Enter");
+  await expect(rail.getByText("No scenes yet", { exact: true })).toBeVisible();
+  const opening = "Set the opening";
+  const ending = "Show the result";
+  for (const [index, name] of [opening, ending].entries()) {
+    await button(rail, "Add scene").press("Enter");
+    const nameInput = rail.getByRole("textbox", { name: "New scene name" });
+    await expect(nameInput).toBeFocused();
+    await nameInput.fill(name);
+    await nameInput.press("Enter");
+    await revision(page, index + 1);
+  }
+
+  const openingRow = button(rail, opening);
+  const endingRow = button(rail, ending);
+  await openingRow.press("Enter");
+  const options = button(rail, "Scene options for " + opening);
+  await options.press("Enter");
+  const order = rail.getByRole("group", { name: "Scene order" });
+  const earlier = button(order, "Move earlier");
+  const later = button(order, "Move later");
+  await expect(earlier).toBeDisabled();
+  await expect(later).toBeEnabled();
+  for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await expect(later).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => rail.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    if (width < 400) {
+      expect((await options.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      expect((await later.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const oldTime = await clock.innerText();
+  await page.screenshot({ path: testInfo.outputPath("scene-options-390.png") });
+  await later.press("Enter");
+  await revision(page, 3);
+  await expect(later).toBeFocused();
+  await expect(later).toBeDisabled();
+  await expect(earlier).toBeEnabled();
+  await expect(openingRow).toHaveAttribute("aria-pressed", "true");
+  await expect(endingRow).toHaveAttribute("aria-pressed", "false");
+  await expect(clock).toHaveText(oldTime);
+  const saved = await service.project(project.id);
+  expect(saved.scenes.map(scene => scene.name)).toEqual([ending, opening]);
+  await later.press("Enter");
+  await revision(page, 3);
+  await later.press("Escape");
+  await expect(options).toBeFocused();
+  await expect(order).toHaveCount(0);
+
+  const search = rail.getByRole("searchbox", { name: "Find in project" });
+  await search.fill("opening");
+  await expect(openingRow).toBeVisible();
+  await expect(endingRow).toHaveCount(0);
+  await expect(options).toHaveCount(0);
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(options).toBeVisible();
+  await expect(options).toHaveAttribute("aria-expanded", "false");
+  expect((await service.history(project.id, 0)).map(event => event.change.type))
+    .toEqual(["add_scene", "add_scene", "move_scene"]);
+
+  await service.close();
+  await service.start();
+  await page.reload();
+  await revision(page, 3);
+  expect(await service.project(project.id)).toEqual(saved);
+});
