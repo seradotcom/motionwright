@@ -74,8 +74,12 @@ fn digest(intent: &Intent) -> Result<String, String> {
 }
 fn subject(intent: &Intent, rollback: bool) -> Result<String, String> {
     Ok(format!(
-        "runtime-profile-{}|{}|{}",
-        if rollback { "rollback" } else { "install" },
+        "{}|{}|{}",
+        if rollback {
+            crate::effect_grants::RUNTIME_ROLLBACK_SUBJECT
+        } else {
+            crate::effect_grants::RUNTIME_INSTALL_SUBJECT
+        },
         intent.install_id,
         digest(intent)?
     ))

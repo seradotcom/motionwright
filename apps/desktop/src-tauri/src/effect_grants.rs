@@ -10,6 +10,8 @@ use uuid::Uuid;
 const GRANT_TTL: Duration = Duration::from_secs(45);
 const MAX_ACTIVE_GRANTS: usize = 128;
 const MAX_SUBJECT_BYTES: usize = 2_048;
+pub(crate) const RUNTIME_INSTALL_SUBJECT: &str = "runtime-profile-install";
+pub(crate) const RUNTIME_ROLLBACK_SUBJECT: &str = "runtime-profile-rollback";
 const INVALID_GRANT: &str = "Effect grant is missing, expired, or outside its exact scope.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +168,26 @@ fn validate_subject(subject: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_runtime_operation_subject(subject: &str) -> Result<(), String> {
+    let mut fields = subject.split('|');
+    let valid = matches!(
+        fields.next(),
+        Some(RUNTIME_INSTALL_SUBJECT | RUNTIME_ROLLBACK_SUBJECT)
+    ) && fields.next().is_some_and(|raw| {
+        raw.parse::<Uuid>()
+            .is_ok_and(|id| !id.is_nil() && id.to_string() == raw)
+    }) && fields.next().is_some_and(|digest| {
+        digest.len() == 64
+            && digest
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    }) && fields.next().is_none();
+    if !valid {
+        return Err("Runtime permission requires the reviewed install or rollback subject.".into());
+    }
+    Ok(())
+}
+
 /// The caller supplies the invoking window's backend label and the original
 /// durable creation intent. No title normalization, retry or receipt authority
 /// lives in the grant registry. JSON tuple framing prevents field ambiguity.
@@ -221,6 +243,9 @@ impl EffectGrantRegistry {
         }
         scope.validate(effect)?;
         validate_subject(subject)?;
+        if effect == EffectKind::InstallRuntime {
+            validate_runtime_operation_subject(subject)?;
+        }
 
         let now = Instant::now();
         let mut grants = self
@@ -318,6 +343,46 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn runtime_grant_requires_a_canonical_local_operation_subject() {
+        let registry = EffectGrantRegistry::default();
+        let scope = scope();
+        let id = Uuid::now_v7();
+        let digest = "ab".repeat(32);
+        let install = format!("{RUNTIME_INSTALL_SUBJECT}|{id}|{digest}");
+        let rollback = format!("{RUNTIME_ROLLBACK_SUBJECT}|{id}|{digest}");
+        for invalid in [
+            format!("approved-concept:{digest}"),
+            format!("{RUNTIME_INSTALL_SUBJECT}|{}|{digest}", Uuid::nil()),
+            format!("{RUNTIME_INSTALL_SUBJECT}|{}|{digest}", id.simple()),
+            format!("{RUNTIME_INSTALL_SUBJECT}|{id}|{}", digest.to_uppercase()),
+            format!("{install}|extra"),
+            format!("{RUNTIME_INSTALL_SUBJECT}|{id}|"),
+        ] {
+            assert!(
+                registry
+                    .issue(EffectKind::InstallRuntime, scope, &invalid)
+                    .is_err()
+            );
+        }
+        let token = registry
+            .issue(EffectKind::InstallRuntime, scope, &install)
+            .unwrap()
+            .token;
+        assert!(
+            registry
+                .consume(token, EffectKind::InstallRuntime, scope, &rollback)
+                .is_err()
+        );
+        let token = registry
+            .issue(EffectKind::InstallRuntime, scope, &rollback)
+            .unwrap()
+            .token;
+        registry
+            .consume(token, EffectKind::InstallRuntime, scope, &rollback)
+            .unwrap();
     }
 
     #[test]
