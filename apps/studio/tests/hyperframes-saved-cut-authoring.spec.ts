@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { expect, test } from "@playwright/test";
 import { proposalButton as button, readStudioProject } from "./support/scopedPaintMotionJourney";
 
@@ -10,7 +11,7 @@ test("saved derived cut retains original scene IDs and leaves master unchanged",
   expect(base.scenes.length).toBeGreaterThanOrEqual(3);
   const select = (id: string) => page.locator('button[data-profile-id="' + id + '"]').click();
   await select(master.id);
-  await button(page, "Derive selected").click();
+  await (await openDeliveryProfileAction(page, "derive")).click();
   await expect(page.locator(".revision-chip").first()).toHaveText("r" + (base.revision + 1));
   const derived = await readStudioProject(page);
   const cut = derived.deliverables.find(p => p.parent_profile_id === master.id)!;

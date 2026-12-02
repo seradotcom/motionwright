@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { openProductionTool } from "./support/productionTools";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -1662,7 +1663,7 @@ test("saved localized profile text overrides the editorial SVG across two revisi
     await service.attachFixturePage(page, initial.id); await page.goto("/");
     await button(page, "Deliver").click();
     const original = initial.deliverables[0];
-    await button(page, "Derive selected").click();
+    await (await openDeliveryProfileAction(page, "derive")).click();
     initial = await checkpoint(service, page, evidence, initial.id, initial.revision + 1, "derived profile from original");
     await page.getByLabel("Language / locale", { exact: true }).fill("es-MX");
     const localized = page.getByRole("region", { name: "Localized text", exact: true });

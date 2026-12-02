@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { ScopedChangeService } from "./support/scopedChangeService";
@@ -76,7 +77,7 @@ test("Timeline Program renders actual saved Canvas text, style and selected loca
       .toHaveAttribute("data-source-revision",String(saved.revision));
 
     await button(page,"Deliver").click();
-    await button(page,"Derive selected").click();
+    await (await openDeliveryProfileAction(page, "derive")).click();
     await revision(page,initial.revision+3);
     await page.getByLabel("Language / locale",{exact:true}).fill("es-MX");
     const locale=page.getByRole("region",{name:"Localized text",exact:true});

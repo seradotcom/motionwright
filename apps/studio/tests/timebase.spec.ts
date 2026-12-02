@@ -1,3 +1,4 @@
+import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { expect, test, type Page } from "@playwright/test";
 
 async function addAndReselectFirstFrameMarker(page: Page) {
@@ -176,7 +177,7 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await addAndReselectFirstFrameMarker(page);
 
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
-  await page.getByRole("button", { name: "New profile", exact: true }).click();
+  await (await openDeliveryProfileAction(page, "create")).click();
   await page.getByLabel("Profile name").fill("PAL editorial");
   await page.getByLabel("Frame rate", { exact: true }).selectOption("25/1");
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
@@ -219,7 +220,7 @@ test("the timeline and canvas use the selected delivery profile's frame duration
 test("drop-frame timecode is a deliberate display mode, not inferred by fractional fps", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
-  await page.getByRole("button", { name: "New profile", exact: true }).click();
+  await (await openDeliveryProfileAction(page, "create")).click();
   await page.getByLabel("Profile name").fill("NTSC review");
   await page.getByLabel("Frame rate", { exact: true }).selectOption("30000/1001");
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
