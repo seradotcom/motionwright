@@ -2858,6 +2858,8 @@ impl Project {
                     ));
                 }
                 self.validate_proposal_set_targets(proposal_set)?;
+                // Apply candidate admission only when offering a new set; saved sets stay readable.
+                proposal_set.validate_new_candidates()?;
                 self.proposal_sets.push(proposal_set.clone());
             }
             Change::SelectProposal {

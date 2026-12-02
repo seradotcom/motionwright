@@ -644,6 +644,25 @@ impl ProposalSet {
         }
         self.search_budget.validate()
     }
+
+    pub(crate) fn validate_new_candidates(&self) -> Result<()> {
+        if self.proposals.len() > usize::from(self.search_budget.candidates) {
+            return Err(DomainError::Invalid(
+                "proposal set exceeds its candidate budget".into(),
+            ));
+        }
+        for (index, proposal) in self.proposals.iter().enumerate() {
+            if self.proposals[..index]
+                .iter()
+                .any(|other| other.structure == proposal.structure && other.edits == proposal.edits)
+            {
+                return Err(DomainError::Invalid(
+                    "proposal alternatives have the same structure and edits".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
