@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import CompositionStudy from "./CompositionStudy";
-import {CRAFT_LIBRARY,CRAFT_FAMILIES,realizeCraftExample,craftAuthoringExample,type CraftDefinition,type CraftRoute} from "./craftLibrary";
+import {CRAFT_LIBRARY,CRAFT_FAMILIES,realizeCraftExample,craftAuthoringExample,craftExampleSupportsAspect,
+  type CraftDefinition,type CraftRoute} from "./craftLibrary";
 import type {CanvasNode} from "./types";
 import "./craft-library.css";
 
@@ -40,7 +41,7 @@ export default function CraftLibraryWorkbench({onOpen}:{onOpen:(route:CraftRoute
         <div><small className="production-help">{definition.id} / v{definition.version}</small><h3>{definition.title}</h3>
           <p>{definition.detail}</p><p className="production-help">{definition.limits}</p></div>
         {definition.example&&<>
-          {definition.example.kind!=="procedural"&&<div className="production-segmented" aria-label="Craft preview aspect">{aspects.map(item=><button type="button" key={item.label} aria-pressed={item.label===aspect.label} onClick={()=>setAspect(item)}>{item.label}</button>)}</div>}
+          {craftExampleSupportsAspect(definition.example)&&<div className="production-segmented" aria-label="Craft preview aspect">{aspects.map(item=><button type="button" key={item.label} aria-pressed={item.label===aspect.label} onClick={()=>setAspect(item)}>{item.label}</button>)}</div>}
           {current?.error?<p className="production-error" role="alert">{current.error}</p>:current?
             <div className="production-preview-mat craft-library-preview"><CompositionStudy nodes={current.nodes} width={current.width} height={current.height}
               time={time} background="#101820" ink="#F2F4F3" label={definition.title+" library source study"}/></div>:<p role="status">Preparing original source study...</p>}

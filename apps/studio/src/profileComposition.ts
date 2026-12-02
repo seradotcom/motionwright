@@ -167,7 +167,12 @@ export function resolvedProfileTextOverrides(nodes: CanvasNode[], profile: Deliv
 export interface ProfileLayoutSample { nodes: CanvasNode[]; boundaryIssues: string[] }
 /** Samples the authored geometry before applying Film's position/size projection.
  * This is an editorial layout, not font shaping, decoded media or native pixels. */
-export function sampleProfileLayout(project: Project, scene: Scene, profile: DeliverableProfile, time: number): ProfileLayoutSample {
+export function sampleProfileLayout(
+  project: Pick<Project, "production_design">,
+  scene: Scene,
+  profile: Pick<DeliverableProfile, "width" | "height" | "framing_strategy" | "frame_rate">,
+  time: number,
+): ProfileLayoutSample {
   // Validate the retained tree before sampling erases tracks and relations.
   const hierarchyIssue = nativeGroupOrderIssue(scene);
   if (hierarchyIssue) throw new Error("Output layout hierarchy is unresolved: " + hierarchyIssue);

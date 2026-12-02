@@ -20,10 +20,30 @@ describe("first-party craft definitions",()=>{
       for(const [width,height] of [[1080,1080],[1080,1920]]){
         const sample=await realizeCraftExample(definition,width,height);
         expect(sample.nodes.map(node=>node.id),definition.id).toEqual(base.nodes.map(node=>node.id));
-        if(definition.example?.kind==="procedural")expect(sample).toEqual(base);
+        if(definition.example?.kind==="procedural"&&definition.example.config.distribution!=="adaptive_grid")
+          expect(sample).toEqual(base);
         else expect([sample.width,sample.height]).toEqual([width,height]);
       }
       expect(definition).toEqual(original);
+    }
+  });
+  it("reviews the responsive grid at each output size with stable item identity and uniform scale",async()=>{
+    const definition=craftDefinition("motionwright.procedural.grid-response")!;
+    const base=await realizeCraftExample(definition,1920,1080);
+    for(const [width,height,columns,rows] of [[1920,1080,6,4],[1080,1080,5,5],[1080,1920,4,6]]){
+      const study=await realizeCraftExample(definition,width,height);
+      expect([study.width,study.height]).toEqual([width,height]);
+      expect(study.nodes.map(node=>node.id)).toEqual(base.nodes.map(node=>node.id));
+      expect(new Set(study.nodes.map(node=>node.x)).size).toBe(columns);
+      expect(new Set(study.nodes.map(node=>node.y)).size).toBe(rows);
+      for(const node of study.nodes){
+        expect(node.width).toBe(38*Math.min(width/1920,height/1080));
+        expect(node.height).toBe(node.width);
+        expect(node.x).toBeGreaterThanOrEqual(width*.05);
+        expect(node.y).toBeGreaterThanOrEqual(height*.05);
+        expect(node.x+node.width).toBeLessThanOrEqual(width*.95);
+        expect(node.y+node.height).toBeLessThanOrEqual(height*.95);
+      }
     }
   });
   it("does not transfer preview source rights and preserves typed procedural inputs",()=>{
