@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronRight, PanelsLeftRight } from "lucide-react";
+import { ChevronRight, PanelsLeftRight } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type Ref } from "react";
 import { lastFramingTime, revealDeliverySection, type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import ProfileCompositionStudy from "./ProfileCompositionStudy";
@@ -74,7 +74,7 @@ export default function DeliveryFramingComparison({
     </section>
     {canCompare && <details className="delivery-framing-comparison detail-disclosure" open={open}
       onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary><ChevronRight size={14} aria-hidden="true" /><PanelsLeftRight size={15} aria-hidden="true" /> Compare framing</summary>
+      <summary><ChevronRight size={14} aria-hidden="true" /><PanelsLeftRight size={15} aria-hidden="true" /> Compare output framing</summary>
       {open && (canvasScene
         ? <FramingStudy key={JSON.stringify([project.id, project.generation, project.active_branch, canvasScene.id])}
           {...props} scene={canvasScene} images={images}/>
@@ -104,17 +104,10 @@ function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, 
   if (!comparison) return null;
 
   return <section className="delivery-framing-study" aria-labelledby={headingId}>
-    <div className="framing-toolbar">
-      <div className="framing-context">
-        <h3 id={headingId} ref={heading} tabIndex={-1}>Saved framing comparison</h3>
-        <span>Editorial layout for {scene.name}</span>
-      </div>
-      <button type="button" className="button compact" onClick={() => onOpenCanvas({
-        sceneId: scene.id, sceneTime: time, profileId: active.id, comparisonProfileId: comparison.id,
-      })}>
-        Open in Canvas <ArrowRight size={14} aria-hidden="true"/>
-      </button>
-    </div>
+    <header className="framing-context">
+      <h3 id={headingId} ref={heading} tabIndex={-1}>Saved framing comparison</h3>
+      <span>Editorial previews of {scene.name} at the same moment.</span>
+    </header>
     <div className="framing-controls">
       <label>
         <span>Comparison profile</span>
@@ -142,5 +135,8 @@ function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, 
             label={profile.name + " framing"} imageSources={images.images} compact/>}
       </div>)}
     </div>}
+    <button type="button" className="button framing-open-canvas" onClick={() => onOpenCanvas({
+      sceneId: scene.id, sceneTime: time, profileId: active.id, comparisonProfileId: comparison.id,
+    })}>Open in Canvas</button>
   </section>;
 }

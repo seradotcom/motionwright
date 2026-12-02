@@ -145,7 +145,7 @@
 .variant-impact-sources { margin: 2px 0 10px; }
 .variant-impact-sources .variant-impact-source-revision { color: var(--muted); font-size: 11px; }
 .delivery-variant-review-entry { min-block-size: 44px; justify-self: start; }
-.delivery-impact-return { min-block-size: 44px; margin-block: 2px 12px; }
+.variant-impact-set .button.delivery-impact-return { min-block-size: 44px; margin-block: 2px 12px; }
 .variant-impact-sources > div {
   padding: 8px 10px;
   background: var(--surface-1);
