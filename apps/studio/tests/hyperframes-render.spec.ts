@@ -178,6 +178,14 @@ test("a cold HyperFrames reopen finds the blocking original before requesting an
   const blocker = panel.getByText("Saved HyperFrames render needs review", { exact:true });
   await expect(blocker).toBeVisible();
   await expect(render).toBeDisabled();
+  await expect(panel.getByText("Inspected source revision", { exact:true })).toBeVisible();
+  await expect(panel.getByText("Original render revision", { exact:true })).toBeVisible();
+  const runtime = panel.getByRole("group", { name:"Installed runtime", exact:true });
+  await expect.poll(async () => {
+    const messageBounds = await blocker.boundingBox();
+    const runtimeBounds = await runtime.boundingBox();
+    return Boolean(messageBounds && runtimeBounds && messageBounds.y < runtimeBounds.y);
+  }).toBe(true);
   await blocker.scrollIntoViewIfNeeded();
   const overflows = await panel.evaluate(element => element.scrollWidth > element.clientWidth + 1);
   expect(overflows).toBe(false);
@@ -195,6 +203,19 @@ test("a cold HyperFrames reopen finds the blocking original before requesting an
   await render.press("Enter");
   await expect(blocker).toBeVisible();
   await expect(render).toBeDisabled();
+  const completed = panel.getByText("The provider completed the original 60-frame PNG sequence.", { exact:false });
+  await expect(completed).toBeVisible();
+  await panel.getByRole("button", { name:"Review blocking render", exact:true }).press("Enter");
+  await expect(original).toBeFocused();
+  await expect(completed).toBeVisible();
+
+  await page.evaluate(() => sessionStorage.setItem("hf-fixture-retained-state", "completed"));
+  const recheck = panel.getByRole("button", { name:"Recheck saved renders", exact:true });
+  await recheck.press("Enter");
+  await expect(panel.getByText("No saved render is blocking this revision.", { exact:true })).toBeVisible();
+  await expect(recheck).toBeFocused();
+  await expect(render).toBeEnabled();
+  await expect(completed).toBeVisible();
   const calls = await page.evaluate(() => window.__hyperframesRenderFixture.records());
   expect(calls.filter(item => item.command === "issue_effect_grant")).toHaveLength(1);
   expect(calls.filter(item => item.command === "render_hyperframes_source")).toHaveLength(1);

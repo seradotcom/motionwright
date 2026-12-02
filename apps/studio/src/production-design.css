@@ -121,6 +121,27 @@
 
 .hyperframes-admission { display: flex; flex-direction: column; gap: 10px; min-inline-size: 0; }
 .hyperframes-admission strong { font-size: 13px; font-weight: 650; }
+.hyperframes-admission[data-blocked="true"] { border-inline-start: 2px solid var(--warning); }
+.hyperframes-admission p { margin: 6px 0 0; }
+.hyperframes-render-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 18px;
+  margin: 0;
+  min-inline-size: 0;
+}
+.hyperframes-render-scope > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-inline-size: 0;
+}
+.hyperframes-render-scope dt { color: var(--muted); font-size: 11px; }
+.hyperframes-render-scope dd { margin: 0; color: var(--text); font-size: 12px; font-weight: 620; overflow-wrap: anywhere; }
+.hyperframes-admission .hyperframes-render-scope { margin-block-start: 5px; }
+.hyperframes-native-render select[id$="-attempt"] { scroll-margin-block: 12px; }
+
 .production-error { color: var(--danger); line-height: 1.6; font-size: 12px; margin: 0; }
 .production-plan, .production-sources, .production-patch { display: grid; gap: 23px; padding: 28px 30px 40px; max-width: 1180px; }
 .production-shot-list { display: grid; gap: 13px; }
