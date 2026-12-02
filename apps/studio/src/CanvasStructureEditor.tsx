@@ -26,13 +26,14 @@ export default function CanvasStructureEditor({
   scene,
   node,
   remove, removalErrorId, draft, edit, saveStyle, styleIssue, saveHierarchy, hierarchyIssue,
-  relation, relationIssue, pending, editReparentPolicy,
+  relation, relationIssue, pending, editReparentPolicy, onOpenConceptLink,
 }: {
   project: Project;
   scene: Scene;
   node: CanvasNode;
   remove: () => void;
   removalErrorId?: string;
+  onOpenConceptLink?: () => void;
   draft: CanvasWorkspaceDraft;
   edit: (field: CanvasDraftField, raw: string) => void;
   editReparentPolicy: (preserve: ReparentCoordinatePolicy | undefined) => void;
@@ -239,8 +240,11 @@ export default function CanvasStructureEditor({
           <Trash2 size={12} />
           Remove object
         </button>
-        {conceptIssue ? <span id={conceptIssueId} role="status">{conceptIssue}</span>
-          : <span>Removal is rejected while children or incoming relations still reference this object.</span>}
+        {conceptIssue ? <div className="canvas-concept-notice">
+          <p id={conceptIssueId} role="status">{conceptIssue}</p>
+          {onOpenConceptLink && <button type="button" className="button compact" aria-describedby={conceptIssueId}
+            onClick={onOpenConceptLink}>Review linked concept</button>}
+        </div> : <span>Removal is rejected while children or incoming relations still reference this object.</span>}
       </div>
     </div>
   );

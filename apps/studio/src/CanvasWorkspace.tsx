@@ -287,9 +287,10 @@ function CanvasRemovalRecovery({ project, sceneId }: { project: Project; sceneId
   </section>;
 }
 
-function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpacityPreview }: {
+function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpacityPreview, onOpenConceptLink }: {
   project: Project; scene: Scene; node: CanvasNode; commit: Commit; dragPreview?: CanvasTransform;
   onOpacityPreview: (preview: CanvasOpacityPreview | null) => void;
+  onOpenConceptLink?: () => void;
 }) {
   const [initial] = useState(() => recoverCanvasDraft(project, scene.id, node.id));
   const session = useRef(initial.session);
@@ -709,7 +710,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
       {canvasFieldIssue("text", draft.fields.text.raw) && <span id={fieldId("text") + "-error"} className="production-error">{canvasFieldIssue("text", draft.fields.text.raw)}</span>}
     </label>
     <button className="button full" type="button" onClick={() => void save("text")} disabled={pending || textIssue !== null} title={textIssue ?? undefined}>Commit text</button>
-    <CanvasStructureEditor project={project} scene={scene} node={node} remove={() => void removeObject()}
+    <CanvasStructureEditor project={project} scene={scene} node={node} remove={() => void removeObject()} onOpenConceptLink={onOpenConceptLink}
       removalErrorId={error ? "canvas-draft-error-" + node.id : undefined} draft={draft}
       edit={edit} editReparentPolicy={editReparentPolicy} saveStyle={() => void save("style")} styleIssue={canvasGroupIssue(draft,project,"style")}
       saveHierarchy={() => void save("hierarchy")} hierarchyIssue={canvasGroupIssue(draft,project,"hierarchy")}
@@ -743,6 +744,7 @@ export default function CanvasWorkspace({
   onFilmOpacityRepairOpened,
   initialSelectedNodeId,
   onObjectSelectionChange,
+  onOpenConceptLink,
   onReturnToRender,
   onReturnToComparison,
   timecodeMode = "ndf",
@@ -775,6 +777,7 @@ export default function CanvasWorkspace({
   onFilmOpacityRepairOpened?: (request: FilmOpacityRepair) => void;
   initialSelectedNodeId?: string | null;
   onObjectSelectionChange?: (scope: string, nodeId: string | null) => void;
+  onOpenConceptLink?: (nodeId: string) => void;
   onReturnToRender?: () => void;
   onReturnToComparison?: () => void;
   timecodeMode?: TimecodeMode;
@@ -1746,7 +1749,8 @@ export default function CanvasWorkspace({
 
               <CanvasDraftInspector key={"canvas-draft:" + canvasDraftScope(project, scene.id, selectedNode.id)}
                 project={project} scene={scene} node={selectedNode} commit={commitRequired}
-                dragPreview={draftTransforms[selectedNode.id]} onOpacityPreview={setOpacityPreview}/>
+                dragPreview={draftTransforms[selectedNode.id]} onOpacityPreview={setOpacityPreview}
+                onOpenConceptLink={onOpenConceptLink ? () => onOpenConceptLink(selectedNode.id) : undefined}/>
 
               <section className="motion-editor" aria-label="Typed motion keyframes">
                 <div className="motion-editor-heading">

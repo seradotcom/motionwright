@@ -1,4 +1,5 @@
 import NarrativeEditingPanel from "./NarrativeEditingPanel";
+import type { CanvasConceptEntry } from "./ConceptContinuityEditor";
 import { Type } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { bootstrap, projectHistory } from "./api";
@@ -21,7 +22,7 @@ import type { Change, Project, Scene } from "./types";
 
 // App supplies the existing original-response coordinator (the same callback
 // used by Camera). A swallowed error or a Project observation is not a receipt.
-type Props = { project: Project; scene: Scene | null; commit: (change: Change) => Promise<Project> };
+type Props = { project: Project; scene: Scene | null; commit: (change: Change) => Promise<Project>; canvasConcept?: CanvasConceptEntry };
 type Session = {
   draft: NarrativeDraft;
   custody: NarrativeCustody;
@@ -125,13 +126,14 @@ function replace(session: Session, draft: NarrativeDraft, persist = true) {
   return confirmed;
 }
 
-export default function NarrativeWorkspace({ project, scene, commit }: Props) {
+export default function NarrativeWorkspace({ project, scene, commit, canvasConcept }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
+  const openingFromCanvas = useRef(Boolean(canvasConcept)).current;
+  useEffect(() => { if (!openingFromCanvas) heading.current?.focus(); }, [openingFromCanvas]);
   const selected = scene && project.scenes.find(candidate => candidate.id === scene.id);
   if (!selected) return <div className="workspace-scroll narrative-view">
     <header className="workspace-heading"><h2 ref={heading} tabIndex={-1}>Narrative</h2></header>
-    <NarrativeEditingPanel project={project} commit={commit} />
+    <NarrativeEditingPanel project={project} commit={commit} canvasConcept={canvasConcept} />
     <div className="empty-workspace"><Type size={24} /><strong>Select a scene for its objective</strong></div>
   </div>;
   const premise: NarrativeTarget = { kind: "premise" };
@@ -145,7 +147,7 @@ export default function NarrativeWorkspace({ project, scene, commit }: Props) {
       <NarrativeEditor key={narrativeScope(project, premise)} project={project} target={premise} commit={commit} />
       <NarrativeEditor key={narrativeScope(project, objective)} project={project} target={objective} commit={commit} />
     </div>
-    <NarrativeEditingPanel project={project} commit={commit} />
+    <NarrativeEditingPanel project={project} commit={commit} canvasConcept={canvasConcept} />
   </div>;
 }
 

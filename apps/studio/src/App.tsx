@@ -2397,6 +2397,9 @@ export default function App() {
     setView(accepted);
   }, []);
   const [workspace, setWorkspace] = useState<Workspace>("Timeline");
+  const [canvasConceptVisit, setCanvasConceptVisit] = useState<{
+    position: SourceBoardOrigin; appearanceId: string; nodeId: string; mode: TimecodeMode;
+  } | null>(null);
   const [narrationBaseline, setNarrationBaseline] = useState<NarrationReviewBaseline | null>(null);
   const [timelineEditorRequest, setTimelineEditorRequest] = useState<TimelineEditorRequest | null>(null);
   const [timelineEditorOrigin, setTimelineEditorOrigin] = useState<{
@@ -3076,6 +3079,10 @@ export default function App() {
     setAssistantOpen(true);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const activeCanvasConcept = workspace === "Narrative" && canvasConceptVisit?.position.scope === deliveryScope ? canvasConceptVisit : null;
+  useEffect(() => {
+    if (canvasConceptVisit && !activeCanvasConcept) setCanvasConceptVisit(null);
+  }, [canvasConceptVisit, activeCanvasConcept]);
   const activeSceneForm = sceneForm?.scope === deliveryScope ? sceneForm : null;
   useLayoutEffect(() => {
     const returning = sceneFormReturn.current;
@@ -3129,9 +3136,12 @@ export default function App() {
   const activeTimelineOrigin = scopedTimelineOrigin?.destination === workspace ? scopedTimelineOrigin : null;
   const visitingAudioTargets = scopedTimelineOrigin?.destination === "Audio"
     && activeAudioTargetsNavigation?.returning === false;
+  const visitingCanvasConcept = scopedTimelineOrigin?.destination === "Canvas" && activeCanvasConcept !== null;
   useEffect(() => {
-    if (timelineEditorOrigin && !activeTimelineOrigin && !visitingAudioTargets) setTimelineEditorOrigin(null);
-  }, [timelineEditorOrigin, activeTimelineOrigin, visitingAudioTargets]);
+    if (timelineEditorOrigin && !activeTimelineOrigin && !visitingAudioTargets && !visitingCanvasConcept) {
+      setTimelineEditorOrigin(null);
+    }
+  }, [timelineEditorOrigin, activeTimelineOrigin, visitingAudioTargets, visitingCanvasConcept]);
   const activeCaption = captionNavigation?.position.scope === deliveryScope
     && workspace === (captionNavigation.returning ? "Deliver" : "Audio") ? captionNavigation : null;
   const activeCaptionCue = activeCaption?.target.kind === "cue" ? activeCaption.target : null;
@@ -3347,8 +3357,8 @@ export default function App() {
     && project.deliverables.some(profile => profile.id === framingReturn.comparisonProfileId)
     ? framingReturn : null;
   useEffect(() => {
-    if (framingReturn && !activeFramingReturn) setFramingReturn(null);
-  }, [framingReturn, activeFramingReturn]);
+    if (framingReturn && !activeFramingReturn && !activeCanvasConcept) setFramingReturn(null);
+  }, [framingReturn, activeFramingReturn, activeCanvasConcept]);
 
   const activeFilmTiming = project && filmTimingNavigation
     && filmTimingNavigation.position.scope === deliveryScope
@@ -3428,8 +3438,9 @@ export default function App() {
       || reviewNavigation.sceneId === selectedScene?.id)
     ? reviewNavigation : null;
   useEffect(() => {
-    if (reviewNavigation && !activeReviewNavigation) setReviewNavigation(null);
-  }, [reviewNavigation, activeReviewNavigation]);
+    if (reviewNavigation && !activeReviewNavigation
+      && !(reviewNavigation.destination === "Canvas" && activeCanvasConcept)) setReviewNavigation(null);
+  }, [reviewNavigation, activeReviewNavigation, activeCanvasConcept]);
 
   const claimAssetVisit = workspace === "Media" && activeReviewNavigation?.destination === "Brief"
     && activeReviewNavigation.assetVisit?.returning === false ? activeReviewNavigation.assetVisit : null;
@@ -4274,7 +4285,24 @@ export default function App() {
               },
             } : undefined} />;
       case "Narrative":
-        return <RichNarrativeView project={project} scene={selectedScene} commit={commitCamera} />;
+        return <RichNarrativeView project={project} scene={selectedScene} commit={commitCamera}
+          canvasConcept={activeCanvasConcept ? {
+            appearanceId: activeCanvasConcept.appearanceId,
+            onReturn: () => {
+              const { position, nodeId, mode } = activeCanvasConcept;
+              restoreProductionPosition(position);
+              setTimecodeMode(mode);
+              const scene = project.scenes.find(scene => scene.id === position.sceneId) ?? selectedScene;
+              if (scene) {
+                const scope = scopedDraftScope(project, scene);
+                const selected = scene.id === position.sceneId && scene.nodes.some(node => node.id === nodeId) ? nodeId : null;
+                if (selected) selectAssistantObject(scope, selected);
+                pendingEditorFocus.current = { scope, workspace: "Canvas", nodeId: selected };
+              }
+              setCanvasConceptVisit(null);
+              setWorkspace("Canvas");
+            },
+          } : undefined} />;
       case "Audio":
         return (
           <AudioWorkspace
@@ -4533,6 +4561,16 @@ export default function App() {
           playhead={playhead} onSeek={seekTo} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
           onAddScene={() => openSceneForm("Canvas")}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
+          onOpenConceptLink={nodeId => {
+            if (!selectedScene || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            const appearance = project.narrative.concept_continuity?.appearances.find(entry =>
+              entry.scene_id === selectedScene.id && entry.node_id === nodeId);
+            if (!appearance) return;
+            setCanvasConceptVisit({ position: rememberProductionPosition("timeline"), appearanceId: appearance.id, nodeId, mode: displayMode });
+            setPlaying(false);
+            setTimelineEditorRequest(null);
+            setWorkspace("Narrative");
+          }}
           onReturnToReview={returnToReview} reviewFraming={reviewFraming} craftContext={craftContext}
           onReturnToCombination={activeCombination ? () => {
             restoreProductionPosition(activeCombination.position);
