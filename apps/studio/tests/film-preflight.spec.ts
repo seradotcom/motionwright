@@ -133,6 +133,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   const layerToRepair = sceneToRepair.nodes[1];
   const repair = { sceneId: sceneToRepair.id, nodeId: layerToRepair.id };
   layerToRepair.x = 0;
+  layerToRepair.name = "EditorialSafeAreaLayerRequiringPlacementReviewInPortraitFrame";
   profile.included_scene_ids = boot.project.scenes
     .filter(scene => scene.renderer === "motion-canvas")
     .map(scene => scene.id);
@@ -200,7 +201,9 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await page.getByRole("button", { name: "Check Film projection" }).click();
   const report = page.getByLabel("Native Film preflight result");
   const render = page.getByRole("button", { name: "Render native segments" });
-  await expect(report.getByText(`Review ${layerToRepair.name} in ${sceneToRepair.name}, then check again.`, { exact: true })).toBeVisible();
+  const target = report.locator("dl");
+  await expect(target.locator("dt")).toHaveText(["Layer", "Scene"]);
+  await expect(target.locator("dd")).toHaveText([layerToRepair.name, sceneToRepair.name]);
   const reason = `Layer "${layerToRepair.name}" crosses the safe area. Move the layer or adjust the scene framing.`;
   await expect(report).toHaveAccessibleDescription(reason);
   await expect(render).toHaveAccessibleDescription(reason);
@@ -228,6 +231,12 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("navigation", { name: "Delivery sections" }).getByRole("link", { name: "Render" }).press("Enter");
   await page.getByRole("button", { name: "Check Film projection" }).press("Enter");
+  for (const width of [1440, 320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => target.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await expect.poll(() => target.locator("dd").first().evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await openLayer.scrollIntoViewIfNeeded();
   await expect(openLayer).toBeInViewport({ ratio: 1 });
   expect((await openLayer.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await expect(detailText).toBeHidden();

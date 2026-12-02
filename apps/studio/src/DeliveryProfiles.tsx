@@ -153,6 +153,8 @@ export type DeliveryRenderResume = {
   onResumed: () => void;
 };
 
+const projectionRepairLabelsEn = { layer: "Layer", scene: "Scene" };
+
 const filmTimingText = {
   heading: "Native master exceeds the verification limit",
   cut: "Saved cut",
@@ -2163,9 +2165,7 @@ export default function DeliveryProfiles({
                         {projectionBlocked ? (
                           <>
                             <strong>Film projection blocked</strong>
-                            {repairScene && repairLayer
-                              ? <span>Review <bdi>{repairLayer.name}</bdi> in <bdi>{repairScene.name}</bdi>, then check again.</span>
-                              : <span>Review the scene framing and output profile, then check again.</span>}
+                            {(!repairScene || !repairLayer) && <span>Review the scene framing and output profile, then check again.</span>}
                             <span className="sr-only" id={projectionDetailId}>
                               {currentPreflight.reason ?? "Review the scene framing and output profile."}
                             </span>
@@ -2180,10 +2180,16 @@ export default function DeliveryProfiles({
                           </>
                         )}
                       </p>
-                      {repairScene && repairLayer && <button type="button" className="button delivery-projection-repair"
-                        onClick={() => onOpenCanvas({ kind: "repair", sceneId: repairScene.id, sceneTime: 0, nodeId: repairLayer.id, profileId: selected.id })}>
-                        Open layer in Canvas <ArrowUpRight size={14} aria-hidden="true" />
-                      </button>}
+                      {repairScene && repairLayer && <>
+                        <dl className="delivery-projection-target">
+                          <div><dt>{projectionRepairLabelsEn.layer}</dt><dd><bdi>{repairLayer.name}</bdi></dd></div>
+                          <div><dt>{projectionRepairLabelsEn.scene}</dt><dd><bdi>{repairScene.name}</bdi></dd></div>
+                        </dl>
+                        <button type="button" className="button delivery-projection-repair"
+                          onClick={() => onOpenCanvas({ kind: "repair", sceneId: repairScene.id, sceneTime: 0, nodeId: repairLayer.id, profileId: selected.id })}>
+                          Open layer in Canvas <ArrowUpRight size={14} aria-hidden="true" />
+                        </button>
+                      </>}
                       {projectionBlocked && currentPreflight.reason && (
                         <details className="delivery-recovery delivery-projection-diagnostics">
                           <summary><ChevronRight size={14} aria-hidden="true" />Projection details</summary>
