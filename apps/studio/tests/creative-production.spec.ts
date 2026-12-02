@@ -303,7 +303,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(page.getByRole("button", { name: "Close assistant", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect.poll(() => dock.evaluate(panel => panel.contains(document.activeElement))).toBe(true);
-  await expect(dock.getByLabel("Editing scope")).toHaveValue("selection");
+  await expect(dock.locator(".assistant-edit-scope > summary")).toContainText("ProductHeroReveal / body");
   const instruction = dock.getByLabel("Editing instruction");
   const attachObject = dock.getByRole("button", { name: "Attach selection", exact: true });
   const removeObject = dock.getByRole("button", { name: "Remove reference ProductHeroReveal / body", exact: true });
@@ -432,7 +432,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await review.getByRole("button", { name: "Back to Change files", exact: true }).click();
   await expect(requestReview).toBeFocused();
   await expect(paste).toHaveValue(rawProposal);
-  await expect(dock.getByLabel("Editing scope")).toHaveValue("selection");
+  await expect(dock.locator(".assistant-edit-scope > summary")).toContainText("ProductHeroReveal / body");
   await expect(dock.getByText("1.250 s", { exact: false })).toBeVisible();
   await requestReview.press("Enter");
   await expect(review.getByLabel("Patch rationale")).toHaveValue("Keep this recovered manual draft.");
@@ -495,7 +495,14 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await page.getByLabel("Motion playhead", { exact: true }).fill("1.5");
   const savedRevision = await page.locator(".command-bar .revision-chip").innerText();
   if (!await dock.isVisible()) await assistant.click();
+  const editingScope = dock.locator(".assistant-edit-scope > summary");
+  await expect(dock.getByLabel("Editing scope")).toBeHidden();
+  await editingScope.press("Enter");
+  await expect(dock.getByLabel("Editing scope")).toBeVisible();
   await dock.getByLabel("Editing scope").selectOption("object:" + target.id);
+  await dock.getByLabel("Editing scope").press("Escape");
+  await expect(editingScope).toBeFocused();
+  await expect(dock.getByLabel("Editing scope")).toBeHidden();
   await dock.getByRole("button", { name: "Review comments", exact: true }).click();
   await expect(page.getByLabel("Review resource scope")).toHaveValue("object");
   await expect(page.locator(".narrative-sheet").getByText("ProductHeroReveal / body", { exact: true })).toBeVisible();

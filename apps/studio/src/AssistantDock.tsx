@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Ref } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Download, FileUp, Film, Layers, MessageSquareText, Plus, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Download, FileUp, Film, Layers, MessageSquareText, Plus, X } from "lucide-react";
 import { assistantReferenceTransferType, createAssistantRequest, MAX_ASSISTANT_EXCHANGE_BYTES, MAX_ASSISTANT_REFERENCES,
   readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -225,8 +225,8 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
   };
 
   const scopePicker = scene && <label className="production-field"><span>Editing scope</span>
-          <select value={!scope ? (selectedNodeId ? "selection" : "scene") : scope.nodeId === null ? "scene" : "object:" + scope.nodeId} onChange={event => changeScope(event.target.value)}>
-            {selectedNodeId && <option value="selection">{scene.nodes.find(node => node.id === selectedNodeId)?.name ?? "Selected object"} (Canvas selection)</option>}
+          <select value={!scope ? "selection" : scope.nodeId === null ? "scene" : "object:" + scope.nodeId} onChange={event => changeScope(event.target.value)}>
+            <option value="selection">Follow editor selection</option>
             <option value="scene">All scene objects</option>
             {scope?.nodeId && !scopeAvailable && <option value={"object:" + scope.nodeId}>Object unavailable</option>}
             {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
@@ -243,7 +243,7 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
         <span>{sceneTime.toFixed(3)} s <span className="assistant-source-revision">Saved at r{project.revision}</span></span>
       </div>
       <>
-        {scene.nodes.length > 0 ? scopePicker :
+        {scene.nodes.length === 0 &&
           <p className="production-help assistant-request-help">Add an object in Canvas to prepare a request for this scene.</p>}
         <ol className="assistant-requests" aria-label="Prepared requests" aria-live="polite">
           {requests.map((request, index) => <li key={index}>
@@ -279,6 +279,21 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
             addReference(readAssistantReferenceDrag(event.dataTransfer, project));
           }} onSubmit={event => { event.preventDefault(); prepare(); }}>
           {referenceDrop && <span className="assistant-reference-drop-label" aria-hidden="true">Drop as reference</span>}
+          {scene.nodes.length > 0 && <details className="assistant-edit-scope" onKeyDown={event => {
+            if (event.key !== "Escape" || !event.currentTarget.open || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }}>
+            <summary title={scopeLabel}>
+              <span>Editing</span><bdi>{scopeLabel}</bdi><ChevronDown size={15} aria-hidden="true" />
+            </summary>
+            <div className="assistant-edit-scope-options">{scopePicker}</div>
+          </details>}
+          {scene.nodes.length > 0 && !scopeAvailable && <p className="production-help assistant-request-help" role="status">
+            Choose an available editing scope to prepare a request.
+          </p>}
           {resolvedReferences.length > 0 && <ul ref={referenceList} className="assistant-project-references" aria-label="Project references">
             {resolvedReferences.map(({ reference, label, available }, index) => <li key={reference.sceneId + ":" + reference.nodeId}>
               {reference.nodeId ? <Layers size={14} aria-hidden="true" /> : <Film size={14} aria-hidden="true" />}
