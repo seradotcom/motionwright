@@ -41,13 +41,18 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
   await comparisonDetails.locator("summary").press("Enter");
   await expect(comparisonDetails.getByText("Generation", { exact: true })).toBeVisible();
   await expect(comparisonDetails).toContainText("not a cache invalidation oracle");
-  await page.getByText("Compare framing", { exact: true }).click();
+  const compareFraming = page.getByText("Compare output framing", { exact: true });
+  await expect(compareFraming).toBeVisible();
+  expect((await compareFraming.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await compareFraming.press("Enter");
   const framing = page.getByRole("region", { name: "Saved framing comparison", exact: true });
   const landscape = framing.getByRole("img", { name: "Master 16:9 framing", exact: true });
   const portrait = framing.getByRole("img", { name: "Vertical 9:16 framing", exact: true });
   await expect(landscape).toHaveAttribute("viewBox", "0 0 1920 1080");
   await expect(portrait).toHaveAttribute("viewBox", "0 0 1080 1920");
   const profile = framing.getByRole("combobox", { name: "Comparison profile", exact: true });
+  await page.keyboard.press("Tab");
+  await expect(profile).toBeFocused();
   await profile.selectOption({ label: "Square 1:1" });
   await expect(framing.getByRole("img", { name: "Square 1:1 framing", exact: true })).toHaveAttribute("viewBox", "0 0 1080 1080");
   await profile.selectOption({ label: "Vertical 9:16" });
@@ -86,6 +91,14 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
       const bounds = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2));
     })).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect(profile).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(framing.getByRole("slider", { name: "Scene time", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const openInCanvas = framing.getByRole("button", { name: "Open in Canvas", exact: true });
+    await expect(openInCanvas).toBeFocused();
+    expect((await openInCanvas.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await expect(profile.locator("option:checked")).toHaveText("Square 1:1");
     await expect(framing.getByLabel("Scene time", { exact: true })).toHaveValue("2.5");
     await expect(framing.getByRole("img", { name: expectedProfile + " framing", exact: true }))

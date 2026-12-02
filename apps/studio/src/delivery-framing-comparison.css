@@ -70,7 +70,8 @@
 }
 .delivery-profile-preview .production-error ul { margin-block: 5px 0; padding-inline-start: 16px; }
 
-.delivery-framing-comparison > summary {
+.delivery-framing-comparison.detail-disclosure > summary {
+  min-block-size: 44px;
   color: var(--text);
   font-size: 13px;
 }
@@ -82,7 +83,7 @@
   padding-block: 8px 2px;
 }
 
-.framing-toolbar, .framing-profile header {
+.framing-profile header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -107,7 +108,13 @@
 }
 .framing-context span, .framing-profile header span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.delivery-framing-study .framing-open-canvas {
+  justify-self: start;
+  min-block-size: 44px;
 }
 
 .framing-controls, .framing-previews {
@@ -130,9 +137,11 @@
   gap: 8px;
 }
 
+.framing-controls select,
+.framing-controls input[type="range"] { min-block-size: 44px; }
+
 .framing-controls input[type="range"] {
   width: 100%;
-  min-height: 30px;
   margin: 0;
   accent-color: var(--accent);
 }
