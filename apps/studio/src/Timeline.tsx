@@ -242,6 +242,8 @@ function RangeLane({ kind, entries, selection, position, span, select }: {
   </div>;
 }
 
+export type TimelineReviewNavigation = { at: RationalTime } | { time: number };
+
 export default function Timeline({
   hidden = false,
   assistantReferences = false,
@@ -270,6 +272,8 @@ export default function Timeline({
   onEditSelection,
   resume,
   onResumed,
+  reviewSeek,
+  onReviewSeekApplied,
 }: {
   hidden?: boolean;
   project: Project;
@@ -298,6 +302,8 @@ export default function Timeline({
   onEditSelection: (origin: TimelineReturnPosition) => void;
   resume?: TimelineResumePosition;
   onResumed: () => void;
+  reviewSeek?: TimelineReviewNavigation;
+  onReviewSeekApplied?: () => void;
 }) {
   const scope = timelineSelectionScope(project);
   const selectionStorageKey = "motionwright.timeline-selection.v1:" + scope;
@@ -641,18 +647,27 @@ export default function Timeline({
       setViewWarning(reason instanceof Error ? reason.message : String(reason));
     }
   };
-  const seekToAddress = (at: RationalTime) => {
-    const value = seconds(at);
-    exactSeek.current = { at, value };
-    setSelection(null);
-    setPlayhead(value);
+  const revealTimelineTime = useCallback((value: number) => {
     setView(current => {
       const visible = timelineWindow(duration, current);
       if (value >= visible.start && value <= visible.end) return current;
       const next = timelineWindow(duration, { ...current, start: value - visible.span / 2 });
       return { ...current, start: next.start };
     });
-  };
+  }, [duration]);
+  const seekToAddress = useCallback((at: RationalTime) => {
+    const value = seconds(at);
+    exactSeek.current = { at, value };
+    setSelection(null);
+    setPlayhead(value);
+    revealTimelineTime(value);
+  }, [setPlayhead, revealTimelineTime]);
+  useLayoutEffect(() => {
+    if (!reviewSeek) return;
+    if ("at" in reviewSeek) seekToAddress(reviewSeek.at);
+    else revealTimelineTime(reviewSeek.time);
+    onReviewSeekApplied?.();
+  }, [reviewSeek, revealTimelineTime, seekToAddress, onReviewSeekApplied]);
   const seekToLastFrame = () => {
     try {
       seekToAddress(lastTimelineFrame(duration, rate));

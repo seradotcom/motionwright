@@ -530,11 +530,34 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const openObject = note.getByRole("button", { name: "Open object ProductHeroReveal / body", exact: true });
   await expect(openObject).toBeVisible();
   await page.locator(".review-view").screenshot({ path: info.outputPath("anchored-object-review.png") });
-  await page.locator(".tree-row").first().click();
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  const zoom = timeline.getByLabel("Timeline zoom", { exact: true });
+  const surface = timeline.getByRole("group", { name: "Timeline navigation surface", exact: true });
+  const anchorTime = 37.5;
+  await expect(note.getByText("37.500s", { exact: true })).toBeVisible();
+  const noteIsVisible = () => surface.evaluate((element, time) =>
+    Number(element.getAttribute("data-view-start")) <= time && Number(element.getAttribute("data-view-end")) >= time, anchorTime);
+  const seekAway = async () => {
+    await timeline.getByTitle("Go to timecode", { exact: true }).press("Enter");
+    const address = timeline.getByRole("textbox", { name: "Go to timecode", exact: true });
+    await address.fill("8.5s");
+    await address.press("Enter");
+    await expect.poll(noteIsVisible).toBe(false);
+  };
+  await zoom.selectOption("16");
+  await seekAway();
+  const jump = note.getByRole("button", { name: /^Jump to time:/ });
+  await jump.press("Enter");
+  await expect.poll(noteIsVisible).toBe(true);
+  await expect(jump).toBeFocused();
+  await expect(timebase).toHaveValue(priorProfile);
+  await expect(zoom).toHaveValue("16");
+  await seekAway();
   await openObject.press("Enter");
   await expect(page.locator(".canvas-tree-row.selected .canvas-tree-name")).toHaveText("ProductHeroReveal / body");
   await expect(page.getByLabel("Motion playhead", { exact: true })).toHaveValue("1.5");
   await expect(timebase).toHaveValue(savedProfile);
+  await expect.poll(noteIsVisible).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Back to review", exact: true }).press("Enter");
   await expect(openObject).toBeFocused();

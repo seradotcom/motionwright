@@ -14,7 +14,7 @@ import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
 import { resolveTimelineSelection, timelineSelectionScope, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest } from "./timelineSelection";
-import Timeline, { EditorPlaybackControls } from "./Timeline";
+import Timeline, { EditorPlaybackControls, type TimelineReviewNavigation } from "./Timeline";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
 import { projectTimelineDuration, sceneAtTimelineTime } from "./timelineNavigation";
@@ -2411,6 +2411,8 @@ export default function App() {
   } | null>(null);
   const [timelineResume, setTimelineResume] = useState<{ scope: string; position: TimelineResumePosition } | null>(null);
   const finishTimelineResume = useCallback(() => setTimelineResume(null), []);
+  const [reviewTimelineSeek, setReviewTimelineSeek] = useState<{ scope: string; request: TimelineReviewNavigation } | null>(null);
+  const finishReviewTimelineSeek = useCallback(() => setReviewTimelineSeek(null), []);
   const [nativeSourceNavigation, setNativeSourceNavigation] = useState<{
     position: SourceBoardOrigin;
     sceneId: string;
@@ -4010,6 +4012,7 @@ export default function App() {
     setPlaying(false);
     selectScene(scene.id, false);
     setPlayhead(time);
+    setReviewTimelineSeek({ scope: timelineSelectionScope(project), request: { time } });
     setTimelineEditorRequest(null);
     const scope = scopedDraftScope(project, scene);
     const workspace = node ? "Canvas" : "Timeline";
@@ -4023,11 +4026,9 @@ export default function App() {
   };
 
   const seekToReviewAnchor = (review: CreativeReview) => {
-    if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+    if (!deliveryScope || !sameProjectRevision(bootRef.current?.project ?? null, project)
       || review.anchor.branch_id !== project.active_branch || !review.anchor.start) return;
-    const profile = reviewAnchorProfile(project, review);
-    if (profile) setTimebaseProfileId(profile.id);
-    seekTo(seconds(review.anchor.start));
+    setReviewTimelineSeek({ scope: deliveryScope, request: { at: review.anchor.start } });
   };
 
   const openTimelineEditor = (position: TimelineReturnPosition) => {
@@ -5517,6 +5518,8 @@ export default function App() {
         onEditSelection={openTimelineEditor}
         resume={timelineResume?.scope === deliveryScope ? timelineResume?.position : undefined}
         onResumed={finishTimelineResume}
+        reviewSeek={reviewTimelineSeek?.scope === deliveryScope ? reviewTimelineSeek?.request : undefined}
+        onReviewSeekApplied={finishReviewTimelineSeek}
         onSelectMode={mode => {
           if (selectedProfile) selectEditorTimebase(selectedProfile.id, mode);
         }}

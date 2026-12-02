@@ -338,7 +338,7 @@ export default function ReviewWorkspace({
                       <button
                         className="button compact"
                         type="button"
-                        aria-label={"Seek to review time: " + review.body.slice(0, 60)}
+                        aria-label={"Jump to time: " + review.body.slice(0, 60)}
                         disabled={!sameBranch}
                         title={sameBranch
                           ? "Seek to stored project timestamp. This does not revalidate the historical content."
