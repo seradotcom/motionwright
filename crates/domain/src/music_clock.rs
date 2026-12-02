@@ -12,6 +12,26 @@ fn sha256_digest(value: &str) -> bool {
             .all(|v| v.is_ascii_digit() || (b'a'..=b'f').contains(&v))
 }
 
+fn shifted_music_cut_starts(scenes: &[Scene], ripple: RationalTime) -> Result<Vec<RationalTime>> {
+    scenes
+        .iter()
+        .map(|scene| {
+            let start = scene.start.checked_add(ripple).map_err(|_| {
+                DomainError::Invalid("Music cut ripple exceeds the downstream scene clock".into())
+            })?;
+            if start < RationalTime::ZERO {
+                return Err(DomainError::Invalid(
+                    "Music cut ripple puts a downstream scene before the project clock".into(),
+                ));
+            }
+            start.checked_add(scene.duration).map_err(|_| {
+                DomainError::Invalid("Music cut ripple exceeds the downstream scene clock".into())
+            })?;
+            Ok(start)
+        })
+        .collect()
+}
+
 /// Read-only preflight. The same Rust review is repeated within mutation,
 /// never relying on the WebView's earlier preview or client-made timestamps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,10 +255,16 @@ impl Project {
         };
         // Review the full projected schedule, including tails that cross cuts
         // or must fit a shorter delivery profile, before reporting a safe cut.
+        let downstream_starts = shifted_music_cut_starts(&self.scenes[scene_index + 1..], ripple)?;
         if !self.audio.sfx_cues.is_empty() || !self.production_design.delivery_recipes.is_empty() {
             let mut projected = self.clone();
             projected.scenes[scene_index].duration = new_duration;
-            projected.reflow_scene_starts()?;
+            for (scene, start) in projected.scenes[scene_index + 1..]
+                .iter_mut()
+                .zip(downstream_starts)
+            {
+                scene.start = start;
+            }
             projected.validate_music_cut_clocks(*asset_id, &[(scene_id, target_end)])?;
             projected
                 .production_design
@@ -327,11 +353,15 @@ impl Project {
             .iter()
             .position(|scene| scene.id == scene_id)
             .ok_or_else(|| DomainError::NotFound(format!("scene:{scene_id}")))?;
+        let downstream_starts =
+            shifted_music_cut_starts(&self.scenes[scene_index + 1..], reviewed.ripple)?;
         self.scenes[scene_index].duration = reviewed.new_duration;
-        self.reflow_scene_starts()?;
-        // The reviewed ripple is nonzero, so every subsequent start changed.
-        // Preserve statuses only for scenes before the edited boundary.
-        for scene in &mut self.scenes[scene_index..] {
+        self.scenes[scene_index].status = SceneStatus::Draft;
+        for (scene, start) in self.scenes[scene_index + 1..]
+            .iter_mut()
+            .zip(downstream_starts)
+        {
+            scene.start = start;
             scene.status = SceneStatus::Draft;
         }
         // An approval digest of a concept is not approval for re-timed shots.

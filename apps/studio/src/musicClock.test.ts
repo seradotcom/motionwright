@@ -105,6 +105,32 @@ describe("MW05-E08-01 source-bound author-marked music clock",()=>{
     expect(p.scenes[0].duration).toEqual(ts(7));
     expect(next.production_design?.plan?.clock).toEqual(p.production_design?.plan?.clock);
   });
+  it.each([13, 19])("stores the reviewed cut at %ss while retaining authored gaps and earlier locks", async target => {
+    const p = project();
+    const plan = p.production_design!.plan!;
+    if (plan.clock.kind !== "music") throw new Error("Music fixture must retain its clock.");
+    plan.clock.beats = [ts(0), ts(5), ts(8), ts(13), ts(19)];
+    const [first, second] = p.scenes;
+    first.start = ts(1);
+    first.status = "approved";
+    second.start = ts(9);
+    const downstream = { ...second, id: crypto.randomUUID(), start: ts(20), beats: [], nodes: [] };
+    p.scenes.push(downstream);
+    p.locks.push({ id: crypto.randomUUID(), resource: "scene:" + first.id, kind: "timing", note: "Keep the prior scene." });
+    const beatIndex = target === 13 ? 3 : 4;
+    const review = inspectMusicCut(p, second.id, beatIndex, SHA);
+    expect(review.target_end).toEqual(ts(target));
+    const next = await applyChange(p, {
+      type: "snap_scene_cut_to_music", scene_id: second.id, beat_index: beatIndex,
+      source_sha256: SHA, base_revision: p.revision, acknowledge_absolute_anchors: false,
+    });
+    expect(next.scenes[0]).toEqual(first);
+    expect(next.scenes[1].start).toEqual(ts(9));
+    expect(next.scenes[1].duration).toEqual(ts(target - 9));
+    expect(next.scenes[2].start).toEqual(ts(target + 2));
+    expect(next.audio).toEqual(p.audio);
+    expect(next.locks).toEqual(p.locks);
+  });
   it("fails closed if absolute anchors are not acknowledged, without any edits",async()=>{
     const p=project();
     p.audio.cues.push({id:crypto.randomUUID(),label:"Audio cue",at:ts(8),source_segment_id:null,evidence:"manual"});

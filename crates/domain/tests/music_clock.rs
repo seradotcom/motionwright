@@ -335,6 +335,43 @@ fn single_cut_invalidates_only_the_edited_and_rippled_scene_statuses() {
 }
 
 #[test]
+fn music_ripple_preserves_editorial_gaps_and_earlier_timing_locks() {
+    for (beat_index, target) in [(3, 13), (4, 19)] {
+        let (mut project, first, second) = test_project();
+        project.scenes[0].start = at(1, 1);
+        project.scenes[0].status = SceneStatus::Approved;
+        project.scenes[1].start = at(9, 1);
+        project.scenes[2].start = at(20, 1);
+        project.locks.push(ProjectLock {
+            id: Uuid::new_v4(),
+            resource: format!("scene:{first}"),
+            kind: LockKind::Timing,
+            note: "Keep the prior scene".into(),
+        });
+        project.validate().unwrap();
+        let before = project.clone();
+        let review = project
+            .inspect_music_cut(second, beat_index, MUSIC_DIGEST)
+            .unwrap();
+        assert_eq!(review.target_end, at(target, 1));
+        assert_eq!(project, before);
+        project
+            .apply_change(&change(&before, second, beat_index, false))
+            .unwrap();
+        assert_eq!(project.scenes[0], before.scenes[0]);
+        assert_eq!(project.scenes[1].start, at(9, 1));
+        assert_eq!(project.scenes[1].duration, at(target - 9, 1));
+        assert_eq!(project.scenes[2].start, at(target + 2, 1));
+        assert_eq!(project.audio, before.audio);
+        assert_eq!(project.locks, before.locks);
+        let reopened: Project =
+            serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
+        reopened.validate().unwrap();
+        assert_eq!(reopened, project);
+    }
+}
+
+#[test]
 fn explicit_source_and_revision_guards_reject_stale_or_swapped_audio() {
     let (mut p, first, _) = test_project();
     let prior = p.clone();
