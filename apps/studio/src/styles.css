@@ -338,6 +338,81 @@ textarea:focus-visible {
   padding-inline: 5px;
   border-inline: 1px solid var(--border-soft);
 }
+.studio-options { position: relative; }
+
+.studio-options > .studio-options-trigger {
+  inline-size: 44px;
+  block-size: 44px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.studio-options > .studio-options-trigger:hover,
+.studio-options > .studio-options-trigger[aria-expanded="true"] { background: var(--tool-hover); }
+
+.studio-options-panel {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  transform: translateX(var(--options-panel-shift, 0));
+  z-index: 20;
+  min-inline-size: 168px;
+  max-inline-size: calc(100vw - 24px);
+  padding: 4px;
+  border-radius: var(--panel-radius);
+  background: var(--surface-1);
+  box-shadow: 0 8px 24px #0004;
+}
+
+.studio-options-panel:not([hidden]) { display: grid; }
+
+.studio-options-panel button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.studio-options-panel button:hover:not(:disabled) { background: var(--tool-hover); }
+.studio-options-panel button:disabled { color: var(--disabled-ink); cursor: default; }
+
+.studio-settings-dialog {
+  margin: auto;
+  inline-size: min(360px, calc(100% - 24px));
+  max-block-size: calc(100% - 24px);
+  padding: 20px;
+  border: 0;
+  border-radius: var(--panel-radius);
+  color: var(--text);
+  background: var(--surface-1);
+  box-shadow: 0 12px 32px #0005;
+}
+
+.studio-settings-dialog::backdrop { background: #10161470; }
+.studio-settings-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block-end: 16px; }
+.studio-settings-dialog h2 { margin: 0; font-size: 20px; }
+.studio-settings-appearance { display: grid; gap: 6px; }
+.studio-settings-appearance select { inline-size: 100%; }
+.studio-settings-dialog > header .button,
+.studio-settings-appearance select { min-block-size: 44px; }
+.studio-options-panel button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .studio-options-panel, .studio-settings-dialog { border: 1px solid CanvasText; }
+  .studio-options-panel button:focus-visible { outline-color: Highlight; }
+}
+
 .command-bar :is(.command-library, .assistant-toggle, .command-utilities button) {
   min-height: 32px;
   background: transparent;

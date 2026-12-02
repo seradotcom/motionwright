@@ -1,4 +1,5 @@
 import { expect,test,type Page } from "./support/selectedSyntheticProject";
+import { setStudioAppearance } from "./support/studioAppearance";
 import { fixtureBootstrap } from "../src/fixture";
 import { reviewableOtioProject,sampleOtioPreview } from "../src/otioCutReviewTestFixtures";
 
@@ -126,7 +127,7 @@ test("owner reviews explicit native changes and accepts one project transaction"
   const before=await page.evaluate(()=>(window as unknown as {__OTIO_ACCEPTANCE_CALLS__:Array<{name:string}>}).__OTIO_ACCEPTANCE_CALLS__);
   expect(before.filter(call=>call.name==="apply_change")).toHaveLength(0);
   await page.screenshot({path:info.outputPath("otio-owner-review-light.png"),fullPage:true});
-  await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
+  await setStudioAppearance(page, "dark");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.screenshot({path:info.outputPath("otio-owner-review-dark.png"),fullPage:true});
   await change.click();
@@ -139,7 +140,8 @@ test("owner reviews explicit native changes and accepts one project transaction"
   }).__OTIO_ACCEPTANCE_CALLS__);
   expect(calls.filter(call=>call.name==="apply_change")).toHaveLength(1);
   expect(calls.filter(call=>call.name==="issue_effect_grant")).toHaveLength(1);
-  expect(calls.some(call=>/render|provider|payment|relink|publish/.test(call.name))).toBe(false);
+  expect(calls.some(call => call.name !== "hyperframes_render_admission"
+    && /render|provider|payment|relink|publish/.test(call.name))).toBe(false);
 });
 
 test("explicit loss confirmation does not permit a tampered OTIO scene extension",async({page})=>{

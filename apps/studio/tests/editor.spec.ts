@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { applyChange } from "../src/api";
+import { setStudioAppearance } from "./support/studioAppearance";
 import { fixtureBootstrap } from "../src/fixture";
 import type { ExtensionProfile } from "../src/types";
 import { seedSyntheticProjectSelection } from "./support/selectedSyntheticProject";
@@ -127,7 +128,7 @@ test("keyboard focus is visible and workspace navigation remains operable", asyn
 });
 
 
-test("theme preference persists without mutating the project revision", async ({ page }) => {
+test("theme preference persists without mutating the project revision", async ({ page }, info) => {
   await page.goto("/");
   await page.evaluate(() => window.localStorage.removeItem("motionwright.theme"));
   await page.reload();
@@ -138,9 +139,37 @@ test("theme preference persists without mutating the project revision", async ({
   expect(initialTheme === "dark" || initialTheme === "light").toBeTruthy();
 
   const targetTheme = initialTheme === "dark" ? "light" : "dark";
-  await page.getByRole("button", {
-    name: initialTheme === "dark" ? "Use light theme" : "Use dark theme",
-  }).click();
+  const options = page.getByRole("button", { name: "Options", exact: true });
+  for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await options.press("Enter");
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    const settings = page.getByRole("button", { name: "Settings", exact: true });
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    const popup = (await settings.boundingBox())!;
+    const anchor = (await options.boundingBox())!;
+    expect(popup.x).toBeLessThan(anchor.x + anchor.width);
+    expect(popup.x + popup.width).toBeGreaterThan(anchor.x);
+    if (width === 390) await page.screenshot({ path: info.outputPath("studio-options-390.png") });
+    await expect(page.getByRole("button", { name: "Saved pages", exact: true })).toHaveCount(0);
+    await options.press("Tab");
+    await expect(settings).toBeFocused();
+    await settings.press("Escape");
+    await expect(options).toBeFocused();
+    await expect(options).toHaveAttribute("aria-expanded", "false");
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await options.press("Enter");
+  await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
+  const appearance = page.getByRole("combobox", { name: "Appearance", exact: true });
+  await expect(appearance).toBeFocused();
+  const done = page.getByRole("button", { name: "Done", exact: true });
+  expect((await done.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await page.screenshot({ path: info.outputPath("studio-appearance-390.png") });
+  await appearance.press("Escape");
+  await expect(options).toBeFocused();
+  await setStudioAppearance(page, targetTheme);
+  await expect(options).toBeFocused();
 
   await expect(html).toHaveAttribute("data-theme", targetTheme);
   await expect.poll(async () => page.evaluate(() => window.localStorage.getItem("motionwright.theme"))).toBe(targetTheme);
@@ -198,10 +227,10 @@ test("scene selection and timeline seeking share one playhead context", async ({
     const track = element.parentElement!.getBoundingClientRect();
     return bounds.left >= track.left && bounds.right <= track.right;
   })).toBe(true);
-  for (const theme of ["light", "dark"]) {
+  for (const theme of ["light", "dark"] as const) {
     const html = page.locator("html");
     if (await html.getAttribute("data-theme") !== theme)
-      await page.getByRole("button", { name: "Use " + theme + " theme" }).click();
+      await setStudioAppearance(page, theme);
     const colors = await timelineSurface.evaluate(element => ({
       head: getComputedStyle(element.querySelector(".splice-line")!).backgroundColor,
       flag: getComputedStyle(element.querySelector(".timeline-playhead-flag")!).backgroundColor,

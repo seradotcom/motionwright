@@ -77,6 +77,7 @@ import { canvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, revie
 import { reviewOwner } from "./reviewDraft";
 import { ProjectLibraryDialog } from "./ProjectLibraryDialog";
 import ProjectProjectionWorkspace from "./ProjectProjectionWorkspace";
+import StudioOptions from "./StudioOptions";
 import {
   openSavedProjectView, projectViewId, projectViewRevision,
   type ProjectOpenMode, type StudioProjectView,
@@ -4616,9 +4617,6 @@ export default function App() {
               <span className="quick-command-label">Commands</span>
               <kbd>⌘ / Ctrl K</kbd>
             </button>
-            <IconButton label={theme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            </IconButton>
             {optionalTimeline && <button type="button" className="icon-button"
               aria-controls="studio-timeline" aria-expanded={optionalTimelineOpen}
               aria-label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
@@ -4639,6 +4637,13 @@ export default function App() {
               <PanelRight size={16} aria-hidden="true" />
             </button>}
           </div>
+          <StudioOptions theme={theme} onAppearance={setTheme} busy={busy} onBrowseSaved={desktopBridge ? () => {
+            void openLibraryProject(project.id, "pages").catch(reason => {
+              if (!(reason instanceof ProjectReadSupersededError)) {
+                setError(reason instanceof Error ? reason.message : String(reason));
+              }
+            });
+          } : undefined} />
           <button type="button" className={"button compact assistant-toggle" + (assistantOpen ? " active" : "")}
             ref={assistantToggle} aria-controls="studio-assistant-panel" aria-expanded={assistantOpen}
             aria-label="Assistant" title="Assistant" onClick={() => toggleAssistantPanel("command")}>
