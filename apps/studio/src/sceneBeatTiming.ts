@@ -97,6 +97,10 @@ export function addTimelineTime(a: RationalTime, b: RationalTime): RationalTime 
   return parseBeatTime((BigInt(a.num) * BigInt(b.den) + BigInt(b.num) * BigInt(a.den)) + "/" + (BigInt(a.den) * BigInt(b.den)));
 }
 
+export function subtractTimelineTime(left: RationalTime, right: RationalTime): RationalTime {
+  return editable(subtract(stored(left), stored(right)));
+}
+
 /** Show an exact finite decimal when available, otherwise an exact fraction. */
 export function formatBeatTime(time: RationalTime): string {
   const value = stored(time);

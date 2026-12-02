@@ -67,3 +67,41 @@ test("Auto-key remains opt-in, base editing is distinct, and position locks bloc
   await expect(page.locator(".revision-chip").first()).toHaveText(lockedRevision);
   await expect(page.locator(".motion-keyframe-row")).toHaveCount(0);
 });
+
+test("Canvas keys keep the exact cue time selected in Timeline", async ({ page }) => {
+  await page.goto("/");
+  const revision = page.locator(".command-bar .revision-chip");
+  const initial = Number((await revision.innerText()).slice(1));
+  await page.getByRole("button", { name: "Audio", exact: true }).click();
+  await page.getByLabel("New cue time", { exact: true }).fill("24001/48000");
+  await page.getByLabel("New cue label", { exact: true }).fill("Exact sample cue");
+  await page.getByRole("button", { name: "Add cue", exact: true }).click();
+  await expect(revision).toHaveText("r" + (initial + 1));
+
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await page.getByRole("button", { name: "Cue: Exact sample cue", exact: true }).click();
+  await page.getByRole("button", { name: "Add or replace keyframe at playhead", exact: true }).click();
+  const savedKeys = () => page.evaluate(async () => {
+    const path = "/src/api.ts";
+    const { bootstrap } = await import(/* @vite-ignore */ path) as typeof import("../src/api");
+    return (await bootstrap()).project.scenes[0].nodes[0].keyframes;
+  });
+  const at = { num: "24001", den: "48000" };
+  await expect.poll(savedKeys).toEqual([expect.objectContaining({ property: "opacity", at })]);
+
+  await page.getByRole("checkbox", { name: "Auto-key position" }).check();
+  await moveCanvasNode(page, 24, 12);
+  await expect.poll(async () => (await savedKeys()).map(key => [key.property, key.at])).toEqual([
+    ["x", at], ["y", at], ["opacity", at],
+  ]);
+  await expect(revision).toHaveText("r" + (initial + 3));
+
+  const slider = page.getByRole("slider", { name: "Motion playhead" });
+  await slider.press("Home");
+  await page.locator(".motion-keyframe-jump").filter({ hasText: "opacity" }).click();
+  await page.getByLabel("Motion keyframe value", { exact: true }).fill("0.5");
+  await page.getByRole("button", { name: "Add or replace keyframe at playhead", exact: true }).click();
+  await expect.poll(async () => (await savedKeys()).filter(key => key.property === "opacity"))
+    .toEqual([expect.objectContaining({ property: "opacity", at, value: 0.5 })]);
+  await expect(revision).toHaveText("r" + (initial + 4));
+});

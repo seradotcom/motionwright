@@ -6,6 +6,8 @@ import { contextLabelNode } from "./contextLabel";
 import CompositionStudy from "./CompositionStudy";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
+import { addTimelineTime, subtractTimelineTime } from "./sceneBeatTiming";
+import { compareBeatTimelineTime } from "./sceneBeatTimeline";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import "./canvas-source-study.css";
 import { sampledSceneCamera } from "./cameraReframe";
@@ -29,6 +31,7 @@ import type {
   MotionProperty,
   NodeProperty,
   Project,
+  RationalTime,
   ReparentCoordinatePolicy,
   Scene,
 } from "./types";
@@ -636,6 +639,7 @@ export default function CanvasWorkspace({
   commit,
   commitRequired,
   playhead,
+  exactPlayhead,
   onSeek,
   profile,
   busy = false,
@@ -647,7 +651,8 @@ export default function CanvasWorkspace({
   commit: Commit;
   commitRequired: Commit;
   playhead: number;
-  onSeek: (absoluteSeconds: number) => void;
+  exactPlayhead: RationalTime | null;
+  onSeek: (absoluteSeconds: number, at?: RationalTime) => void;
   profile: Project["deliverables"][number] | null;
   busy?: boolean;
   timelineRequest?: TimelineEditorRequest | null;
@@ -689,7 +694,7 @@ export default function CanvasWorkspace({
     sceneId: string;
     camera: Scene["camera"];
     commit: Commit;
-    autoKey: boolean;
+    keyframeAt: RationalTime | null;
     at: number;
     interpolation: MotionInterpolation;
   } | null>(null);
@@ -815,6 +820,18 @@ export default function CanvasWorkspace({
   const seekSceneTime = (relativeSeconds: number) => {
     onSeek(sceneStartSeconds + Math.max(0, Math.min(relativeSeconds, maxPlayhead)));
   };
+  const currentKeyframeTime = (): RationalTime | null => {
+    if (exactPlayhead !== null && compareBeatTimelineTime(exactPlayhead, scene.start) >= 0) {
+      try {
+        const relative = subtractTimelineTime(exactPlayhead, scene.start);
+        if (compareBeatTimelineTime(relative, scene.duration) < 0) return relative;
+      } catch {
+        setGestureStatus("The selected time exceeds the exact keyframe range. Select another time.");
+        return null;
+      }
+    }
+    return rationalSeconds(scenePlayhead);
+  };
 
   const addNode = async (kind: "text" | "shape" | "rectangle" | "circle" | "group" | "clip_group" | "context_label") => {
     if (addPending.current) return;
@@ -914,6 +931,8 @@ export default function CanvasWorkspace({
       setGestureStatus("Relation participants cannot be auto-keyed. Remove or revise the saved relation first.");
       return;
     }
+    const keyframeAt = autoKeyPosition ? currentKeyframeTime() : null;
+    if (autoKeyPosition && !keyframeAt) return;
     setGestureStatus(null);
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -934,8 +953,8 @@ export default function CanvasWorkspace({
       // This callback retains the original App transaction source. A later
       // render must not authorize the gesture against its newer revision.
       commit: commitRequired,
-      autoKey: autoKeyPosition,
-      at: scenePlayhead,
+      keyframeAt,
+      at: keyframeAt === null ? scenePlayhead : seconds(keyframeAt),
       interpolation: motionInterpolation,
     };
   };
@@ -984,11 +1003,11 @@ export default function CanvasWorkspace({
       return;
     }
     gesturePending.current = true;
-    void active.commit(active.autoKey ? {
+    void active.commit(active.keyframeAt ? {
       type: "set_canvas_position_keyframe",
       scene_id: active.sceneId,
       node_id: active.nodeId,
-      at: rationalSeconds(active.at),
+      at: active.keyframeAt,
       x: next.x,
       y: next.y,
       interpolation: active.interpolation,
@@ -1023,13 +1042,15 @@ export default function CanvasWorkspace({
 
   const commitKeyframe = () => {
     if (!selectedNode) return;
-    const at = scenePlayhead;
+    const at = currentKeyframeTime();
+    if (!at) return;
+    setGestureStatus(null);
     void commit({
       type: "set_canvas_keyframe",
       scene_id: scene.id,
       node_id: selectedNode.id,
       keyframe: {
-        at: rationalSeconds(at),
+        at,
         property: motionProperty,
         value: motionValue,
         interpolation: motionInterpolation,
@@ -1331,7 +1352,14 @@ export default function CanvasWorkspace({
                         <button
                           type="button"
                           className="motion-keyframe-jump"
-                          onClick={() => seekSceneTime(seconds(keyframe.at))}
+                          onClick={() => {
+                            try {
+                              const at = addTimelineTime(scene.start, keyframe.at);
+                              onSeek(seconds(at), at);
+                            } catch {
+                              setGestureStatus("The keyframe cannot be located on the exact project clock.");
+                            }
+                          }}
                           title="Move playhead to keyframe"
                         >
                           <span className="mono">{seconds(keyframe.at).toFixed(3)}s</span>
