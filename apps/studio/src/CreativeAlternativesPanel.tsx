@@ -129,6 +129,16 @@ export default function CreativeAlternativesPanel({
                 {change.lock_id&&change.scene_id?" · scene:"+change.scene_id.slice(0,8):""}
                 {change.node_id?" · node:"+change.node_id.slice(0,8):""}</span>
               {change.changed_fields&&<p>Changed fields: {change.changed_fields.map(field=>field.replaceAll("_"," ")).join(", ")}.</p>}
+              {change.style_comparison && <dl aria-label="Visual language comparison">
+                <dt>Current style</dt><dd>v{change.style_comparison.active_version}</dd>
+                <dt>Alternative style</dt><dd>v{change.style_comparison.candidate_version}</dd>
+                {!!change.style_comparison.groups.length && <><dt>Changed groups</dt><dd>{change.style_comparison.groups.join(", ")}</dd></>}
+              </dl>}
+              {change.layout_role && <dl aria-label={"Layout role " + change.layout_role.name}>
+                <dt>Role</dt><dd>{change.layout_role.name}</dd>
+                <dt>Current style v{change.layout_role.active_version}</dt><dd>{change.layout_role.active ?? "Role absent"}</dd>
+                <dt>Alternative style v{change.layout_role.candidate_version}</dt><dd>{change.layout_role.candidate ?? "Role absent"}</dd>
+              </dl>}
               {change.source_comparison&&<dl aria-label={"Claim source comparison "+change.claim_id}>
                 <dt>Current source</dt><dd>{sourceLabel(change.source_comparison.active.source)}</dd>
                 <dt>Current source revision</dt><dd>{change.source_comparison.active.source_revision??"Not declared"}</dd>

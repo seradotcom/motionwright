@@ -38,6 +38,31 @@ const observed=(page:Page)=>page.evaluate(()=>{
   return {project:harness.project(),requests:harness.requests()};
 });
 
+test("review shows saved visual versions and a named layout role without switching branches",async({page})=>{
+  const source=scenario(0);
+  const candidate=source.branch_workspaces.find(workspace=>workspace.branch_id!==source.active_branch)!;
+  source.visual_language.layout_tokens=[{name:"safe-area-inset",value:"8%"}];
+  candidate.current_state.visual_language={
+    ...structuredClone(source.visual_language),
+    version:source.visual_language.version+1,
+    motion_grammar:[],
+    layout_tokens:[{name:"safe-area-inset",value:"12%"},{name:"title gutter",value:"36 px"}],
+  };
+  await open(page,source);
+  const before=await observed(page);
+  const style=differences(page).getByLabel("Visual language comparison",{exact:true});
+  await expect(style).toContainText("Motion grammar");
+  const inset=differences(page).getByLabel("Layout role safe-area-inset",{exact:true});
+  await expect(inset).toContainText("Current style v"+source.visual_language.version);
+  await expect(inset).toContainText("Alternative style v"+candidate.current_state.visual_language.version);
+  await expect(inset.getByText("8%",{exact:true})).toBeVisible();
+  await expect(inset.getByText("12%",{exact:true})).toBeVisible();
+  const gutter=differences(page).getByLabel("Layout role title gutter",{exact:true});
+  await expect(gutter.getByText("Role absent",{exact:true})).toBeVisible();
+  await expect(gutter.getByText("36 px",{exact:true})).toBeVisible();
+  expect(await observed(page)).toEqual(before);
+});
+
 test("every source difference is inspectable in bounded pages without losing navigation focus or mutating the project",async({page})=>{
   const source=scenario();await open(page,source);
   const before=await observed(page), identities:string[]=[];

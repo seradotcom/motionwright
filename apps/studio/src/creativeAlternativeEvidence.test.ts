@@ -154,6 +154,37 @@ describe("MW05-E05-04 author-reviewed positive/negative saved source alternative
       "brief","narrative","audio","visual_language",
     ]));
   });
+  it("shows named layout roles and visual versions from both saved branches",()=>{
+    const {project,other,stored}=setup();
+    stored.current_state.scenes[1].objective=project.scenes[1].objective;
+    project.visual_language.layout_tokens=[
+      {name:"safe-area-inset",value:"8%"},{name:"old gutter",value:"24 px"},{name:"steady",value:"12 px"},
+    ];
+    const current=project.visual_language;
+    stored.current_state.visual_language={
+      ...structuredClone(current),version:current.version+1,
+      type_tokens:[...current.type_tokens,{name:"heading",value:"Large"}],
+      layout_tokens:[{name:"safe-area-inset",value:"12%"},{name:"steady",value:"12 px"},{name:"new gutter",value:"36 px"}],
+    };
+    const snapshot=structuredClone(project);
+    const style=inspectCreativeAlternative(project,other.id).differences.filter(change=>change.kind==="visual_language");
+    expect(style).toHaveLength(4);
+    expect(style[0].style_comparison).toEqual({active_version:current.version,candidate_version:current.version+1,groups:["Type tokens"]});
+    expect(style.slice(1).map(change=>change.layout_role)).toEqual([
+      {name:"safe-area-inset",active:"8%",candidate:"12%",active_version:current.version,candidate_version:current.version+1},
+      {name:"old gutter",active:"24 px",candidate:null,active_version:current.version,candidate_version:current.version+1},
+      {name:"new gutter",active:null,candidate:"36 px",active_version:current.version,candidate_version:current.version+1},
+    ]);
+    expect(project).toEqual(snapshot);
+    stored.current_state.visual_language.layout_tokens!.push({name:"safe-area-inset",value:"9%"});
+    expect(()=>inspectCreativeAlternative(project,other.id)).toThrow(/role names must be unique/i);
+  });
+  it("treats explicit empty layout roles and legacy absence as the same source",()=>{
+    const {project,other,stored}=setup();
+    stored.current_state.scenes[1].objective=project.scenes[1].objective;
+    stored.current_state.visual_language={...structuredClone(project.visual_language),layout_tokens:[]};
+    expect(inspectCreativeAlternative(project,other.id).differences).toEqual([]);
+  });
   it("stable key order changes do not invent semantic style differences",()=>{
     const {project,other,stored}=setup();
     const style=structuredClone(stored.current_state.scenes[0].nodes[0].style);

@@ -5,6 +5,12 @@
  * positive/negative judgements remain ordinary revision-anchored reviews.
  */
 import type { BranchState, CanvasNode, Claim, ClaimEditableFields, Project, RationalTime, Scene } from "./types";
+import { validateVisualLayoutTokens } from "./visualLayout";
+
+interface StyleVersions {
+  active_version: number;
+  candidate_version: number;
+}
 
 export type CreativeDifferenceKind =
   | "scene_added" | "scene_omitted" | "scene_copy" | "scene_timing"
@@ -23,6 +29,8 @@ export interface CreativeDifference {
   marker_id?: string;
   lock_id?: string;
   changed_fields?: Array<keyof ClaimEditableFields>;
+  style_comparison?: StyleVersions & {groups: string[]};
+  layout_role?: StyleVersions & {name: string; active: string | null; candidate: string | null};
   source_comparison?: {
     active: Pick<Claim, "source" | "source_revision">;
     candidate: Pick<Claim, "source" | "source_revision">;
@@ -52,6 +60,10 @@ export interface CreativeAlternativeReport {
   native_sdk_authority_changed: false;
 }
 const MAX_SCENES=512,MAX_NODES=16_384,MAX_DIFFS=4_096;
+const visualGroups = [
+  ["name", "System name"], ["palette", "Palette"], ["type_tokens", "Type tokens"],
+  ["motion_grammar", "Motion grammar"], ["anti_slop_rules", "Anti-slop rules"], ["fonts", "Fonts and rights"],
+] as const;
 function same(left: unknown,right: unknown):boolean {
   if(left===right)return true;
   if(left==null||right==null||typeof left!=="object"||typeof right!=="object")
@@ -135,7 +147,7 @@ export function inspectCreativeAlternative(
   const differences:CreativeDifference[]=[];
   const counts:Partial<Record<CreativeDifferenceKind,number>>={};
   const add=(kind:CreativeDifferenceKind,summary:string,scene_id:string|null=null,node_id:string|null=null,
-    detail:Pick<CreativeDifference,"claim_id"|"marker_id"|"lock_id"|"changed_fields"|"source_comparison">={})=>{
+    detail:Pick<CreativeDifference,"claim_id"|"marker_id"|"lock_id"|"changed_fields"|"source_comparison"|"style_comparison"|"layout_role">={})=>{
     if(differences.length>=MAX_DIFFS)throw new Error("The branch edit delta exceeds the bounded review budget.");
     differences.push({kind,summary,scene_id,node_id,...detail});
     counts[kind]=(counts[kind]??0)+1;
@@ -242,9 +254,30 @@ export function inspectCreativeAlternative(
   const briefFields=["objective","audience","constraints","exclusions"] as const;
   if(briefFields.some(field=>!same(current.brief[field],other.brief[field])))
     add("brief","The editable brief state outside individual claims differs between branches");
-  for(const field of ["narrative","audio","visual_language","deliverables","production_design"] as const)
+  for(const field of ["narrative","audio","deliverables","production_design"] as const)
     if(!same(current[field],other[field]))
       add(field, "The editable "+field.replaceAll("_"," ")+" state differs between branches");
+
+  const activeStyle = current.visual_language, candidateStyle = other.visual_language;
+  const versions = {active_version: activeStyle.version, candidate_version: candidateStyle.version};
+  validateVisualLayoutTokens(activeStyle.layout_tokens);
+  validateVisualLayoutTokens(candidateStyle.layout_tokens);
+  const activeRoles = new Map((activeStyle.layout_tokens ?? []).map(role => [role.name, role.value]));
+  const candidateRoles = new Map((candidateStyle.layout_tokens ?? []).map(role => [role.name, role.value]));
+  const layoutDiffs = Array.from(new Set([...activeRoles.keys(), ...candidateRoles.keys()])).flatMap(name => {
+    const active = activeRoles.get(name) ?? null, candidate = candidateRoles.get(name) ?? null;
+    return active === candidate ? [] : [{name, active, candidate, ...versions}];
+  });
+  const groups: string[] = visualGroups.filter(([field]) => !same(activeStyle[field], candidateStyle[field])).map(([, label]) => label);
+  const activeOrder = [...activeRoles.keys()].filter(name => candidateRoles.has(name));
+  const candidateOrder = [...candidateRoles.keys()].filter(name => activeRoles.has(name));
+  if (!same(activeOrder, candidateOrder)) groups.push("Layout role order");
+  if (groups.length || (!layoutDiffs.length && activeStyle.version !== candidateStyle.version))
+    add("visual_language", "Saved visual language differs between branches", null, null,
+      {style_comparison: {...versions, groups}});
+  for (const role of layoutDiffs) {
+    add("visual_language", "Saved layout role differs between branches", null, null, {layout_role: role});
+  }
   return {
     schema:"motionwright.v05-creative-alternatives/1",
     project_id:project.id,generation:project.generation,
