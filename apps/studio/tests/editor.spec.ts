@@ -162,14 +162,20 @@ test("theme preference persists without mutating the project revision", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await options.press("Enter");
   await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
-  const appearance = page.getByRole("combobox", { name: "Appearance", exact: true });
+  const appearance = page.getByRole("group", { name: "Appearance", exact: true }).getByRole("radio", { checked: true });
   await expect(appearance).toBeFocused();
   const done = page.getByRole("button", { name: "Done", exact: true });
   expect((await done.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await page.screenshot({ path: info.outputPath("studio-appearance-390.png") });
   await appearance.press("Escape");
   await expect(options).toBeFocused();
-  await setStudioAppearance(page, targetTheme);
+  await options.press("Enter");
+  await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
+  await expect(appearance).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(appearance).toHaveValue(targetTheme);
+  await expect(appearance).toBeFocused();
+  await done.press("Enter");
   await expect(options).toBeFocused();
 
   await expect(html).toHaveAttribute("data-theme", targetTheme);
