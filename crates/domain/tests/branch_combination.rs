@@ -250,6 +250,107 @@ fn no_op_whole_donor_duplicate_picks_and_outside_scope_are_rejected() {
 }
 
 #[test]
+fn combination_keeps_identical_locked_keys_while_replacing_unlocked_motion() {
+    let (mut project, mut input) = setup();
+    let scene_id = input.scene_id;
+    let node_id = input.picks[0].node_id;
+    let opacity = |second, value| CanvasKeyframe {
+        at: RationalTime::new(second, 1).unwrap(),
+        property: MotionProperty::Opacity,
+        value,
+        interpolation: MotionInterpolation::Linear,
+    };
+    let source_opacity = opacity(1, 0.9);
+    let donor_opacity = opacity(2, 0.4);
+    let set_key = |keyframe| Change::SetCanvasKeyframe {
+        scene_id,
+        node_id,
+        keyframe,
+    };
+    let lock_position = || Change::SetNodePropertyLock {
+        scene_id,
+        node_id,
+        property: NodeProperty::Position,
+        locked: true,
+    };
+
+    commit(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: input.donor_branch_id,
+        },
+    );
+    let shared_position = project.scenes[0].nodes[0].keyframes[0].clone();
+    commit(&mut project, set_key(donor_opacity.clone()));
+    commit(&mut project, lock_position());
+    commit(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: input.base_branch_id,
+        },
+    );
+    commit(&mut project, set_key(shared_position.clone()));
+    commit(&mut project, set_key(source_opacity));
+    commit(&mut project, lock_position());
+    input.source = project.stamp();
+    let branch_head = |id| {
+        project
+            .branches
+            .iter()
+            .find(|branch| branch.id == id)
+            .unwrap()
+            .head_revision
+    };
+    input.base_head_revision = branch_head(input.base_branch_id);
+    input.donor_head_revision = branch_head(input.donor_branch_id);
+
+    let mut removes_locked_position = project.clone();
+    removes_locked_position
+        .branch_workspaces
+        .iter_mut()
+        .find(|workspace| workspace.branch_id == input.donor_branch_id)
+        .unwrap()
+        .current_state
+        .scenes[0]
+        .nodes[0]
+        .keyframes
+        .retain(|key| key.property != MotionProperty::X);
+    let disallowed_before = removes_locked_position.clone();
+    let change = Change::CombineCreativeBranches {
+        input: Box::new(input.clone()),
+    };
+    assert!(matches!(
+        removes_locked_position.preview_branch_combination(&input),
+        Err(DomainError::Locked(_))
+    ));
+    assert!(matches!(
+        removes_locked_position.apply_change(&change),
+        Err(DomainError::Locked(_))
+    ));
+    assert_eq!(removes_locked_position, disallowed_before);
+
+    let source_scene = project.scenes[0].clone();
+    let preview = project.preview_branch_combination(&input).unwrap();
+    assert_eq!(preview.before, source_scene.nodes);
+    assert_eq!(
+        preview.after[0].keyframes,
+        vec![shared_position, donor_opacity]
+    );
+    assert_eq!(
+        preview.before[0].property_locks,
+        preview.after[0].property_locks
+    );
+    commit(&mut project, change);
+    assert_eq!(project.scenes[0], source_scene);
+    let candidate = project
+        .branch_workspaces
+        .iter()
+        .find(|workspace| workspace.branch_id == input.candidate_branch_id)
+        .unwrap();
+    assert_eq!(candidate.current_state.scenes[0].nodes, preview.after);
+}
+
+#[test]
 fn matching_property_locks_are_not_bypassed_and_brief_changes_are_not_merged() {
     let (mut p, input) = setup();
     p.scenes[0].nodes[0]

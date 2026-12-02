@@ -27,7 +27,8 @@ interface Scenario {
   observe(label:string):Promise<Project>;
   peer():Promise<ScopedChangeService>;
 }
-async function withCombination(page:Page,info:TestInfo,run:(context:Scenario)=>Promise<void>,shorterDonor=false){
+async function withCombination(page:Page,info:TestInfo,run:(context:Scenario)=>Promise<void>,
+  donorVariant:"default"|"shorter-window"|"locked-position"="default"){
   const service=await ScopedChangeService.create({databasePath:info.outputPath("service","studio.sqlite3"),desktopInvokeFixture:true});
   const peers:ScopedChangeService[]=[],cleanups:(()=>Promise<unknown>)[]=[],failures:unknown[]=[],observations:Record<string,unknown>={};
   let final:Project|undefined,primary:unknown,custody:StoreFinalization|undefined;
@@ -38,14 +39,29 @@ async function withCombination(page:Page,info:TestInfo,run:(context:Scenario)=>P
       body:"Synthetic historical review of the original strategy; not human or native acceptance.",start:null,end:null,locale:null,profile_id:null});
     source=await service.apply(source,{type:"resolve_review",review_id:source.reviews.at(-1)!.id,
       resolution:"Synthetic history fixture; preserve its original branch/revision anchor."});
+    if(donorVariant==="locked-position"){
+      source=await service.apply(source,{type:"set_canvas_keyframe",scene_id:scene.id,node_id:node.id,
+        keyframe:{at:{num:"1",den:"1"},property:"x",value:node.x+300,interpolation:"linear"}});
+      source=await service.apply(source,{type:"set_canvas_keyframe",scene_id:scene.id,node_id:node.id,
+        keyframe:{at:{num:"2",den:"1"},property:"opacity",value:0.9,interpolation:"linear"}});
+    }
     source=await service.apply(source,{type:"create_branch",name:"Donor motion source"});const donorId=source.branches.at(-1)!.id;
     source=await service.apply(source,{type:"checkout_branch",branch_id:donorId});
     source=await service.apply(source,{type:"transform_canvas_node",scene_id:scene.id,node_id:node.id,
       transform:{x:node.x+100,y:node.y,width:node.width,height:node.height,rotation_deg:node.rotation_deg,opacity:node.opacity}});
-    source=await service.apply(source,{type:"set_canvas_keyframe",scene_id:scene.id,node_id:node.id,
-      keyframe:{at:{num:"1",den:"1"},property:"x",value:node.x+300,interpolation:"linear"}});
-    if(shorterDonor)source=await service.apply(source,{type:"set_scene_duration",scene_id:scene.id,duration:{num:"5",den:"1"}});
-    source=await service.apply(source,{type:"checkout_branch",branch_id:activeId});final=source;observations.source=source;
+    const lockPosition:Change={type:"set_node_property_lock",scene_id:scene.id,node_id:node.id,property:"position",locked:true};
+    if(donorVariant==="locked-position"){
+      source=await service.apply(source,{type:"set_canvas_keyframe",scene_id:scene.id,node_id:node.id,
+        keyframe:{at:{num:"2",den:"1"},property:"opacity",value:0.4,interpolation:"linear"}});
+      source=await service.apply(source,lockPosition);
+    }else{
+      source=await service.apply(source,{type:"set_canvas_keyframe",scene_id:scene.id,node_id:node.id,
+        keyframe:{at:{num:"1",den:"1"},property:"x",value:node.x+300,interpolation:"linear"}});
+      if(donorVariant==="shorter-window")source=await service.apply(source,{type:"set_scene_duration",scene_id:scene.id,duration:{num:"5",den:"1"}});
+    }
+    source=await service.apply(source,{type:"checkout_branch",branch_id:activeId});
+    if(donorVariant==="locked-position")source=await service.apply(source,lockPosition);
+    final=source;observations.source=source;
     const checkpoints:{label:string;project:Project;journal:Awaited<ReturnType<typeof service.history>>}[]=[];observations.checkpoints=checkpoints;
     const observe=async(label:string)=>{final=await service.project(source.id);checkpoints.push({label,project:final,journal:await service.history(source.id,source.revision)});return final;};
     await service.attachFixturePage(page,source.id);await page.goto("/");
@@ -152,7 +168,42 @@ test("strategy comparison refuses a donor with a different saved scene window",a
     expect(combinationRequests(service)).toHaveLength(0);
     expect((await service.history(source.id,source.revision))).toEqual([]);
     expect(await value.observe("incompatible donor never presented as synchronized or written")).toEqual(source);
-  },true);
+  },"shorter-window");
+});
+
+test("combines unlocked opacity while retaining identical locked position keys in SQLite",async({page},info)=>{
+  await withCombination(page,info,async value=>{
+    const {source,service,donorId,sceneId,nodeId}=value;
+    const sourceNode=source.scenes.find(scene=>scene.id===sceneId)!.nodes.find(node=>node.id===nodeId)!;
+    const sourceMotion=sourceNode.keyframes;
+    const positionKey=sourceMotion.find(key=>key.property==="x");
+    expect(positionKey).toBeDefined();
+    expect(sourceMotion.find(key=>key.property==="opacity")?.value).toBe(0.9);
+    expect(sourceNode.property_locks).toContain("position");
+    const donorNode=source.branch_workspaces.find(workspace=>workspace.branch_id===donorId)!.current_state.scenes
+      .find(scene=>scene.id===sceneId)!.nodes.find(node=>node.id===nodeId)!;
+    const expectedMotion=sourceMotion.map(key=>key.property==="opacity"?{...key,value:0.4}:key);
+    expect(donorNode.property_locks).toEqual(sourceNode.property_locks);
+    expect(donorNode.keyframes).toEqual(expectedMotion);
+
+    await author(page,value,"Locked position with donor opacity");
+    await preview(page);
+    expect(await value.observe("comparison did not write")).toEqual(source);
+    await button(page,"Create inactive combined candidate").click();
+    await revision(page,source.revision+1);
+    await expect(region(page).getByRole("region",{name:"Saved combined candidate",exact:true})).toContainText("Locked position with donor opacity");
+    const saved=await value.observe("only unlocked motion changed in the derived candidate");
+    const candidate=saved.branches.find(branch=>branch.name==="Locked position with donor opacity")!;
+    const derived=saved.branch_workspaces.find(workspace=>workspace.branch_id===candidate.id)!.current_state.scenes
+      .find(scene=>scene.id===sceneId)!.nodes.find(node=>node.id===nodeId)!;
+    expect(derived).toEqual({...sourceNode,keyframes:expectedMotion});
+    expect(saved.active_branch).toBe(source.active_branch);
+    expect(saved.scenes).toEqual(source.scenes);
+    expect(combinationRequests(service)).toHaveLength(1);
+    expect((await service.history(source.id,source.revision)).map(event=>event.change.type)).toEqual(["combine_creative_branches"]);
+    const peer=await value.peer();
+    expect(await peer.project(source.id)).toEqual(saved);
+  },"locked-position");
 });
 
 test("lost original reply preserves late choices and UNKNOWN through reload, exact read and explicit separate intent",async({page},info)=>{
