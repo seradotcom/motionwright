@@ -5,7 +5,8 @@ import { createBlenderLitIntent, inspectBlenderLitSource, prepareBlenderLitStill
   readBlenderLitAttempt, readBlenderLitPng, type BlenderLitIntent, type BlenderLitPlan,
   type BlenderLitSource, type BlenderLitAttempt } from "./blenderLitApi";
 import { readBlenderAttempt, type BlenderSourceSnapshot } from "./blenderSourceApi";
-import { discardBlenderPreparation, readBlenderOperations, retainBlenderOperation, type BlenderOperation } from "./blenderOperationRetention";
+import { assertBlenderDispatchAvailable, beginBlenderDispatch, readBlenderOperations, releaseBlenderPreparation,
+  retainBlenderOperation, type BlenderOperation } from "./blenderOperationRetention";
 import type { Project } from "./types";
 
 interface Props {
@@ -32,6 +33,7 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [annotation, setAnnotation] = useState("");
   const [originals, setOriginals] = useState<BlenderOperation[]>([]);
+  const [unusedPreparations, setUnusedPreparations] = useState<BlenderOperation[]>([]);
   const [selected, setSelected] = useState("");
   const [result, setResult] = useState<BlenderLitAttempt | null>(null);
   const [phase, setPhase] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null);
@@ -41,9 +43,11 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
   const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const refreshCopies = () => {
     try {
-      const rows = readBlenderOperations(project.id).filter(row => row.state !== "prepared" && row.kind === mode
+      const scoped = readBlenderOperations(project.id).filter(row => row.kind === mode
         && row.intent.source.scene_id === sceneId
         && (mode !== "cycle" || ("capsule_id" in row.intent.source && row.intent.source.capsule_id === source?.capsule_id)));
+      const rows = scoped.filter(row => row.state !== "prepared");
+      setUnusedPreparations(scoped.filter(row => row.state === "prepared"));
       setOriginals(rows); setRetentionError(null);
       setSelected(prior => rows.some(row => row.intent.request_id === prior) ? prior : rows.at(-1)?.intent.request_id ?? "");
     } catch (reason) { setRetentionError(message(reason)); }
@@ -66,6 +70,7 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
     : row.intent.source_sha256 === source?.current_source.sha256;
   const originalAttempted = originals.some(sameSource);
   const pending = busy || phase !== null;
+  const abandoned = unusedPreparations.filter(row => row.intent.request_id !== prepared?.intent.request_id);
   const canPrepare = mode === "lit" ? !!litSource && !litSource.attempted && !originalAttempted
     : !!source && source.source_kind === "authored_recipe" && !source.attempt && !originalAttempted
       && /^[\x20-\x7e]+(?:\n[\x20-\x7e]+)?$/.test(annotation)
@@ -74,6 +79,19 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
     if (!original || original.state === "prepared" || original.state === "completed" || original.state === "failed_known") return;
     retainBlenderOperation({ ...original, state });
     if (live.current && scopeRef.current === scope) refreshCopies();
+  };
+  const releaseUnused = (operation: BlenderOperation) => {
+    if (!desktop || pending || sending.current || !live.current || operation.state !== "prepared"
+        || prepared?.intent.request_id === operation.intent.request_id) return;
+    setError(null); setNotice(null);
+    try {
+      if (releaseBlenderPreparation({ ...operation, state: "prepared" })) {
+        setNotice("Unused Blender preparation released.");
+      } else {
+        setNotice("This Blender preparation changed. Check its retained status.");
+      }
+    } catch (reason) { setError(message(reason)); }
+    finally { refreshCopies(); }
   };
   const perform = async (kind: "inspect" | "prepare" | "start" | "read" | "reload" | "preview") => {
     if (!desktop || sending.current || externalBusy.current || !live.current) return;
@@ -115,16 +133,21 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
       } else if (kind === "start" && prepared) {
         const original = prepared;
         const copy = { schema: "motionwright.blender.original-operation/1", kind: original.kind,
-          intent: original.intent, state: "prepared" } as const;
+          intent: original.intent, state: "sent" } as const;
         const retain = (state: BlenderOperation["state"]) => {
           retainBlenderOperation({ ...copy, state });
           if (current()) refreshCopies();
         };
-        let gates = 0;
+        let checked = false, dispatched = false;
         const beforeDispatch = () => {
           barrier();
-          retain(gates === 0 ? "prepared" : "sent");
-          gates++;
+          if (!checked) {
+            assertBlenderDispatchAvailable(copy);
+            checked = true;
+          } else {
+            beginBlenderDispatch(copy);
+            dispatched = true;
+          }
         };
         try {
           if (original.kind === "lit") {
@@ -148,13 +171,8 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
             }
           }
         } catch (reason) {
-          if (gates >= 2) {
+          if (dispatched) {
             try { retain("unconfirmed"); } catch { /* Preserve the transport failure and the retained original. */ }
-          } else if (gates === 1) {
-            try {
-              discardBlenderPreparation(copy);
-              if (current()) refreshCopies();
-            } catch { /* Preserve the original permission or selection error. */ }
           }
           if (current()) { setPrepared(null); throw reason; }
         }
@@ -217,6 +235,12 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
           onClick={() => void perform("start")}>{mode === "lit" ? "Render and save Blender still" : "Create, edit and reopen Blender source"}</button>
       </div>}
     </fieldset>
+    {abandoned.length > 0 && <section aria-label="Unused Blender preparations">
+      {abandoned.map(operation => <button key={operation.intent.request_id} type="button" className="secondary-button"
+        disabled={!desktop || pending || !!retentionError} onClick={() => releaseUnused(operation)}>
+        Release unused preparation r{operation.intent.source.revision} · {operation.intent.request_id.slice(-8)}
+      </button>)}
+    </section>}
     {(originalAttempted || litSource?.attempted) && <p role="status">This saved source already has an original operation. Read its retained result.</p>}
     {originals.length > 0 && <label className="production-field" htmlFor={id + "-original"}><span>Original Blender operation</span>
       <select id={id + "-original"} value={selected} disabled={pending} onChange={event => {
