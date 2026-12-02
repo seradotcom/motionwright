@@ -1,7 +1,7 @@
 import {expect,test} from "@playwright/test";
 
-test("Deliver caption reading preflight is source-bound and opens the actual Audio editor",async({page})=>{
-  await page.setViewportSize({ width: 320, height: 720 });
+test("Deliver caption reading preflight is source-bound and opens the actual Audio editor",async({page}, info)=>{
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button",{name:"Deliver",exact:true}).click();
   const revision=await page.locator(".revision-chip").first().innerText();
@@ -10,7 +10,12 @@ test("Deliver caption reading preflight is source-bound and opens the actual Aud
   const checks=page.getByRole("group",{name:"Output profile checks"});
   const captionCheck=checks.getByRole("button",{name:/^Caption check/});
   const audioTargets=checks.getByRole("button",{name:/^Audio targets/});
-  await page.locator("summary").filter({hasText:"Compare framing"}).focus();
+  const prepare=page.getByRole("link",{name:"Prepare render",exact:true});
+  await expect(prepare).toBeInViewport({ ratio: 1 });
+  await expect(checks).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("delivery-profile-actions-390.png") });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await prepare.focus();
   await page.keyboard.press("Tab");
   await expect(captionCheck).toBeFocused();
   await expect(checks).toBeInViewport({ ratio: 1 });

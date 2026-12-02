@@ -1808,13 +1808,9 @@ export default function DeliveryProfiles({
             </div>
 
 
-            <DeliveryFramingComparison project={project} active={selected} scene={scene}
-              playhead={playhead} resume={framingResume} outputStatus={outputStatus}
-              onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
-              onPrepareRender={goToFilmCheck}
-              onInspectImpact={offerVariantReview ? openVariantReview : undefined}
-              impactLauncherRef={variantReviewEntry}
-              audioFormat={audioCodecLabel[selected.audio_codec] + ", " + selected.audio_sample_rate_hz / 1000 + " kHz"} />
+            <div className="delivery-overview-actions">
+              <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>Prepare render</a>
+            </div>
 
             <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
               <button type="button" className="button" onClick={openCaptionReview}>
@@ -1828,6 +1824,12 @@ export default function DeliveryProfiles({
               </button>
             </div>
 
+            <DeliveryFramingComparison project={project} active={selected} scene={scene}
+              playhead={playhead} resume={framingResume} outputStatus={outputStatus}
+              onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
+              onInspectImpact={offerVariantReview ? openVariantReview : undefined}
+              impactLauncherRef={variantReviewEntry}
+              audioFormat={audioCodecLabel[selected.audio_codec] + ", " + selected.audio_sample_rate_hz / 1000 + " kHz"} />
 
             <fieldset className="delivery-profile-settings" disabled={filmDraft.pending} aria-label="Output profile settings">
             {parentProfile && (

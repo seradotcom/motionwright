@@ -20,7 +20,7 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
     await expect(overview.getByText("No output verified", { exact: true })).toBeInViewport();
   }
   await overview.screenshot({ path: info.outputPath("saved-profile-overview-768.png") });
-  const prepare = overview.getByRole("link", { name: "Prepare render", exact: true });
+  const prepare = page.getByRole("link", { name: "Prepare render", exact: true });
   await expect(prepare).toBeVisible();
   await prepare.press("Enter");
   const render = page.getByRole("region", { name: "Native Motion Canvas production", exact: true });

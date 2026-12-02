@@ -6483,6 +6483,16 @@ select:focus {
   gap: 8px;
 }
 .delivery-audio-target-actions .button { min-block-size: 44px; }
+.original-mix-release-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 10px;
+}
+.original-mix-release-fields .production-field {
+  grid-template-rows: auto auto 1fr;
+  min-inline-size: 0;
+}
+.original-mix-release-fields input { min-block-size: 44px; }
 .original-mix-source-help { margin-block: 0 12px; }
 .original-mix-source-help summary {
   display: list-item;
