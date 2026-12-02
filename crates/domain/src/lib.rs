@@ -1749,6 +1749,13 @@ impl Project {
             } => {
                 self.update_claim_source(*claim_id, expected, replacement)?;
             }
+            Change::RetireClaim {
+                claim_id,
+                expected,
+                reason,
+            } => {
+                self.retire_claim(*claim_id, expected, reason)?;
+            }
             Change::EditNarrative { expected, edit } => {
                 self.apply_narrative_edit(expected, edit)?
             }
@@ -2702,7 +2709,7 @@ impl Project {
                     .voice_tracks
                     .iter()
                     .any(|track| track.asset_id == *asset_id)
-                    || self.brief.claims.iter().any(|claim| {
+                    || self.brief.all_claims().any(|claim| {
                         matches!(
                             claim.source.as_ref(),
                             Some(SourceReference::Asset { asset_id: referenced }) if referenced == asset_id
@@ -3328,6 +3335,11 @@ pub enum Change {
         claim_id: Uuid,
         expected: ClaimEditableFields,
         replacement: ClaimEditableFields,
+    },
+    RetireClaim {
+        claim_id: Uuid,
+        expected: ClaimEditableFields,
+        reason: String,
     },
     EditNarrative {
         expected: NarrativeEditSource,

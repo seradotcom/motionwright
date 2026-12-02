@@ -1,6 +1,7 @@
 import { CircleDashed, Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReviewBinding";
+import { retiredClaimResource } from "./claimRetirement";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import { previewBranchCombination } from "./api";
 import type { AudioReviewActions } from "./audioReviewClock";
@@ -345,6 +346,10 @@ export function ReviewResolution({ project, review, commit }: {
   const checkingClaim = claimReview && originalBranch && !!savedBinding && !!input && observed?.input !== input;
   const currentClaim = !claimReview || (originalBranch && !!savedBinding
     && observed?.input === input && observed?.digest === savedBinding);
+  if (retiredClaimResource(project.brief, review.anchor.resource)) return <div>
+    <ReviewRecoveryStatus editor={editor} />
+    <p role="status">Historical review of a retired claim.</p>
+  </div>;
   return <div>
     <ReviewRecoveryStatus editor={editor} />
     {!currentClaim && <p role="status">{checkingClaim

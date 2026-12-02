@@ -67,9 +67,29 @@ function armed() {
 function receipt(project: Project, draft: ClaimDraft): Project {
   const p = structuredClone(project), change = draft.pending!.change; p.revision++;
   if (change.type === "update_claim") p.brief.claims = p.brief.claims.map(claim => claim.id === change.claim_id ? { id: claim.id, ...change.replacement } : claim);
-  else p.brief.claims.push({ id: newId, text: change.text, source: change.source, context: change.context, source_revision: change.source_revision });
+  else if (change.type === "add_claim") p.brief.claims.push({ id: newId, text: change.text, source: change.source, context: change.context, source_revision: change.source_revision });
+  else throw new Error("Retirement receipts come from the retirement projection.");
   return p;
 }
+it("recovers retirement without replay and consumes only its exact archive receipt", async () => {
+  const project = source();
+  const draft = createClaimDraft(project, claimId);
+  const reason = "The feature was removed.";
+  const prepared = prepareClaimSubmission(draft, project, attempt, reason);
+  const retained = decodeClaimCopy(encodeClaimCopy(prepared.draft, writer), draft.scope, writer).draft;
+  expect(retained.pending?.change).toEqual({ type: "retire_claim", claim_id: claimId, expected: draft.base, reason });
+  expect(retained.pending?.outcome).toBe("UNKNOWN");
+  expect(() => prepareClaimSubmission(retained, project, forkId, reason)).toThrow(/review the exact active claim/i);
+  const saved = await applyChange(project, prepared.change);
+  const other = structuredClone(saved);
+  other.brief.retired_claims![0].reason = "A different reason";
+  expect(() => acknowledgeClaimDraft(retained, attempt, other, project)).toThrow(/exact retirement/i);
+  const cleared = acknowledgeClaimDraft(retained, attempt, saved, project);
+  expect(cleared.pending).toBeNull();
+  expect(cleared.base).toBeNull();
+  expect(decodeClaimCopy(encodeClaimCopy(cleared, writer), draft.scope, writer).draft).toEqual(cleared);
+});
+
 class MemoryStorage implements ClaimStorage {
   values = new Map<string, string>();
   get length() { return this.values.size; }

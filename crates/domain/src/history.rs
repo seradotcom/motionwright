@@ -189,7 +189,7 @@ impl BranchState {
         }
 
         let asset_ids: HashSet<_> = assets.iter().map(|asset| asset.id).collect();
-        for claim in &self.brief.claims {
+        for claim in self.brief.all_claims() {
             if let Some(SourceReference::Asset { asset_id }) = &claim.source
                 && !asset_ids.contains(asset_id)
             {
@@ -721,6 +721,7 @@ impl Project {
                 let project_resource = self.resource_key();
                 if target.brief != merged.brief {
                     self.ensure_unlocked(&project_resource, &[LockKind::Content])?;
+                    self.ensure_claim_retirement_merge(&target.brief, &merged.brief)?;
                     let merged_claims: BTreeMap<_, _> = merged
                         .brief
                         .claims
@@ -1004,6 +1005,22 @@ impl Project {
                     .iter_mut()
                     .find(|review| review.id == *review_id)
                     .ok_or_else(|| DomainError::NotFound(format!("review:{review_id}")))?;
+                if review
+                    .anchor
+                    .resource
+                    .strip_prefix("claim:")
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .is_some_and(|id| {
+                        self.brief
+                            .retired_claims
+                            .iter()
+                            .any(|entry| entry.claim.id == id)
+                    })
+                {
+                    return Err(DomainError::Invalid(
+                        "reviews of retired claims are historical".into(),
+                    ));
+                }
                 review.status = ReviewStatus::NeedsRecheck;
                 review.resolution = None;
                 review.resolved_at = None;
@@ -1061,8 +1078,21 @@ impl Project {
                 | Change::RemoveLock { .. }
         );
         if !preserves_review_state {
+            let retired_claims: HashSet<_> = self
+                .brief
+                .retired_claims
+                .iter()
+                .map(|entry| entry.claim.id)
+                .collect();
             for review in &mut self.reviews {
-                if review.anchor.branch_id == active_branch
+                let retired = review
+                    .anchor
+                    .resource
+                    .strip_prefix("claim:")
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .is_some_and(|id| retired_claims.contains(&id));
+                if !retired
+                    && review.anchor.branch_id == active_branch
                     && review.anchor.revision < next_revision
                     && review.status == ReviewStatus::Resolved
                 {

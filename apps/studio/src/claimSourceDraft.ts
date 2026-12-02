@@ -1,11 +1,10 @@
 import type { Change, Claim, Project, ProjectEvent, SourceReference } from "./types";
 import { sameValue } from "./creativeProduction";
 import { sameProjectRevision } from "./projectMutation";
+import { projectClaimRetirement } from "./claimRetirement";
 
 export type ClaimFields = Omit<Claim, "id">;
-export type ClaimSourceChange = Extract<Change, { type: "add_claim" }> | {
-  type: "update_claim"; claim_id: string; expected: ClaimFields; replacement: ClaimFields;
-};
+export type ClaimSourceChange = Extract<Change, { type: "add_claim" | "update_claim" | "retire_claim" }>;
 export interface ClaimRaw {
   text: string; context: string; sourceKind: "none" | SourceReference["kind"];
   assetId: string; url: string; projectRevision: string; note: string;
@@ -160,9 +159,19 @@ export function claimChange(draft: ClaimDraft, project: Project): ClaimSourceCha
   if (equal(replacement, draft.base)) throw new Error("There are no changes to this saved claim.");
   return { type: "update_claim", claim_id: draft.target, expected: clone(draft.base), replacement };
 }
-export function prepareClaimSubmission(draft: ClaimDraft, project: Project, id: string): { draft: ClaimDraft; change: ClaimSourceChange } {
+export function prepareClaimSubmission(draft: ClaimDraft, project: Project, id: string, retirementReason?: string): { draft: ClaimDraft; change: ClaimSourceChange } {
   if (!uuid(id)) throw new Error("A local attempt identity is required.");
-  const change = claimChange(draft, project);
+  let change: ClaimSourceChange;
+  if (retirementReason === undefined) {
+    change = claimChange(draft, project);
+  } else {
+    owner(draft, project);
+    if (draft.target === "new" || !draft.base || draft.pending || claimConflict(draft, project))
+      throw new Error("Review the exact active claim before retiring it.");
+    if (draft.intent) throw new Error("Save or set aside the claim draft before retiring the saved claim.");
+    change = { type: "retire_claim", claim_id: draft.target, expected: clone(draft.base), reason: retirementReason.trim() };
+    projectClaimRetirement(project, change);
+  }
   const pending: ClaimPending = { id, revision: project.revision, sequence: draft.sequence, change: clone(change),
     raw: clone(draft.raw), priorIds: project.brief.claims.map(item => item.id), outcome: "UNKNOWN", diagnostic: null };
   return { change, draft: { ...draft, pending } };
@@ -176,14 +185,25 @@ export function acknowledgeClaimDraft(draft: ClaimDraft, id: string, project: Pr
   const pending = draft.pending;
   if (!pending || pending.id !== id || pending.outcome !== "UNKNOWN" || project.revision !== pending.revision + 1)
     throw new Error("The original claim response does not match its exact owner and revision.");
+  if (submittedProject.revision !== pending.revision || !equal(submittedProject.brief.claims.map(item => item.id), pending.priorIds))
+    throw new Error("The original claim source snapshot does not match this attempt.");
+  if (pending.change.type === "retire_claim") {
+    const expected = projectClaimRetirement(submittedProject, pending.change);
+    const resource = "claim:" + pending.change.claim_id;
+    if (!equal(project.brief, expected.brief) || !equal(project.narrative, expected.narrative)
+      || !equal(project.production_design ?? null, expected.production_design ?? null)
+      || !equal(project.reviews.filter(review => review.anchor.resource === resource),
+        submittedProject.reviews.filter(review => review.anchor.resource === resource)))
+      throw new Error("The original claim response does not confirm the exact retirement.");
+    const later = draft.sequence !== pending.sequence;
+    return { ...draft, baseRevision: project.revision, base: null, raw: later ? draft.raw : claimRaw(null), pending: null, intent: later };
+  }
   const expected = pending.change.type === "add_claim" ? {
     text: pending.change.text, source: pending.change.source, context: pending.change.context, source_revision: pending.change.source_revision,
   } : pending.change.replacement;
   const matches = project.brief.claims.filter(item => equal(claimFields(item), expected)
     && (pending.change.type === "add_claim" ? !pending.priorIds.includes(item.id) : item.id === pending.change.claim_id));
   if (matches.length !== 1) throw new Error("The original claim response does not contain the submitted claim.");
-  if (submittedProject.revision !== pending.revision || !equal(submittedProject.brief.claims.map(item => item.id), pending.priorIds))
-    throw new Error("The original claim source snapshot does not match this attempt.");
   const expectedClaims = pending.change.type === "add_claim"
     ? [...submittedProject.brief.claims, matches[0]]
     : submittedProject.brief.claims.map(item => item.id === draft.target ? { id: item.id, ...expected } : item);
@@ -274,6 +294,9 @@ function changeShape(value: unknown): value is ClaimSourceChange {
   if (value.type === "add_claim" && exact(value, ["type", "text", "source", "context", "source_revision"])) {
     const { type: _, ...fields } = value; return fieldsShape(fields);
   }
+  if (value.type === "retire_claim") return exact(value, ["type", "claim_id", "expected", "reason"])
+    && uuid(value.claim_id) && fieldsShape(value.expected) && typeof value.reason === "string"
+    && !!value.reason.trim() && bytes(value.reason) <= 2000;
   return value.type === "update_claim" && exact(value, ["type", "claim_id", "expected", "replacement"])
     && uuid(value.claim_id) && fieldsShape(value.expected) && fieldsShape(value.replacement);
 }
@@ -281,7 +304,7 @@ function draftShape(value: unknown): value is ClaimDraft {
   if (!record(value) || !exact(value, ["scope", "target", "baseRevision", "base", "raw", "sequence", "intent", "pending"])
     || typeof value.scope !== "string" || typeof value.target !== "string" || !integer(value.baseRevision)
     || !integer(value.sequence) || typeof value.intent !== "boolean" || !rawShape(value.raw)
-    || (value.target === "new" ? value.base !== null : !fieldsShape(value.base))) return false;
+    || (value.target === "new" ? value.base !== null : value.base !== null && !fieldsShape(value.base))) return false;
   const identity = claimIdentity(value.scope);
   if (identity[3] !== value.target) return false;
   const p = value.pending;
@@ -292,7 +315,8 @@ function draftShape(value: unknown): value is ClaimDraft {
     && p.priorIds.every(uuid) && new Set(p.priorIds).size === p.priorIds.length
     && (p.outcome === "UNKNOWN" || p.outcome === "NOT_SENT") && (p.diagnostic === null || typeof p.diagnostic === "string")
     && (value.target === "new" ? p.change.type === "add_claim"
-      : p.change.type === "update_claim" && p.change.claim_id === value.target && equal(p.change.expected, value.base));
+      : (p.change.type === "update_claim" || p.change.type === "retire_claim")
+        && p.change.claim_id === value.target && equal(p.change.expected, value.base));
 }
 export function encodeClaimCopy(draft: ClaimDraft, writerId: string, updatedAt = Date.now()): string {
   if (!uuid(writerId) || !integer(updatedAt) || !draftShape(draft)) throw new Error("The claim recovery record is invalid.");

@@ -11,26 +11,43 @@ pub struct Brief {
     pub constraints: Vec<String>,
     pub exclusions: Vec<String>,
     pub claims: Vec<Claim>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retired_claims: Vec<RetiredClaim>,
 }
 
 impl Brief {
+    pub(crate) fn all_claims(&self) -> impl Iterator<Item = &Claim> {
+        self.claims
+            .iter()
+            .chain(self.retired_claims.iter().map(|retired| &retired.claim))
+    }
     pub fn validate(&self) -> Result<()> {
         bounded_text(&self.objective, 8_000, "brief objective")?;
         bounded_text(&self.audience, 2_000, "brief audience")?;
         bounded_list(&self.constraints, 128, 1_000, "brief constraints")?;
         bounded_list(&self.exclusions, 128, 1_000, "brief exclusions")?;
-        if self.claims.len() > 512 {
+        if self.claims.len() > 512 || self.retired_claims.len() > 512 {
             return Err(DomainError::Invalid("too many claims".into()));
         }
         let mut ids = HashSet::new();
-        for claim in &self.claims {
+        for claim in self.all_claims() {
             claim.validate()?;
             if !ids.insert(claim.id) {
                 return Err(DomainError::Invalid("duplicate claim id".into()));
             }
         }
+        for retired in &self.retired_claims {
+            nonempty_bounded_text(&retired.reason, 2000, "claim retirement reason")?;
+        }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetiredClaim {
+    pub claim: Claim,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

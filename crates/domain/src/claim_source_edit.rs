@@ -1,6 +1,6 @@
 //! In-place claim identity with an exact reviewed preimage.
 //! The existing Project/Store revision and receipt remain the write authority.
-use crate::{Claim, DomainError, LockKind, Project, Result, SourceReference};
+use crate::{Brief, Claim, DomainError, LockKind, Project, Result, RetiredClaim, SourceReference};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -37,6 +37,115 @@ impl From<&Claim> for ClaimEditableFields {
 }
 
 impl Project {
+    fn ensure_claim_retirement_scopes_unlocked(&self, claim_id: Uuid) -> Result<()> {
+        self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
+        self.ensure_unlocked(&format!("claim:{claim_id}"), &[LockKind::Content])?;
+        for beat in self
+            .narrative
+            .beats
+            .iter()
+            .filter(|beat| beat.claim_ids.contains(&claim_id))
+        {
+            let beat_id = beat.id;
+            self.ensure_unlocked(&format!("narrative-beat:{beat_id}"), &[LockKind::Content])?;
+            self.ensure_unlocked(&format!("beat:{beat_id}"), &[LockKind::Content])?;
+            if self
+                .narrative
+                .protected_sections
+                .iter()
+                .any(|section| section.beat_id == beat_id)
+            {
+                return Err(DomainError::Locked(format!(
+                    "protected-section:narrative-beat:{beat_id} must be explicitly released before retiring its claim"
+                )));
+            }
+        }
+        if let Some(plan) = &self.production_design.plan {
+            for shot in plan
+                .shots
+                .iter()
+                .filter(|shot| shot.claim_ids.contains(&claim_id))
+            {
+                self.ensure_unlocked(&format!("scene:{}", shot.scene_id), &[LockKind::Content])?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn retire_claim(
+        &mut self,
+        claim_id: Uuid,
+        expected: &ClaimEditableFields,
+        reason: &str,
+    ) -> Result<()> {
+        self.ensure_claim_retirement_scopes_unlocked(claim_id)?;
+        let index = self
+            .brief
+            .claims
+            .iter()
+            .position(|claim| claim.id == claim_id)
+            .ok_or_else(|| DomainError::NotFound(format!("active claim:{claim_id}")))?;
+        if ClaimEditableFields::from(&self.brief.claims[index]) != *expected {
+            return Err(DomainError::Invalid(
+                "claim retirement preimage differs from the current claim".into(),
+            ));
+        }
+        let mut candidate = self.clone();
+        let claim = candidate.brief.claims.remove(index);
+        candidate.brief.retired_claims.push(RetiredClaim {
+            claim,
+            reason: reason.to_owned(),
+        });
+        for beat in &mut candidate.narrative.beats {
+            beat.claim_ids.retain(|id| *id != claim_id);
+        }
+        if let Some(plan) = &mut candidate.production_design.plan {
+            let mut affected = false;
+            for shot in &mut plan.shots {
+                let original_count = shot.claim_ids.len();
+                shot.claim_ids.retain(|id| *id != claim_id);
+                affected |= shot.claim_ids.len() != original_count;
+            }
+            if affected {
+                plan.approval = None;
+            }
+        }
+        candidate.validate()?;
+        *self = candidate;
+        Ok(())
+    }
+
+    pub(crate) fn ensure_claim_retirement_merge(
+        &self,
+        before: &Brief,
+        after: &Brief,
+    ) -> Result<()> {
+        if before
+            .retired_claims
+            .iter()
+            .any(|retired| !after.retired_claims.contains(retired))
+        {
+            return Err(DomainError::Invalid(
+                "a branch merge cannot erase or rewrite a retired claim".into(),
+            ));
+        }
+        for retired in &after.retired_claims {
+            if let Some(active) = before
+                .claims
+                .iter()
+                .find(|claim| claim.id == retired.claim.id)
+            {
+                if active != &retired.claim {
+                    return Err(DomainError::Invalid(
+                        "review the current claim before merging its retirement".into(),
+                    ));
+                }
+                self.ensure_claim_retirement_scopes_unlocked(active.id)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn update_claim_source(
         &mut self,
         claim_id: Uuid,

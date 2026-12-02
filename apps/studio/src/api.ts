@@ -15,6 +15,7 @@ import { requireCurrentVoiceCut } from "./voiceCut";
 import { originalVoiceAuditionRequest, verifyOriginalVoiceAuditionBytes, verifyVoiceCutAuditionBytes } from "./voiceAudition";
 import { readNativeAvAudioQcResponse, readNativeAudioQcReceiptInventoryResponse } from "./nativeAvAudioQc";
 import { claimFields, claimRaw, parseClaimRaw } from "./claimSourceDraft";
+import { claimRetirementBlocker, projectClaimRetirement, retiredClaimResource } from "./claimRetirement";
 import { claimReviewBindingDigest, claimReviewBindingInput } from "./claimReviewBinding";
 export { nativePaidGenerationJournal, nativePaidGenerationPreflight, nativePaidGenerationReservePreflight } from "./generationJournalApi";
 export {nativeNarrationSourceSnapshot,nativeNarrationReplacementImpact} from "./narrationReviewApi";
@@ -2192,6 +2193,9 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       next.brief.claims[index] = { id: change.claim_id, ...structuredClone(replacement) };
       break;
     }
+    case "retire_claim":
+      Object.assign(next, projectClaimRetirement(next, change));
+      break;
     case "register_identity_origin": {
       assertUnlocked(next,projectResource(next),["content"]);
       registerIdentityOrigin(next,change.record);
@@ -2718,7 +2722,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       }
       const referencesSourceAsset = ({audio, brief}: Pick<Project, "audio" | "brief">) =>
         audio.voice_tracks.some(track => track.asset_id === change.asset_id) ||
-        brief.claims.some(claim => claim.source?.kind === "asset" && claim.source.asset_id === change.asset_id);
+        [...brief.claims, ...(brief.retired_claims ?? []).map(entry => entry.claim)]
+          .some(claim => claim.source?.kind === "asset" && claim.source.asset_id === change.asset_id);
       if (referencesSourceAsset(next) || next.branch_workspaces.some(workspace =>
         referencesSourceAsset(workspace.base_state) || referencesSourceAsset(workspace.current_state)
       )) {
@@ -3111,6 +3116,16 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const resource = projectResource(next);
       if (!sameValue(target.brief, merged.brief)) {
         assertUnlocked(next, resource, ["content"]);
+        const archived = merged.brief.retired_claims ?? [];
+        if ((target.brief.retired_claims ?? []).some(entry => !archived.some(candidate => sameValue(entry, candidate))))
+          throw new Error("A branch merge cannot erase or rewrite a retired claim.");
+        for (const entry of archived) {
+          const original = target.brief.claims.find(claim => claim.id === entry.claim.id);
+          if (!original) continue;
+          if (!sameValue(original, entry.claim)) throw new Error("Review the current claim before merging its retirement.");
+          const blocker = claimRetirementBlocker(next, original.id);
+          if (blocker) throw new Error(blocker);
+        }
         const mergedClaims = new Map(merged.brief.claims.map(claim => [claim.id, claim]));
         for (const claim of target.brief.claims) {
           if (!sameValue(claim, mergedClaims.get(claim.id))) {
@@ -3257,6 +3272,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     case "reopen_review": {
       const review = next.reviews.find((entry) => entry.id === change.review_id);
       if (!review) throw new Error("resource not found: review:" + change.review_id);
+      if (retiredClaimResource(next.brief, review.anchor.resource)) throw new Error("Reviews of retired claims are historical.");
       review.status = "needs_recheck";
       review.resolution = null;
       review.resolved_at = null;
@@ -3315,6 +3331,7 @@ async function finishSimulatedChange(next: Project, change: Change, record: bool
   if (!reviewPreservingChanges.has(change.type)) {
     next.reviews.forEach((review) => {
       if (
+        !retiredClaimResource(next.brief, review.anchor.resource) &&
         review.anchor.branch_id === next.active_branch &&
         review.anchor.revision < next.revision &&
         review.status === "resolved"

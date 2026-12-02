@@ -84,12 +84,12 @@ export function useClaimSourceDraft(project: Project, target: string, commit: (c
     if (session.recoveryProblem) session.editedWhileRecoveryBlocked = true;
     replace(session, editClaimDraft(session.draft, field, value));
   }
-  async function save() {
+  async function save(retirementReason?: string) {
     if (busy(current.current) || session.storageError || session.draft.pending) return;
     const id = crypto.randomUUID(), submittedProject = structuredClone(current.current);
     let prepared: ReturnType<typeof prepareClaimSubmission>;
     try {
-      prepared = prepareClaimSubmission(session.draft, submittedProject, id);
+      prepared = prepareClaimSubmission(session.draft, submittedProject, id, retirementReason);
       if (!replace(session, prepared.draft)) {
         session.draft = retainClaimFailure(session.draft, id, "The recoverable copy was not confirmed before dispatch.", true);
         session.error = "NOT_SENT: verify this claim draft's local recovery before saving."; notify(session); return;
@@ -101,7 +101,8 @@ export function useClaimSourceDraft(project: Project, target: string, commit: (c
       if ((session.draft as ClaimDraft).pending?.id !== id) return;
       const next = acknowledgeClaimDraft(session.draft, id, receipt, submittedProject);
       fork(session);
-      session.notice = "Saved claim at r" + receipt.revision + "." + (next.intent ? " Your later input remains editable." : "");
+      const result = prepared.change.type === "retire_claim" ? "Retired claim at r" : "Saved claim at r";
+      session.notice = result + receipt.revision + "." + (next.intent ? " Your later input remains editable." : "");
       replace(session, next);
     } catch (reason) {
       session.error = message(reason);
