@@ -48,6 +48,20 @@ class RetainedFirstUseTests(unittest.TestCase):
                     retained.capture_window(probe, root, 12, guard)
             self.assertFalse(image.exists())
 
+    def test_window_probe_reports_selection_failure_without_publishing_an_image(self):
+        import subprocess
+        import tempfile
+        from unittest.mock import Mock, patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with patch.object(retained.subprocess, "run", return_value=subprocess.CompletedProcess(
+                ["probe"], 3, b"", b"",
+            )):
+                with self.assertRaisesRegex(ValueError, "macos_retained_visible_window_unavailable"):
+                    retained.capture_window(root / "probe", root, 12, Mock())
+            self.assertFalse((root / "cold-window.png").exists())
+
     def test_admits_only_first_attempt_in_the_retained_hosted_job(self):
         sha = "1" * 40
         env = {

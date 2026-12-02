@@ -119,11 +119,20 @@ def capture_window(probe, output, pid, guard):
     result = subprocess.run(
         [str(probe), str(pid), str(pending)], capture_output=True, timeout=15, check=False)
     guard()
-    require(result.returncode != 2, "macos_retained_screen_capture_unavailable")
-    require(result.returncode == 0 and 0 < len(result.stdout) <= 4096,
-            "macos_retained_window_capture_failed")
+    failures = {
+        2: "macos_retained_screen_capture_unavailable",
+        3: "macos_retained_visible_window_unavailable",
+        4: "macos_retained_window_enumeration_failed",
+        5: "macos_retained_window_geometry",
+        6: "macos_retained_window_capture_failed",
+        7: "macos_retained_window_changed",
+        8: "macos_retained_window_image_failed",
+    }
+    require(result.returncode == 0, failures.get(result.returncode, "macos_retained_window_probe_failed"))
+    require(0 < len(result.stdout) <= 4096, "macos_retained_window_response_size")
     receipt = json.loads(result.stdout)
-    require(set(receipt) == {"pid", "window_id", "width", "height"} and receipt["pid"] == pid
+    require(type(receipt) is dict and set(receipt) == {"pid", "window_id", "width", "height"}
+            and type(receipt["pid"]) is int and receipt["pid"] == pid
             and type(receipt["window_id"]) is int and receipt["window_id"] > 0
             and all(type(receipt[key]) is int and 1 <= receipt[key] <= 1600
                     for key in ("width", "height")), "macos_retained_window_identity")

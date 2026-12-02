@@ -5,11 +5,13 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-private enum CaptureError: Error {
-    case windowUnavailable
-    case windowChanged
-    case invalidGeometry
-    case imageUnavailable
+private enum CaptureError: Int32, Error {
+    case windowUnavailable = 3
+    case enumerationFailed = 4
+    case invalidGeometry = 5
+    case captureFailed = 6
+    case windowChanged = 7
+    case imageUnavailable = 8
 }
 
 private struct WindowReceipt: Encodable {
@@ -22,11 +24,16 @@ private struct WindowReceipt: Encodable {
 @main
 struct RetainedCandidateWindowCapture {
     private static func visibleWindow(_ pid: Int32) async throws -> SCWindow {
-        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        } catch {
+            throw CaptureError.enumerationFailed
+        }
         let windows = content.windows.filter {
             $0.owningApplication?.processID == pid
                 && $0.owningApplication?.bundleIdentifier == "com.seradotcom.motionwright"
-                && $0.windowLayer == 0 && $0.title == "Motionwright"
+                && $0.windowLayer == 0
         }
         guard windows.count == 1, let window = windows.first else {
             throw CaptureError.windowUnavailable
@@ -46,7 +53,12 @@ struct RetainedCandidateWindowCapture {
         configuration.height = Int((size.height * scale).rounded())
         configuration.showsCursor = false
         let filter = SCContentFilter(desktopIndependentWindow: window)
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        let image: CGImage
+        do {
+            image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        } catch {
+            throw CaptureError.captureFailed
+        }
         let after = try await visibleWindow(pid)
         guard after.windowID == window.windowID, after.frame == window.frame else {
             throw CaptureError.windowChanged
@@ -75,8 +87,10 @@ struct RetainedCandidateWindowCapture {
         do {
             let receipt = try await capture(pid, path: URL(fileURLWithPath: CommandLine.arguments[2]))
             FileHandle.standardOutput.write(try JSONEncoder().encode(receipt))
+        } catch let error as CaptureError {
+            exit(error.rawValue)
         } catch {
-            exit(3)
+            exit(8)
         }
     }
 }
