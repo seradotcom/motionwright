@@ -115,7 +115,7 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, static-group, static-alignment, static-layout, follow, follow-ui, static-rotation, creative-batch, audio-cut, native-preview-blend, delivery-hero, measured-comparison, series-silence, camera-craft, source-boards, source-boards-ui, asset-media, camera-spatial, project-compatibility, runtime-profiles, code-experiment, motion-cancel, concept-continuity, claim-retirement, claim-review-replacement]
+        options: [all, static-group, static-alignment, static-layout, follow, follow-ui, static-rotation, creative-batch, audio-cut, native-preview-blend, delivery-hero, measured-comparison, series-silence, camera-craft, source-boards, source-boards-ui, asset-media, camera-spatial, project-compatibility, runtime-profiles, code-experiment, motion-cancel, concept-continuity, claim-retirement, claim-review-replacement, historical-master-review]
       interchange_case:
         description: One original Studio flow for native-otio-real-media; no other suites
         type: choice
@@ -648,6 +648,21 @@ jobs:
           log="$RUNNER_TEMP/portable-import-grant-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
           cargo test --locked --jobs 2 -p motionwright-desktop "$case" -- --exact --test-threads=1 2>&1 | tee "$log"
           grep -F "test $case ... ok" "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+      - name: Read a previous master through its original committed project
+        if: runner.os == 'Linux' && inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'historical-master-review'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/historical-master-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          storage_case=historical_project_read_binds_original_revision_without_writing
+          cargo test --locked --jobs 2 -p motionwright-storage --test apply_receipt_binding "$storage_case" -- --exact --test-threads=1 2>&1 | tee "$log"
+          grep -F "test $storage_case ... ok" "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          native_case=production::saved_media::tests::saved_master_historical_readback_uses_the_committed_source_after_project_edit
+          cargo test --locked --jobs 2 -p motionwright-native --lib "$native_case" -- --exact --test-threads=1 2>&1 | tee "$log"
+          grep -F "test $native_case ... ok" "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
       - name: Clippy desktop boundary
         run: cargo clippy --locked --jobs 2 -p motionwright-desktop --keep-going --all-targets -- -D warnings
