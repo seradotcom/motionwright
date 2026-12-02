@@ -2001,11 +2001,12 @@ impl Project {
                         "scene duration is out of bounds".into(),
                     ));
                 }
-                let scene = self
+                let index = self
                     .scenes
-                    .iter_mut()
-                    .find(|scene| scene.id == *scene_id)
+                    .iter()
+                    .position(|scene| scene.id == *scene_id)
                     .ok_or(DomainError::NotFound(resource))?;
+                let scene = &self.scenes[index];
                 if scene
                     .nodes
                     .iter()
@@ -2025,8 +2026,18 @@ impl Project {
                         "scene duration would strand an authored beat".into(),
                     ));
                 }
-                scene.duration = *duration;
-                self.reflow_scene_starts()?;
+                scene.start.checked_add(*duration).map_err(|error| {
+                    DomainError::Invalid(format!("scene time overflow: {error}"))
+                })?;
+                let ripple = duration.checked_sub(scene.duration).map_err(|error| {
+                    DomainError::Invalid(format!("scene time overflow: {error}"))
+                })?;
+                let starts =
+                    scene_timing_guard::shifted_scene_starts(&self.scenes[index + 1..], ripple)?;
+                self.scenes[index].duration = *duration;
+                for (scene, start) in self.scenes[index + 1..].iter_mut().zip(starts) {
+                    scene.start = start;
+                }
             }
             Change::AddCanvasNode { scene_id, node } => {
                 let resource = format!("scene:{scene_id}");

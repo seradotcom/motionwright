@@ -2,6 +2,7 @@
 //! timestamps on an imported audio CAS asset, not automatically measured onset
 //! evidence. Native render, soundtrack resampling and shifting absolute audio
 //! anchors are deliberately *not* inferred from this editorial operation.
+use crate::scene_timing_guard::shifted_scene_starts;
 use crate::*;
 use serde::{Deserialize, Serialize};
 
@@ -10,26 +11,6 @@ fn sha256_digest(value: &str) -> bool {
         && value
             .bytes()
             .all(|v| v.is_ascii_digit() || (b'a'..=b'f').contains(&v))
-}
-
-fn shifted_music_cut_starts(scenes: &[Scene], ripple: RationalTime) -> Result<Vec<RationalTime>> {
-    scenes
-        .iter()
-        .map(|scene| {
-            let start = scene.start.checked_add(ripple).map_err(|_| {
-                DomainError::Invalid("Music cut ripple exceeds the downstream scene clock".into())
-            })?;
-            if start < RationalTime::ZERO {
-                return Err(DomainError::Invalid(
-                    "Music cut ripple puts a downstream scene before the project clock".into(),
-                ));
-            }
-            start.checked_add(scene.duration).map_err(|_| {
-                DomainError::Invalid("Music cut ripple exceeds the downstream scene clock".into())
-            })?;
-            Ok(start)
-        })
-        .collect()
 }
 
 /// Read-only preflight. The same Rust review is repeated within mutation,
@@ -255,7 +236,7 @@ impl Project {
         };
         // Review the full projected schedule, including tails that cross cuts
         // or must fit a shorter delivery profile, before reporting a safe cut.
-        let downstream_starts = shifted_music_cut_starts(&self.scenes[scene_index + 1..], ripple)?;
+        let downstream_starts = shifted_scene_starts(&self.scenes[scene_index + 1..], ripple)?;
         if !self.audio.sfx_cues.is_empty() || !self.production_design.delivery_recipes.is_empty() {
             let mut projected = self.clone();
             projected.scenes[scene_index].duration = new_duration;
@@ -354,7 +335,7 @@ impl Project {
             .position(|scene| scene.id == scene_id)
             .ok_or_else(|| DomainError::NotFound(format!("scene:{scene_id}")))?;
         let downstream_starts =
-            shifted_music_cut_starts(&self.scenes[scene_index + 1..], reviewed.ripple)?;
+            shifted_scene_starts(&self.scenes[scene_index + 1..], reviewed.ripple)?;
         self.scenes[scene_index].duration = reviewed.new_duration;
         self.scenes[scene_index].status = SceneStatus::Draft;
         for (scene, start) in self.scenes[scene_index + 1..]

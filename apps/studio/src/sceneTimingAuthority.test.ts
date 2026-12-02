@@ -42,6 +42,27 @@ describe("general scene timing respects affected resource authority", () => {
     expect(locked).toEqual(before);
   });
 
+  it("resizes on the saved clock while keeping gaps and an unchanged locked prefix", async () => {
+    const project = original();
+    project.scenes[0].start = { num: "1", den: "2" };
+    project.scenes[1].start = { num: "9", den: "1" };
+    project.scenes[2].start = { num: "20", den: "1" };
+    project.scenes[3].start = { num: "34", den: "1" };
+    const locked = await applyChange(project, {
+      type: "set_lock", resource: "scene:" + project.scenes[0].id, kind: "timing", note: "Keep the lead-in",
+    });
+    const before = structuredClone(locked), duration = { num: "19", den: "2" };
+    const saved = await applyChange(locked, { type: "set_scene_duration", scene_id: locked.scenes[1].id, duration });
+    expect(saved.scenes[0]).toEqual(before.scenes[0]);
+    expect(saved.scenes[1]).toEqual({ ...before.scenes[1], duration });
+    expect(saved.scenes.slice(2).map(scene => scene.start)).toEqual([
+      { num: "41", den: "2" }, { num: "69", den: "2" },
+    ]);
+    expect(saved.audio).toEqual(before.audio);
+    expect(saved.locks).toEqual(before.locks);
+    expect(locked).toEqual(before);
+  });
+
   it("a lock on an unchanged suffix does not prohibit reordering earlier scenes", async () => {
     const source = original();
     const locked = await applyChange(source, { type: "set_lock", resource: "scene:" + source.scenes[2].id, kind: "timing", note: "Suffix" });

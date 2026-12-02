@@ -1,7 +1,34 @@
 //! Check scene timing authority before direct edits or branch merges are saved.
 //! Reflow can move scenes beyond the one edited by the user.
-use crate::{Change, LockKind, Project, Result, Scene};
+use crate::{Change, DomainError, LockKind, Project, RationalTime, Result, Scene};
 use std::collections::BTreeMap;
+
+pub(crate) fn shifted_scene_starts(
+    scenes: &[Scene],
+    ripple: RationalTime,
+) -> Result<Vec<RationalTime>> {
+    scenes
+        .iter()
+        .map(|scene| {
+            let start = scene.start.checked_add(ripple).map_err(|_| {
+                DomainError::Invalid(
+                    "Scene timing ripple exceeds the downstream scene clock".into(),
+                )
+            })?;
+            if start < RationalTime::ZERO {
+                return Err(DomainError::Invalid(
+                    "Scene timing ripple puts a downstream scene before the project clock".into(),
+                ));
+            }
+            start.checked_add(scene.duration).map_err(|_| {
+                DomainError::Invalid(
+                    "Scene timing ripple exceeds the downstream scene clock".into(),
+                )
+            })?;
+            Ok(start)
+        })
+        .collect()
+}
 
 impl Project {
     pub(crate) fn apply_general_scene_timing(&mut self, change: &Change) -> Result<()> {
