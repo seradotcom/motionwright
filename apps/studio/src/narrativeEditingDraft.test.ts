@@ -36,6 +36,26 @@ function event(project: Project, change: unknown): ProjectEvent {
   return { revision: project.revision, change: JSON.parse(JSON.stringify(change)), created_at: "2026-10-21T00:00:00Z" };
 }
 describe("Editorial raw input, original ACK and exact recovery custody", () => {
+  it("reports each relation in a precedence cycle before preparing its intent", () => {
+    const { project, session } = setup();
+    const [a,b,c]=[id(501),id(502),id(503)];
+    project.narrative.editing!.relations=[
+      {id:id(511),from_beat_id:a,to_beat_id:b,kind:"adjacent",reason:"A prepares B"},
+      {id:id(512),from_beat_id:b,to_beat_id:c,kind:"precedes",reason:"B explains C"},
+    ];
+    editEditorialField(session,project,"relation.reason","Keep this typed relation");
+    const cycle=narrativeEditChange(project,{kind:"upsert_relation",relation:{
+      id:id(513),from_beat_id:c,to_beat_id:a,kind:"precedes",reason:"Closes the cycle",
+    }});
+    expect(()=>prepareEditorialSubmission(session,project,cycle,["relation.reason"],null,id(520)))
+      .toThrow("Editorial relation cycle: "+[id(513),id(511),id(512)].join(" → "));
+    expect(session.draft.pending).toBeNull();
+    expect(editorialRaw(session.draft,project,"relation.reason")).toBe("Keep this typed relation");
+    const safe=narrativeEditChange(project,{kind:"upsert_relation",relation:{
+      id:id(513),from_beat_id:a,to_beat_id:c,kind:"precedes",reason:"A prepares C",
+    }});
+    expect(prepareEditorialSubmission(session,project,safe,["relation.reason"],null,id(520)).change).toEqual(safe);
+  });
   it("preserves raw partial time and script whitespace through a new runtime", () => {
     const { project, session, storage, pointers } = setup();
     editEditorialField(session, project, "proposal.duration", "1e"); editEditorialField(session, project, "script.text", "  Words\n  "); persistEditorialSession(session, storage, pointers);
