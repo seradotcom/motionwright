@@ -2444,6 +2444,7 @@ export default function App() {
     sceneId: string;
     capsuleId?: string;
     origin: { workspace: "Timeline" } | { workspace: "Media"; selection: MediaAssetSelection };
+    mode: TimecodeMode;
     returning: boolean;
   } | null>(null);
   const [sourceReplacementNavigation, setSourceReplacementNavigation] = useState<{
@@ -4204,7 +4205,7 @@ export default function App() {
     const sources = capsules.filter(capsule => capsule.scene_id === scene.id);
     if (!sources.length) return;
     const capsuleId = linked?.id ?? (sources.length === 1 ? sources[0].id : undefined);
-    setNativeSourceNavigation({ position: rememberProductionPosition(), sceneId: scene.id, capsuleId,
+    setNativeSourceNavigation({ position: rememberProductionPosition("timeline"), sceneId: scene.id, capsuleId, mode: displayMode,
       origin: selection ? { workspace: "Media", selection } : { workspace: "Timeline" }, returning: false });
     if (scene.id !== selectedScene?.id) selectScene(scene.id);
     setPlaying(false);
@@ -4213,6 +4214,8 @@ export default function App() {
   };
   const backToNativeSourceOrigin = activeNativeSource ? () => {
     restoreProductionPosition(activeNativeSource.position);
+    const profileId = activeNativeSource.position.profileId;
+    if (profileId) selectEditorTimebase(profileId, activeNativeSource.mode);
     setNativeSourceNavigation({ ...activeNativeSource, returning: true });
     setWorkspace(activeNativeSource.origin.workspace);
   } : undefined;
