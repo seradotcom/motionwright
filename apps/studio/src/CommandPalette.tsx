@@ -8,7 +8,8 @@ import "./command-palette.css";
 export interface EditorCommand extends PaletteSearchItem {
   icon: LucideIcon;
   shortcut?: string;
-  run: () => void;
+  movesFocus?: boolean;
+  run: (origin: HTMLElement | null) => void;
 }
 
 interface Props {
@@ -36,6 +37,8 @@ export default function CommandPalette({ commands, onClose }: Props) {
   const [showGuide, setShowGuide] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const restoreOrigin = useRef(true);
   const labelId = useId();
   const listId = useId();
   const matches = useMemo(() => filterPaletteCommands(commands, query), [commands, query]);
@@ -50,10 +53,13 @@ export default function CommandPalette({ commands, onClose }: Props) {
   const optionId = (id: string) => listId + "-" + id;
 
   useEffect(() => {
-    const previouslyFocused = document.activeElement instanceof HTMLElement
-      ? document.activeElement : null;
+    const focused = document.activeElement;
+    const previous = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    origin.current = previous;
     inputRef.current?.focus();
-    return () => previouslyFocused?.focus();
+    return () => {
+      if (restoreOrigin.current) previous?.focus();
+    };
   }, []);
 
   useEffect(() => {
@@ -62,8 +68,9 @@ export default function CommandPalette({ commands, onClose }: Props) {
 
   function run(command: EditorCommand | undefined) {
     if (!command || command.disabled) return;
+    restoreOrigin.current = !command.movesFocus;
     onClose();
-    command.run();
+    command.run(origin.current);
   }
 
   function moveSelection(direction: 1 | -1) {

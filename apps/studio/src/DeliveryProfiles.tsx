@@ -146,6 +146,7 @@ export type DeliverySavedRenderResume = {
 
 export type DeliveryRenderResume = {
   profileId: string;
+  focusRenderHeading?: boolean;
   section?: "hybrid";
   motionRequestId?: string;
   focusFilmCheck?: boolean;
@@ -1679,7 +1680,8 @@ export default function DeliveryProfiles({
     const filmCheck = filmCheckButton.current;
     const repairAction = renderResume.focusFilmCheck && filmCheck && !filmCheck.disabled ? filmCheck : null;
     const destination = originalAction?.closest<HTMLElement>(".delivery-render-unconfirmed") ?? target;
-    if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? repairAction ?? destination)) {
+    const heading = renderResume.focusRenderHeading ? destination?.querySelector<HTMLElement>("h2") : null;
+    if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? repairAction ?? heading ?? destination)) {
       renderResume.onResumed();
     }
   }, [renderResume, checkSavedAttempt, savedAttempt]);
@@ -2219,7 +2221,7 @@ export default function DeliveryProfiles({
             <section ref={renderSection} className="caption-export-panel" id="delivery-render" tabIndex={-1} aria-label="Native Motion Canvas production">
               <header>
                 <div>
-                  <h2>Render the cut</h2>
+                  <h2 tabIndex={-1}>Render the cut</h2>
                 </div>
                 {onReturnToNativeInspection && <button type="button" className="button compact" onClick={onReturnToNativeInspection}>
                   Back to Native inspection

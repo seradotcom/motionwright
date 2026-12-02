@@ -152,3 +152,78 @@ test("palette footer and help stay reachable at desktop and compact viewport hei
     await expect(dialog).toHaveCount(0);
   }
 });
+
+test("palette opens existing editor controls and keeps the active project and time", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto("/");
+  const launcher = page.getByRole("button", { name: "Open command palette", exact: true });
+  const search = page.getByRole("combobox", { name: "Search editor commands", exact: true });
+  const revision = await page.locator(".revision-chip").innerText();
+  const openCommand = async (name: string, shortcut = false) => {
+    if (shortcut) await page.keyboard.press("Control+k");
+    else await launcher.press("Enter");
+    await search.fill(name);
+    await expect(page.getByRole("option", { name: new RegExp("^" + name) })).toBeVisible();
+    await search.press("Enter");
+    await expect(search).toHaveCount(0);
+  };
+
+  await openCommand("Find in project");
+  const projectSearch = page.getByRole("searchbox", { name: "Find in project", exact: true });
+  await expect(projectSearch).toBeFocused();
+  await projectSearch.fill("existing search");
+  await page.getByRole("button", { name: "Collapse project rail", exact: true }).press("Enter");
+  await openCommand("Find in project");
+  await expect(projectSearch).toBeFocused();
+  await expect(projectSearch).toHaveValue("existing search");
+  await projectSearch.press("Escape");
+  await page.getByRole("button", { name: "Collapse project rail", exact: true }).press("Enter");
+
+  await openCommand("Add scene");
+  const newScene = page.getByRole("textbox", { name: "New scene name", exact: true });
+  await expect(newScene).toBeFocused();
+  await newScene.press("Escape");
+  await expect(launcher).toBeFocused();
+  await expect(page.getByRole("button", { name: "Open project rail", exact: true })).toBeVisible();
+
+  await openCommand("Change files");
+  const changeFiles = page.getByRole("dialog", { name: "Change files", exact: true });
+  await expect(changeFiles.getByRole("heading", { name: "Change files", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(changeFiles).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+
+  await openCommand("Go to timecode");
+  const timecode = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+  await expect(timecode).toBeFocused();
+  expect(await timecode.evaluate((input: HTMLInputElement) => input.selectionEnd)).toBe((await timecode.inputValue()).length);
+  await timecode.fill("2.5s");
+  await timecode.press("Enter");
+  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const current = await clock.innerText();
+  const timebase = page.getByLabel("Editor preview timebase", { exact: true });
+  const vertical = await timebase.locator("option").filter({ hasText: /Vertical/ }).getAttribute("value");
+  expect(vertical).toBeTruthy();
+  await timebase.selectOption(vertical!);
+
+  await openCommand("Prepare render");
+  const render = page.getByRole("heading", { name: "Render the cut", exact: true });
+  await expect(render).toBeFocused();
+  await expect(render).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("list", { name: "Delivery profile index" }).locator('button[aria-pressed="true"]'))
+    .toHaveAttribute("data-profile-id", vertical!);
+  await expect(clock).toHaveText(current);
+
+  await page.getByRole("button", { name: "Brief", exact: true }).press("Enter");
+  const title = page.getByRole("textbox", { name: "Project title", exact: true });
+  await title.focus();
+  await openCommand("Open appearance settings", true);
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await expect(settings.getByRole("combobox", { name: "Appearance", exact: true })).toBeFocused();
+  await page.screenshot({ path: info.outputPath("palette-appearance-390.png") });
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await expect(title).toBeFocused();
+  await expect(clock).toHaveText(current);
+  await expect(page.locator(".revision-chip")).toHaveText(revision);
+});

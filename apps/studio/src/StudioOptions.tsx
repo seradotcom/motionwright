@@ -1,11 +1,13 @@
 import { Ellipsis, FileText, Settings2 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved }: {
+export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved, appearanceRequest, onAppearanceOpened }: {
   theme: "dark" | "light";
   busy: boolean;
   onAppearance: (theme: "dark" | "light") => void;
   onBrowseSaved?: () => void;
+  appearanceRequest?: { origin: HTMLElement | null } | null;
+  onAppearanceOpened?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -13,6 +15,7 @@ export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved
   const panel = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const appearance = useRef<HTMLSelectElement>(null);
+  const settingsOrigin = useRef<HTMLElement | null>(null);
   const optionsId = useId();
   const settingsId = useId();
   const appearanceId = useId();
@@ -42,6 +45,14 @@ export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved
     return () => window.removeEventListener("resize", alignPanel);
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!appearanceRequest || !dialog.current) return;
+    settingsOrigin.current = appearanceRequest.origin;
+    if (!dialog.current.open) dialog.current.showModal();
+    appearance.current?.focus();
+    onAppearanceOpened?.();
+  }, [appearanceRequest, onAppearanceOpened]);
+
   const closeOptions = () => {
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
@@ -65,6 +76,7 @@ export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved
     <div id={optionsId} ref={panel} className="studio-options-panel" hidden={!open}>
       <button type="button" onClick={() => {
         setOpen(false);
+        settingsOrigin.current = trigger.current;
         dialog.current?.showModal();
         appearance.current?.focus();
       }}>
@@ -78,7 +90,11 @@ export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved
       </button>}
     </div>
     <dialog ref={dialog} className="studio-settings-dialog" aria-labelledby={settingsId}
-      onClose={() => trigger.current?.focus({ preventScroll: true })}>
+      onClose={() => {
+        const origin = settingsOrigin.current;
+        settingsOrigin.current = null;
+        (origin?.isConnected && origin.getClientRects().length ? origin : trigger.current)?.focus({ preventScroll: true });
+      }}>
       <header>
         <h2 id={settingsId}>Settings</h2>
         <button type="button" className="button compact" onClick={() => dialog.current?.close()}>Done</button>
