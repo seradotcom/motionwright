@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
+import { findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryAudioTargetsEntry, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { validEditorRate } from "./timecode";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
@@ -416,6 +416,7 @@ export default function DeliveryProfiles({
   onInspectDeliveryJobs,
   framingResume,
   captionResume,
+  audioTargetsEntry,
   rememberedProfileId,
   onSelectProfile,
   commit,
@@ -445,6 +446,7 @@ export default function DeliveryProfiles({
   onInspectDeliveryJobs?: (profileId: string, motionRequestId?: string, returnProfileId?: string) => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
+  audioTargetsEntry?: DeliveryAudioTargetsEntry;
   rememberedProfileId?: string;
   onSelectProfile?: (profileId: string) => void;
   commit: Commit;
@@ -468,7 +470,8 @@ export default function DeliveryProfiles({
     setNativeInputSerial(next);
   }, []);
   const [selectedId, setSelectedIdValue] = useState(() =>
-    project.deliverables.find(profile => profile.id === (savedRenderResume?.profileId ?? renderResume?.profileId ?? framingResume?.selection.profileId ?? captionResume?.target.profileId))?.id
+    project.deliverables.find(profile => profile.id === (audioTargetsEntry?.profileId ?? savedRenderResume?.profileId ?? renderResume?.profileId
+      ?? framingResume?.selection.profileId ?? captionResume?.target.profileId))?.id
       ?? project.deliverables.find(profile => profile.id === rememberedProfileId)?.id
       ?? project.deliverables.find(profile => profile.id === renderEvidence?.deliverable_id)?.id
       ?? project.deliverables[0]?.id ?? "");
@@ -1553,6 +1556,13 @@ export default function DeliveryProfiles({
     if (fromJobs && !savedRenderResume && profileHeading.current) revealDeliverySection(profileHeading.current);
   }, [fromJobs, savedRenderResume]);
   const audioTargetsSection = useRef<HTMLElement>(null);
+  const revealedAudioTargets = useRef(false);
+  useLayoutEffect(() => {
+    const section = audioTargetsSection.current;
+    if (!revealedAudioTargets.current && audioTargetsEntry?.profileId === selected?.id && section) {
+      revealedAudioTargets.current = revealDeliverySection(section);
+    }
+  }, [audioTargetsEntry, selected?.id]);
   const captionReviewSection = useRef<HTMLElement>(null);
   const variantReviewEntry = useRef<HTMLAnchorElement>(null);
   const offerVariantReview = !emptyCustomCut && Boolean(dirty || draft?.parent_profile_id);
@@ -2434,6 +2444,7 @@ export default function DeliveryProfiles({
 
             <DeliveryAudioTargets key={JSON.stringify([project.id, project.generation, project.active_branch, selected.id])}
               controller={targetsDraft} profileId={selected.id} revision={project.revision} sectionRef={audioTargetsSection}
+              onReturnToMix={audioTargetsEntry?.onReturn}
               blockedReason={profileDraftBlocked ? "Save or resolve the output profile draft before saving audio targets."
                 : busy !== null ? "Wait for the current delivery operation before saving audio targets." : null}
               onDraftAction={() => { noteNativeInput(); liveFilm.current.ready = false; }} />

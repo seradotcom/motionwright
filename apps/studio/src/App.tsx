@@ -131,7 +131,7 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { EvaluationCanvasTarget } from "./CreativeEvaluatorWorkbench";
 import type { DeliveryFilmTimingTarget, DeliveryRenderResume, DeliverySavedRenderResume, OpenDeliveryCanvas, OpenDeliveryRuntimeSetup } from "./DeliveryProfiles";
 import { lastFramingTime, sameDeliveryCaptionCue, type DeliveryAudioTarget, type DeliveryCaptionTarget, type DeliveryCaptionResume,
-  type DeliveryFramingResume, type DeliveryFramingSelection, type FilmOpacityRepair } from "./deliveryNavigation";
+  type DeliveryFramingResume, type DeliveryFramingSelection, type DeliveryAudioTargetsEntry, type FilmOpacityRepair } from "./deliveryNavigation";
 import { deliveryCaptionCue, findPartialOpacityKey, jumpToDeliverySection, revealDeliverySection, type DeliveryCaptionCue } from "./deliveryNavigation";
 import type { DeliveryProjectState } from "./deliveryProfileDraft";
 import OtioCutReviewWorkbench from "./OtioCutReviewWorkbench";
@@ -1247,6 +1247,7 @@ function DeliverView({
   onInspectDeliveryJobs,
   framingResume,
   captionResume,
+  audioTargetsEntry,
   onRevealBackup,
   rememberedProfileId,
   onSelectProfile,
@@ -1280,6 +1281,7 @@ function DeliverView({
   onInspectDeliveryJobs: (profileId: string, motionRequestId?: string, returnProfileId?: string) => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
+  audioTargetsEntry?: DeliveryAudioTargetsEntry;
   onRevealBackup?: () => void;
   rememberedProfileId?: string;
   onSelectProfile: (profileId: string) => void;
@@ -1491,7 +1493,8 @@ function DeliverView({
         onReviewFilmTiming={onReviewFilmTiming}
         renderResume={renderResume} savedRenderResume={savedRenderResume} onConfigureRuntime={onConfigureRuntime}
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
-        captionResume={captionResume} rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
+        captionResume={captionResume} audioTargetsEntry={audioTargetsEntry}
+        rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
         onReturnToJobs={onReturnToJobs} onInspectDeliveryJobs={onInspectDeliveryJobs}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
@@ -2393,6 +2396,9 @@ export default function App() {
     target: DeliveryFilmTimingTarget; position: SourceBoardOrigin; revision: number; playhead: number; returning: boolean;
   } | null>(null);
   const [framingReturn, setFramingReturn] = useState<(DeliveryFramingSelection & { scope: string }) | null>(null);
+  const [audioTargetsNavigation, setAudioTargetsNavigation] = useState<{
+    position: SourceBoardOrigin; profileId: string; returning: boolean;
+  } | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{
     scope: string; profileId: string; opacityKey?: FilmOpacityRepair;
   } | null>(null);
@@ -2914,6 +2920,15 @@ export default function App() {
     setProductionOutputRequest({ scope: deliveryScope, profileId });
     setWorkspace("Deliver");
   };
+  const activeAudioTargetsNavigation = audioTargetsNavigation && project
+    && workspace === (audioTargetsNavigation.returning ? "Audio" : "Deliver")
+    && audioTargetsNavigation.position.scope === deliveryScope
+    && project.deliverables.some(profile => profile.id === audioTargetsNavigation.profileId)
+    ? audioTargetsNavigation : null;
+  useEffect(() => {
+    if (audioTargetsNavigation && !activeAudioTargetsNavigation) setAudioTargetsNavigation(null);
+  }, [audioTargetsNavigation, activeAudioTargetsNavigation]);
+
   const activeFilmRepairReturn = filmRepairReturn && project
     && (workspace === "Canvas" || workspace === "Deliver")
     && filmRepairReturn.scope === deliveryScope
@@ -3814,6 +3829,18 @@ export default function App() {
             timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest}
             captionTranscript={activeCaption?.target.kind === "transcript" ? activeCaption.target : undefined}
             reviewTakeId={activeHybridVoice?.takeId}
+            onOpenOutputTargets={profileId => {
+              if (!sameProjectRevision(bootRef.current?.project ?? null, project)
+                || !project.deliverables.some(profile => profile.id === profileId)) return;
+              setPlaying(false);
+              setTimelineEditorRequest(null);
+              setAudioTargetsNavigation({ position: rememberProductionPosition(), profileId, returning: false });
+              setWorkspace("Deliver");
+            }}
+            outputTargetsResume={activeAudioTargetsNavigation?.returning ? {
+              profileId: activeAudioTargetsNavigation.profileId,
+              onResumed: () => setAudioTargetsNavigation(null),
+            } : undefined}
             narrationBaseline={narrationBaseline}
             onNarrationBaseline={baseline => {
               if (sameProjectRevision(bootRef.current?.project ?? null, project)) setNarrationBaseline(baseline);
@@ -4390,6 +4417,15 @@ export default function App() {
               ? { profileId: activeJobsNavigation.profileId, handoff: activeJobsNavigation.view.continuation } : undefined}
             onRevealBackup={backupExportScope && backupExportScope === deliveryScope
               ? () => setBackupExportScope(null) : undefined}
+            audioTargetsEntry={activeAudioTargetsNavigation && !activeAudioTargetsNavigation.returning ? {
+              profileId: activeAudioTargetsNavigation.profileId,
+              onReturn: () => {
+                if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+                restoreProductionPosition(activeAudioTargetsNavigation.position);
+                setAudioTargetsNavigation({ ...activeAudioTargetsNavigation, returning: true });
+                setWorkspace("Audio");
+              },
+            } : undefined}
             rememberedProfileId={rememberedDeliveryProfileId}
             onSelectProfile={rememberDeliveryProfile}
             commit={commitRequired}

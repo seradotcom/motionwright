@@ -6153,6 +6153,33 @@ select:focus {
 }
 .waveform-page-controls .mono { min-width: 88px; text-align: center; }
 .audio-editor-section { border-bottom: 1px solid var(--border); }
+.original-mix-output-targets {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block: 12px;
+}
+.original-mix-output-targets .button { min-block-size: 44px; }
+.original-mix-output-targets dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.original-mix-output-targets dt { color: var(--muted); }
+.original-mix-output-targets dd {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.caption-export-panel > header > .delivery-audio-target-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.delivery-audio-target-actions .button { min-block-size: 44px; }
 .original-mix-source-help { margin-block: 0 12px; }
 .original-mix-source-help summary {
   display: list-item;

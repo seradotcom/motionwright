@@ -1,11 +1,12 @@
 import { validateVoiceCutIntervals } from "./voiceCut";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AudioWaveform, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, AudioWaveform, ShieldCheck } from "lucide-react";
 import { nativeOriginalMixAudition, readOriginalVoiceCutAudition } from "./api";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions } from "./audioReviewClock";
 import { useLocalAudioElement } from "./audioReviewPlayback";
 import { useVoiceCutReview } from "./useVoiceCutReview";
 import { originalMixDependencyComparison, originalMixEnvelopeKeys, requireOriginalMixSfx, selectedOriginalMixCues } from "./audioRecipeContract";
+import type { OriginalMixTargetsResume } from "./deliveryNavigation";
 import { RecipeDraftReview, containRecipeKeyboard } from "./RecipeDraftReview";
 import { savedDeliveryRecipe, validateDeliveryRecipe, type DeliveryRecipe } from "./deliveryRecipe";
 import { useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
@@ -35,7 +36,10 @@ function measuredVoiceProblem(voice: VoiceTrack): string | null {
   return null;
 }
 
-export default function NativeOriginalMixReview({ project, desktopMode, commit, audioReview, initiallyExpanded = false, focusProfileId, onProfileFocused }: {
+export default function NativeOriginalMixReview({
+  project, desktopMode, commit, audioReview, initiallyExpanded = false, focusProfileId, onProfileFocused,
+  onOpenOutputTargets, outputTargetsResume,
+}: {
   project: Project;
   desktopMode: boolean;
   commit: (change: Change) => Promise<Project>;
@@ -43,23 +47,34 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
   initiallyExpanded?: boolean;
   focusProfileId?: string;
   onProfileFocused?: () => void;
+  onOpenOutputTargets?: (profileId: string) => void;
+  outputTargetsResume?: OriginalMixTargetsResume;
 }) {
   const player = useLocalAudioElement();
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const panelId = useId();
   const [profileId, setProfileId] = useState(() => project.deliverables.find(profile =>
     savedDeliveryRecipe(project, profile.id)?.original_mix || savedDeliveryRecipe(project, profile.id)?.voice_only_cut_sha256)?.id ?? project.deliverables[0]?.id ?? "");
-  const requestedProfile = project.deliverables.find(profile => profile.id === focusProfileId);
+  const requestedProfileId = outputTargetsResume?.profileId ?? focusProfileId;
+  const requestedProfile = project.deliverables.find(profile => profile.id === requestedProfileId);
   const selectedProfile = requestedProfile ?? project.deliverables.find(profile => profile.id === profileId)
     ?? project.deliverables[0] ?? null;
   const musicField = useRef<HTMLSpanElement>(null);
+  const outputTargetsButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!requestedProfile) return;
     setProfileId(requestedProfile.id);
     setExpanded(true);
-    musicField.current?.focus();
-    onProfileFocused?.();
-  }, [requestedProfile, onProfileFocused]);
+    if (outputTargetsResume) {
+      const button = outputTargetsButton.current;
+      button?.scrollIntoView({ block: "center", inline: "nearest" });
+      button?.focus({ preventScroll: true });
+      outputTargetsResume.onResumed();
+    } else {
+      musicField.current?.focus();
+      onProfileFocused?.();
+    }
+  }, [requestedProfile, onProfileFocused, outputTargetsResume]);
   const mixDraft = useDeliveryRecipeDraft(project, selectedProfile?.id ?? "", "mix", commit);
   const recipe = selectedProfile ? savedDeliveryRecipe(project, selectedProfile.id) : null;
   const savedMix = recipe?.original_mix ?? null;
@@ -397,11 +412,20 @@ export default function NativeOriginalMixReview({ project, desktopMode, commit, 
         return envelope ? <li key={key}>{key.replace("_envelope", "")}: {envelope.muted ? "muted" : "audible"}; fade in {envelope.fade_in_samples} samples; fade out {envelope.fade_out_samples} samples.</li> : null;
       })}</ul>
     </section>}
-    {recipe?.audio_targets && <p className="production-help" aria-label="Saved delivery audio targets">
-      Saved QC intent: {recipe.audio_targets.target_lufs === null ? "LUFS target unset" : recipe.audio_targets.target_lufs + " LUFS"};
-      {" "}{recipe.audio_targets.target_true_peak_dbtp === null ? "true-peak target unset" : recipe.audio_targets.target_true_peak_dbtp + " dBTP"}.
-      These targets are retained when editing this recipe; audition does not certify them.
-    </p>}
+    {(onOpenOutputTargets && selectedProfile || recipe?.audio_targets) && <div className="original-mix-output-targets">
+      {selectedProfile && onOpenOutputTargets && <button ref={outputTargetsButton} type="button"
+        className="button" onClick={() => onOpenOutputTargets(selectedProfile.id)}>
+        Review output audio targets <ArrowUpRight size={14} aria-hidden="true" />
+      </button>}
+      {recipe?.audio_targets && <dl aria-label="Saved delivery audio targets">
+        {recipe.audio_targets.target_lufs !== null && <div>
+          <dt>Saved loudness target</dt><dd>{recipe.audio_targets.target_lufs} LUFS</dd>
+        </div>}
+        {recipe.audio_targets.target_true_peak_dbtp !== null && <div>
+          <dt>Saved peak ceiling</dt><dd>{recipe.audio_targets.target_true_peak_dbtp} dBTP</dd>
+        </div>}
+      </dl>}
+    </div>}
     {selectedProfile && mixDraft.proposedRecipe && <OriginalMixDependencyReview project={project}
       profileId={selectedProfile.id} saved={recipe} draft={mixDraft.proposedRecipe}/>}
     <RecipeDraftReview controller={mixDraft} title="Original mix" revision={project.revision} fields={fields}
