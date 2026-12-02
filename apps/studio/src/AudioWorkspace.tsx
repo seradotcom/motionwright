@@ -734,7 +734,9 @@ function AudioWorkspaceEditor({
             initiallyExpanded={craftTarget==="music-source"||craftTarget==="silence-release"}
             timelineRequest={timelineRequest?.selection.kind === "music" ? timelineRequest : null}
             onTimelineRequestHandled={onTimelineRequestHandled}/>
-          <SemanticSfxWorkbench project={project} commit={commitRecipe} onSeek={onSeek} craftPreset={soundPreset}/>
+          <SemanticSfxWorkbench project={project} commit={commitRecipe} onSeek={onSeek} craftPreset={soundPreset}
+            timelineRequest={timelineRequest?.selection.kind === "sfx" ? timelineRequest : null}
+            onTimelineRequestHandled={onTimelineRequestHandled}/>
           <MixEditor project={project} commit={commit}/>
           <AudioRetainedDrafts project={project}/>
         </div>
