@@ -1662,13 +1662,20 @@ impl Project {
                 self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
                 self.ensure_unlocked(&format!("scene:{}", capsule.scene_id), &[LockKind::Content])?;
                 capsule.validate(&self.scenes, &self.assets)?;
-                if let Some(existing) = self
+                if let Some(index) = self
                     .production_design
                     .capsules
-                    .iter_mut()
-                    .find(|item| item.id == capsule.id)
+                    .iter()
+                    .position(|item| item.id == capsule.id)
                 {
-                    *existing = capsule.clone();
+                    let original_scene = self.production_design.capsules[index].scene_id;
+                    if original_scene != capsule.scene_id {
+                        self.ensure_unlocked(
+                            &format!("scene:{original_scene}"),
+                            &[LockKind::Content],
+                        )?;
+                    }
+                    self.production_design.capsules[index] = capsule.clone();
                 } else {
                     if self.production_design.capsules.len() >= 256 {
                         return Err(DomainError::Invalid("capsule budget exceeded".into()));

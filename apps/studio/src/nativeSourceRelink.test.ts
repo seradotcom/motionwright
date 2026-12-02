@@ -64,6 +64,27 @@ describe("conditional native source relink",()=>{
     await expect(applyChange(locked,{type:"relink_native_capsule_source",relink})).rejects.toThrow();
     expect(productionConflict(draft,locked)).toBe(true);
   });
+  it.each(["original", "destination", "unlocked"] as const)(
+    "requires both scenes to permit moving a saved capsule (%s)", async scope => {
+      const { project, capsule } = await fixture();
+      const destination = project.scenes[1].id;
+      const target = scope === "unlocked" ? project : await applyChange(project, {
+        type: "set_lock", resource: "scene:" + (scope === "original" ? capsule.scene_id : destination),
+        kind: "content", note: "Keep reviewed scene content",
+      });
+      const candidate = { ...capsule, scene_id: destination };
+      const change = { type: "upsert_native_capsule", capsule: candidate } as const;
+      const before = structuredClone(target);
+      if (scope === "unlocked") {
+        const moved = await applyChange(target, change);
+        expect(moved.production_design?.capsules.find(entry => entry.id === capsule.id)).toEqual(candidate);
+        expect(moved.assets).toEqual(before.assets);
+      } else {
+        await expect(applyChange(target, change).then(() => undefined)).rejects.toThrow("Creative scope is locked.");
+        expect(target).toEqual(before);
+      }
+    },
+  );
   it.each(["project", "capsule scene", "other scene"] as const)(
     "honors the %s content lock when merging a native source relink", async scope => {
       const { project, replacement, capsule, draft } = await fixture();

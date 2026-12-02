@@ -287,6 +287,39 @@ fn metadata_mismatch_or_nil_identity_cannot_bind_source() {
 }
 
 #[test]
+fn existing_native_capsule_cannot_move_out_of_a_content_locked_scene() {
+    use motionwright_domain::DomainError;
+
+    let (mut project, asset, spec) = fixture();
+    let capsule = spec.bind_asset(&asset).unwrap();
+    apply(&mut project, &asset, &capsule);
+    let mut candidate = capsule.clone();
+    candidate.scene_id = project.scenes[1].id;
+    let change = Change::UpsertNativeCapsule {
+        capsule: candidate.clone(),
+    };
+    for scene_id in [capsule.scene_id, candidate.scene_id] {
+        let mut locked = project.clone();
+        let resource = format!("scene:{scene_id}");
+        let expected = DomainError::Locked(format!("{resource} (Content)"));
+        locked
+            .apply_change(&Change::SetLock {
+                resource,
+                kind: LockKind::Content,
+                note: "Keep reviewed scene content".into(),
+            })
+            .unwrap();
+        let before = locked.clone();
+        assert_eq!(locked.apply_change(&change).unwrap_err(), expected);
+        assert_eq!(locked, before);
+    }
+
+    project.apply_change(&change).unwrap();
+    assert_eq!(project.production_design.capsules, vec![candidate]);
+    assert_eq!(project.assets, vec![asset]);
+}
+
+#[test]
 fn conditional_relink_preserves_both_sources_and_discards_source_specific_claims() {
     let (mut project, old_asset, spec) = fixture();
     apply(
