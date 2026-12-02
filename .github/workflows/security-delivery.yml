@@ -615,7 +615,7 @@ jobs:
             "$budget_test" -- --exact --test-threads=1 2>&1 | tee "$log"
           grep -F "test $budget_test ... ok" "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
-      - name: Target style, governance, brief, claim, and source locks during branch merge
+      - name: Protect target branch locks and native capsule sources
         if: runner.os == 'Linux' && inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'motion-cancel'
         shell: bash
         run: |
@@ -633,6 +633,10 @@ jobs:
             grep -F "test $case ... ok" "$log"
           done
           grep -F "${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+          capsule_case=existing_native_capsule_cannot_move_out_of_a_content_locked_scene
+          cargo test --locked --jobs 2 -p motionwright-domain --test native_capsule_source_atomicity "$capsule_case" -- --exact --test-threads=1 2>&1 | tee "$log"
+          grep -F "test $capsule_case ... ok" "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
       - name: Verify the inspected portable import grant
         if: runner.os == 'Linux' && inputs.verification_scope == 'desktop-compile' && inputs.interchange_case == 'portable-project'
         shell: bash
