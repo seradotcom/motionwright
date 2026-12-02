@@ -119,7 +119,7 @@ export default function Timeline({
         ? Math.max(0, Math.min(duration, seconds(at))) : bounded;
       setSelection(null);
       setPlayhead(value, at);
-      const target = timelineSceneAt(project, value);
+      const target = timelineSceneAt(project, value, at);
       if (target && target.id !== selectedSceneId) selectScene(target.id, false);
     } catch (reason) { setViewWarning(reason instanceof Error ? reason.message : String(reason)); }
   };
@@ -152,7 +152,7 @@ export default function Timeline({
     setSelection(nextSelection);
     const targetScene = sceneId
       ? project.scenes.find((scene) => scene.id === sceneId) ?? null
-      : timelineSceneAt(project, bounded);
+      : timelineSceneAt(project, bounded, exactAt);
     if (targetScene && targetScene.id !== selectedSceneId) {
       selectScene(targetScene.id, false);
     }

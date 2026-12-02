@@ -2019,7 +2019,7 @@ export default function App() {
     setPlaying(false);
     const at = exactAt !== null && seconds(exactAt) === next ? exactAt : null;
     setEditorialClock({ value: next, at });
-    const scene = timelineSceneAt(project, next);
+    const scene = timelineSceneAt(project, next, at);
     if (scene) setSelectedSceneId(scene.id);
   }, [project]);
 
