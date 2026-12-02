@@ -155,9 +155,9 @@ test("real CAS rejection, reload and per-field conflict choices preserve other i
 
 test("new transcript and cue forms clear only confirmed values while retaining later typing", async ({ page, audio }) => {
   const { service, initial, segmentId } = audio;
-  await field(page, "New transcript start").fill("0"); await field(page, "New transcript end").fill("0.5");
+  await field(page, "New transcript start").fill("0"); await field(page, "New transcript end").fill("24001/48000");
   await field(page, "New transcript text").fill("The new segment sent to the service."); await field(page, "New transcript speaker").fill("Author");
-  await field(page, "New cue time").fill("1.5"); await field(page, "New cue label").fill("An independent new cue");
+  await field(page, "New cue time").fill("72001/48000"); await field(page, "New cue label").fill("An independent new cue");
   const gate = holdApply(service, "upsert_transcript_segment", "after");
   try {
     await button(page, "Add manual segment").click(); expect(await gate.observed).not.toBeInstanceOf(Error);
@@ -168,6 +168,7 @@ test("new transcript and cue forms clear only confirmed values while retaining l
     await expect(field(page, "New cue label")).toHaveValue("An independent new cue");
     const beforeCue = await service.project(initial.id);
     const newSegment = beforeCue.audio.transcript.find(item => item.text === "The new segment sent to the service.")!;
+    expect(newSegment.end).toEqual({ num: "24001", den: "48000" });
     const newCue = page.getByLabel("New cue draft", { exact: true });
     await newCue.getByText("Transcript anchor", { exact: true }).click();
     await field(page, "New cue transcript anchor").selectOption(newSegment.id);
@@ -177,7 +178,7 @@ test("new transcript and cue forms clear only confirmed values while retaining l
     await expect(field(page, "New transcript text")).toHaveValue("A second segment still being written.");
     const withCue = await service.project(initial.id);
     const authoredCue = withCue.audio.cues.find(item => item.label === "An independent new cue")!;
-    expect(authoredCue).toMatchObject({ source_segment_id: newSegment.id, at: { num: "3", den: "2" }, evidence: "manual" });
+    expect(authoredCue).toMatchObject({ source_segment_id: newSegment.id, at: { num: "72001", den: "48000" }, evidence: "manual" });
     const removal = transcriptRow(page, newSegment.id).getByTitle("Remove transcript segment", { exact: true });
     await expect(removal).toBeDisabled();
     await expect(removal).toHaveAccessibleDescription("Move or unlink the cues anchored to this segment before removing it.");
@@ -197,6 +198,7 @@ test("new transcript and cue forms clear only confirmed values while retaining l
     await openAudioAfterReload(page); await expect(field(page, "New transcript text")).toHaveValue("A second segment still being written.");
     await cueRow(page, authoredCue.id).getByText("Transcript anchor", { exact: true }).click();
     await expect(field(page, "Cue transcript anchor " + authoredCue.id)).toHaveValue(segmentId);
+    await expect(field(page, "Cue time " + authoredCue.id)).toHaveValue("72001/48000");
   } finally { gate.restore(); }
 });
 

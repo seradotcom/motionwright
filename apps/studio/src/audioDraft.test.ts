@@ -105,9 +105,45 @@ describe("audio draft field preservation (unit; no service or native claim)", ()
   });
   it("keeps invalid raw timing without manufacturing a zero or a valid interval", () => {
     const p = project(); let draft = editAudioField(createAudioDraft(p, segment), "start", " ");
-    expect(() => prepareAudioSubmission(draft, p)).toThrow("blank");
-    draft = editAudioField(draft, "start", "1.0001"); draft = editAudioField(draft, "end", "1.0002");
-    expect(() => prepareAudioSubmission(draft, p)).toThrow("millisecond");
+    expect(() => prepareAudioSubmission(draft, p)).toThrow(/complete time|blank/i);
+    draft = editAudioField(draft, "start", "1.0002"); draft = editAudioField(draft, "end", "1.0001");
+    expect(() => prepareAudioSubmission(draft, p)).toThrow("end must be after its start");
+  });
+  it("preserves exact authored transcript endpoints between consecutive milliseconds", () => {
+    const p = project();
+    let draft = editAudioField(createAudioDraft(p, segment), "start", "1.0001");
+    draft = editAudioField(draft, "end", "1.0002");
+    expect(prepareAudioSubmission(draft, p).change).toMatchObject({
+      segment: { start: { num: "10001", den: "10000" }, end: { num: "5001", den: "5000" } },
+    });
+  });
+  it("round-trips a typed cue sample boundary without changing the retained operation", () => {
+    const p = project(), draft = editAudioField(createAudioDraft(p, cue), "at", "16001/48000");
+    const attempt = prepareAudioSubmission(draft, p);
+    expect(attempt.change).toMatchObject({ cue: { id: cueId, at: { num: "16001", den: "48000" } } });
+    const pending = retainAudioSubmission(draft, attempt);
+    const decoded = decodeAudioRecovery(JSON.stringify(recovery(pending)), draft.scope, cue, writer).draft;
+    expect(decoded.awaiting).toEqual(attempt);
+    const observed = observeAudioDraft(decoded, saved(p, attempt));
+    expect(observed.acknowledged).toBe(true);
+    expect(observed.draft.fields.at.raw).toBe("16001/48000");
+  });
+  it("detects a peer's distinct saved cue time even when both round to the same Number", () => {
+    const p = project();
+    p.audio.cues[0].at = { num: "1", den: "1" };
+    const draft = editAudioField(createAudioDraft(p, cue), "at", "1.5");
+    const peer = structuredClone(p); peer.revision++;
+    peer.audio.cues[0].at = { num: "36028797018963970", den: "36028797018963969" };
+    expect(audioConflicts(draft, peer).map(conflict => conflict.field)).toEqual(["at"]);
+  });
+  it("rebases an old decimal timing draft only when its original revision still matches", () => {
+    const p = project(), draft = createAudioDraft(p, cue);
+    draft.fields.at = { raw: "0.625", base: "0.3333333333333333", baseRevision: p.revision };
+    const reconciled = reconcileAudioDraft(draft, p);
+    expect(reconciled.fields.at).toEqual({ raw: "0.625", base: "1/3", baseRevision: p.revision });
+    expect(prepareAudioSubmission(reconciled, p).change).toMatchObject({ cue: { at: { num: "5", den: "8" } } });
+    const peer = structuredClone(p); peer.revision++;
+    expect(audioConflicts(draft, peer).map(conflict => conflict.field)).toEqual(["at"]);
   });
   it.each(["1e100", "-121", "25"])("rejects mix value beyond canonical bounds %s", raw => {
     const p = project(); expect(() => prepareAudioSubmission(editAudioField(createAudioDraft(p, mix), "voiceGain", raw), p)).toThrow();
