@@ -117,6 +117,10 @@ fn storage_error(error: StorageError) -> Error {
             ErrorCode::StaleReference,
             "Production receipt stream changed during observation; begin a new snapshot",
         ),
+        StorageError::PrivateCreativeExportRequiresConsent => Error::new(
+            ErrorCode::PermissionDenied,
+            "Private creative preferences or decisions require explicit owner confirmation before export",
+        ),
         StorageError::Domain(error) => Error::new(ErrorCode::InvalidArgument, error.to_string()),
         StorageError::Serde(_)
         | StorageError::InvalidBackup(_)
