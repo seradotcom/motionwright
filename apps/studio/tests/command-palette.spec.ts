@@ -271,7 +271,7 @@ async function verifyEditorCommands(page: Page, info: TestInfo) {
   await title.focus();
   await openCommand("Open appearance settings", true);
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-  await expect(settings.getByRole("combobox", { name: "Appearance", exact: true })).toBeFocused();
+  await expect(settings.getByRole("group", { name: "Appearance", exact: true }).getByRole("radio", { checked: true })).toBeFocused();
   await page.screenshot({ path: info.outputPath("palette-appearance-390.png") });
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);

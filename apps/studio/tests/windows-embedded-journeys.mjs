@@ -578,7 +578,7 @@ try {
   await commandSearch.fill("Open appearance settings");
   await commandSearch.press("Enter");
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-  await check(settings.getByRole("combobox", { name: "Appearance", exact: true })).toBeFocused();
+  await check(settings.getByRole("group", { name: "Appearance", exact: true }).getByRole("radio", { checked: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await check(settings).toHaveCount(0);
   await check(commands).toBeFocused();

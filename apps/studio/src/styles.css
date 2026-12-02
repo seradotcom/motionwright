@@ -399,10 +399,20 @@ textarea:focus-visible {
 .studio-settings-dialog::backdrop { background: #10161470; }
 .studio-settings-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block-end: 16px; }
 .studio-settings-dialog h2 { margin: 0; font-size: 20px; }
-.studio-settings-appearance { display: grid; gap: 6px; }
-.studio-settings-appearance select { inline-size: 100%; }
-.studio-settings-dialog > header .button,
-.studio-settings-appearance select { min-block-size: 44px; }
+.studio-settings-dialog > header .button { min-block-size: 44px; }
+.studio-settings-appearance { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.studio-settings-appearance legend { padding: 0; margin-block-end: 8px; font-weight: 600; }
+.appearance-theme-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+  padding: 4px; border-radius: var(--control-radius); background: var(--surface-3); }
+.appearance-theme-choices label { min-inline-size: 0; position: relative; }
+.appearance-theme-surface { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  min-block-size: 44px; padding: 6px 8px; gap: 6px; color: var(--text); background: var(--surface-3);
+  border-radius: var(--control-radius); cursor: pointer; overflow-wrap: anywhere; }
+.appearance-theme-surface:hover { background: var(--tool-hover); }
+.appearance-theme-choices input:checked + .appearance-theme-surface { background: var(--accent-wash); }
+.appearance-theme-choices input:focus-visible + .appearance-theme-surface { outline: 2px solid var(--focus); outline-offset: -2px; }
+.appearance-theme-selected { visibility: hidden; }
+.appearance-theme-choices input:checked + .appearance-theme-surface .appearance-theme-selected { visibility: visible; }
 .studio-options-panel button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
@@ -410,7 +420,8 @@ textarea:focus-visible {
 
 @media (forced-colors: active) {
   .studio-options-panel, .studio-settings-dialog { border: 1px solid CanvasText; }
-  .studio-options-panel button:focus-visible { outline-color: Highlight; }
+  .studio-options-panel button:focus-visible,
+  .appearance-theme-choices input:focus-visible + .appearance-theme-surface { outline-color: Highlight; }
 }
 
 .command-bar :is(.command-library, .assistant-toggle, .command-utilities button) {

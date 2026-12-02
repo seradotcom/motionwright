@@ -1,5 +1,10 @@
-import { Ellipsis, FileText, Settings2 } from "lucide-react";
+import { Check, Ellipsis, FileText, Moon, Settings2, Sun } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+
+const appearanceChoices = [
+  { value: "light", label: "Light", Icon: Sun },
+  { value: "dark", label: "Dark", Icon: Moon },
+] as const;
 
 export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved, appearanceRequest, onAppearanceOpened }: {
   theme: "dark" | "light";
@@ -14,7 +19,7 @@ export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const appearance = useRef<HTMLSelectElement>(null);
+  const appearance = useRef<HTMLInputElement>(null);
   const settingsOrigin = useRef<HTMLElement | null>(null);
   const optionsId = useId();
   const settingsId = useId();
@@ -99,14 +104,21 @@ export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved
         <h2 id={settingsId}>Settings</h2>
         <button type="button" className="button compact" onClick={() => dialog.current?.close()}>Done</button>
       </header>
-      <div className="studio-settings-appearance">
-        <label htmlFor={appearanceId}>Appearance</label>
-        <select id={appearanceId} ref={appearance} value={theme}
-          onChange={event => onAppearance(event.target.value === "light" ? "light" : "dark")}>
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
-        </select>
-      </div>
+      <fieldset className="studio-settings-appearance">
+        <legend>Appearance</legend>
+        <div className="appearance-theme-choices">
+          {appearanceChoices.map(({ value, label, Icon }) => <label key={value}>
+            <input className="sr-only" type="radio" name={appearanceId} value={value}
+              ref={theme === value ? appearance : undefined} checked={theme === value}
+              onChange={() => onAppearance(value)} />
+            <span className="appearance-theme-surface">
+              <Icon size={16} aria-hidden="true" />
+              <span>{label}</span>
+              <Check className="appearance-theme-selected" size={15} aria-hidden="true" />
+            </span>
+          </label>)}
+        </div>
+      </fieldset>
     </dialog>
   </div>;
 }
