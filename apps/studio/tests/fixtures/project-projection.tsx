@@ -26,7 +26,7 @@ large.scenes = Array.from({ length: 130 }, (_, ordinal): Scene => ({
     ...structuredClone(small.scenes[0].nodes[0]), id: uuid(10000 + ordinal * 300 + nodeIndex),
     name: "Saved node " + (nodeIndex + 1),
     parent_id: ordinal === 0 && nodeIndex === 0 ? uuid(10000 + 200) : null,
-    relations: ordinal === 0 && nodeIndex === 0 ? [{ id: uuid(90001), kind: "follow" as const, target_id: uuid(10000 + 201) }] : [],
+    relations: ordinal === 0 && nodeIndex === 0 ? [{ id: uuid(90001), kind: "follow" as const, target_id: uuid(10000 + 5) }] : [],
   })),
 }));
 const nativeSdk = { ...fixtureBootstrap.native_sdk, mode: "tauri" as const };
