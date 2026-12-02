@@ -45,7 +45,7 @@ def record(path: Path, contents: dict):
         os.fsync(stream.fileno())
 
 
-def serve(ready: Path):
+def serve(ready: Path, *, html: str = HTML):
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("WebKit2", "4.1")
@@ -71,7 +71,7 @@ def serve(ready: Path):
     # The AT-SPI input worker separately proves the HTML child's own
     # FOCUSED state before sending any keyboard input.
     window.present()
-    web.load_html(HTML, "about:blank")
+    web.load_html(html, "about:blank")
     Gtk.main()
 
 

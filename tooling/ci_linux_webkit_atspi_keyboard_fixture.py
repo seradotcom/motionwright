@@ -54,7 +54,7 @@ def drain(glib):
         context.iteration(False)
 
 
-def locate_title(bridge, glib, pid: int):
+def locate_title(bridge, glib, pid: int, label: str = "Plain input"):
     selected = None
     for attempt in range(12):
         apps = bridge.applications()
@@ -65,7 +65,7 @@ def locate_title(bridge, glib, pid: int):
             raise ProbeError("AT_SPI_FIXTURE_AMBIGUOUS_APPLICATION")
         if len(owners) == 1:
             controls = [v for v in walk(bridge, owners[0])
-                        if v.role == "entry" and v.name == "Plain input"
+                        if v.role == "entry" and v.name == label
                         and USABLE | {"editable"} <= v.states and "defunct" not in v.states]
             if len(controls) > 1:
                 raise ProbeError("AT_SPI_FIXTURE_AMBIGUOUS_FIELD")
