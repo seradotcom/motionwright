@@ -2572,8 +2572,8 @@ export default function App() {
   } | null>(null);
   const [inspectionOrigin, setInspectionOrigin] = useState<{ scope: string; profileId: string; sceneId: string; sceneTime: number } | null>(null);
   const [captionNavigation, setCaptionNavigation] = useState<{
-    position: SourceBoardOrigin; target: DeliveryCaptionTarget; returning: boolean;
-    captureFirstCue: boolean; firstCue?: DeliveryCaptionCue;
+    position: SourceBoardOrigin; target: DeliveryCaptionTarget; playhead: number; mode: TimecodeMode;
+    returning: boolean; captureFirstCue: boolean; firstCue?: DeliveryCaptionCue;
   } | null>(null);
   const [inspectionReturnScope, setInspectionReturnScope] = useState<string | null>(null);
   const [proceduralNavigation, setProceduralNavigation] = useState<{
@@ -2636,7 +2636,7 @@ export default function App() {
   const [frameRateOrigin, setFrameRateOrigin] = useState<{ scope: string; profileId: string } | null>(null);
   const focusTimelineClock = useRef(false);
   const [audioTargetsNavigation, setAudioTargetsNavigation] = useState<{
-    position: SourceBoardOrigin; profileId: string; returning: boolean;
+    position: SourceBoardOrigin; profileId: string; playhead: number; returning: boolean;
   } | null>(null);
   const [filmRepairReturn, setFilmRepairReturn] = useState<{
     scope: string; profileId: string; opacityKey?: FilmOpacityRepair;
@@ -3929,11 +3929,13 @@ export default function App() {
     invalidate: source => setAudioReviewSession(current => current?.request.kind===source.kind &&
       current.request.sourceId===source.sourceId?null:current),
   };
-  const restoreProductionPosition = (origin: SourceBoardOrigin) => {
+  const restoreProductionPosition = (origin: SourceBoardOrigin, absolutePlayhead?: number) => {
     if (origin.scope !== deliveryScope) return;
     const scene = project.scenes.find(scene => scene.id === origin.sceneId);
-    if (scene) {
-      selectScene(scene.id, false);
+    if (scene) selectScene(scene.id, false);
+    if (absolutePlayhead !== undefined) {
+      setPlayhead(Math.min(absolutePlayhead, editorialDuration));
+    } else if (scene) {
       setPlayhead(seconds(scene.start) + Math.min(origin.sceneTime, lastFramingTime(seconds(scene.duration))));
     }
     if (project.deliverables.some(profile => profile.id === origin.profileId)) setTimebaseProfileId(origin.profileId);
@@ -4162,7 +4164,7 @@ export default function App() {
                 || !project.deliverables.some(profile => profile.id === profileId)) return;
               setPlaying(false);
               setTimelineEditorRequest(null);
-              setAudioTargetsNavigation({ position: rememberProductionPosition(), profileId, returning: false });
+              setAudioTargetsNavigation({ position: rememberProductionPosition(), profileId, playhead, returning: false });
               setWorkspace("Deliver");
             }}
             outputTargetsResume={activeAudioTargetsNavigation?.returning ? {
@@ -4760,7 +4762,7 @@ export default function App() {
               profileId: activeAudioTargetsNavigation.profileId,
               onReturn: () => {
                 if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
-                restoreProductionPosition(activeAudioTargetsNavigation.position);
+                restoreProductionPosition(activeAudioTargetsNavigation.position, activeAudioTargetsNavigation.playhead);
                 setAudioTargetsNavigation({ ...activeAudioTargetsNavigation, returning: true });
                 setWorkspace("Audio");
               },
@@ -4803,7 +4805,7 @@ export default function App() {
                 }
                 const captureFirstCue = target.kind === "transcript" && target.takeId !== null
                   && !project.audio.transcript.some(segment => segment.voice_track_id === target.takeId);
-                setCaptionNavigation({ position, target, returning: false, captureFirstCue });
+                setCaptionNavigation({ position, target, playhead, mode: timecodeMode, returning: false, captureFirstCue });
                 setTimebaseProfileId(target.profileId);
                 setTimecodeMode("ndf");
               } else {
@@ -5121,8 +5123,7 @@ export default function App() {
           {activeHybridVoice && <div className="timeline-source-return" role="region" aria-label="Hybrid voice source">
             <button type="button" className="button compact" onClick={() => {
               if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
-              restoreProductionPosition(activeHybridVoice.position);
-              setPlayhead(activeHybridVoice.playhead);
+              restoreProductionPosition(activeHybridVoice.position, activeHybridVoice.playhead);
               setAudioReviewSession(current => current?.request.kind === "voice"
                 && current.request.sourceId === activeHybridVoice.takeId ? null : current);
               setWorkspace("Deliver");
@@ -5130,7 +5131,8 @@ export default function App() {
           </div>}
           {activeCaption && !activeCaption.returning && <div className="timeline-source-return" role="region" aria-label="Caption source">
             <button type="button" className="button compact" onClick={() => {
-              restoreProductionPosition(activeCaption.position);
+              restoreProductionPosition(activeCaption.position, activeCaption.playhead);
+              setTimecodeMode(activeCaption.mode);
               setCaptionNavigation({ ...activeCaption, returning: true });
               setWorkspace("Deliver");
             }}><ArrowLeft size={14} aria-hidden="true" /> Back to caption check</button>
