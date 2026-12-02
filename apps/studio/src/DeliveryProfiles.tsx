@@ -2,6 +2,7 @@ import { CircleCheck, CircleDashed, FileOutput, Play, Plus, Save, Trash2 } from 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
 import SavedNativeMasters from "./SavedNativeMasters";
+import { assertAuthoredNarrativeCut } from "./narrativeEditing";
 import HybridNativeDelivery,{type HybridDeliveryAttempt} from "./HybridNativeDelivery";
 import {HybridNativeOperationError,type HybridSourcePreflight} from "./hybridNative";
 import SavedMotionCapturePanel from "./SavedMotionCapturePanel";
@@ -568,6 +569,15 @@ export default function DeliveryProfiles({
   const dirty = profileDraft.dirty;
   const profileDraftBlocked = dirty || emptyCustomCut || profileDraft.awaiting || profileDraft.pending
     || profileDraft.conflicts.length > 0 || profileDraft.recoveryBlocked || profileDraft.sourceBehind;
+  const savedCutIssue = useMemo(() => {
+    if (!selected) return null;
+    try {
+      assertAuthoredNarrativeCut(project, selected.included_scene_ids);
+      return null;
+    } catch (reason) {
+      return reason instanceof Error ? reason.message : "The saved narrative cut could not be verified.";
+    }
+  }, [project, selected]);
   const captionReady = Boolean(
     draft?.captions &&
     profileTranscript.length > 0 &&
@@ -603,6 +613,7 @@ export default function DeliveryProfiles({
     desktopMode &&
     selected &&
     !profileDraftBlocked &&
+    !savedCutIssue &&
     !recipeDraftBlocked &&
     renderIntentsComplete &&
     nativePaletteReady &&
@@ -653,7 +664,7 @@ export default function DeliveryProfiles({
     && Math.abs(voiceDurationSeconds - nativeVideoSeconds) <= 1 / 48_000;
   const masterContract = nativeAvMasterContract(selected);
   const masterProfileSupported = masterContract !== null;
-  const masterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
+  const masterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked && !savedCutIssue
     && verifiedWavIntent && voiceAligned && masterPreviewToken && masterProfileSupported);
   const currentAv = avEvidence?.project_resource === "project:" + project.id && avEvidence.generation === project.generation
     && avEvidence.deliverable_id === selected?.id ? avEvidence : null;
@@ -672,7 +683,7 @@ export default function DeliveryProfiles({
   const multiVoiceAligned = Number.isFinite(voiceDurationSeconds)
     && Number.isFinite(multiVideoSeconds)
     && Math.abs(voiceDurationSeconds - multiVideoSeconds) <= 1 / 48_000;
-  const multiMasterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
+  const multiMasterReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked && !savedCutIssue
     && verifiedWavIntent && multiVoiceAligned && multiSourceToken
     && currentMultiSource && currentMultiSource.total_frames === multiSourceFrames
     && masterProfileSupported);
@@ -704,7 +715,7 @@ export default function DeliveryProfiles({
   const currentExport = exportEvidence?.deliverable_id === selected?.id ? exportEvidence : null;
   const reviewAvailable = Boolean(desktopMode && selected && !profileDraftBlocked
     && Boolean(reviewToken));
-  const exportReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
+  const exportReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked && !savedCutIssue
     && Boolean(activeExportToken)
     && masterDeliveryPath.trim().toLowerCase().endsWith(".mp4"));
 
@@ -733,7 +744,7 @@ export default function DeliveryProfiles({
     liveFilm.current.mounted = true;
     return () => { liveFilm.current.mounted = false; };
   }, []);
-  const captionExportReady = desktopMode && captionReady && !profileDraftBlocked && Boolean(sidecarPath.trim());
+  const captionExportReady = desktopMode && captionReady && !profileDraftBlocked && !savedCutIssue && Boolean(sidecarPath.trim());
   const otioExportReady = desktopMode && Boolean(otioPath.trim());
   type NativeAction = "render" | "hybrid" | "master" | "multi-master" | "export" | "caption" | "otio";
   const nativeActionKeys: Record<NativeAction, string> = {
@@ -1700,6 +1711,7 @@ export default function DeliveryProfiles({
                     : busy !== null ? "Wait for the current delivery operation before saving a recipe change." : null} />
               </div>
 
+              {savedCutIssue && <p className="delivery-truth-note warning" role="status">{savedCutIssue}</p>}
               {filmDraftBlocked && <p className="delivery-truth-note warning" role="status">
                 Save or resolve pending scene intent before checking Film, rendering, assembling or exporting a native master. These operations use only the saved recipe at the current revision.
               </p>}
@@ -2013,7 +2025,7 @@ export default function DeliveryProfiles({
                 />
               )}
               <SavedNativeMasters project={project} deliverableId={selected.id}
-                blocked={profileDraftBlocked || recipeDraftBlocked || busy !== null}
+                blocked={profileDraftBlocked || recipeDraftBlocked || Boolean(savedCutIssue) || busy !== null}
                 currentProjectState={currentProjectState} />
               <NativeAudioQcHistory project={project} deliverableId={selected.id} />
               {!activeReviewToken && retainedReview && <p className="delivery-truth-note">
