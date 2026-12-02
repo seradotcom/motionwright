@@ -48,9 +48,9 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
   await page.addInitScript(({ initial }) => {
     const runtime = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
-      __PREFLIGHT__: { calls: Array<{ project_id: string; options: unknown }>; renders: number };
+      __PREFLIGHT__: { calls: Array<{ project_id: string; options: unknown }>; renders: number; unsupported: boolean };
     };
-    runtime.__PREFLIGHT__ = { calls: [], renders: 0 };
+    runtime.__PREFLIGHT__ = { calls: [], renders: 0, unsupported: false };
     runtime.__TAURI_INTERNALS__ = {
       invoke: async (command, args) => {
         // Authoring is counted separately from the native-only operations below.
@@ -76,6 +76,15 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
           runtime.__PREFLIGHT__.calls.push({
             project_id: request.project_id, options: request.options,
           });
+          if (runtime.__PREFLIGHT__.unsupported) return {
+            project_resource: "project:" + request.project_id,
+            generation: request.generation,
+            revision: request.revision,
+            deliverable_id: request.deliverable_id,
+            verdict: "unsupported",
+            reason: "The saved output uses an unsupported Film profile.",
+            segment_count: 0, total_frames: 0, segments: [],
+          };
           return {
             project_resource: "project:" + request.project_id,
             generation: request.generation,
@@ -120,6 +129,37 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
   expect(result.calls[0].project_id).toBe(boot.project.id);
   expect(result.calls[0].options.scene_intents).toHaveLength(2);
   expect(result.renders).toBe(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => (window as unknown as { __PREFLIGHT__: { unsupported: boolean } }).__PREFLIGHT__.unsupported = true);
+  const checkFilm = page.getByRole("button", { name: "Check Film projection", exact: true });
+  await checkFilm.press("Enter");
+  const reviewProfile = report.getByRole("link", { name: "Review output profile", exact: true });
+  await expect(reviewProfile).toBeVisible();
+  await reviewProfile.press("Enter");
+  const heading = page.getByRole("heading", { name: boot.project.deliverables[0].name, exact: true });
+  const backToFilm = page.getByRole("link", { name: "Back to Film check", exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await backToFilm.press("Enter");
+  await expect(checkFilm).toBeFocused();
+  await expect(checkFilm).toBeInViewport({ ratio: 1 });
+  await expect(backToFilm).toHaveCount(0);
+
+  await reviewProfile.press("Enter");
+  const profileName = page.getByLabel("Profile name", { exact: true });
+  const savedName = await profileName.inputValue();
+  await profileName.fill(savedName + " draft");
+  await expect(checkFilm).toBeDisabled();
+  await backToFilm.press("Enter");
+  await expect(page.getByRole("heading", { name: "Render the cut", exact: true })).toBeFocused();
+  await expect(profileName).toHaveValue(savedName + " draft");
+  await profileName.fill(savedName);
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText(originalRevision);
+  const requests = await page.evaluate(() =>
+    (window as unknown as { __PREFLIGHT__: { calls: unknown[]; renders: number } }).__PREFLIGHT__);
+  expect(requests.calls).toHaveLength(2);
+  expect(requests.renders).toBe(0);
 
   // Changing authored intent invalidates the visible semantic preflight.
   await page.getByLabel(sceneA.name + " narrative role").selectOption("comparison");

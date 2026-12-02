@@ -154,7 +154,9 @@ export type DeliveryRenderResume = {
   onResumed: () => void;
 };
 
-const projectionRepairLabelsEn = { layer: "Layer", scene: "Scene", keyTime: "Key time" };
+const projectionRepairLabelsEn = {
+  layer: "Layer", scene: "Scene", keyTime: "Key time", returnToFilm: "Back to Film check",
+};
 
 const filmTimingText = {
   heading: "Native master exceeds the verification limit",
@@ -599,6 +601,11 @@ export default function DeliveryProfiles({
     receipt: Project; scope: string; launcher: HTMLButtonElement;
   } | null>(null);
   const sceneSetupScope = JSON.stringify([project.id, project.generation, project.active_branch, selected?.id]);
+  const [filmProfileReviewScope, setFilmProfileReviewScope] = useState<string | null>(null);
+  const reviewingFilmProfile = filmProfileReviewScope === sceneSetupScope;
+  useEffect(() => {
+    if (filmProfileReviewScope && !reviewingFilmProfile) setFilmProfileReviewScope(null);
+  }, [filmProfileReviewScope, reviewingFilmProfile]);
   const [preflight, setPreflight] = useState<FilmPreflightSnapshot | null>(renderResume?.filmTiming?.checks?.preflight ?? null);
   const [returnedRenderedLimit, setReturnedRenderedLimit] = useState<RenderedTimingLimit | null>(
     renderResume?.filmTiming?.checks?.renderedLimit ?? null);
@@ -1079,15 +1086,14 @@ export default function DeliveryProfiles({
   };
   const goToFilmCheck = (event: MouseEvent<HTMLAnchorElement>) => {
     jumpToDeliverySection(event);
+    if (!event.defaultPrevented) return;
+    const section = renderSection.current;
     const dissolveAction = dissolveBlockerAction.current;
-    if (event.defaultPrevented && dissolveAction && renderSection.current) {
-      revealDeliverySection(renderSection.current, dissolveAction);
-      return;
-    }
     const check = filmCheckButton.current;
-    if (event.defaultPrevented && check && !check.disabled && check.getAttribute("aria-disabled") !== "true") {
-      revealDeliverySection(check);
-    }
+    if (dissolveAction && section) revealDeliverySection(section, dissolveAction);
+    else if (check && !check.disabled && check.getAttribute("aria-disabled") !== "true") revealDeliverySection(check);
+    else if (reviewingFilmProfile && section) revealDeliverySection(section, section.querySelector("h2") ?? section);
+    if (reviewingFilmProfile) setFilmProfileReviewScope(null);
   };
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
     && hybridSource?.key === preflightKey ? hybridSource.report : null;
@@ -1682,6 +1688,12 @@ export default function DeliveryProfiles({
     if (result) revealDeliverySection(result);
   }, [currentPreflight, mltObservationBlocked]);
   const profileHeading = useRef<HTMLHeadingElement>(null);
+  const openFilmProfileReview = (event: MouseEvent<HTMLAnchorElement>) => {
+    jumpToDeliverySection(event);
+    if (!event.defaultPrevented) return;
+    setFilmProfileReviewScope(sceneSetupScope);
+    if (profileHeading.current) revealDeliverySection(profileHeading.current);
+  };
   useLayoutEffect(() => {
     if (!profileCreationFocus || profileCreationFocus.profileId !== selected?.id) return;
     const { launcher, allowBody } = profileCreationFocus;
@@ -1883,7 +1895,9 @@ export default function DeliveryProfiles({
 
 
             <div className="delivery-overview-actions">
-              <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>Prepare render</a>
+              <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>
+                {reviewingFilmProfile ? projectionRepairLabelsEn.returnToFilm : "Prepare render"}
+              </a>
             </div>
 
             <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
@@ -2420,7 +2434,7 @@ export default function DeliveryProfiles({
                         </button>
                       </>}
                       {projectionBlocked && !repairLayer && (
-                        <a className="button delivery-projection-repair" href="#delivery-profile-settings" onClick={jumpToDeliverySection}>
+                        <a className="button delivery-projection-repair" href="#delivery-profile-settings" onClick={openFilmProfileReview}>
                           Review output profile <ArrowUpRight size={14} aria-hidden="true" />
                         </a>
                       )}
