@@ -10,6 +10,16 @@ with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.p
 
 
 class SyntheticPathInputTests(unittest.TestCase):
+    def test_fixture_html_accepts_only_closed_mode_and_inline_bundle(self):
+        document = fixture.fixture_html("void 0", "controlled")
+        self.assertIn('data-mode="controlled"', document)
+        self.assertIn("script-src 'unsafe-inline'", document)
+        self.assertNotIn("<script src=", document)
+        with self.assertRaisesRegex(ValueError, "Invalid controlled input fixture"):
+            fixture.fixture_html("void 0", "foreign")
+        with self.assertRaisesRegex(ValueError, "Invalid controlled input fixture"):
+            fixture.fixture_html("</ScRiPt><p>Injected</p>", "controlled")
+
     def test_classifies_without_retaining_input(self):
         cases = (("", "empty"), (fixture.VALUE[:6], "prefix"),
                  (fixture.VALUE, "exact"), ("/alternate", "other"))
