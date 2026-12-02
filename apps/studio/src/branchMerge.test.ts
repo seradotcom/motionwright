@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyChange } from "./api";
 import { fixtureProject } from "./fixture";
+import { brandDigest } from "./brandGovernance";
 import type { NativeCapsule } from "./creativeProduction";
 import type { Change } from "./types";
 
@@ -78,6 +79,62 @@ it("rejects a merge that binds localized timing to a different implicit parent v
 });
 
 describe("browser branch merge", () => {
+  it.each([
+    ["palette", "style", false],
+    ["palette", "content", true],
+    ["brand policy", "content", false],
+    ["brand policy", "style", true],
+    ["brand exception", "content", false],
+    ["taste", "content", false],
+    ["decision", "content", false],
+  ] as const)("honors the %s editing policy when merging under %s (allowed: %s)", async (field, kind, allowed) => {
+    const base = structuredClone(fixtureProject);
+    const profile = { id: crypto.randomUUID(), label: "Brand guard", version: 1, rules: [
+      { kind: "forbidden_phrase" as const, id: crypto.randomUUID(), phrase: "Unsubstantiated superlative" },
+    ] };
+    const seed = await applyChange(base, { type: "set_brand_governance", profile, exceptions: [] });
+    const changes: Record<typeof field, Change> = {
+      palette: { type: "set_visual_language", visual_language: { ...seed.visual_language,
+        version: seed.visual_language.version + 1,
+        palette: seed.visual_language.palette.map((token, index) => index === 0 ? { ...token, value: "#123456" } : token),
+      } },
+      "brand policy": { type: "set_brand_governance", profile: null, exceptions: [] },
+      "brand exception": { type: "set_brand_governance", profile, exceptions: [{
+        id: crypto.randomUUID(), rule_id: profile.rules[0].id, scene_id: seed.scenes[0].id,
+        brand_sha256: await brandDigest(profile), campaign: "Quote pilot", author: "Editor",
+        rationale: "Allow the exact quote within this saved scene",
+      }] },
+      taste: { type: "set_taste_profile", profile: { id: crypto.randomUUID(), label: "Treatment",
+        preferences: [{ axis: "tone", preference: "Restrained", inferred: false }],
+      } },
+      decision: { type: "record_creative_decision", decision: {
+        id: crypto.randomUUID(), scene_id: seed.scenes[0].id, author: "Editor",
+        decision: "Prefer longer headline holds", rationale: "Allow time for the source note",
+      } },
+    };
+    const edit = changes[field];
+    const fork = await applyChange(seed, { type: "create_branch", name: "Alternate treatment" });
+    const sourceId = fork.branches.at(-1)!.id;
+    const checkout = await applyChange(fork, { type: "checkout_branch", branch_id: sourceId });
+    const authored = await applyChange(checkout, edit);
+    const restored = await applyChange(authored, { type: "checkout_branch", branch_id: seed.active_branch });
+    const resource = "project:" + seed.id;
+    const target = await applyChange(restored, { type: "set_lock", resource, kind, note: "Current owner review" });
+    const merge = { type: "merge_branch", source_branch_id: sourceId } as const;
+    if (allowed) {
+      const direct = await applyChange(target, edit);
+      const merged = await applyChange(target, merge);
+      expect(merged.visual_language).toEqual(direct.visual_language);
+      expect(merged.production_design).toEqual(direct.production_design);
+      expect(merged.locks).toEqual(target.locks);
+    } else {
+      const before = structuredClone(target);
+      const reason = `resource is locked: ${resource} (${kind})`;
+      await expect(applyChange(target, edit)).rejects.toThrow(reason);
+      await expect(applyChange(target, merge).then(() => undefined)).rejects.toThrow(reason);
+      expect(target).toEqual(before);
+    }
+  });
   it.each([
     ["transcript", "content", false],
     ["transcript", "timing", false],

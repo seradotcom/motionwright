@@ -11,6 +11,139 @@ fn apply(project: &mut Project, change: Change) {
 }
 
 #[test]
+fn branch_merge_respects_target_visual_language_and_governance_locks() {
+    use motionwright_domain::{
+        BrandException, BrandProfile, BrandRule, CreativeDecision, TastePreference, TasteProfile,
+    };
+
+    let mut seed = Project::new("Protected visual treatment").unwrap();
+    apply(
+        &mut seed,
+        Change::AddScene {
+            name: "Editorial quote".into(),
+            objective: "Explain the source".into(),
+            duration_seconds: 5,
+        },
+    );
+    let scene_id = seed.scenes[0].id;
+    let rule_id = Uuid::now_v7();
+    let profile = BrandProfile {
+        id: Uuid::now_v7(),
+        label: "Brand guard".into(),
+        version: 1,
+        rules: vec![BrandRule::ForbiddenPhrase {
+            id: rule_id,
+            phrase: "Unsubstantiated superlative".into(),
+        }],
+    };
+    let source_sha256 = profile.content_digest().unwrap();
+    apply(
+        &mut seed,
+        Change::SetBrandGovernance {
+            profile: Some(profile.clone()),
+            exceptions: Vec::new(),
+        },
+    );
+    let main = seed.active_branch;
+    let mut visual_language = seed.visual_language.clone();
+    visual_language.version += 1;
+    visual_language.palette[0].value = "#123456".into();
+    let palette = Change::SetVisualLanguage { visual_language };
+    let remove_brand = Change::SetBrandGovernance {
+        profile: None,
+        exceptions: Vec::new(),
+    };
+    let waive_rule = Change::SetBrandGovernance {
+        profile: Some(profile),
+        exceptions: vec![BrandException {
+            id: Uuid::now_v7(),
+            rule_id,
+            scene_id,
+            brand_sha256: source_sha256,
+            campaign: "Quote pilot".into(),
+            author: "Editor".into(),
+            rationale: "Allow an original quote in this saved scene".into(),
+        }],
+    };
+    let taste = Change::SetTasteProfile {
+        profile: Some(TasteProfile {
+            id: Uuid::now_v7(),
+            label: "Treatment".into(),
+            preferences: vec![TastePreference {
+                axis: "tone".into(),
+                preference: "Restrained".into(),
+                inferred: false,
+            }],
+        }),
+    };
+    let decision = Change::RecordCreativeDecision {
+        decision: CreativeDecision {
+            id: Uuid::now_v7(),
+            scene_id,
+            author: "Editor".into(),
+            decision: "Prefer longer headline holds".into(),
+            rationale: "Allow time for the source note".into(),
+        },
+    };
+    for (edit, kind, allowed) in [
+        (&palette, LockKind::Style, false),
+        (&palette, LockKind::Content, true),
+        (&remove_brand, LockKind::Content, false),
+        (&remove_brand, LockKind::Style, true),
+        (&waive_rule, LockKind::Content, false),
+        (&taste, LockKind::Content, false),
+        (&decision, LockKind::Content, false),
+    ] {
+        let mut target = seed.clone();
+        apply(
+            &mut target,
+            Change::CreateBranch {
+                name: "Alternate treatment".into(),
+            },
+        );
+        let source_branch_id = target.branches.last().unwrap().id;
+        apply(
+            &mut target,
+            Change::CheckoutBranch {
+                branch_id: source_branch_id,
+            },
+        );
+        apply(&mut target, edit.clone());
+        apply(&mut target, Change::CheckoutBranch { branch_id: main });
+
+        let resource = target.resource_key();
+        let expected = format!("{resource} ({kind:?})");
+        apply(
+            &mut target,
+            Change::SetLock {
+                resource,
+                kind,
+                note: "Current owner review".into(),
+            },
+        );
+        let merge = Change::MergeBranch { source_branch_id };
+        let mut direct = target.clone();
+        if allowed {
+            apply(&mut direct, edit.clone());
+            let locks = target.locks.clone();
+            apply(&mut target, merge);
+            assert_eq!(target.visual_language, direct.visual_language);
+            assert_eq!(target.production_design, direct.production_design);
+            assert_eq!(target.locks, locks);
+        } else {
+            let before = target.clone();
+            assert!(
+                matches!(direct.apply_change(edit), Err(DomainError::Locked(message)) if message == expected)
+            );
+            assert!(
+                matches!(target.apply_change(&merge), Err(DomainError::Locked(message)) if message == expected)
+            );
+            assert_eq!(target, before);
+        }
+    }
+}
+
+#[test]
 fn branch_merge_respects_target_audio_locks() {
     use motionwright_domain::{
         AlignmentEvidence, AudioCue, CueEvidence, RationalTime, SFX_CUE_SCHEMA, SemanticSfxCue,
