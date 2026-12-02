@@ -64,6 +64,36 @@ describe("conditional native source relink",()=>{
     await expect(applyChange(locked,{type:"relink_native_capsule_source",relink})).rejects.toThrow();
     expect(productionConflict(draft,locked)).toBe(true);
   });
+  it.each(["project", "capsule scene", "other scene"] as const)(
+    "honors the %s content lock when merging a native source relink", async scope => {
+      const { project, replacement, capsule, draft } = await fixture();
+      const fork = await applyChange(project, { type: "create_branch", name: "Alternate native source" });
+      const branchId = fork.branches.at(-1)!.id;
+      const source = await applyChange(fork, { type: "checkout_branch", branch_id: branchId });
+      const relink = relinkRequest(capsule.id, capsule.scene_id, draft.input as ProductionRelinkInput);
+      const authored = await applyChange(source, { type: "relink_native_capsule_source", relink });
+      const main = await applyChange(authored, { type: "checkout_branch", branch_id: project.active_branch });
+      const resource = scope === "project" ? "project:" + project.id
+        : "scene:" + (scope === "capsule scene" ? capsule.scene_id : project.scenes[1].id);
+      const target = await applyChange(main, { type: "set_lock", resource, kind: "content", note: "Retain the reviewed native source" });
+      const before = structuredClone(target);
+      const merge = { type: "merge_branch", source_branch_id: branchId } as const;
+      if (scope !== "other scene") {
+        const error = `resource is locked: ${resource} (content)`;
+        await expect(applyChange(target, { type: "relink_native_capsule_source", relink })).rejects.toThrow("Creative scope is locked.");
+        await expect(applyChange(target, merge).then(() => undefined)).rejects.toThrow(error);
+        expect(target).toEqual(before);
+        return;
+      }
+      const merged = await applyChange(target, merge);
+      const current = merged.production_design?.capsules.find(entry => entry.id === capsule.id);
+      expect(current).toEqual(authored.production_design?.capsules.find(entry => entry.id === capsule.id));
+      expect(current).toMatchObject({ source_asset_id: replacement.id, source_sha256: replacement.content_sha256, editable_parameters: [] });
+      expect(current?.property_fidelity).toBeUndefined();
+      expect(merged.assets).toEqual(project.assets);
+      expect(merged.locks).toEqual(target.locks);
+    },
+  );
   it("recovers UNKNOWN without replay, refuses altered evidence and prevents silent rebasing",async()=>{
     const {project,draft}=await fixture(),prepared=await prepareProductionSubmission(draft,project,request);
     const recovered=decodeProductionCopy(raw(prepared.draft),draft.scope,writer).draft;
