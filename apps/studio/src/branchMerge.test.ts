@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyChange } from "./api";
 import { fixtureProject } from "./fixture";
 import type { NativeCapsule } from "./creativeProduction";
+import type { Change } from "./types";
 
 async function editedBranches(targetIndex?: number) {
   const project = structuredClone(fixtureProject);
@@ -77,6 +78,67 @@ it("rejects a merge that binds localized timing to a different implicit parent v
 });
 
 describe("browser branch merge", () => {
+  it.each([
+    ["transcript", "content", false],
+    ["transcript", "timing", false],
+    ["cue", "timing", false],
+    ["cue", "content", true],
+    ["mix", "content", false],
+    ["mix", "timing", true],
+    ["SFX removal", "content", false],
+    ["SFX placement", "timing", false],
+    ["SFX placement", "timing", true],
+  ] as const)("applies the direct %s lock policy when merging under %s (allowed: %s)", async (field, kind, allowed) => {
+    let seed = structuredClone(fixtureProject);
+    const asset = { id: crypto.randomUUID(), name: "branch-voice.wav", media_type: "audio/wav",
+      content_sha256: "c".repeat(64), source_revision: null };
+    const track = { id: crypto.randomUUID(), asset_id: asset.id, label: asset.name,
+      sample_rate_hz: 48000, channels: 2, measured_duration: { num: "12", den: "1" },
+      source_sha256: asset.content_sha256, loudness_lufs: null, true_peak_dbfs: null };
+    seed.assets.push(asset);
+    seed.audio.voice_tracks.push(track);
+    const sfx: Extract<Change, { type: "upsert_semantic_sfx" }>["cue"] = {
+      schema: "motionwright.semantic-sfx/1", id: crypto.randomUUID(), scene_id: seed.scenes[1].id,
+      event: "ui_focus", anchor: { kind: "scene_start" }, offset_frames: 0,
+      source_asset_id: asset.id, source_sha256: asset.content_sha256, source_frames: 30,
+      gain_milli_db: -12000, attack_frames: 3, release_frames: 8,
+      original_source_attestation: "I authored the fixture sound",
+    };
+    const changes: Record<typeof field, Change> = {
+      transcript: { type: "upsert_transcript_segment", segment: {
+        id: crypto.randomUUID(), voice_track_id: track.id, start: { num: "0", den: "1" },
+        end: { num: "1", den: "1" }, text: "Alternate voice wording", speaker: null,
+        alignment: { kind: "manual" },
+      } },
+      cue: { type: "upsert_audio_cue", cue: { ...seed.audio.cues[0], label: "Alternate cue" } },
+      mix: { type: "set_mix_intent", mix: { ...seed.audio.mix, voice_gain_db: 3 } },
+      "SFX removal": { type: "remove_semantic_sfx", cue_id: sfx.id },
+      "SFX placement": { type: "upsert_semantic_sfx", cue: sfx },
+    };
+    if (field === "SFX removal") seed = await applyChange(seed, changes["SFX placement"]);
+    const edit = changes[field];
+    const fork = await applyChange(seed, { type: "create_branch", name: "Alternate audio" });
+    const sourceId = fork.branches.at(-1)!.id;
+    const checkout = await applyChange(fork, { type: "checkout_branch", branch_id: sourceId });
+    const source = await applyChange(checkout, edit);
+    const main = await applyChange(source, { type: "checkout_branch", branch_id: seed.active_branch });
+    const scope = allowed ? seed.scenes[2].id : sfx.scene_id;
+    const resource = field.startsWith("SFX") ? "scene:" + scope : "project:" + seed.id;
+    const target = await applyChange(main, { type: "set_lock", resource, kind, note: "Reviewed audio" });
+    const before = structuredClone(target);
+    const merge = { type: "merge_branch", source_branch_id: sourceId } as const;
+    if (allowed) {
+      const directlyEdited = await applyChange(target, edit);
+      const merged = await applyChange(target, merge);
+      expect(merged.audio).toEqual(directlyEdited.audio);
+      expect(merged.locks).toEqual(target.locks);
+    } else {
+      const reason = `resource is locked: ${resource} (${kind})`;
+      await expect(applyChange(target, edit)).rejects.toThrow(reason);
+      await expect(applyChange(target, merge).then(() => undefined)).rejects.toThrow(reason);
+      expect(target).toEqual(before);
+    }
+  });
   it("merges independently edited scenes into one new revision", async () => {
     const { sourceId, source, target } = await editedBranches(1);
     const merged = await applyChange(target, { type: "merge_branch", source_branch_id: sourceId });
