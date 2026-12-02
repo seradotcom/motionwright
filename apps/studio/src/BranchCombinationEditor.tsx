@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { inspectBranchComparisonSource } from "./branchCombinationReview";
 import SceneCompositionStudy from "./SceneCompositionStudy";
+import VoiceTakeAudition from "./VoiceTakeAudition";
+import type { AudioReviewActions } from "./audioReviewClock";
 import { inheritedTextInk } from "./canvasInheritedInk";
 import { seconds } from "./types";
 import { BranchRecovery, useBranchDraft } from "./useBranchDraft";
@@ -21,8 +23,8 @@ function FieldValue({node,field}:{node:CanvasNode|undefined;field:BranchCombinat
   return <dl>{values.map(([name,value])=><div key={name}><dt>{name.replaceAll("_"," ")}</dt><dd>{value===null?"None":String(value)}</dd></div>)}</dl>;
 }
 
-export default function BranchCombinationEditor({project,commit,capability=unavailableBranchCombination,playhead=0,onSeek}:{
-  project:Project;commit:(change:Change)=>Promise<Project>;capability?:BranchCombinationCapability;playhead?:number;onSeek?:(absoluteSeconds:number)=>void;
+export default function BranchCombinationEditor({project,commit,capability=unavailableBranchCombination,playhead=0,onSeek,audioReview}:{
+  project:Project;commit:(change:Change)=>Promise<Project>;capability?:BranchCombinationCapability;playhead?:number;onSeek?:(absoluteSeconds:number)=>void;audioReview?:AudioReviewActions;
 }) {
   const [opening,setOpening]=useState(false),[openError,setOpenError]=useState<string|null>(null),[page,setPage]=useState(0);
   const [localTime,setLocalTime]=useState(0),[profileId,setProfileId]=useState("");
@@ -32,11 +34,12 @@ export default function BranchCombinationEditor({project,commit,capability=unava
   const donor=donors.find(branch=>branch.id===raw?.donorBranchId);
   const saved=project.branch_workspaces.find(w=>w.branch_id===raw?.donorBranchId)?.current_state;
   const scene=project.scenes.find(item=>item.id===raw?.sceneId),other=saved?.scenes.find(item=>item.id===raw?.sceneId);
-  let comparisonIssue: string | null = null;
-  if (raw?.donorBranchId && raw.sceneId) {
-    try { inspectBranchComparisonSource(project, raw.donorBranchId, raw.sceneId); }
-    catch (reason) { comparisonIssue = reason instanceof Error ? reason.message : String(reason); }
-  }
+  const donorBranchId = raw?.donorBranchId, sceneId = raw?.sceneId;
+  const comparisonIssue = useMemo(() => {
+    if (!donorBranchId || !sceneId) return null;
+    try { inspectBranchComparisonSource(project, donorBranchId, sceneId); return null; }
+    catch (reason) { return reason instanceof Error ? reason.message : String(reason); }
+  }, [project, donorBranchId, sceneId]);
   const count=scene?.nodes.length??0,pages=Math.max(1,Math.ceil(count/PAGE_SIZE)),safePage=Math.min(page,pages-1);
   const candidate=raw?.completed?project.branches.find(branch=>branch.id===raw.candidateId):undefined;
   const takeLocked=!!project.production_design?.narration_take_lock;
@@ -132,6 +135,9 @@ export default function BranchCombinationEditor({project,commit,capability=unava
         </div>
         <label><span className="field-label">Shared scene time · {time.toFixed(3)} s</span><input aria-label="Combination comparison time" type="range" min="0" max={seconds(scene.duration)} step="0.001" value={time}
           onChange={event=>{const value=Number(event.target.value);setLocalTime(value);onSeek?.(seconds(scene.start)+value);}}/></label>
+        {audioReview&&raw.donorBranchId&&raw.sceneId&&project.audio.active_voice_track_id&&<VoiceTakeAudition
+          key={JSON.stringify([project.generation,project.active_branch,project.revision,raw.donorBranchId,raw.sceneId])}
+          project={project} desktopMode audioReview={audioReview} comparison={{donorBranchId:raw.donorBranchId,sceneId:raw.sceneId}}/>}
         <p>These editorial studies share the same scene time on the authored 1920 × 1080 stage, using each source’s saved camera. The comparison profile applies its text overrides to all three studies. Static groups and rectangular clipping remain visible; output reflow, imported media, fonts and advanced paint require native frames. Source inequality does not establish a visually different or successful strategy.</p>
       </section>}
       <button type="button" className="button compact" disabled={editor.busy||editor.previewingCombination||!editor.combinationAvailable||!!comparisonIssue||branchUnknown(draft)||!!raw.completed||editor.conflict}

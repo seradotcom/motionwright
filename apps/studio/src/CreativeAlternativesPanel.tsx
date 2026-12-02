@@ -5,6 +5,7 @@ import { ArrowLeftRight, GitCompareArrows, ShieldAlert } from "lucide-react";
 import type { Change, Project, SourceReference } from "./types";
 import { inspectCreativeAlternative } from "./creativeAlternativeEvidence";
 import { reviewHasWork, useReviewDraft } from "./reviewDraft";
+import type { AudioReviewActions } from "./audioReviewClock";
 import "./creative-alternatives.css";
 
 type Commit=(change:Change)=>Promise<Project>;
@@ -17,9 +18,9 @@ function sourceLabel(source:SourceReference|null):string {
   return "Manual note: "+source.label;
 }
 export default function CreativeAlternativesPanel({
-  project,commit,combinationCapability,playhead,onSeek,
+  project,commit,combinationCapability,playhead,onSeek,audioReview,
 }:{
-  project:Project;commit:Commit;combinationCapability?:BranchCombinationCapability;playhead?:number;onSeek?:(absoluteSeconds:number)=>void;
+  project:Project;commit:Commit;combinationCapability?:BranchCombinationCapability;playhead?:number;onSeek?:(absoluteSeconds:number)=>void;audioReview?:AudioReviewActions;
 }) {
   const candidates=project.branches.filter(branch=>branch.id!==project.active_branch &&
     project.branch_workspaces.some(snapshot=>snapshot.branch_id===branch.id));
@@ -196,7 +197,7 @@ export default function CreativeAlternativesPanel({
       </div>}
     </>}
     <BranchCombinationEditor key={JSON.stringify([project.id,project.generation,project.active_branch])}
-      project={project} commit={commit} capability={combinationCapability} playhead={playhead} onSeek={onSeek}/>
+      project={project} commit={commit} capability={combinationCapability} playhead={playhead} onSeek={onSeek} audioReview={audioReview}/>
     <p className="creative-alternatives-boundary">
       A saved positive study does not automatically distill a new component.
       Negative studies do not prohibit a branch by themselves. Source deltas

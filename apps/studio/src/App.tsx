@@ -5,7 +5,7 @@ import {
 import CommandPalette, { type EditorCommand } from "./CommandPalette";
 import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
-import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
+import { audioReviewScope, audioSampleToProject, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
 import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
@@ -2284,12 +2284,16 @@ export default function App() {
     open: request => {
       try {
         if(request.scope!==audioReviewScope(project)) throw new Error("The saved audio revision changed before review.");
-        buildAudioReviewClock(project,request);
+        const clock=buildAudioReviewClock(project,request);
+        const first=request.comparison?audioSampleToProject(clock,0):null;
+        if(first)seekTo(Number(first.num)/Number(first.den));
         setPlaying(false);setAudioReviewSession({key:crypto.randomUUID(),request});
       } catch(reason) { setError(reason instanceof Error?reason.message:String(reason)); }
     },
     invalidate: source => setAudioReviewSession(current => current?.request.kind===source.kind &&
-      current.request.sourceId===source.sourceId?null:current),
+      current.request.sourceId===source.sourceId&&(!source.comparison||(
+        current.request.comparison?.donorBranchId===source.comparison.donorBranchId&&
+        current.request.comparison.sceneId===source.comparison.sceneId))?null:current),
   };
   const renderWorkspace = () => {
     switch (workspace) {
@@ -2403,7 +2407,7 @@ export default function App() {
           key={[project.id, project.generation, project.revision].join(":")}
           project={project} desktopMode={boot.native_sdk.mode === "tauri"} />;
       case "Review":
-        return <ReviewWorkspace project={project} scene={selectedScene} commit={commitCamera} playhead={playhead} onSeek={seekTo}
+        return <ReviewWorkspace project={project} scene={selectedScene} commit={commitCamera} playhead={playhead} onSeek={seekTo} audioReview={audioReviewActions}
           desktopMode={boot.native_sdk.mode === "tauri"}
           key={graphReviewSelection?.owner === JSON.stringify([project.id, project.generation, project.active_branch]) ? graphReviewSelection.resource : "selected-resource"}
           externalResource={graphReviewSelection?.owner === JSON.stringify([project.id, project.generation, project.active_branch]) ? graphReviewSelection.resource : null} />;

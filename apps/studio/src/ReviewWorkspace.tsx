@@ -2,6 +2,7 @@ import { CircleDashed, Clock3, MessageSquareText, ShieldCheck } from "lucide-rea
 import { useMemo, useState } from "react";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import { previewBranchCombination } from "./api";
+import type { AudioReviewActions } from "./audioReviewClock";
 import { unavailableBranchCombination } from "./branchCombinationDraft";
 import { reviewHasWork, reviewProfileAnchor, reviewTimes, useReviewDraft } from "./reviewDraft";
 import type { Change, CreativeReview, Project, RationalTime, ReviewKind, ReviewStatus, Scene } from "./types";
@@ -20,9 +21,11 @@ export default function ReviewWorkspace({
   onSeek,
   externalResource = null,
   desktopMode = false,
+  audioReview,
 }: {
   project: Project;
   desktopMode?: boolean;
+  audioReview?: AudioReviewActions;
   externalResource?: string | null;
   scene: Scene | null;
   commit: (change: Change) => Promise<Project>;
@@ -75,7 +78,7 @@ export default function ReviewWorkspace({
         <span className="count-label">{project.reviews.length} anchored</span>
       </header>
 
-      <CreativeAlternativesPanel project={project} commit={commit} playhead={playhead} onSeek={onSeek}
+      <CreativeAlternativesPanel project={project} commit={commit} playhead={playhead} onSeek={onSeek} audioReview={desktopMode?audioReview:undefined}
         combinationCapability={desktopMode ? {status:"available",preview:previewBranchCombination} : unavailableBranchCombination} />
 
       <div className="review-columns">
