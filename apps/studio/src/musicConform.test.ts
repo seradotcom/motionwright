@@ -83,6 +83,24 @@ describe("MW05-E08-01 one-transaction multi-scene conform",()=>{
     expect(next.production_design?.plan?.clock).toEqual(p.production_design?.plan?.clock);
     expect(JSON.parse(JSON.stringify(next)).scenes).toEqual(next.scenes);
   });
+  it("keeps authored gaps and an aligned opening protected by a timing lock", async () => {
+    const p = original();
+    [1, 10, 23].forEach((start, index) => { p.scenes[index].start = at(start); });
+    p.locks.push({
+      id: crypto.randomUUID(), resource: "scene:" + p.scenes[0].id,
+      kind: "timing", note: "Keep the aligned opening",
+    });
+    const baseline = structuredClone(p);
+    const review = inspectMusicConform(p, targets(p), SHA);
+    expect(p).toEqual(baseline);
+    expect(review.changed_scene_count).toBe(2);
+    expect(review.scenes.map(scene => scene.new_start)).toEqual([at(1), at(10), at(22)]);
+    expect(review.scenes.map(scene => scene.new_duration)).toEqual([at(7), at(8), at(12)]);
+    const saved = await applyChange(p, command(p));
+    expect(saved.scenes[0]).toEqual(baseline.scenes[0]);
+    expect(saved.scenes.map(scene => scene.start)).toEqual(review.scenes.map(scene => scene.new_start));
+    expect(saved.scenes.map(scene => scene.duration)).toEqual(review.scenes.map(scene => scene.new_duration));
+  });
   it("rejects a bad second boundary with zero partial effects",async()=>{
     const p=original();
     const baseline=structuredClone(p);

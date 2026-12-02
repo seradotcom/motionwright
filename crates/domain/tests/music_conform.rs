@@ -120,6 +120,43 @@ fn two_distinct_cut_boundaries_reflow_exactly_in_one_atomic_revision() {
     assert_eq!(reopened, project);
 }
 #[test]
+fn conform_keeps_authored_gaps_and_an_already_aligned_locked_scene() {
+    let (mut project, ids) = setup();
+    for (scene, start) in project.scenes.iter_mut().zip([1, 10, 23]) {
+        scene.start = at(start);
+    }
+    project.locks.push(ProjectLock {
+        id: Uuid::new_v4(),
+        resource: format!("scene:{}", ids[0]),
+        kind: LockKind::Timing,
+        note: "Keep the aligned opening".into(),
+    });
+    project.validate().unwrap();
+    let original = project.clone();
+    let preview = project
+        .inspect_music_conform(&targets(&ids), AUDIO_SHA)
+        .unwrap();
+    assert_eq!(project, original);
+    assert_eq!(preview.changed_scene_count, 2);
+    assert_eq!(preview.scenes[0].new_start, at(1));
+    assert_eq!(preview.scenes[1].new_start, at(10));
+    assert_eq!(preview.scenes[1].new_duration, at(8));
+    assert_eq!(preview.scenes[2].new_start, at(22));
+
+    project
+        .apply_change(&change(&project, &ids, false))
+        .unwrap();
+    assert_eq!(project.scenes[0], original.scenes[0]);
+    for (scene, reviewed) in project.scenes.iter().zip(preview.scenes) {
+        assert_eq!(scene.start, reviewed.new_start);
+        assert_eq!(scene.duration, reviewed.new_duration);
+    }
+    let reopened: Project =
+        serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
+    assert_eq!(reopened, project);
+    reopened.validate().unwrap();
+}
+#[test]
 fn invalid_second_boundary_does_not_mutate_valid_first_boundary() {
     let (mut project, ids) = setup();
     let baseline = project.clone();
