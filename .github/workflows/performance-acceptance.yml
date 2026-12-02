@@ -27,12 +27,12 @@ on:
   workflow_dispatch:
     inputs:
       selection:
-        description: "Historical four-job compatibility, or the reviewed cache consumer only"
+        description: "Historical four-job compatibility, exact reference revision-ten, or the reviewed cache consumer"
         type: choice
-        options: [historical, cache-consumer]
+        options: [historical, cache-consumer, revision-ten]
         default: historical
       reviewed_source:
-        description: "Required for cache-consumer: exact reviewed 40-character SHA of this workflow"
+        description: "Required for cache-consumer and revision-ten: exact reviewed source SHA"
         type: string
         default: ""
   schedule:
@@ -49,13 +49,22 @@ jobs:
   revision-ten:
     if: >-
       ${{ (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/verify/performance-cache-consumer-')) &&
-          (github.event_name != 'workflow_dispatch' || inputs.selection == 'historical') }}
+          (github.event_name != 'workflow_dispatch' || inputs.selection == 'historical' || inputs.selection == 'revision-ten') }}
     runs-on: ubuntu-24.04
     env:
       MOTIONWRIGHT_BENCH_ARTIFACT_ROOT: ${{ github.workspace }}/verification/performance/originals
       MOTIONWRIGHT_REFERENCE_PROFILES: "historical"
     steps:
       - uses: actions/checkout@v4
+      - name: Require the reviewed reference benchmark source
+        if: github.event_name == 'workflow_dispatch' && inputs.selection == 'revision-ten'
+        env:
+          REVIEWED_SOURCE: ${{ inputs.reviewed_source }}
+        run: |
+          test "$REVIEWED_SOURCE" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.98.1
@@ -90,7 +99,55 @@ jobs:
             sha256sum --check verification/performance/cargo-lock-before.sha256
           fi
           exit "$status"
+      - name: Run three briefs and ten edits across the reference profiles
+        if: github.event_name == 'workflow_dispatch' && inputs.selection == 'revision-ten'
+        env:
+          MOTIONWRIGHT_REFERENCE_PROFILES: "normative"
+          MOTIONWRIGHT_SMALL_COMMIT_P95_BUDGET_MS: "250"
+          MOTIONWRIGHT_S_REOPEN_BUDGET_MS: "2000"
+        run: |
+          set -euo pipefail
+          sha256sum target/release/examples/acceptance_bench > verification/performance/benchmark-sha256.txt
+          cp target/release/examples/acceptance_bench verification/performance/acceptance_bench
+          status=0
+          /usr/bin/time -v -o verification/performance/resource-usage.txt \
+            target/release/examples/acceptance_bench \
+            > verification/performance/reference.json 2> verification/performance/stderr.log || status=$?
+          printf '%s\n' "$status" > verification/performance/exit-code.txt
+          cat verification/performance/stderr.log >&2
+          test "$status" -eq 0
+          python3 - <<'PY_REFERENCE'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path("verification/performance")
+          source = os.environ["GITHUB_SHA"]
+          binary = root / "acceptance_bench"
+          identity = {"size_bytes": binary.stat().st_size, "sha256": hashlib.sha256(binary.read_bytes()).hexdigest()}
+          report = json.loads((root / "reference.json").read_bytes())
+          assert report["schema"] == "motionwright.performance.reference.v1"
+          assert report["source_sha"] == source and report["source_binding_consistent"] is True
+          assert report["status"] == "PASS" and report["datasets"] == 9 and report["briefs"] == 3
+          for context in (report["source_context_before"], report["source_context_after"]):
+              assert context["source_sha_compiled"] == source and context["source_sha_runtime"] == source
+              assert context["compiler_version"] == os.environ["RUSTC_VERSION"]
+              assert all(context["executable"][key] == value for key, value in identity.items())
+          cases = report["results"]
+          briefs = {case["brief"] for case in cases}
+          assert len(briefs) == 3 and len(cases) == 9
+          assert {(case["brief"], case["size"]) for case in cases} == {
+              (brief, size) for brief in briefs for size in ("S", "M", "L")
+          }
+          assert all(case["status"] == "PASS" and case["normative_reference"] is True
+                     and case["reference_shape_verified"] is True and case["revision_delta"] == 10
+                     and len(case["operations"]) == 10 for case in cases)
+          assert report["human_feedback"].startswith("NOT_RUN") and report["comparative_claims"].startswith("NONE")
+          print("reference-revision-ten=PASS cases=9 edits_per_case=10 human=NOT_RUN")
+          PY_REFERENCE
       - name: S M L × three unrelated briefs × revision ten
+        if: github.event_name != 'workflow_dispatch' || inputs.selection != 'revision-ten'
         env:
           MOTIONWRIGHT_LATENCY_BUDGET_MS: "2000"
         run: |
@@ -105,6 +162,7 @@ jobs:
           cat verification/performance/stderr.log >&2
           exit "$status"
       - name: Validate evidence shape
+        if: github.event_name != 'workflow_dispatch' || inputs.selection != 'revision-ten'
         run: |
           python3 - <<'PY'
           import json
@@ -157,6 +215,7 @@ jobs:
           )
           PY
       - name: Retain all revision-ten measurements after a forced budget failure
+        if: github.event_name != 'workflow_dispatch' || inputs.selection != 'revision-ten'
         run: |
           python3 - <<'PY'
           import json
@@ -220,6 +279,7 @@ jobs:
           print(f"expected-budget-failure=revision-ten exit={result.returncode} datasets=9 operations=90")
           PY
       - name: Account for measured creative stage costs without invented render savings
+        if: github.event_name != 'workflow_dispatch' || inputs.selection != 'revision-ten'
         run: |
           python3 tooling/creative_stage_cost.py \
             --input verification/performance/report.json \
@@ -241,6 +301,7 @@ jobs:
           print("creative-stage-cost=verified nine_datasets=9 no_false_render_speedup")
           PY
       - name: Bind technical first editable scene and reuse to source revision
+        if: github.event_name != 'workflow_dispatch' || inputs.selection != 'revision-ten'
         run: |
           python3 tooling/first_scene_reuse.py \
             --input verification/performance/report.json \
