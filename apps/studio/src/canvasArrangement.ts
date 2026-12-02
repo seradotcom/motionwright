@@ -34,7 +34,7 @@ export function arrangementNodeIssue(node: CanvasNode, scene: Scene): string | n
   return null;
 }
 interface Bounds { left: number; right: number; top: number; bottom: number; cx: number; cy: number }
-function bounds(node: CanvasNode): Bounds {
+export function authoredCanvasFrameBounds(node: CanvasNode): Bounds {
   const angle = ((node.rotation_deg % 360) + 360) % 360;
   const quarter = angle % 90 === 0;
   const c = quarter ? angle % 180 === 0 ? 1 : 0 : Math.abs(Math.cos(angle * Math.PI / 180));
@@ -42,9 +42,7 @@ function bounds(node: CanvasNode): Bounds {
   const halfWidth = (node.width * c + node.height * s) / 2;
   const halfHeight = (node.width * s + node.height * c) / 2;
   const cx = node.x + node.width / 2, cy = node.y + node.height / 2;
-  const result = { left: cx - halfWidth, right: cx + halfWidth, top: cy - halfHeight, bottom: cy + halfHeight, cx, cy };
-  if (!Object.values(result).every(Number.isFinite)) throw new Error("The selected frame bounds exceed finite Canvas coordinates.");
-  return result;
+  return { left: cx - halfWidth, right: cx + halfWidth, top: cy - halfHeight, bottom: cy + halfHeight, cx, cy };
 }
 const transform = (node: CanvasNode): CanvasTransform => ({
   x: node.x, y: node.y, width: node.width, height: node.height, rotation_deg: node.rotation_deg, opacity: node.opacity,
@@ -59,7 +57,9 @@ export function arrangeCanvasFrames(scene: Scene, selection: ArrangementSelectio
     if (!node) throw new Error("A selected object is no longer in this scene. Review the selection.");
     const issue = arrangementNodeIssue(node, scene);
     if (issue) throw new Error(node.name + ": " + issue);
-    return { node, box: bounds(node) };
+    const box = authoredCanvasFrameBounds(node);
+    if (!Object.values(box).every(Number.isFinite)) throw new Error("The selected frame bounds exceed finite Canvas coordinates.");
+    return { node, box };
   });
   if (new Set(selected.map(item => item.node.parent_id)).size !== 1)
     throw new Error("Choose sibling frames with the same parent. Reparenting remains an explicit local/world decision.");

@@ -707,14 +707,25 @@ pub fn observe(scene: &Scene, criterion: &CreativeCriterion) -> CriterionObserva
                 )
             } else {
                 let passed = scene.nodes.iter().all(|node| {
-                    node.x.is_finite()
-                        && node.y.is_finite()
-                        && node.width.is_finite()
-                        && node.height.is_finite()
-                        && node.x >= xmargin
-                        && node.y >= ymargin
-                        && node.x + node.width <= 1920.0 - xmargin
-                        && node.y + node.height <= 1080.0 - ymargin
+                    // World-space authored frames rotate about their center.
+                    // Exact quarter turns avoid a rounding error at the margin.
+                    let angle = (node.rotation_deg % 360.0 + 360.0) % 360.0;
+                    let (sin, cos) = match angle {
+                        0.0 | 180.0 => (0.0, 1.0),
+                        90.0 | 270.0 => (1.0, 0.0),
+                        _ => {
+                            let (sin, cos) = (angle * std::f64::consts::PI / 180.0).sin_cos();
+                            (sin.abs(), cos.abs())
+                        }
+                    };
+                    let half_width = (node.width * cos + node.height * sin) / 2.0;
+                    let half_height = (node.width * sin + node.height * cos) / 2.0;
+                    let center_x = node.x + node.width / 2.0;
+                    let center_y = node.y + node.height / 2.0;
+                    center_x - half_width >= xmargin
+                        && center_y - half_height >= ymargin
+                        && center_x + half_width <= 1920.0 - xmargin
+                        && center_y + half_height <= 1080.0 - ymargin
                 });
                 (
                     if passed {
@@ -723,10 +734,9 @@ pub fn observe(scene: &Scene, criterion: &CreativeCriterion) -> CriterionObserva
                         CriterionOutcome::Fail
                     },
                     if passed {
-                        "Authored project-pixel bounding boxes fit the technical 1920x1080 safe area".into()
+                        "Authored frame bounds, including saved rotation, fit the 1920x1080 project safe area before camera projection".into()
                     } else {
-                        "At least one authored bounding box extends beyond the technical safe area"
-                            .into()
+                        "At least one authored frame bound, including saved rotation, extends beyond the project safe area before camera projection".into()
                     },
                 )
             }
