@@ -58,6 +58,29 @@ def write_wav(path, seconds):
     return file_sha(path)
 
 
+def read_x11_focus():
+    raw = subprocess.check_output(["xdotool", "getwindowfocus", "-f"], timeout=3,
+                                  text=True, stderr=subprocess.DEVNULL).strip()
+    require(raw.isascii() and raw.isdecimal() and len(raw) <= 10, "Invalid X11 focus readback")
+    return int(raw)
+
+
+def bind_keyboard_focus(binding, guard, journal, label):
+    expected = int(binding["window"], 16)
+    guard()
+    current = read_x11_focus()
+    if current == expected:
+        return
+    # Xvfb initially reports PointerRoot (1) when the app was driven only by AX.
+    # An actual different window remains a closed refusal.
+    require(current == 1, "Keyboard focus belongs to a foreign X11 window")
+    journal.put(label + "-x11-focus-intent", {"binding": binding, "automatic_retry": False})
+    subprocess.run(["xdotool", "windowfocus", "--sync", str(expected)], check=True, timeout=3)
+    guard()
+    require(read_x11_focus() == expected, "Exact installed window focus was not established")
+    journal.put(label + "-x11-focus-acknowledged", {"binding": binding})
+
+
 def worker(stage, binding, journal_dir, fixture_dir, inputs):
     import gi
 
@@ -97,19 +120,19 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         item = bring_into_view(bridge, binding, view(label))
         require(item.role in {"entry", "text"}
                 and {"editable", "enabled", "sensitive"} <= item.states
-                and "Text" in bridge.call(item.node.get_interfaces)
-                and bridge.focus_title(item.node), "The exact editor could not be focused")
-        same_window(bridge, binding, item)
+                and "Text" in bridge.call(item.node.get_interfaces), "The exact editor is unavailable")
+        key = label.replace(" / ", "-").replace(" ", "-").lower()
+        bind_keyboard_focus(binding, lambda: same_window(bridge, binding, item), journal, key)
+        require(bridge.focus_title(item.node), "The exact editor could not be focused")
+
         def require_focus():
-            focus = subprocess.check_output(["xdotool", "getwindowfocus"], timeout=3, text=True).strip()
             same_window(bridge, binding, item)
-            require(int(focus) == int(binding["window"], 16)
+            require(read_x11_focus() == int(binding["window"], 16)
                     and bridge.call(item.node.get_state_set).contains(Atspi.StateType.FOCUSED),
                     "The editor and installed window do not share focus")
 
         require_focus()
-        journal.put(label.replace(" / ", "-").replace(" ", "-").lower() + "-input-intent",
-                    {"binding": binding, "automatic_retry": False})
+        journal.put(key + "-input-intent", {"binding": binding, "automatic_retry": False})
         subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+a"], check=True, timeout=3)
         require_focus()
         subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "4", value],
