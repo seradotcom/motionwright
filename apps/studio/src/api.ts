@@ -3128,6 +3128,23 @@ async function simulateChange(project: Project, change: Change, requestId: strin
           || !branchStateEqual(beforeDesign?.project_decisions ?? [], afterDesign?.project_decisions ?? [])) {
         assertUnlocked(next, resource, ["content"]);
       }
+      const beforeCapsules = beforeDesign?.capsules ?? [];
+      const afterCapsules = afterDesign?.capsules ?? [];
+      if (!sameValue(beforeCapsules, afterCapsules)) {
+        assertUnlocked(next, resource, ["content"]);
+        const previous = new Map(beforeCapsules.map(capsule => [capsule.id, capsule]));
+        const proposed = new Map(afterCapsules.map(capsule => [capsule.id, capsule]));
+        for (const [id, capsule] of previous) {
+          if (!sameValue(capsule, proposed.get(id))) {
+            assertUnlocked(next, sceneResource(capsule.scene_id), ["content"]);
+          }
+        }
+        for (const [id, capsule] of proposed) {
+          if (previous.get(id)?.scene_id !== capsule.scene_id) {
+            assertUnlocked(next, sceneResource(capsule.scene_id), ["content"]);
+          }
+        }
+      }
       const mergedScenes = new Map(merged.scenes.map(scene => [scene.id, scene]));
       const forkCapsules = sourceWorkspace.base_state.production_design?.capsules ?? [];
       for (const before of target.scenes) {

@@ -128,6 +128,116 @@ fn branch_merge_preserves_current_brief_and_claim_source_locks() {
 }
 
 #[test]
+fn branch_merge_respects_target_native_source_content_locks() {
+    use motionwright_domain::{Asset, NativeCapsuleSourceRelink, NativeCapsuleSourceSpec};
+    use uuid::Uuid;
+
+    let mut seed = Project::new("Retained native source").unwrap();
+    for name in ["Protected scene", "Other scene"] {
+        apply(
+            &mut seed,
+            Change::AddScene {
+                name: name.into(),
+                objective: "Preserve the authored native source".into(),
+                duration_seconds: 3,
+            },
+        );
+    }
+    let scene_id = seed.scenes[0].id;
+    let source = Asset {
+        id: Uuid::new_v4(),
+        name: "Reviewed original".into(),
+        media_type: "application/json".into(),
+        content_sha256: Some("1".repeat(64)),
+        source_revision: Some("native-capsule-source-import".into()),
+    };
+    let capsule = NativeCapsuleSourceSpec {
+        name: source.name.clone(),
+        media_type: source.media_type.clone(),
+        capsule_id: Uuid::new_v4(),
+        scene_id,
+        label: "Preserved editable source".into(),
+        editable_parameters: vec!["label".into()],
+        native_editor_hint: "Original editor".into(),
+    }
+    .bind_asset(&source)
+    .unwrap();
+    apply(
+        &mut seed,
+        Change::ImportNativeCapsuleSource {
+            asset: source,
+            capsule: capsule.clone(),
+        },
+    );
+    let replacement = Asset {
+        id: Uuid::new_v4(),
+        name: "Retained replacement".into(),
+        media_type: "application/json".into(),
+        content_sha256: Some("2".repeat(64)),
+        source_revision: None,
+    };
+    apply(
+        &mut seed,
+        Change::AddAsset {
+            asset: replacement.clone(),
+        },
+    );
+    let relink = Change::RelinkNativeCapsuleSource {
+        relink: NativeCapsuleSourceRelink {
+            capsule_id: capsule.id,
+            scene_id,
+            expected_source_asset_id: capsule.source_asset_id,
+            expected_source_sha256: capsule.source_sha256,
+            source_asset_id: replacement.id,
+            source_sha256: replacement.content_sha256.unwrap(),
+        },
+    };
+    let main = seed.active_branch;
+    apply(
+        &mut seed,
+        Change::CreateBranch {
+            name: "Alternate native source".into(),
+        },
+    );
+    let branch_id = seed.branches.last().unwrap().id;
+    apply(&mut seed, Change::CheckoutBranch { branch_id });
+    apply(&mut seed, relink.clone());
+    let authored = seed.production_design.capsules.clone();
+    apply(&mut seed, Change::CheckoutBranch { branch_id: main });
+    let merge = Change::MergeBranch {
+        source_branch_id: branch_id,
+    };
+    for (resource, allowed) in [
+        (seed.resource_key(), false),
+        (format!("scene:{scene_id}"), false),
+        (format!("scene:{}", seed.scenes[1].id), true),
+    ] {
+        let mut target = seed.clone();
+        let error = DomainError::Locked(format!("{resource} (Content)"));
+        apply(
+            &mut target,
+            Change::SetLock {
+                resource,
+                kind: LockKind::Content,
+                note: "Retain the reviewed native source".into(),
+            },
+        );
+        let before = target.clone();
+        if allowed {
+            apply(&mut target, merge.clone());
+            assert_eq!(target.production_design.capsules, authored);
+            assert_eq!(target.assets, before.assets);
+            assert_eq!(target.locks, before.locks);
+        } else {
+            let mut direct = before.clone();
+            assert_eq!(direct.apply_change(&relink).unwrap_err(), error);
+            assert_eq!(target.apply_change(&merge).unwrap_err(), error);
+            assert_eq!(target, before);
+        }
+    }
+}
+
+#[test]
 fn branch_merge_respects_target_visual_language_and_governance_locks() {
     use motionwright_domain::{
         BrandException, BrandProfile, BrandRule, CreativeDecision, TastePreference, TasteProfile,

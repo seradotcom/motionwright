@@ -748,6 +748,38 @@ impl Project {
                 {
                     self.ensure_unlocked(&project_resource, &[LockKind::Content])?;
                 }
+                if before_design.capsules != after_design.capsules {
+                    self.ensure_unlocked(&project_resource, &[LockKind::Content])?;
+                    let previous: BTreeMap<_, _> = before_design
+                        .capsules
+                        .iter()
+                        .map(|capsule| (capsule.id, capsule))
+                        .collect();
+                    let proposed: BTreeMap<_, _> = after_design
+                        .capsules
+                        .iter()
+                        .map(|capsule| (capsule.id, capsule))
+                        .collect();
+                    for (id, capsule) in &previous {
+                        if proposed.get(id) != Some(capsule) {
+                            self.ensure_unlocked(
+                                &format!("scene:{}", capsule.scene_id),
+                                &[LockKind::Content],
+                            )?;
+                        }
+                    }
+                    for (id, capsule) in &proposed {
+                        if previous
+                            .get(id)
+                            .is_none_or(|before| before.scene_id != capsule.scene_id)
+                        {
+                            self.ensure_unlocked(
+                                &format!("scene:{}", capsule.scene_id),
+                                &[LockKind::Content],
+                            )?;
+                        }
+                    }
+                }
                 let merged_scenes: BTreeMap<_, _> = merged
                     .scenes
                     .iter()
