@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureProject } from "./fixture";
 import { inspectVariantContinuity } from "./variantContinuity";
 import { emptyNarrativeEditing } from "./narrativeEditing";
+import { localizedVoiceConflict } from "./localizedVoice";
 import type { Project, DeliverableProfile } from "./types";
 import type { ProductionPlan } from "./creativeProduction";
 
@@ -158,6 +159,43 @@ describe("MW05-E14-02 source-bound narrative variant continuity",()=>{
     const report=inspectVariantContinuity(p,child);
     expect(report.verdict).toBe("STRUCTURAL_BLOCKERS");
     expect(report.findings.map(f=>f.code)).toEqual(expect.arrayContaining(["LOCALIZED_COPY_INCOMPLETE","PARENT_VOICE_REUSED"]));
+  });
+  it("checks locked locale timing against the exact explicit or implicit parent voice", () => {
+    const project = source(), parent = project.deliverables[0], profile = variant(project);
+    const tracks = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    project.audio.voice_tracks = tracks.map((id, index) => ({
+      id, asset_id: project.assets[0].id, label: "Take " + index, sample_rate_hz: 48_000,
+      channels: 2, measured_duration: index === 1 ? { num: "288001", den: "48000" } : { num: "6", den: "1" },
+      source_sha256: SHA, loudness_lufs: null, true_peak_dbfs: null,
+    }));
+    Object.assign(profile, {
+      id: crypto.randomUUID(), parent_profile_id: parent.id, language: "es-MX",
+      voice_track_id: tracks[1], timing_locked: true,
+    });
+    function conflict() {
+      return localizedVoiceConflict(project, profile)?.code ?? null;
+    }
+    parent.voice_track_id = tracks[0];
+    expect(conflict()).toBe("LOCALIZED_VOICE_DURATION_CHANGED");
+    profile.timing_locked = false;
+    expect(conflict()).toBeNull();
+    profile.timing_locked = true;
+    profile.voice_track_id = tracks[2];
+    expect(conflict()).toBeNull();
+    parent.voice_track_id = null;
+    project.audio.active_voice_track_id = tracks[0];
+    profile.voice_track_id = tracks[1];
+    expect(conflict()).toBe("LOCALIZED_VOICE_DURATION_CHANGED");
+    project.audio.transcript = [{
+      id: crypto.randomUUID(), voice_track_id: tracks[2], text: "Parent transcript",
+      start: { num: "1", den: "1" }, end: { num: "2", den: "1" },
+      speaker: null, alignment: { kind: "manual" },
+    }];
+    expect(conflict()).toBe("PARENT_VOICE_AMBIGUOUS");
+    project.audio.active_voice_track_id = null;
+    expect(conflict()).toBe("LOCALIZED_VOICE_DURATION_CHANGED");
+    profile.voice_track_id = null;
+    expect(conflict()).toBe("LOCALIZED_VOICE_REQUIRED");
   });
   it("reports a transcript that overlaps an included scene boundary without clipping it",()=>{
     const p=source(),profile=variant(p);

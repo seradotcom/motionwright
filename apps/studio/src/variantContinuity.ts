@@ -3,6 +3,7 @@
  */
 import { inspectCaptionReadability, type CaptionReadabilityReport } from "./captionReadability";
 import { protectedNarrativeCutFindings } from "./narrativeEditing";
+import { localizedVoiceConflict } from "./localizedVoice";
 import type { DeliverableProfile, Project, RationalTime, Scene } from "./types";
 
 export type ContinuitySeverity = "block" | "review";
@@ -140,9 +141,8 @@ export function inspectVariantContinuity(
     const missing=textNodes.filter(n=>!profile.text_overrides[n.id]?.trim());
     if(missing.length)flag("LOCALIZED_COPY_INCOMPLETE","block",
       missing.length+" text objects have no explicit localized wording. No translation is inferred.");
-    if(parent.voice_track_id && profile.voice_track_id===parent.voice_track_id)
-      flag("PARENT_VOICE_REUSED","block",
-        "The derivative reuses its parent language's voice source; authorize a distinct source.");
+    const voiceConflict = localizedVoiceConflict(project, profile);
+    if (voiceConflict) flag(voiceConflict.code, "block", voiceConflict.detail);
   }
   let total:Fraction={n:0n,d:1n};
   for(const scene of retained){
