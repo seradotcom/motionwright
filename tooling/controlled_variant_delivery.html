@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Delivery profile markup</title>
+<style>
+  .delivery-field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .delivery-field-grid label, .caption-path { display: grid; gap: 5px; }
+  .span-2 { grid-column: 1 / -1; }
+</style>
+<section aria-label="Delivery profiles">
+  <fieldset aria-label="Output profile settings">
+    <div class="delivery-field-grid">
+      <label class="span-2"><span class="field-label">Profile name</span>
+        <input id="fixture-name" value="Motion study 640 x 360" maxlength="160">
+      </label>
+      <label><span class="field-label">Width</span>
+        <input id="fixture-width" type="text" inputmode="numeric" value="640">
+      </label>
+      <label><span class="field-label">Height</span>
+        <input id="fixture-height" type="text" inputmode="numeric" value="360">
+      </label>
+      <label><span class="field-label">Language / locale</span>
+        <input id="fixture-locale" value="en" maxlength="64">
+      </label>
+      <label><span class="field-label">Voice take</span>
+        <select id="fixture-voice">
+          <option value="">Unbound / single transcript only</option>
+          <option value="source">Parent timing fixture · 6/1s</option>
+          <option value="locale">Localized timing fixture · 12/1s</option>
+        </select>
+      </label>
+      <label><input id="fixture-lock" type="checkbox" checked>
+        <span><strong>Lock source timing</strong><small>Reject changed measured VO duration instead of silently stretching it.</small></span>
+      </label>
+    </div>
+  </fieldset>
+  <section aria-label="Variant content">
+    <label><input id="fixture-include-slide" type="checkbox" checked> Include</label>
+    <label><input id="fixture-include-settle" type="checkbox" checked> Include</label>
+  </section>
+  <section aria-label="Caption sidecar export">
+    <label><input id="fixture-sidecar" type="checkbox" checked> Sidecar</label>
+    <label class="caption-path"><span class="field-label">Destination · absolute path</span>
+      <input id="fixture-destination" placeholder="/absolute/path/captions.vtt">
+    </label>
+    <button type="button" disabled>Export sidecar</button>
+  </section>
+</section>
+</html>
