@@ -1068,6 +1068,17 @@ describe("Canvas relations belong to the same persistent scoped authoring sessio
 });
 
 describe("Canvas object removal uses the existing scoped recovery without claiming a service receipt", () => {
+  it("refuses a locked node before creating a retained removal attempt", async () => {
+    const { prepareCanvasRemovalSubmission } = await import("./canvasWorkspaceDraft");
+    const project = source();
+    const draft = draftFor(project);
+    node(project).property_locks = ["text"];
+    const before = structuredClone(draft);
+    expect(() => prepareCanvasRemovalSubmission(draft, project, "locked-removal")).toThrow(/locked/);
+    expect(draft).toEqual(before);
+    expect(draft.awaiting).toBeNull();
+  });
+
   it("retains an exact removal intent and blocks another submission until explicit review", async () => {
     const { prepareCanvasRemovalSubmission, canvasRemovalObservation } = await import("./canvasWorkspaceDraft");
     const project = source(), prepared = prepareCanvasRemovalSubmission(draftFor(project), project, "local-removal");

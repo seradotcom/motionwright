@@ -750,6 +750,67 @@ fn branch_merge_requires_renderer_review_for_native_source_added_after_fork() {
 }
 
 #[test]
+fn removing_a_locked_canvas_node_requires_unlocking_the_target() {
+    use motionwright_domain::NodeProperty;
+
+    let mut project = Project::new("Protected title").unwrap();
+    apply(
+        &mut project,
+        Change::AddScene {
+            name: "Opening".into(),
+            objective: "Keep the approved title".into(),
+            duration_seconds: 5,
+        },
+    );
+    let scene_id = project.scenes[0].id;
+    let node = canvas_title();
+    let node_id = node.id;
+    let target = project.active_branch;
+    apply(&mut project, Change::AddCanvasNode { scene_id, node });
+    let lock = |locked| Change::SetNodePropertyLock {
+        scene_id,
+        node_id,
+        property: NodeProperty::Text,
+        locked,
+    };
+    apply(&mut project, lock(true));
+    let remove = Change::RemoveCanvasNode { scene_id, node_id };
+    let before = project.clone();
+    let direct = project.apply_change(&remove);
+    assert!(
+        matches!(direct, Err(DomainError::Locked(message)) if message.contains(&node_id.to_string()))
+    );
+    assert_eq!(project, before);
+
+    apply(
+        &mut project,
+        Change::CreateBranch {
+            name: "Cut without title".into(),
+        },
+    );
+    let source_branch_id = project.branches.last().unwrap().id;
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: source_branch_id,
+        },
+    );
+    apply(&mut project, lock(false));
+    apply(&mut project, remove.clone());
+    assert!(project.scenes[0].nodes.is_empty());
+    apply(&mut project, Change::CheckoutBranch { branch_id: target });
+    let before = project.clone();
+    let result = project.apply_change(&Change::MergeBranch { source_branch_id });
+    assert!(
+        matches!(result, Err(DomainError::Locked(message)) if message.contains(&node_id.to_string()))
+    );
+    assert_eq!(project, before);
+    apply(&mut project, lock(false));
+    apply(&mut project, remove);
+    assert!(project.scenes[0].nodes.is_empty());
+}
+
+#[test]
 fn branch_merge_respects_canvas_content_style_and_beat_timing_locks() {
     let mut project = Project::new("Protected editorial treatment").unwrap();
     apply(

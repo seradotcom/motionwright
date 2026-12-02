@@ -338,9 +338,24 @@ test("canvas hierarchy style relations and safe removal are versioned", async ({
   await page.getByRole("button", { name: "Remove object", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("children");
 
-  await page.locator(".canvas-tree-row").filter({ hasText: "Shape 2" }).click();
-  await page.getByRole("button", { name: "Remove object", exact: true }).click();
-  await expect(page.locator(".canvas-tree-row").filter({ hasText: "Shape 2" })).toHaveCount(0);
+  const shape = page.locator(".canvas-tree-row").filter({ hasText: "Shape 2" });
+  await shape.click();
+  const positionLock = page.locator(".property-locks").getByRole("button", { name: "position", exact: true });
+  const removal = page.getByRole("button", { name: "Remove object", exact: true });
+  await positionLock.click();
+  await expect(positionLock).toHaveClass(/active/);
+  await expect(removal).toBeDisabled();
+  await expect(page.getByText("Unlock this object's protected properties before removing it.", { exact: true })).toBeVisible();
+  const revision = page.locator(".command-bar .revision-chip");
+  const protectedRevision = await revision.innerText();
+  await removal.focus();
+  await page.keyboard.press("Enter");
+  await expect(revision).toHaveText(protectedRevision);
+  await expect(shape).toBeVisible();
+  await positionLock.click();
+  await expect(positionLock).not.toHaveClass(/active/);
+  await removal.click();
+  await expect(shape).toHaveCount(0);
 
   await page.locator(".canvas-tree-row").filter({ hasText: "Group 1" }).click();
   await page.getByRole("button", { name: "Review Canvas draft on current revision", exact: true }).click();
