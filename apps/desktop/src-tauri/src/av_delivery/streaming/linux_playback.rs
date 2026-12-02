@@ -509,6 +509,7 @@ mod tests {
                 relative_path: original.relative_path.clone(),
                 sha256,
                 review_only: true,
+                historical_source: false,
                 audio_analysis: None,
             });
         let streams = ReviewStreams::default();
