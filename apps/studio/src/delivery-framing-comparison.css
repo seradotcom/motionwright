@@ -10,8 +10,25 @@
   justify-content: space-between;
   gap: 14px;
 }
-.delivery-profile-overview dl {
+.delivery-overview-facts {
   flex: 1 1 250px;
+  min-inline-size: 0;
+  display: grid;
+  gap: 10px;
+}
+.delivery-overview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.delivery-overview-actions > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+}
+.delivery-overview-actions > .button { text-decoration: none; }
+.delivery-profile-overview dl {
   min-inline-size: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

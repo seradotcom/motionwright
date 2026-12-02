@@ -19,6 +19,14 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
     await expect(overview.getByText("No output verified", { exact: true })).toBeInViewport();
   }
   await overview.screenshot({ path: info.outputPath("saved-profile-overview-768.png") });
+  const prepare = overview.getByRole("link", { name: "Prepare render", exact: true });
+  await expect(prepare).toBeVisible();
+  await prepare.press("Enter");
+  const render = page.getByRole("region", { name: "Native Motion Canvas production", exact: true });
+  await expect(render).toBeFocused();
+  await expect(render.getByRole("heading", { name: "Render the cut", exact: true })).toBeInViewport();
+  await expect(profiles.getByRole("button", { name: /^Vertical 9:16/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".revision-chip").first()).toHaveText(before);
   await page.setViewportSize({ width: 1440, height: 900 });
   await profiles.getByRole("button", { name: /^Master 16:9/ }).click();
   const review=page.getByRole("region",{name:"Delivery variant impact comparison"});
@@ -97,7 +105,7 @@ test("unsaved cut changes reveal affected source stages without committing",asyn
   const saved=review.locator("details.variant-impact-set").first();
   const savedSummary=saved.locator(":scope > summary");
   await expect(savedSummary).toContainText(/\d+ changed fields?/);
-  const entry=page.getByRole("button",{name:"Review profile changes",exact:true});
+  const entry=page.getByRole("link",{name:"See affected outputs",exact:true});
   await page.setViewportSize({ width:390, height:844 });
   await expect(entry).toBeVisible();
   await entry.press("Enter");
@@ -140,7 +148,7 @@ test("real user-created derivative compares with its parent without inventing na
   const parent=review.locator("details.variant-impact-set").nth(1);
   const parentSummary=parent.locator(":scope > summary");
   await expect(parentSummary).toContainText("Variant vs parent profile");
-  const entry=page.getByRole("button",{name:"Review profile changes",exact:true});
+  const entry=page.getByRole("link",{name:"See affected outputs",exact:true});
   await expect(entry).toBeVisible();
   await entry.press("Enter");
   await expect(parentSummary).toBeFocused();

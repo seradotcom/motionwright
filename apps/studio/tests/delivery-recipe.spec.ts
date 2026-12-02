@@ -736,7 +736,14 @@ test("Film and PCM guards use saved options and expose unsupported combinations 
     .toEqual({ ...note.node, style: { ...note.node.style, font_family: "Instrument Sans Variable" } });
   await reopenExact(service, project);
   await page.reload(); await revision(page, project.revision); await film(page, a);
-  await expect(button(page, "Check Film projection")).toBeEnabled();
+  const prepare = page.getByRole("link", { name: "Prepare render", exact: true });
+  await expect(prepare).toBeVisible();
+  await prepare.press("Enter");
+  await expect(button(page, "Check Film projection")).toBeFocused();
+  await expect(button(page, "Check Film projection")).toBeInViewport();
+  expect(requests(service, "motion_canvas_preflight")).toHaveLength(0);
+  expect(requests(service, "render_motion_canvas")).toHaveLength(0);
+  await revision(page, project.revision);
   const options: MotionCanvasFilmOptions = { frame_rate: { num: 30, den: 1 },
     font_family: "Instrument Sans Variable", mono_font_family: "IBM Plex Mono",
     scene_intents: recipeFor(project, a)!.scene_intents.map(intent => ({ scene_id: intent.scene_id, role: intent.role!, archetype: intent.archetype! })),

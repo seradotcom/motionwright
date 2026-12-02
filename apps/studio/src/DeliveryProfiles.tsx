@@ -69,8 +69,6 @@ import type {
   Project,
 } from "./types";
 
-const deliveryVariantReviewCopyEn = { open: "Review profile changes" } as const;
-
 type Commit = (change: Change) => Promise<void>;
 
 type CutReviewReturn = {
@@ -960,8 +958,9 @@ export default function DeliveryProfiles({
   };
   const goToFilmCheck = (event: MouseEvent<HTMLAnchorElement>) => {
     jumpToDeliverySection(event);
-    if (event.defaultPrevented && filmCheckButton.current && !filmCheckButton.current.disabled) {
-      revealDeliverySection(filmCheckButton.current);
+    const check = filmCheckButton.current;
+    if (event.defaultPrevented && check && !check.disabled && check.getAttribute("aria-disabled") !== "true") {
+      revealDeliverySection(check);
     }
   };
   const currentHybridSource = !profileDraftBlocked && !recipeDraftBlocked
@@ -1547,10 +1546,12 @@ export default function DeliveryProfiles({
   }, [fromJobs, savedRenderResume]);
   const audioTargetsSection = useRef<HTMLElement>(null);
   const captionReviewSection = useRef<HTMLElement>(null);
-  const variantReviewEntry = useRef<HTMLButtonElement>(null);
+  const variantReviewEntry = useRef<HTMLAnchorElement>(null);
   const offerVariantReview = !emptyCustomCut && Boolean(dirty || draft?.parent_profile_id);
-  const openVariantReview = () => {
-    const target = document.getElementById("delivery-variant-impact");
+  const openVariantReview = (event: MouseEvent<HTMLAnchorElement>) => {
+    jumpToDeliverySection(event);
+    if (!event.defaultPrevented) return;
+    const target = document.getElementById(event.currentTarget.hash.slice(1));
     const basis = dirty ? "saved" : "parent";
     const details = target?.querySelector<HTMLDetailsElement>('[data-variant-basis="' + basis + '"]');
     const summary = details?.querySelector("summary");
@@ -1561,7 +1562,9 @@ export default function DeliveryProfiles({
   };
   const returnFromVariantReview = () => {
     const entry = variantReviewEntry.current;
-    if (entry) revealDeliverySection(entry);
+    if (entry && revealDeliverySection(entry)) {
+      window.history.replaceState(window.history.state, "", "#delivery-profile-settings");
+    }
   };
   const openCaptionReview = () => {
     const section = captionReviewSection.current;
@@ -1682,6 +1685,14 @@ export default function DeliveryProfiles({
             </div>
 
 
+            <DeliveryFramingComparison project={project} active={selected} scene={scene}
+              playhead={playhead} resume={framingResume} outputStatus={outputStatus}
+              onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
+              onPrepareRender={goToFilmCheck}
+              onInspectImpact={offerVariantReview ? openVariantReview : undefined}
+              impactLauncherRef={variantReviewEntry}
+              audioFormat={audioCodecLabel[selected.audio_codec] + ", " + selected.audio_sample_rate_hz / 1000 + " kHz"} />
+
             <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
               <button type="button" className="button" onClick={openCaptionReview}>
                 <span>Caption check</span><strong>{captionReadingVerdict(captionReport)}</strong>
@@ -1694,13 +1705,6 @@ export default function DeliveryProfiles({
               </button>
             </div>
 
-            {offerVariantReview && <button type="button" className="button compact delivery-variant-review-entry"
-              ref={variantReviewEntry} onClick={openVariantReview}>{deliveryVariantReviewCopyEn.open}</button>}
-
-            <DeliveryFramingComparison project={project} active={selected} scene={scene}
-              playhead={playhead} resume={framingResume} outputStatus={outputStatus}
-              onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
-              audioFormat={audioCodecLabel[selected.audio_codec] + ", " + selected.audio_sample_rate_hz / 1000 + " kHz"} />
 
             <fieldset className="delivery-profile-settings" disabled={filmDraft.pending} aria-label="Output profile settings">
             {parentProfile && (

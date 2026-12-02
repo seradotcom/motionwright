@@ -430,6 +430,44 @@ try {
   await check(revision).toHaveText("r1");
   console.log("windows-studio-project-rail=PASS");
 
+  await button(page, "Production").press("Enter");
+  const production = page.getByRole("region", { name: "Creative production workstation", exact: true });
+  const tools = production.getByRole("navigation", { name: "Production tools", exact: true });
+  await button(tools, "Sources").press("Enter");
+  await button(tools, "Capture sources").press("Enter");
+  const captureDraft = production.getByLabel("First-party capture claim", { exact: true });
+  await captureDraft.fill("Capture review draft");
+  await button(tools, "Plan").press("Enter");
+  await check(captureDraft).toHaveValue("Capture review draft");
+  await viewport(390, 844);
+  const areas = production.getByRole("combobox", { name: "Production area", exact: true });
+  const selectedTool = production.getByRole("combobox", { name: "Production tool", exact: true });
+  await areas.selectOption({ label: "Sources" });
+  await check(selectedTool).toHaveValue("captures");
+  await areas.selectOption({ label: "Plan" });
+  await check(selectedTool).toHaveValue("");
+  const returnOrigin = button(production, "Open Media to import files");
+  await returnOrigin.press("Enter");
+  await button(page, "Back to Capture sources").press("Enter");
+  await check(returnOrigin).toBeFocused();
+  await check(areas).toHaveValue("sources");
+  await check(captureDraft).toHaveValue("Capture review draft");
+  await check(revision).toHaveText("r1");
+  console.log("windows-studio-production-areas=PASS");
+
+  await button(page, "Deliver").press("Enter");
+  const overview = page.getByRole("region", { name: "Saved profile overview", exact: true });
+  const prepare = overview.getByRole("link", { name: "Prepare render", exact: true });
+  const render = page.getByRole("region", { name: "Native Motion Canvas production", exact: true });
+  const preflight = button(render, "Check Film projection");
+  await check(prepare).toBeVisible();
+  const renderDestination = await preflight.isEnabled() ? preflight : render;
+  await prepare.press("Enter");
+  await check(renderDestination).toBeFocused();
+  await check(renderDestination).toBeInViewport();
+  await check(revision).toHaveText("r1");
+  console.log("windows-studio-prepare-render=PASS");
+
   await viewport(320, 420);
   await checkSharedJournal(page, process.argv[2]);
   await viewport(390, 844);
