@@ -3,7 +3,7 @@ import hashlib
 import json
 import unittest
 
-from tooling.linux_installed_variant_oracle import verify_variant_readback
+from tooling.linux_installed_variant_oracle import verify_variant_persistence, verify_variant_readback
 
 
 def clock(num, den=1):
@@ -77,6 +77,18 @@ class VariantReadbackTests(unittest.TestCase):
         self.assertEqual(result["profile_id"], "variant")
         self.assertEqual(result["cue_count"], 1)
         self.assertEqual(result["sidecar_sha256"], hashlib.sha256(fixture()[4]).hexdigest())
+
+    def test_persistence_is_exact_before_any_sidecar_or_reopen_read(self):
+        before, blocked, saved, _, _, hashes = fixture()
+        partial = verify_variant_persistence(before, blocked, saved, hashes)
+        self.assertEqual(partial["status"], "VERIFIED_PERSISTENCE")
+        self.assertEqual(partial["saved_document_sha256"], saved["document_sha256"])
+        self.assertEqual(partial["saved_revision"], 9)
+        self.assertNotIn("sidecar_sha256", partial)
+        self.assertNotIn("cue_count", partial)
+        saved["document"]["deliverables"][1]["timing_locked"] = True
+        with self.assertRaisesRegex(ValueError, "explicitly unlocked"):
+            verify_variant_persistence(before, blocked, saved, hashes)
 
     def test_rejects_journal_drift_at_the_refused_save(self):
         check = fixture()

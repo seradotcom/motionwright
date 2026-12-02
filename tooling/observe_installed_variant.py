@@ -19,10 +19,10 @@ import uuid
 import wave
 
 if __package__:
-    from .linux_installed_variant_oracle import verify_variant_readback
+    from .linux_installed_variant_oracle import verify_variant_output, verify_variant_persistence
     from .observe_installed_branch_comparison import require, sqlite_state
 else:
-    from linux_installed_variant_oracle import verify_variant_readback
+    from linux_installed_variant_oracle import verify_variant_output, verify_variant_persistence
     from observe_installed_branch_comparison import require, sqlite_state
 
 SOURCE = "4fb268dae8b1f38f5639d9e3976b553b134af3a3"
@@ -361,6 +361,18 @@ def select_voice_option(bridge, control, previous, target, binding, guard, journ
     wait_for(bridge, observed, seconds=4)
 
 
+def read_sidecar_tree(read, verify_binding, record_second_read, not_ready):
+    try:
+        return read()
+    except not_ready as error:
+        if str(error) != "ACCESSIBLE_TREE_INCOMPLETE":
+            raise
+    time.sleep(0.15)
+    verify_binding()
+    record_second_read()
+    return read()
+
+
 def worker(stage, binding, journal_dir, fixture_dir, inputs):
     import gi
 
@@ -603,9 +615,18 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         if stage == "reopen":
             require(profile["title"] == "Square localized cut", "The saved variant binding differs")
             press("Deliver", "open-deliver")
-        # The installed view can exhaust its very next full tree walk. Reuse
-        # this one snapshot, and read fresh state only on the chosen controls.
-        snapshot = bridge.tree(binding)
+        # Reuse the snapshot and read fresh state only on the chosen controls.
+        if stage == "sidecar":
+            def verify_binding():
+                require(ui.x11_identity(deadline=deadline) == binding,
+                        "The bound X11 window changed before the second sidecar read")
+
+            def record_second_read():
+                journal.put("sidecar-tree-second-read", {"binding": binding, "reason": "ACCESSIBLE_TREE_INCOMPLETE"})
+
+            snapshot = read_sidecar_tree(lambda: bridge.tree(binding), verify_binding, record_second_read, ui.NotReady)
+        else:
+            snapshot = bridge.tree(binding)
         panel = exact_profile_view(snapshot, "Delivery profiles", role="section")
         guard_control(panel)
         journal.put("profile-tree-observed", {"binding": binding, "views": len(snapshot)})
@@ -866,6 +887,7 @@ def observe(args):
         require(blocked == before, "The locked save mutated the project")
         step("unlocked-save", binding, variant)
         saved = wait_revision(database, before, "upsert_deliverable")
+        state["persistence"] = verify_variant_persistence(before, blocked, saved, hashes)
         step("sidecar", binding, profile_stage_binding(saved, 1))
         deadline = time.monotonic() + 12
         vtt = fixture_dir / "localized-square.vtt"
@@ -874,7 +896,7 @@ def observe(args):
             time.sleep(0.15)
         require(not vtt.is_symlink() and vtt.stat().st_size <= 1024, "The installed sidecar is outside bounds")
         require(sqlite_state(database) == saved, "Exporting the sidecar changed the saved project")
-        first.update(before=before, blocked=blocked, saved=saved, vtt=vtt.read_bytes())
+        first.update(saved=saved, vtt=vtt.read_bytes())
         return True
 
     cold_binding = {}
@@ -910,9 +932,7 @@ def observe(args):
         state["cold_launch"] = run_probe(args.app_run, profile, seconds=38, ready_check=second_ready)
         require(state["cold_launch"]["status"] == "WINDOW_OBSERVED", "The exact reopened window was not observed")
         reopened = sqlite_state(cold._safe_database(profile / "data"))
-        state["readback"] = verify_variant_readback(
-            first["before"], first["blocked"], first["saved"], reopened, first["vtt"], hashes,
-        )
+        state["readback"] = verify_variant_output(first["saved"], reopened, first["vtt"], state["persistence"])
         require(file_sha(args.binary) == BINARY_SHA and file_sha(args.app_run) == APP_RUN_SHA
                 and admit_checkout(args.candidate_checkout, SOURCE) == cohort,
                 "The installed source or executable changed during observation")

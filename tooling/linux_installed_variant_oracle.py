@@ -54,8 +54,8 @@ def verify_voice_fixture(document, audio_sha256, parent):
     return locale_voice
 
 
-def verify_variant_readback(before, blocked, saved, reopened, vtt, audio_sha256):
-    """Verify one refused locked save, one unlocked commit, and a cold reopen."""
+def verify_variant_persistence(before, blocked, saved, audio_sha256):
+    """Verify one refused locked save and the exact unlocked commit."""
     require(blocked == before, "The locked save changed the SQLite document, journal or receipts")
     original, current = before["document"], saved["document"]
     require(original["title"] == "Motion study"
@@ -98,11 +98,9 @@ def verify_variant_readback(before, blocked, saved, reopened, vtt, audio_sha256)
     original_receipts = {row[:2] for row in before["receipts"]}
     published, = [row for row in saved["receipts"] if row[:2] not in original_receipts]
     require(json.loads(published[3])["project"] == current, "The save receipt and SQLite document disagree")
-    require(vtt == VTT, "The VTT differs from the single admitted locale cue")
-    require(reopened == saved, "Cold reopen changed the saved revision, journal or receipts")
 
     return {
-        "status": "VERIFIED_PERSISTENCE_AND_SIDECAR",
+        "status": "VERIFIED_PERSISTENCE",
         "project_id": original["id"],
         "generation": original["generation"],
         "profile_id": expected["id"],
@@ -110,6 +108,23 @@ def verify_variant_readback(before, blocked, saved, reopened, vtt, audio_sha256)
         "blocked_revision": revision,
         "saved_revision": revision + 1,
         "saved_document_sha256": saved["document_sha256"],
+    }
+
+
+def verify_variant_output(saved, reopened, vtt, persistence):
+    require(persistence["status"] == "VERIFIED_PERSISTENCE"
+            and persistence["saved_document_sha256"] == saved["document_sha256"],
+            "The persistence proof belongs to a different save")
+    require(vtt == VTT, "The VTT differs from the single admitted locale cue")
+    require(reopened == saved, "Cold reopen changed the saved revision, journal or receipts")
+    return {
+        **persistence,
+        "status": "VERIFIED_PERSISTENCE_AND_SIDECAR",
         "cue_count": 1,
         "sidecar_sha256": hashlib.sha256(vtt).hexdigest(),
     }
+
+
+def verify_variant_readback(before, blocked, saved, reopened, vtt, audio_sha256):
+    persistence = verify_variant_persistence(before, blocked, saved, audio_sha256)
+    return verify_variant_output(saved, reopened, vtt, persistence)

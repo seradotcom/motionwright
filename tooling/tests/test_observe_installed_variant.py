@@ -269,6 +269,39 @@ class InstalledVariantObserverTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "direction"):
                     observer.checkbox_action(actions, checked)
 
+    def test_sidecar_pre_read_retries_only_one_incomplete_tree_with_the_same_owner(self):
+        class NotReady(RuntimeError):
+            pass
+
+        incomplete = NotReady("ACCESSIBLE_TREE_INCOMPLETE")
+        tree, guard, record = Mock(side_effect=[incomplete, ["ready"]]), Mock(), Mock()
+        with patch.object(observer.time, "sleep"):
+            self.assertEqual(observer.read_sidecar_tree(tree, guard, record, NotReady), ["ready"])
+        self.assertEqual(tree.call_count, 2)
+        guard.assert_called_once_with()
+        record.assert_called_once_with()
+
+        for error in (NotReady("UNRELATED_MISSING_CONTROL"), ValueError("DEADLINE")):
+            tree, guard, record = Mock(side_effect=error), Mock(), Mock()
+            with self.assertRaises(type(error)):
+                observer.read_sidecar_tree(tree, guard, record, NotReady)
+            tree.assert_called_once_with()
+            guard.assert_not_called()
+            record.assert_not_called()
+
+        tree, guard, record = Mock(side_effect=[incomplete, ["ready"]]), Mock(side_effect=ValueError("owner changed")), Mock()
+        with patch.object(observer.time, "sleep"), self.assertRaisesRegex(ValueError, "owner changed"):
+            observer.read_sidecar_tree(tree, guard, record, NotReady)
+        tree.assert_called_once_with()
+        record.assert_not_called()
+
+        tree, guard, record = Mock(side_effect=[incomplete, incomplete]), Mock(), Mock()
+        with patch.object(observer.time, "sleep"), self.assertRaisesRegex(NotReady, "INCOMPLETE"):
+            observer.read_sidecar_tree(tree, guard, record, NotReady)
+        self.assertEqual(tree.call_count, 2)
+        guard.assert_called_once_with()
+        record.assert_called_once_with()
+
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
         self.assertEqual(observer.STAGES[-5:],
