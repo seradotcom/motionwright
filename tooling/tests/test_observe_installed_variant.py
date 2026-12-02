@@ -166,6 +166,21 @@ class InstalledVariantObserverTests(unittest.TestCase):
         self.assertIsNone(observer.profile_scope_index([[title, "profile:12345678"]], (title, marker)))
         self.assertIsNone(observer.profile_scope_index([[title], [marker]], (title, marker)))
 
+    def test_voice_selection_key_requires_the_complete_ordered_roster_and_previous_value(self):
+        roster, parent, locale = observer.VOICE_ROSTER, observer.VOICE_ROSTER[1], observer.VOICE_ROSTER[2]
+        self.assertEqual(observer.voice_typeahead_key(roster, roster[0], parent), "p")
+        self.assertEqual(observer.voice_typeahead_key(roster, parent, locale), "l")
+        for observed, current, target in (
+            (roster[::-1], parent, locale),
+            ((*roster, "Loud duplicate"), parent, locale),
+            (roster, "Another take", locale),
+            (roster, locale, locale),
+            (roster, parent, roster[0]),
+        ):
+            with self.subTest(current=current, target=target):
+                with self.assertRaises(ValueError):
+                    observer.voice_typeahead_key(observed, current, target)
+
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
         self.assertEqual(observer.STAGES[-4:], ("locked-save", "unlocked-save", "sidecar", "reopen"))

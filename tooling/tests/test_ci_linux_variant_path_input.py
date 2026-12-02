@@ -33,7 +33,7 @@ class SyntheticPathInputTests(unittest.TestCase):
         roster.feed(Path(fixture.__file__).with_name("controlled_variant_delivery.html").read_text(encoding="utf-8"))
         self.assertEqual(set(roster.controls), {"fixture-" + name for name in (
             "name", "width", "height", "locale", "voice", "lock", "include-slide", "include-settle",
-            "sidecar", "destination", "explicit-locale", "explicit-voice", "change-indicator",
+            "sidecar", "destination", "explicit-locale", "explicit-voice", "voice-control",
         )})
         self.assertEqual(roster.controls["fixture-voice"][0], "select")
         self.assertEqual({key: attrs.get("aria-label") for key, (_, attrs) in roster.controls.items()

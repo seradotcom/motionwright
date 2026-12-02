@@ -9,7 +9,7 @@ archive="$(realpath -e -- "$1")"
 checkout="$(realpath -e -- "$2")"
 output="$(realpath -m -- "$3")"
 tools="$(cd -- "$(dirname -- "$0")" && pwd -P)"
-source_sha=533945d81d92fef1a09b9afb7b954c874dfa0856
+source_sha=4fb268dae8b1f38f5639d9e3976b553b134af3a3
 runtime_sha=d0544270fc31fddc570e6f2ae25e14c49e87f02f
 [[ "$archive" = "$RUNNER_TEMP/"* && "$output" = "$RUNNER_TEMP/"* ]]
 test "$(git -C "$checkout" rev-parse HEAD)" = "$source_sha"
@@ -33,14 +33,14 @@ def check(path, size, sha):
         if path.stat().st_size != size or hashlib.file_digest(stream, "sha256").hexdigest() != sha:
             raise SystemExit("The retained archive or AppImage differs from its original")
 
-check(archive, 215469416, "62ebc1dafbe5bf336c9e7ee3895090fb15584b0e3859062e5673fc8fa1c094b1")
+check(archive, 215506390, "c2bc1c156cd5a1c56901975e177c473f36786b5a1247634596c460f437856795")
 with zipfile.ZipFile(archive) as bundle:
     matches = [item for item in bundle.infolist() if PurePosixPath(item.filename).name == package.name]
-    if len(matches) != 1 or matches[0].file_size != 187099640:
+    if len(matches) != 1 or matches[0].file_size != 187124216:
         raise SystemExit("The exact AppImage member could not be selected")
     with bundle.open(matches[0]) as source, package.open("xb") as target:
         shutil.copyfileobj(source, target, 1024 * 1024)
-check(package, 187099640, "d6ec662e4152c1845ba7694d668bea5a1a79483f7928a1b662814240899d3c91")
+check(package, 187124216, "bd32636d29ee51cf114cebe5b2443279df2baeb3e6c02eefcebed6b0f9fdcad4")
 PY_PACKAGE
 
 chmod u+x -- "$package"

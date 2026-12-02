@@ -31,7 +31,6 @@
     </div>
     <section aria-label="Output profile draft review"><p role="status">Showing saved values.</p></section>
   </div>
-  <button id="fixture-change-indicator" type="button" disabled>Exact voice change observed</button>
   <fieldset aria-label="Output profile settings">
     <div class="delivery-field-grid">
       <label class="span-2"><span class="field-label">Profile name</span>
@@ -56,13 +55,15 @@
       <label><span class="field-label">Language / locale</span>
         <input id="fixture-explicit-locale" aria-label="Language / locale" value="en" maxlength="64">
       </label>
-      <label><span class="field-label">Voice take</span>
-        <select id="fixture-explicit-voice" aria-label="Voice take">
-          <option value="">Unbound / single transcript only</option>
-          <option value="source">Parent timing fixture · 6/1s</option>
-          <option value="locale">Localized timing fixture · 12/1s</option>
-        </select>
-      </label>
+      <div id="fixture-voice-control">
+        <label><span class="field-label">Voice take</span>
+          <select id="fixture-explicit-voice" aria-label="Voice take">
+            <option value="">Unbound / single transcript only</option>
+            <option value="source">Parent timing fixture · 6/1s</option>
+            <option value="locale">Localized timing fixture · 12/1s</option>
+          </select>
+        </label>
+      </div>
       <label><input id="fixture-lock" type="checkbox" checked>
         <span><strong>Lock source timing</strong><small>Reject changed measured VO duration instead of silently stretching it.</small></span>
       </label>

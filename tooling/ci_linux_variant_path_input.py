@@ -14,8 +14,8 @@ from ci_linux_webkit_atspi_keyboard_fixture import admission, drain, locate_titl
 from ci_linux_webkit_editable_matrix import enable_session, record, serve
 from linux_first_use_accessible import AtspiBridge, DiskJournal, walk
 from observe_installed_variant import (
-    bind_keyboard_focus, observe_keyboard_text, profile_editor_matches, profile_index_match,
-    read_x11_focus, require, select_voice_option,
+    VOICE_ROSTER, bind_keyboard_focus, observe_keyboard_text, profile_editor_matches,
+    profile_index_match, read_x11_focus, require, select_voice_option,
 )
 
 FIXTURE_TITLE = "Motionwright AT-SPI Widget Matrix"
@@ -25,18 +25,6 @@ VALUE = "/home/runner/work/_temp/localized-variant-desktop/session/fixtures/pare
 CASES = ("controlled", "clamped", "blurred")
 PROFILE_MARKUP = "profile-markup"
 PROFILE_CONTROLS = "profile-controls"
-CONTROL_FIXTURE_SCRIPT = """
-const voice = document.getElementById("fixture-explicit-voice");
-const indicator = document.getElementById("fixture-change-indicator");
-let changes = 0;
-let admittedValue = "";
-voice.addEventListener("change", () => {
-  changes += 1;
-  if (changes === 1 && voice.value === "locale") admittedValue = "locale";
-  voice.value = admittedValue;
-  indicator.disabled = changes !== 1 || admittedValue !== "locale";
-});
-"""
 
 
 class FocusLost(ValueError):
@@ -82,12 +70,12 @@ def classify_label(value, expected):
     return "different"
 
 
-def profile_markup(child, state, *, confirm_controls=False):
+def profile_markup(child, output, state, *, confirm_controls=False):
     import gi
 
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi, GLib
-    from linux_first_use_accessible import unique
+    from linux_first_use_accessible import NotReady, unique
     from linux_installed_aac31 import ReviewBridge, wait_for
 
     xid = fixture_window(child)
@@ -96,8 +84,8 @@ def profile_markup(child, state, *, confirm_controls=False):
     bridge = ReviewBridge(Atspi, deadline=time.monotonic() + 25, glib=GLib)
     bridge.roles.update({Atspi.Role.CHECK_BOX: "check box", Atspi.Role.COMBO_BOX: "combo box",
                          Atspi.Role.LIST: "list", Atspi.Role.PARAGRAPH: "text"})
-    binding = xdotool("getwindowpid", str(xid))
-    require(child.poll() is None and binding == str(child.pid), "The synthetic window owner changed")
+    window_pid = xdotool("getwindowpid", str(xid))
+    require(child.poll() is None and window_pid == str(child.pid), "The synthetic window owner changed")
     def attached_panel():
         app = unique([node for node in bridge.applications() if bridge.pid(node) == child.pid], "FIXTURE_APP")
         section = unique([item for item in walk(bridge, app) if item.name == "Delivery profiles"
@@ -106,11 +94,18 @@ def profile_markup(child, state, *, confirm_controls=False):
 
     app, section = wait_for(bridge, attached_panel, seconds=7)
     require(bridge.owner_pid(section.node) == child.pid, "The synthetic panel owner changed")
-    scoped = walk(bridge, section.node)
 
     if confirm_controls:
+        def fixture_indicator():
+            return unique([item for item in walk(bridge, section.node)
+                           if (item.role, item.name) == ("button", "Exact voice change observed")],
+                          "REACT_VOICE_FIXTURE_READY")
+
+        wait_for(bridge, fixture_indicator, seconds=5)
+        scoped = walk(bridge, section.node)
+        binding = {"window": hex(xid), "pid": child.pid}
         def guard(item):
-            require(child.poll() is None and xdotool("getwindowpid", str(xid)) == binding
+            require(child.poll() is None and xdotool("getwindowpid", str(xid)) == window_pid
                     and bridge.pid(app) == child.pid and bridge.owner_pid(item.node) == child.pid,
                     "The fixture action scope changed")
 
@@ -136,11 +131,16 @@ def profile_markup(child, state, *, confirm_controls=False):
         indicator = control("button", "Exact voice change observed")
         require("enabled" not in indicator.states, "The synthetic voice changed before the action")
 
-        def mark_intent():
-            state["selection_requested"] = True
+        journal = DiskJournal(output)
+        try:
+            def mark_intent():
+                journal.put("synthetic-voice-intent", {"method": "typeahead", "automatic_retry": False})
+                state["selection_requested"] = True
 
-        select_voice_option(bridge, voice, "Localized timing fixture · 12/1s", child.pid,
-                            guard, mark_intent)
+            select_voice_option(bridge, voice, VOICE_ROSTER[1], VOICE_ROSTER[2], binding,
+                                guard, journal, mark_intent)
+        finally:
+            journal.close()
 
         def change_observed():
             current = bridge.refresh_view(indicator.node)
@@ -148,7 +148,6 @@ def profile_markup(child, state, *, confirm_controls=False):
             require((current.role, current.name) == ("button", "Exact voice change observed"),
                     "The synthetic change indicator differs")
             if not {"enabled", "sensitive"} <= current.states:
-                from linux_first_use_accessible import NotReady
                 raise NotReady("SYNTHETIC_VOICE_CHANGE_PENDING")
             return True
 
@@ -157,6 +156,7 @@ def profile_markup(child, state, *, confirm_controls=False):
         state["status"] = "PROFILE_CONTROLS_VERIFIED"
         return
 
+    scoped = walk(bridge, section.node)
     expected = {
         "fixture-name": ("entry", {"Profile name"}),
         "fixture-width": ("entry", {"Width"}),
@@ -228,7 +228,7 @@ def profile_markup(child, state, *, confirm_controls=False):
                                               for node in linked for value in labels(node)}),
         }
 
-    require(child.poll() is None and xdotool("getwindowpid", str(xid)) == binding
+    require(child.poll() is None and xdotool("getwindowpid", str(xid)) == window_pid
             and bridge.pid(app) == child.pid, "The synthetic window no longer belongs to the fixture")
     state["controls"] = summaries
     state["missing"] = sorted(set(expected) - set(summaries))
@@ -305,6 +305,17 @@ def sample(mode, child, output, state):
         journal.close()
 
 
+def fixture_bundle(scope):
+    bundle = scope / "controlled-input.js"
+    require(bundle == bundle.resolve(strict=True) and bundle.is_file(), "Fixture bundle is unavailable")
+    with bundle.open("rb") as stream:
+        raw = stream.read(1_048_577)
+    require(0 < len(raw) <= 1_048_576, "The controlled fixture bundle exceeds its limit")
+    text = raw.decode("utf-8")
+    require("</script" not in text.lower(), "The fixture script cannot be embedded")
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=(*CASES, PROFILE_MARKUP, PROFILE_CONTROLS), required=True)
@@ -326,15 +337,11 @@ def main():
             if args.case == PROFILE_CONTROLS:
                 document = document.replace("style-src 'unsafe-inline'",
                                             "style-src 'unsafe-inline'; script-src 'unsafe-inline'", 1)
-                document = document.replace("</html>", f"<script>{CONTROL_FIXTURE_SCRIPT}</script></html>", 1)
+                bundle = fixture_bundle(scope)
+                document = document.replace("</html>", f"<script>{bundle}</script></html>", 1)
             serve(ready, html=document)
             return 0
-        bundle = scope / "controlled-input.js"
-        require(bundle == bundle.resolve(strict=True) and bundle.is_file(), "Fixture bundle is unavailable")
-        with bundle.open("rb") as stream:
-            raw = stream.read(1_048_577)
-        require(0 < len(raw) <= 1_048_576, "The controlled fixture bundle exceeds its limit")
-        serve(ready, html=fixture_html(raw.decode("utf-8"), args.case))
+        serve(ready, html=fixture_html(fixture_bundle(scope), args.case))
         return 0
 
     require(not list(args.directory.iterdir()), "Expected a fresh isolated fixture directory")
@@ -356,7 +363,7 @@ def main():
             if args.case in {PROFILE_MARKUP, PROFILE_CONTROLS}:
                 state["schema"] = "motionwright.synthetic-delivery-profile-markup/1"
                 state["stage"] = "accessibility"
-                profile_markup(child, state, confirm_controls=args.case == PROFILE_CONTROLS)
+                profile_markup(child, args.directory, state, confirm_controls=args.case == PROFILE_CONTROLS)
             else:
                 sample(args.case, child, args.directory, state)
         except Exception as error:

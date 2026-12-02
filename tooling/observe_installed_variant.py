@@ -25,13 +25,14 @@ else:
     from linux_installed_variant_oracle import verify_variant_readback
     from observe_installed_branch_comparison import require, sqlite_state
 
-SOURCE = "533945d81d92fef1a09b9afb7b954c874dfa0856"
-BINARY_SHA = "a7b58f8953afe4b5e0cdd9591b166df6b93b0b0d637b3c98a1e8f5c1c37d3e1b"
-BINARY_BYTES = 90_703_368
+SOURCE = "4fb268dae8b1f38f5639d9e3976b553b134af3a3"
+BINARY_SHA = "6a6990173dd1d5c59bb01863fff23ace277a63d76a9783e2cb63019190391a6f"
+BINARY_BYTES = 90_752_416
 APP_RUN_SHA = "a72802cda52048606985d52d68d4888f0f1d03a5284ccc76bc185bec4e500940"
 TITLE = "Motion study"
 PARENT = "Parent timing fixture"
 LOCALE = "Localized timing fixture"
+VOICE_ROSTER = ("Unbound / single transcript only", PARENT + " · 6/1s", LOCALE + " · 12/1s")
 FIT_CONFLICT = "cannot keep source timing when measured voice duration changes"
 REVIEW_CODE = "LOCALIZED VOICE DURATION CHANGED"
 FIELD_RECORD_KEYS = {
@@ -192,32 +193,69 @@ def profile_index_match(bridge, listing, expected, guard):
     return buttons[match]
 
 
-def select_voice_option(bridge, control, want, pid, guard, mark_intent):
-    from linux_first_use_accessible import unique, walk
+def voice_typeahead_key(roster, previous, target):
+    require(tuple(roster) == VOICE_ROSTER and previous in VOICE_ROSTER and previous != target
+            and target in VOICE_ROSTER[1:], "The exact voice roster, prior selection or destination differs")
+    key = target[0].lower()
+    require([option for option in roster if option.lower().startswith(key)] == [target],
+            "The voice selection key does not identify one option")
+    return key
+
+
+def select_voice_option(bridge, control, previous, target, binding, guard, journal, mark_intent):
+    from linux_first_use_accessible import NotReady, unique, walk
+    from linux_installed_aac31 import wait_for
 
     candidates = []
     for item in walk(bridge, control.node):
         if "Selection" not in bridge.call(item.node.get_interfaces):
             continue
         rows = bridge.children(item.node)
-        if not 0 < len(rows) <= 6:
-            continue
-        roster = [bridge.call(row.get_name) for row in rows]
-        if roster.count(want) == 1:
-            candidates.append((item, rows, roster.index(want)))
-    owner, rows, index = unique(candidates, "PRECISE_VOICE_TAKE_SELECTION")
-    guard(owner)
-    require(bridge.owner_pid(rows[index]) == pid, "The voice option belongs to another window")
-    mark_intent()
+        if len(rows) == len(VOICE_ROSTER) and tuple(bridge.call(row.get_name) for row in rows) == VOICE_ROSTER:
+            candidates.append((item, rows))
+    owner, rows = unique(candidates, "PRECISE_VOICE_TAKE_SELECTION")
+    pid = binding["pid"]
+    require(all(bridge.owner_pid(row) == pid for row in rows), "The voice roster owner differs")
     selection = bridge.api.Selection
-    require(bridge.call(selection.select_child, owner.node, index) is True,
-            "Voice take selection was not acknowledged")
-    guard(owner)
-    require(bridge.call(selection.get_n_selected_children, owner.node) == 1,
-            "Voice take selection did not become unique")
-    selected = bridge.call(selection.get_selected_child, owner.node, 0)
-    require(selected is not None and bridge.owner_pid(selected) == pid
-            and bridge.call(selected.get_name) == want, "The voice take did not round-trip")
+
+    def read_selected():
+        guard(owner)
+        if bridge.call(selection.get_n_selected_children, owner.node) != 1:
+            raise NotReady("VOICE_SELECTION_NOT_UNIQUE")
+        selected = bridge.call(selection.get_selected_child, owner.node, 0)
+        require(selected is not None and bridge.owner_pid(selected) == pid, "The selected voice owner differs")
+        return bridge.call(selected.get_name)
+
+    def focused():
+        guard(control)
+        current = bridge.refresh_view(control.node)
+        require((current.role, current.name) == ("combo box", "Voice take")
+                and {"visible", "enabled", "sensitive"} <= current.states
+                and "defunct" not in current.states
+                and read_x11_focus() == int(binding["window"], 16)
+                and bridge.call(control.node.get_state_set).contains(bridge.api.StateType.FOCUSED),
+                "The exact voice control is no longer focused")
+
+    bind_keyboard_focus(binding, lambda: guard(control), journal, "voice-selection")
+    require(bridge.focus_title(control.node), "The exact voice control could not be focused")
+    focused()
+    actual = read_selected()
+    require(actual == previous, "The voice selection does not match its exact prior value")
+    current_rows = bridge.children(owner.node)
+    require(current_rows == rows, "The voice roster changed before selecting")
+    key = voice_typeahead_key([bridge.call(row.get_name) for row in current_rows], actual, target)
+    focused()
+    mark_intent()
+    # A user-driven type-ahead key dispatches the select's change event.
+    subprocess.run(["xdotool", "key", "--clearmodifiers", key], check=True, timeout=3)
+
+    def observed():
+        focused()
+        if read_selected() != target:
+            raise NotReady("EXACT_VOICE_SELECTION_NOT_OBSERVED")
+        focused()
+
+    wait_for(bridge, observed, seconds=4)
 
 
 def worker(stage, binding, journal_dir, fixture_dir, inputs):
@@ -293,11 +331,13 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
 
     def select_voice(name, panel):
         control = bring_into_view(bridge, binding, view("Voice take", panel))
-        want = name + (" · 6/1s" if name == PARENT else " · 12/1s")
+        previous, target = VOICE_ROSTER[:2] if name == PARENT else VOICE_ROSTER[1:]
         def mark_intent():
-            journal.put("voice-selection-intent", {"binding": binding, "take": name, "automatic_retry": False})
-        select_voice_option(bridge, control, want, binding["pid"],
-                            lambda item: same_window(bridge, binding, item), mark_intent)
+            journal.put("voice-selection-intent", {
+                "binding": binding, "take": name, "method": "typeahead", "automatic_retry": False,
+            })
+        select_voice_option(bridge, control, previous, target, binding,
+                            lambda item: same_window(bridge, binding, item), journal, mark_intent)
         journal.put("voice-selection-observed", {"binding": binding, "selected_once": True})
 
     def checkbox(labels, checked, step=None, *, panel, region=None, index=None):
