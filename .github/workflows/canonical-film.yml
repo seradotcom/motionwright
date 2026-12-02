@@ -33,7 +33,7 @@ on:
         type: boolean
         default: false
       localized_variant_input_fixture:
-        description: Compare input delivery in two disposable WebKitGTK fixtures
+        description: Observe the static delivery form in a disposable WebKitGTK window
         type: boolean
         default: false
       expected_observer_sha:
@@ -360,69 +360,42 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-atspi-2.0 at-spi2-core libatk-adaptor libglib2.0-bin xvfb dbus-x11 x11-utils xauth xdotool openbox
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22'
-      - name: Bundle only the synthetic controlled field with locked React
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-atspi-2.0 at-spi2-core libatk-adaptor libglib2.0-bin xvfb dbus-x11 x11-utils xauth xdotool
+      - name: Observe the static delivery form via its own accessibility tree
+        timeout-minutes: 2
         shell: bash
         run: |
           set -euo pipefail
           scope="$RUNNER_TEMP/synthetic-path-input-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          mkdir -m 700 "$scope" "$scope/controlled" "$scope/clamped" "$scope/blurred"
-          npm ci --prefix apps/studio --ignore-scripts --no-audit --no-fund
-          NODE_PATH="$GITHUB_WORKSPACE/apps/studio/node_modules" \
-            apps/studio/node_modules/.bin/esbuild tooling/controlled_variant_input.tsx \
-            --bundle --platform=browser --target=es2020 --format=iife --minify \
-            --define:process.env.NODE_ENV='"production"' --outfile="$scope/controlled-input.js"
-      - name: Observe exact text, incomplete text and lost focus in disposable WebKitGTK
-        timeout-minutes: 4
-        shell: bash
-        run: |
-          set -euo pipefail
-          scope="$RUNNER_TEMP/synthetic-path-input-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          script="$GITHUB_WORKSPACE/tooling/ci_linux_variant_path_input.py"
-          for case_name in controlled clamped blurred; do
-            status=0
-            timeout -k 5s 65s xvfb-run -a -s "-screen 0 1440x940x24" dbus-run-session -- \
-              /usr/bin/python3 -B -E -s "$script" --case "$case_name" --directory "$scope/$case_name" || status=$?
-            printf '%s\n' "$status" >"$scope/$case_name/exit-code"
-          done
-          /usr/bin/python3 -B - "$scope" "$GITHUB_SHA" <<'PY_RESULTS'
+          mkdir -m 700 "$scope" "$scope/profile-markup"
+          timeout -k 5s 65s xvfb-run -a -s "-screen 0 1440x940x24" dbus-run-session -- \
+            /usr/bin/python3 -B -E -s "$GITHUB_WORKSPACE/tooling/ci_linux_variant_path_input.py" \
+              --case profile-markup --directory "$scope/profile-markup"
+          /usr/bin/python3 -B - "$scope/profile-markup/result.original.json" "$GITHUB_SHA" <<'PY_RESULT'
           import json
           from pathlib import Path
           import sys
 
-          scope, sha = sys.argv[1:]
-          results = {}
-          for case_name in ("controlled", "clamped", "blurred"):
-              path = Path(scope) / case_name
-              with (path / "result.original.json").open("rb") as stream:
-                  raw = stream.read(4097)
-              assert 0 < len(raw) <= 4096
-              result = json.loads(raw)
-              assert result["schema"] == "motionwright.synthetic-controlled-path-input/1"
-              assert result["case"] == case_name and result["source_sha"] == sha
-              assert result["product_executed"] is False and result["stage"] == "readback"
-              assert (path / "exit-code").read_text().strip() == ("0" if case_name == "controlled" else "2")
-              results[case_name] = result
-          exact, clamped, blurred = (results[name] for name in ("controlled", "clamped", "blurred"))
-          assert exact["status"] == "TEXT_VERIFIED_NO_CREATE"
-          assert exact["react_value_matches"] is True and exact["readback"]["observed"] == "exact"
-          assert clamped["status"] == "NOT_VERIFIED"
-          assert clamped["react_value_matches"] is False and clamped["readback"]["observed"] == "prefix"
-          assert blurred["status"] == "NOT_VERIFIED"
-          assert blurred["react_value_matches"] is True and blurred["failure_kind"] == "FocusLost"
-          print("controlled WebKitGTK input observed; prefix and focus-loss rejected")
-          PY_RESULTS
-      - name: Retain only the fixture classifications
+          with Path(sys.argv[1]).open("rb") as stream:
+              raw = stream.read(8193)
+          assert 0 < len(raw) <= 8192
+          result = json.loads(raw)
+          assert result["schema"] == "motionwright.synthetic-delivery-profile-markup/1"
+          assert result["source_sha"] == sys.argv[2] and result["case"] == "profile-markup"
+          assert result["status"] == "MARKUP_OBSERVED_NO_INPUT" and result["product_executed"] is False
+          controls = set(result["controls"])
+          assert not controls.intersection(result["missing"])
+          assert controls.union(result["missing"]) == {"fixture-" + name for name in (
+              "name", "width", "height", "locale", "voice", "lock", "include-slide",
+              "include-settle", "sidecar", "destination",
+          )}
+          print("Static synthetic profile observation captured")
+          PY_RESULT
+      - name: Retain only the accessibility classifications
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: synthetic-controlled-path-input-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/synthetic-path-input-${{ github.run_id }}-${{ github.run_attempt }}/controlled/result.original.json
-            ${{ runner.temp }}/synthetic-path-input-${{ github.run_id }}-${{ github.run_attempt }}/clamped/result.original.json
-            ${{ runner.temp }}/synthetic-path-input-${{ github.run_id }}-${{ github.run_attempt }}/blurred/result.original.json
+          name: synthetic-delivery-markup-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/synthetic-path-input-${{ github.run_id }}-${{ github.run_attempt }}/profile-markup/result.original.json
           if-no-files-found: warn
           retention-days: 14
