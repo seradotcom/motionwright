@@ -123,7 +123,7 @@ import {
 import { editorialTimeForMasterMedia, programMasterAtPlayhead, type ProgramAvEvidence } from "./programMaster";
 import { resolveSceneRenderReceipt } from "./renderReceipt";
 import WorkflowWorkspace from "./WorkflowWorkspace";
-import { RichAlternativesView, RichBriefView, RichNarrativeView } from "./CreativeWorkspaces";
+import { RichAlternativesView, RichBriefView, RichNarrativeView, visibleProposalSets } from "./CreativeWorkspaces";
 import { ChangesWorkspace, ReviewWorkspace } from "./HistoryWorkspaces";
 import type {
   Bootstrap,
@@ -698,7 +698,14 @@ export function PreviewSurface({
   );
 }
 
-function StoryboardSceneDetails({ scene, audio }: { scene: Scene; audio: Project["audio"] }) {
+function StoryboardSceneDetails({ scene, audio, proposalSets, onInspectAlternatives }: {
+  scene: Scene;
+  audio: Project["audio"];
+  proposalSets: Project["proposal_sets"];
+  onInspectAlternatives: () => void;
+}) {
+  const alternatives = useMemo(() => visibleProposalSets(proposalSets, scene)
+    .find(({ set }) => set.scope.kind !== "project"), [proposalSets, scene]);
   const cues = useMemo(() => {
     try {
       const end = addTimelineTime(scene.start, scene.duration);
@@ -735,6 +742,15 @@ function StoryboardSceneDetails({ scene, audio }: { scene: Scene; audio: Project
         <li key={node.id} className="story-detail-title"><strong>{node.name}</strong><span>{node.kind}</span></li>,
       )}</ul> : <p>No authored Canvas objects in this scene.</p>}
     </div>
+    {alternatives && <div>
+      <h3>Alternatives</h3>
+      <ul>{alternatives.set.proposals.map(proposal =>
+        <li className="story-detail-title" key={proposal.id}>
+          <strong>{proposal.title}</strong>
+          {alternatives.set.selected === proposal.id && <span>Selected for review</span>}
+        </li>)}</ul>
+      <button type="button" className="button compact" onClick={onInspectAlternatives}>Inspect scene alternatives</button>
+    </div>}
   </section>;
 }
 
@@ -745,6 +761,7 @@ function StoryboardView({
   rate,
   mode,
   onEditTiming,
+  onInspectAlternatives,
   profile,
   orderChanges,
 }: {
@@ -754,6 +771,7 @@ function StoryboardView({
   rate: RationalTime;
   mode: TimecodeMode;
   onEditTiming: () => void;
+  onInspectAlternatives: () => void;
   profile: Project["deliverables"][number] | null;
   orderChanges: readonly SceneOrderChange[];
 }) {
@@ -808,7 +826,8 @@ function StoryboardView({
                 </div>
               </div>
             </button>
-            {scene.id === selectedSceneId && <StoryboardSceneDetails scene={scene} audio={project.audio} />}
+            {scene.id === selectedSceneId && <StoryboardSceneDetails scene={scene} audio={project.audio}
+              proposalSets={project.proposal_sets} onInspectAlternatives={onInspectAlternatives} />}
           </Fragment>;
         })}
       </div>
@@ -2406,6 +2425,7 @@ export default function App() {
           request={timelineEditorRequest} onRequestHandled={consumeTimelineEditorRequest}/>
           : <StoryboardView project={project} selectedSceneId={selectedSceneId} onSelect={selectScene} profile={selectedProfile}
             rate={timebaseRate} mode={displayMode} onEditTiming={()=>setBeatTimelineOpen(true)}
+            onInspectAlternatives={() => setWorkspace("Alternatives")}
             orderChanges={orderImpact?.scope === timelineSelectionScope(project) && orderImpact.revision === project.revision ? orderImpact.changes : []} />;
       case "Production":
         return <ProductionDesignWorkspace timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest} project={project} scene={selectedScene} commit={commit} commitCamera={commitCamera}
