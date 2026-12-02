@@ -1,6 +1,7 @@
 //! Original master recovery for local reading. A durable receipt is only a
 //! selector: the existing coordinator reconstructs its complete current proof.
 use super::*;
+use crate::production::SavedMasterTechnicalReadback;
 impl ProductionCoordinator {
     /// Reuses current receipt/source/media reconstruction, without dispatch,
     /// staging, measurement, history changes or restoring an export permission.
