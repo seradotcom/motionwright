@@ -290,6 +290,12 @@ def profile_index_match(bridge, listing, expected, guard):
     return buttons[match]
 
 
+def checkbox_action(actions, checked):
+    verb = "check" if checked else "uncheck"
+    require(tuple(actions) == (verb,), "The checkbox does not expose one action in the required direction")
+    return verb
+
+
 def voice_typeahead_key(roster, previous, target):
     require(tuple(roster) == VOICE_ROSTER and previous in VOICE_ROSTER and previous != target
             and target in VOICE_ROSTER[1:], "The exact voice roster, prior selection or destination differs")
@@ -469,16 +475,21 @@ def worker(stage, binding, journal_dir, fixture_dir, inputs):
         if state.contains(Atspi.StateType.CHECKED) == checked:
             return
         require(step is not None, "Source timing was not locked at the initial save")
-        actions = [i for i, name in enumerate(bridge.actions(current.node))
-                   if name.casefold() in {"click", "press", "activate"}]
-        require(len(actions) == 1, "The checkbox does not offer a unique standard action")
-        journal.put(step + "-intent", {"binding": binding, "automatic_retry": False})
-        require(bridge.invoke(current.node, actions[0]) is True, "The checkbox was not acknowledged")
-        current = bridge.refresh_view(current.node)
-        guard_control(current, scope)
-        require(current.name in labels and current.role == "check box" and "defunct" not in current.states
-                and bridge.call(current.node.get_state_set).contains(Atspi.StateType.CHECKED) == checked,
-                "The checkbox selection did not round-trip")
+        verb = checkbox_action(bridge.actions(current.node), checked)
+        journal.put(step + "-intent", {"binding": binding, "action": verb, "automatic_retry": False})
+        require(bridge.invoke(current.node, 0) is True, "The checkbox was not acknowledged")
+        journal.put(step + "-acknowledged", {"binding": binding, "action": verb})
+
+        def observed():
+            latest = bridge.refresh_view(current.node)
+            guard_control(latest, scope)
+            require(latest.name in labels and latest.role == "check box" and "defunct" not in latest.states,
+                    "The checkbox changed during readback")
+            if bridge.call(latest.node.get_state_set).contains(Atspi.StateType.CHECKED) != checked:
+                raise ui.NotReady("EXACT_CHECKBOX_STATE_NOT_OBSERVED")
+
+        wait_for(bridge, observed, seconds=3)
+        journal.put(step + "-observed", {"binding": binding, "checked": checked})
 
     def timed_cue(start, end, text):
         fill("New transcript start", start)

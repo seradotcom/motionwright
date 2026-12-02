@@ -258,6 +258,17 @@ class InstalledVariantObserverTests(unittest.TestCase):
             observer.bounded_profile_views(bridge, root, 24)
         root.get_child_at_index.assert_not_called()
 
+    def test_checkbox_accepts_only_the_unique_verb_for_the_requested_direction(self):
+        self.assertEqual(observer.checkbox_action(["check"], True), "check")
+        self.assertEqual(observer.checkbox_action(["uncheck"], False), "uncheck")
+        for actions, checked in (
+            (["uncheck"], True), (["check"], False), (["press"], True),
+            (["check", "uncheck"], True), (["check", "check"], True), ([], False),
+        ):
+            with self.subTest(actions=actions, checked=checked):
+                with self.assertRaisesRegex(ValueError, "direction"):
+                    observer.checkbox_action(actions, checked)
+
     def test_cli_has_one_closed_synthetic_stage_roster(self):
         self.assertEqual(len(observer.STAGES), len(set(observer.STAGES)))
         self.assertEqual(observer.STAGES[-5:],
