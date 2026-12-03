@@ -2544,16 +2544,27 @@ async fn start_blender_lit_still(
         let original = admitted.clone();
         let service = state.service.clone();
         let image_measure = measured.clone();
-        let image = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-            original.import_image(&service, &image_measure)
+        let adoption_owner = owner.worker_owner();
+        let image = desktop_owner::spawn_blocking(adoption_owner.clone(), move || {
+            original.import_image(&service, &image_measure, || {
+                adoption_owner
+                    .phase()
+                    .map_err(|_| std::io::ErrorKind::PermissionDenied.into())
+            })
         })
         .await
         .map_err(|_| "The original Blender image import is unconfirmed.".to_string())??;
         owner.begin_phase()?;
         let original = admitted.clone();
         let service = state.service.clone();
-        desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-            original.import_source(&service, &measured, &image)
+        let adoption_owner = owner.worker_owner();
+        desktop_owner::spawn_blocking(adoption_owner.clone(), move || {
+            original.retain_adoption_checkpoint(&service, &measured, &image)?;
+            original.import_source(&service, &measured, &image, || {
+                adoption_owner
+                    .phase()
+                    .map_err(|_| std::io::ErrorKind::PermissionDenied.into())
+            })
         })
         .await
         .map_err(|_| "The original Blender editable-source import is unconfirmed.".to_string())?

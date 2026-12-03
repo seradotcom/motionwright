@@ -193,6 +193,28 @@ impl StudioService {
         )
     }
 
+    /// Adopt an independently verified file with fresh authority for publication.
+    /// The exact descriptor and revision are checked before acquiring the permit.
+    /// A known replay only reads the original receipt and matching source.
+    pub fn import_file_verified_checked<P>(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        request_id: &str,
+        (source, descriptor): (&Path, &BlobDescriptor),
+        intent: FileImportIntent,
+        admit_publication: impl FnOnce() -> std::io::Result<P>,
+    ) -> Result<ApplyOutcome> {
+        self.import_source_with_identity(
+            project_id,
+            expected,
+            request_id,
+            (ImportSource::File(source), Some(descriptor)),
+            intent,
+            admit_publication,
+        )
+    }
+
     pub(crate) fn import_file_with_identity(
         &self,
         project_id: Uuid,
@@ -763,6 +785,70 @@ mod verified_source_tests {
             .unwrap();
         assert!(observed.replayed);
         assert_eq!(observed.project, imported.project);
+    }
+
+    #[test]
+    fn verified_asset_requires_fresh_authority_before_publication() {
+        let (root, service, project) = fixture();
+        let bytes = b"original verified before the owner closed";
+        let path = source(root.path(), bytes);
+        let descriptor = descriptor(bytes);
+        let intent = asset_intent();
+        let before = state(&service, project.id);
+        let wrong_descriptor = BlobDescriptor {
+            size_bytes: descriptor.size_bytes + 1,
+            ..descriptor.clone()
+        };
+        let result = service.import_file_verified_checked(
+            project.id,
+            &project.stamp(),
+            "wrong-descriptor-before-authority",
+            (&path, &wrong_descriptor),
+            intent.clone(),
+            || -> std::io::Result<()> {
+                panic!("a mismatched original cannot acquire publication authority")
+            },
+        );
+        assert!(
+            matches!(result, Err(StorageError::Domain(DomainError::Invalid(message)))
+                if message.contains("expected SHA-256 or byte count"))
+        );
+        let refused = service.import_file_verified_checked(
+            project.id,
+            &project.stamp(),
+            "verified-import-after-owner-retired",
+            (&path, &descriptor),
+            intent.clone(),
+            || Err::<(), _>(std::io::ErrorKind::PermissionDenied.into()),
+        );
+        assert!(matches!(
+            refused,
+            Err(StorageError::Io(error)) if error.kind() == std::io::ErrorKind::PermissionDenied
+        ));
+        no_published_blob(&service, &descriptor);
+        assert_eq!(state(&service, project.id), before);
+        assert!(
+            service
+                .recover_file_import(
+                    project.id,
+                    &project.stamp(),
+                    "verified-import-after-owner-retired",
+                    &intent,
+                )
+                .unwrap()
+                .is_none()
+        );
+        let imported = service
+            .import_file_verified_checked(
+                project.id,
+                &project.stamp(),
+                "verified-import-with-active-owner",
+                (&path, &descriptor),
+                intent,
+                || Ok(()),
+            )
+            .unwrap();
+        assert_eq!(imported.project.revision, project.revision + 1);
     }
 
     #[test]

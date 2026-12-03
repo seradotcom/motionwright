@@ -12,7 +12,7 @@ use motionwright_native::production::{
     ProductionReceiptCustody, build_blender_lit_still_plan,
 };
 use motionwright_service::{
-    BlobDescriptor, FileImportIntent, ProductionReceiptInput, StudioService,
+    BlobDescriptor, FileImportIntent, ProductionReceipt, ProductionReceiptInput, StudioService,
 };
 use semwright_native_sdk::Error as NativeError;
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 const COMMAND: &str = "motionwright.blender.desktop-lit-still";
 const INTENT: &str = "motionwright.blender.desktop-lit-intent/1";
+const ADOPTION_COMMAND: &str = "motionwright.blender.desktop-lit-still.adoption";
 const PROFILE: &str = "planar-project-cycles-lit-still-v1";
 const UNCONFIRMED: &str =
     "Read the original Blender still operation; its effects cannot be repeated automatically.";
@@ -114,6 +115,16 @@ pub struct SavedAssets {
     pub width: u32,
     pub height: u32,
 }
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdoptionCheckpoint {
+    dispatch_receipt_id: Uuid,
+    image: AssetBinding,
+    editable_file: BlenderLitArtifact,
+    width: u32,
+    height: u32,
+}
+
 #[derive(Debug, Serialize)]
 pub struct AttemptView {
     pub schema: &'static str,
@@ -461,10 +472,11 @@ impl AdmittedStill {
             height: plan.source.camera.resolution[1],
         })
     }
-    pub fn import_image(
+    pub fn import_image<P>(
         &self,
         service: &StudioService,
         measured: &MeasuredStill,
+        admit_publication: impl FnOnce() -> std::io::Result<P>,
     ) -> Result<ImageAdoption, String> {
         self.root.check()?;
         if service.project(self.project.id).map_err(|_| UNCONFIRMED)? != self.project {
@@ -474,10 +486,17 @@ impl AdmittedStill {
             sha256: measured.image.sha256.clone(),
             size_bytes: measured.image.bytes,
         };
-        let saved = service.import_file_verified(self.project.id, &self.project.stamp(),
-            &format!("{}-image", self.request.request_id), self.root.path.join(&measured.image.relative_path), &descriptor,
-            FileImportIntent::Asset { name:"Blender lit original.png".into(), media_type:"image/png".into() })
-            .map_err(|_| "The original Blender image import is unconfirmed; inspect its existing receipt.")?.project;
+        let saved = service
+            .import_file_verified_checked(
+                self.project.id,
+                &self.project.stamp(),
+                &format!("{}-image", self.request.request_id),
+                (&self.root.path.join(&measured.image.relative_path), &descriptor),
+                image_import_intent(),
+                admit_publication,
+            )
+            .map_err(|_| "The original Blender image import is unconfirmed; inspect its existing receipt.")?
+            .project;
         let asset = saved
             .assets
             .iter()
@@ -497,11 +516,12 @@ impl AdmittedStill {
             image,
         })
     }
-    pub fn import_source(
+    pub fn import_source<P>(
         &self,
         service: &StudioService,
         measured: &MeasuredStill,
         image: &ImageAdoption,
+        admit_publication: impl FnOnce() -> std::io::Result<P>,
     ) -> Result<SavedAssets, String> {
         self.root.check()?;
         if service.project(self.project.id).map_err(|_| UNCONFIRMED)? != image.project {
@@ -512,13 +532,17 @@ impl AdmittedStill {
             sha256: file.sha256.clone(),
             size_bytes: file.bytes,
         };
-        let saved = service.import_file_verified(self.project.id, &image.project.stamp(),
-            &format!("{}-source", self.request.request_id), self.root.path.join(&file.relative_path), &descriptor,
-            FileImportIntent::NativeCapsuleSource { expected_sha256:None, spec:NativeCapsuleSourceSpec {
-                name:"Blender lit original.blend".into(), media_type:"application/x-blender".into(),
-                capsule_id:self.intent.capsule_id, scene_id:self.request.scene_id, label:"Blender lit original".into(),
-                editable_parameters:vec![], native_editor_hint:"Blender".into(),
-            }}).map_err(|_| "The original Blender source import is unconfirmed; inspect its existing receipt.")?.project;
+        let saved = service
+            .import_file_verified_checked(
+                self.project.id,
+                &image.project.stamp(),
+                &format!("{}-source", self.request.request_id),
+                (&self.root.path.join(&file.relative_path), &descriptor),
+                source_import_intent(&self.intent),
+                admit_publication,
+            )
+            .map_err(|_| "The original Blender source import is unconfirmed; inspect its existing receipt.")?
+            .project;
         let capsule = saved
             .production_design
             .capsules
@@ -542,6 +566,46 @@ impl AdmittedStill {
             height: measured.height,
         })
     }
+    pub fn retain_adoption_checkpoint(
+        &self,
+        service: &StudioService,
+        measured: &MeasuredStill,
+        image: &ImageAdoption,
+    ) -> Result<(), String> {
+        let request = key(&self.intent.request.fingerprint);
+        let receipts = service
+            .original_production_receipt_pair(self.project.id, &request)
+            .map_err(|_| UNCONFIRMED)?;
+        let [dispatch] = receipts.as_slice() else {
+            return Err(UNCONFIRMED.into());
+        };
+        if dispatch.stage != "dispatching"
+            || dispatch.payload != json!({"intent":self.intent})
+            || image.project.revision.checked_sub(1) != Some(self.project.revision)
+        {
+            return Err(UNCONFIRMED.into());
+        }
+        read_intent(dispatch)?;
+        let checkpoint = AdoptionCheckpoint {
+            dispatch_receipt_id: dispatch.id,
+            image: image.image.clone(),
+            editable_file: measured.source.file.clone(),
+            width: measured.width,
+            height: measured.height,
+        };
+        let mut input = self.input(
+            "completed",
+            serde_json::to_value(&checkpoint).map_err(|_| UNCONFIRMED)?,
+        )?;
+        input.command = ADOPTION_COMMAND.into();
+        input.request_id = adoption_key(&request);
+        input.request_sha256 = sha(&checkpoint)?;
+        service
+            .append_production_receipt(input)
+            .map_err(|_| UNCONFIRMED.into())
+            .map(|_| ())
+    }
+
     pub fn finish(
         &self,
         service: &StudioService,
@@ -588,7 +652,33 @@ impl AdmittedStill {
         }
     }
 }
-fn read_intent(receipt: &motionwright_service::ProductionReceipt) -> Result<Intent, String> {
+fn adoption_key(attempt_key: &str) -> String {
+    format!("{attempt_key}:adoption")
+}
+
+fn image_import_intent() -> FileImportIntent {
+    FileImportIntent::Asset {
+        name: "Blender lit original.png".into(),
+        media_type: "image/png".into(),
+    }
+}
+
+fn source_import_intent(intent: &Intent) -> FileImportIntent {
+    FileImportIntent::NativeCapsuleSource {
+        expected_sha256: None,
+        spec: NativeCapsuleSourceSpec {
+            name: "Blender lit original.blend".into(),
+            media_type: "application/x-blender".into(),
+            capsule_id: intent.capsule_id,
+            scene_id: intent.request.source.scene_id,
+            label: "Blender lit original".into(),
+            editable_parameters: vec![],
+            native_editor_hint: "Blender".into(),
+        },
+    }
+}
+
+fn read_intent(receipt: &ProductionReceipt) -> Result<Intent, String> {
     let intent: Intent =
         serde_json::from_value(receipt.payload.get("intent").cloned().ok_or(UNCONFIRMED)?)
             .map_err(|_| UNCONFIRMED)?;
@@ -609,6 +699,127 @@ fn read_intent(receipt: &motionwright_service::ProductionReceipt) -> Result<Inte
     }
     Ok(intent)
 }
+fn recover_adopted_original(
+    service: &StudioService,
+    current: &Project,
+    dispatch: &ProductionReceipt,
+    intent: &Intent,
+) -> Result<Option<(SavedAssets, Value, Uuid)>, String> {
+    let receipts = service
+        .original_production_receipt_pair(current.id, &adoption_key(&dispatch.request_id))
+        .map_err(|_| UNCONFIRMED)?;
+    let receipt = match receipts.as_slice() {
+        [] => return Ok(None),
+        [receipt] => receipt,
+        _ => return Err(UNCONFIRMED.into()),
+    };
+    let checkpoint: AdoptionCheckpoint =
+        serde_json::from_value(receipt.payload.clone()).map_err(|_| UNCONFIRMED)?;
+    if receipt.command != ADOPTION_COMMAND
+        || receipt.stage != "completed"
+        || receipt.generation != dispatch.generation
+        || receipt.revision != dispatch.revision
+        || receipt.request_sha256 != sha(&checkpoint)?
+        || checkpoint.dispatch_receipt_id != dispatch.id
+        || !service
+            .production_receipt_committed_before(current.id, dispatch.id, receipt.id)
+            .map_err(|_| UNCONFIRMED)?
+        || checkpoint.image.asset_id.is_nil()
+        || !is_sha(&checkpoint.image.sha256)
+        || !(24..=MAX_PNG).contains(&checkpoint.image.bytes)
+        || checkpoint.editable_file.relative_path != "lit-original.blend"
+        || !is_sha(&checkpoint.editable_file.sha256)
+        || !(1..=512 * 1024 * 1024).contains(&checkpoint.editable_file.bytes)
+        || !(1..=16_384).contains(&checkpoint.width)
+        || !(1..=16_384).contains(&checkpoint.height)
+    {
+        return Err(UNCONFIRMED.into());
+    }
+
+    let source_stamp = RevisionStamp {
+        generation: dispatch.generation,
+        revision: dispatch.revision,
+        resource: current.resource_key(),
+    };
+    let request_id = &intent.request.request_id;
+    let Some(image) = service
+        .recover_file_import(
+            current.id,
+            &source_stamp,
+            &format!("{request_id}-image"),
+            &image_import_intent(),
+        )
+        .map_err(|_| UNCONFIRMED)?
+    else {
+        return Ok(None);
+    };
+    if image.previous_revision != dispatch.revision
+        || image.project.revision.checked_sub(1) != Some(dispatch.revision)
+    {
+        return Err(UNCONFIRMED.into());
+    }
+    let Some(source) = service
+        .recover_file_import(
+            current.id,
+            &image.project.stamp(),
+            &format!("{request_id}-source"),
+            &source_import_intent(intent),
+        )
+        .map_err(|_| UNCONFIRMED)?
+    else {
+        return Ok(None);
+    };
+    if source.previous_revision != image.project.revision
+        || source.project.revision.checked_sub(1) != Some(image.project.revision)
+    {
+        return Err(UNCONFIRMED.into());
+    }
+    let events = service
+        .store()
+        .lock()
+        .event_records_since(current.id, dispatch.revision, 1)
+        .map_err(|_| UNCONFIRMED)?;
+    if !matches!(events.as_slice(), [event] if event.revision == image.project.revision
+        && matches!(&event.change, motionwright_domain::Change::AddAsset {asset}
+            if asset.id == checkpoint.image.asset_id && asset.media_type == "image/png"
+            && asset.content_sha256.as_deref() == Some(checkpoint.image.sha256.as_str())))
+    {
+        return Err(UNCONFIRMED.into());
+    }
+    let capsule = source
+        .project
+        .production_design
+        .capsules
+        .iter()
+        .find(|capsule| {
+            capsule.id == intent.capsule_id
+                && capsule.source_sha256 == checkpoint.editable_file.sha256
+        })
+        .ok_or(UNCONFIRMED)?;
+    let saved = SavedAssets {
+        expected_after: source.project.stamp(),
+        capsule_id: capsule.id,
+        image: checkpoint.image,
+        editable_source: AssetBinding {
+            asset_id: capsule.source_asset_id,
+            sha256: checkpoint.editable_file.sha256.clone(),
+            bytes: checkpoint.editable_file.bytes,
+        },
+        width: checkpoint.width,
+        height: checkpoint.height,
+    };
+    // Limit cold recovery to file bindings measured by the original Desktop
+    // run. The missing terminal supplies no diagnostic traces or visual review.
+    let native_outcome = json!({"Ok":{
+        "schema":"motionwright.blender.lit-still/1","profile":PROFILE,"phase":"create",
+        "project_json_sha256":intent.request.source_sha256,"native_render_invoked":true,
+        "native_render_file_measured":true,"visual_acceptance":false,"general_product_3d_authoring":false,
+        "image":{"relative_path":"lit-original.png","sha256":saved.image.sha256,"bytes":saved.image.bytes},
+        "saved_source":{"file":checkpoint.editable_file}
+    }});
+    Ok(Some((saved, native_outcome, receipt.id)))
+}
+
 pub fn read_attempt(
     service: &StudioService,
     request: &ReadRequest,
@@ -735,6 +946,26 @@ pub fn read_attempt(
             return Err(UNCONFIRMED.into());
         }
     }
+    let (state, saved_assets, native_outcome, receipt_id) = if !terminal
+        && let Some((saved, native, checkpoint)) =
+            recover_adopted_original(service, &current, dispatch, &intent)?
+    {
+        if service
+            .original_production_receipt_pair(current.id, &request.attempt_key)
+            .map_err(|_| UNCONFIRMED)?
+            != receipts
+        {
+            return Err(UNCONFIRMED.into());
+        }
+        ("completed", Some(saved), Some(native), checkpoint)
+    } else {
+        (
+            state,
+            saved_assets,
+            receipt.payload.get("native_outcome").cloned(),
+            receipt.id,
+        )
+    };
     let source_current = current.generation == intent.request.source.generation
         && build_blender_lit_still_plan(&current, request.source.scene_id)
             .ok()
@@ -753,10 +984,10 @@ pub fn read_attempt(
         fingerprint: intent.request.fingerprint,
         state: state.into(),
         source_current,
-        native_outcome: receipt.payload.get("native_outcome").cloned(),
+        native_outcome,
         saved_assets,
         journal: receipt.payload.get("journal").cloned(),
-        receipt_id: Some(receipt.id),
+        receipt_id: Some(receipt_id),
         automatic_retry: false,
         execution_grant_inherited: false,
         visual_acceptance: false,
@@ -1063,9 +1294,11 @@ mod tests {
     ) -> (AttemptView, SavedAssets) {
         let reply = synthetic_reply(f);
         let measured = original.measure(&reply).unwrap();
-        let image = original.import_image(&f.service, &measured).unwrap();
+        let image = original
+            .import_image(&f.service, &measured, || Ok(()))
+            .unwrap();
         let saved = original
-            .import_source(&f.service, &measured, &image)
+            .import_source(&f.service, &measured, &image, || Ok(()))
             .unwrap();
         assert_eq!(saved.expected_after.revision, f.project.revision + 2);
         let view = original.finish(
@@ -1173,6 +1406,100 @@ mod tests {
         }
     }
     #[test]
+    fn blender_lit_recovers_both_committed_imports_after_missing_terminal() {
+        let f = fixture();
+        let original = admitted(&f);
+        original.reserve(&f.service).unwrap();
+        let request_id = key(&original.intent.request.fingerprint);
+        let reply = synthetic_reply(&f);
+        let measured = original.measure(&reply).unwrap();
+        let image = original
+            .import_image(&f.service, &measured, || Ok(()))
+            .unwrap();
+        original
+            .retain_adoption_checkpoint(&f.service, &measured, &image)
+            .unwrap();
+        let pending = ReadRequest {
+            source: source(&image.project),
+            attempt_key: request_id.clone(),
+        };
+        assert_eq!(
+            read_attempt(&f.service, &pending).unwrap().unwrap().state,
+            "dispatching"
+        );
+        assert!(read_png(&f.service, &pending).is_err());
+        let refused = original.import_source(&f.service, &measured, &image, || {
+            Err::<(), _>(std::io::ErrorKind::PermissionDenied.into())
+        });
+        assert!(refused.is_err());
+        assert_eq!(f.service.project(f.project.id).unwrap(), image.project);
+        assert!(read_png(&f.service, &pending).is_err());
+        let saved = original
+            .import_source(&f.service, &measured, &image, || Ok(()))
+            .unwrap();
+        let project_id = f.project.id;
+        let later = f
+            .service
+            .apply(
+                project_id,
+                &saved.expected_after,
+                "later-editable-project",
+                &Change::AddScene {
+                    name: "Later scene".into(),
+                    objective: "Preserve this committed revision".into(),
+                    duration_seconds: 3,
+                },
+            )
+            .unwrap()
+            .project;
+        let negative_terminal = original.input("outcome_unknown", json!({
+            "intent":original.intent, "state":"outcome_unknown", "native_outcome":{"Err":{"outcome_known":false}}
+        })).unwrap();
+        let database = f._temp.path().join("lit.sqlite3");
+        let original_png = fs::read(f.connection.output_root.join("lit-original.png")).unwrap();
+        fs::remove_file(f.connection.output_root.join("lit-original.png")).unwrap();
+        fs::remove_file(f.connection.output_root.join("lit-original.blend")).unwrap();
+        drop(original);
+        drop(f.service);
+
+        let reopened = StudioService::open(database).unwrap();
+        let current = reopened.project(project_id).unwrap();
+        let before = reopened.production_receipt_watermark(project_id).unwrap();
+        let request = ReadRequest {
+            source: source(&current),
+            attempt_key: request_id,
+        };
+        let recovered = read_attempt(&reopened, &request).unwrap().unwrap();
+        assert_eq!(recovered.state, "completed");
+        assert_eq!(current, later);
+        assert!(!recovered.visual_acceptance);
+        let retained = recovered.saved_assets.unwrap();
+        assert_eq!(retained.expected_after, saved.expected_after);
+        assert_eq!(retained.image.asset_id, saved.image.asset_id);
+        assert_eq!(
+            retained.editable_source.asset_id,
+            saved.editable_source.asset_id
+        );
+        assert_eq!(
+            retained.editable_source.sha256,
+            saved.editable_source.sha256
+        );
+        assert_eq!(read_png(&reopened, &request).unwrap(), original_png);
+        assert_eq!(
+            before,
+            reopened.production_receipt_watermark(project_id).unwrap()
+        );
+        assert_eq!(current, reopened.project(project_id).unwrap());
+        reopened
+            .append_production_receipt(negative_terminal)
+            .unwrap();
+        let unknown = read_attempt(&reopened, &request).unwrap().unwrap();
+        assert_eq!(unknown.state, "outcome_unknown");
+        assert!(unknown.saved_assets.is_none());
+        assert!(read_png(&reopened, &request).is_err());
+    }
+
+    #[test]
     fn blender_lit_changed_source_bytes_fail_before_any_adoption_and_unknown_cannot_restart() {
         let f = fixture();
         let original = admitted(&f);
@@ -1184,7 +1511,11 @@ mod tests {
             b"changed original bytes",
         )
         .unwrap();
-        assert!(original.import_image(&f.service, &measured).is_err());
+        assert!(
+            original
+                .import_image(&f.service, &measured, || Ok(()))
+                .is_err()
+        );
         assert_eq!(f.project, f.service.project(f.project.id).unwrap());
         let error = NativeError::new(
             semwright_native_sdk::ErrorCode::BackendFailed,
