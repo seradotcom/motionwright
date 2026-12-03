@@ -5,6 +5,7 @@ import { fixtureProject } from "./fixture";
 import { isHistoricalCapture, validateCaptureRecord, validateCaptureRecords } from "./captureSource";
 import type { CaptureSourceRecord } from "./captureSource";
 import { capturePngRequest } from "./captureSourcePreview";
+import { inspectVariantContinuity } from "./variantContinuity";
 import type { Project } from "./types";
 
 const SCREEN="a".repeat(64),MANIFEST="b".repeat(64);
@@ -99,6 +100,53 @@ describe("first-party capture source registry",()=>{
       .rejects.toThrow(/capture provenance/);
     await expect(applyChange(admitted,{type:"remove_asset",asset_id:fixtureId}))
       .rejects.toThrow(/capture provenance/);
+  });
+  it("links exact retained captures in the delivery cut and flags historical claim versions", async () => {
+    const {project,record}=source();
+    const admitted=await applyChange(project,{type:"register_capture_source",record});
+    const sceneId=admitted.scenes[0].id;
+    const planned=await applyChange(admitted,{type:"set_production_plan",plan:{
+      objective:"Show the fixture interface",audience:"Reviewers",concept:"Ground the demonstration in the captured interface",
+      reference_constraints:[],exclusions:[],clock:{kind:"timeline"},approval:null,
+      shots:admitted.scenes.map(scene=>({
+        scene_id:scene.id,purpose:scene.objective,
+        claim_ids:scene.id===sceneId?[record.claim_id]:[],
+        asset_ids:scene.id===sceneId?[record.screenshot_asset_id]:[],
+        evidence_kind:scene.id===sceneId?"real_capture":"graphic_study",
+      })),
+    }});
+    const profile={...planned.deliverables[0],captions:false,included_scene_ids:[sceneId]};
+    const codes=(subject:Project)=>inspectVariantContinuity(subject,profile).findings.map(finding=>finding.code);
+    const before=structuredClone(planned);
+    const current=inspectVariantContinuity(planned,profile);
+    expect(current.verdict).toBe("EDITOR_REVIEW_REQUIRED");
+    expect(current.findings).toEqual([{
+      code:"CLAIM_CAPTURE_FIXTURE",severity:"review",scene_id:sceneId,claim_id:record.claim_id,
+      description:expect.stringContaining("source r7 in Studio 0.1.0"),
+    }]);
+    expect(planned).toEqual(before);
+
+    const otherShot=structuredClone(planned);
+    otherShot.production_design!.plan!.shots[0].asset_ids=[record.manifest_asset_id];
+    expect(codes(otherShot)).toEqual(["CLAIM_NOT_SOURCE_BOUND"]);
+    const metaphor=structuredClone(planned);
+    metaphor.production_design!.plan!.shots[0].evidence_kind="graphic_study";
+    expect(codes(metaphor)).toEqual(["CLAIM_NOT_SOURCE_BOUND"]);
+    const withoutSource={...profile,included_scene_ids:[planned.scenes[1].id]};
+    expect(inspectVariantContinuity(planned,withoutSource).findings.map(finding=>finding.code)).toEqual(["CLAIM_LOST"]);
+    const forged=structuredClone(planned);
+    forged.production_design!.captures![0].source_project_id=crypto.randomUUID();
+    expect(codes(forged)).toEqual(["CLAIM_NOT_SOURCE_BOUND"]);
+
+    const {id,...expected}=planned.brief.claims[0];
+    const updated=await applyChange(planned,{type:"update_claim",claim_id:id,expected,replacement:{
+      ...expected,source_revision:"fixture-8",
+    }});
+    expect(codes(JSON.parse(JSON.stringify(updated)))).toEqual(["CLAIM_CAPTURE_STALE"]);
+    const relabeled=await applyChange(planned,{type:"update_claim",claim_id:id,expected,replacement:{
+      ...expected,source:{kind:"asset",asset_id:record.screenshot_asset_id},source_revision:"fixture-8",
+    }});
+    expect(codes(relabeled)).toEqual(["CLAIM_CAPTURE_STALE"]);
   });
   it("updates a captured claim without reassigning its earlier capture to the new source", async () => {
     const {project,record}=source();
