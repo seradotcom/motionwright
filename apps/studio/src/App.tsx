@@ -3175,7 +3175,22 @@ export default function App() {
     setWorkspace(destination);
     setWorkspaceFocusRequest(request => request + 1);
   };
+  const openPortableProject = () => {
+    setFilmRepairReturn(null);
+    setFramingReturn(null);
+    setBackupExportScope(deliveryScope);
+    setPlaying(false);
+    setWorkspace("Deliver");
+  };
   const openSettingsDestination = (destination: SettingsDestination) => {
+    if (destination === "Library") {
+      if (desktopBridge) setLibraryOpen(true);
+      return;
+    }
+    if (destination === "Portable project") {
+      openPortableProject();
+      return;
+    }
     if (destination === "Assistant") {
       openAssistantPanel();
       return;
@@ -5215,7 +5230,7 @@ export default function App() {
     {
       id: "open-craft-library", group: "Navigate", label: "Open Craft library",
       description: "Browse reusable motion studies and open their source tools",
-      keywords: "inspiration references motion patterns examples",
+      keywords: "inspiration inspirations references motion patterns examples",
       icon: Shapes, movesFocus: true, disabled: busy,
       run: () => openProjectTool("library"),
     },
@@ -5340,7 +5355,9 @@ export default function App() {
             </button>
             <StudioOptions projectTitle={project.title} headingRef={projectTitleRef}
               theme={theme} onAppearance={setTheme} busy={busy} desktopRuntime={boot.native_sdk.mode === "tauri"}
-              onOpenDestination={openSettingsDestination} onOpenProjectTool={openProjectTool} appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
+              projectLibraryAvailable={desktopBridge} onOpenDestination={openSettingsDestination} onOpenProjectTool={openProjectTool}
+              appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)}
+              onBrowseSaved={desktopBridge ? () => {
               const editorOrigin: SavedPagesEditorOrigin = {
                 projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
                 sceneId: selectedSceneId, playhead, canvasNodeId: selectedAssistantNodeId, exactTime: exactPlayhead,
@@ -5465,13 +5482,7 @@ export default function App() {
       {project.schema_version === 1 && <div className="project-format-notice">
         <FileArchive size={16} aria-hidden="true" />
         <p role="status">Editing upgrades this project. Keep a backup for older versions.</p>
-        <button type="button" className="button compact" onClick={() => {
-          setFilmRepairReturn(null);
-          setFramingReturn(null);
-          setBackupExportScope(deliveryScope);
-          setPlaying(false);
-          setWorkspace("Deliver");
-        }}>Open backup export <MoveRight size={13} aria-hidden="true" /></button>
+        <button type="button" className="button compact" onClick={openPortableProject}>Open backup export <MoveRight size={13} aria-hidden="true" /></button>
       </div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
