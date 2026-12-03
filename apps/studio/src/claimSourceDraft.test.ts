@@ -120,10 +120,10 @@ describe("Claim author input, identity and exact original response", () => {
     const p = source(); let draft = editClaimDraft(createClaimDraft(p, claimId), "url", "  retained URL  ");
     draft = editClaimDraft(editClaimDraft(draft, "sourceKind", "project_revision"), "projectRevision", "1e");
     draft = editClaimDraft(draft, "sourceKind", "url");
-    expect(parseClaimRaw(draft.raw, p, claimId).source).toEqual({ kind: "url", url: "  retained URL  " });
+    expect(parseClaimRaw(draft.raw, p).source).toEqual({ kind: "url", url: "  retained URL  " });
     expect(draft.raw.projectRevision).toBe("1e");
-    draft = editClaimDraft(draft, "pin", ""); expect(parseClaimRaw(draft.raw, p, claimId).source_revision).toBe("");
-    draft = editClaimDraft(draft, "pinEnabled", false); expect(parseClaimRaw(draft.raw, p, claimId).source_revision).toBeNull();
+    draft = editClaimDraft(draft, "pin", ""); expect(parseClaimRaw(draft.raw, p).source_revision).toBe("");
+    draft = editClaimDraft(draft, "pinEnabled", false); expect(parseClaimRaw(draft.raw, p).source_revision).toBeNull();
   });
   it("measures source fields and copies in UTF-8 bytes without truncating raw input", () => {
     const p = source(), draft = editClaimDraft(createClaimDraft(p, claimId), "context", "\u00e9".repeat(2001));
@@ -149,11 +149,13 @@ describe("Claim author input, identity and exact original response", () => {
     project.locks.push({ id: newId, resource: resource + ":" + (resource === "project" ? project.id : claimId), kind: "content", note: "Author lock" });
     expect(() => prepareClaimSubmission(draft, project, attempt)).toThrow("locked"); expect(draft.pending).toBeNull();
   });
-  it("rejects a capture-bound source change without rewriting its claim or capture", () => {
+  it("prepares an exact claim-source change without modifying its saved capture in the draft", () => {
     const { project, draft } = armed();
     project.production_design!.captures = [{ claim_id: claimId, source_revision: 2 } as NonNullable<NonNullable<Project["production_design"]>["captures"]>[number]];
     const before = structuredClone(project);
-    expect(() => prepareClaimSubmission(draft, project, attempt)).toThrow("bound"); expect(project).toEqual(before);
+    const { change } = prepareClaimSubmission(draft, project, attempt);
+    expect(change).toMatchObject({ type: "update_claim", claim_id: claimId });
+    expect(project).toEqual(before);
   });
   it("does not acknowledge an observed project with identical submitted values", () => {
     const { project, prepared } = armed(), observed = receipt(project, prepared.draft);

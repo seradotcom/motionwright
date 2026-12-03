@@ -305,6 +305,9 @@ impl Project {
             ));
         }
         let mut candidate = self.clone();
+        candidate
+            .production_design
+            .retain_capture_claim_preimage(&self.brief.claims[index]);
         candidate.brief.claims[index] = Claim {
             id: claim_id,
             text: replacement.text.clone(),

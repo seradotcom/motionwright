@@ -119,7 +119,7 @@ export function claimLocked(project: Project, target: string): boolean {
 function text(value: string, limit: number, label: string, required = false) {
   if ((required && !value.trim()) || bytes(value) > limit) throw new Error(label + (required ? " is required and must fit " : " must fit ") + limit + " UTF-8 bytes.");
 }
-export function parseClaimRaw(raw: ClaimRaw, project: Project, target: string): ClaimFields {
+export function parseClaimRaw(raw: ClaimRaw, project: Project): ClaimFields {
   text(raw.text, 4000, "Claim text", true); text(raw.context, 4000, "Claim context");
   if (raw.pinEnabled) text(raw.pin, 256, "Source version");
   let source: SourceReference | null = null;
@@ -138,11 +138,7 @@ export function parseClaimRaw(raw: ClaimRaw, project: Project, target: string): 
     }
     default: throw new Error("Choose a supported source type.");
   }
-  for (const capture of (project.production_design?.captures ?? []).filter(item => item.claim_id === target)) {
-    if (raw.context !== "synthetic-first-party-capture-validation" || source?.kind !== "project_revision"
-      || source.revision !== capture.source_revision)
-      throw new Error("This claim's context and source revision are bound to an existing capture. Keep that link; create new evidence for a different source.");
-  }
+
   return { text: raw.text, context: raw.context, source, source_revision: raw.pinEnabled ? raw.pin : null };
 }
 export function claimChange(draft: ClaimDraft, project: Project): ClaimSourceChange {
@@ -150,7 +146,7 @@ export function claimChange(draft: ClaimDraft, project: Project): ClaimSourceCha
   if (draft.pending) throw new Error("Keep the original attempt separate before preparing another save.");
   if (claimConflict(draft, project)) throw new Error("Compare your draft with the current saved claim before choosing its new base.");
   if (claimLocked(project, draft.target)) throw new Error("Claim content is locked. Your draft remains editable.");
-  const replacement = parseClaimRaw(draft.raw, project, draft.target);
+  const replacement = parseClaimRaw(draft.raw, project);
   if (draft.target === "new") {
     if (project.brief.claims.length >= 512) throw new Error("This project has reached its existing 512-claim limit.");
     return { type: "add_claim", ...replacement };

@@ -110,7 +110,7 @@ function ClaimEditForm({ project, target, commit }: { project: Project; target: 
       <input aria-label="Claim source version" value={raw.pin} onChange={event => editor.edit("pin", event.target.value)} /></label>}
     </>}
     {captures.length > 0 && <p className="claim-help">This claim is linked to {captures.length} saved capture record(s).
-      Its context and source revision must keep those original links. Other edits remain subject to the saved project rules.</p>}
+      Each record keeps the source cited when it was captured. Editing this claim preserves that evidence in the capture history.</p>}
     {editor.locked && <p role="status">Claim content is locked. Keep drafting here; saving requires the existing content lock to be released.</p>}
     {(draft.intent || editor.conflict) && <div className="claim-comparisons" aria-label="Claim source comparison">
       {editor.conflict && draft.base && <Comparison title="Draft started from" raw={claimRaw(draft.base)} />}

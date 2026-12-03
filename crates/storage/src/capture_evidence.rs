@@ -7,7 +7,7 @@
 //! a customer application was captured or that visual privacy was approved.
 use super::{Result, StorageError, Store, read_verified_blob_from_root};
 use motionwright_domain::{
-    CaptureMask, CaptureSourceRecord, DomainError, Project, RevisionStamp, SourceReference,
+    CaptureMask, CaptureSourceRecord, Claim, DomainError, Project, RevisionStamp, SourceReference,
 };
 use serde::Deserialize;
 use std::path::Path;
@@ -142,15 +142,21 @@ pub(super) fn verify_capture_source(
             "new capture requires the current project generation",
         ));
     }
-    read_capture_source(blob_root, project, record).map(|_| ())
+    let claim = project
+        .brief
+        .claims
+        .iter()
+        .find(|claim| claim.id == record.claim_id)
+        .ok_or_else(|| denied("new capture requires an active claim"))?;
+    record.validate(project)?;
+    read_capture_source(blob_root, record, claim).map(|_| ())
 }
 
 fn read_capture_source(
     blob_root: &Path,
-    project: &Project,
     record: &CaptureSourceRecord,
+    claim: &Claim,
 ) -> Result<Vec<u8>> {
-    record.validate(project)?;
     let manifest_bytes = read_verified_blob_from_root(
         blob_root,
         &record.manifest_sha256,
@@ -217,16 +223,11 @@ fn read_capture_source(
         || observed.context != "synthetic-first-party-capture-validation"
         || !matches!(&observed.source,
             SourceReference::ProjectRevision {revision} if *revision == fixture.revision)
-        || project
-            .brief
-            .claims
-            .iter()
-            .find(|claim| claim.id == observed.id)
-            .is_none_or(|claim| {
-                claim.text != observed.text
-                    || claim.context != observed.context
-                    || claim.source_revision != observed.source_revision
-            })
+        || claim.id != observed.id
+        || claim.text != observed.text
+        || claim.context != observed.context
+        || claim.source.as_ref() != Some(&observed.source)
+        || claim.source_revision != observed.source_revision
     {
         return Err(denied(
             "fixture claim differs from the project's authored source claim",
@@ -268,7 +269,8 @@ impl Store {
         if record.screenshot_sha256 != screenshot_sha256 {
             return Err(denied("original capture digest changed"));
         }
-        let bytes = read_capture_source(self.blob_root(), &project, record)?;
+        let claim = record.retained_claim(&project)?;
+        let bytes = read_capture_source(self.blob_root(), record, claim)?;
         let latest = self.load_project(project_id)?;
         if latest.generation != project.generation || latest.revision != project.revision {
             return Err(denied("project changed during original capture read"));

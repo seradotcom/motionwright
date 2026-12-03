@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { applyChange } from "./api";
 import { emptyProductionDesign } from "./creativeProduction";
 import { fixtureProject } from "./fixture";
-import { validateCaptureRecord } from "./captureSource";
+import { isHistoricalCapture, validateCaptureRecord, validateCaptureRecords } from "./captureSource";
 import type { CaptureSourceRecord } from "./captureSource";
+import { capturePngRequest } from "./captureSourcePreview";
 import type { Project } from "./types";
 
 const SCREEN="a".repeat(64),MANIFEST="b".repeat(64);
@@ -98,6 +99,39 @@ describe("first-party capture source registry",()=>{
       .rejects.toThrow(/capture provenance/);
     await expect(applyChange(admitted,{type:"remove_asset",asset_id:fixtureId}))
       .rejects.toThrow(/capture provenance/);
+  });
+  it("updates a captured claim without reassigning its earlier capture to the new source", async () => {
+    const {project,record}=source();
+    const admitted=await applyChange(project,{type:"register_capture_source",record});
+    const original=admitted.brief.claims[0];
+    const {id,...expected}=original;
+    expect(isHistoricalCapture(admitted,record)).toBe(false);
+    const nextSourceRevision=admitted.revision;
+    // Legacy projects keep their exact capture and have no saved claim preimage.
+    delete admitted.production_design!.capture_claim_bindings;
+    const updated=await applyChange(admitted,{
+      type:"update_claim",claim_id:id,expected,replacement:{
+        ...expected,source:{kind:"project_revision",revision:nextSourceRevision},
+        source_revision:`fixture-${nextSourceRevision}`,
+      },
+    });
+    expect(updated.brief.claims[0]).toMatchObject({id,source:{revision:nextSourceRevision}});
+    expect(updated.production_design?.captures).toEqual([record]);
+    expect(updated.production_design?.capture_claim_bindings).toEqual({[record.id]:original});
+    expect(isHistoricalCapture(updated,record)).toBe(true);
+    const reopened: Project=JSON.parse(JSON.stringify(updated));
+    expect(()=>validateCaptureRecords(reopened)).not.toThrow();
+    expect(isHistoricalCapture(reopened,record)).toBe(true);
+    expect(capturePngRequest(reopened,record.id)).toMatchObject({
+      revision:reopened.revision,capture_id:record.id,screenshot_sha256:record.screenshot_sha256,
+    });
+    const nextCapture={...record,id:crypto.randomUUID(),source_revision:nextSourceRevision};
+    const refreshed=await applyChange(reopened,{type:"register_capture_source",record:nextCapture});
+    expect(isHistoricalCapture(refreshed,nextCapture)).toBe(false);
+    expect(isHistoricalCapture(refreshed,record)).toBe(true);
+    await expect(applyChange(updated,{
+      type:"register_capture_source",record:{...record,id:crypto.randomUUID()},
+    })).rejects.toThrow(/claim.*revision/i);
   });
   it("rejects cross-project source ID, mismatched source generation and future project revision",async()=>{
     const {project,record}=source();

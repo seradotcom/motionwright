@@ -37,7 +37,7 @@ import { applyProductStageChange, validateProductStages } from "./productStage";
 import { applyCameraReframeChange, validateCameraReframes } from "./cameraReframe";
 import { applyStageCaptureChange, validateStageCaptureCards } from "./stageCapture";
 import { applyCaptureBoardChange,validateCaptureBoards } from "./captureBoard";
-import { registerCaptureRecord, validateCaptureRecords } from "./captureSource";
+import { registerCaptureRecord, retainCaptureClaimPreimage, validateCaptureRecords } from "./captureSource";
 import { registerIdentityOrigin, revokeIdentityOrigin, validateIdentityRegistry } from "./identityOrigin";
 import { applyMeasuredTable, applyMeasuredBinding, detachMeasuredBinding, validateMeasuredData } from "./measuredData";
 import type { CreativePatch, ScopedCanvasEdit } from "./creativeProduction";
@@ -2213,8 +2213,9 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       if (!sameValue(claimFields(next.brief.claims[index]), change.expected))
         throw new Error("Claim source edit preimage differs from the current claim.");
       if (sameValue(change.expected, change.replacement)) throw new Error("Claim source edit has no changes.");
-      const replacement = parseClaimRaw(claimRaw(change.replacement), next, change.claim_id);
+      const replacement = parseClaimRaw(claimRaw(change.replacement), next);
       if (!sameValue(replacement, change.replacement)) throw new Error("Invalid claim source replacement.");
+      retainCaptureClaimPreimage(next, next.brief.claims[index]);
       next.brief.claims[index] = { id: change.claim_id, ...structuredClone(replacement) };
       break;
     }

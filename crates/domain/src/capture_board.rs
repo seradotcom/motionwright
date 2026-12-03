@@ -104,7 +104,7 @@ impl CaptureBoard {
                 .iter()
                 .find(|capture| capture.id == entry.capture_id)
                 .ok_or_else(|| invalid("choose two previously registered first-party captures"))?;
-            source.validate(project)?;
+            source.retained_claim(project)?;
             if source.screenshot_sha256 != entry.screenshot_sha256
                 || source.manifest_sha256 != entry.manifest_sha256
                 || source.fixture_state_sha256 != entry.fixture_state_sha256

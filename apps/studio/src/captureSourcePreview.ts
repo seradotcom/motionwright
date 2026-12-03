@@ -1,5 +1,5 @@
 import type { Project } from "./types";
-import { validateCaptureRecord } from "./captureSource";
+import { validateRegisteredCaptureRecord } from "./captureSource";
 
 export interface CapturePngRequest {
   project_id:string; generation:string; revision:number; capture_id:string; screenshot_sha256:string;
@@ -10,7 +10,7 @@ export const MAX_CAPTURE_PNG_BYTES=12*1024*1024;
 export function capturePngRequest(project:Project,captureId:string):CapturePngRequest {
   const capture=project.production_design?.captures?.find(item=>item.id===captureId);
   if(!capture)throw new Error("Choose an existing registered capture.");
-  validateCaptureRecord(project,capture);
+  validateRegisteredCaptureRecord(project,capture);
   return {project_id:project.id,generation:project.generation,revision:project.revision,
     capture_id:capture.id,screenshot_sha256:capture.screenshot_sha256};
 }

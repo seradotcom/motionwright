@@ -124,6 +124,29 @@ fn bound_stage_image_uses_registered_immutable_source_without_changing_editable_
     assert_eq!(p.scenes[0].camera, camera);
     assert_eq!(p.production_design.captures.len(), 1);
     assert_eq!(p.production_design.stages.len(), 1);
+    let original_claim = p.brief.claims[0].clone();
+    let expected = ClaimEditableFields::from(&original_claim);
+    p.revision += 1;
+    p.apply_change(&Change::UpdateClaim {
+        claim_id: original_claim.id,
+        expected: expected.clone(),
+        replacement: ClaimEditableFields {
+            source: Some(SourceReference::ProjectRevision {
+                revision: p.revision,
+            }),
+            ..expected
+        },
+    })
+    .unwrap();
+    assert_eq!(
+        p.production_design.capture_claim_bindings[&capture],
+        original_claim
+    );
+    assert_eq!(
+        p.production_design.stage_capture_cards[0].capture_id,
+        capture
+    );
+    assert_eq!(p.scenes[0].nodes, original);
     p.validate().unwrap();
     let restored: Project = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
     assert_eq!(

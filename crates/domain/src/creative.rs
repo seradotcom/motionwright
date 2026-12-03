@@ -61,7 +61,7 @@ pub struct Claim {
 }
 
 impl Claim {
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         nonempty_bounded_text(&self.text, 4_000, "claim text")?;
         bounded_text(&self.context, 4_000, "claim context")?;
         if let Some(source) = &self.source {

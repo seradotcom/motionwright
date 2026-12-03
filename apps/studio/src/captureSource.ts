@@ -2,7 +2,8 @@
  * This mirrors domain CaptureSourceRecord. A metadata binding to imported
  * PNG/JSON assets does NOT certify privacy, authenticity or permission.
  */
-import type { Project } from "./types";
+import { sameValue } from "./creativeProduction";
+import type { Claim, Project } from "./types";
 
 export interface CaptureMask {
   selector:string; x:number; y:number; width:number; height:number; mask_color:string;
@@ -34,7 +35,17 @@ function strict(value:object,keys:string[]):void{
   if(Object.keys(value).sort().join("|")!==[...keys].sort().join("|"))
     throw new Error("Unrecognized or missing first-party capture metadata fields.");
 }
+function captureMatchesClaim(record: CaptureSourceRecord, claim: Claim | undefined): boolean {
+  return claim?.id === record.claim_id &&
+    claim.context === "synthetic-first-party-capture-validation" &&
+    claim.source?.kind === "project_revision" && claim.source.revision === record.source_revision;
+}
+
 export function validateCaptureRecord(project:Project,record:CaptureSourceRecord):void{
+  validateCaptureRecordWithClaim(project, record, project.brief.claims.find(claim => claim.id === record?.claim_id));
+}
+
+function validateCaptureRecordWithClaim(project:Project,record:CaptureSourceRecord,claim:Claim|undefined):void{
   if(!record || typeof record!=="object" || Array.isArray(record))
     throw new Error("Capture record is not an object.");
   strict(record,FIELDS);
@@ -82,12 +93,31 @@ export function validateCaptureRecord(project:Project,record:CaptureSourceRecord
     !project.assets.some(asset=>asset.id===record.manifest_asset_id &&
       asset.media_type==="application/json" && asset.content_sha256===record.manifest_sha256))
     throw new Error("Capture requires matching immutable PNG and JSON source assets.");
-  if(!project.brief.claims.some(claim=>claim.id===record.claim_id &&
-      claim.context==="synthetic-first-party-capture-validation" &&
-      claim.source?.kind==="project_revision" &&
-      claim.source.revision===record.source_revision))
+  if(!captureMatchesClaim(record, claim))
     throw new Error("Capture claim is not linked to the authored project revision.");
 }
+export function validateRegisteredCaptureRecord(project: Project, record: CaptureSourceRecord): void {
+  const claim=project.brief.claims.find(item=>item.id===record.claim_id) ??
+    project.brief.retired_claims?.find(item=>item.claim.id===record.claim_id)?.claim;
+  const bindings=project.production_design?.capture_claim_bindings??{};
+  if(!Object.hasOwn(bindings,record.id)){
+    validateCaptureRecordWithClaim(project,record,claim);
+    return;
+  }
+
+  const original=bindings[record.id];
+  if(!claim || !original || typeof original!=="object" || Array.isArray(original))
+    throw new Error("Capture claim identity is missing.");
+  strict(original,["id","text","context","source","source_revision"]);
+  const utf8=new TextEncoder();
+  if(typeof original.text!=="string" || !original.text.trim() ||
+    utf8.encode(original.text).length>4000 ||
+    (original.source_revision!==null && (typeof original.source_revision!=="string" ||
+      utf8.encode(original.source_revision).length>256)))
+    throw new Error("Capture claim preimage is invalid.");
+  validateCaptureRecordWithClaim(project,record,original);
+}
+
 export function validateCaptureRecords(project:Project):void{
   const captures=project.production_design?.captures??[];
   if(captures.length>32)throw new Error("Too many capture source records.");
@@ -95,16 +125,38 @@ export function validateCaptureRecords(project:Project):void{
   for(const record of captures){
     if(seen.has(record.id))throw new Error("Capture record identity already recorded.");
     seen.add(record.id);
-    validateCaptureRecord(project,record);
+    validateRegisteredCaptureRecord(project,record);
   }
+  const bindings=project.production_design?.capture_claim_bindings??{};
+  if(Object.keys(bindings).some(id=>!seen.has(id)))throw new Error("Capture claim binding has no capture.");
+}
+
+export function retainCaptureClaimPreimage(project: Project, claim: Claim): void {
+  const design=project.production_design;
+  if(!design) return;
+  for(const record of design.captures??[]){
+    if(!captureMatchesClaim(record,claim)) continue;
+    const bindings=design.capture_claim_bindings??={};
+    if(!Object.hasOwn(bindings,record.id)) bindings[record.id]=structuredClone(claim);
+  }
+}
+
+export function isHistoricalCapture(project: Project, record: CaptureSourceRecord): boolean {
+  const active=project.brief.claims.find(claim=>claim.id===record.claim_id);
+  const original=project.production_design?.capture_claim_bindings?.[record.id];
+  return !captureMatchesClaim(record,active) || (original!==undefined && !sameValue(original,active));
 }
 export function registerCaptureRecord(project:Project,record:CaptureSourceRecord):void{
   project.production_design ??= {plan:null,heroes:[],capsules:[]};
   const captures=project.production_design.captures??[];
   if(captures.length>=32 || captures.some(entry=>entry.id===record.id))
     throw new Error("Capture is already registered or collection capacity exceeded.");
-  validateCaptureRecord(project,record);
+  const claim=project.brief.claims.find(item=>item.id===record?.claim_id);
+  if(!claim) throw new Error("New capture requires an active claim.");
+  validateCaptureRecordWithClaim(project,record,claim);
   if(record.source_generation!==project.generation)
     throw new Error("New capture must match the current project generation.");
+  const bindings=project.production_design.capture_claim_bindings??={};
+  bindings[record.id]=structuredClone(claim);
   project.production_design.captures=[...captures,structuredClone(record)];
 }

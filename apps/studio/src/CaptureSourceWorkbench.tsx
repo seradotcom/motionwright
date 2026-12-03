@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { FileCheck2, RefreshCw, Save } from "lucide-react";
 import type { Change, Claim, Project } from "./types";
-import { validateCaptureRecord } from "./captureSource";
-import type { CaptureSourceRecord } from "./captureSource";
+import { isHistoricalCapture, type CaptureSourceRecord, validateCaptureRecord } from "./captureSource";
 
 type Props = {
   project: Project;
@@ -214,7 +213,7 @@ export default function CaptureSourceWorkbench({project,busy,commit}:Props){
     <div className="production-capsule-list">
       {registered.map(c=><article key={c.id}>
         <header><strong>Original Studio capture · {c.source_revision}</strong>
-          <span>Source declaration / human review required</span></header>
+          <span>{isHistoricalCapture(project,c) ? "Historical source · claim changed" : "Source declaration / human review required"}</span></header>
         <p className="mono">PNG sha256:{c.screenshot_sha256}</p>
         <p className="mono">Manifest sha256:{c.manifest_sha256}</p>
         <p className="mono">Fixture sha256:{c.fixture_state_sha256}</p>

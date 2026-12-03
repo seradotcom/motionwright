@@ -2,7 +2,7 @@
  * the original digest-bound Film and existing native asset provider. */
 import type {CanvasNode,CanvasKeyframe,Change,Project,Scene} from "./types";
 import type {CaptureSourceRecord} from "./captureSource";
-import {validateCaptureRecord} from "./captureSource";
+import {validateRegisteredCaptureRecord} from "./captureSource";
 import {emptyProductionDesign,sameValue} from "./creativeProduction";
 import {stageNodeId} from "./productStage";
 import {recipeFrameTime} from "./focusTransfer";
@@ -78,7 +78,7 @@ export function captureBoardSources(project:Project,board:CaptureBoard):[Capture
     if(!validText(entry))fail("each reference needs a bounded original label and explicit source-use declaration");
     const source=project.production_design?.captures?.find(capture=>capture.id===entry.capture_id);
     if(!source)throw new Error("Capture board: choose two previously registered first-party captures");
-    validateCaptureRecord(project,source);
+    validateRegisteredCaptureRecord(project,source);
     if(source.screenshot_sha256!==entry.screenshot_sha256||source.manifest_sha256!==entry.manifest_sha256||
       source.fixture_state_sha256!==entry.fixture_state_sha256)fail("registered immutable source identities changed");
     return source;
