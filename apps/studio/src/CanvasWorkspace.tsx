@@ -1072,7 +1072,7 @@ export default function CanvasWorkspace({
     <header><div><h2>{scopedToolMode==="motion"?"Edit canvas animation":"Arrange canvas objects"}</h2><span>{scene.name}</span></div>
       <button className="secondary-button" disabled={busy} onClick={() => setShowArrangement(false)}>Back to object editing</button></header>
     <CreativePatchWorkbench project={project} scene={scene} commit={async change => { await commitRequired(change); }}
-      busy={busy} playhead={playhead} onSeek={onSeek} displayProfile={profile} repairDraft={null}
+      busy={busy} playhead={playhead} exactPlayhead={exactPlayhead} onSeek={onSeek} displayProfile={profile} repairDraft={null}
       onDismissRepair={() => {}} initialNodeId={selectedNodeId} arrangementOpen={scopedToolMode==="arrange"}
       selectionRequest={scopedToolMode==="motion" ? scopedSelectionRequest : undefined}/>
   </section>;

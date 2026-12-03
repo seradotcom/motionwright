@@ -12,6 +12,7 @@ import { scopedMotionIssue, scopedStyleIssues } from "./scopedPaintMotion";
 import { inheritedTextInk } from "./canvasInheritedInk";
 import { previewCreativePatchUndo } from "./creativeUndo";
 import { nativeRepairDraftIsCurrent } from "./nativeReviewRepair";
+import { scenePreviewClock } from "./timelineNavigation";
 import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
 import {
   continueDraftManually, createScopedDraft, decodeScopedDraft, DRAFT_STORAGE_PREFIX, draftEditorDirty, draftEditorSourceAvailable,
@@ -32,6 +33,7 @@ interface Props {
   commit: (change: Change) => Promise<void>;
   busy: boolean;
   playhead: number;
+  exactPlayhead?: RationalTime | null;
   onSeek: (time: number, at?: RationalTime) => void;
   displayProfile: DeliverableProfile | null;
   repairDraft: NativeReviewRepairDraft | null;
@@ -48,7 +50,7 @@ export default function CreativePatchWorkbench(props: Props) {
   return <ScopedEditor key={scopedDraftScope(props.project, props.scene)} {...props}/>;
 }
 
-function ScopedEditor({ project, scene, commit, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, selectionRequest }: Props) {
+function ScopedEditor({ project, scene, commit, busy, playhead, exactPlayhead = null, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, selectionRequest }: Props) {
   const scope = scopedDraftScope(project, scene);
   const storageKey = DRAFT_STORAGE_PREFIX + scope;
   const freshDraft = () => selectDraftNode(createScopedDraft(project, scene),
@@ -198,7 +200,8 @@ function ScopedEditor({ project, scene, commit, busy, playhead, onSeek, displayP
   }, [incomingRepair && JSON.stringify(incomingRepair)]);
 
   const background = project.visual_language.palette.find(token => ["surface", "background"].includes(token.name.toLowerCase()))?.value ?? "#0F1216";
-  const time = scene ? Math.max(0, Math.min(seconds(scene.duration), playhead - seconds(scene.start))) : 0;
+  const clock = scene ? scenePreviewClock(scene, playhead, exactPlayhead) : null;
+  const time = clock?.value ?? 0;
   const resultNodes = useMemo(() => {
     if (!scene || !preview) return scene?.nodes ?? [];
     const updated = new Map(preview.after.map(item => [item.id, item]));
@@ -358,9 +361,10 @@ function ScopedEditor({ project, scene, commit, busy, playhead, onSeek, displayP
           <p>Prepared for revision {activeReview!.revision}. Changing the proposal requires a new preview.</p></div>}
       </section>
     </div>
-    {scene && <><div className="production-compare-grid"><figure><figcaption>BEFORE · current project</figcaption><SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate} cameraReframes={project.production_design?.camera_reframes} time={time} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides} textRunOverrides={displayProfile?.text_run_overrides}
+    {scene && <>{clock?.issue && <p className="production-error" role="status">{clock.issue} Source preview is approximate.</p>}
+      <div className="production-compare-grid"><figure><figcaption>BEFORE · current project</figcaption><SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate} cameraReframes={project.production_design?.camera_reframes} time={time} exactTime={clock?.at} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides} textRunOverrides={displayProfile?.text_run_overrides}
         label="Before scoped changes"/></figure>
-      <figure><figcaption>AFTER · {undoTarget ? "uncommitted undo" : "uncommitted proposal"}</figcaption><SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate} nodes={resultNodes} cameraReframes={project.production_design?.camera_reframes} time={time} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides} textRunOverrides={displayProfile?.text_run_overrides}
+      <figure><figcaption>AFTER · {undoTarget ? "uncommitted undo" : "uncommitted proposal"}</figcaption><SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate} nodes={resultNodes} cameraReframes={project.production_design?.camera_reframes} time={time} exactTime={clock?.at} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides} textRunOverrides={displayProfile?.text_run_overrides}
         label="After scoped changes"/></figure></div>
       <div className="production-transport"><span className="mono">{time.toFixed(3)} s</span><input aria-label="Comparison playhead" type="range" min={0} max={seconds(scene.duration)} step={displayProfile ? 1 / seconds(displayProfile.frame_rate) : 1 / 30} value={time}
         onChange={event => onSeek(seconds(scene.start) + Number(event.target.value))}/></div>

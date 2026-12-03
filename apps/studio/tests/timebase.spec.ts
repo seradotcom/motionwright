@@ -91,7 +91,7 @@ test("an authored cue one rational tick before a scene cut selects the outgoing 
   await expect(revision).toHaveText(before);
 });
 
-test("seeking exact markers samples the same Hold boundary in Program and Canvas", async ({ page }) => {
+test("seeking exact markers samples the same Hold boundary in Program, Canvas, and scoped comparisons", async ({ page }) => {
   const marks = [
     { id: "00000000-0000-4000-8000-000000000501", label: "Before held change",
       at: { num: "299999999999999999", den: "1000000000000000000" } },
@@ -110,6 +110,8 @@ test("seeking exact markers samples the same Hold boundary in Program and Canvas
   const node = '[data-canvas-node-id="018f0000-0000-7000-8000-000000000111"]';
   const program = page.getByRole("img", { name: "Program Canvas editorial study: not native output", exact: true }).locator(node);
   const canvas = page.getByRole("img", { name: "Editable Canvas source composition", exact: true }).locator(node);
+  const beforeComparison = page.getByRole("img", { name: "Before scoped changes", exact: true }).locator(node);
+  const afterComparison = page.getByRole("img", { name: "After scoped changes", exact: true }).locator(node);
   for (const [index, mark] of marks.entries()) {
     const expected = index === 0 ? "0.25" : "1";
     const marker = page.getByRole("button", { name: "Marker: " + mark.label, exact: true });
@@ -117,6 +119,14 @@ test("seeking exact markers samples the same Hold boundary in Program and Canvas
     await expect(program).toHaveAttribute("opacity", expected);
     await page.getByRole("button", { name: "Canvas", exact: true }).click();
     await expect(canvas).toHaveAttribute("opacity", expected);
+    await page.getByRole("button", { name: "Arrange objects", exact: true }).click();
+    await expect(beforeComparison).toHaveAttribute("opacity", expected);
+    await expect(afterComparison).toHaveAttribute("opacity", expected);
+    await page.getByRole("button", { name: "Production", exact: true }).click();
+    await page.getByRole("button", { name: "Scoped changes", exact: true }).click();
+    await marker.press("Enter");
+    await expect(beforeComparison).toHaveAttribute("opacity", expected);
+    await expect(afterComparison).toHaveAttribute("opacity", expected);
     await page.getByRole("button", { name: "Timeline", exact: true }).click();
   }
   await expect(revision).toHaveText(before);
