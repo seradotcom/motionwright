@@ -29,6 +29,7 @@ test("Blender still recovery selects the dispatched intent after a permission de
   await page.evaluate(() => window.__BLENDER_SOURCE__.reopen());
   await panel.getByRole("button", { name: "Read original Blender result", exact: true }).click();
   await expect(panel.getByText("Original still: outcome unknown", { exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(panel.getByRole("region", { name: "Original still evidence", exact: true })).toHaveCount(0);
   await expect(panel.getByLabel("Original Blender operation").getByRole("option")).toHaveCount(1);
   const retained = await page.evaluate(() => Object.keys(localStorage)
     .filter(key => key.startsWith("motionwright.blender-original.v1:"))
@@ -39,6 +40,24 @@ test("Blender still recovery selects the dispatched intent after a permission de
     "native_blender_lit_source", "prepare_blender_lit_still", "issue_effect_grant",
     "prepare_blender_lit_still", "issue_effect_grant", "start_blender_lit_still", "read_original_blender_lit_still",
   ]);
+});
+
+test("Blender still recovery separates execution, file measurement and visual review", async ({ page }) => {
+  await page.goto("/tests/fixtures/blender-source-inspector.html?lit-readback");
+  const panel = page.getByRole("region", { name: "Blender illuminated still" });
+  await panel.getByRole("button", { name: "Inspect saved Blender scene", exact: true }).click();
+  const evidence = panel.getByRole("region", { name: "Original still evidence", exact: true });
+  await expect(evidence.getByText("Blender completed the still render.", { exact: true })).toBeVisible();
+  await expect(evidence.getByText("PNG header and file identity measured", { exact: false })).toContainText("1 × 1");
+  await expect(evidence.getByText("Pending visual review.", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Download displayed PNG" })).toHaveCount(0);
+
+  await panel.getByRole("button", { name: "Preview saved Blender PNG", exact: true }).click();
+  await expect(evidence.getByText("This preview decoded the retained PNG.", { exact: true })).toBeVisible();
+  await expect(evidence.getByText("Pending visual review.", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Download displayed PNG" })).toBeVisible();
+  const commands = await page.evaluate(() => window.__BLENDER_SOURCE__.requests().map(row => row.command));
+  expect(commands).toEqual(["native_blender_lit_source", "read_original_blender_lit_still", "preview_blender_lit_still"]);
 });
 
 test("saved recipe and UNKNOWN attempt are usable through the real native-source workbench", async ({ page }) => {

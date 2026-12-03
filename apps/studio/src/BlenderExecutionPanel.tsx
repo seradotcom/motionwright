@@ -265,6 +265,21 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
       <span>{result.source_current ? "Matches the current saved scene." : "Belongs to its original saved source. Read the latest project before previewing."}</span>
       {result.state === "native_completed_adoption_unconfirmed" && <span>Blender returned a result, but saving all project assets is unconfirmed. The original import receipts retain any committed part.</span>}
     </div>}
+    {result?.state === "completed" && result.saved_assets && <section className="production-shot-list" aria-label="Original still evidence">
+      <div className="production-field">
+        <strong>Execution</strong>
+        <span>Blender completed the still render.</span>
+      </div>
+      <div className="production-field">
+        <strong>Technical verification</strong>
+        <span>PNG header and file identity measured · {result.saved_assets.width} × {result.saved_assets.height} · {result.saved_assets.image.bytes} bytes</span>
+        {image && url && decoded && <span>This preview decoded the retained PNG.</span>}
+      </div>
+      <div className="production-field">
+        <strong>Creative review</strong>
+        <span>Pending visual review.</span>
+      </div>
+    </section>}
     {url && image && <figure className="native-frame-stage">
       <img src={url} alt="Original illuminated Blender still" style={{ maxWidth: "100%", height: "auto" }}
         onLoad={event => {
