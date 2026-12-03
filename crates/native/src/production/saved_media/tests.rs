@@ -19,17 +19,18 @@ impl Fixture {
     }
 
     fn configured(captioned: bool, targeted: bool) -> Self {
-        Self::configured_kind(captioned, targeted, None)
+        Self::configured_kind(captioned, targeted, None, None)
     }
 
     fn hybrid() -> Self {
-        Self::configured_kind(false, false, Some(3))
+        Self::configured_kind(false, false, Some(3), None)
     }
 
     fn configured_kind(
         captioned: bool,
         targeted: bool,
         hybrid_seconds_per_scene: Option<u32>,
+        ordinary_size: Option<(u32, u32)>,
     ) -> Self {
         let hybrid = hybrid_seconds_per_scene.is_some();
         let root = tempfile::tempdir().unwrap();
@@ -67,9 +68,13 @@ impl Fixture {
                 .unwrap()
                 .project;
         }
-        if captioned {
+        if captioned || ordinary_size.is_some() {
             let mut profile = project.deliverables[0].clone();
-            profile.burn_in_captions = true;
+            profile.burn_in_captions = captioned;
+            if let Some((width, height)) = ordinary_size {
+                profile.width = width;
+                profile.height = height;
+            }
             project = service
                 .apply(
                     project.id,
@@ -863,7 +868,7 @@ fn saved_hybrid_master_reopens_and_qualifies_without_restoring_native_authority(
 
 #[test]
 fn saved_hybrid_master_inventory_reopens_the_exact_shorter_source_clock() {
-    let f = Fixture::configured_kind(false, false, Some(2));
+    let f = Fixture::configured_kind(false, false, Some(2), None);
     let mut foreign = f.context.clone();
     foreign.args["frame_count"] = json!(180);
     assert!(foreign.check_current(&f.coordinator, &f.project).is_err());
@@ -968,7 +973,7 @@ fn saved_hybrid_master_keeps_closed_budget_clock_source_and_original_history() {
 
 /// Construct metadata for the synthetic custody bytes above. The pinned parser
 /// validates this wire report. No decoder is run and no pixel claim is made.
-fn synthetic_hybrid_decode_report(fixture: &Fixture) -> Value {
+fn synthetic_decode_report(fixture: &Fixture) -> Value {
     use semwright_video_domain::native_observation::{
         DecodedPng, MLT_DIRECT_AV_RECIPE, MLT_DIRECT_AV_SOURCE_POLICY, ObservationProfile,
         READBACK_FILTER_LEFT, rgba_roster_digest,
@@ -986,6 +991,8 @@ fn synthetic_hybrid_decode_report(fixture: &Fixture) -> Value {
     binding["source_first_frame"] = json!(0);
 
     let count = fixture.context.args["frame_count"].as_u64().unwrap();
+    let width = fixture.context.args["width"].as_u64().unwrap();
+    let height = fixture.context.args["height"].as_u64().unwrap();
     let color = json!({"matrix":1,"range":1,"primaries":1,"transfer":1});
     let pngs = (0..count)
         .map(|index| DecodedPng {
@@ -1003,7 +1010,7 @@ fn synthetic_hybrid_decode_report(fixture: &Fixture) -> Value {
             "canonical_residual_num":"0","canonical_residual_den":"900",
             "presentation":{"sample_aspect_ratio":"1:1","interlaced_frame":0,"top_field_first":0,
                 "repeat_pict":0,"crop_top":0,"crop_bottom":0,"crop_left":0,"crop_right":0},
-            "width":1920,"height":1080,"pixel_format":"yuv420p","chroma_location":"left",
+            "width":width,"height":height,"pixel_format":"yuv420p","chroma_location":"left",
             "color":color,"side_data_types":[],"file":png.file,"png_sha256":png.sha256,
             "png_bytes":png.bytes,"rgba_sha256":png.rgba_sha256,"alpha_min":255,"alpha_max":255
         })
@@ -1028,7 +1035,7 @@ fn synthetic_hybrid_decode_report(fixture: &Fixture) -> Value {
         "decoder":{"name":"FFmpeg","version":"ffmpeg version synthetic","executable_sha256":"c".repeat(64)},
         "probe":{"name":"ffprobe","version":"synthetic","executable_sha256":"d".repeat(64),
             "libraries":[{"name":"libavcodec","major":60,"minor":31,"micro":102}]},
-        "stream":{"index":0,"codec":"h264","width":1920,"height":1080,
+        "stream":{"index":0,"codec":"h264","width":width,"height":height,
             "pixel_format":"yuv420p","chroma_location":"left","side_data_types":[],
             "time_base_num":1,"time_base_den":30,"fps_num":30,"fps_den":1,
             "r_frame_rate_num":30,"r_frame_rate_den":1,
@@ -1046,7 +1053,7 @@ fn synthetic_hybrid_decode_report(fixture: &Fixture) -> Value {
             "canonical_endpoint_residual_num":"0","canonical_endpoint_residual_den":"900"},
         "frames":frames,"frame_path_prefix":"original.mp4.",
         "rgba_conversion":"ffmpeg-explicit-bt709-limited-to-bt709-rgb-full-no-transfer-change",
-        "rgba_filter":READBACK_FILTER_LEFT,"rgba_transfer":"bt709-nonlinear","rgba_bytes_per_frame":8_294_400,
+        "rgba_filter":READBACK_FILTER_LEFT,"rgba_transfer":"bt709-nonlinear","rgba_bytes_per_frame":width*height*4,
         "rgba_sequence_sha256":rgba_roster_digest(&pngs).unwrap(),
         "rgba_sequence_algorithm":"motionwright.native-rgba-sequence/1-nul+index-u64be+rgba-sha256-bytes",
         "retained_png_bytes":count*100,"alpha_min":255,"alpha_max":255,"all_pixels_opaque":true,
@@ -1060,7 +1067,7 @@ fn saved_hybrid_technical_readback_uses_the_original_closed_report_and_rejects_c
     let output = &fixture.coordinator.client.connection().output_root;
     let report_name = "original.mp4.color-observation.json";
     let report_path = output.join(report_name);
-    let report = synthetic_hybrid_decode_report(&fixture);
+    let report = synthetic_decode_report(&fixture);
     let bytes = serde_json::to_vec(&report).unwrap();
     let sha256 = hex::encode(Sha256::digest(&bytes));
     fs::write(&report_path, &bytes).unwrap();
@@ -1132,6 +1139,139 @@ fn saved_hybrid_technical_readback_uses_the_original_closed_report_and_rejects_c
             .load(Ordering::SeqCst),
         0
     );
+}
+
+#[test]
+fn saved_ordinary_master_reopens_with_its_authenticated_decode() {
+    let fixture = Fixture::configured_kind(false, false, None, Some((1280, 720)));
+    let output = &fixture.coordinator.client.connection().output_root;
+    let report_name = "original.mp4.color-observation.json";
+    let report_path = output.join(report_name);
+    let report = synthetic_decode_report(&fixture);
+    let bytes = serde_json::to_vec(&report).unwrap();
+    let sha256 = hex::encode(Sha256::digest(&bytes));
+    fs::write(&report_path, &bytes).unwrap();
+    let receipt = fixture.seed(|_, result| {
+        let data = &mut result["result"]["data"];
+        data["native_input_sources"] = report["native_input_sources"].clone();
+        data["color_observation"] = json!({
+            "root": "output", "path": report_name, "sha256": sha256, "bytes": bytes.len()
+        });
+    });
+    let before = fixture
+        .service
+        .production_receipts(fixture.project.id, 256)
+        .unwrap();
+    let connection = fixture.coordinator.client.connection().clone();
+    let Fixture {
+        root,
+        service,
+        coordinator,
+        project,
+        bytes: master_bytes,
+        ..
+    } = fixture;
+    drop(coordinator);
+    drop(service);
+    let service = StudioService::open(root.path().join("studio.sqlite3")).unwrap();
+    let coordinator = ProductionCoordinator::new(service.clone(), connection).unwrap();
+    let master_sha = hex::encode(Sha256::digest(&master_bytes));
+    let recover = || {
+        coordinator.recover_saved_master_review(
+            project.id,
+            &project.stamp(),
+            receipt.id,
+            project.deliverables[0].id,
+            &master_sha,
+        )
+    };
+    let review = recover().unwrap();
+    let technical = serde_json::to_value(review.technical_readback()).unwrap();
+    assert_eq!(technical["mux_receipt_id"], json!(receipt.id));
+    assert_eq!(technical["observation"]["status"], "observed");
+    assert_eq!(technical["observation"]["observation_sha256"], sha256);
+    assert_eq!(technical["observation"]["video"]["width"], 1280);
+    assert_eq!(technical["observation"]["video"]["height"], 720);
+    assert_eq!(technical["observation"]["video"]["end_frame_exclusive"], 60);
+    assert_eq!(
+        technical["observation"]["audio"]["authored_samples"],
+        96_000
+    );
+    assert_eq!(
+        technical["observation"]["audio"]["presented_samples"],
+        95_999
+    );
+    assert!(review.saved_hybrid_timing().is_none());
+
+    let mut tampered = bytes;
+    let last = tampered.last_mut().unwrap();
+    *last = b' ';
+    fs::write(report_path, tampered).unwrap();
+    let reopened = recover().unwrap();
+    assert_eq!(
+        serde_json::to_value(reopened.technical_readback()).unwrap()["observation"],
+        json!({"status":"unknown"})
+    );
+    assert!(reopened.saved_hybrid_timing().is_none());
+    assert_eq!(
+        service.production_receipts(project.id, 256).unwrap(),
+        before
+    );
+    assert_eq!(coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn saved_ordinary_delivery_requires_exact_mp4_presentation_when_reported() {
+    for presented_samples in [95_999, 96_000] {
+        let fixture = Fixture::new();
+        let root = &fixture.coordinator.client.connection().output_root;
+        let report_name = "original.mp4.color-observation.json";
+        let mut report = synthetic_decode_report(&fixture);
+        report["audio_stream"]["duration_ts"] = json!(presented_samples);
+        let bytes = serde_json::to_vec(&report).unwrap();
+        fs::write(root.join(report_name), &bytes).unwrap();
+        let receipt = fixture.seed(|_, result| {
+            let data = &mut result["result"]["data"];
+            data["native_input_sources"] = report["native_input_sources"].clone();
+            data["color_observation"] = json!({
+                "root": "output", "path": report_name,
+                "sha256": hex::encode(Sha256::digest(&bytes)), "bytes": bytes.len()
+            });
+        });
+
+        let before = fixture
+            .service
+            .production_receipts(fixture.project.id, 256)
+            .unwrap();
+        assert!(fixture.recover(receipt.id).is_ok());
+        let delivery = fixture.qualify(receipt.id);
+        if presented_samples == 96_000 {
+            assert!(delivery.is_ok());
+        } else {
+            assert!(
+                delivery
+                    .err()
+                    .unwrap()
+                    .to_string()
+                    .contains("MP4 stream presentation")
+            );
+        }
+        assert_eq!(
+            fixture
+                .service
+                .production_receipts(fixture.project.id, 256)
+                .unwrap(),
+            before
+        );
+        assert_eq!(
+            fixture
+                .coordinator
+                .client
+                .execute_calls
+                .load(Ordering::SeqCst),
+            0
+        );
+    }
 }
 
 #[test]

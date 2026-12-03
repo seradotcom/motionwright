@@ -93,7 +93,7 @@ impl SavedMasterTechnicalReadback {
 
     pub(super) fn attach_verified_decode(
         &mut self,
-        decode: &super::super::hybrid_mlt::SavedHybridMasterDecode,
+        decode: &super::super::hybrid_mlt::SavedMasterDecode,
     ) {
         if let Some(observation) = DecodedMasterObservation::project(
             decode.report.profile().wire_name(),

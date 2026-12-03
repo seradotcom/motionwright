@@ -584,12 +584,43 @@ fn verify_authored_cut_input(
     require(native_sources.as_array() == Some(&staged), MISMATCH)
 }
 
+#[derive(Clone, Copy)]
+struct ObservationVideoProfile {
+    frames: u64,
+    size: (u64, u64),
+    fps: (u64, u64),
+}
+
+impl ObservationVideoProfile {
+    fn hybrid(frames: u64) -> Self {
+        Self {
+            frames,
+            size: (1920, 1080),
+            fps: (30, 1),
+        }
+    }
+
+    fn from_verified_mux(result: &Value) -> Option<Self> {
+        Some(Self {
+            frames: result.get("frame_count")?.as_u64()?,
+            size: (
+                result.pointer("/media/width")?.as_u64()?,
+                result.pointer("/media/height")?.as_u64()?,
+            ),
+            fps: (
+                result.get("fps_num")?.as_u64()?,
+                result.get("fps_den")?.as_u64()?,
+            ),
+        })
+    }
+}
+
 fn read_bound_video_observation<'a>(
     root: &Path,
     media: &Value,
     original_result: &'a Value,
     expected_profile: ObservationProfile,
-    frame_count: u64,
+    video: ObservationVideoProfile,
 ) -> NativeResult<(&'a Value, CompleteObservation)> {
     let media_path = text_at(media, "/path")?;
     let original_receipt = original_result.get("color_observation").ok_or_else(|| {
@@ -623,11 +654,11 @@ fn read_bound_video_observation<'a>(
     let document = parsed.document();
     require(
         document.get("artifact") == Some(media)
-            && document.get("frame_count").and_then(Value::as_u64) == Some(frame_count)
-            && document.get("canonical_fps_num").and_then(Value::as_u64) == Some(30)
-            && document.get("canonical_fps_den").and_then(Value::as_u64) == Some(1)
-            && document.pointer("/stream/width").and_then(Value::as_u64) == Some(1920)
-            && document.pointer("/stream/height").and_then(Value::as_u64) == Some(1080)
+            && document.get("frame_count").and_then(Value::as_u64) == Some(video.frames)
+            && document.get("canonical_fps_num").and_then(Value::as_u64) == Some(video.fps.0)
+            && document.get("canonical_fps_den").and_then(Value::as_u64) == Some(video.fps.1)
+            && document.pointer("/stream/width").and_then(Value::as_u64) == Some(video.size.0)
+            && document.pointer("/stream/height").and_then(Value::as_u64) == Some(video.size.1)
             && document.get("frame_path_prefix").and_then(Value::as_str)
                 == Some(format!("{}.", media_path).as_str())
             && document
@@ -680,7 +711,7 @@ fn complete_video_observation(
         &media.descriptor(),
         original_result,
         expected_profile,
-        frame_count,
+        ObservationVideoProfile::hybrid(frame_count),
     )?;
     let document = parsed.document();
     // Host render.start stages imported paths. Bind that actual staging to the
@@ -788,7 +819,7 @@ fn observed_hybrid_master_stream_clock(
     }
 }
 
-pub(super) struct SavedHybridMasterDecode {
+pub(super) struct SavedMasterDecode {
     pub(super) observation_sha256: String,
     pub(super) report: CompleteObservation,
     pub(super) stream_clock: HybridMasterStreamClock,
@@ -800,7 +831,7 @@ pub(super) fn read_saved_hybrid_master_decode(
     original_result: &Value,
     original_video_path: &str,
     authored_video_frames: u64,
-) -> NativeResult<SavedHybridMasterDecode> {
+) -> NativeResult<SavedMasterDecode> {
     let authored_audio_samples = authored_video_frames
         .checked_mul(1_600)
         .ok_or_else(|| invalid("Saved hybrid audio clock exceeds the supported bounds"))?;
@@ -812,7 +843,7 @@ pub(super) fn read_saved_hybrid_master_decode(
         media,
         original_result,
         ObservationProfile::MltH264AacMaster,
-        authored_video_frames,
+        ObservationVideoProfile::hybrid(authored_video_frames),
     )?;
     let document = parsed.document();
     let binding = &document["source_binding"];
@@ -835,10 +866,61 @@ pub(super) fn read_saved_hybrid_master_decode(
         "Saved hybrid clock report does not identify its original input and media roster",
     )?;
     let stream_clock = observed_hybrid_master_stream_clock(document, authored_audio_samples);
-    Ok(SavedHybridMasterDecode {
+    Ok(SavedMasterDecode {
         observation_sha256: text_at(descriptor, "/sha256")?,
         report: parsed,
         stream_clock,
+    })
+}
+
+/// Read the observation from the exact ordinary AV mux already authenticated
+/// by saved-media recovery. The source roster must identify both submitted
+/// inputs even though the visual observation binds directly to the FFV1.
+pub(super) fn read_saved_mlt_master_decode(
+    root: &Path,
+    result: &Value,
+    args: &Value,
+) -> NativeResult<SavedMasterDecode> {
+    let video = ObservationVideoProfile::from_verified_mux(result)
+        .ok_or_else(|| backend("Saved mux has no verified video profile"))?;
+    let authored_audio_samples = video
+        .frames
+        .checked_mul(48_000)
+        .and_then(|samples| samples.checked_mul(video.fps.1))
+        .and_then(|samples| samples.checked_div(video.fps.0))
+        .ok_or_else(|| invalid("Saved mux has an invalid audio clock"))?;
+    let media = result
+        .get("artifact")
+        .ok_or_else(|| backend("Saved mux has no MP4 identity"))?;
+    let (descriptor, report) = read_bound_video_observation(
+        root,
+        media,
+        result,
+        ObservationProfile::MltH264AacMaster,
+        video,
+    )?;
+    let document = report.document();
+    let binding = &document["source_binding"];
+    let sources = document["native_input_sources"]
+        .as_array()
+        .ok_or_else(|| backend("Saved mux has no original media roster"))?;
+    require(
+        document.get("native_input_sources") == result.get("native_input_sources")
+            && binding["source_kind"] == DIRECT_AV_SOURCE_KIND
+            && binding["root"] == args["video_root"]
+            && binding["path"] == args["video_path"]
+            && binding["sha256"] == args["video_sha256"]
+            && sources.iter().any(|source| {
+                source["root"] == args["audio_root"]
+                    && source["path"] == args["audio_path"]
+                    && source["sha256"] == args["audio_sha256"]
+            }),
+        "Saved mux observation refers to different original inputs",
+    )?;
+    Ok(SavedMasterDecode {
+        observation_sha256: text_at(descriptor, "/sha256")?,
+        stream_clock: observed_hybrid_master_stream_clock(document, authored_audio_samples),
+        report,
     })
 }
 

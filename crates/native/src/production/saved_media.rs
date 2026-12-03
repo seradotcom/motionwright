@@ -785,33 +785,43 @@ impl ProductionCoordinator {
             expected_master_sha256,
             source_revision,
         )?;
-        if context.schema == HYBRID_CONTEXT_SCHEMA {
-            let result = context.original(&receipt)?;
-            if result.get("color_observation").is_some() {
+        let result = context.original(&receipt)?;
+        if result.get("color_observation").is_some() {
+            let hybrid = context.schema == HYBRID_CONTEXT_SCHEMA;
+            let decode = if hybrid {
                 let original_video_path = context.args["video_path"]
                     .as_str()
                     .ok_or_else(|| invalid("Original video is absent"))?;
-                original.saved_hybrid_timing = Some(
-                    match super::hybrid_mlt::read_saved_hybrid_master_decode(
-                        &original.owner_root,
-                        result,
-                        original_video_path,
-                        original.clock.2,
-                    ) {
-                        Ok(decode) => {
-                            original.technical_readback.attach_verified_decode(&decode);
-                            SavedHybridTiming::Observed(decode.stream_clock)
-                        }
-                        Err(_) => SavedHybridTiming::Unavailable,
-                    },
-                );
-                let latest = master_source_project(self, project_id, expected, source_revision)?;
-                context.check_current(self, &latest)?;
-                audio_analysis::receipt_history::verify_selected_atomic_history(
-                    &self.service,
-                    &receipt,
-                )?;
+                super::hybrid_mlt::read_saved_hybrid_master_decode(
+                    &original.owner_root,
+                    result,
+                    original_video_path,
+                    original.clock.2,
+                )
+            } else {
+                super::hybrid_mlt::read_saved_mlt_master_decode(
+                    &original.owner_root,
+                    result,
+                    &context.args,
+                )
+            };
+            if hybrid {
+                original.saved_hybrid_timing = Some(match &decode {
+                    Ok(observed) => SavedHybridTiming::Observed(observed.stream_clock),
+                    Err(_) => SavedHybridTiming::Unavailable,
+                });
             }
+            if let Ok(observed) = decode {
+                original
+                    .technical_readback
+                    .attach_verified_decode(&observed);
+            }
+            let latest = master_source_project(self, project_id, expected, source_revision)?;
+            context.check_current(self, &latest)?;
+            audio_analysis::receipt_history::verify_selected_atomic_history(
+                &self.service,
+                &receipt,
+            )?;
         }
         Ok(original)
     }
