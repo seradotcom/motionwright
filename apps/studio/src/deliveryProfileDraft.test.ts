@@ -640,6 +640,28 @@ describe("raw output metadata continuity", () => {
     expect(saved.awaiting).toBeUndefined();
   });
 
+  it("preserves the exact localized run binding in an original profile capture", () => {
+    const f = metadataFixture(), id = "abcde000-1234-4234-8234-000000000666";
+    const localText = "Une idée";
+    const runs = [{ color: "#336699", text: localText, weight: 600 }];
+    const draft = editProfileMetadata(newProfileMetadataDraft(f.scope, 20), "text:" + id, localText, f.current);
+    const styled = editProfileMetadata(draft, "runs:" + id, JSON.stringify(runs), f.current);
+    const original = submitProfileMetadata(styled, f.profile, 20, id);
+    const recovered = decodeProfileMetadata(JSON.stringify(original), f.scope);
+    expect(recovered.awaiting?.original?.profile.text_run_overrides).toEqual({ [id]: runs });
+    const stale = editProfileMetadata(styled, "text:" + id, "Autre idée", f.current);
+    expect(() => proposedProfileMetadata(f.profile, stale)).toThrow(/exact text changes/);
+    const plain = editProfileMetadata(stale, "runs:" + id, "[]", f.current);
+    expect(proposedProfileMetadata(f.profile, plain).text_run_overrides).toEqual({ [id]: [] });
+    const withLocalStyle = proposedProfileMetadata(f.profile, styled);
+    const current = profileCanonicalFields(withLocalStyle);
+    const removed = editProfileMetadata(
+      editProfileMetadata(newProfileMetadataDraft(f.scope, 21), "text:" + id, "", current),
+      "runs:" + id, "", current,
+    );
+    expect(proposedProfileMetadata(withLocalStyle, removed)).toEqual(f.profile);
+  });
+
   it("adds or deletes one text override without replacing the latest unrelated override", () => {
     const f = metadataFixture(), editedId = "abcde000-1234-4234-8234-000000000666", otherId = "abcde000-1234-4234-8234-000000000777";
     const draft = editProfileMetadata(newProfileMetadataDraft(f.scope, 20), "text:" + editedId, " Authored text ", f.current);

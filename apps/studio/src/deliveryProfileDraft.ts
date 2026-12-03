@@ -1,4 +1,6 @@
 import { sameProjectRevision, type ProjectActivity, type ProjectRevision } from "./projectMutation";
+import { parseCanvasTextRuns } from "./canvasInlineText";
+import { deliveryInlineFormattingConflict } from "./deliveryTextSources";
 
 export interface DeliveryProjectState extends ProjectActivity {
   project: ProjectRevision | null;
@@ -87,7 +89,7 @@ import { sameValue } from "./creativeProduction";
 import { assertAuthoredNarrativeCut } from "./narrativeEditing";
 import { localizedVoiceConflict } from "./localizedVoice";
 import { validateSfxProject } from "./semanticSfx";
-import type { Change, DeliverableProfile, Project, ProjectEvent } from "./types";
+import type { CanvasTextRun, Change, DeliverableProfile, Project, ProjectEvent } from "./types";
 
 const profileFields = [
   "name", "width", "height", "language", "captions", "caption_format",
@@ -102,7 +104,8 @@ const profileDecimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 const fieldKey = (key: string): boolean => (profileFields as readonly string[]).includes(key)
   || key === "cut_mode"
-  || key.startsWith("text:") && profileUuid.test(key.slice(5));
+  || key.startsWith("text:") && profileUuid.test(key.slice(5))
+  || key.startsWith("runs:") && profileUuid.test(key.slice(5));
 const currentField = (current: Record<string, string>, key: string) => current[key] ?? "null";
 function profileFrameRateJson(value: unknown): string {
   if (!closed(value, ["num", "den"]) || typeof value.num !== "string" || typeof value.den !== "string") {
@@ -125,6 +128,9 @@ const fieldsOf = (profile: DeliverableProfile): Record<string, string> => ({
   ...Object.fromEntries(profileFields.map(key => [key, key === "frame_rate"
     ? profileFrameRateJson(profile[key]) : JSON.stringify(profile[key])])),
   ...Object.fromEntries(Object.entries(profile.text_overrides).map(([id, value]) => ["text:" + id, JSON.stringify(value)])),
+  ...Object.fromEntries(Object.entries(profile.text_run_overrides ?? {}).map(([id, runs]) => [
+    "runs:" + id, JSON.stringify(runs.map(({ text, weight, color }) => ({ text, weight, color }))),
+  ])),
 });
 function displayField(key: string, encoded: string): string {
   const value: unknown = JSON.parse(encoded);
@@ -216,6 +222,10 @@ function parseProfileField(key: string, raw: string): unknown {
     if (raw !== "full" && raw !== "custom") throw new Error("Choose the full sequence or a custom cut.");
     return raw;
   }
+  if (key.startsWith("runs:")) {
+    if (raw === "") return null;
+    return parseCanvasTextRuns(JSON.parse(raw)).map(({ text, weight, color }) => ({ text, weight, color }));
+  }
   if (key.startsWith("text:")) {
     if (raw === "") return null;
     if (!raw.trim() || bytes(raw) > 16_384) throw new Error("Localized text must contain text and fit within 16,384 UTF-8 bytes.");
@@ -283,6 +293,12 @@ function applyProfileField(profile: DeliverableProfile, key: string, value: unkn
   if (key.startsWith("text:")) {
     if (value === null) delete profile.text_overrides[key.slice(5)];
     else profile.text_overrides[key.slice(5)] = value as string;
+  } else if (key.startsWith("runs:")) {
+    if (value !== null) (profile.text_run_overrides ??= {})[key.slice(5)] = value as CanvasTextRun[];
+    else if (profile.text_run_overrides) {
+      delete profile.text_run_overrides[key.slice(5)];
+      if (!Object.keys(profile.text_run_overrides).length) delete profile.text_run_overrides;
+    }
   } else {
     (profile as unknown as Record<string, unknown>)[key] = value;
   }
@@ -310,6 +326,8 @@ function introducesCaptionConflict(current: DeliverableProfile, proposed: Delive
 export function proposedProfileMetadata(current: DeliverableProfile, draft: ProfileMetadataDraft): DeliverableProfile {
   const profile = structuredClone(current);
   for (const [key, edit] of Object.entries(draft.edits)) applyProfileField(profile, key, parseProfileField(key, edit.value));
+  const formattingConflict = deliveryInlineFormattingConflict(profile);
+  if (formattingConflict) throw new Error(formattingConflict);
   if (introducesCaptionConflict(current, profile)) throw new Error(profileCaptionConflictMessage);
   const cutMode = profileMetadataCutMode(current, draft);
   if (cutMode === "custom" && !profile.included_scene_ids.length) throw new Error("Choose at least one scene for the custom cut, or choose Use full sequence explicitly.");
@@ -446,13 +464,15 @@ function canonicalProfileField(key: string, encoded: string): boolean {
   } catch { return false; }
 }
 function validProfileSnapshot(value: unknown, profileId: string): value is DeliverableProfile {
-  if (!closed(value, [...profileFields, "id", "parent_profile_id", "source_revision", "text_overrides"])
+  if (!closed(value, [...profileFields, "id", "parent_profile_id", "source_revision", "text_overrides"], ["text_run_overrides"])
     || value.id !== profileId || !(value.parent_profile_id === null || typeof value.parent_profile_id === "string" && profileUuid.test(value.parent_profile_id))
     || !(value.source_revision === null || typeof value.source_revision === "number" && serial(value.source_revision))
     || !object(value.text_overrides) || Object.keys(value.text_overrides).length > 4096) return false;
   try {
-    const canonical = fieldsOf(value as unknown as DeliverableProfile);
-    return Object.entries(canonical).every(([key, encoded]) => fieldKey(key) && canonicalProfileField(key, encoded));
+    const profile = value as unknown as DeliverableProfile;
+    const canonical = fieldsOf(profile);
+    return !deliveryInlineFormattingConflict(profile)
+      && Object.entries(canonical).every(([key, encoded]) => fieldKey(key) && canonicalProfileField(key, encoded));
   } catch { return false; }
 }
 
@@ -465,7 +485,7 @@ export function decodeProfileMetadata(raw: string, scope: string): ProfileMetada
     || !closed(value, ["version", "scope", "revision", "edits"], ["awaiting", "sequence", "versions"])
     || value.version !== 1 || value.scope !== scope || !Number.isSafeInteger(value.revision)
     || (value.revision as number) < 0 || !object(value.edits)
-    || Object.keys(value.edits).length > profileFields.length + 1 + 4096) throw new Error("The profile recovery copy has an unsupported identity or format.");
+    || Object.keys(value.edits).length > profileFields.length + 1 + 2 * 4096) throw new Error("The profile recovery copy has an unsupported identity or format.");
   for (const [key, edit] of Object.entries(value.edits)) {
     if (!fieldKey(key) || !closed(edit, ["base", "value"]) || !boundedText(edit.base) || !boundedText(edit.value)) {
       throw new Error("The profile recovery copy has an invalid field.");
@@ -486,7 +506,7 @@ export function decodeProfileMetadata(raw: string, scope: string): ProfileMetada
     if (!closed(sent, ["revision", "fields"], ["original"]) || !Number.isSafeInteger(sent.revision)
       || (sent.revision as number) < 0 || (sent.revision as number) > (value.revision as number)
       || !object(sent.fields) || !Object.keys(sent.fields).length
-      || Object.keys(sent.fields).length > profileFields.length + 1 + 4096) throw new Error("Invalid pending profile input.");
+      || Object.keys(sent.fields).length > profileFields.length + 1 + 2 * 4096) throw new Error("Invalid pending profile input.");
     for (const [key, field] of Object.entries(sent.fields)) {
       if (!fieldKey(key) || !Object.hasOwn(value.edits, key) || !closed(field, ["raw", "target"])
         || !boundedText(field.raw) || !boundedText(field.target)) throw new Error("Invalid pending profile field.");

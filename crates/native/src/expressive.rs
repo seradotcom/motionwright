@@ -366,6 +366,17 @@ pub(crate) fn responsive_scene(
         {
             node.text = Some(copy.clone());
         }
+        if let Some(runs) = profile.text_run_overrides.get(&node.id) {
+            if !runs.is_empty()
+                && wrapped_overrides.contains_key(&node.id)
+                && node.text.as_ref().is_some_and(|text| text.contains('\n'))
+            {
+                return Err(domain(DomainError::Invalid(
+                    "Delivery inline formatting requires one output line; shorten the local wording or use base formatting".into(),
+                )));
+            }
+            node.style.text_runs.clone_from(runs);
+        }
         if let Some((literal, reason)) =
             motionwright_domain::protected_delivery_text(project, scene, node.id)
             && node.text.as_deref() != Some(literal)

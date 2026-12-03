@@ -145,6 +145,8 @@ export interface DeliverableProfile {
   parent_profile_id: string | null; source_revision: number | null;
   framing_strategy: FramingStrategy; crop_approved: boolean; timing_locked: boolean;
   voice_track_id: string | null; text_overrides: Record<string, string>;
+  /** An empty array uses the object's base style for this explicit local copy. */
+  text_run_overrides?: Record<string, CanvasTextRun[]>;
   included_scene_ids: string[]; protected_scene_ids: string[];
   burn_in_captions: boolean; frame_rate: RationalTime;
   color_space: OutputColorSpace; container: OutputContainer;

@@ -2333,6 +2333,24 @@ fn build_application_with_graph_store(
             mounted_graph_store,
         }));
 
+    let inline_text_override_schema = json!({
+        "type": "object",
+        "maxProperties": 4096,
+        "additionalProperties": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "text": {"type":"string","minLength":1,"maxLength":4096},
+                    "weight": {"anyOf":[{"type":"null"},{"type":"integer","enum":[400,500,600,700]}]},
+                    "color": {"anyOf":[{"type":"null"},{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}]}
+                },
+                "required": ["text","weight","color"]
+            }
+        }
+    });
     let operations = [
         (
             OperationKind::RenameProject,
@@ -3054,6 +3072,7 @@ fn build_application_with_graph_store(
                                 "timing_locked":{"type":"boolean"},
                                 "voice_track_id":{"anyOf":[{"type":"null"},{"type":"string","maxLength":64}]},
                                 "text_overrides":{"type":"object","maxProperties":4096,"additionalProperties":{"type":"string","minLength":1,"maxLength":16384}},
+                                "text_run_overrides": inline_text_override_schema,
                                 "included_scene_ids":{"type":"array","maxItems":4096,"items":{"type":"string","maxLength":64}},
                                 "protected_scene_ids":{"type":"array","maxItems":4096,"items":{"type":"string","maxLength":64}},
                                 "burn_in_captions":{"type":"boolean"},

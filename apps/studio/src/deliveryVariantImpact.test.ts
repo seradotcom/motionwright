@@ -100,6 +100,22 @@ describe("source-bound v0.5 delivery variant impact accounting",()=>{
     expect(JSON.stringify(result)).not.toContain(privateCopy);
     expect(draft.text_overrides[node.id]).toBe(privateCopy);
   });
+  it("accounts for formatting-only localized text changes without revealing the copy", () => {
+    const { project, source, draft } = sample();
+    const id = project.scenes[0].nodes.find(node => node.kind === "text")!.id;
+    const text = "Exact localized fixture copy";
+    source.text_overrides[id] = text;
+    draft.text_overrides[id] = text;
+    source.text_run_overrides = { [id]: [{ text, weight: 400, color: null }] };
+    draft.text_run_overrides = { [id]: [{ color: "#336699", text, weight: 600 }] };
+    const report = inspectVariantImpact(project, draft, source, "saved");
+    expect(fields(report)).toEqual(["text_run_override:" + id]);
+    expect(report.impactedStages).toEqual(["picture", "master"]);
+    expect(JSON.stringify(report)).not.toContain(text);
+
+    draft.text_run_overrides[id] = [{ color: null, text, weight: 400 }];
+    expect(inspectVariantImpact(project, draft, source, "saved").state).toBe("NO_FIELD_DIFFERENCES");
+  });
   it("preserves the fact of a copy change even when character lengths are equal",()=>{
     const {project,source,draft}=sample();
     const id=project.scenes[0].nodes.find(n=>n.kind==="text")!.id;

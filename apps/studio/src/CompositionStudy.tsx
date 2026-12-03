@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { CameraState, CanvasNode, RationalTime } from "./types";
+import type { CameraState, CanvasNode, CanvasTextRun, RationalTime } from "./types";
 import { cameraSvgTransform } from "./canvasCamera";
 import { isStaticNativeGroup, nativeGroupOrderIssue, staticNativeGroupAncestors } from "./nativeGroupHierarchy";
 import { intersectRectangularClips } from "./canvasClip";
@@ -10,9 +10,11 @@ import { resolveCanvasRelations, type FollowClock } from "./canvasFollow";
 function safePaint(value: string | null, fallback: string): string { return value && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : fallback; }
 
 /** A DOM/SVG editorial study. Raster/native evidence is shown by the existing native frame stage. */
-export default function CompositionStudy({ nodes, width=1920, height=1080, time, exactTime, background, label, ink=null, textOverrides, imageSources, camera, relationClock }: {
+export default function CompositionStudy({ nodes, width=1920, height=1080, time, exactTime, background, label, ink=null, textOverrides, textRunOverrides, imageSources, camera, relationClock }: {
   nodes: CanvasNode[]; width?:number; height?:number; time:number; exactTime?:RationalTime|null; background:string; label:string; ink?:string|null;
-  textOverrides?: Readonly<Record<string,string>>; camera?: CameraState; relationClock?: FollowClock;
+  textOverrides?: Readonly<Record<string,string>>;
+  textRunOverrides?: Readonly<Record<string, CanvasTextRun[]>>;
+  camera?: CameraState; relationClock?: FollowClock;
   imageSources?: Readonly<Record<string,{url:string;sha256:string}>>;
 }) {
   const prefix = "study-clip-" + useId().replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -26,9 +28,13 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
   if (unknownBlend) return <p className="production-error" role="alert" aria-label={label + " blend unavailable"}>
     The saved blend mode for {unknownBlend.name} cannot be displayed. No normal-blend fallback was drawn.</p>;
   if (alignment.issue) return <p className="production-error" role="alert" aria-label={label + " relation unavailable"}>The saved relation cannot be displayed: {alignment.issue}</p>;
-  const inlineIssue = nodes.find(node => node.style.text_runs?.length && canvasInlineTextIssue(
-    node.kind, Object.hasOwn(textOverrides ?? {}, node.id) ? textOverrides![node.id] : node.text, node.style.text_runs,
-  ));
+  const runsFor = (node: CanvasNode) => textRunOverrides?.[node.id] ?? node.style.text_runs;
+  const inlineIssue = nodes.find(node => {
+    const runs = runsFor(node);
+    return runs?.length && canvasInlineTextIssue(
+      node.kind, Object.hasOwn(textOverrides ?? {}, node.id) ? textOverrides![node.id] : node.text, runs,
+    );
+  });
   if (inlineIssue) return <p className="production-error" role="alert">
     Canvas inline formatting needs review for {inlineIssue.name} because its exact text differs from the saved runs.</p>;
   const cameraTransform = camera ? cameraSvgTransform(camera, width, height) : null;
@@ -56,6 +62,7 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
       // never be interpreted as "no override" and reveal the source copy.
       const fromProfile = Object.prototype.hasOwnProperty.call(textOverrides ?? {}, node.id);
       const textValue = fromProfile ? textOverrides![node.id] : node.text ?? "";
+      const runs = runsFor(node);
       const rotation = `rotate(${t.rotation_deg} ${t.x+t.width/2} ${t.y+t.height/2})`;
       const clipParent = staticNativeGroupAncestors(node, {nodes})?.find(parent => parent.kind === "clip_group");
       const clipId = clipParent ? clipIds.get(clipParent.id) : undefined;
@@ -72,8 +79,8 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
           x={t.x} y={t.y} width={t.width} height={t.height} preserveAspectRatio="xMidYMid meet"/>
         : node.kind === "text" ? <text data-authored-width={t.width} data-text-origin={fromProfile ? "profile" : "source"} x={t.x} y={t.y+size*.88} fill={node.style.fill == null ? safePaint(ink, "#F2F4F3") : safePaint(node.style.fill, "#F2F4F3")}
           fontFamily={node.style.font_family === "IBM Plex Mono" ? '"IBM Plex Mono", ui-monospace, monospace' : '"Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif'} fontSize={size} fontWeight={node.style.font_weight ?? 400}
-          xmlSpace={node.style.text_runs?.length ? "preserve" : undefined}>
-          {node.style.text_runs?.length ? node.style.text_runs.map((run, index) =>
+          xmlSpace={runs?.length ? "preserve" : undefined}>
+          {runs?.length ? runs.map((run, index) =>
             <tspan key={index} fontWeight={run.weight ?? undefined} fill={run.color ?? undefined}>{run.text}</tspan>)
             : textValue.split("\n").map((line,i) => <tspan key={i} x={t.x} dy={i===0?0:size*(node.style.line_height ?? 1.12)}>{line}</tspan>)}
         </text> : node.kind === "circle" ? <ellipse cx={t.x+t.width/2} cy={t.y+t.height/2} rx={t.width/2} ry={t.height/2} fill={safePaint(node.style.fill, "none")} stroke={safePaint(node.style.stroke, "none")} strokeWidth={node.style.stroke_width}/>

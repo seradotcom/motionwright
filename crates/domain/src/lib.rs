@@ -557,6 +557,10 @@ pub struct DeliverableProfile {
     pub voice_track_id: Option<Uuid>,
     #[serde(default)]
     pub text_overrides: BTreeMap<Uuid, String>,
+    /// A present entry owns the inline formatting of the exact local copy.
+    /// An empty entry explicitly uses the object's base text style.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub text_run_overrides: BTreeMap<Uuid, Vec<CanvasTextRun>>,
     #[serde(default)]
     pub included_scene_ids: Vec<Uuid>,
     #[serde(default)]
@@ -674,6 +678,7 @@ impl Project {
                     timing_locked: false,
                     voice_track_id: None,
                     text_overrides: BTreeMap::new(),
+                    text_run_overrides: BTreeMap::new(),
                     included_scene_ids: vec![],
                     protected_scene_ids: vec![],
                     burn_in_captions: false,
@@ -702,6 +707,7 @@ impl Project {
                     timing_locked: false,
                     voice_track_id: None,
                     text_overrides: BTreeMap::new(),
+                    text_run_overrides: BTreeMap::new(),
                     included_scene_ids: vec![],
                     protected_scene_ids: vec![],
                     burn_in_captions: false,
@@ -730,6 +736,7 @@ impl Project {
                     timing_locked: false,
                     voice_track_id: None,
                     text_overrides: BTreeMap::new(),
+                    text_run_overrides: BTreeMap::new(),
                     included_scene_ids: vec![],
                     protected_scene_ids: vec![],
                     burn_in_captions: false,

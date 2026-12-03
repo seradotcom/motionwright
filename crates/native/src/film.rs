@@ -8790,6 +8790,72 @@ mod tests {
             .unwrap();
         let error = build_motion_canvas_segments(&project, vertical_id, &options).unwrap_err();
         assert!(error.message.contains("inline formatting needs review"));
+
+        let unbound =
+            motionwright_domain::variant_dependency_fingerprint(&project, vertical_id).unwrap();
+        let mut vertical = project.deliverables[1].clone();
+        let local_runs = vec![
+            motionwright_domain::CanvasTextRun {
+                text: "Different ".into(),
+                weight: None,
+                color: None,
+            },
+            motionwright_domain::CanvasTextRun {
+                text: "original".into(),
+                weight: Some(600),
+                color: Some("#336699".into()),
+            },
+        ];
+        vertical.text_run_overrides.insert(node_id, local_runs);
+        project
+            .apply_change(&Change::UpsertDeliverable { profile: vertical })
+            .unwrap();
+        let reopened: Project =
+            serde_json::from_slice(&serde_json::to_vec(&project).unwrap()).unwrap();
+        let bound =
+            motionwright_domain::variant_dependency_fingerprint(&reopened, vertical_id).unwrap();
+        assert_ne!(bound.frame_inputs_sha256, unbound.frame_inputs_sha256);
+
+        let segments = build_motion_canvas_segments(&reopened, vertical_id, &options).unwrap();
+        let subject = segments[0]
+            .film
+            .shots()
+            .flat_map(|shot| &shot.subjects)
+            .find(|subject| subject.id == root_id)
+            .unwrap();
+        let SubjectContent::Text { runs, .. } = &subject.content else {
+            panic!("expected localized text")
+        };
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].text, "Different ");
+        assert_eq!(
+            (
+                runs[1].text.as_str(),
+                runs[1].weight,
+                runs[1].color.as_deref()
+            ),
+            ("original", 600, Some("#336699"))
+        );
+        assert_eq!(reopened.scenes, saved.scenes);
+        realize(&segments[0].film).unwrap();
+
+        let mut fixed = reopened.scenes[0].nodes[0].clone();
+        fixed.height = 200.0;
+        let (fixed_text, _) = fixed_component_text(&fixed, subject.clone(), 1.0).unwrap();
+        let SubjectContent::Text {
+            runs: fixed_runs, ..
+        } = &fixed_text[1].content
+        else {
+            panic!("expected fixed inline text leaf")
+        };
+        assert_eq!(
+            (
+                fixed_runs[1].text.as_str(),
+                fixed_runs[1].weight,
+                fixed_runs[1].color.as_deref()
+            ),
+            ("original", 600, Some("#336699"))
+        );
     }
 
     #[test]

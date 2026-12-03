@@ -1,6 +1,7 @@
 import { CircleCheck, CircleDashed, FileOutput, Play, Plus, Save, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
+import CanvasInlineTextEditor from "./CanvasInlineTextEditor";
 import SavedNativeMasters from "./SavedNativeMasters";
 import { assertAuthoredNarrativeCut } from "./narrativeEditing";
 import HybridNativeDelivery,{type HybridDeliveryAttempt} from "./HybridNativeDelivery";
@@ -1220,8 +1221,9 @@ export default function DeliveryProfiles({
                 aria-label="Output profile pending fields">
                 <summary>Review pending output fields ({Object.keys(profileDraft.edits).length})</summary>
                 {Object.entries(profileDraft.edits).map(([field, edit]) => {
-                  const label = field.startsWith("text:")
-                    ? "Delivery text " + (project.scenes.flatMap(scene => scene.nodes).find(node => node.id === field.slice(5))?.name ?? field.slice(5))
+                  const label = /^(text|runs):/.test(field)
+                    ? (field.startsWith("runs:") ? "Inline formatting for " : "Delivery text for ")
+                      + (project.scenes.flatMap(scene => scene.nodes).find(node => node.id === field.slice(5))?.name ?? field.slice(5))
                     : field.replaceAll("_", " ");
                   const sent = profileDraft.sentFields[field];
                   return <div key={field} role="group" aria-label={label + " pending input"}>
@@ -1504,6 +1506,14 @@ export default function DeliveryProfiles({
                   {textNodes.map(({ scene, node }) => {
                     const value=profileDraft.values["text:" + node.id] ?? "";
                     const retained=protectedDeliveryText(project,scene,node.id);
+                    const runsField = "runs:" + node.id;
+                    const runs = profileDraft.values[runsField] ?? "";
+                    const inherited = node.style.text_runs ?? [];
+                    const formattingNeedsReview = !retained && value !== "" && value !== node.text
+                      && inherited.length > 0 && runs === "";
+                    const inlineEditorVisible = scene.renderer === "motion-canvas" && !retained && value.trim() !== "";
+                    const canResetFormatting = (inlineEditorVisible && formattingNeedsReview)
+                      || (scene.renderer !== "motion-canvas" && !retained && value.trim() !== "" && runs !== "" && runs !== "[]");
                     return <div className="delivery-text-entry" key={node.id}>
                       <label>
                         <span>
@@ -1522,11 +1532,23 @@ export default function DeliveryProfiles({
                           disabled={value===retained.value}
                           onClick={()=>setProfileField("text:"+node.id,retained.value)}>Retain exact source text</button>
                       </div>}
+                      {(inlineEditorVisible || canResetFormatting) && <div className="delivery-text-actions">
+                        {inlineEditorVisible && formattingNeedsReview && <small>Format the new wording or use the object's base formatting.</small>}
+                        {canResetFormatting && <button type="button" className="button"
+                          aria-label={"Use base formatting for " + node.name + " in " + scene.name}
+                          onClick={() => setProfileField(runsField, "[]")}>Use base formatting</button>}
+                        {inlineEditorVisible && <CanvasInlineTextEditor key={value} text={value}
+                          raw={runs === "[]" ? "" : runs || (value === node.text && inherited.length ? JSON.stringify(inherited) : "")}
+                          disabled={false} edit={raw => setProfileField(runsField, raw || "[]")} />}
+                      </div>}
                       {!localizedVariant && <div className="delivery-text-actions">
                         <button type="button" className="button"
                           aria-label={"Use source text for " + node.name + " in " + scene.name}
-                          disabled={value === ""}
-                          onClick={() => setProfileField("text:" + node.id, "")}>Use source text</button>
+                          disabled={value === "" && runs === ""}
+                          onClick={() => {
+                            noteNativeInput();
+                            profileDraft.setFields({ ["text:" + node.id]: "", [runsField]: "" });
+                          }}>Use source text</button>
                         {!retained && value === "" && node.text && <button type="button" className="button"
                           aria-label={"Customize source text for " + node.name + " in " + scene.name}
                           onClick={() => setProfileField("text:" + node.id, node.text!)}>Customize source text</button>}

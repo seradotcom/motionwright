@@ -44,6 +44,7 @@ export default function ProgramDesignStudy({
     {sourceConflict ? <p className="production-error" role="alert">Delivery source layout unavailable: {sourceConflict}</p>
       : <SceneCompositionStudy scene={scene} frameRate={profile?.frame_rate} cameraReframes={project.production_design?.camera_reframes} time={time} exactTime={clock.at}
         background={surface} ink={ink} textOverrides={cutScope === "excluded" ? undefined : profile?.text_overrides}
+        textRunOverrides={cutScope === "excluded" ? undefined : profile?.text_run_overrides}
         label="Program Canvas editorial study: not native output"/>}
     {caption && <div className="program-caption-study" aria-label="Program caption source study" data-source-revision={project.revision}
       data-caption-id={caption.cue?.id ?? ""} data-caption-voice-id={caption.cue?.voice_track_id ?? ""}>
