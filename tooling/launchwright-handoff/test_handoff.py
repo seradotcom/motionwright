@@ -5,8 +5,10 @@ import hashlib
 import io
 import json
 import os
+import stat
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -323,10 +325,29 @@ class HandoffContractTests(unittest.TestCase):
             with self.subTest(alias=alias):
                 ref=self.ref(self.master)
                 ref["path"]=alias
-                with (patch.object(Path,"is_symlink",side_effect=AssertionError("Invalid path was inspected")),
-                      patch.object(Path,"is_file",side_effect=AssertionError("Invalid path was inspected")),
+                with (patch.object(Path,"lstat",side_effect=AssertionError("Invalid path was inspected")),
                       self.assertRaisesRegex(Refused,"escaped")):
                     relative_file(self.root,ref,1024,"Approved master")
+
+    def test_reparse_points_in_a_source_path_are_refused_before_opening(self)->None:
+        original_lstat=Path.lstat
+        reference=self.ref(self.master)
+        for reparse in (self.root,self.master.parent,self.master):
+            with self.subTest(part=reparse.name):
+                def lstat(path):
+                    metadata=original_lstat(path)
+                    if path==reparse:
+                        return SimpleNamespace(st_mode=metadata.st_mode,st_size=metadata.st_size,
+                                               st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                    return metadata
+
+                with (patch.object(Path,"lstat",new=lstat),
+                      patch.object(Path,"open",side_effect=AssertionError("Reparse path was opened")),
+                      self.assertRaisesRegex(Refused,"reparse point")):
+                    if reparse==self.root:
+                        validate(self.request,self.root)
+                    else:
+                        relative_file(self.root,reference,1024,"Approved master")
 
     def test_unrecognized_manifest_privilege_is_rejected(self)->None:
         self.request["publish_now"]=True

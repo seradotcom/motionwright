@@ -41,8 +41,6 @@ def verify_original_member(
     check(0<descriptor.file_size<=bound,f"Member {name} exceeds byte budget")
     check(isinstance(receipt,dict) and type(receipt.get("bytes")) is int
           and receipt["bytes"]==descriptor.file_size,mismatch)
-    check(not stat.S_ISLNK((descriptor.external_attr >>16)&0xffff),
-          f"Member {name} cannot be a symbolic link")
     digest=hashlib.sha256()
     total=0
     with archive.open(name,"r") as content:
@@ -132,16 +130,19 @@ def verify_zip(path:Path)->dict:
     check(path.is_file() and not path.is_symlink(),"Candidate handoff must be a regular ZIP")
     check(path.stat().st_size<600*1024*1024,"Handoff ZIP exceeds maximal distribution budget")
     with zipfile.ZipFile(path) as archive:
-        all_names=archive.namelist()
-        check(len(all_names)==3 and len(set(all_names))==3 and
-              "handoff.json" in all_names and "source/motionwright-project.json" in all_names,
+        entries = archive.infolist()
+        names = {entry.filename for entry in entries}
+        fixed = {"handoff.json", "source/motionwright-project.json"}
+        check(len(entries) == 3 and len(names) == 3 and fixed <= names,
               "The ZIP contains unknown, duplicate or missing files")
-        video=[item for item in all_names if item.startswith("media/creative-master")]
-        check(len(video)==1 and video[0].rsplit(".",1)[-1] in ("mp4","mov","mkv"),
-              "The ZIP must include precisely one video master")
-        media=video[0]
-        check(all(not name.startswith("/") and ".." not in Path(name).parts
-                  for name in all_names),"ZIP member path traversal")
+        (media,) = names - fixed
+        check(media in {"media/creative-master.mp4", "media/creative-master.mov", "media/creative-master.mkv"},
+              "The ZIP must include precisely one canonical video master")
+        for entry in entries:
+            unix_type = stat.S_IFMT(entry.external_attr >> 16)
+            dos_directory = entry.external_attr & stat.FILE_ATTRIBUTE_DIRECTORY
+            check(entry.orig_filename == entry.filename and unix_type in (0, stat.S_IFREG) and not dos_directory,
+                  "The ZIP requires regular members with canonical names")
         check(archive.getinfo("handoff.json").file_size<=128*1024,"Handoff manifest too large")
         manifest=decode_handoff_json(archive.read("handoff.json"))
         check(isinstance(manifest,dict) and manifest.get("schema")==SCHEMA,
@@ -165,6 +166,10 @@ def verify_zip(path:Path)->dict:
               original.get("generation")==project.get("generation") and
               original.get("revision")==project.get("revision"),
               "Source Project revision differs from attested manifest")
+        source_schema = original.get("schema_version")
+        declared_schema = project.get("schema_version")
+        check(type(source_schema) is int and type(declared_schema) is int and source_schema == declared_schema,
+              "Source Project schema differs from attested manifest")
         binding=manifest.get("handoff_binding")
         check(isinstance(binding,dict) and binding.get("system")=="launchwright" and
               binding.get("direction")=="artifact_output" and

@@ -1,6 +1,7 @@
 """No provider, Launchwright account, network or release: public facts only."""
 from __future__ import annotations
 import json
+import stat
 from pathlib import Path
 import tempfile
 import unittest
@@ -62,6 +63,7 @@ class HandoffPublicationTests(unittest.TestCase):
             members = {name: archive.read(name) for name in archive.namelist()}
         manifest = json.loads(members["handoff.json"])
         variants = {
+            "source-schema": {"native_project": {**manifest["native_project"], "schema_version": 999}},
             "reviewer": {"source_approval": {**manifest["source_approval"], "reviewer": "Different reviewer"}},
             "approval": {"source_approval": {**manifest["source_approval"], "production_plan_sha256": "9e" * 32}},
             "rights": {"assets": []},
@@ -79,6 +81,31 @@ class HandoffPublicationTests(unittest.TestCase):
                         archive.writestr(name, data)
                 with self.assertRaises(HandoffVerificationError):
                     verify_zip(rewritten)
+        self.assertEqual(verify_zip(original)["byte_identity"], "PASS")
+
+    def test_receiver_requires_canonical_regular_zip_members(self):
+        original=self.private / ZIP_NAME
+        with zipfile.ZipFile(original) as archive:
+            members={name:archive.read(name) for name in archive.namelist()}
+        cases=(
+            ("media/creative-master.mp4", "media/creative-master-copy.mp4", 0),
+            ("handoff.json", "handoff.json", stat.S_IFLNK << 16),
+            ("handoff.json", "handoff.json", stat.S_IFIFO << 16),
+            ("handoff.json", "handoff.json", 0x10),
+        )
+        for index, (member, name, attributes) in enumerate(cases):
+            with self.subTest(member=member,name=name,attributes=attributes):
+                candidate=self.root / f"invalid-entry-{index}.zip"
+                with zipfile.ZipFile(candidate, "w") as archive:
+                    for original_name, data in members.items():
+                        if original_name==member:
+                            entry=zipfile.ZipInfo(name)
+                            entry.external_attr=attributes
+                            archive.writestr(entry,data)
+                        else:
+                            archive.writestr(original_name,data)
+                with self.assertRaises(HandoffVerificationError):
+                    verify_zip(candidate)
         self.assertEqual(verify_zip(original)["byte_identity"], "PASS")
 
     def test_tampered_archive_cannot_be_certified(self):
