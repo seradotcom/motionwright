@@ -168,10 +168,12 @@ export default function NativeOriginalMixReview({
       blockers.push("The delivery's measured voice must still reference its exact imported WAV digest.");
     }
     const voiceSegments = project.audio.transcript.filter(segment => segment.voice_track_id === selectedVoice.id);
-    if (savedMix && (voiceSegments.length === 0 || voiceSegments.some(segment => segment.alignment.kind !== "manual"
+    if (savedMix && (savedMix.music_asset_id || voiceCut.montage) && (voiceSegments.length === 0 || voiceSegments.some(segment => segment.alignment.kind !== "manual"
         && !(segment.alignment.kind === "measured" && segment.alignment.source_sha256 === selectedVoice.source_sha256
           && (segment.alignment.confidence_millis ?? 0) >= 800)))) {
-      blockers.push("Music ducking requires every transcript interval for the delivery voice to have manually aligned or high-confidence source-bound measured timing.");
+      blockers.push(savedMix.music_asset_id
+        ? "Music ducking requires every transcript interval for the delivery voice to have manually aligned or high-confidence source-bound measured timing."
+        : "The selected voice cut requires manually aligned or high-confidence source-bound measured timing.");
     }
   }
   if (savedMix) {
@@ -183,8 +185,7 @@ export default function NativeOriginalMixReview({
     }
     if (!voiceCut.montage && savedMix.voice_cut_sha256 !== undefined)
       blockers.push("Saved voice cut binding is stale; clear it before playback.");
-    if (!savedMix.music_asset_id) blockers.push("The saved recipe needs an original music source.");
-    if (!sourceAudio.some(asset => asset.id === savedMix.music_asset_id)
+    if ((savedMix.music_asset_id !== null && !sourceAudio.some(asset => asset.id === savedMix.music_asset_id))
         || (savedMix.sfx_asset_id !== null && !sourceAudio.some(asset => asset.id === savedMix.sfx_asset_id))) {
       blockers.push("Saved music and any imported SFX base must be current imported WAV assets with content hashes.");
     }
@@ -213,8 +214,8 @@ export default function NativeOriginalMixReview({
   const inputsDisabled = !selectedProfile || mixDraft.locked || mixDraft.sourceBehind;
 
   const preview = async () => {
-    if (!eligible || inFlight.current || !selectedProfile || (!voiceOnly && !savedMix?.music_asset_id)) return;
-    const options: OriginalMixPreviewOptions | null = savedMix?.music_asset_id ? {
+    if (!eligible || inFlight.current || !selectedProfile || (!voiceOnly && !savedMix)) return;
+    const options: OriginalMixPreviewOptions | null = savedMix ? {
       deliverable_profile_id: selectedProfile.id,
       music_asset_id: savedMix.music_asset_id,
       sfx_asset_id: savedMix.sfx_asset_id,
@@ -292,7 +293,7 @@ export default function NativeOriginalMixReview({
         onClick={() => setField("voice_cut_sha256", "")}>Clear original voice cut binding</button>}
     </section>}
     {([
-      ["music_asset_id", "Original music asset", "Select imported WAV music"],
+      ["music_asset_id", "Original music asset", "No music"],
       ["sfx_asset_id", "Original SFX asset", "No imported base; use authored cues in this cut"],
     ] as const).map(([key, label, placeholder]) => <label key={key} className="production-field">
       <span tabIndex={key==="music_asset_id"?-1:undefined}
@@ -411,7 +412,7 @@ export default function NativeOriginalMixReview({
     </div>
     <p className="production-help">{voiceOnly
       ? "Voice-only audition copies the reviewed original PCM16 sample ranges without gain, music, SFX or normalization. It does not change the active Audio take."
-      : <>Audition uses the delivery's explicitly bound measured voice{selectedVoice ? " (" + selectedVoice.label + ")" : ""} and the saved global voice/music gains shown above. It does not change the active Audio take. The sample peak guard is a native mixer policy; it is separate from LUFS and true-peak targets.</>}</p>
+      : <>Audition uses the delivery's explicitly bound measured voice{selectedVoice ? " (" + selectedVoice.label + ")" : ""} and the saved global voice/music gains shown above. {savedMix?.music_asset_id === null && "No music is selected. Music gain, fades and ducking are inactive. "}It does not change the active Audio take. The sample peak guard is a native mixer policy; it is separate from LUFS and true-peak targets.</>}</p>
     {blockers.length > 0 && <section aria-label="Original mix audition requirements">
       <ul className="production-help">{blockers.map(reason => <li key={reason}>{reason}</li>)}</ul>
     </section>}

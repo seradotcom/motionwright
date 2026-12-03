@@ -32,8 +32,9 @@ pub struct NativeOriginalMixPreviewRequest {
     generation: Uuid,
     revision: u64,
     deliverable_profile_id: Uuid,
-    music_asset_id: Uuid,
-    #[serde(deserialize_with = "required_optional_sfx_asset")]
+    #[serde(deserialize_with = "required_optional_asset")]
+    music_asset_id: Option<Uuid>,
+    #[serde(deserialize_with = "required_optional_asset")]
     sfx_asset_id: Option<Uuid>,
     sfx_gain_db: f64,
     duck_attenuation_db: f64,
@@ -42,7 +43,7 @@ pub struct NativeOriginalMixPreviewRequest {
     owner_attests_preview_rights: bool,
 }
 
-fn required_optional_sfx_asset<'de, D: Deserializer<'de>>(
+fn required_optional_asset<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Uuid>, D::Error> {
     Option::<Uuid>::deserialize(deserializer)
@@ -183,7 +184,7 @@ fn validate_saved_audition_request(
         .get(&request.deliverable_profile_id)
         .and_then(|recipe| recipe.original_mix.as_ref())
         .ok_or("Save the original mix delivery recipe before auditioning.")?;
-    if saved.music_asset_id != Some(request.music_asset_id)
+    if saved.music_asset_id != request.music_asset_id
         || saved.sfx_asset_id != request.sfx_asset_id
         || saved.sfx_gain_db != request.sfx_gain_db
         || saved.duck_attenuation_db != request.duck_attenuation_db
@@ -440,7 +441,7 @@ pub(crate) mod tests {
             generation: project.generation,
             revision: project.revision,
             deliverable_profile_id: profile_id,
-            music_asset_id: recipe.music_asset_id.unwrap(),
+            music_asset_id: recipe.music_asset_id,
             sfx_asset_id: recipe.sfx_asset_id,
             sfx_gain_db: recipe.sfx_gain_db,
             duck_attenuation_db: recipe.duck_attenuation_db,
@@ -706,9 +707,15 @@ pub(crate) mod tests {
         });
         let parsed: NativeOriginalMixPreviewRequest = serde_json::from_value(raw.clone()).unwrap();
         assert!(parsed.sfx_asset_id.is_none());
-        let mut omitted = raw.clone();
-        omitted.as_object_mut().unwrap().remove("sfx_asset_id");
-        assert!(serde_json::from_value::<NativeOriginalMixPreviewRequest>(omitted).is_err());
+        let mut no_music = raw.clone();
+        no_music["music_asset_id"] = serde_json::Value::Null;
+        let parsed: NativeOriginalMixPreviewRequest = serde_json::from_value(no_music).unwrap();
+        assert!(parsed.music_asset_id.is_none());
+        for field in ["music_asset_id", "sfx_asset_id"] {
+            let mut omitted = raw.clone();
+            omitted.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<NativeOriginalMixPreviewRequest>(omitted).is_err());
+        }
         let mut with_frontend_envelope = raw;
         with_frontend_envelope["sfx_envelope"] = serde_json::json!({
             "muted": true, "fade_in_samples": 0, "fade_out_samples": 0
@@ -880,15 +887,16 @@ pub(crate) mod tests {
         let (root, service, mut project) = saved_mix_fixture();
         let request = preview_request(&project);
         assert!(validate_saved_audition_request(&project, &request).is_ok());
-        for field in 0..6 {
+        for field in 0..7 {
             let mut changed = preview_request(&project);
             match field {
-                0 => changed.music_asset_id = project.audio.voice_tracks[0].asset_id,
+                0 => changed.music_asset_id = Some(project.audio.voice_tracks[0].asset_id),
                 1 => changed.sfx_asset_id = Some(project.audio.voice_tracks[0].asset_id),
                 2 => changed.sfx_gain_db += 1.0,
                 3 => changed.duck_attenuation_db += 1.0,
                 4 => changed.duck_attack_samples += 1,
                 5 => changed.duck_release_samples += 1,
+                6 => changed.music_asset_id = None,
                 _ => unreachable!(),
             }
             assert_eq!(

@@ -114,7 +114,8 @@ pub struct OriginalMixPlan {
     pub channels: u8,
     pub sample_frames: u64,
     pub measured_voice: PcmStemReceipt,
-    pub original_music: PcmStemReceipt,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub original_music: Option<PcmStemReceipt>,
     /// Full original decoded PCM remains digest-bound. Only the selected
     /// contiguous interval contributes samples to the output.
     #[serde(
@@ -291,27 +292,37 @@ impl OriginalMixPlan {
                 .map_err(|error| mix_unsupported(error.to_string()))?;
         }
         check_stem(&self.measured_voice, project, source_frames)?;
-        let music_frames = self.original_music.sample_frames;
-        let music_start = u64::from(self.music_source_start_sample.unwrap_or(0));
-        check(
-            music_frames <= maximum_samples(budget)
-                && music_start
-                    .checked_add(self.sample_frames)
-                    .is_some_and(|end| end <= music_frames)
-                && (self.music_source_start_sample.is_some() || music_frames == self.sample_frames),
-            "Music source window exceeds verified PCM length/decode budget or whole-source music differs from output duration",
-        )?;
-        check_stem(&self.original_music, project, music_frames)?;
+        if let Some(music) = &self.original_music {
+            let music_frames = music.sample_frames;
+            let music_start = u64::from(self.music_source_start_sample.unwrap_or(0));
+            check(
+                music_frames <= maximum_samples(budget)
+                    && music_start
+                        .checked_add(self.sample_frames)
+                        .is_some_and(|end| end <= music_frames)
+                    && (self.music_source_start_sample.is_some()
+                        || music_frames == self.sample_frames),
+                "Music source window exceeds verified PCM length/decode budget or whole-source music differs from output duration",
+            )?;
+            check_stem(music, project, music_frames)?;
+        } else {
+            check(
+                self.music_source_start_sample.is_none(),
+                "Music source window requires an original music source",
+            )?;
+        }
         self.original_sfx.validate_source(
             project,
             self.deliverable_profile_id,
             self.sample_frames,
         )?;
         check(
-            self.original_music.asset_id != self.measured_voice.asset_id
-                && self.original_sfx.imported_asset_id() != Some(self.measured_voice.asset_id)
-                && self.original_sfx.imported_asset_id() != Some(self.original_music.asset_id),
-            "Voice, music and SFX require three distinct source assets",
+            self.original_sfx.imported_asset_id() != Some(self.measured_voice.asset_id)
+                && self.original_music.as_ref().is_none_or(|music| {
+                    music.asset_id != self.measured_voice.asset_id
+                        && self.original_sfx.imported_asset_id() != Some(music.asset_id)
+                }),
+            "Voice, music and SFX require distinct source assets",
         )?;
         for value in [self.voice_gain_db, self.music_gain_db, self.sfx_gain_db] {
             check(
@@ -343,10 +354,18 @@ impl OriginalMixPlan {
                     == "ORIGINAL_LICENSED_SOURCE_REQUIRED_NOT_SPEECH_VERIFIED",
             "Mix cannot self-grant human approval or mastering authority",
         )?;
-        check(
-            (1..=64).contains(&self.voice_windows.len()),
-            "Ducking requires explicitly reviewed nonempty source speech intervals",
-        )?;
+        let has_reviewed_windows = self.original_music.is_some() || cut.is_some();
+        if has_reviewed_windows {
+            check(
+                (1..=64).contains(&self.voice_windows.len()),
+                "Ducking or voice conform requires explicitly reviewed nonempty source speech intervals",
+            )?;
+        } else {
+            check(
+                self.voice_windows.is_empty(),
+                "Speech intervals require an original music source or a reviewed voice cut",
+            )?;
+        }
         let mut prev = 0u64;
         for (i, w) in self.voice_windows.iter().enumerate() {
             check(
@@ -364,7 +383,7 @@ impl OriginalMixPlan {
             .and_then(|recipe| recipe.original_mix.as_ref())
         {
             check(
-                saved.music_asset_id == Some(self.original_music.asset_id)
+                saved.music_asset_id == self.original_music.as_ref().map(|music| music.asset_id)
                     && saved.sfx_asset_id == self.original_sfx.imported_asset_id()
                     && saved.sfx_gain_db == self.sfx_gain_db
                     && saved.duck_attenuation_db == self.duck_attenuation_db
@@ -398,17 +417,20 @@ impl OriginalMixPlan {
             }
         } else {
             check(
-                self.music_source_start_sample.is_none()
+                self.original_music.is_some()
+                    && self.music_source_start_sample.is_none()
                     && self.voice_cut_sha256.is_none()
                     && self.silence_release.is_none(),
-                "An explicit source window, voice cut or silence release requires a saved delivery recipe",
+                "An omitted music source, explicit source window, voice cut or silence release requires a saved delivery recipe",
             )?;
         }
-        let accepted = mix_voice_windows(project, track.id, cut.as_ref())?;
-        check(
-            accepted == self.voice_windows,
-            "Mix duck windows differ from the project's source-bound reviewed transcript",
-        )?;
+        if has_reviewed_windows {
+            let accepted = mix_voice_windows(project, track.id, cut.as_ref())?;
+            check(
+                accepted == self.voice_windows,
+                "Mix duck windows differ from the project's source-bound reviewed transcript",
+            )?;
+        }
         Ok(())
     }
 }
@@ -519,7 +541,16 @@ pub fn render_original_source_mix_with_budget(
     plan.validate_with_budget(project, budget)?;
     let limit_samples = maximum_samples(budget);
     digest_pcm(voice, &plan.measured_voice, limit_samples)?;
-    digest_pcm(music, &plan.original_music, limit_samples)?;
+    let music = if let Some(receipt) = &plan.original_music {
+        digest_pcm(music, receipt, limit_samples)?;
+        Some(music)
+    } else {
+        check(
+            music.is_empty(),
+            "Music PCM has no admitted original source",
+        )?;
+        None
+    };
     plan.original_sfx
         .verify_pcm(sfx, (limit_samples * 4) as usize)?;
     let silence_release = plan
@@ -536,8 +567,10 @@ pub fn render_original_source_mix_with_budget(
     // A muted narration bus cannot trigger audible music ducking. A muted
     // music bus or zero attenuation likewise has no measured duck effect.
     // Retain the reviewed speech windows for source custody regardless.
-    let music_duck_active =
-        !plan.voice_envelope.muted && !plan.music_envelope.muted && plan.duck_attenuation_db > 0.0;
+    let music_duck_active = music.is_some()
+        && !plan.voice_envelope.muted
+        && !plan.music_envelope.muted
+        && plan.duck_attenuation_db > 0.0;
     let mut out = Vec::with_capacity(plan.sample_frames as usize * 4);
     let mut peak = 0.0_f64;
     let mut sum_squared = 0.0_f64;
@@ -606,8 +639,11 @@ pub fn render_original_source_mix_with_budget(
             }
         });
         for channel in 0..2 {
+            let music_sample = music.map_or(0.0, |pcm| {
+                sample(pcm, music_start + index, channel) * gains[1] * duck * envelopes[1]
+            });
             let mixed = sample(voice, voice_index, channel) * gains[0] * envelopes[0]
-                + sample(music, music_start + index, channel) * gains[1] * duck * envelopes[1]
+                + music_sample
                 + sample(sfx, index, channel) * gains[2] * envelopes[2];
             check(
                 mixed.is_finite() && mixed.abs() < limit,
@@ -650,7 +686,9 @@ pub fn render_original_source_mix_with_budget(
         } else {
             0
         },
-        input_source_checks: if plan.original_sfx.semantic_bus().is_some() {
+        input_source_checks: if music.is_none() {
+            "VOICE_AND_SELECTED_SFX_ALL_SOURCE_PCM_SHA256_VERIFIED"
+        } else if plan.original_sfx.semantic_bus().is_some() {
             "VOICE_MUSIC_AND_SELECTED_SFX_BUS_ALL_SOURCE_PCM_SHA256_VERIFIED"
         } else {
             "ALL_THREE_FULL_PCM_SHA256_VERIFIED"
@@ -996,12 +1034,11 @@ fn prepare_saved_original_mix_inner(
         recipe.voice_cut_sha256.as_deref(),
     )
     .map_err(|error| mix_unsupported(error.to_string()))?;
-    let voice_windows = mix_voice_windows(&project, track.id, cut.as_ref())?;
-    let music_id = recipe.music_asset_id.ok_or_else(|| {
-        MixError::Unsupported(
-            "Saved original mix has no selected music asset; no invented silent source".into(),
-        )
-    })?;
+    let voice_windows = if recipe.music_asset_id.is_some() || cut.is_some() {
+        mix_voice_windows(&project, track.id, cut.as_ref())?
+    } else {
+        Vec::new()
+    };
     let decode = |asset_id| {
         service
             .decoded_stem_for_original_mix_with_budget(project.id, expected, asset_id, budget)
@@ -1029,7 +1066,10 @@ fn prepare_saved_original_mix_inner(
     let output_frames = cut
         .as_ref()
         .map_or(voice.sample_frames, |cut| cut.output_frames);
-    let music = decode(music_id)?;
+    let music = recipe
+        .music_asset_id
+        .map(|id| decode(id).map(|pcm| (id, pcm)))
+        .transpose()?;
     let base_sfx = recipe
         .sfx_asset_id
         .map(|id| decode(id).map(|pcm| (id, pcm)))
@@ -1061,7 +1101,7 @@ fn prepare_saved_original_mix_inner(
         channels: 2,
         sample_frames: output_frames,
         measured_voice: receipt(track.asset_id, &voice),
-        original_music: receipt(music_id, &music),
+        original_music: music.as_ref().map(|(id, pcm)| receipt(*id, pcm)),
         music_source_start_sample: recipe.music_source_start_sample,
         voice_cut_sha256: recipe.voice_cut_sha256.clone(),
         original_sfx: sfx_source,
@@ -1086,7 +1126,9 @@ fn prepare_saved_original_mix_inner(
         &plan,
         &project,
         &voice.interleaved_s16le,
-        &music.interleaved_s16le,
+        music
+            .as_ref()
+            .map_or(&[], |(_, pcm)| pcm.interleaved_s16le.as_slice()),
         &sfx_pcm,
         &mut wav_bytes,
         budget,

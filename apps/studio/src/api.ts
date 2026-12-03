@@ -3517,12 +3517,13 @@ export async function nativeOriginalMixAudition(
   if (!profile.voice_track_id || !project.audio.voice_tracks.some(track => track.id === profile.voice_track_id)) {
     throw new Error("Explicitly bind this delivery profile to an available measured voice take before auditioning.");
   }
-  if(!options.owner_attests_preview_rights||typeof options.music_asset_id!=="string"||
+  if(!options.owner_attests_preview_rights||
+      (options.music_asset_id!==null&&typeof options.music_asset_id!=="string")||
       (options.sfx_asset_id!==null&&typeof options.sfx_asset_id!=="string")||
       ![options.music_asset_id,options.sfx_asset_id].filter((id):id is string=>id!==null).every(assetId=>
         project.assets.some(asset=>asset.id===assetId&&asset.media_type.startsWith('audio/')&&
           /^[a-f0-9]{64}$/.test(asset.content_sha256??'')))||
-      options.music_asset_id===options.sfx_asset_id||
+      (options.music_asset_id!==null&&options.music_asset_id===options.sfx_asset_id)||
       !project.deliverables.some(profile=>profile.id===options.deliverable_profile_id)||
       ![options.sfx_gain_db,options.duck_attenuation_db].every(Number.isFinite)||
       options.sfx_gain_db< -80||options.sfx_gain_db>12||
