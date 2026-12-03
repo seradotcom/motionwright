@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { addFrameOffset, nativeFindingBody, planNativeInspection } from "./nativeInspection";
+import { addFrameOffset, nativeFindingBody, planNativeInspection, readStoredNativeFinding } from "./nativeInspection";
 import { createNativeReviewRepairDraft, nativeRepairDraftIsCurrent } from "./nativeReviewRepair";
 import type { ManualCreativeFinding } from "./nativeInspection";
 import { fixtureProject } from "./fixture";
-import type { MotionCanvasRenderEvidence } from "./types";
+import type { CreativeReview, MotionCanvasRenderEvidence } from "./types";
 
 function fixture() {
   const project=structuredClone(fixtureProject),scene=project.scenes[0],profile=project.deliverables[0];
@@ -51,6 +51,40 @@ describe("native inspection is a bounded source-granted read plan",()=>{
     expect(()=>addFrameOffset({num:"0",den:"1"},1,{num:0,den:1})).toThrow("bounded");
     expect(()=>addFrameOffset({num:"0",den:"1"},1.5,{num:30,den:1})).toThrow("bounded");
   });
+  it("reads a persisted finding only against its anchored scene, profile, revision and time", () => {
+    const { project, scene, profile, evidence } = fixture();
+    const legacy = planNativeInspection(project, scene, profile, evidence)!;
+    evidence.segments[0].artifact.manifest_sha256 = "cd".repeat(32);
+    const plan = planNativeInspection(project, scene, profile, evidence)!;
+    const sample = { ...plan.samples[0], pngSha256: "ab".repeat(32), width: plan.width, height: plan.height };
+    const finding: ManualCreativeFinding = { severity: "important", confidence: "uncertain",
+      violatedConstraint: "Maintain contrast", observation: "The wordmark overlaps the heading.",
+      proposedRepair: "Move the heading ten pixels.", nodeId: null };
+    const review: CreativeReview = {
+      id: "fixture", kind: "creative", status: "open", resolution: null, created_at: "", resolved_at: null,
+      anchor: { resource: "scene:" + scene.id, branch_id: project.active_branch, revision: project.revision,
+        profile_id: profile.id, locale: null, start: sample.timelineTime, end: addFrameOffset(sample.timelineTime, 1, plan.frameRate) },
+      body: nativeFindingBody(plan, sample, finding),
+    };
+    expect(readStoredNativeFinding(project.id, review)).toMatchObject({
+      ...finding, frameIndex: sample.frameIndex, pngSha256: sample.pngSha256,
+      render: { provider: "driver:motion-canvas", segment_id: "native-inspection", manifest_sha256: "cd".repeat(32) },
+    });
+    expect(review.body).not.toContain("owned-native-frame-grant");
+    expect(readStoredNativeFinding(project.id, { ...review, body: nativeFindingBody(legacy, sample, finding) })).not.toHaveProperty("render");
+    for (const anchor of [
+      { ...review.anchor, resource: "scene:" + project.scenes[1].id },
+      { ...review.anchor, revision: review.anchor.revision + 1 },
+      { ...review.anchor, profile_id: null },
+      { ...review.anchor, start: { num: "1", den: "1" } },
+    ]) expect(readStoredNativeFinding(project.id, { ...review, anchor })).toBeNull();
+    expect(readStoredNativeFinding(project.id, { ...review, body: review.body.replace("driver:motion-canvas", "driver:manim") })).toBeNull();
+    const extra = { ...JSON.parse(review.body), extraNote: "Keep this unfamiliar body as authored" };
+    expect(readStoredNativeFinding(project.id, { ...review, body: JSON.stringify(extra) })).toBeNull();
+    evidence.segments.push({ ...evidence.segments[0] });
+    expect(planNativeInspection(project, scene, profile, evidence)).not.toHaveProperty("render");
+  });
+
   it("records a human finding with exact source evidence but never serializes its runtime grant",()=>{
     const {project,scene,profile,evidence}=fixture();
     const plan=planNativeInspection(project,scene,profile,evidence)!;
