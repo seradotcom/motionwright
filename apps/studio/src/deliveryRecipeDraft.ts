@@ -446,7 +446,24 @@ export function retainReviewedRecipeIntent(storage: StorageLike, session: Pick<S
   return custody;
 }
 
+type MusicWindow = { assetId: string; sha256: string; start: number | undefined };
+type MusicWindowUndo = { previous: MusicWindow; saved: MusicWindow };
+const musicWindowField = "music_source_start_sample";
+
+function savedMusicWindow(project: Project, profileId: string): MusicWindow | null {
+  const mix = savedDeliveryRecipe(project, profileId)?.original_mix;
+  if (!mix?.music_asset_id) return null;
+  const sha256 = project.assets.find(asset => asset.id === mix.music_asset_id)?.content_sha256;
+  if (!sha256 || !/^[a-f0-9]{64}$/.test(sha256)) return null;
+  return { assetId: mix.music_asset_id, sha256, start: mix.music_source_start_sample };
+}
+
+function sameMusicSource(left: MusicWindow, right: MusicWindow): boolean {
+  return left.assetId === right.assetId && left.sha256 === right.sha256;
+}
+
 type RecipeSession = {
+  musicWindowUndo: MusicWindowUndo | null;
   state: RecipeAuthorState;
   custody: RecipeCustody;
   pointerObserved: boolean;
@@ -524,6 +541,7 @@ function getSession(project: Project, profileId: string, group: RecipeGroup): Re
       ? "Recovered this tab's recipe input. An uncertain save still requires a current saved-project and history review."
       : "Recovered this tab's clean checkpoint; it contains no pending author input.") : null,
     copies: [], limited: false, unreadableOwn, listeners: new Set(), review: null, reviewing: false, reviewToken: 0,
+    musicWindowUndo: null,
   };
   sessions.set(scope, session); refreshCopies(session);
   return session;
@@ -628,13 +646,29 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
       replace(session, next);
     } catch (failure) { session.error = explain(failure); notify(session); }
   };
-  const save = async () => {
-    if (!currentSession() || projectBusy(live.current.project) || deliveryAuthoringLock(live.current.project, profileId)
+  const restorableMusicWindow = (source: Project, window: MusicWindow | null) => {
+    const undo = session.musicWindowUndo;
+    if (group !== "mix" || !undo || !window || !sameMusicSource(window, undo.saved) || window.start !== undo.saved.start
+      || projectBusy(source) || deliveryAuthoringLock(source, profileId) || recipeHasWork(session.state)
+      || session.state.input.revision > source.revision || session.backupError || session.readBlocked || session.unreadableOwn) return null;
+    return undo;
+  };
+  const submit = async (restoreWindow: boolean) => {
+    const source = live.current.project;
+    if (!currentSession() || projectBusy(source) || deliveryAuthoringLock(source, profileId)
       || session.backupError || session.readBlocked || session.unreadableOwn || recipeUnconfirmed(session.state)) return;
+    const previousWindow = group === "mix" ? savedMusicWindow(source, profileId) : null;
     const id = crypto.randomUUID();
     let change: Extract<Change, { type: "set_delivery_recipe" }>;
     try {
-      const prepared = prepareRecipeSubmission(session.state, live.current.project, id);
+      let input = session.state;
+      if (restoreWindow) {
+        const undo = restorableMusicWindow(source, previousWindow);
+        if (!undo) return;
+        const fields = recipeFields(savedDeliveryRecipe(source, profileId), group);
+        input = editRecipeAuthorState(observedState(session, source), musicWindowField, undo.previous.start?.toString() ?? "", fields);
+      }
+      const prepared = prepareRecipeSubmission(input, source, id);
       change = prepared.change; session.error = null; session.message = null; session.review = null;
       if (!replace(session, prepared.state)) {
         replace(session, retainRecipeFailure(session.state, id, session.backupError ?? "Local recipe recovery was not confirmed.", true), false);
@@ -647,6 +681,11 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
       const receipt = await commit(change);
       if (session.state.pending?.id !== id) return;
       const acknowledged = acknowledgeRecipeOriginal(session.state, id, receipt);
+      if (group === "mix") {
+        const saved = savedMusicWindow(receipt, profileId);
+        if (!previousWindow || !saved || !sameMusicSource(previousWindow, saved)) session.musicWindowUndo = null;
+        else if (previousWindow.start !== saved.start) session.musicWindowUndo = { previous: previousWindow, saved };
+      }
       // An original ACK remains authoritative if a later local backup fails.
       // Keep the armed copy intact, so a reload can only recover UNKNOWN.
       forkWriter(session); session.error = null;
@@ -785,7 +824,9 @@ export function useDeliveryRecipeDraft(project: Project, profileId: string, grou
     unreadableCopy: session.unreadableOwn !== null,
     unconfirmed, notSent: visible.pending?.outcome === "NOT_SENT", reviewing: session.reviewing,
     review: recipeOutcomeMatches(visible, project, session.review) ? session.review : null,
-    set, resolve, save, readOutcome, continueAfterReview, retryBackup, download,
+    set, resolve, save: () => submit(false), readOutcome, continueAfterReview, retryBackup, download,
+    canRestoreMusicWindow: group === "mix" && restorableMusicWindow(project, savedMusicWindow(project, profileId)) !== null,
+    restoreMusicWindow: () => submit(true),
     copies: session.copies, limited: session.limited,
     refreshCopies: () => { refreshCopies(session); notify(session); },
     recoverCopy, discardCopy, clearGroup, discardUnreadableCopy,

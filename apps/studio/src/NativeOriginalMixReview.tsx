@@ -317,6 +317,10 @@ export default function NativeOriginalMixReview({
     {savedMix?.music_source_start_sample !== undefined && <p className="production-help" aria-label="Saved music source window">
       Saved music starts at source sample {savedMix.music_source_start_sample}. Its end is the exclusive start plus the exact full-cut sample count. No source bytes have been changed.
     </p>}
+    {mixDraft.canRestoreMusicWindow && <button type="button" className="button button-secondary"
+      disabled={working} onClick={() => { invalidateAudition(); void mixDraft.restoreMusicWindow(); }}>
+      Restore previous music source window
+    </button>}
     <p className="production-help" role="status" aria-label={draftSourceStatus}>
       {draftSourceStatus}
     </p>
