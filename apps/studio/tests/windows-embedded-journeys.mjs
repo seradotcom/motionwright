@@ -460,12 +460,16 @@ try {
     const deck = page.locator(":fullscreen");
     await check(deck).toHaveClass("program-fullscreen-surface");
     await check(button(deck, "Play design preview")).toBeVisible();
-    await button(deck, "Step forward one frame").press("Enter");
+    const stepForward = button(deck, "Step forward one frame");
+    const stepBack = button(deck, "Step back one frame");
+    await stepForward.click();
     await check(programClock).toHaveText("00:00:03");
-    await button(deck, "Step back one frame").press("Enter");
-    await exitFullScreen.press("Enter");
-    await check(fullScreen).toBeFocused();
+    await stepBack.focus();
+    await check(stepBack).toBeFocused();
+    await page.keyboard.press("Space");
     await check(programClock).toHaveText("00:00:02");
+    await exitFullScreen.click();
+    await check(fullScreen).toBeFocused();
   }
   await seekEditorialTime("1.5s");
   const instruction = assistant.getByRole("textbox", { name: "Editing instruction", exact: true });
