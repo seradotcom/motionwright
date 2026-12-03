@@ -32,19 +32,22 @@ export default function ProfileCompositionStudy({ project, scene, profile, time,
         ? proceduralGridDimensionsForOutput(field.config, profile.width, profile.height) : proceduralGridDimensions(field.config)
       : null;
     return <div aria-label={label + " source layout"} data-source-revision={project.revision} data-profile-id={profile.id}>
-      {!compact && <p className="production-help">{profile.name} · {profile.width} × {profile.height} · {profile.framing_strategy === "replan" ? "Replan" : "Crop"}{grid ? " · " + grid.columns + " columns × " + grid.rows + " rows" : ""}</p>}
-      <div className={compact ? "framing-preview-mat" : "production-preview-mat"} style={compact ? undefined : { height: 320, flex: "none", padding: 8 }}>
+      {!compact && <div className="profile-study-caption">
+        <strong>{profile.name}</strong>
+        <span>{profile.width} × {profile.height}</span>
+        <span>{profile.framing_strategy === "replan" ? "Replan" : "Crop"}</span>
+        {grid && <span>{grid.columns} columns × {grid.rows} rows</span>}
+      </div>}
+      <div className={compact ? "framing-preview-mat" : "production-preview-mat profile-study-mat"}>
         <CompositionStudy nodes={sampled.nodes} width={profile.width} height={profile.height} time={0}
           background={canvasBackground(project.visual_language.palette)} ink={inheritedTextInk(project.visual_language.palette)}
           textOverrides={resolvedProfileTextOverrides(sampled.nodes,profile)} label={label} imageSources={imageSources}/>
       </div>
-      {sampled.boundaryIssues.length > 0 && <div className="production-error" role="status" aria-label={label + " boundary warnings"}>
-        <p>{sampled.boundaryIssues.length} sampled object bounds need review. Geometry has not been shrunk or clamped.</p>
+      {sampled.boundaryIssues.length > 0 && <details className="profile-study-warnings" aria-label={label + " boundary warnings"}>
+        <summary>{sampled.boundaryIssues.length} {sampled.boundaryIssues.length === 1 ? "object needs" : "objects need"} a bounds review</summary>
         <ul>{sampled.boundaryIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
-      </div>}
-      {!compact && <p className="production-help">Output layout at {time.toFixed(3)} s from the current source revision. Compatible object edits remain; conflicting edits stop this variant.
-        Delivery-local Hero headlines and supporting copy use the selected aspect's line budget. Layout-only line breaks do not modify saved copy.
-        Font shaping, media, full motion admission and rendered pixels require Native preview.</p>}
+      </details>}
+      {!compact && <p className="production-help profile-study-note">Layout at {time.toFixed(3)} s. Use Native preview to check rendered pixels.</p>}
     </div>;
   } catch (reason) {
     return <p className="production-error" role="alert" aria-label={label + " unavailable"}>{reason instanceof Error ? reason.message : String(reason)}</p>;
