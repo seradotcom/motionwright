@@ -125,46 +125,46 @@ export default function MusicClockWorkbench({
   return <section className="music-clock-workbench" aria-label="Music beat clock and cut review">
     <header className="music-clock-heading"><AudioLines size={17} aria-hidden="true"/><div>
       <h3>Musical edit clock</h3>
-      <p>Source-bound, author-marked beat grid · exact rational seconds</p>
+      <p>Mark beats against a saved audio file or start with a tempo grid.</p>
     </div></header>
-    <p className="production-help">Import your authorized audio first. Mark beats yourself, or draft a grid from a declared tempo. This editor does not listen to the audio, measure onset times, validate music rights or retime the soundtrack.</p>
     <label className="production-field"><span>Source audio asset</span>
       <select aria-label="Music source asset" value={selected?.id ?? ""} onChange={event=>{
         onClockChange({...draftClock,asset_id:event.target.value});setCutNote(null);
       }}>
-        <option value="">Choose an imported digest-bound audio file</option>
+        <option value="">Choose imported audio</option>
         {sources.map(asset=><option key={asset.id} value={asset.id}>{asset.name}</option>)}
       </select>
     </label>
-    {selected && <p className="music-clock-source" aria-label="Selected audio fingerprint">
-      Asset SHA-256 <code>{selected.content_sha256?.slice(0,16)}…</code> · an asset hash is not an independent musical timing measurement
-    </p>}
+    {selected && <details className="music-clock-source" aria-label="Selected audio fingerprint">
+      <summary>Audio file identity</summary>
+      <p>SHA-256 <code>{selected.content_sha256}</code></p>
+    </details>}
     <p className="production-help" role="status" aria-label="Music source to timeline mapping">
-      {originNotice.message} {originNotice.blocked?"":"Original beat timestamps stay unchanged; matching saved delivery recipes determine the origin. This is an editorial mapping, not measured audio playback."}
+      {originNotice.message}
     </p>
     <div className="music-clock-grid">
-      <label className="production-field music-clock-marks"><span>Author-marked beat times · one per line, seconds.mmm or exact n/d</span>
+      <label className="production-field music-clock-marks"><span>Beat times</span>
         <textarea aria-label="Music beat timestamps" rows={6} value={marked} spellCheck={false} onChange={event=>setMarked(event.target.value)} placeholder={"0.000\n0.500\n1.000\n1.500"}/>
-        <small>1–512 strictly increasing beat boundaries per authored edit. Inexact decimals are never rounded silently.</small>
+        <small>Enter up to 512 increasing times, one per line, in seconds or n/d.</small>
       </label>
       <div className="music-clock-generator"><strong>Generate a timing draft</strong>
         <label className="production-field"><span>Declared BPM</span><input aria-label="Declared beats per minute" type="number" min={30} max={300} step={1} value={bpm} onChange={e=>setBpm(e.target.value)}/></label>
         <label className="production-field"><span>Beat count</span><input aria-label="Generated beat count" type="number" min={1} max={512} step={1} value={count} onChange={e=>setCount(e.target.value)}/></label>
-        <label className="production-field"><span>Start offset · seconds.mmm or n/d</span><input aria-label="Generated grid offset" value={offset} onChange={e=>setOffset(e.target.value)}/></label>
+        <label className="production-field"><span>Start offset (seconds or n/d)</span><input aria-label="Generated grid offset" value={offset} onChange={e=>setOffset(e.target.value)}/></label>
         <button type="button" className="secondary-button" disabled={locked} onClick={generateMarks}>Generate exact draft</button>
       </div>
     </div>
     <div className="production-button-row">
       <button type="button" className="secondary-button" disabled={locked || !selected} onClick={replaceMarks}>Use marked times in plan draft</button>
-      <span className="mono">{draftClock.beats.length} draft beat{draftClock.beats.length===1?"":"s"}</span>
+      <span className="music-clock-count">{draftClock.beats.length} draft beat{draftClock.beats.length === 1 ? "" : "s"}</span>
     </div>
     {markError && <p className="production-error" role="alert">{markError}</p>}
-    <p className="production-help">The beat grid is stored only when you select <strong>Save production plan</strong> below. Any plan-content edit clears a previous concept approval; no native render or audio effect occurs.</p>
+    <p className="production-help">Save the production plan to use these beats for editing. Saving edited beats clears the previous plan approval.</p>
 
     <div className="music-cut-review">
       <header className="music-clock-heading"><MoveRight size={17} aria-hidden="true"/><div>
         <h3>Snap one editorial cut</h3>
-        <p>Review downstream shifts before a single revisioned project mutation</p>
+        <p>Review how this cut shifts later scenes.</p>
       </div></header>
       <div className="production-plan-grid">
         <label className="production-field"><span>Scene to retime</span>
@@ -176,7 +176,7 @@ export default function MusicClockWorkbench({
           <select aria-label="Music cut target beat" value={Math.min(cutBeatIndex,Math.max(0,(savedClock?.beats.length??1)-1))}
             onChange={e=>setCutBeatIndex(Number(e.target.value))}>
             {(savedClock?.beats ?? []).slice(0,512).map((beat,i)=>
-              <option key={i} value={i}>{String(i+1).padStart(3,"0")} · {musicBeatClockLabel(project,savedClock!.asset_id,beat)}</option>)}
+              <option key={i} value={i}>Beat {i + 1} ({musicBeatClockLabel(project,savedClock!.asset_id,beat)})</option>)}
           </select>
         </label>
       </div>
@@ -190,7 +190,7 @@ export default function MusicClockWorkbench({
       </div>}
       {proposalResult.error && <p className="production-help" role="status">{proposalResult.error}</p>}
       {proposal && <div className="music-cut-footnote"><ShieldAlert size={17} aria-hidden="true"/>
-        <p>Scenes after this cut move by the exact ripple. Authored keyframes stay at their original scene-local times. Absolute audio cues, markers and transcript timestamps stay fixed; scene-linked SFX remain attached to their scenes and can move with them, but their entire tails are prevalidated. Every retimed scene returns to Draft; any recorded plan approval is cleared. This is not an audio remix or renderer verification.</p>
+        <p>Retimed scenes return to Draft and plan approval clears. Keyframes keep their scene time. Scene-linked effects follow their scenes. Fixed audio cues, markers and transcripts keep their timeline positions.</p>
       </div>}
       {proposal?.anchors_need_acknowledgement && <label className="production-check music-cut-acknowledge">
         <input type="checkbox" aria-label="Acknowledge fixed audio and marker times" checked={acknowledge} onChange={e=>setAcknowledge(e.target.checked)}/>

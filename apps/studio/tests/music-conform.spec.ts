@@ -21,7 +21,12 @@ test("multiple source-scoped scene cuts are reviewed and applied as exactly one 
   const button=panel.getByRole("button",{name:"Apply multi-scene music conform"});
   await expect(button).toBeDisabled();
   await panel.getByLabel("Conform Reasoning is solved").uncheck();
+  await expect(panel.getByLabel("Beat for Reasoning is solved")).toHaveCount(0);
   await panel.getByLabel("Conform Semwright acts natively").check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const selectedScene = panel.locator('.music-conform-row[data-selected="true"]').filter({ hasText: "Semwright acts natively" });
+  await expect(selectedScene.getByText(/^Duration /)).toBeVisible();
+  await expect.poll(() => selectedScene.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
   const review=panel.getByLabel("Multi-scene conform impact preview");
   await expect(review).toContainText("36.000s");
   await expect(review).toContainText("38.000s");

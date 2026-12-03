@@ -19,7 +19,7 @@ async function openMusicPlan(page: import("@playwright/test").Page) {
 test("author-marked beat grid produces a revision-bound, acknowledged scene cut without moving cues", async ({page})=>{
   await openMusicPlan(page);
   await page.getByLabel("Music cut target scene").selectOption({label:"Pixels are brittle"});
-  await page.getByLabel("Music cut target beat").selectOption({label:"003 · 18.000s"});
+  await page.getByLabel("Music cut target beat").selectOption("2");
   const preview=page.getByLabel("Music cut impact preview");
   await expect(preview).toContainText("16.000s");
   await expect(preview).toContainText("18.000s");
@@ -42,7 +42,7 @@ test("author-marked beat grid produces a revision-bound, acknowledged scene cut 
 test("a downstream timing lock prevents the beat cut even when source and plan are valid",async({page})=>{
   await openMusicPlan(page);
   await page.getByLabel("Music cut target scene").selectOption({label:"Reasoning is solved"});
-  await page.getByLabel("Music cut target beat").selectOption({label:"003 · 18.000s"});
+  await page.getByLabel("Music cut target beat").selectOption("2");
   await expect(page.getByText(/timing lock protects this cut/i)).toBeVisible();
   await expect(page.getByRole("button",{name:"Apply this scoped musical cut"})).toBeDisabled();
 });
