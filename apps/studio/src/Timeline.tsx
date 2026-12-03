@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, PanelBottom, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, PanelBottom, Pause, Play, Plus, Scissors, SkipBack, SkipForward } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Change, MarkerChange, Project, RationalTime, RendererKind, SceneTimingChange } from "./types";
@@ -250,6 +250,7 @@ export type TimelineReviewNavigation = { at: RationalTime } | { time: number };
 export default function Timeline({
   hidden = false,
   foldable = false,
+  focusFilmTiming = false,
   assistantReferences = false,
   project,
   selectedSceneId,
@@ -282,6 +283,7 @@ export default function Timeline({
 }: {
   hidden?: boolean;
   foldable?: boolean;
+  focusFilmTiming?: boolean;
   project: Project;
   selectedSceneId: string | null;
   selectScene: (id: string, seekToStart?: boolean) => void;
@@ -351,10 +353,15 @@ export default function Timeline({
   const viewOptionsId = useId();
   const viewOptionsToggle = useRef<HTMLButtonElement>(null);
   const [viewOptionsOpen, setViewOptionsOpen] = useState(false);
+  const [editToolsOpen, setEditToolsOpen] = useState(false);
+  const editToolsId = useId();
+  const editToolsToggle = useRef<HTMLButtonElement>(null);
   const pointsId = useId();
   const pointToggle = useRef<HTMLButtonElement>(null);
   const pointList = useRef<HTMLElement>(null);
   const [pointsOpen, setPointsOpen] = useState(false);
+  const selectedEditTarget = selection && selection.kind !== "marker" && !(pointsOpen && selection.kind === "cue")
+    ? selection : null;
   const [pointListFocus, setPointListFocus] = useState<TimelineSelection | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -365,6 +372,17 @@ export default function Timeline({
   const foldedScroll = useRef<number | null>(null);
   const returningToTrack = (resume && !("focus" in resume)) || (restored && !("focus" in restored));
   const folded = foldable && tracksFolded && !returningToTrack && !reviewSeek && !savedTiming;
+  useLayoutEffect(() => {
+    if (!focusFilmTiming || hidden) return;
+    setTracksFolded(false);
+    setEditToolsOpen(true);
+    const frame = requestAnimationFrame(() => {
+      const action = panelRef.current?.querySelector<HTMLElement>("[data-film-timing-entry]");
+      action?.focus();
+      action?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusFilmTiming, hidden]);
   useLayoutEffect(() => {
     if (!foldable || folded || hidden || foldedScroll.current === null || !body.current) return;
     body.current.scrollTop = foldedScroll.current;
@@ -433,6 +451,7 @@ export default function Timeline({
     };
   }, [folded]);
   const compact = viewportWidth <= compactTimelineWidth;
+  const narrowEditToolbar = viewportWidth <= 374;
   const maxPanelHeight = Math.max(1, Math.min(MAX_TIMELINE_HEIGHT, availableHeight));
   const minPanelHeight = Math.min(usefulPanelHeight, maxPanelHeight);
   const requestedHeight = view.height === undefined ? undefined
@@ -768,6 +787,7 @@ export default function Timeline({
       foldedScroll.current = body.current?.scrollTop ?? 0;
       setViewOptionsOpen(false);
       setPointsOpen(false);
+      setEditToolsOpen(false);
       cancelDrag();
     }
     setTracksFolded(!folded);
@@ -867,9 +887,10 @@ export default function Timeline({
           if (compact && !event.currentTarget.contains(event.relatedTarget)) setViewOptionsOpen(false);
         }}>
           {compact && <button ref={viewOptionsToggle} type="button" className="button compact timeline-view-toggle"
-            aria-expanded={viewOptionsOpen} aria-controls={viewOptionsId}
-            onClick={() => { setPointsOpen(false); setViewOptionsOpen(current => !current); }}>
-            View options <ChevronDown size={14} aria-hidden="true" />
+            aria-label="View options" aria-expanded={viewOptionsOpen} aria-controls={viewOptionsId}
+            onClick={() => { setEditToolsOpen(false); setPointsOpen(false); setViewOptionsOpen(current => !current); }}>
+            <span className="timeline-view-full">View options</span><span className="timeline-view-short">View</span>
+            <ChevronDown size={14} aria-hidden="true" />
           </button>}
           <div id={viewOptionsId} className="timeline-view-options" hidden={compact && !viewOptionsOpen}>
             <div className="timeline-tool-group" role="group" aria-label="Zoom and fit">
@@ -916,7 +937,7 @@ export default function Timeline({
           <button type="button" ref={pointToggle} className="button compact timeline-point-toggle"
             aria-label="Cues and markers" title="Cues and markers"
             aria-controls={pointsId} aria-expanded={pointsOpen}
-            onClick={() => { setViewOptionsOpen(false); setPointsOpen(open => !open); }}>
+            onClick={() => { setEditToolsOpen(false); setViewOptionsOpen(false); setPointsOpen(open => !open); }}>
             <List size={14} aria-hidden="true" /><span>{compact ? "Cues" : "Cues and markers"}</span>
           </button>
           <section className="timeline-point-list" id={pointsId} ref={pointList}
@@ -944,17 +965,37 @@ export default function Timeline({
             </>}
           </section>
         </div>}
-        <div className="timeline-edit-tools" role="group" aria-label="Edit selection">
-          {selection && selection.kind !== "marker" && !(pointsOpen && selection.kind === "cue") && (
-            <button type="button" className="button compact" onClick={() => inspectSelection()}>
-              {selection.kind === "object" ? "Edit animation" : selection.kind === "camera" ? "Edit camera" : selection.kind === "review" ? "Open review" : selection.kind === "beat" ? "Edit scene beats" : "Open audio editor"}
-            </button>
-          )}
-          <TimelineMarkerEditor marker={selectedMarker} project={project} rate={rate} mode={mode}
-            commit={commitMarker} refresh={refreshMarkerProject} />
-          {desktopMode && <TimelineSceneTiming project={project} sceneId={selectedSceneId} playhead={playhead} rate={rate} mode={mode}
-            commit={commitSceneTiming} refresh={refreshMarkerProject} onSaved={setSavedTiming} />}
-        </div>
+        {(desktopMode || selectedMarker || selectedEditTarget) && (
+          <div className="timeline-edit-disclosure" data-narrow={narrowEditToolbar || undefined}
+            onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setEditToolsOpen(false);
+            }} onKeyDown={event => {
+              if (event.defaultPrevented || event.key !== "Escape" || !editToolsOpen || !narrowEditToolbar
+                || (event.target instanceof Element && event.target.closest("dialog[open]"))) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setEditToolsOpen(false);
+              editToolsToggle.current?.focus();
+            }}>
+            {narrowEditToolbar && <button type="button" ref={editToolsToggle} className="button compact timeline-edit-toggle"
+              aria-label="Timeline editing actions" title="Timeline editing actions" aria-controls={editToolsId}
+              aria-expanded={editToolsOpen} onClick={() => {
+                setViewOptionsOpen(false); setPointsOpen(false); setEditToolsOpen(current => !current);
+              }}><Scissors size={16} aria-hidden="true" /></button>}
+            <div id={editToolsId} className="timeline-edit-tools" role="group" aria-label="Edit selection"
+              hidden={narrowEditToolbar && !editToolsOpen}>
+              {selectedEditTarget && (
+                <button type="button" className="button compact" onClick={() => inspectSelection()}>
+                  {selectedEditTarget.kind === "object" ? "Edit animation" : selectedEditTarget.kind === "camera" ? "Edit camera" : selectedEditTarget.kind === "review" ? "Open review" : selectedEditTarget.kind === "beat" ? "Edit scene beats" : "Open audio editor"}
+                </button>
+              )}
+              <TimelineMarkerEditor marker={selectedMarker} project={project} rate={rate} mode={mode}
+                commit={commitMarker} refresh={refreshMarkerProject} />
+              {desktopMode && <TimelineSceneTiming project={project} sceneId={selectedSceneId} playhead={playhead} rate={rate} mode={mode}
+                commit={commitSceneTiming} refresh={refreshMarkerProject} onSaved={setSavedTiming} />}
+            </div>
+          </div>
+        )}
         {(returnNotice || viewWarning || extras.issues.length > 0) && <span className="timeline-view-warning" role="status">{returnNotice || viewWarning || extras.issues.join(", ")}</span>}
       </div>
       <div id={timelineBodyId} className="timeline-body" ref={body} hidden={folded}>

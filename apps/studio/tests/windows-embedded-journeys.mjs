@@ -371,6 +371,20 @@ try {
   await check(foldTimeline).toBeFocused();
   await check(timelineTracks).toBeVisible();
   await check(savedClock).toHaveText(originalTimelineTime);
+  await viewport(320, 568);
+  const editingActions = button(timeline, "Timeline editing actions");
+  const splitFromTimeline = button(timeline, "Split scene");
+  await check(editingActions).toBeVisible();
+  await check(splitFromTimeline).toBeHidden();
+  await editingActions.press("Enter");
+  await check(editingActions).toHaveAttribute("aria-expanded", "true");
+  await splitFromTimeline.focus();
+  await check(splitFromTimeline).toBeInViewport({ ratio: 1 });
+  await splitFromTimeline.press("Escape");
+  await check(editingActions).toBeFocused();
+  await check(editingActions).toHaveAttribute("aria-expanded", "false");
+  await check(savedClock).toHaveText(originalTimelineTime);
+  await viewport(390, 844);
   console.log("windows-studio-timeline-view=PASS");
 
   const clockBeforeFormat = await savedClock.innerText();

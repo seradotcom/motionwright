@@ -19,6 +19,28 @@ async function addAndReselectFirstFrameMarker(page: Page) {
   await expect(revision).toHaveText("r" + (beforeRevision + 1));
 }
 
+test("compact Program shows the complete frame and transport beside the first timeline track", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/");
+  const program = page.getByRole("region", { name: "Program preview", exact: true });
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  const frame = program.locator(".safe-frame");
+  await expect(frame).toBeInViewport({ ratio: 1 });
+  const size = (await frame.boundingBox())!;
+  expect(size.width / size.height).toBeCloseTo(16 / 9, 2);
+  await expect(program.getByRole("button", { name: "Play design preview", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(timeline.locator(".scene-track .timeline-clip").first()).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("studio-program-and-tracks-320.png") });
+  const details = program.getByRole("button", { name: "Program details", exact: true });
+  await details.press("Enter");
+  await expect(program.getByRole("group", { name: "Program revisions", exact: true })).toBeVisible();
+  await expect(program.getByText("No render evidence attached", { exact: true })).toBeVisible();
+  await details.press("Escape");
+  await expect(details).toBeFocused();
+  await expect(details).toHaveAttribute("aria-expanded", "false");
+  await expect(frame).toBeInViewport({ ratio: 1 });
+});
+
 test("the design preview follows elapsed time when a playback update is delayed", async ({ page }) => {
   const epoch = Date.UTC(2025, 0, 1);
   await page.clock.install({ time: new Date(epoch) });

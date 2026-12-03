@@ -70,8 +70,26 @@
   padding-inline-start: 9px;
   border-inline-start: 1px solid var(--border-soft);
 }
-.timeline-edit-tools { margin-inline-start: auto; }
-.timeline-edit-tools:empty { display: none; }
+.timeline-edit-disclosure { margin-inline-start: auto; }
+.timeline-edit-tools:empty, .timeline-edit-tools[hidden] { display: none; }
+.timeline-view-short { display: none; }
+.timeline-navigation:has(.timeline-edit-disclosure[data-narrow]) .timeline-view-full { display: none; }
+.timeline-navigation:has(.timeline-edit-disclosure[data-narrow]) .timeline-view-short { display: inline; }
+.timeline-edit-disclosure[data-narrow] .timeline-edit-toggle { inline-size: 44px; min-block-size: 44px; padding: 0; }
+.timeline-edit-disclosure[data-narrow] .timeline-edit-tools:not([hidden]) {
+  position: absolute;
+  inset-block-end: calc(100% + 4px);
+  inset-inline-end: 8px;
+  z-index: 5;
+  display: grid;
+  gap: 4px;
+  max-inline-size: calc(100% - 16px);
+  padding: 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--panel-radius);
+  background: var(--surface-2);
+}
+.timeline-edit-disclosure[data-narrow] .timeline-edit-tools > button { min-block-size: 44px; text-align: start; }
 .timeline-navigation label {
   display: inline-flex;
   align-items: center;
