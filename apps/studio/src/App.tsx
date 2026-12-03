@@ -54,6 +54,7 @@ import {
   MoveRight,
   PanelBottom,
   PanelLeftClose,
+  PanelLeftOpen,
   PanelRight,
   Pause,
   Play,
@@ -1912,6 +1913,7 @@ function ProjectAssetImportForm({ ingestAsset, onImported }: {
 }
 
 const PROJECT_RAIL_WIDTH_KEY = "motionwright.editor.project-rail-width.v1";
+const WORKSPACE_NAVIGATION_KEY = "motionwright.editor.workspace-navigation-expanded.v1";
 const PROJECT_RAIL_MIN_WIDTH = 172;
 const PROJECT_RAIL_MAX_WIDTH = 390;
 
@@ -2543,6 +2545,11 @@ export default function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(preferredTheme);
   const [online, setOnline] = useState(() => typeof navigator === "undefined" ? true : navigator.onLine);
+  const [workspaceNavigationExpanded, setWorkspaceNavigationExpanded] = useState(() => {
+    try { return window.localStorage.getItem(WORKSPACE_NAVIGATION_KEY) === "true"; }
+    catch { return false; }
+  });
+  const navigationToggleLabel = workspaceNavigationExpanded ? "Collapse workspace navigation" : "Expand workspace navigation";
   const compactRail = useCompactLayout("(max-width: 860px)");
   const compactWorkspace = useCompactLayout("(max-width: 1180px)");
   const compactAssistantReview = useCompactLayout("(max-width: 660px)");
@@ -5225,12 +5232,23 @@ export default function App() {
 
   return (
     <main className="app-shell" data-workspace={workspace === "Jobs" ? "jobs" : undefined} ref={editorShellRef}
+      data-workspace-navigation={workspaceNavigationExpanded ? "expanded" : undefined}
       data-assistant-placement={movableAssistant ? assistantPosition.placement : undefined}
       style={movableAssistant ? assistantPositionStyle(assistantPosition) : undefined}>
       <header className="command-bar">
         <div className="command-project">
           <div className="brand">
             <div className="brand-mark" aria-hidden="true">MW</div>
+            <button type="button" className="icon-button workspace-navigation-toggle" aria-label={navigationToggleLabel}
+              title={navigationToggleLabel} aria-controls="studio-workspace-tools" aria-expanded={workspaceNavigationExpanded}
+              onClick={() => {
+                const expanded = !workspaceNavigationExpanded;
+                setWorkspaceNavigationExpanded(expanded);
+                try { window.localStorage.setItem(WORKSPACE_NAVIGATION_KEY, String(expanded)); }
+                catch { /* Keep the preference for this editor session. */ }
+              }}>
+              {workspaceNavigationExpanded ? <PanelLeftClose size={17} aria-hidden="true" /> : <PanelLeftOpen size={17} aria-hidden="true" />}
+            </button>
             <StudioOptions projectTitle={project.title} headingRef={projectTitleRef}
               theme={theme} onAppearance={setTheme} busy={busy}
               appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
@@ -5348,11 +5366,12 @@ export default function App() {
         + (assistantOpen ? " assistant-layout" : workspaceOwnsInspector ? " production-layout" : showWorkspaceInspector ? "" : " inspector-collapsed")
         + (assistantOpen && workspace === "Timeline" && compactProgramAssistant ? " assistant-after-program" : "")}
         style={showRailResize ? { "--project-rail-width": railWidth + "px" } as CSSProperties : undefined}>
-        <nav className="workspace-bar" aria-label="Workspace tools">
+        <nav id="studio-workspace-tools" className="workspace-bar" aria-label="Workspace tools">
           {toolWorkspaces.map(({ name, icon: Icon }) => (
             <button type="button" key={name} title={name} className={workspace === name ? "active" : ""}
               aria-label={name} aria-current={workspace === name ? "page" : undefined} onClick={() => setWorkspace(name)}>
               <Icon size={18} aria-hidden="true" />
+              <span className="workspace-tool-label" aria-hidden="true">{name}</span>
             </button>
           ))}
         </nav>
