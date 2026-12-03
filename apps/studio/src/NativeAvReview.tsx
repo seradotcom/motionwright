@@ -347,6 +347,8 @@ export default function NativeAvReview({
       {!embedded && !muxReceiptHint && <NativeAudioQcReview project={project} selection={receiptHint ? {kind:"receipt",hint:receiptHint} : { kind: "session", exportToken }}
         deliverableId={deliverableId} masterSha256={masterSha256} />}
     </div>
+    {muxReceiptHint && deliverableId && sourceRevision === undefined && deliverySourceConfirmed &&
+      <NativeAudioQcHistory project={project} deliverableId={deliverableId} muxReceiptHint={muxReceiptHint}/>}
     {sourceRevision === undefined && deliverySourceConfirmed && !clockIssue && savedDelivery}
   </>;
 }
@@ -358,13 +360,14 @@ type AudioQcReadState = { kind: "loading" } | { kind: "unavailable" }
  * token is a lookup hint, not cached QC, an export permission or app recovery. */
 export function NativeAudioQcReview({ project, selection, deliverableId, masterSha256 }: {
   project: Project;
-  selection: { kind: "session"; exportToken: string } | { kind: "receipt"; hint: NativeAudioQcReceiptHint };
+  selection: { kind: "session"; exportToken: string }
+    | { kind: "receipt"; hint: NativeAudioQcReceiptHint; expectedMuxReceiptId?: string };
   deliverableId: string | null; masterSha256: string | null;
 }) {
   const [retry, setRetry] = useState(0);
   const guard = useRef(createNativeAvReadGuard());
   const selector = selection.kind === "session" ? selection.exportToken
-    : JSON.stringify([selection.hint.decoded_measurement_receipt_id, selection.hint.master_sha256]);
+    : JSON.stringify([selection.hint.decoded_measurement_receipt_id, selection.hint.master_sha256, selection.expectedMuxReceiptId]);
   const identity = JSON.stringify([selection.kind, nativeAvReadScope(project, selector, deliverableId, masterSha256)]);
   const readKey = guard.current.viewKey(JSON.stringify([identity, retry]));
   const visibleKey = useRef(readKey);
@@ -380,7 +383,7 @@ export function NativeAudioQcReview({ project, selection, deliverableId, masterS
       : selection.kind === "session"
         ? readNativeAvAudioQc(project, selection.exportToken, masterSha256)
         : deliverableId === null ? Promise.reject(new Error("Output profile unavailable"))
-          : readNativeAudioQcReceipt(project, deliverableId, selection.hint);
+          : readNativeAudioQcReceipt(project, deliverableId, selection.hint, selection.expectedMuxReceiptId);
     if (!previous || previous.key !== readKey) {
       pending.current = { key: readKey, promise };
       const release = () => { if (pending.current?.promise === promise) pending.current = null; };
@@ -429,11 +432,12 @@ type AudioQcInventoryState =
   | { kind: "ready"; response: NativeAudioQcReceiptInventoryResponse };
 
 /** Explicit discovery and selection, independent of playback/export tokens. */
-export function NativeAudioQcHistory({ project, deliverableId }: {
-  project: Project; deliverableId: string;
+export function NativeAudioQcHistory({ project, deliverableId, muxReceiptHint }: {
+  project: Project; deliverableId: string; muxReceiptHint?: SavedMasterHint;
 }) {
   const guard = useRef(createNativeAvReadGuard());
-  const scope = JSON.stringify([project.id, project.generation, project.active_branch, project.revision, deliverableId]);
+  const scope = JSON.stringify([project.id, project.generation, project.active_branch, project.revision, deliverableId,
+    muxReceiptHint?.mux_receipt_id, muxReceiptHint?.master_sha256]);
   const readKey = guard.current.viewKey(scope);
   const visibleKey = useRef(readKey);
   visibleKey.current = readKey;
@@ -444,7 +448,12 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
   const state = stored?.key === readKey ? stored.state : { kind: "idle" as const };
   const response = state.kind === "ready" ? state.response : null;
   const inventory = response?.kind === "inventory" ? response.inventory : null;
-  const selectedHint = selected?.key === readKey && inventory?.items.some(item =>
+  const matchingItems = (items: NativeAudioQcReceiptHint[]) => muxReceiptHint
+    ? items.filter(item => item.mux_receipt_id === muxReceiptHint.mux_receipt_id
+      && item.master_sha256 === muxReceiptHint.master_sha256)
+    : items;
+  const exactItems = matchingItems(inventory?.items ?? []);
+  const selectedHint = selected?.key === readKey && exactItems.some(item =>
     item.decoded_measurement_receipt_id === selected.hint.decoded_measurement_receipt_id
     && item.master_sha256 === selected.hint.master_sha256) ? selected.hint : null;
   const playbackHint = playbackSelection?.key === readKey && inventory?.items.some(item =>
@@ -463,6 +472,10 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
       const response = await readNativeAudioQcReceiptInventory(project, deliverableId);
       if (guard.current.isCurrent(ticket, visibleKey.current)) {
         setStored({ key: readKey, state: { kind: "ready", response } });
+        if (muxReceiptHint && response.kind === "inventory") {
+          const matching = matchingItems(response.inventory.items);
+          if (matching.length === 1) setSelected({ key: readKey, hint: matching[0] });
+        }
       }
     } catch {
       if (guard.current.isCurrent(ticket, visibleKey.current)) {
@@ -470,11 +483,12 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
       }
     }
   }
-  return <section className="caption-export-panel" aria-label="Saved audio measurement recovery">
-    <header><div><strong>Saved audio measurements</strong>
-      <span>Read original receipts for this saved source and output profile.</span></div></header>
+  return <section className="caption-export-panel" aria-label={muxReceiptHint ? "Audio QC for this saved MP4" : "Saved audio measurement recovery"}>
+    <header><div><strong>{muxReceiptHint ? "Audio QC for this saved MP4" : "Saved audio measurements"}</strong>
+      <span>{muxReceiptHint ? "Reads the original measured audio for this exact mux receipt."
+        : "Read original receipts for this saved source and output profile."}</span></div></header>
     <button className="button compact" type="button" disabled={state.kind === "loading"}
-      onClick={() => void discover()}>Find saved audio measurements</button>
+      onClick={() => void discover()}>{muxReceiptHint ? "Read audio QC for this master" : "Find saved audio measurements"}</button>
     {state.kind === "loading" && <p role="status">Reading original receipt references...</p>}
     {state.kind === "error" && <p role="alert">
       Saved audio measurement references are unavailable. No production or automatic retry was requested.
@@ -482,7 +496,10 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
     {response?.kind === "unavailable" && <p role="status">
       Audio history unavailable: {audioQcUnavailableText[response.reason]}
     </p>}
-    {inventory && <>
+    {inventory && muxReceiptHint && exactItems.length !== 1 && <p role="status">{exactItems.length === 0
+      ? "A completed audio measurement for this exact mux receipt is unavailable."
+      : "More than one audio measurement claims this mux receipt. The original report is unconfirmed."}</p>}
+    {inventory && !muxReceiptHint && <>
       {inventory.items.length === 0 && <p role="status">No completed measurement reference is available for this saved profile.</p>}
       {inventory.legacy_unbound_count > 0 && <p role="status">
         {inventory.legacy_unbound_count} current-source observations have no original recovery metadata.
@@ -505,14 +522,14 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
         </button>
       </li>)}</ul>
     </>}
-    <p className="delivery-truth-note">References are not measurement proof or export permission.
+    {!muxReceiptHint && <p className="delivery-truth-note">References are not measurement proof or export permission.
       Choose an original receipt to revalidate its source, master and complete history.
       Reviewing the original MP4 creates a fresh local reader after verification;
-      it does not restore export permissions or repeat production.</p>
+      it does not restore export permissions or repeat production.</p>}
     {playbackHint && <NativeAvReview project={project} receiptHint={playbackHint}
       deliverableId={deliverableId} masterSha256={playbackHint.master_sha256} embedded />}
     {selectedHint && <NativeAudioQcReview project={project}
-      selection={{ kind: "receipt", hint: selectedHint }}
+      selection={{ kind: "receipt", hint: selectedHint, expectedMuxReceiptId: muxReceiptHint?.mux_receipt_id }}
       deliverableId={deliverableId} masterSha256={selectedHint.master_sha256} />}
   </section>;
 }

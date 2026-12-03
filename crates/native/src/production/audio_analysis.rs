@@ -45,6 +45,7 @@ pub use qc_report::VerifiedDeliveryAudioQcReport;
 pub struct AudioQcReceiptHint {
     pub decoded_measurement_receipt_id: Uuid,
     pub master_sha256: String,
+    pub mux_receipt_id: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -550,6 +551,14 @@ impl VerifiedOriginalMixAudioMeasurements {
 
     pub fn delivery_audio_qc(&self) -> &VerifiedDeliveryAudioQc {
         &self.delivery_audio_qc
+    }
+
+    pub fn original_master_mux_receipt_id(&self) -> Option<Uuid> {
+        self.decoded
+            .context
+            .native_parent
+            .as_ref()
+            .map(|parent| parent.receipt_id)
     }
 
     /// Public method/window/unit metadata comes only from the exact current

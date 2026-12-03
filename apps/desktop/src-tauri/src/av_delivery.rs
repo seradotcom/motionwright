@@ -166,6 +166,7 @@ pub struct AudioQcRecoveryRequest {
     pub deliverable_id: Uuid,
     pub decoded_measurement_receipt_id: Uuid,
     pub expected_master_sha256: String,
+    pub expected_mux_receipt_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -283,6 +284,13 @@ pub fn recover_audio_qc(
             request.deliverable_id,
             &request.expected_master_sha256,
         ) {
+            Ok(proof)
+                if request.expected_mux_receipt_id.is_some_and(|expected| {
+                    proof.original_master_mux_receipt_id() != Some(expected)
+                }) =>
+            {
+                NativeAvAudioQcResponse::unavailable(AudioQcUnavailableReason::UnresolvedReceipt)
+            }
             Ok(proof) => NativeAvAudioQcResponse::from_measurements(
                 &proof,
                 coordinator,

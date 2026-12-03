@@ -15,7 +15,8 @@ const i32Min = -2_147_483_648, i32Max = 2_147_483_647;
 const sha256 = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const integer = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
-const nullableMilli = (value: unknown, min = i32Min, max = i32Max) => value === null || integer(value, min, max);
+const nullableMilli = (value: unknown, min = i32Min, max = i32Max): value is number | null =>
+  value === null || integer(value, min, max);
 
 function requireQc(condition: unknown): asserts condition {
   // Do not copy a native diagnostic or malformed public value into an error.
@@ -57,14 +58,23 @@ function report(value: unknown, expectedMasterSha256: string | null): DeliveryAu
     && integer(qc.decoded_sample_frames, 1, Number.MAX_SAFE_INTEGER)
     && integer(qc.lufs_tolerance_milli, 0, i32Max)
     && nullableMilli(qc.lufs_delta_milli, -4_294_967_295, 4_294_967_295));
-  for (const key of ["target_lufs_milli", "target_true_peak_millidbtp", "measured_integrated_lufs_milli", "measured_true_peak_millidbtp"]) {
-    requireQc(nullableMilli(qc[key]));
+  const { target_lufs_milli: lufsTarget, target_true_peak_millidbtp: peakTarget,
+    measured_integrated_lufs_milli: lufsMeasured, measured_true_peak_millidbtp: peakMeasured } = qc;
+  requireQc(nullableMilli(lufsTarget) && nullableMilli(peakTarget)
+    && nullableMilli(lufsMeasured) && nullableMilli(peakMeasured));
+  const targets = qc.targets;
+  if (targets === null) {
+    requireQc(lufsTarget === null && peakTarget === null);
+  } else {
+    // Milli integers and authored decimals describe the same saved targets.
+    // Compare the exact representations under the contract, without rounding.
+    try { assertDeliveryAudioTargets(targets); } catch { requireQc(false); }
+    const decimal = (milli: number | null) => milli === null ? null : milli / 1000;
+    requireQc(targets.target_lufs === decimal(lufsTarget)
+      && targets.target_true_peak_dbtp === decimal(peakTarget));
   }
-  if (qc.targets !== null) {
-    // Reuse the authored-target wire contract (complete nullable pair, at
-    // least one target and exact milli units). It neither mutates nor sets QC.
-    try { assertDeliveryAudioTargets(qc.targets); } catch { requireQc(false); }
-  }
+  const publishedDelta = lufsTarget === null || lufsMeasured === null ? null : lufsMeasured - lufsTarget;
+  requireQc(qc.lufs_delta_milli === publishedDelta);
   const method = record(result.measurement_method, ["engine", "version", "producer_schema_version"]);
   requireQc(typeof method.engine === "string" && /^[a-zA-Z0-9._+-]{1,64}$/.test(method.engine)
     && typeof method.version === "string" && /^[a-zA-Z0-9._+-]{1,64}$/.test(method.version)
@@ -101,8 +111,8 @@ function report(value: unknown, expectedMasterSha256: string | null): DeliveryAu
   const resolution = record(result.published_resolution, ["numerator", "denominator", "rounding_authority"]);
   requireQc(resolution.numerator === 1 && resolution.denominator === 1000
     && resolution.rounding_authority === "identified_provider_integer_milli_output");
-  // Preserve the provider's verdict, nulls, authored numbers and actual interval.
-  // No rounding, target comparison, normalization or local PASS is performed.
+  // Preserve the provider's verdict, authored numbers and actual interval.
+  // The checks above only reject inconsistent copies of published fields.
   return structuredClone(value) as DeliveryAudioQcReport;
 }
 
@@ -258,8 +268,14 @@ export function readNativeAudioQcReceiptInventoryResponse(
     && Array.isArray(inventory.items) && inventory.items.length <= 128);
   const seen = new Set<string>();
   for (const value of inventory.items) {
-    const hint = record(value, ["decoded_measurement_receipt_id", "master_sha256"]);
-    requireQc(uuid(hint.decoded_measurement_receipt_id) && sha256(hint.master_sha256));
+    const fields = ["decoded_measurement_receipt_id", "master_sha256"];
+    if (value !== null && typeof value === "object" && Object.hasOwn(value, "mux_receipt_id")) {
+      fields.push("mux_receipt_id");
+    }
+    const hint = record(value, fields);
+    requireQc(uuid(hint.decoded_measurement_receipt_id) && sha256(hint.master_sha256)
+      && (!Object.hasOwn(hint, "mux_receipt_id") || uuid(hint.mux_receipt_id)
+        && hint.mux_receipt_id !== "00000000-0000-0000-0000-000000000000"));
     const id = (hint.decoded_measurement_receipt_id as string).toLowerCase();
     requireQc(!seen.has(id));
     seen.add(id);

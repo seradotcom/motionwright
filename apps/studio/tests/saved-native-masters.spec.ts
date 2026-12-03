@@ -60,6 +60,59 @@ test("a saved original is discovered and decoded without an audio measurement or
   await expect(page.locator("video")).toHaveCount(0);
 });
 
+test("reads QC for the selected saved mux when another receipt has the same SHA-256", async ({page}) => {
+  await open(page);
+  const current = await selection(page), sha = "1".repeat(64), size = 16*1024*1024+1;
+  await find(page).click();
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await resolve(page,1,inventory(current,sha));
+  await choose(page).click();
+  await expect.poll(() => calls(page)).toHaveLength(2);
+  await resolve(page,2,{...descriptor(current,sha,size),schema:"motionwright.native-av-review/3",
+    url:"motionwright-media://localhost/"+stream,native_window:true,
+    saved_master_technical_readback:{
+      schema:"motionwright.saved-master-technical-readback/1",project_id:current.projectId,generation:current.generation,
+      revision:current.revision,deliverable_id:current.deliverableId,mux_receipt_id:receipt,artifact_sha256:sha,
+      artifact_bytes:size,observation:{status:"unknown"},
+    },
+  });
+  await expect(page.getByRole("button",{name:"Open original in native player",exact:true})).toBeVisible();
+  const panel = page.getByRole("region",{name:"Audio QC for this saved MP4",exact:true});
+  await panel.getByRole("button",{name:"Read audio QC for this master",exact:true}).click();
+  await expect.poll(() => calls(page)).toHaveLength(3);
+  expect((await calls(page))[2].command).toBe("native_av_audio_qc_receipt_inventory");
+  const correct = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  await resolve(page,3,{kind:"inventory",inventory:{
+    project_id:current.projectId,generation:current.generation,revision:current.revision,deliverable_id:current.deliverableId,
+    legacy_unbound_count:0,unavailable_count:0,items:[
+      {decoded_measurement_receipt_id:other,master_sha256:sha,mux_receipt_id:stream},
+      {decoded_measurement_receipt_id:correct,master_sha256:sha,mux_receipt_id:receipt},
+    ],
+  }});
+  await expect.poll(() => calls(page)).toHaveLength(4);
+  expect((await calls(page))[3]).toMatchObject({command:"recover_native_av_audio_qc",args:{request:{
+    project_id:current.projectId,generation:current.generation,revision:current.revision,deliverable_id:current.deliverableId,
+    decoded_measurement_receipt_id:correct,expected_master_sha256:sha,expected_mux_receipt_id:receipt,
+  }}});
+  await resolve(page,4,{kind:"unavailable",reason:"measurement_unavailable"});
+  await expect(panel.getByRole("region",{name:"Native numeric audio QC",exact:true})).toContainText("Audio QC unavailable");
+  expect((await calls(page)).map(row=>row.command)).toEqual([
+    "native_av_saved_master_inventory","review_native_av_master","native_av_audio_qc_receipt_inventory","recover_native_av_audio_qc",
+  ]);
+  await panel.getByRole("button",{name:"Read audio QC for this master",exact:true}).click();
+  await expect.poll(() => calls(page)).toHaveLength(5);
+  await resolve(page,5,{kind:"inventory",inventory:{
+    project_id:current.projectId,generation:current.generation,revision:current.revision,deliverable_id:current.deliverableId,
+    legacy_unbound_count:0,unavailable_count:0,items:[
+      {decoded_measurement_receipt_id:other,master_sha256:sha,mux_receipt_id:stream},
+      {decoded_measurement_receipt_id:correct,master_sha256:sha},
+    ],
+  }});
+  await expect(panel.getByRole("status")).toContainText("A completed audio measurement for this exact mux receipt is unavailable.");
+  expect(await calls(page)).toHaveLength(5);
+});
+
 test("opens the exact historical master for review without activating its source", async ({page}) => {
   await page.goto("/tests/fixtures/native-av-audio-qc.html?saved=1&playback=1&export=1&retired-profile=1");
   const initial = await selection(page);

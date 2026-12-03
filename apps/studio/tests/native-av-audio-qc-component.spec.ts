@@ -272,6 +272,26 @@ test("QC component refuses private fields in a report without displaying the pri
   expect(await reads(page)).toHaveLength(1);
 });
 
+test("QC component clears crossed saved targets and rereads the same original only on request", async ({ page }) => {
+  await openPanel(page);
+  const selected = await selection(page);
+  const baseline = report(selected.masterSha256);
+  const crossed = structuredClone(baseline);
+  crossed.qc.targets!.target_lufs = -14.001;
+  const [first] = await readCount(page, 1);
+  await resolve(page, first, { kind: "report", report: crossed });
+  await expect(panel(page).getByRole("alert")).toContainText("Audio QC unavailable");
+  await expect(targetTable(page)).toHaveCount(0);
+  expect(await reads(page)).toHaveLength(1);
+  await panel(page).getByRole("button", { name: "Read original audio QC again" }).click();
+  const [, fresh] = await readCount(page, 2);
+  expect(fresh.args).toEqual(first.args);
+  await resolve(page, fresh, { kind: "report", report: baseline });
+  await expect(rowValues(targetTable(page), "Integrated loudness")).toHaveText([
+    "-23.001 LUFS", "-23.001 LUFS", "Within numeric targets",
+  ]);
+});
+
 test("QC component requires an explicit read after transport failure and retains the original selector", async ({ page }) => {
   await openPanel(page);
   const [original] = await reads(page);
@@ -558,10 +578,10 @@ test("Persisted QC source changes suppress a late recovered report", async ({ pa
 });
 
 
-test("Saved MP4 recovery opens the original source and requires a fresh reader after remount",async({page})=>{
-  const source=process.env.MOTIONWRIGHT_REVIEW_MEDIA_FIXTURE;
-  test.skip(!source,"Requires an explicitly synthetic four-second MP4; no Native render fallback.");
-  const bytes=await readFile(source!);
+const savedMediaFixture = process.env.MOTIONWRIGHT_REVIEW_MEDIA_FIXTURE;
+const savedMediaTest = savedMediaFixture ? test : test.skip;
+savedMediaTest("Saved MP4 recovery opens the original source and requires a fresh reader after remount",async({page})=>{
+  const bytes=await readFile(savedMediaFixture!);
   const sha=createHash("sha256").update(bytes).digest("hex");
   const stream="54048fa7-302d-45d5-8ad1-8f605ce608dd";
   const url="http://motionwright-media.localhost/"+stream;

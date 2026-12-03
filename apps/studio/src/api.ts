@@ -3537,7 +3537,7 @@ export async function readNativeAudioQcReceiptInventory(
 
 /** Exact durable selection. The existing native proof reader owns all admission. */
 export async function readNativeAudioQcReceipt(
-  project: Project, deliverableId: string, hint: NativeAudioQcReceiptHint,
+  project: Project, deliverableId: string, hint: NativeAudioQcReceiptHint, expectedMuxReceiptId?: string,
 ): Promise<NativeAvAudioQcResponse> {
   if (!isTauri()) return { kind: "unavailable", reason: "unsupported_platform" };
   try {
@@ -3545,7 +3545,8 @@ export async function readNativeAudioQcReceipt(
       request: { project_id: project.id, generation: project.generation,
         revision: project.revision, deliverable_id: deliverableId,
         decoded_measurement_receipt_id: hint.decoded_measurement_receipt_id,
-        expected_master_sha256: hint.master_sha256 },
+        expected_master_sha256: hint.master_sha256,
+        ...(expectedMuxReceiptId === undefined ? {} : { expected_mux_receipt_id: expectedMuxReceiptId }) },
     }), hint.master_sha256);
     if (result.kind === "report"
       && result.report.qc.measurement_receipt_id !== hint.decoded_measurement_receipt_id) {

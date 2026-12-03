@@ -1154,6 +1154,7 @@ export const rationalSeconds = (value: number): RationalTime => {
 export interface NativeAudioQcReceiptHint {
   decoded_measurement_receipt_id: string;
   master_sha256: string;
+  mux_receipt_id?: string;
 }
 export interface NativeAudioQcReceiptInventory {
   project_id: string;

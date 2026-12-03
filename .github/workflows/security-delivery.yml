@@ -534,10 +534,13 @@ jobs:
           grep -F '17 passed; 0 failed; 0 ignored' "$log"
           cargo test --locked --jobs 2 -p motionwright-native --lib saved_delivery_audio_ -- --test-threads=1 | tee "$log"
           grep -F '1 passed; 0 failed; 0 ignored' "$log"
-          audio_inventory=production::audio_analysis::tests::persisted::report_reopen::inventory_hint_never_reconciles_a_historical_unknown
-          cargo test --locked --jobs 2 -p motionwright-native --lib "$audio_inventory" -- --exact --test-threads=1 | tee "$log"
-          grep -F "test $audio_inventory ... ok" "$log"
-          grep -F '1 passed; 0 failed; 0 ignored' "$log"
+          audio_tests=production::audio_analysis::tests::persisted::report_reopen
+          for case_name in inventory_hint_never_reconciles_a_historical_unknown durable_inventory_after_restart_recovers_without_a_session_selector; do
+            test_name="$audio_tests::$case_name"
+            cargo test --locked --jobs 2 -p motionwright-native --lib "$test_name" -- --exact --test-threads=1 | tee "$log"
+            grep -F "test $test_name ... ok" "$log"
+            grep -F '1 passed; 0 failed; 0 ignored' "$log"
+          done
           # Compile-compatible consumer coverage omitted by the prior incorrect module filter.
           cargo test --locked --jobs 2 -p motionwright-native --lib production::blender_original::product::tests:: -- --test-threads=1 | tee "$log"
           grep -E 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$log"
