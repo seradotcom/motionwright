@@ -313,6 +313,37 @@ class HandoffContractTests(unittest.TestCase):
         with self.assertRaisesRegex(HandoffVerificationError,"never claim"):
             verify_zip(altered)
 
+    def test_full_project_handoff_requires_exact_project_resource(self)->None:
+        resources=(f"scene:{PROJECT}", f"project:{PROJECT}/other", f"other:project:{PROJECT}")
+        for index,resource in enumerate(resources):
+            with self.subTest(resource=resource):
+                output=self.root/f"handoff-{index}.zip"
+                self.payload["handoffs"][0]["local_resource"]=resource
+                self.refresh()
+                with self.assertRaisesRegex(Refused,"specific native project"):
+                    package(self.request,self.root,output)
+                self.assertFalse(output.exists())
+
+    def test_receiver_rejects_rehashed_binding_for_another_resource_scope(self)->None:
+        source=self.root/"original.zip"
+        package(self.request,self.root,source)
+        with zipfile.ZipFile(source) as archive:
+            contents={name:archive.read(name) for name in archive.namelist()}
+        project=json.loads(contents["source/motionwright-project.json"])
+        project["handoffs"][0]["local_resource"]=f"scene:{PROJECT}"
+        raw=json.dumps(project).encode()
+        manifest=json.loads(contents["handoff.json"])
+        manifest["native_project"]["file"].update(bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest())
+        manifest["handoff_binding"]=project["handoffs"][0]
+        contents["handoff.json"]=json.dumps(manifest).encode()
+        contents["source/motionwright-project.json"]=raw
+        candidate=self.root/"wrong-resource.zip"
+        with zipfile.ZipFile(candidate,"w") as archive:
+            for name,raw in contents.items():
+                archive.writestr(name,raw)
+        with self.assertRaisesRegex(HandoffVerificationError,"specific native project"):
+            verify_zip(candidate)
+
     def test_owner_project_and_request_reject_duplicate_or_nonfinite_json(self)->None:
         from export_handoff import load_owner_json
         valid=self.project.read_bytes()
