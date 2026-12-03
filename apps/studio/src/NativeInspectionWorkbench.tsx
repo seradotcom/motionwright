@@ -10,6 +10,7 @@ import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
 import type { NativeSampleEvidence } from "./nativeInspection";
 import type { Change, DeliverableProfile, MotionCanvasRenderEvidence, Project, Scene } from "./types";
 import { seconds } from "./types";
+import "./production-records.css";
 
 interface Sample extends NativeSampleEvidence { url:string; }
 
@@ -107,25 +108,48 @@ export default function NativeInspectionWorkbench({project,scene,displayProfile,
     <div className="production-section-title"><Eye size={18} aria-hidden="true"/><div><h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>Native frame inspection</h2>
       {scene && displayProfile && <p>{scene.name} / {displayProfile.name}</p>}</div></div>
     {!plan?<div className="production-empty"><h3>No current native frame grant</h3><p>Open Render to produce a preview for the current scene and profile. You can draft a finding while the frame is unavailable.</p><button className="secondary-button" onClick={onOpenRender}>Open Deliver and render preview</button></div>:<>
-      <div className="production-button-row"><button className="primary-button" disabled={busy || loading} onClick={inspect}><RefreshCw size={14}/>{loading?"Reading verified native frames…":"Inspect current native frames"}</button><span className="production-help">Up to eight sequential reads · {plan.width} × {plan.height} · source r{plan.revision}</span></div>
+      <div className="production-button-row">
+        <button className="primary-button" disabled={busy || loading} onClick={inspect}>
+          <RefreshCw size={14} aria-hidden="true"/>{loading ? "Reading verified native frames…" : "Inspect current native frames"}
+        </button>
+        <span className="production-help">{plan.width} × {plan.height} (revision {plan.revision})</span>
+      </div>
       {error && <p className="production-error" role="alert">{error}</p>}
-      <div className="native-inspection-grid">{currentSamples.map((sample,index)=><button key={sample.frameIndex} className={firstIndex===index?"selected":""} onClick={()=>{setFirstIndex(index);onSeek(seconds(sample.timelineTime));}} aria-label={`Inspect native frame ${sample.frameIndex}`}>
-        <img src={sample.url} alt={`Native frame ${sample.frameIndex}, source r${plan.revision}`} draggable={false}/><span>f{sample.frameIndex} · {seconds(sample.timelineTime).toFixed(3)} s</span><small>SHA-256 {sample.pngSha256.slice(0,12)}…</small></button>)}</div>
+      {currentSamples.length > 0 && <div className="native-inspection-grid">{currentSamples.map((sample, index) =>
+        <button type="button" key={sample.frameIndex} aria-pressed={firstIndex === index}
+          onClick={() => { setFirstIndex(index); onSeek(seconds(sample.timelineTime)); }}
+          aria-label={`Inspect native frame ${sample.frameIndex}`}>
+          <img src={sample.url} alt="" draggable={false}/>
+          <span className="native-inspection-card-caption">
+            <strong>Frame {sample.frameIndex}</strong>
+            <span>{seconds(sample.timelineTime).toFixed(3)} s</span>
+          </span>
+        </button>)}</div>}
       {source && onOpenContrast && <div className="production-button-row">
         <button type="button" ref={contrastTriggerRef} className="secondary-button" disabled={busy || loading}
           onClick={() => onOpenContrast(source)}>Measure contrast in frame {source.frameIndex}</button>
       </div>}
-      {first && second && <><div className="production-button-row"><label className="production-field"><span>Compare with</span><select value={secondIndex} onChange={e=>setSecondIndex(Number(e.target.value))}>{currentSamples.map((sample,index)=><option key={sample.frameIndex} value={index}>Frame {sample.frameIndex} · {seconds(sample.timelineTime).toFixed(3)} s</option>)}</select></label><label className="production-field"><span>Inspection mode</span><select value={mode} onChange={e=>setMode(e.target.value as "onion"|"difference")}><option value="onion">50% onion overlay</option><option value="difference">Channel difference</option></select></label></div>
-        <NativeComparison first={first} second={second} mode={mode}/><p className="production-help">Comparison uses downsampled, color-managed browser thumbnails. Source PNG digests are preserved; zero thumbnail difference is not an assertion of full-resolution equivalence.</p>
+      {first && second && <><div className="production-button-row"><label className="production-field"><span>Compare with</span><select value={secondIndex} onChange={e=>setSecondIndex(Number(e.target.value))}>{currentSamples.map((sample,index)=><option key={sample.frameIndex} value={index}>Frame {sample.frameIndex} ({seconds(sample.timelineTime).toFixed(3)} s)</option>)}</select></label><label className="production-field"><span>Inspection mode</span><select value={mode} onChange={e=>setMode(e.target.value as "onion"|"difference")}><option value="onion">50% onion overlay</option><option value="difference">Channel difference</option></select></label></div>
+        <NativeComparison first={first} second={second} mode={mode}/>
+        <p className="production-help">Thumbnail comparison uses resized images. Use exact comparison to check original pixels.</p>
         <NativeExactFrameComparison key={JSON.stringify([signature,first.frameIndex,first.pngSha256,second.frameIndex,second.pngSha256])}
           project={project} plan={plan} first={first} second={second} busy={busy||loading}/>
         </>}
     </>}
     <section className="native-inspection-finding" aria-label="Native finding author input">
       <h3>Record an actionable finding</h3>
-      <p className="production-help">Your finding records the selected target frame only. The comparison frame and display mode are viewing aids and are not attached to the review. Recording creates an open creative review; it never declares a technical or creative PASS.</p>
-      {finding.source?<p className="mono" aria-label="Finding source reference">Source r{finding.source.revision} · scene {finding.source.sceneId} · profile {finding.source.profileId} · frame {finding.source.frameIndex} · PNG SHA-256 {finding.source.pngSha256}</p>
-        :<p role="status">Inspect a current native frame to select the source for this finding. Your text can be kept before a frame is available.</p>}
+      <p className="production-help">Record an open review for the selected target frame.</p>
+      {finding.source ? <section className="native-inspection-source" aria-label="Finding source reference">
+        <div><strong>Frame {finding.source.frameIndex}</strong><span>Revision {finding.source.revision}</span></div>
+        <details>
+          <summary>Frame identity</summary>
+          <dl className="production-record-metadata">
+            <div><dt>Scene ID</dt><dd>{finding.source.sceneId}</dd></div>
+            <div><dt>Profile ID</dt><dd>{finding.source.profileId}</dd></div>
+            <div><dt>PNG SHA-256</dt><dd>{finding.source.pngSha256}</dd></div>
+          </dl>
+        </details>
+      </section> : <p role="status">Inspect a frame to attach this finding. You can draft the text now.</p>}
       {!sameSource&&finding.source&&<p role="status">The selected native source differs or is unavailable. Your earlier finding remains attached to its original frame.</p>}
       <button className="secondary-button" disabled={!source||editor.busy||nativeFindingUnknown(editor.draft)||sameSource&&!editor.conflict} onClick={editor.chooseCurrent}>Use current frame for this finding</button>
       <div className="production-plan-grid">
@@ -134,7 +158,7 @@ export default function NativeInspectionWorkbench({project,scene,displayProfile,
       </div>
       <label className="production-field"><span>Affected object</span><select value={finding.nodeId??""} onChange={e=>editor.edit("nodeId",e.target.value||null)}>
         <option value="">Scene-level finding</option>
-        {finding.nodeId&&!scene?.nodes.some(node=>node.id===finding.nodeId)&&<option value={finding.nodeId}>Retained object {finding.nodeId} · outside selected scene</option>}
+        {finding.nodeId&&!scene?.nodes.some(node=>node.id===finding.nodeId)&&<option value={finding.nodeId}>Retained object {finding.nodeId} (outside selected scene)</option>}
         {scene?.nodes.map(node=><option key={node.id} value={node.id}>{node.name}</option>)}
       </select></label>
       {([["violatedConstraint","Violated constraint"],["observation","What is visible in this frame"],["proposedRepair","Proposed localized repair"]] as const).map(([field,label])=><label className="production-field" key={field}><span>{label}</span><textarea aria-label={label} rows={3} maxLength={800} value={finding[field]} onChange={e=>editor.edit(field,e.target.value)}/></label>)}
@@ -157,13 +181,12 @@ export default function NativeInspectionWorkbench({project,scene,displayProfile,
         <button className="secondary-button" onClick={()=>editor.download()}>Download current finding input</button>
         {editor.session.limited&&<p role="alert">Only the first bounded set of copies is listed. Preserve the local data before reducing it.</p>}
         <ul>{editor.session.copies.map(copy=><li key={copy.key}>
-          <span>{copy.value?"Readable finding input":"Unreadable original bytes"} · {copy.writerId}</span>
+          <span>{copy.value ? "Readable finding input" : "Unreadable original bytes"} ({copy.writerId})</span>
           <button className="secondary-button" onClick={()=>editor.download(copy)}>Download copy</button>
           <button className="secondary-button" disabled={editor.busy||nativeFindingUnknown(editor.draft)||!copy.value} onClick={()=>editor.restore(copy)}>Restore separate input</button>
           <button className="secondary-button" disabled={editor.busy||copy.writerId===editor.session.custody.writerId} onClick={()=>editor.discard(copy)}>Discard reviewed local copy</button>
         </li>)}</ul>
       </details>
-      <p className="production-help">Drafting a scoped repair selects the affected object and cites this PNG digest. It never invents a replacement, creates a patch or bypasses commit approval.</p>
     </section>
   </div>;
 }

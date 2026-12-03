@@ -115,7 +115,19 @@ const target=(project:Project)=>{const scene=project.scenes.find(value=>value.re
 async function open(page:Page,sceneId:string){await button(page,"Production").click();await openProductionTool(page, "Native inspection");await page.getByLabel("Production working scene",{exact:true}).selectOption(sceneId);}
 async function attach(page:Page,service:ScopedChangeService,project:Project){await service.attachFixturePage(page,project.id);await page.goto("/");}
 async function revision(page:Page,value:number){await expect(page.locator(".revision-chip").first()).toHaveText("r"+value);}
-async function saveSceneRecipe(page:Page,project:Project) {
+async function saveSceneRecipe(page: Page, service: ScopedChangeService, project: Project) {
+  // Use a single built-in primary font so this fixture reaches frame inspection.
+  for (const scene of project.scenes) {
+    if (scene.renderer !== "motion-canvas") continue;
+    for (const node of scene.nodes) {
+      if (node.kind !== "text" || node.style.font_family === null) continue;
+      project = await service.apply(project, {
+        type: "update_canvas_style", scene_id: scene.id, node_id: node.id,
+        style: { ...node.style, font_family: null },
+      });
+    }
+  }
+  await attach(page, service, project);
   await button(page,"Deliver").click();
   for(let index=0;index<project.scenes.length;index++){
     const scene=project.scenes[index];
@@ -128,7 +140,7 @@ async function inspectSyntheticNative(page:Page,sceneId:string) {
   await button(page,"Deliver").click();await button(page,"Check Film projection").click();
   await expect(page.getByLabel("First native production readiness",{exact:true})).toContainText("Ready to request source rendering.");
   await button(page,"Render native segments").click();
-  await expect(page.getByLabel("Native render evidence",{exact:true})).toContainText("NATIVE");
+  await expect(page.getByRole("region", { name: "Native render evidence", exact: true })).toContainText("Frames verified");
   await open(page,sceneId);await button(page,"Inspect current native frames").click();
   await expect(page.getByRole("button",{name:/^Inspect native frame /}).first()).toBeVisible();
 }
@@ -172,7 +184,7 @@ test("finding input without a current native grant stays editable across App nav
 });
 test("six retained finding fields become one real source-anchored review and survive full SQLite reopening",async({page},info)=>{
   const service=await setup(info),boot=(await service.fixtureBootstrap()).project,native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
-  try{await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
+  try{await saveSceneRecipe(page,service,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
     await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);const object=await page.getByRole("combobox",{name:"Affected object",exact:true}).inputValue();
     await button(page,"Timeline").click();await open(page,scene.id);await rawPreserved(page);await page.reload();await open(page,scene.id);await rawPreserved(page);
     await expect(button(page,"Record source-anchored review")).toBeDisabled();const writes=applies(service).length,permissions=grants(service).length;
@@ -189,7 +201,7 @@ test("six retained finding fields become one real source-anchored review and sur
 });
 test("the original real review response preserves later finding input after App navigation",async({page},info)=>{
   const service=await setup(info),boot=(await service.fixtureBootstrap()).project,native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let held:ReturnType<typeof holdReviewReply>|undefined,final:Project|undefined,primary:Failure|undefined;
-  try{await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
+  try{await saveSceneRecipe(page,service,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
     await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);held=holdReviewReply(service,false);
     await button(page,"Record source-anchored review").click();const saved=await originalResponse(held.observed);
     await page.getByLabel("What is visible in this frame",{exact:true}).fill("Later exact input typed while the original response was delayed.");
@@ -204,7 +216,7 @@ test("the original real review response preserves later finding input after App 
 });
 test("a lost real review response remains UNKNOWN through fresh history review before a separate authored save",async({page},info)=>{
   const service=await setup(info),boot=(await service.fixtureBootstrap()).project,native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let held:ReturnType<typeof holdReviewReply>|undefined,final:Project|undefined,primary:Failure|undefined;
-  try{await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
+  try{await saveSceneRecipe(page,service,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
     await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);held=holdReviewReply(service,true);
     await button(page,"Record source-anchored review").click();const saved=await originalResponse(held.observed);
     await page.getByLabel("What is visible in this frame",{exact:true}).fill("Later observation remains separate from the unknown original.");
@@ -226,7 +238,7 @@ test("a lost real review response remains UNKNOWN through fresh history review b
 });
 test("a foreign revision and corrupt local bytes cannot silently rebind or dispatch an authored finding",async({page},info)=>{
   const service=await setup(info),boot=(await service.fixtureBootstrap()).project,native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
-  try{await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);
+  try{await saveSceneRecipe(page,service,boot);const initial=await service.project(boot.id),scene=target(initial);
     await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);
     final=await service.apply(initial,{type:"rename_project",title:initial.title+" observed elsewhere"});const writes=applies(service).length,permissions=grants(service).length;
     await page.reload();await open(page,scene.id);await rawPreserved(page);await expect(button(page,"Record source-anchored review")).toBeDisabled();
@@ -246,7 +258,7 @@ for(const kind of ["data","pointer"] as const)test("a silent finding "+kind+" ba
     await page.addInitScript(fault=>{const original=Storage.prototype.setItem;Object.assign(window,{__FINDING_BACKUP_FAULT__:true});
       Storage.prototype.setItem=function(key:string,value:string){if((window as unknown as {__FINDING_BACKUP_FAULT__:boolean}).__FINDING_BACKUP_FAULT__
         &&(fault==="data"&&this===localStorage&&key.startsWith("motionwright.native-finding-recovery.v1:")||fault==="pointer"&&this===sessionStorage&&key.startsWith("motionwright.native-finding-writer.v1:")))return;return original.call(this,key,value);};},kind);
-    await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);
+    await saveSceneRecipe(page,service,boot);const initial=await service.project(boot.id),scene=target(initial);await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);
     const writes=applies(service).length,permissions=grants(service).length;
     await expect(button(page,"Record source-anchored review")).toBeDisabled();await rawPreserved(page);expect(await service.project(boot.id)).toEqual(initial);
     expect(applies(service)).toHaveLength(writes);expect(grants(service)).toHaveLength(permissions);

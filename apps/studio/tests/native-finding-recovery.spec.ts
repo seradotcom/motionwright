@@ -39,11 +39,15 @@ test("changing native source never silently reassigns authored finding text",asy
   await preserved(page);
   await page.getByRole("button",{name:"Use current frame for this finding",exact:true}).click();
   await expect(page.getByRole("button",{name:"Record source-anchored review",exact:true})).toBeEnabled();
-  const bound=await page.getByLabel("Finding source reference",{exact:true}).textContent();
+  const source = page.getByRole("region", { name: "Finding source reference", exact: true });
+  await expect(source.getByText("PNG SHA-256", { exact: true })).toBeHidden();
+  await source.getByText("Frame identity", { exact: true }).press("Enter");
+  await expect(source.locator("dd").last()).toHaveText(/^[a-f0-9]{64}$/);
+  const bound = await source.textContent();
   await page.getByRole("combobox",{name:"Compare with",exact:true}).selectOption("2");
   await page.getByRole("combobox",{name:"Inspection mode",exact:true}).selectOption("difference");
-  await expect(page.getByLabel("Finding source reference",{exact:true})).toHaveText(bound!);
-  await expect(page.getByText("Your finding records the selected target frame only.",{exact:false})).toBeVisible();
+  await expect(source).toHaveText(bound!);
+  await expect(page.getByText("Record an open review for the selected target frame.", { exact: true })).toBeVisible();
   await preserved(page);
   await page.getByRole("button",{name:"Switch profile",exact:true}).click();
   await page.getByRole("button",{name:"Inspect current native frames",exact:true}).click();
