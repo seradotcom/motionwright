@@ -191,6 +191,8 @@ test("a pending portable restore cannot race source edits or publish into anothe
     let destinationPicks = 0;
     const state = {
       calls: [] as string[], revisions: [] as number[],
+      holdExportGrant: false,
+      releaseExportGrant: null as (() => void) | null,
       complete: () => {
         current = { ...current, id: "01900000-0000-7000-8000-000000000021",
           generation: "01900000-0000-7000-8000-000000000022", revision: 0,
@@ -202,7 +204,7 @@ test("a pending portable restore cannot race source edits or publish into anothe
       __RESTORE_FIXTURE__: typeof state;
       __TAURI_INTERNALS__: { invoke: (command: string, args?: {request?: {
         path?: string; fingerprint?: string; project_id?: string; generation?: string;
-        revision?: number; change?: { type: string; title?: string };
+        revision?: number; effect?: string; change?: { type: string; title?: string };
       }}) => Promise<unknown> };
     };
     host.__RESTORE_FIXTURE__ = state;
@@ -245,7 +247,12 @@ test("a pending portable restore cannot race source edits or publish into anothe
         revision: "0", event_count: 9, blob_count: 1,
         total_blob_bytes: "1024", rotates_generation: true, fingerprint: "a".repeat(64),
       };
-      if (command === "issue_effect_grant") return { token: "synthetic-no-native-authority" };
+      if (command === "issue_effect_grant") {
+        if (args?.request?.effect === "deliver_local" && state.holdExportGrant) {
+          await new Promise<void>(resolve => { state.releaseExportGrant = resolve; });
+        }
+        return { token: "synthetic-no-native-authority" };
+      }
       if (command === "import_project_bundle") {
         if (args?.request?.path !== "/synthetic-fixture/portable.motionwright"
           || args.request.fingerprint !== "a".repeat(64)) {
@@ -291,6 +298,23 @@ test("a pending portable restore cannot race source edits or publish into anothe
     __RESTORE_FIXTURE__: {calls: string[]};
   }).__RESTORE_FIXTURE__.calls.filter(call => /^(inspect_project_bundle|issue_effect_grant|import_project_bundle|export_project_bundle)$/.test(call))))
     .toEqual([]);
+
+  await page.evaluate(() => { Reflect.get(window, "__RESTORE_FIXTURE__").holdExportGrant = true; });
+  await page.getByRole("button", { name: "Export bundle", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, "__RESTORE_FIXTURE__").releaseExportGrant))
+    .toBe("function");
+  await page.getByRole("button", { name: "Brief", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Portable project", exact: true })).toHaveCount(0);
+  const exportCalls = await page.evaluate(async () => {
+    const state = Reflect.get(window, "__RESTORE_FIXTURE__") as { calls: string[]; releaseExportGrant: () => void };
+    state.releaseExportGrant();
+    await new Promise(requestAnimationFrame);
+    return state.calls.filter(call => call === "export_project_bundle");
+  });
+  expect(exportCalls).toEqual([]);
+
+  await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await page.getByRole("button", { name: "Choose project folder", exact: true }).click();
   await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
   await expect(page.getByLabel("Portable bundle preflight")).toContainText("Portable restored project");
   await page.getByRole("button", { name: "Import verified bundle", exact: true }).click();
