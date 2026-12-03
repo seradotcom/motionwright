@@ -2,7 +2,15 @@ import { parseBeatTime } from "./sceneBeatTiming";
 import { seconds, type Project, type RationalTime } from "./types";
 import type { TimelineView } from "./timelineNavigation";
 
-export interface TimelineEditorRequest { nonce: number; scope: string; selection: TimelineSelection; sceneId: string | null }
+export type TimelineBeatTimingTarget = { operation: "trim" } | { operation: "move"; start?: RationalTime };
+
+export interface TimelineEditorRequest {
+  nonce: number;
+  scope: string;
+  selection: TimelineSelection;
+  sceneId: string | null;
+  beatTiming?: TimelineBeatTimingTarget;
+}
 
 export interface TimelineViewPosition {
   selection: TimelineSelection | null;

@@ -13,7 +13,7 @@ import { assertPortableExportReceipt, inspectPortableMaterials } from "./portabl
 import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
-import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest } from "./timelineSelection";
+import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest, type TimelineBeatTimingTarget } from "./timelineSelection";
 import Timeline, { EditorPlaybackControls, type TimelineReviewNavigation } from "./Timeline";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
@@ -4267,7 +4267,7 @@ export default function App() {
     setReviewTimelineSeek({ scope: deliveryScope, request: { at: review.anchor.start } });
   };
 
-  const openTimelineEditor = (position: TimelineReturnPosition) => {
+  const openTimelineEditor = (position: TimelineReturnPosition, beatTiming?: TimelineBeatTimingTarget) => {
     const { selection } = position;
     if (selection.kind === "marker" || !sameProjectRevision(bootRef.current?.project ?? null, project)
       || !resolveTimelineSelection(project, selection)) return;
@@ -4289,7 +4289,10 @@ export default function App() {
       : selection.kind === "beat" ? project.scenes.find(item=>item.beats.some(beat=>beat.id===selection.id)) : undefined;
     if (scene) selectScene(scene.id,false);
     if (selection.kind==="beat") setBeatTimelineOpen(true);
-    setTimelineEditorRequest({nonce:++timelineRequestSequence.current,scope:timelineSelectionScope(project),selection,sceneId:scene?.id??null});
+    setTimelineEditorRequest({
+      nonce: ++timelineRequestSequence.current, scope: timelineSelectionScope(project), selection,
+      sceneId: scene?.id ?? null, beatTiming: selection.kind === "beat" ? beatTiming : undefined,
+    });
     setWorkspace(destination);
   };
 

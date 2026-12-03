@@ -9,7 +9,7 @@ import { validateSemanticSfx } from "./semanticSfx";
 import { graphFrameTime } from "./semanticGraph";
 import { editorFps } from "./timecode";
 import { timelineSelectionScope } from "./timelineSelection";
-import type { TimelineEditorRequest } from "./timelineSelection";
+import type { TimelineBeatTimingTarget, TimelineEditorRequest } from "./timelineSelection";
 import type { Beat,Change,Project,RationalTime,Scene } from "./types";
 import { seconds } from "./types";
 import "./scene-beat-timeline.css";
@@ -43,6 +43,21 @@ export default function SceneBeatTimelineEditor(props:Props) {
   const input=editor.draft.input;
   if(input.kind!=="beat_timeline")throw new Error("The beat timeline input belongs to another editor.");
   const raw=input.config;
+  const operationStart = useRef<HTMLInputElement>(null);
+  const operationChoice = useRef<HTMLSelectElement>(null);
+  const [offeredTiming, setOfferedTiming] = useState<{ beatId: string; target: TimelineBeatTimingTarget } | null>(null);
+  const prepareTimelineTiming = (beat: Beat, target: TimelineBeatTimingTarget) => {
+    editor.edit({
+      ...input,
+      config: {
+        ...raw, beatId: beat.id, operation: target.operation,
+        start: formatBeatTime(target.operation === "move" ? target.start ?? beat.start : beat.start),
+        end: formatBeatTime(beatTimelineEnd(beat)), rationale: "", undo: null,
+      },
+    });
+    setOfferedTiming(null);
+    requestAnimationFrame(() => operationStart.current?.focus());
+  };
   const [comparison,setComparison]=useState<Comparison|null>(null),[error,setError]=useState<string|null>(null);
   const [preparing,setPreparing]=useState(false),[history,setHistory]=useState<BeatTimelineUndo[]>([]);
   const [historyError,setHistoryError]=useState<string|null>(null),[historyBusy,setHistoryBusy]=useState(false);
@@ -54,8 +69,14 @@ export default function SceneBeatTimelineEditor(props:Props) {
     if(!request||request.nonce===handledRequest.current||request.scope!==timelineSelectionScope(project)
       ||request.sceneId!==scene.id||request.selection.kind!=="beat")return;
     handledRequest.current=request.nonce;
-    if(scene.beats.some(beat=>beat.id===request.selection.id)&&raw.beatId!==request.selection.id)
-      editor.edit({...input,config:{...raw,beatId:request.selection.id}});
+    const beat = scene.beats.find(item => item.id === request.selection.id);
+    if (beat && request.beatTiming) {
+      if (editor.draft.intent || editor.draft.pending || editor.blocked)
+        setOfferedTiming({ beatId: beat.id, target: request.beatTiming });
+      else prepareTimelineTiming(beat, request.beatTiming);
+    } else if (beat && raw.beatId !== beat.id) {
+      editor.edit({...input,config:{...raw,beatId:beat.id}});
+    }
     onRequestHandled(request.nonce);
     // One explicit navigation request, never a repeated source-revision effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -103,20 +124,31 @@ export default function SceneBeatTimelineEditor(props:Props) {
   const beforeAllocations=assessEditorialPreferences(project);
   const afterAllocations=comparison?assessEditorialPreferences(comparison.after):null;
   return <section className="workspace-scroll scene-beat-timeline" aria-label="Scene beat timeline editor">
-    <header className="workspace-heading"><div><h2>Edit scene beat timing</h2><p>{scene.name} · r{project.revision} · {formatBeatTime(scene.duration)} seconds</p></div>
+    <header className="workspace-heading"><div><h2>Edit scene beat timing</h2><p>{scene.name} ({formatBeatTime(scene.duration)} s)</p></div>
       <button className="secondary-button" disabled={editor.busy||preparing} onClick={onClose}>Back to storyboard</button></header>
     <p>All controls use exact scene-local seconds. One reviewed operation saves the affected beats together and marks this scene as draft.</p>
+    {offeredTiming && <div className="beat-timing-actions">
+      <p role="status">This Timeline action would replace your draft.</p>
+      <button className="secondary-button" disabled={editor.blocked || preparing} onClick={() => {
+        const beat = scene.beats.find(item => item.id === offeredTiming.beatId);
+        if (beat) prepareTimelineTiming(beat, offeredTiming.target);
+      }}>{offeredTiming.target.operation === "move" ? "Use requested move" : "Use requested trim"}</button>
+      <button type="button" className="secondary-button" onClick={() => {
+        setOfferedTiming(null);
+        operationChoice.current?.focus();
+      }}>Keep current draft</button>
+    </div>}
     <div className="beat-timing-fields">
       <label>Beat<select aria-label="Timeline beat" value={raw.beatId} disabled={editor.busy||preparing||raw.operation==="undo"}
         onChange={event=>edit({beatId:event.target.value})}><option value="">Select beat</option>
         {scene.beats.map((beat,index)=><option value={beat.id} key={beat.id}>{index+1}. {beat.label}</option>)}</select></label>
-      <label>Operation<select aria-label="Beat timing operation" value={raw.operation} disabled={editor.busy||preparing}
+      <label>Operation<select ref={operationChoice} aria-label="Beat timing operation" value={raw.operation} disabled={editor.busy||preparing}
         onChange={event=>edit({operation:event.target.value as BeatTimelineRaw["operation"]})}>
         <option value="split">Split</option><option value="trim">Trim</option><option value="move">Move</option>
         <option value="ripple">Ripple duration</option><option value="reorder">Reorder</option>
         {raw.undo&&<option value="undo">Conditional undo / redo</option>}</select></label>
       {["split","trim","move"].includes(raw.operation)&&<label>{raw.operation==="split"?"Split time":"Start"}
-        <input aria-label="Beat operation start" value={raw.start} maxLength={128} disabled={editor.busy||preparing} onChange={event=>edit({start:event.target.value})}/></label>}
+        <input ref={operationStart} aria-label="Beat operation start" value={raw.start} maxLength={128} disabled={editor.busy||preparing} onChange={event=>edit({start:event.target.value})}/></label>}
       {raw.operation==="trim"&&<label>End<input aria-label="Beat operation end" value={raw.end} maxLength={128}
         disabled={editor.busy||preparing} onChange={event=>edit({end:event.target.value})}/></label>}
       {raw.operation==="ripple"&&<label>Duration<input aria-label="Beat operation duration" value={raw.duration} maxLength={128}
