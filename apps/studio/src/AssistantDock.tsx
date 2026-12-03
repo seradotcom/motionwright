@@ -123,6 +123,24 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     input?.focus({ preventScroll: true });
     input?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [error]);
+  useLayoutEffect(() => {
+    const field = instructionInput.current;
+    const container = field?.parentElement;
+    if (!field || !container || CSS.supports("field-sizing: content")) return;
+    const measure = () => {
+      field.style.blockSize = "auto";
+      field.style.blockSize = field.scrollHeight + field.offsetHeight - field.clientHeight + "px";
+    };
+    measure();
+    let width = container.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === container.clientWidth) return;
+      width = container.clientWidth;
+      measure();
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [intention, open, scene]);
   const nodeId = scope ? scope.nodeId : selectedNodeId;
   const sceneTime = scene ? Math.min(seconds(scene.duration), Math.max(0, playhead - seconds(scene.start))) : 0;
   const scopeAvailable = !!scene?.nodes.length && (nodeId === null || scene.nodes.some(node => node.id === nodeId));
@@ -263,6 +281,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
             {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
           </select>
         </label>;
+
   return <><aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Assistant">
     <header className="inspector-heading">
       {placementControl ?? <h2><MessageSquareText size={14} aria-hidden="true" /> Assistant</h2>}
@@ -339,7 +358,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           </ul>}
           <div className="production-field">
             <label htmlFor={instructionId}>Editing instruction</label>
-            <textarea id={instructionId} ref={instructionInput} rows={3} enterKeyHint="done" maxLength={4000} value={intention} onChange={event => {
+            <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" maxLength={4000} value={intention} onChange={event => {
               const next = event.target.value;
               updateComposer({ intention: next, requests, references });
               if (error?.field === "instruction") setError(null);

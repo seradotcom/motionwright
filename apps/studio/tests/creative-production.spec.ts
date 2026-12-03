@@ -213,7 +213,9 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
     if (width === 320) await page.screenshot({ path: info.outputPath("assistant-change-files-320.png") });
     if (width === 320) await paste.fill("{");
     else await expect(paste).toHaveValue("{");
-    await paste.press("Escape");
+    if (width === 320) await paste.press("Escape");
+    else await page.mouse.click(2, 2);
+    await expect(files).toBeHidden();
     await expect(programFiles).toBeFocused();
     await expect(coldDock).toBeVisible();
     await coldDock.press("Escape");
@@ -222,6 +224,11 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await assistantEntry.press("Enter");
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(coldRevision);
   const coldInstruction = coldDock.getByLabel("Editing instruction");
+  const initialInstructionHeight = (await coldInstruction.boundingBox())!.height;
+  await coldInstruction.fill("Keep the edit scoped to the recorded selection.\n".repeat(14));
+  await expect.poll(async () => (await coldInstruction.boundingBox())!.height).toBeGreaterThan(initialInstructionHeight);
+  expect((await coldInstruction.boundingBox())!.height).toBeLessThanOrEqual(141);
+  expect(await coldInstruction.evaluate(field => field.scrollHeight > field.clientHeight)).toBe(true);
   const seek = async (time: number) => {
     await page.getByTitle("Go to timecode", { exact: true }).press("Enter");
     const field = page.getByRole("textbox", { name: "Go to timecode", exact: true });

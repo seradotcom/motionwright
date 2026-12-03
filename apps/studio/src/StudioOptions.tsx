@@ -83,7 +83,6 @@ export default function StudioOptions({
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const beganOutside = useRef(false);
   const accessKey = JSON.stringify([project.id, project.generation, project.active_branch, project.revision]);
   const appearance = useRef<HTMLInputElement>(null);
   const settingsSearch = useRef<HTMLInputElement>(null);
@@ -153,11 +152,6 @@ export default function StudioOptions({
     trigger.current?.focus({ preventScroll: true });
   };
 
-  const outside = (element: HTMLDialogElement, x: number, y: number) => {
-    const bounds = element.getBoundingClientRect();
-    return x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom;
-  };
-
   return <div className="studio-options" ref={container}
     onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
@@ -211,13 +205,7 @@ export default function StudioOptions({
       </div>
     </div>
     <dialog ref={dialog} className="studio-settings-dialog" aria-labelledby={settingsId}
-      onPointerDown={event => {
-        beganOutside.current = event.isPrimary && event.target === event.currentTarget && outside(event.currentTarget, event.clientX, event.clientY);
-      }} onPointerCancel={() => { beganOutside.current = false; }}
-      onClick={event => {
-        if (beganOutside.current && event.target === event.currentTarget && outside(event.currentTarget, event.clientX, event.clientY)) event.currentTarget.close();
-        beganOutside.current = false;
-      }} onClose={() => {
+      onClose={() => {
         const origin = settingsOrigin.current;
         const destination = settingsDestination.current;
         settingsOrigin.current = null;

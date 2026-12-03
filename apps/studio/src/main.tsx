@@ -3,6 +3,45 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
 
+let backdropPress: { dialog: HTMLDialogElement; pointer: number; released: boolean } | null = null;
+
+function dialogBackdropAt(event: MouseEvent) {
+  const dialog = event.target;
+  if (!(dialog instanceof HTMLDialogElement) || !dialog.matches(":modal")) return null;
+
+  const bounds = dialog.getBoundingClientRect();
+  const outside = event.clientX < bounds.left || event.clientX >= bounds.right ||
+    event.clientY < bounds.top || event.clientY >= bounds.bottom;
+  return outside ? dialog : null;
+}
+
+document.addEventListener("pointerdown", event => {
+  if (!event.isPrimary) return;
+  const dialog = event.button === 0 ? dialogBackdropAt(event) : null;
+  backdropPress = dialog ? { dialog, pointer: event.pointerId, released: false } : null;
+}, true);
+
+document.addEventListener("pointerup", event => {
+  if (backdropPress?.pointer !== event.pointerId) return;
+  if (backdropPress.dialog === dialogBackdropAt(event)) backdropPress.released = true;
+  else backdropPress = null;
+}, true);
+
+document.addEventListener("pointercancel", event => {
+  if (backdropPress?.pointer === event.pointerId) backdropPress = null;
+}, true);
+
+document.addEventListener("click", event => {
+  const press = backdropPress;
+  backdropPress = null;
+  if (!press?.released || event.detail === 0 || press.dialog !== dialogBackdropAt(event)) return;
+
+  const dialog = press.dialog as HTMLDialogElement & { requestClose?: () => void };
+  event.stopPropagation();
+  if (typeof dialog.requestClose === "function") dialog.requestClose();
+  else if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+}, true);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode><App /></StrictMode>,
 );
