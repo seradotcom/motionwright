@@ -329,13 +329,13 @@ test("Delivery recovers a retained portable import without replaying it", async 
   await seedSyntheticProjectSelection(page, initial.project.id);
   const restored = {
     ...initial.project, id: "01900000-0000-7000-8000-000000000111",
-    generation: "01900000-0000-7000-8000-000000000112", revision: 2,
+    generation: "01900000-0000-7000-8000-000000000112", revision: 3,
     title: "Saved edits after original import",
   };
   const plan = {
     project_id: restored.id, title: "Original portable project",
     source_generation: "01900000-0000-7000-8000-000000000113",
-    revision: "0", event_count: 0, blob_count: 0, total_blob_bytes: "0",
+    revision: "2", event_count: 2, blob_count: 0, total_blob_bytes: "0",
     rotates_generation: true, fingerprint: "a".repeat(64),
   };
   const copyId = "01900000-0000-7000-8000-000000000114";
@@ -354,7 +354,9 @@ test("Delivery recovers a retained portable import without replaying it", async 
     runtime.__TAURI_INTERNALS__ = {invoke: async (command, args) => {
       calls.push(command);
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
-        const project = args?.request?.project_id === restored.id ? restored : boot.project;
+        const project = args?.request?.project_id === restored.id
+          ? (Reflect.get(window, "__PORTABLE_RECOVERY_CURRENT_HEAD__") ? restored : { ...restored, revision: 1 })
+          : boot.project;
         return window.__SYNTHETIC_PROJECT_READ__(command, args, { ...boot, project });
       }
       if (command === "list_projects") return { items: [], next_cursor: null, truncated: false };
@@ -378,12 +380,20 @@ test("Delivery recovers a retained portable import without replaying it", async 
   await page.getByRole("button", { name: "Review retained import", exact: true }).click();
   const region = page.getByRole("region", { name: "Retained portable imports" });
   await expect(region).toBeFocused();
-  await region.getByRole("button", { name: "Check original import" }).click();
+  const check = region.getByRole("button", { name: "Check original import" });
+  await check.click();
+  await expect(region.getByRole("alert")).toContainText("The saved project revision predates the original import.");
+  await expect(check).toBeFocused();
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + initial.project.revision);
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(JSON.stringify(copy));
+
+  await page.evaluate(() => Reflect.set(window, "__PORTABLE_RECOVERY_CURRENT_HEAD__", true));
+  await check.press("Enter");
   await expect(page.locator(".brand-copy")).toContainText(restored.title);
-  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r2");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r3");
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull();
   const calls: string[] = await page.evaluate(() => Reflect.get(window, "__PORTABLE_RECOVERY_CALLS__"));
-  expect(calls.filter(command => command === "recover_project_bundle_import")).toHaveLength(1);
+  expect(calls.filter(command => command === "recover_project_bundle_import")).toHaveLength(2);
   expect(calls).not.toContain("issue_effect_grant");
   expect(calls).not.toContain("import_project_bundle");
 });
