@@ -1361,6 +1361,7 @@ mod tests {
                             fill: Some("#4F7CAC".into()),
                             stroke: None,
                             stroke_width: 0.0,
+                            text_runs: Vec::new(),
                             font_family: None,
                             font_size: None,
                             font_weight: None,

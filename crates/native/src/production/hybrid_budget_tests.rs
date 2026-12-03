@@ -184,6 +184,7 @@ fn fixture_with_layout(layout: &[RendererKind], scene_seconds: i64) -> Fixture {
                 fill: Some(["#FF0000", "#00FF00", "#0000FF"][index % 3].into()),
                 stroke: None,
                 stroke_width: 0.0,
+                text_runs: Vec::new(),
                 font_family: None,
                 font_size: None,
                 font_weight: None,

@@ -66,6 +66,7 @@ fn node(fixture: NodeFixture<'_>) -> CanvasNode {
             fill: Some(fixture.fill.into()),
             stroke: None,
             stroke_width: 0.0,
+            text_runs: Vec::new(),
             font_family: (fixture.kind == "text").then(|| "Montserrat".into()),
             font_size: (fixture.kind == "text").then_some(42.0),
             font_weight: (fixture.kind == "text").then_some(700),

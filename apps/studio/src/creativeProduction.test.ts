@@ -517,6 +517,16 @@ describe("SceneBoundary authored wire decoding", () => {
     }
   });
 
+  it("keeps exact inline text runs in a retained boundary endpoint", () => {
+    const runs = [{ text: "Original", weight: 600, color: "#A1B2C3" }];
+    const authored = { id: boundaryIds.node, name: "Styled title", kind: "text", text: "Original",
+      x: 10, y: 20, width: 100, height: 80, rotation_deg: 0, opacity: 1, style: {
+        stroke_width: 0, blend_mode: "normal", text_runs: runs,
+      } };
+    expect(parseSceneBoundaryEndpoint({ nodes: [authored] }).nodes[0].style.text_runs).toEqual(runs);
+    expect(() => parseSceneBoundaryEndpoint({ nodes: [{ ...authored, text: "Other" }] })).toThrow("inline formatting");
+  });
+
   it("validates nested endpoint values and preserves canonical Canvas defaults", () => {
     const rawNode = { id: boundaryIds.node, name: "An authored mark", kind: "rectangle",
       x: 10, y: 20, width: 100, height: 80, rotation_deg: 0, opacity: 1 };

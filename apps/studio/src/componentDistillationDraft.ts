@@ -1,3 +1,4 @@
+import { canvasInlineTextIssue } from "./canvasInlineText";
 /** Local author/reviewer input custody. Project mutations remain exclusively
  * with the original App coordinator and StudioService effect-grant authority. */
 import type { CanvasNode, Project, ProjectEvent, Scene } from "./types";
@@ -271,8 +272,10 @@ function nodesShape(value: unknown): boolean {
     && ["id", "name", "kind", "coordinate_space"].every(key => typeof node[key] === "string")
     && ["parent_id", "text"].every(key => node[key] === null || typeof node[key] === "string")
     && ["x", "y", "width", "height", "rotation_deg", "opacity", "z_index"].every(key => typeof node[key] === "number" && Number.isFinite(node[key]))
-    && record(node.style) && exact(node.style, ["fill", "stroke", "stroke_width", "font_family", "font_size", "font_weight", "line_height", "blend_mode"])
-    && Object.values(node.style).every(item => item === null || typeof item === "string" || (typeof item === "number" && Number.isFinite(item)))
+    && record(node.style) && exact(node.style, ["fill", "stroke", "stroke_width", "font_family", "font_size", "font_weight", "line_height", "blend_mode"], ["text_runs"])
+    && Object.entries(node.style).every(([key, item]) => key === "text_runs"
+      ? canvasInlineTextIssue(String(node.kind), node.text as string | null, item) === null
+      : item === null || typeof item === "string" || (typeof item === "number" && Number.isFinite(item)))
     && Array.isArray(node.property_locks) && node.property_locks.every(item => typeof item === "string") && Array.isArray(node.relations)
     && node.relations.every(relation => record(relation) && exact(relation, ["id", "kind", "target_id"]) && Object.values(relation).every(item => typeof item === "string"))
     && Array.isArray(node.keyframes) && node.keyframes.every(frame => record(frame) && exact(frame, ["at", "property", "value", "interpolation"])

@@ -29,8 +29,8 @@ function edit(draft:WorkbenchDraft,text:string):WorkbenchDraft {
 function measuredSource(project=source()):Project {
   const value=structuredClone(project);value.assets.push({id:assetId,name:"Observed fixture rows.json",media_type:"application/json",content_sha256:digest,source_revision:null});return value;
 }
-async function armed(kind:WorkbenchKind="stage"){
-  const project=kind==="measured"?measuredSource():source();let draft=edit(create(project,kind),kind==="procedural"?"#aabbcc":"Clear workflow");let proof:MeasuredByteProof|null=null;
+async function armed(kind:WorkbenchKind="stage", base=source()){
+  const project=kind==="measured"?measuredSource(base):base;let draft=edit(create(project,kind),kind==="procedural"?"#aabbcc":"Clear workflow");let proof:MeasuredByteProof|null=null;
   if(draft.input.kind==="measured"){
     const input=draft.input;draft=editWorkbenchDraft(draft,{...input,tables:{...input.tables,new:{...measuredRaw(input),draftId:tableId,assetId,rowsText}}});
     proof={scope:draft.scope,tableKey:"new",assetId,digest,rowsText};
@@ -45,6 +45,21 @@ const custody=():WorkbenchCustody=>({writerId:writer,expectedRaw:null,expectedPo
 const journal=(project:Project,change:Change):ProjectEvent[]=>[{revision:project.revision,change,created_at:"2026-10-21T19:00:00Z"}];
 
 describe("creative workbench raw input and original response authority",()=>{
+  it("reopens a procedural draft with exact inline text in its Canvas preservation source", async () => {
+    const project=source(),scene=project.scenes[0];
+    const text=scene.nodes.find(node=>node.kind==="text"&&node.text)!;
+    text.style.text_runs=[{text:text.text!,weight:600,color:"#A1B2C3"}];
+    const created=await armed("procedural",project);
+    const saved=await applyChange(created.project,created.prepared.change);
+    const prepared=await prepareWorkbenchSubmission(create(saved,"procedural"),saved,fork,"detach");
+    const copy={schema:"motionwright.creative-workbench-recovery/1" as const,scope:prepared.draft.scope,writerId:writer,updatedAt:1,draft:prepared.draft};
+    expect(prepared.draft.pending?.nodesBefore?.find(node=>node.id===text.id)?.style.text_runs).toEqual(text.style.text_runs);
+    const raw=encodeWorkbenchCopy(copy);
+    expect(decodeWorkbenchCopy(raw,copy.scope,writer).draft).toEqual(prepared.draft);
+    const altered=raw.replace('"weight":600','"weight":500,"extra":true');
+    expect(() => decodeWorkbenchCopy(altered,copy.scope,writer)).toThrow();
+  });
+
   it("keeps raw integer grammar distinct from numeric coercion",()=>{
     for(const raw of [""," ","1e","1e2","0x10","1.5","Infinity","9007199254740993"])expect(()=>authoredInteger(raw,"Input",0,0xffffffff)).toThrow();
     expect(authoredInteger("  00041  ","Seed",0,0xffffffff)).toBe(41);expect(authoredInteger("-8","Axis",-100,100)).toBe(-8);

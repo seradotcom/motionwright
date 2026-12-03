@@ -378,6 +378,7 @@ mod tests {
                             fill: Some("#F5F5F2".into()),
                             stroke: None,
                             stroke_width: 0.0,
+                            text_runs: Vec::new(),
                             font_family: None,
                             font_size: None,
                             font_weight: None,

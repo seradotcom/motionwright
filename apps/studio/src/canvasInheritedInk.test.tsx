@@ -57,6 +57,21 @@ describe("canonical palette influences actual editorial SVG ink", () => {
     expect(html).not.toContain('fill="#F7EAD7"');
   });
 
+  it("previews authored inline weight and paint against the same text, with no fallback for replaced copy", () => {
+    const node = rootText(); node.text = "Original title";
+    Object.assign(node.style, { text_runs: [
+      { text: "Original ", weight: null, color: null },
+      { text: "title", weight: 700, color: "#A1B2C3" },
+    ] });
+    const { html } = inkTag([node], "#F7EAD7");
+    expect(html).toMatch(/<tspan[^>]*>Original <\/tspan><tspan[^>]*font-weight="700"[^>]*fill="#A1B2C3"[^>]*>title<\/tspan>/);
+    const localized = renderToStaticMarkup(<CompositionStudy nodes={[node]} time={0}
+      background="#101820" label="Selected delivery" textOverrides={{[node.id]: "Localized title"}}/>);
+    expect(localized).toContain("inline formatting needs review");
+    expect(localized).not.toContain("Original title");
+    expect(localized).not.toContain('fill="#A1B2C3"');
+  });
+
   it("uses the same inherited text ink in the expanded composition viewer", () => {
     const node = rootText(); node.style.fill = null;
     const html = renderToStaticMarkup(<ExpandedStudy nodes={[node]} width={1920} height={1080}

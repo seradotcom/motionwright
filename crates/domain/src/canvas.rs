@@ -337,6 +337,8 @@ pub enum BlendMode {
 #[serde(deny_unknown_fields)]
 pub struct NodeStyle {
     pub fill: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_runs: Vec<CanvasTextRun>,
     pub stroke: Option<String>,
     pub stroke_width: f64,
     pub font_family: Option<String>,
@@ -346,10 +348,19 @@ pub struct NodeStyle {
     pub blend_mode: BlendMode,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanvasTextRun {
+    pub text: String,
+    pub weight: Option<u16>,
+    pub color: Option<String>,
+}
+
 impl Default for NodeStyle {
     fn default() -> Self {
         Self {
             fill: None,
+            text_runs: Vec::new(),
             stroke: None,
             stroke_width: 0.0,
             font_family: None,
@@ -362,7 +373,52 @@ impl Default for NodeStyle {
 }
 
 impl NodeStyle {
+    pub fn validate_text_run_source(&self, kind: &str, source: Option<&str>) -> Result<()> {
+        if !self.text_runs.is_empty()
+            && (kind != "text"
+                || !source.is_some_and(|source| {
+                    let mut remainder = source;
+                    self.text_runs.iter().all(|run| {
+                        let Some(next) = remainder.strip_prefix(&run.text) else {
+                            return false;
+                        };
+                        remainder = next;
+                        true
+                    }) && remainder.is_empty()
+                }))
+        {
+            return Err(DomainError::Invalid(
+                "Canvas inline formatting needs review when its exact text changes".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<()> {
+        if self.text_runs.len() > 32
+            || self
+                .text_runs
+                .iter()
+                .map(|run| run.text.len())
+                .sum::<usize>()
+                > 4_096
+            || self.text_runs.iter().any(|run| {
+                run.text.is_empty()
+                    || run.text.chars().any(char::is_control)
+                    || run
+                        .weight
+                        .is_some_and(|weight| ![400, 500, 600, 700].contains(&weight))
+                    || run.color.as_deref().is_some_and(|color| {
+                        color.len() != 7
+                            || !color.starts_with('#')
+                            || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+                    })
+            })
+        {
+            return Err(DomainError::Invalid(
+                "Canvas inline formatting requires up to 32 runs on one line, 4096 UTF-8 bytes, a pinned weight and an RGB hex color".into(),
+            ));
+        }
         if !self.stroke_width.is_finite() || !(0.0..=1_000.0).contains(&self.stroke_width) {
             return Err(DomainError::Invalid(
                 "canvas stroke width is invalid".into(),

@@ -63,6 +63,20 @@ function recoverySource(draft: DistillationDraft) {
 }
 
 describe("Distillation first-read recovery preserves observed custody and later input", () => {
+  it("reopens the exact styled source of a component sample", async () => {
+    const initial=await source(),scene=initial.scenes.find(scene=>scene.renderer==="motion-canvas")!;
+    const text=scene.nodes.find(node=>node.kind==="text"&&node.text)!;
+    const text_runs=[{text:text.text!,weight:600,color:"#A1B2C3"}];
+    const project=await applyChange(initial,{type:"update_canvas_style",scene_id:scene.id,node_id:text.id,style:{...text.style,text_runs}});
+    const {draft}=prepareDistillationSubmission(author(project),project,requestId);
+    const copy={schema:"motionwright.component-distillation-recovery/1" as const,scope:draft.scope,writerId:writer,updatedAt:1,draft};
+    expect(JSON.stringify(draft)).toContain('"text_runs"');
+    const raw=encodeDistillationCopy(copy);
+    expect(decodeDistillationCopy(raw,copy.scope,writer).draft).toEqual(draft);
+    const altered=raw.replace('"weight":600','"weight":600,"extra":true');
+    expect(() => decodeDistillationCopy(altered,copy.scope,writer)).toThrow();
+  });
+
   it("keeps a throwing first pointer read unobserved and then restores the original ordinary draft", async () => {
     const project = await source(), retained = author(project), current = createDistillationDraft(project, retained.target);
     const { storage, pointers, key } = recoverySource(retained), raw = storage.getItem(key), get = pointers.getItem.bind(pointers);

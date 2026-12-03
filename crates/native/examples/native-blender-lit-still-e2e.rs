@@ -40,6 +40,7 @@ fn node(kind: &str, name: &str, bounds: [f64; 4], color: &str, z: i32) -> Canvas
             fill: Some(color.into()),
             stroke: None,
             stroke_width: 0.0,
+            text_runs: Vec::new(),
             font_family: None,
             font_size: None,
             font_weight: None,

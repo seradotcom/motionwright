@@ -1,3 +1,4 @@
+import { canvasInlineTextIssue } from "./canvasInlineText";
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
 import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory} from "./savedMotionCapture";
 import {parseHistoricalSavedMasterInventory, parseSavedMasterInventory, type HistoricalSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
@@ -2384,6 +2385,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       } else if (requiresRendererFidelityReview(next, scene, change.renderer)) {
         throw new Error("Review the scene renderer fidelity before changing it.");
       }
+      if (change.renderer !== "motion-canvas" && scene.nodes.some(node => node.style.text_runs?.length))
+        throw new Error("Clear Canvas inline formatting before switching this scene's renderer.");
       scene.renderer = change.renderer;
       break;
     }
@@ -2465,6 +2468,10 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       if (!scene) throw new Error("resource not found: scene:" + change.scene_id);
       if (!change.node.name.trim() || !change.node.kind.trim()) throw new Error("canvas node identity is invalid");
+      if (change.node.style.text_runs?.length && scene.renderer !== "motion-canvas")
+        throw new Error("Inline formatting requires the Motion Canvas renderer.");
+      const inlineIssue = canvasInlineTextIssue(change.node.kind, change.node.text, change.node.style.text_runs ?? []);
+      if (inlineIssue) throw new Error(inlineIssue);
       if (scene.nodes.some((node) => node.id === change.node.id)) throw new Error("canvas node identity already exists in scene");
       scene.nodes.push(structuredClone(change.node));
       break;
@@ -2647,14 +2654,21 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const node = next.scenes.find((entry) => entry.id === change.scene_id)?.nodes.find((entry) => entry.id === change.node_id);
       if (!node) throw new Error("resource not found: node:" + change.node_id);
       if (node.property_locks.includes("text")) throw new Error("resource is locked: node text");
+      const issue = canvasInlineTextIssue(node.kind, change.text, node.style.text_runs ?? []);
+      if (issue) throw new Error(issue);
       node.text = change.text;
       break;
     }
     case "update_canvas_style": {
       assertUnlocked(next, sceneResource(change.scene_id), ["style"]);
-      const node = next.scenes.find((entry) => entry.id === change.scene_id)?.nodes.find((entry) => entry.id === change.node_id);
-      if (!node) throw new Error("resource not found: node:" + change.node_id);
+      const scene = next.scenes.find(entry => entry.id === change.scene_id);
+      const node = scene?.nodes.find(entry => entry.id === change.node_id);
+      if (!scene || !node) throw new Error("resource not found: node:" + change.node_id);
       if (node.property_locks.includes("style")) throw new Error("resource is locked: node style");
+      if (change.style.text_runs?.length && scene.renderer !== "motion-canvas")
+        throw new Error("Inline formatting requires the Motion Canvas renderer.");
+      const issue = canvasInlineTextIssue(node.kind, node.text, change.style.text_runs ?? []);
+      if (issue) throw new Error(issue);
       node.style = structuredClone(change.style);
       break;
     }

@@ -1,3 +1,4 @@
+import { canvasInlineTextIssue, parseCanvasTextRuns } from "./canvasInlineText";
 import type { CanvasNode, CanvasTransform, Change, CoordinateSpace, NodeProperty, NodeStyle, NodeRelation, Project, ReparentCoordinatePolicy } from "./types";
 
 export interface CanvasReparentFrame {
@@ -25,7 +26,10 @@ const canvasPose = (node: CanvasTransform): CanvasTransform => ({ x: node.x, y: 
 const geometricMotion = (node: CanvasNode) => node.keyframes.some(key => key.property !== "opacity");
 const unchangedReparentFields = (node: CanvasReparentUnchanged): CanvasReparentUnchanged => ({
   id: node.id, name: node.name, kind: node.kind, text: node.text, coordinate_space: node.coordinate_space,
-  style: Object.fromEntries(CANVAS_STYLE_FIELDS.map(field => [field, node.style[field]])) as unknown as NodeStyle,
+  style: {
+    ...Object.fromEntries(LEGACY_STYLE_FIELDS.map(field => [field, node.style[field]])) as unknown as NodeStyle,
+    ...(node.style.text_runs?.length ? { text_runs: structuredClone(node.style.text_runs) } : {}),
+  },
   relations: node.relations.map(item => ({ id: item.id, kind: item.kind, target_id: item.target_id })),
   property_locks: [...node.property_locks],
   keyframes: node.keyframes.map(key => ({ at: { num: key.at.num, den: key.at.den }, property: key.property,
@@ -135,7 +139,12 @@ export function proposeCanvasReparent(
 // These records preserve editor input. Project revisions, locks and the existing
 // service remain authoritative; recovery never executes a stored command.
 export const CANVAS_TRANSFORM_FIELDS = ["x", "y", "width", "height", "rotation_deg", "opacity"] as const;
-export const CANVAS_STYLE_FIELDS = ["fill", "stroke", "stroke_width", "font_family", "font_size", "font_weight", "line_height", "blend_mode"] as const;
+const LEGACY_STYLE_FIELDS = ["fill", "stroke", "stroke_width", "font_family", "font_size", "font_weight", "line_height", "blend_mode"] as const;
+export const CANVAS_STYLE_FIELDS = [...LEGACY_STYLE_FIELDS, "text_runs"] as const;
+const textRunValue = (runs: NodeStyle["text_runs"]): string => runs?.length
+  ? JSON.stringify(runs.map(({ text, weight, color }) => ({ text, weight, color })))
+  : "";
+const readTextRunValue = (raw: string) => parseCanvasTextRuns(raw === "" ? [] : JSON.parse(raw));
 export const CANVAS_HIERARCHY_FIELDS = ["parent_id", "z_index"] as const;
 export const CANVAS_RELATION_FIELDS = ["relation_kind", "relation_target"] as const;
 const CANVAS_RELATION_KINDS = ["align_left","align_center_x","align_right","align_top","align_center_y","align_bottom","follow","attach"] as const;
@@ -146,6 +155,7 @@ export const CANVAS_FIELD_LABELS: Record<CanvasDraftField, string> = {
   text: "Text", x: "X", y: "Y", width: "W", height: "H", rotation_deg: "Rotation", opacity: "Opacity",
   fill: "Fill", stroke: "Stroke", stroke_width: "Stroke width", font_family: "Font family",
   font_size: "Font size", font_weight: "Font weight", line_height: "Line height", blend_mode: "Blend mode",
+  text_runs: "Inline text formatting",
   parent_id: "Parent", z_index: "Z order", relation_kind: "Relation kind", relation_target: "Relation target",
 };
 export interface CanvasFieldDraft {
@@ -173,7 +183,8 @@ export const canvasDraftScope = (project: Project, sceneId: string, nodeId: stri
 export const canvasGroupFields = (group: CanvasDraftGroup): readonly CanvasDraftField[] =>
   group === "text" ? ["text"] : group === "style" ? CANVAS_STYLE_FIELDS
     : group === "hierarchy" ? CANVAS_HIERARCHY_FIELDS : group === "relations" ? CANVAS_RELATION_FIELDS : CANVAS_TRANSFORM_FIELDS;
-export const canvasFieldHasInput = (field: CanvasFieldDraft) => field.intent === true || field.raw !== field.base;
+export const canvasFieldHasInput = (field: CanvasFieldDraft | undefined) =>
+  field !== undefined && (field.intent === true || field.raw !== field.base);
 export const canvasDraftHasWork = (draft: CanvasWorkspaceDraft) => draft.awaiting !== null || draft.reparent !== undefined
   || CANVAS_DRAFT_FIELDS.some(field => canvasFieldHasInput(draft.fields[field]));
 export function canvasNumber(raw: string): number {
@@ -186,6 +197,10 @@ const isStyleField = (field: CanvasDraftField): field is typeof CANVAS_STYLE_FIE
   (CANVAS_STYLE_FIELDS as readonly string[]).includes(field);
 const isStyleString = (field: CanvasDraftField) => (styleStringFields as readonly string[]).includes(field);
 export function canvasFieldIssue(field: CanvasDraftField, raw: string): string | null {
+  if (field === "text_runs") {
+    try { readTextRunValue(raw); return null; }
+    catch (reason) { return reason instanceof Error ? reason.message : String(reason); }
+  }
   if (field === "text") return new TextEncoder().encode(raw).length > 100_000
     ? "Canvas text must fit within 100,000 UTF-8 bytes." : null;
   if (isStyleString(field)) return new TextEncoder().encode(raw.trim()).length > 512
@@ -212,23 +227,27 @@ export function canvasFieldIssue(field: CanvasDraftField, raw: string): string |
   } catch { return "Enter a finite decimal number."; }
 }
 function proposed(field: CanvasDraftField, raw: string): string {
+  if (field === "text_runs") return canvasFieldIssue(field, raw) ? "invalid:" + raw : textRunValue(readTextRunValue(raw));
   if (field === "text" || field === "blend_mode" || field === "parent_id" || field === "relation_kind" || field === "relation_target") return raw;
   if (isStyleString(field)) return raw.trim();
   if ((optionalNumericStyle as readonly string[]).includes(field) && raw.trim() === "") return "";
   return canvasFieldIssue(field, raw) ? "invalid:" + raw : String(canvasNumber(raw));
 }
 const canonical = (node: CanvasNode, field: CanvasDraftField): string =>
-  field === "text" ? node.text ?? "" : isStyleField(field)
+  field === "text" ? node.text ?? "" : field === "text_runs" ? textRunValue(node.style.text_runs) : isStyleField(field)
     ? String(node.style[field] ?? "") : field === "parent_id" ? node.parent_id ?? ""
       : field === "relation_kind" ? "align_left" : field === "relation_target" ? "" : String(node[field]);
 const styleFromSubmission = (node: CanvasNode, values: CanvasSubmission["fields"]): NodeStyle => {
   const style = { ...node.style };
-  for (const field of CANVAS_STYLE_FIELDS) {
+  for (const field of LEGACY_STYLE_FIELDS) {
     const raw = values[field]!.value;
     (style as unknown as Record<string, unknown>)[field] = isStyleString(field) || (optionalNumericStyle as readonly string[]).includes(field)
       ? raw === "" ? null : isStyleString(field) ? raw : Number(raw)
       : field === "blend_mode" ? raw : Number(raw);
   }
+  const runs = values.text_runs?.value;
+  if (runs) style.text_runs = readTextRunValue(runs);
+  else if (runs === "") delete style.text_runs;
   return style;
 };
 const relationField = (field: CanvasDraftField) => (CANVAS_RELATION_FIELDS as readonly string[]).includes(field);
@@ -366,7 +385,8 @@ function canvasSubmissionStateMatches(project: Project, draft: CanvasWorkspaceDr
         && JSON.stringify(unchangedReparentFields(node)) === JSON.stringify(attempt.reparent.unchanged)))
     && (attempt.group === "relations"
       ? Boolean(attempt.relations && relationListEqual(node.relations, attempt.relations))
-      : canvasGroupFields(attempt.group).every(field => canonical(node, field) === attempt.fields[field]?.value));
+      : canvasGroupFields(attempt.group).every(field =>
+        canonical(node, field) === (attempt.fields[field]?.value ?? (field === "text_runs" ? "" : undefined))));
 }
 export function reconcileCanvasDraft(draft: CanvasWorkspaceDraft, project: Project): CanvasWorkspaceDraft {
   return reconcileCanvasDraftObservation(draft, project);
@@ -404,6 +424,10 @@ function reconcileCanvasDraftObservation(draft: CanvasWorkspaceDraft, project: P
   if (draft.schema === "motionwright.canvas-draft/1") for (const field of CANVAS_STYLE_FIELDS) {
     const value = canonical(node, field);
     fields[field] = { raw: value, base: value, baseRevision: project.revision, sequence: 0 };
+  }
+  if (!fields.text_runs) {
+    const value = canonical(node, "text_runs");
+    fields.text_runs = { raw: value, base: value, baseRevision: project.revision, sequence: 0 };
   }
   if (draft.schema === "motionwright.canvas-draft/1" || draft.schema === "motionwright.canvas-draft/2") for (const field of CANVAS_HIERARCHY_FIELDS) {
     const value = canonical(node, field);
@@ -444,7 +468,8 @@ function reconcileCanvasDraftObservation(draft: CanvasWorkspaceDraft, project: P
           sequence: input.sequence, ...(!unchanged ? { intent: true as const } : {}) };
       }
     } else for (const field of canvasGroupFields(awaiting.group)) {
-      const input = fields[field], sent = awaiting.fields[field]!, base = canonical(node, field);
+      const input = fields[field], sent = awaiting.fields[field], base = canonical(node, field);
+      if (!sent) continue;
       // Comparing raw alone loses an edit that changes away and back while an
       // acknowledgement is in flight. The input sequence distinguishes it.
       const unchanged = input.sequence === sent.sequence && input.raw === sent.raw;
@@ -540,6 +565,15 @@ export function canvasGroupIssue(draft: CanvasWorkspaceDraft, project: Project, 
   }
   const changed = fields.filter(field => canvasFieldHasInput(draft.fields[field])
     && proposed(field, draft.fields[field].raw) !== canonical(node, field));
+  if (group === "text" && node.style.text_runs?.length && draft.fields.text.raw !== node.text)
+    return "Clear the saved inline formatting before changing the exact text.";
+  if (group === "style") {
+    const runs = readTextRunValue(draft.fields.text_runs.raw);
+    if (runs.length && project.scenes.find(scene => scene.id === draft.sceneId)?.renderer !== "motion-canvas")
+      return "Inline formatting requires the Motion Canvas renderer.";
+    const issue = canvasInlineTextIssue(node.kind, node.text, runs);
+    if (issue) return issue;
+  }
   if (changed.length === 0) return "These values already match the saved object.";
   if (group === "hierarchy" && changed.includes("parent_id")) {
     const proposedParent = draft.fields.parent_id.raw;
@@ -816,8 +850,11 @@ function cleanReparentUnchanged(value: unknown): CanvasReparentUnchanged {
     || (value.text !== null && (typeof value.text !== "string" || canvasFieldIssue("text", value.text))))
     throw new Error("The Canvas reparent unchanged node snapshot is invalid.");
   const style = value.style;
-  reparentExact(style, CANVAS_STYLE_FIELDS, "unchanged style snapshot");
-  for (const field of CANVAS_STYLE_FIELDS) {
+  const hasRuns = record(style) && Object.hasOwn(style, "text_runs");
+  reparentExact(style, hasRuns ? CANVAS_STYLE_FIELDS : LEGACY_STYLE_FIELDS, "unchanged style snapshot");
+  if (hasRuns && canvasInlineTextIssue(value.kind, value.text as string | null, style.text_runs))
+    throw new Error("The Canvas inline text snapshot is invalid.");
+  for (const field of LEGACY_STYLE_FIELDS) {
     const item = style[field], optionalNumber = (optionalNumericStyle as readonly string[]).includes(field);
     if ((isStyleString(field) && item !== null && typeof item !== "string")
       || (optionalNumber && item !== null && typeof item !== "number")
@@ -882,6 +919,7 @@ export function decodeCanvasRecovery(raw: string, scope: string, writerId: strin
           && (CANVAS_HIERARCHY_FIELDS as readonly string[]).includes(field))
         || ((saved.schema !== "motionwright.canvas-draft/4" && saved.schema !== "motionwright.canvas-draft/5"
           && saved.schema !== "motionwright.canvas-draft/6") && relationField(field))) continue;
+      if (field === "text_runs" && !Object.hasOwn(saved.fields, field)) continue;
       const input = saved.fields[field];
       if (!record(input) || typeof input.raw !== "string" || typeof input.base !== "string" || !safeInteger(input.baseRevision)
         || !safeInteger(input.sequence) || (input.intent !== undefined && input.intent !== true)
@@ -908,8 +946,9 @@ export function decodeCanvasRecovery(raw: string, scope: string, writerId: strin
       }
       for (const field of sent.group === "removal" || (sent.group === "relations" && sent.relationOperation === "remove")
         ? [] : canvasGroupFields(sent.group)) {
+        if (field === "text_runs" && !Object.hasOwn(sent.fields, field)) continue;
         const input = sent.fields[field];
-        if (!record(input) || typeof input.raw !== "string" || typeof input.value !== "string" || !safeInteger(input.sequence)
+        if (!fields[field] || !record(input) || typeof input.raw !== "string" || typeof input.value !== "string" || !safeInteger(input.sequence)
           || input.sequence > fields[field].sequence || canvasFieldIssue(field, input.value)
           || proposed(field, input.raw) !== input.value) throw new Error("The Canvas submission contains an invalid field snapshot.");
         awaiting.fields[field] = { raw: input.raw, value: input.value, sequence: input.sequence };

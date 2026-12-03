@@ -1,3 +1,4 @@
+import { canvasInlineTextIssue, parseCanvasTextRuns } from "./canvasInlineText";
 import { assertDeliveryProfileUnlocked } from "./deliveryFamily";
 import type { CreativePatchRecord } from "./creativeUndo";
 import { recipeVoiceCutBinding, validateDeliveryRecipe, type DeliveryRecipe } from "./deliveryRecipe";
@@ -263,7 +264,12 @@ function boundaryRange(value: unknown, path: string, min: number, max: number): 
   return number;
 }
 function boundaryNodeStyle(value: unknown, path: string): NodeStyle {
-  const object = boundaryObject(value, path, ["stroke_width", "blend_mode"], ["fill", "stroke", "font_family", "font_size", "font_weight", "line_height"]);
+  const object = boundaryObject(value, path, ["stroke_width", "blend_mode"], ["fill", "stroke", "font_family", "font_size", "font_weight", "line_height", "text_runs"]);
+  let textRuns: NodeStyle["text_runs"];
+  if (Object.hasOwn(object, "text_runs")) {
+    try { textRuns = parseCanvasTextRuns(object.text_runs); }
+    catch (reason) { boundaryError(`${path}.text_runs`, reason instanceof Error ? reason.message : String(reason)); }
+  }
   const styleText = (text: unknown, label: string) => {
     const parsed = boundaryString(text, label);
     if (new TextEncoder().encode(parsed).length > 512) boundaryError(label, "style text exceeds 512 UTF-8 bytes");
@@ -275,7 +281,8 @@ function boundaryNodeStyle(value: unknown, path: string): NodeStyle {
     font_size: boundaryOptional(object, "font_size", path, (item, label) => boundaryRange(item, label, 1, 2_048)),
     font_weight: boundaryOptional(object, "font_weight", path, (item, label) => boundaryInteger(item, label, 1, 1_000)),
     line_height: boundaryOptional(object, "line_height", path, (item, label) => boundaryRange(item, label, 0.1, 20)),
-    blend_mode: boundaryEnum(object.blend_mode, `${path}.blend_mode`, ["normal", "multiply", "screen", "add"]) };
+    blend_mode: boundaryEnum(object.blend_mode, `${path}.blend_mode`, ["normal", "multiply", "screen", "add"]),
+    ...(textRuns?.length ? { text_runs: textRuns } : {}) };
 }
 function boundaryKeyframe(value: unknown, path: string): CanvasKeyframe {
   const object = boundaryObject(value, path, ["at", "property", "value", "interpolation"]);
@@ -315,17 +322,22 @@ function boundaryCanvasNode(value: unknown, path: string): CanvasNode {
   const relations = boundaryDefaultArray(object, "relations", path, relation);
   const keyframes = boundaryDefaultArray(object, "keyframes", path, boundaryKeyframe);
   if (relations.length > 128 || keyframes.length > 128) boundaryError(path, "at most 128 relations and 128 keyframes are supported per node");
-  return { id: boundaryUuid(object.id, `${path}.id`), name: named(object.name, `${path}.name`, 160), kind: named(object.kind, `${path}.kind`, 128),
+  const kind = named(object.kind, `${path}.kind`, 128);
+  const style: NodeStyle = Object.hasOwn(object, "style") ? boundaryNodeStyle(object.style, `${path}.style`) : {
+    fill: null, stroke: null, stroke_width: 0, font_family: null, font_size: null, font_weight: null, line_height: null, blend_mode: "normal",
+  };
+  if (style.text_runs) {
+    const issue = canvasInlineTextIssue(kind, text, style.text_runs);
+    if (issue) boundaryError(`${path}.style.text_runs`, issue);
+  }
+  return { id: boundaryUuid(object.id, `${path}.id`), name: named(object.name, `${path}.name`, 160), kind,
     parent_id: boundaryOptional(object, "parent_id", path, boundaryUuid), text,
     x: boundaryNumber(object.x, `${path}.x`), y: boundaryNumber(object.y, `${path}.y`),
     width: boundaryRange(object.width, `${path}.width`, 0, Number.MAX_VALUE), height: boundaryRange(object.height, `${path}.height`, 0, Number.MAX_VALUE),
     rotation_deg: boundaryNumber(object.rotation_deg, `${path}.rotation_deg`), opacity: boundaryRange(object.opacity, `${path}.opacity`, 0, 1),
     coordinate_space: Object.hasOwn(object, "coordinate_space") ? boundaryEnum(object.coordinate_space, `${path}.coordinate_space`, ["project_pixels", "normalized", "scene_local"]) : "project_pixels",
     z_index: Object.hasOwn(object, "z_index") ? boundaryInteger(object.z_index, `${path}.z_index`, -2_147_483_648, 2_147_483_647) : 0,
-    style: Object.hasOwn(object, "style") ? boundaryNodeStyle(object.style, `${path}.style`) : {
-      fill: null, stroke: null, stroke_width: 0, font_family: null, font_size: null, font_weight: null, line_height: null, blend_mode: "normal",
-    },
-    relations, property_locks: properties.filter(property => parsedLocks.includes(property)), keyframes };
+    style, relations, property_locks: properties.filter(property => parsedLocks.includes(property)), keyframes };
 }
 function boundaryCamera(value: unknown, path: string): CameraState {
   const object = boundaryObject(value, path, ["center_x", "center_y", "zoom", "rotation_deg", "safe_margin"]);
