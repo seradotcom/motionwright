@@ -811,18 +811,8 @@ textarea:focus-visible {
   color: var(--accent-strong);
   background: var(--accent-wash);
 }
-.program-assistant-toggle[aria-expanded="true"] .assistant-entry-icon {
-  color: var(--accent-foreground);
-  background: var(--accent);
-}
 @media (forced-colors: active) {
   .assistant-entry-icon { border: 1px solid ButtonText; }
-  .program-assistant-toggle[aria-expanded="true"] .assistant-entry-icon {
-    forced-color-adjust: none;
-    border-color: Highlight;
-    color: HighlightText;
-    background: Highlight;
-  }
 }
 
 .inspector-surface:not([hidden]) {
