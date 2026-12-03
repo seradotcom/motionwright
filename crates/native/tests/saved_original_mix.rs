@@ -684,12 +684,58 @@ fn saved_music_window_selects_exact_original_samples_and_reopens_without_source_
         .as_mut()
         .unwrap()
         .music_source_start_sample = Some(48_001);
-    save(&reopened, &mut project, "past-original-end", recipe);
+    save(&reopened, &mut project, "past-original-end", recipe.clone());
     // Authored intent can be saved, but the real CAS decoder must refuse the
     // one-sample overrun instead of padding, repeating or clipping the source.
     assert!(
         prepare_saved_original_mix(&reopened, project.id, &project.stamp(), profile_id).is_err()
     );
+
+    use motionwright_native::original_mix::{
+        OriginalMixAuditionWindow, prepare_saved_original_mix_window,
+    };
+    let music_prefix_frames = 14 * 48_000;
+    let mut long_music = wav_with_frames(400, music_prefix_frames);
+    long_music.extend_from_slice(&source[44..]);
+    let pcm_bytes = (long_music.len() - 44) as u32;
+    long_music[4..8].copy_from_slice(&(36 + pcm_bytes).to_le_bytes());
+    long_music[40..44].copy_from_slice(&pcm_bytes.to_le_bytes());
+    let long_path = root.path().join("seventeen-second-music.wav");
+    fs::write(&long_path, long_music).unwrap();
+    project = reopened
+        .import_asset_file(
+            project.id,
+            &project.stamp(),
+            "music-longer-than-audition",
+            &long_path,
+            "seventeen-second-music.wav".into(),
+            "audio/wav".into(),
+        )
+        .unwrap()
+        .project;
+    let music_asset_id = project
+        .assets
+        .iter()
+        .find(|asset| asset.name == "seventeen-second-music.wav")
+        .unwrap()
+        .id;
+    let mix = recipe.original_mix.as_mut().unwrap();
+    mix.music_asset_id = Some(music_asset_id);
+    mix.music_source_start_sample = Some(music_prefix_frames + 48_000);
+    save(&reopened, &mut project, "short-cut-with-long-music", recipe);
+    let wav = prepare_saved_original_mix_window(
+        &reopened,
+        project.id,
+        &project.stamp(),
+        profile_id,
+        OriginalMixAuditionWindow {
+            start_frame: 0,
+            frame_count: 96_000,
+        },
+    )
+    .unwrap();
+    assert_eq!(wav.as_slice(), selected.wav_bytes());
+    assert_eq!(reopened.project(project.id).unwrap(), project);
 }
 
 fn wav_with_frames(level: i16, frames: u32) -> Vec<u8> {
@@ -1038,7 +1084,10 @@ fn imported_only_plan_wire_remains_legacy_and_cannot_drop_authored_cues() {
 
 #[test]
 fn full_cut_policy_prepares_sixteen_seconds_while_default_audition_stays_bounded() {
-    use motionwright_native::original_mix::prepare_saved_original_mix_with_budget;
+    use motionwright_native::original_mix::{
+        OriginalMixAuditionWindow, prepare_saved_original_mix_window,
+        prepare_saved_original_mix_with_budget,
+    };
     use motionwright_service::OriginalMixDecodeBudget;
     let (root, service, project) = fixture_with_seconds(16);
     let profile_id = project.deliverables[0].id;
@@ -1087,6 +1136,43 @@ fn full_cut_policy_prepares_sixteen_seconds_while_default_audition_stays_bounded
     assert!(
         prepare_saved_original_mix(&reopened, project.id, &project.stamp(), profile_id).is_err()
     );
+    for (start_frame, frame_count) in [(36_000, 12_002), (16 * 48_000 - 777, 777)] {
+        let interval = OriginalMixAuditionWindow {
+            start_frame,
+            frame_count,
+        };
+        let wav = prepare_saved_original_mix_window(
+            &reopened,
+            project.id,
+            &project.stamp(),
+            profile_id,
+            interval,
+        )
+        .unwrap();
+        assert_eq!(wav.len(), 44 + frame_count as usize * 4);
+        let first = 44 + start_frame as usize * 4;
+        let end = first + frame_count as usize * 4;
+        assert_eq!(&wav[44..], &full.wav_bytes()[first..end]);
+    }
+    for (start_frame, frame_count) in [(0, 0), (0, 720_001), (768_000, 1), (u64::MAX, 2)] {
+        let interval = OriginalMixAuditionWindow {
+            start_frame,
+            frame_count,
+        };
+        assert!(
+            prepare_saved_original_mix_window(
+                &reopened,
+                project.id,
+                &project.stamp(),
+                profile_id,
+                interval,
+            )
+            .is_err()
+        );
+    }
+    let retained = reopened.export_project(project.id).unwrap();
+    assert_eq!(retained.project, before.project);
+    assert_eq!(retained.events, before.events);
 }
 
 #[test]

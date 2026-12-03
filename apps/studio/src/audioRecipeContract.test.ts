@@ -189,6 +189,9 @@ describe("closed source-bound audition consumer", () => {
     ].sort());
     expect(request).toMatchObject({ project_id: project.id, generation: project.generation, revision: project.revision,
       sfx_asset_id: null, owner_attests_preview_rights: true });
+    const window = { start_frame: 720_000, frame_count: 777 };
+    expect(savedOriginalMixAuditionRequest(project, { ...options, output_window: window }, recipe.original_mix!))
+      .toEqual({ ...request, output_window: window });
     expect(JSON.stringify(project)).toBe(before);
   });
   it("rejects changed scalar choices and a missing explicit rights confirmation", () => {

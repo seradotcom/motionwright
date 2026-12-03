@@ -8,8 +8,10 @@ import { useVoiceCutReview } from "./useVoiceCutReview";
 import { originalMixDependencyComparison, originalMixEnvelopeKeys, requireOriginalMixSfx, selectedOriginalMixCues } from "./audioRecipeContract";
 import { RecipeDraftReview, containRecipeKeyboard } from "./DeliveryProfiles";
 import { savedDeliveryRecipe, useDeliveryRecipeDraft, validateDeliveryRecipe, type DeliveryRecipe } from "./deliveryRecipe";
-import { ORIGINAL_MIX_SAMPLE_PEAK_GUARD_DBFS, type OriginalMixPreviewOptions } from "./nativeMixTypes";
-import type { Change, Project, VoiceTrack } from "./types";
+import { MAX_ORIGINAL_MIX_FRAMES, ORIGINAL_MIX_SAMPLE_PEAK_GUARD_DBFS, ORIGINAL_MIX_WINDOW_FRAMES,
+  type OriginalMixAuditionWindow, type OriginalMixPreviewOptions } from "./nativeMixTypes";
+import type { Change, Project } from "./types";
+import { measuredVoiceAuditionSource } from "./voiceAudition";
 import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
 
 const explain = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
@@ -23,17 +25,6 @@ const numericFields = [
   { key: "duck_attack_samples", label: "Attack (samples at 48 kHz)", help: "1 to 48,000 whole samples." },
   { key: "duck_release_samples", label: "Release (samples at 48 kHz)", help: "1 to 48,000 whole samples." },
 ] as const;
-
-function measuredVoiceProblem(voice: VoiceTrack): string | null {
-  if (voice.sample_rate_hz !== 48_000 || voice.channels !== 2) return "The delivery's measured voice must be stereo at 48 kHz for this audition.";
-  try {
-    const num = BigInt(voice.measured_duration.num), den = BigInt(voice.measured_duration.den);
-    if (den <= 0n || num <= 0n || (num * 48_000n) % den !== 0n) return "The delivery voice duration must resolve to exact 48-kHz samples.";
-    const samples = num * 48_000n / den;
-    if (samples < 48_000n || samples > 720_000n) return "The local original PCM audition supports measured takes from 1 to 15 seconds.";
-  } catch { return "The delivery voice has no valid measured duration for an original PCM audition."; }
-  return null;
-}
 
 export default function NativeOriginalMixReview({
   project, desktopMode, commit, audioReview, initiallyExpanded = false, timelineRequest, onTimelineRequestHandled,
@@ -65,7 +56,8 @@ export default function NativeOriginalMixReview({
   const selectableSources = sourceAudio.filter(asset => asset.id !== selectedVoice?.asset_id);
   const [attestedScope, setAttestedScope] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
-  const [audition, setAudition] = useState<{ scope: string; url: string; wav: Blob } | null>(null);
+  const [windowPage, setWindowPage] = useState(0);
+  const [audition, setAudition] = useState<{ scope: string; url: string; wav: Blob; window?: OriginalMixAuditionWindow } | null>(null);
   // A real decoded PCM is available before WebKit builds media controls.
   // Defer their subtree until the user actually asks to listen.
   const [playbackEnabled, setPlaybackEnabled] = useState(false);
@@ -109,15 +101,16 @@ export default function NativeOriginalMixReview({
     setPlaybackEnabled(false);
     setError(null);
     setAttestedScope(null);
+    setWindowPage(0);
   }, [scope]);
 
-  const invalidateAudition = () => {
+  const invalidateAudition = (retainAttestation = false) => {
     if(selectedProfile) audioReview?.invalidate({kind:"mix",sourceId:selectedProfile.id});
     serial.current++;
     setAudition(null);
     setPlaybackEnabled(false);
     setError(null);
-    setAttestedScope(null);
+    if (!retainAttestation) setAttestedScope(null);
   };
   useEffect(() => {
     if (!timelineRequest || timelineRequest.selection.kind !== "music") return;
@@ -157,11 +150,21 @@ export default function NativeOriginalMixReview({
     try { validateDeliveryRecipe(project, selectedProfile.id, recipe); }
     catch (failure) { blockers.push("The saved recipe needs correction: " + explain(failure)); }
   }
+  let sourceFrames: number | null = null;
   if (!selectedProfile?.voice_track_id) blockers.push("Explicitly bind this delivery profile to a measured voice take before auditioning.");
   else if (!selectedVoice) blockers.push("The saved delivery voice is no longer available.");
   else {
-    const voiceProblem = measuredVoiceProblem(selectedVoice);
-    if (voiceProblem) blockers.push(voiceProblem);
+    if (selectedVoice.sample_rate_hz !== 48_000 || selectedVoice.channels !== 2) {
+      blockers.push("The delivery's measured voice must be stereo at 48 kHz for this audition.");
+    } else {
+      try {
+        const frames = measuredVoiceAuditionSource(project, selectedVoice.id).frames;
+        const maximum = savedMix ? MAX_ORIGINAL_MIX_FRAMES : ORIGINAL_MIX_WINDOW_FRAMES;
+        if (frames < 48_000 || frames > maximum)
+          blockers.push("The selected original voice must last from 1 to " + maximum / 48_000 + " seconds for this audition.");
+        else sourceFrames = frames;
+      } catch (failure) { blockers.push(explain(failure)); }
+    }
     if (!voiceAsset || !wavTypes.includes(voiceAsset.media_type)
         || !/^[a-f0-9]{64}$/.test(voiceAsset.content_sha256 ?? "")
         || voiceAsset.content_sha256 !== selectedVoice.source_sha256) {
@@ -210,6 +213,20 @@ export default function NativeOriginalMixReview({
         blockers.push("Voice-only cut cannot discard selected authored SFX. Save an original mix instead.");
     } catch (failure) { blockers.push(explain(failure)); }
   }
+  const outputFrames = voiceCut.montage ? voiceCut.cut?.outputFrames : sourceFrames;
+  const needsWindow = savedMix && sourceFrames !== null
+    && (sourceFrames > ORIGINAL_MIX_WINDOW_FRAMES || savedMix.music_source_start_sample !== undefined);
+  const windows = needsWindow && outputFrames ? Math.ceil(outputFrames / ORIGINAL_MIX_WINDOW_FRAMES) : 0;
+  const currentPage = Math.min(windowPage, Math.max(0, windows - 1));
+  const startFrame = currentPage * ORIGINAL_MIX_WINDOW_FRAMES;
+  const outputWindow = windows && outputFrames ? {
+    start_frame: startFrame,
+    frame_count: Math.min(ORIGINAL_MIX_WINDOW_FRAMES, outputFrames - startFrame),
+  } : undefined;
+  const moveWindow = (page: number) => {
+    invalidateAudition(true);
+    setWindowPage(page);
+  };
   const eligible = blockers.length === 0 && selfAttested && !working;
   const inputsDisabled = !selectedProfile || mixDraft.locked || mixDraft.sourceBehind;
 
@@ -224,6 +241,7 @@ export default function NativeOriginalMixReview({
       duck_attack_samples: savedMix.duck_attack_samples,
       duck_release_samples: savedMix.duck_release_samples,
       owner_attests_preview_rights: true,
+      ...(outputWindow ? { output_window: outputWindow } : {}),
     } : null;
     const ticket = ++serial.current, originalScope = scope;
     inFlight.current = true;
@@ -239,7 +257,7 @@ export default function NativeOriginalMixReview({
       const owned = new Uint8Array(wav.length);
       owned.set(wav);
       const verifiedWav = new Blob([owned.buffer], { type: "audio/wav" });
-      setAudition({ scope: originalScope, url: URL.createObjectURL(verifiedWav), wav: verifiedWav });
+      setAudition({ scope: originalScope, url: URL.createObjectURL(verifiedWav), wav: verifiedWav, window: outputWindow });
     } catch (failure) {
       if (mounted.current && ticket === serial.current && liveScope.current === originalScope) setError(explain(failure));
     } finally {
@@ -249,7 +267,7 @@ export default function NativeOriginalMixReview({
   };
 
   let reviewProblem: string | null = null;
-  try { buildAudioReviewClock(project,{kind:"mix",sourceId:selectedProfile?.id??""}); }
+  try { buildAudioReviewClock(project,{kind:"mix",sourceId:selectedProfile?.id??"",mixWindow:currentAudition?.window ?? outputWindow}); }
   catch(reason) { reviewProblem = explain(reason); }
 
   const draftSourceStatus = `Draft source bindings: music ${mixDraft.values.music_asset_id || "none"}; SFX ${mixDraft.values.sfx_asset_id || "none"}.`;
@@ -429,6 +447,13 @@ export default function NativeOriginalMixReview({
       I confirm I have permission to use these exact original sources for local audition only. This is not an independently verified rights grant.
     </label>
     <p className="production-help">This confirmation is required again after an input, source, profile or saved revision changes, and when reopening the workspace. It is never stored in the recipe or a recovery copy.</p>
+    {outputWindow && <div role="group" aria-label="Original mix sample window">
+      <p aria-live="polite">Window {currentPage + 1} of {windows} · Output samples {outputWindow.start_frame}–{outputWindow.start_frame + outputWindow.frame_count - 1}</p>
+      <button type="button" className="button button-secondary" disabled={working || currentPage === 0}
+        onClick={() => moveWindow(currentPage - 1)}>Previous mix window</button>
+      <button type="button" className="button button-secondary" disabled={working || currentPage + 1 === windows}
+        onClick={() => moveWindow(currentPage + 1)}>Next mix window</button>
+    </div>}
     {error && <p className="portable-message error" role="alert">{error}</p>}
     <button type="button" className="button button-primary" disabled={!eligible}
       aria-label={currentAudition
@@ -450,7 +475,8 @@ export default function NativeOriginalMixReview({
         <button type="button" className="button button-secondary" disabled={!!reviewProblem}
           onClick={()=>{if(!currentAudition||!selectedProfile||reviewProblem)return;player.pause();audioReview.open({
             kind:"mix",sourceId:selectedProfile.id,scope:audioReviewScope(project),
-            label:selectedProfile.name+(voiceOnly?" voice-only cut":" original mix"),wav:currentAudition.wav});}}>
+            label:selectedProfile.name+(voiceOnly?" voice-only cut":" original mix"),wav:currentAudition.wav,
+            mixWindow:currentAudition.window});}}>
           {voiceOnly ? "Review saved voice cut on project timeline" : "Review saved mix on project timeline"}
         </button>
         {reviewProblem&&<p role="status" className="production-help">{reviewProblem}</p>}

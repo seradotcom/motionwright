@@ -62,6 +62,15 @@ impl DevelopmentAuditionCustody {
         }
     }
 
+    /// The retained diagnostic receipt is defined for a complete fixture.
+    pub fn require_whole_mix_for_custody(&self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        if self.inner.is_some() {
+            return Err("Development audition custody requires the complete admitted mix.".into());
+        }
+        Ok(())
+    }
+
     /// Called only inside the existing OwnerInvocation, after saved-request validation.
     /// The durable intent consumes the one slot before any PCM preparation.
     pub fn reserve(
