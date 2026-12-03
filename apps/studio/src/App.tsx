@@ -2081,7 +2081,7 @@ function PanelResizeHandle({ width, onPreview, onResize, min = PROJECT_RAIL_MIN_
       if (typeof position !== "number") return;
       event.preventDefault();
       const next = bound(position);
-      if (next !== width) onResize(next);
+      if (next !== width || event.key === "Home" || event.key === "End") onResize(next);
     }} />;
 }
 
