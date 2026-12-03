@@ -523,7 +523,7 @@ export function PreviewSurface({
   onNativeSourcesRestored?: () => void;
   requestedFrameToken?: string;
   onFrameRequestUsed?: () => void;
-  assistant?: { buttonRef: Ref<HTMLButtonElement>; expanded: boolean; onToggle: () => void };
+  assistant?: { buttonRef: Ref<HTMLButtonElement>; onOpen: () => void };
   onOpenChangeFiles?: (launcher: HTMLButtonElement) => void;
 }) {
   const sourceLauncher = useRef<HTMLButtonElement>(null);
@@ -732,7 +732,7 @@ export function PreviewSurface({
           {(assistant || onOpenChangeFiles) && <div className="program-assistant-actions">
             {assistant && <button type="button" className="button compact program-assistant-toggle"
               ref={assistant.buttonRef} aria-controls="studio-assistant-panel" aria-label="Assistant for Program"
-              aria-expanded={assistant.expanded} onClick={assistant.onToggle}>
+              aria-expanded={false} onClick={assistant.onOpen}>
               <AssistantEntryIcon /> Assistant
             </button>}
             {onOpenChangeFiles && <button type="button" className="button compact program-change-files"
@@ -4773,8 +4773,7 @@ export default function App() {
           restoringNativeSources={Boolean(activeNativeSource?.returning)}
           onNativeSourcesRestored={() => setNativeSourceNavigation(null)}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest}
-          assistant={{ buttonRef: programAssistantToggle, expanded: assistantOpen,
-            onToggle: toggleAssistantPanel }}
+          assistant={assistantOpen ? undefined : { buttonRef: programAssistantToggle, onOpen: toggleAssistantPanel }}
           onOpenChangeFiles={selectedScene?.nodes.length ? openChangeFiles : undefined} />;
       case "Jobs":
         return (

@@ -578,6 +578,7 @@ test("the Assistant can dock or float without losing its draft", async ({ page }
   const revision = await page.locator(".revision-chip").first().innerText();
   await expect(page.getByRole("button", { name: "Assistant", exact: true })).toHaveCount(0);
   await launcher.press("Enter");
+  await expect(launcher).toHaveCount(0);
   await expect(shell).toHaveAttribute("data-assistant-placement", "right");
   await instruction.fill("Keep this draft while moving the panel.");
   await move.press("Enter");
