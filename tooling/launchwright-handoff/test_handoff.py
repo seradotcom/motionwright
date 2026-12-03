@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
-from export_handoff import Refused,package,validate
+from export_handoff import Refused,package,relative_file,validate
 from verify_handoff import verify_zip,HandoffVerificationError
 
 PROJECT="018f0000-0000-7000-8000-000000000001"
@@ -315,6 +315,18 @@ class HandoffContractTests(unittest.TestCase):
                                       "sha256":self.ref(self.master)["sha256"]}
         with self.assertRaisesRegex(Refused,"escaped"):
             package(self.request,self.root,self.root/"escape.zip")
+
+    def test_portable_handoff_paths_reject_windows_anchors_before_file_access(self)->None:
+        aliases=(r"\outside\master.mp4", r"E:relative\master.mp4", r"E:\absolute\master.mp4",
+                 r"..\outside\master.mp4", r".. \outside\master.mp4", "output/master.mp4:alternate.mp4")
+        for alias in aliases:
+            with self.subTest(alias=alias):
+                ref=self.ref(self.master)
+                ref["path"]=alias
+                with (patch.object(Path,"is_symlink",side_effect=AssertionError("Invalid path was inspected")),
+                      patch.object(Path,"is_file",side_effect=AssertionError("Invalid path was inspected")),
+                      self.assertRaisesRegex(Refused,"escaped")):
+                    relative_file(self.root,ref,1024,"Approved master")
 
     def test_unrecognized_manifest_privilege_is_rejected(self)->None:
         self.request["publish_now"]=True

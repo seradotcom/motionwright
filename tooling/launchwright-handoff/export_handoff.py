@@ -11,7 +11,7 @@ from collections.abc import Iterator
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import subprocess
 import sys
@@ -63,7 +63,9 @@ def relative_file(root:Path,reference:object,budget:int,name:str)->tuple[Path,di
             and isinstance(ref["sha256"],str) and HEX.fullmatch(ref["sha256"]) is not None,
             f"{name} must be a pinned relative file and digest")
     rel=Path(ref["path"])
-    require(not rel.is_absolute() and ".." not in rel.parts and "." not in rel.parts
+    windows=PureWindowsPath(ref["path"])
+    require(not rel.anchor and not windows.anchor and ":" not in ref["path"]
+            and not any(part == ".." or part != part.rstrip(" .") for part in windows.parts)
             and rel.suffix.lower() in (".json",".mp4",".mov",".mkv"),
             f"{name} path is unsupported or escaped")
     file=root
