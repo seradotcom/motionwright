@@ -110,8 +110,12 @@ function validateSavedMasterEncoding(value: unknown): void {
   }
 }
 
+function positiveObservationInteger(value: unknown, max = Number.MAX_SAFE_INTEGER): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= max;
+}
+
 function parseSavedMasterObservation(
-  value: unknown, scope: NativeAvPlaybackScope, bytes: number,
+  value: unknown, scope: NativeAvPlaybackScope, bytes: number, hybrid: boolean,
 ): SavedMasterObservation {
   const data = observationRecord(value, ["schema", "project_id", "generation", "revision",
     "deliverable_id", "mux_receipt_id", "artifact_sha256", "artifact_bytes", "observation"]);
@@ -141,16 +145,19 @@ function parseSavedMasterObservation(
   if (measured.status !== "observed" || measured.method !== "mlt-h264-aac-master-rec709-v1" ||
       measured.method_version !== 1 || typeof measured.observation_sha256 !== "string" ||
       !/^[0-9a-f]{64}$/.test(measured.observation_sha256) ||
-      hint.fps_num !== 30 || hint.fps_den !== 1 || !Number.isSafeInteger(hint.frame_count) ||
-      hint.frame_count < 30 || hint.frame_count > 180 ||
-      !Number.isSafeInteger(video.fps_num) || !Number.isSafeInteger(video.fps_den) ||
-      Number(video.fps_den) <= 0 || BigInt(Number(video.fps_num)) !== 30n * BigInt(Number(video.fps_den)) ||
-      video.width !== 1920 || video.height !== 1080 ||
+      !positiveObservationInteger(hint.frame_count, 36_000) ||
+      !positiveObservationInteger(hint.fps_num, 0xffffffff) || !positiveObservationInteger(hint.fps_den, 0xffffffff) ||
+      !positiveObservationInteger(video.fps_num) || !positiveObservationInteger(video.fps_den) ||
+      BigInt(video.fps_num) * BigInt(hint.fps_den) !== BigInt(hint.fps_num) * BigInt(video.fps_den) ||
+      !positiveObservationInteger(video.width, 4096) || !positiveObservationInteger(video.height, 4096) ||
+      video.width * video.height > 8_847_360 ||
+      ((!hasEncoding || hybrid) && (hint.fps_num !== 30 || hint.fps_den !== 1 ||
+        hint.frame_count < 30 || hint.frame_count > 180 || video.width !== 1920 || video.height !== 1080)) ||
       video.first_frame !== 0 || video.end_frame_exclusive !== hint.frame_count ||
-      typeof video.exact_clock !== "boolean" ||
-      audio.sample_rate !== 48000 || audio.channels !== 2 || audio.authored_samples !== hint.frame_count * 1600 ||
-      !Number.isSafeInteger(audio.start_sample) || !Number.isSafeInteger(audio.presented_samples) ||
-      (audio.presented_samples as number) <= 0) {
+      typeof video.exact_clock !== "boolean" || audio.sample_rate !== 48000 || audio.channels !== 2 ||
+      !positiveObservationInteger(audio.authored_samples, 28_800_000) ||
+      BigInt(audio.authored_samples) !== BigInt(hint.frame_count) * 48000n * BigInt(hint.fps_den) / BigInt(hint.fps_num) ||
+      !Number.isSafeInteger(audio.start_sample) || !positiveObservationInteger(audio.presented_samples)) {
     throw new Error("The saved master technical observation is invalid.");
   }
   return measured as unknown as SavedMasterObservation;
@@ -204,6 +211,6 @@ export function parseNativeAvPlayback(data:unknown,scope:NativeAvPlaybackScope):
     ...(timing&&frameCount!==undefined
       ? {savedHybridTiming:parseSavedHybridTiming(value.saved_hybrid_timing,frameCount)} : {}),
     ...(version3 ? {savedMasterObservation:parseSavedMasterObservation(
-      value.saved_master_technical_readback, scope, value.size_bytes as number,
+      value.saved_master_technical_readback, scope, value.size_bytes as number, timing,
     )} : {})};
 }

@@ -133,16 +133,33 @@ impl ProductionCoordinator {
             ));
         }
         // Preserve historical originals that predate retained stream reports.
-        // A retained hybrid measurement, when present, must qualify the actual
-        // MP4 interval independently of the decoded WAV's sample count.
-        if context.schema == HYBRID_CONTEXT_SCHEMA && data.get("color_observation").is_some() {
-            super::super::hybrid_mlt::verify_saved_hybrid_master_stream_clock(
-                root,
-                data,
-                original_video_path,
-                frames,
-                samples,
-            )?;
+        // A retained measurement must confirm the actual MP4 presentation
+        // independently of the decoded WAV's sample count.
+        if data.get("color_observation").is_some() {
+            if context.schema == HYBRID_CONTEXT_SCHEMA {
+                super::super::hybrid_mlt::verify_saved_hybrid_master_stream_clock(
+                    root,
+                    data,
+                    original_video_path,
+                    frames,
+                    samples,
+                )?;
+            } else {
+                let clock = super::super::hybrid_mlt::read_saved_mlt_master_decode(
+                    root,
+                    data,
+                    &context.args,
+                )?
+                .stream_clock;
+                if !clock.exact_video_clock
+                    || clock.audio_start_sample != Some(0)
+                    || clock.presented_audio_samples != Some(samples)
+                {
+                    return Err(invalid(
+                        "Original MLT MP4 stream presentation differs from its verified video or audio source",
+                    ));
+                }
+            }
         }
         super::super::mlt_multisegment_av::require_native_mux_stereo_tail(
             source, decoded, samples,

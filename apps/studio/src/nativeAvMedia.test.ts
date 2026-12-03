@@ -127,6 +127,39 @@ describe("original Native media playback",()=>{
     expect(() => parseNativeAvPlayback(source, {...recovered, savedMaster: undefined})).toThrow();
     expect(() => parseNativeAvPlayback(source, scope)).toThrow();
   });
+  it("recovers an ordinary saved mux observation at a fractional profile rate", () => {
+    const savedMaster = {mux_receipt_id: token, master_sha256: scope.masterSha256,
+      frame_count: 300, fps_num: 30000, fps_den: 1001};
+    const recovered = {...scope, exportToken: null, savedMaster};
+    const observation = {
+      status: "observed", method: "mlt-h264-aac-master-rec709-v1", method_version: 1,
+      observation_sha256: "b".repeat(64),
+      video: {width: 1280, height: 720, fps_num: 30000, fps_den: 1001,
+        first_frame: 0, end_frame_exclusive: 300, exact_clock: true},
+      audio: {sample_rate: 48000, channels: 2, start_sample: 0,
+        presented_samples: 480479, authored_samples: 480480},
+      encoding: {
+        video_codec: "h264", pixel_format: "yuv420p",
+        color: {matrix: 1, range: 1, primaries: 1, transfer: 1},
+        decoded_all_pixels_opaque: true, audio_codec: "aac", channel_layout: "stereo",
+      },
+    };
+    const reply = (measured: unknown) => ({
+      ...descriptor(), schema: "motionwright.native-av-review/3", export_token: token,
+      saved_master_technical_readback: {
+        schema: "motionwright.saved-master-technical-readback/2", project_id: scope.project.id,
+        generation: scope.project.generation, revision: 7, deliverable_id: scope.deliverableId,
+        mux_receipt_id: token, artifact_sha256: savedMaster.master_sha256,
+        artifact_bytes: descriptor().size_bytes, observation: measured,
+      },
+    });
+    expect(parseNativeAvPlayback(reply(observation), recovered)).toMatchObject({savedMasterObservation: observation});
+    for (const invalid of [
+      {...observation, video: {...observation.video, fps_num: 30, fps_den: 1}},
+      {...observation, video: {...observation.video, width: 4097}},
+      {...observation, audio: {...observation.audio, authored_samples: 480000}},
+    ]) expect(() => parseNativeAvPlayback(reply(invalid), recovered)).toThrow();
+  });
   it("requires a source-bound streamed reader for saved receipts and retains no prior export token",()=>{
     const recovered={...scope,exportToken:null};
     const source={...descriptor(),export_token:"00000000-0000-4000-8000-000000000002"};
