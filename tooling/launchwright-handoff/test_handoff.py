@@ -298,6 +298,29 @@ class HandoffContractTests(unittest.TestCase):
         with self.assertRaisesRegex(HandoffVerificationError,"differ from original"):
             verify_zip(altered)
 
+    def test_receiver_rejects_an_incorrect_original_byte_count_with_matching_hash(self)->None:
+        source=self.root/"original.zip"
+        package(self.request,self.root,source)
+        with zipfile.ZipFile(source) as archive:
+            contents={name:archive.read(name) for name in archive.namelist()}
+        for member in ("project","master"):
+            for changed in ("wrong","text","absent"):
+                with self.subTest(member=member,changed=changed):
+                    manifest=json.loads(contents["handoff.json"])
+                    receipt=manifest["native_project"]["file"] if member=="project" else manifest["master_video"]
+                    if changed=="wrong":
+                        receipt["bytes"]+=1
+                    elif changed=="text":
+                        receipt["bytes"]=str(receipt["bytes"])
+                    else:
+                        del receipt["bytes"]
+                    candidate=self.root/f"{member}-{changed}.zip"
+                    with zipfile.ZipFile(candidate,"w") as archive:
+                        for name,data in contents.items():
+                            archive.writestr(name,json.dumps(manifest).encode() if name=="handoff.json" else data)
+                    with self.assertRaisesRegex(HandoffVerificationError,"bytes differ from"):
+                        verify_zip(candidate)
+
     def test_receiver_does_not_infer_release_from_forged_manifest(self)->None:
         source=self.root/"original.zip"
         package(self.request,self.root,source)
@@ -370,7 +393,7 @@ class HandoffContractTests(unittest.TestCase):
         manifest_copy=b'{"publication_approved":true,'+contents["handoff.json"][1:]
         project_copy=b'{"revision":999,'+contents["source/motionwright-project.json"][1:]
         manifest=json.loads(contents["handoff.json"])
-        manifest["native_project"]["file"]["sha256"]=hashlib.sha256(project_copy).hexdigest()
+        manifest["native_project"]["file"].update(bytes=len(project_copy),sha256=hashlib.sha256(project_copy).hexdigest())
         for label,updates in (
             ("duplicate-manifest",{"handoff.json":manifest_copy}),
             ("duplicate-project",{
