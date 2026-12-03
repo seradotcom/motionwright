@@ -70,7 +70,7 @@ test("stepping from a cue rounded onto a scene boundary visits the exact cut", a
   const revision = page.locator(".command-bar .revision-chip");
   const originalRevision = await revision.innerText();
   const program = page.getByRole("region", { name: "Program preview", exact: true });
-  const programScene = program.locator(".preview-stage .frame-meta span").first();
+  const programScene = program.getByRole("group", { name: "Displayed scene and renderer" }).locator("strong");
   const cue = (label: string) => page.getByRole("button", { name: "Cue: " + label, exact: true });
 
   await cue("At scene cut").press("Enter");

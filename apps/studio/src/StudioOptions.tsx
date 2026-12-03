@@ -1,16 +1,17 @@
-import { ArrowUpRight, Check, ChevronDown, FileText, Keyboard, MessageSquare, Moon, Plug, Search, Settings2, Sun } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, FileText, Keyboard, MessageSquare, Moon, Plug, Search, Settings2, ShieldCheck, Sun } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { studioShortcuts } from "./studioShortcuts";
 
 const settingsSections = [
   { id: "appearance", label: "Appearance", keywords: "theme light dark colors", Icon: Sun },
   { id: "shortcuts", label: "Keyboard shortcuts", keywords: "keys hotkeys playback palette", Icon: Keyboard },
-  { id: "assistant", label: "Assistant and jobs", keywords: "draft agent permissions access work activity history receipts", Icon: MessageSquare },
-  { id: "connections", label: "Connections", keywords: "runtime semwright integrations desktop drivers", Icon: Plug },
+  { id: "assistant", label: "Assistant and jobs", keywords: "draft work activity history receipts", Icon: MessageSquare },
+  { id: "permissions", label: "Permissions", keywords: "agent access workflow authorization grants computer use desktop control", Icon: ShieldCheck },
+  { id: "connections", label: "Connections", keywords: "runtime semwright integrations drivers packages", Icon: Plug },
 ] as const;
 
 type SettingsSection = (typeof settingsSections)[number]["id"];
-export type SettingsDestination = "Assistant" | "Jobs" | "Integrations";
+export type SettingsDestination = "Assistant" | "Jobs" | "Workflows" | "Integrations";
 
 const appearanceChoices = [
   { value: "light", label: "Light", Icon: Sun },
@@ -39,7 +40,6 @@ export default function StudioOptions({
   const appearance = useRef<HTMLInputElement>(null);
   const settingsSearch = useRef<HTMLInputElement>(null);
   const settingsHeading = useRef<HTMLHeadingElement>(null);
-  const focusSectionHeading = useRef(false);
   const settingsOrigin = useRef<HTMLElement | null>(null);
   const settingsDestination = useRef<SettingsDestination | null>(null);
   const [settingsEntry, setSettingsEntry] = useState<"search" | "appearance" | null>(null);
@@ -94,12 +94,6 @@ export default function StudioOptions({
     if (!dialog.current.open) dialog.current.showModal();
     (settingsEntry === "appearance" ? appearance.current : settingsSearch.current)?.focus();
   }, [settingsEntry]);
-
-  useLayoutEffect(() => {
-    if (!focusSectionHeading.current) return;
-    focusSectionHeading.current = false;
-    settingsHeading.current?.focus();
-  }, [activeSection?.id]);
 
   const openDestination = (destination: SettingsDestination) => {
     settingsDestination.current = destination;
@@ -218,13 +212,21 @@ export default function StudioOptions({
                 Open Jobs <ArrowUpRight size={15} aria-hidden="true" />
               </button>
             </div>
+          </>}
+          {activeSection.id === "permissions" && <>
+            <div className="studio-settings-action studio-settings-workflow-access">
+              <div><h4>Semwright workflows</h4><p>{desktopRuntime
+                ? "Workflow actions use your current Semwright session’s permissions. Open Workflows to check the connection for this project."
+                : "Open Workflows to see the preview. Live actions require a Semwright connection in Desktop."}</p></div>
+              <button type="button" className="button" onClick={() => openDestination("Workflows")}>
+                Open Workflows <ArrowUpRight size={15} aria-hidden="true" />
+              </button>
+            </div>
             <div className="studio-settings-action">
-              <div><h4>Agent access</h4><p>View available Semwright capabilities and their permissions.</p></div>
-              <button type="button" className="button" onClick={() => {
-                focusSectionHeading.current = true;
-                setQuery("");
-                setSelectedSection("connections");
-              }}>View Connections <ArrowUpRight size={15} aria-hidden="true" /></button>
+              <div><h4>Assistant requests</h4><p>Preparing a request gathers context from the open project. This step stays local.</p></div>
+            </div>
+            <div className="studio-settings-action">
+              <div><h4>Computer use</h4><p>Desktop control for agents is unavailable in Studio.</p></div>
             </div>
           </>}
           {activeSection.id === "connections" && <div className="studio-settings-action">

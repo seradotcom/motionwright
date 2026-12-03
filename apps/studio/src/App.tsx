@@ -745,6 +745,10 @@ export function PreviewSurface({
               <span className="preview-revision preview-revision-historical">Source r{recovery.frame.sourceRevision}</span>}
             <span className="preview-revision">Project r{project.revision}</span>
           </div>
+          {hasPicture && <div className="frame-meta" role="group" aria-label="Displayed scene and renderer">
+            <strong>{showingHistorical ? recovery.frame!.sceneName : displayScene?.name}</strong>
+            <span>{showingHistorical ? "Retained native PNG" : displayScene && rendererLabels[displayScene.renderer]}</span>
+          </div>}
         </div>
         {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to jobs
@@ -861,10 +865,6 @@ export function PreviewSurface({
       {reviewFraming}
       <div className="preview-stage">
         <div className={"safe-frame" + (hasPicture ? "" : " no-picture")}>
-          {hasPicture && <div className="frame-meta">
-            <span>{showingHistorical ? recovery.frame!.sceneName : displayScene?.name}</span>
-            <span>{showingHistorical ? "Retained native PNG" : displayScene && rendererLabels[displayScene.renderer]}</span>
-          </div>}
           {hasPicture && displayScene && (
             <>
               {hasProgramDesign && !showingNative && !showingWindow && !showingAv && !showingHistorical &&
@@ -5127,6 +5127,15 @@ export default function App() {
   // These commands only navigate or control the editorial view. They never
   // bypass Studio's CAS, approval, Native SDK or export permissions.
   const editorCommands: EditorCommand[] = [
+    ...(desktopBridge ? [{
+      id: "open-project-library", group: "Navigate", label: "Open project library",
+      description: "Browse, create, or import a saved project", keywords: "all projects",
+      icon: FolderOpen, movesFocus: true, disabled: busy,
+      run: (origin: HTMLElement | null) => {
+        origin?.focus({ preventScroll: true });
+        setLibraryOpen(true);
+      },
+    }] : []),
     ...workspaces.map(({ name, icon }) => ({
       id: "workspace-" + name.toLowerCase(),
       group: "Navigate",
@@ -5279,10 +5288,18 @@ export default function App() {
             <span className={"status-pill status-" + project.state}>{stateLabel(project.state)}</span>
           </div>
         </div>
-        <nav className="primary-workspaces" aria-label="Editorial workspaces">
-          {primaryWorkspaces.map(name => <button type="button" key={name} className={workspace === name ? "active" : ""}
-            aria-current={workspace === name ? "page" : undefined} onClick={() => setWorkspace(name)}>{name}</button>)}
-        </nav>
+        <div className="command-navigation">
+          <button type="button" className="quick-command-trigger" aria-label="Open command palette"
+            title={desktopBridge ? "Search projects, workspaces and actions" : "Search workspaces and actions"}
+            onClick={() => setPaletteOpen(true)}>
+            <Search size={15} aria-hidden="true" />
+            <span className="quick-command-label">{desktopBridge ? "Search projects or actions" : "Search workspaces or actions"}</span>
+          </button>
+          <nav className="primary-workspaces" aria-label="Editorial workspaces">
+            {primaryWorkspaces.map(name => <button type="button" key={name} className={workspace === name ? "active" : ""}
+              aria-current={workspace === name ? "page" : undefined} onClick={() => setWorkspace(name)}>{name}</button>)}
+          </nav>
+        </div>
         <div className="command-actions">
           {desktopBridge && <button type="button" className="button compact command-library"
             aria-label="Open project library" title="Open project library"
@@ -5295,12 +5312,6 @@ export default function App() {
           )}
           {boot.native_sdk.mode !== "tauri" && <span className="sdk-chip">Browser preview</span>}
           <div className="command-utilities" role="group" aria-label="View controls">
-            <button type="button" className="quick-command-trigger" aria-label="Open command palette"
-              title="Search workspaces and editor actions" onClick={() => setPaletteOpen(true)}>
-              <Search size={15} aria-hidden="true" />
-              <span className="quick-command-label">Commands</span>
-              <kbd>⌘ / Ctrl K</kbd>
-            </button>
             {optionalTimeline && <button type="button" className="icon-button"
               aria-controls="studio-timeline" aria-expanded={optionalTimelineOpen}
               aria-label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
@@ -5337,7 +5348,26 @@ export default function App() {
         </div>
       </header>
 
-      {paletteOpen && <CommandPalette commands={editorCommands} onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && <CommandPalette commands={editorCommands} onClose={() => setPaletteOpen(false)}
+        listProjects={desktopBridge ? listProjectLibrary : undefined}
+        projectBusy={busy} onOpenProject={(id, origin) => {
+          if (id === project.id) {
+            projectTitleRef.current?.focus({ preventScroll: true });
+            return;
+          }
+          void openLibraryProject(id).then(opened => {
+            requestAnimationFrame(() => {
+              const active = viewRef.current;
+              if (active?.kind === "full" && active.boot.project.id === opened.id) {
+                projectTitleRef.current?.focus({ preventScroll: true });
+              }
+            });
+          }).catch(reason => {
+            if (reason instanceof ProjectReadSupersededError) return;
+            setError(reason instanceof Error ? reason.message : String(reason));
+            if (origin?.isConnected) origin.focus({ preventScroll: true });
+          });
+        }} />}
       {libraryDialog}
       {libraryNotice && <div className="project-format-notice" role="status">
         <span>{libraryNotice}</span>

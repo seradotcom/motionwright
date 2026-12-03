@@ -491,6 +491,64 @@ test("real pagination preserves all identities and library keyboard focus surviv
     expect(actions.x).toBeGreaterThanOrEqual(0);
     expect(actions.x + actions.width).toBeLessThanOrEqual(width);
   }
+  const optionFor = (title: string) => page.getByRole("group", { name: "Projects", exact: true })
+    .getByRole("option", { name: title + " Saved at revision 0", exact: true });
+  const next = projects[24];
+  const earlier = projects[23];
+  const originalInvoke = service.invoke.bind(service);
+  let finishEarlierQuery!: () => void;
+  let markEarlierResponse!: () => void;
+  let markEarlierRelease!: () => void;
+  const earlierReleased = new Promise<void>(resolve => { markEarlierRelease = resolve; });
+  const holdEarlierQuery = new Promise<void>(resolve => { finishEarlierQuery = resolve; });
+  const earlierResponse = new Promise<void>(resolve => { markEarlierResponse = resolve; });
+  service.invoke = async <T,>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
+    const result = await originalInvoke<T>(command, args);
+    const request = args?.request as { query?: string } | undefined;
+    if (command === "list_projects" && request?.query === earlier.title) {
+      markEarlierResponse();
+      await holdEarlierQuery;
+      markEarlierRelease();
+    }
+    return result;
+  };
+  const beforeSearch = service.transcript.length;
+  try {
+    const commandButton = button(header, "Open command palette");
+    await commandButton.press("Enter");
+    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+    const commandSearch = palette.getByRole("combobox", { name: "Search editor commands", exact: true });
+    await expect(commandSearch).toBeFocused();
+    await commandSearch.fill(earlier.title);
+    await expect.poll(() => calls(service, "list_projects").some(item =>
+      (item.payload as { args?: { request?: { query?: string } } }).args?.request?.query === earlier.title),
+      { timeout: 5_000 }).toBe(true);
+    await earlierResponse;
+    await commandSearch.fill(next.title);
+    const projectResult = optionFor(next.title);
+    await expect(projectResult).toBeVisible();
+    await expect(projectResult).toHaveAttribute("aria-selected", "true");
+    await page.screenshot({ path: testInfo.outputPath("project-command-search-360.png") });
+    finishEarlierQuery();
+    await earlierReleased;
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(projectResult).toHaveAttribute("aria-selected", "true");
+    await expect(optionFor(earlier.title)).toHaveCount(0);
+    await commandSearch.press("Enter");
+    await expect(palette).toBeHidden();
+    await expect(header.getByRole("heading", { level: 1, name: next.title, exact: true })).toBeFocused();
+    await revision(page, 0);
+    await expect.poll(async () => JSON.parse((await page.evaluate(key => localStorage.getItem(key), SELECTION)) ?? "null")?.project_id).toBe(next.id);
+    const paletteRequests = service.transcript.slice(beforeSearch).filter(item => item.direction === "request")
+      .map(item => item.payload as { command: string; args?: { request?: { project_id?: string } } });
+    const opens = paletteRequests.filter(request => request.command === "open_project");
+    expect(opens.map(request => request.args?.request?.project_id)).toEqual([next.id]);
+    const readCommands = new Set(["list_projects", "bootstrap", "project_projection_head", "open_project"]);
+    expect(paletteRequests.filter(request => !readCommands.has(request.command))).toEqual([]);
+  } finally {
+    finishEarlierQuery();
+    service.invoke = originalInvoke;
+  }
   expect(calls(service, "create_project")).toHaveLength(25);
   for (const original of projects) expect(await service.project(original.id)).toEqual(original);
 });

@@ -1,9 +1,10 @@
-import { Keyboard, Search, X } from "lucide-react";
+import { FolderOpen, Keyboard, Search, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { filterPaletteCommands, type PaletteSearchItem } from "./editorCommandSearch";
+import { filterPaletteCommands, normalizeEditorSearch, type PaletteSearchItem } from "./editorCommandSearch";
 import { studioShortcuts } from "./studioShortcuts";
+import type { ListProjectsRequest, ProjectLibraryPage, ProjectLibrarySummary } from "./projectLibrary";
 import "./command-palette.css";
 
 export interface EditorCommand extends PaletteSearchItem {
@@ -16,14 +17,44 @@ export interface EditorCommand extends PaletteSearchItem {
 interface Props {
   commands: readonly EditorCommand[];
   onClose: () => void;
+  listProjects?: (request: ListProjectsRequest) => Promise<ProjectLibraryPage>;
+  projectBusy: boolean;
+  onOpenProject: (id: string, origin: HTMLElement | null) => void;
 }
 
-const GROUPS = ["Navigate", "Transport", "View"] as const;
+const COMMAND_GROUPS = ["Navigate", "Transport", "View"] as const;
+const GROUPS = ["Projects", ...COMMAND_GROUPS] as const;
 
 
-export default function CommandPalette({ commands, onClose }: Props) {
+export default function CommandPalette({ commands, onClose, listProjects, projectBusy, onOpenProject }: Props) {
   const [query, setQuery] = useState("");
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [submittedQuery, setSubmittedQuery] = useState("");
+  const composing = useRef(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [projectResult, setProjectResult] = useState<{ query: string; rows: ProjectLibrarySummary[]; failed: boolean } | null>(null);
+  const queryKey = submittedQuery.trim();
+  const updateProjectQuery = (value: string) => {
+    if (value.trim() === queryKey) return;
+    setProjectResult(null);
+    setSubmittedQuery(value);
+  };
+  useEffect(() => {
+    if (!listProjects) return;
+    let current = true;
+    const delay = window.setTimeout(() => {
+      void listProjects({ cursor: null, limit: 6, ...(queryKey ? { query: queryKey } : {}) })
+        .then(page => { if (current) setProjectResult({ query: queryKey, rows: page.items, failed: false }); })
+        .catch(() => { if (current) setProjectResult({ query: queryKey, rows: [], failed: true }); });
+    }, queryKey ? 150 : 0);
+    return () => { current = false; window.clearTimeout(delay); };
+  }, [listProjects, queryKey]);
+  const projectsCurrent = Boolean(listProjects && query.trim() === queryKey && projectResult?.query === queryKey);
+  const projectCommands: EditorCommand[] = projectsCurrent && projectResult
+    ? projectResult.rows.map(row => ({
+      id: "open-project-" + row.id, group: "Projects", label: row.title,
+      description: "Saved at revision " + row.revision, icon: FolderOpen, movesFocus: true, disabled: projectBusy,
+      run: origin => onOpenProject(row.id, origin),
+    })) : [];
   const [showGuide, setShowGuide] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -37,14 +68,17 @@ export default function CommandPalette({ commands, onClose }: Props) {
   // Keyboard selection must follow the same visual group order as the listbox.
   // Preserve relevance-ranked results *within* each group, not across groups.
   const filtered = useMemo(
-    () => GROUPS.flatMap((group) => matches.filter((command) => command.group === group)),
+    () => COMMAND_GROUPS.flatMap(group => matches.filter(command => command.group === group)),
     [matches],
   );
-  const selected = filtered[selectedIndex];
-  const currentIndex = selected && !selected.disabled
-    ? selectedIndex
-    : filtered.findIndex((command) => !command.disabled);
-  const activeCommand = filtered[currentIndex];
+  const results = [...projectCommands, ...filtered];
+  const selectedIndex = results.findIndex(command => command.id === selectedId && !command.disabled);
+  const enteredQuery = normalizeEditorSearch(query).trim();
+  const exactCommandIndex = results.findIndex(command =>
+    !command.disabled && command.group !== "Projects" && normalizeEditorSearch(command.label) === enteredQuery);
+  const defaultIndex = exactCommandIndex >= 0 ? exactCommandIndex : results.findIndex(command => !command.disabled);
+  const currentIndex = selectedIndex >= 0 ? selectedIndex : defaultIndex;
+  const activeCommand = results[currentIndex];
   const optionId = (id: string) => listId + "-" + id;
 
   useEffect(() => {
@@ -71,11 +105,11 @@ export default function CommandPalette({ commands, onClose }: Props) {
   function moveSelection(direction: 1 | -1) {
     if (currentIndex < 0) return;
     let index = currentIndex;
-    for (let offset = 0; offset < filtered.length; offset += 1) {
-      index = (index + direction + filtered.length) % filtered.length;
-      if (!filtered[index].disabled) {
-        setSelectedIndex(index);
-        dialogRef.current?.ownerDocument.getElementById(optionId(filtered[index].id))
+    for (let offset = 0; offset < results.length; offset += 1) {
+      index = (index + direction + results.length) % results.length;
+      if (!results[index].disabled) {
+        setSelectedId(results[index].id);
+        dialogRef.current?.ownerDocument.getElementById(optionId(results[index].id))
           ?.scrollIntoView({ block: "nearest", inline: "nearest" });
         return;
       }
@@ -163,34 +197,45 @@ export default function CommandPalette({ commands, onClose }: Props) {
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
-                  setSelectedIndex(0);
+                  if (!composing.current) updateProjectQuery(event.target.value);
+                  setSelectedId(null);
                   if (resultsRef.current) resultsRef.current.scrollTop = 0;
                 }}
+                onCompositionStart={() => { composing.current = true; }}
+                onCompositionEnd={event => {
+                  composing.current = false;
+                  setQuery(event.currentTarget.value);
+                  updateProjectQuery(event.currentTarget.value);
+                  setSelectedId(null);
+                }}
                 onKeyDown={onSearchKeyDown}
-                placeholder="Search workspace or action…"
+                placeholder={listProjects ? "Search project, workspace or action…" : "Search workspace or action…"}
                 autoComplete="off"
                 spellCheck={false}
               />
-              <span className="command-palette-count">{filtered.length} commands</span>
+              <span className="command-palette-count">{results.length === 1 ? "1 result" : results.length + " results"}</span>
             </div>
-            {filtered.length > 0 && !activeCommand && <p className="command-palette-unavailable" role="status">
+            {projectsCurrent && projectResult?.failed && <p className="command-palette-unavailable" role="status">
+              Saved projects could not be searched. Try the project library.
+            </p>}
+            {results.length > 0 && !activeCommand && <p className="command-palette-unavailable" role="status">
               Matching commands are unavailable in this view.
             </p>}
             <div className="command-palette-results" ref={resultsRef} id={listId} role="listbox" aria-label="Editor commands" tabIndex={-1}>
-              {filtered.length === 0 ? (
+              {results.length === 0 ? (
                 <div className="command-palette-empty" role="status">
                   <Search size={20} aria-hidden="true" />
-                  <strong>No matching command</strong>
+                  <strong>{listProjects ? projectsCurrent ? "No matching result" : "Searching saved projects…" : "No matching command"}</strong>
                   <span>Try “canvas”, “play”, “deliver”, or “review”.</span>
                 </div>
               ) : GROUPS.map((group) => {
-                const grouped = filtered.filter((command) => command.group === group);
+                const grouped = results.filter(command => command.group === group);
                 if (grouped.length === 0) return null;
                 return (
                   <div key={group} role="group" aria-label={group} className="command-palette-group">
                     <div className="command-palette-group-label" aria-hidden="true">{group}</div>
                     {grouped.map((command) => {
-                      const index = filtered.indexOf(command);
+                      const index = results.indexOf(command);
                       const Icon = command.icon;
                       return (
                         <button
@@ -203,7 +248,7 @@ export default function CommandPalette({ commands, onClose }: Props) {
                           disabled={command.disabled}
                           data-active={index === currentIndex ? "true" : undefined}
                           className="command-palette-option"
-                          onMouseMove={() => { if (!command.disabled && index !== currentIndex) setSelectedIndex(index); }}
+                          onMouseMove={() => { if (!command.disabled && index !== currentIndex) setSelectedId(command.id); }}
                           onClick={() => run(command)}
                         >
                           <Icon size={16} aria-hidden="true" />

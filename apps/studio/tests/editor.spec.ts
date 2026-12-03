@@ -152,7 +152,7 @@ test("keyboard focus is visible and workspace navigation remains operable", asyn
 });
 
 
-test("settings search reaches the current project's assistant, job history and connections", async ({ page }, info) => {
+test("settings search reaches the current project's assistant, job history, permissions and connections", async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/");
   const revision = page.locator(".command-bar .revision-chip");
@@ -182,12 +182,14 @@ test("settings search reaches the current project's assistant, job history and c
   await expect(settings.getByRole("status")).toHaveText("No matching settings");
   await find("shortcuts", "Keyboard shortcuts");
   await expect(settings.getByText("Move the editorial playhead one frame")).toBeVisible();
-  await find("permissions", "Assistant and jobs");
+  await find("computer use", "Permissions");
+  await expect(settings.getByText("Desktop control for agents is unavailable in Studio.")).toBeVisible();
   const settingsBounds = (await settings.boundingBox())!;
   expect(settingsBounds.width).toBeLessThan(320);
   expect(settingsBounds.height).toBeLessThan(568);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: info.outputPath("studio-settings-permissions-390.png") });
+  await find("assistant", "Assistant and jobs");
   await settings.getByRole("button", { name: "Open Assistant", exact: true }).press("Enter");
   await expect(settings).toBeHidden();
   const assistant = page.getByRole("complementary", { name: "Assistant", exact: true });
@@ -201,12 +203,17 @@ test("settings search reaches the current project's assistant, job history and c
   await expect(page.getByRole("heading", { name: "Production jobs", exact: true })).toBeFocused();
 
   await openSettings();
-  await find("permissions", "Assistant and jobs");
-  await settings.getByRole("button", { name: "View Connections", exact: true }).press("Enter");
-  await expect(settings.getByRole("heading", { name: "Connections", exact: true })).toBeFocused();
-  await settings.getByRole("button", { name: "Open Integrations", exact: true }).press("Enter");
+  await find("permissions", "Permissions");
+  const openWorkflows = settings.getByRole("button", { name: "Open Workflows", exact: true });
+  await expect(openWorkflows).toBeVisible();
+  await openWorkflows.press("Enter");
+  await expect(page.getByRole("heading", { name: "Workflow intelligence", exact: true })).toBeFocused();
+  const runtimeSettings = page.getByRole("button", { name: "Open runtime settings", exact: true });
+  await runtimeSettings.press("Enter");
+  await expect(page.getByRole("heading", { name: "Runtime boundaries", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Back to workflows", exact: true }).press("Enter");
+  await expect(runtimeSettings).toBeFocused();
   const integrations = page.getByRole("heading", { name: "Integrations", exact: true });
-  await expect(integrations).toBeFocused();
 
   await openSettings();
   await find("runtime", "Connections");
