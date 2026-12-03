@@ -13,7 +13,8 @@ import { validateTranscriptEmphasis } from "./transcriptEmphasis";
 import type { OtioEditPreview } from "./otioCutReview";
 import { savedOriginalMixAuditionRequest } from "./audioRecipeContract";
 import { requireCurrentVoiceCut } from "./voiceCut";
-import { originalVoiceAuditionRequest, verifyOriginalVoiceAuditionBytes, verifyVoiceCutAuditionBytes } from "./voiceAudition";
+import { measuredVoiceAuditionSource, originalVoiceAuditionRequest, originalVoiceWindowRequest, verifyOriginalVoiceAuditionBytes,
+  verifyOriginalVoiceWindowBytes, verifyVoiceCutAuditionBytes, type OriginalVoiceWindow } from "./voiceAudition";
 import { readNativeAvAudioQcResponse, readNativeAudioQcReceiptInventoryResponse } from "./nativeAvAudioQc";
 import { claimFields, claimRaw, parseClaimRaw } from "./claimSourceDraft";
 import { claimRetirementBlocker, projectClaimRetirement, requireClaimReviewsCanRetire, retiredClaimResource } from "./claimRetirement";
@@ -3478,6 +3479,14 @@ export async function readOriginalVoiceAudition(project:Project,trackId:string,c
   const request=originalVoiceAuditionRequest(project,trackId,confirmed);
   const result=await invoke<unknown>("read_original_voice_audition",{request});
   return verifyOriginalVoiceAuditionBytes(result,request.source_sha256);
+}
+
+export async function readOriginalVoiceWindow(project:Project,trackId:string,confirmed:boolean,window:OriginalVoiceWindow):Promise<Uint8Array>{
+  if(!isTauri())throw new Error("Original take listening requires the Motionwright desktop runtime.");
+  const request=originalVoiceWindowRequest(project,trackId,confirmed,window);
+  const {track}=measuredVoiceAuditionSource(project,trackId);
+  const result=await invoke<unknown>("read_original_voice_audition",{request});
+  return verifyOriginalVoiceWindowBytes(result,track.sample_rate_hz,track.channels,window.frame_count);
 }
 
 /** Read the exact saved, conformed PCM16 source from the existing owner command.

@@ -1,13 +1,13 @@
 import { inspectBranchComparisonSource } from "./branchCombinationReview";
 import type { Project, RationalTime } from "./types";
 import { selectedAudioScenes } from "./audioRecipeContract";
-import { voiceAuditionSource } from "./voiceAudition";
+import { measuredVoiceAuditionSource, validateOriginalVoiceWindow, voiceAuditionSource, type OriginalVoiceWindow } from "./voiceAudition";
 import { deriveVoiceCut, isOriginalVoiceMontage } from "./voiceCut";
 
 /** View-only mapping of verified PCM to the saved project. Exact rational
  * boundaries are accumulated before conversion to the browser's media clock. */
 export type AudioComparisonWindow = { donorBranchId: string; sceneId: string };
-export type AudioReviewSource = { kind: "voice" | "mix"; sourceId: string; comparison?: AudioComparisonWindow };
+export type AudioReviewSource = { kind: "voice" | "mix"; sourceId: string; comparison?: AudioComparisonWindow; sourceWindow?: OriginalVoiceWindow };
 export type AudioReviewRequest = AudioReviewSource & { scope: string; label: string; wav: Blob };
 export type AudioReviewActions = { open: (request: AudioReviewRequest) => void; invalidate: (source: AudioReviewSource) => void };
 type Fraction = { n: bigint; d: bigint };
@@ -41,40 +41,50 @@ const saved = (value: Fraction): RationalTime => ({ num: String(value.n), den: S
 export const audioReviewScope = (project: Project): string =>
   JSON.stringify([project.id, project.generation, project.active_branch, project.revision]);
 
+export function sharedVoiceSampleSpan(project: Project, comparison: AudioComparisonWindow, sampleRate: number, measuredDuration: RationalTime) {
+  const { source: scene } = inspectBranchComparisonSource(project, comparison.donorBranchId, comparison.sceneId);
+  const start = read(scene.start), end = add(start, read(scene.duration));
+  if (compare(end, read(measuredDuration)) > 0)
+    return fail("The measured take does not cover the complete shared scene window.");
+  const rate = BigInt(sampleRate);
+  const first = (start.n * rate + start.d - 1n) / start.d;
+  const last = end.n * rate / end.d;
+  if (first >= last) return fail("The shared scene window has no complete audio samples.");
+  return { first: Number(first), last: Number(last) };
+}
+
 export function buildAudioReviewClock(project: Project, source: AudioReviewSource): AudioReviewClock {
   let sampleRate: number, spans: AudioReviewSpan[], duration: Fraction;
   if (source.kind === "voice") {
     if (source.sourceId !== project.audio.active_voice_track_id)
       return fail("An alternate take can be heard independently. Select it explicitly before linking it to the project timeline.");
-    voiceAuditionSource(project, source.sourceId);
-    const voice = project.audio.voice_tracks.find(track => track.id === source.sourceId)!;
+    const { track: voice, frames } = measuredVoiceAuditionSource(project, source.sourceId);
+    if (!source.sourceWindow) voiceAuditionSource(project, source.sourceId);
     sampleRate = voice.sample_rate_hz; duration = read(voice.measured_duration);
-    if (source.comparison) {
-      const { donorBranchId, sceneId } = source.comparison;
-      const { source: scene } = inspectBranchComparisonSource(project, donorBranchId, sceneId);
-      const start = read(scene.start), end = add(start, read(scene.duration));
-      if (compare(end, duration) > 0)
-        return fail("The measured take does not cover the complete shared scene window.");
-      // Keep complete PCM frames inside the authored half-open interval.
-      const rate = BigInt(sampleRate);
-      const first = (start.n * rate + start.d - 1n) / start.d;
-      const last = end.n * rate / end.d;
-      if (first >= last) return fail("The shared scene window has no complete audio samples.");
-      const count = last - first;
-      return { sampleRate, sampleCount: Number(count),
-        wavSlice: { startFrame: Number(first), sourceFrames: Number(duration.n * rate / duration.d), channels: voice.channels },
-        spans: [{ outputStart: ZERO, outputEnd: fraction(count, rate),
-          projectStart: fraction(first, rate), projectEnd: fraction(last, rate) }] };
+    const exactFrameTime = (frame: number) => fraction(BigInt(frame), BigInt(sampleRate));
+    const shared = source.comparison
+      ? sharedVoiceSampleSpan(project, source.comparison, sampleRate, voice.measured_duration) : null;
+    if (source.sourceWindow || shared) {
+      const startFrame = source.sourceWindow?.start_frame ?? shared!.first;
+      const count = source.sourceWindow?.frame_count ?? shared!.last - shared!.first;
+      const endFrame = startFrame + count;
+      if (source.sourceWindow) validateOriginalVoiceWindow(source.sourceWindow, sampleRate, frames);
+      if (shared && (startFrame < shared.first || endFrame > shared.last))
+        return fail("The voice window lies outside the common branch scene.");
+      const end = exactFrameTime(endFrame);
+      if (!shared && compare(end, projectVoiceReviewEnd(project)) > 0)
+        return fail("The selected voice window extends beyond the saved project timeline. Continue independent listening.");
+      return { sampleRate, sampleCount: count,
+        ...(source.sourceWindow ? {} : { wavSlice: { startFrame, sourceFrames: frames, channels: voice.channels } }),
+        spans: [{ outputStart: ZERO, outputEnd: exactFrameTime(count),
+          projectStart: exactFrameTime(startFrame), projectEnd: end }] };
     }
-    const projectEnd = project.scenes.reduce((end, scene) => {
-      const next = add(read(scene.start), read(scene.duration));
-      return compare(next, end) > 0 ? next : end;
-    }, ZERO);
+    const projectEnd = projectVoiceReviewEnd(project);
     if (compare(duration, projectEnd) > 0)
       return fail("The original take extends beyond the saved project timeline. Continue independent listening or edit the timeline explicitly.");
     spans = [{ outputStart: ZERO, outputEnd: duration, projectStart: ZERO, projectEnd: duration }];
   } else {
-    if (source.comparison) return fail("The A/B comparison needs the original shared voice take.");
+    if (source.comparison || source.sourceWindow) return fail("The source window needs the original shared voice take.");
     const profile = project.deliverables.find(value => value.id === source.sourceId);
     if (!profile || profile.audio_sample_rate_hz !== 48000)
       return fail("The original mix needs its saved 48-kHz delivery profile.");
@@ -123,6 +133,13 @@ export function buildAudioReviewClock(project: Project, source: AudioReviewSourc
   if (samples <= 0n || samples > BigInt(sampleRate) * 180n)
     return fail("Audio review supports the existing bounded original source duration.");
   return { sampleRate, sampleCount: Number(samples), spans };
+}
+
+function projectVoiceReviewEnd(project: Project): Fraction {
+  return project.scenes.reduce((end, scene) => {
+    const next = add(read(scene.start), read(scene.duration));
+    return compare(next, end) > 0 ? next : end;
+  }, ZERO);
 }
 
 export function audioSampleToProject(clock: AudioReviewClock, sample: number): RationalTime | null {

@@ -706,24 +706,30 @@ pub(crate) fn write_pcm16_wave<W: Write>(pcm: &[u8], out: &mut W) -> Result<()> 
             "PCM WAV output must contain bounded complete stereo samples",
         ));
     }
+    let header = pcm16_wave_header(48_000, 2, n);
+    out.write_all(&header)
+        .map_err(|e| MixError::Unsupported(format!("RIFF header could not be written: {e}")))?;
+    out.write_all(pcm)
+        .map_err(|e| MixError::Unsupported(format!("PCM source could not be written: {e}")))?;
+    Ok(())
+}
+
+pub(crate) fn pcm16_wave_header(rate: u32, channels: u16, n: u32) -> Vec<u8> {
+    let align = channels * 2;
     let mut header = Vec::with_capacity(44);
     header.extend_from_slice(b"RIFF");
     header.extend_from_slice(&(36 + n).to_le_bytes());
     header.extend_from_slice(b"WAVEfmt ");
     header.extend_from_slice(&16_u32.to_le_bytes());
     header.extend_from_slice(&1_u16.to_le_bytes());
-    header.extend_from_slice(&2_u16.to_le_bytes());
-    header.extend_from_slice(&48000_u32.to_le_bytes());
-    header.extend_from_slice(&192000_u32.to_le_bytes());
-    header.extend_from_slice(&4_u16.to_le_bytes());
+    header.extend_from_slice(&channels.to_le_bytes());
+    header.extend_from_slice(&rate.to_le_bytes());
+    header.extend_from_slice(&(rate * u32::from(align)).to_le_bytes());
+    header.extend_from_slice(&align.to_le_bytes());
     header.extend_from_slice(&16_u16.to_le_bytes());
     header.extend_from_slice(b"data");
     header.extend_from_slice(&n.to_le_bytes());
-    out.write_all(&header)
-        .map_err(|e| MixError::Unsupported(format!("RIFF header could not be written: {e}")))?;
-    out.write_all(pcm)
-        .map_err(|e| MixError::Unsupported(format!("PCM source could not be written: {e}")))?;
-    Ok(())
+    header
 }
 
 /// Derive sample windows from the existing authored transcript. Measured

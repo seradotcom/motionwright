@@ -100,6 +100,57 @@ test("review either retained original voice take, verify its bytes and never cha
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
 });
 
+test("play a bounded original PCM window from a long measured take without switching the active take", async ({ page }) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const project = boot.project;
+  const trackId = "11111111-1111-4111-8111-111111111111";
+  const assetId = "33333333-3333-4333-8333-333333333333";
+  // Synthetic transport. Native coverage independently checks the complete source digest and PCM bytes.
+  const sourceDigest = "a1".repeat(32);
+  const bytes = originalWav(48_000, 1, 900, 15);
+  project.assets.push({ id: assetId, name: "Synthetic long take.wav", media_type: "audio/wav",
+    content_sha256: sourceDigest, source_revision: null });
+  project.audio = { ...project.audio, active_voice_track_id: trackId, cues: [], transcript: [], voice_tracks: [{
+    id: trackId, asset_id: assetId, label: "Measured long take", sample_rate_hz: 48_000, channels: 1,
+    measured_duration: { num: "282", den: "1" }, source_sha256: sourceDigest, loudness_lufs: null, true_peak_dbfs: null,
+  }] };
+  await attachVoiceFixture(page, boot, [bytes], [trackId]);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Audio", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Original voice take listening" });
+  await panel.getByRole("button", { name: "Listen to an original voice take", exact: true }).click();
+
+  const revision = page.locator(".command-bar .revision-chip"), before = await revision.innerText();
+  const rights = panel.getByRole("checkbox", { name: "Confirm original take listening rights" });
+  const load = panel.getByRole("button", { name: "Load original take window", exact: true });
+  const calls = () => page.evaluate(() => (window as unknown as { __VOICE_TAKE_CALLS__: unknown[] }).__VOICE_TAKE_CALLS__);
+  await expect(rights).toBeEnabled();
+  await expect(load).toBeDisabled();
+  await panel.getByRole("button", { name: "Next listening window", exact: true }).click();
+  expect(await calls()).toEqual([]);
+  await rights.check();
+  await load.click();
+  const audio = panel.getByLabel("Original take playback", { exact: true });
+  await expect(audio).toHaveAttribute("src", /^blob:/);
+  await audio.evaluate(node => {const element = node as HTMLAudioElement; element.preload = "metadata"; element.load();});
+  await expect.poll(() => audio.evaluate(node => (node as HTMLAudioElement).duration)).toBe(15);
+  expect(await calls()).toEqual([{
+    project_id: project.id, generation: project.generation, revision: project.revision, track_id: trackId,
+    source_sha256: sourceDigest, owner_attests_preview_rights: true,
+    source_window: { start_frame: 720_000, frame_count: 720_000 },
+  }]);
+  await panel.getByRole("button", { name: "Review active take on project timeline", exact: true }).click();
+  const linked = page.getByLabel("Timeline audio playback", { exact: true });
+  await expect(linked).toBeVisible();
+  await expect(page.locator(".timeline-header .timecode")).toHaveText("00:15:00");
+  await panel.getByRole("button", { name: "Next listening window", exact: true }).click();
+  await expect(audio).toHaveCount(0);
+  await expect(linked).toHaveCount(0);
+  await expect(rights).not.toBeChecked();
+  await expect(revision).toHaveText(before);
+});
+
 test("editable A/B studies use one verified voice and no samples outside their shared scene",async({page})=>{
   const boot=structuredClone(fixtureBootstrap);boot.native_sdk.mode="tauri";
   const project=boot.project,scene=project.scenes[0],donor=project.branch_workspaces.find(row=>row.branch_id!==project.active_branch)!;

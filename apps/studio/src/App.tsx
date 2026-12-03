@@ -2377,8 +2377,8 @@ export default function App() {
       try {
         if(request.scope!==audioReviewScope(project)) throw new Error("The saved audio revision changed before review.");
         const clock=buildAudioReviewClock(project,request);
-        const first=request.comparison?audioSampleToProject(clock,0):null;
-        if(first)seekTo(Number(first.num)/Number(first.den));
+        const first=request.comparison||request.sourceWindow?audioSampleToProject(clock,0):null;
+        if(first)seekTo(seconds(first),"editorial",first);
         setPlaying(false);setAudioReviewSession({key:crypto.randomUUID(),request});
       } catch(reason) { setError(reason instanceof Error?reason.message:String(reason)); }
     },

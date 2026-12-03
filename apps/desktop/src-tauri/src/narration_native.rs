@@ -42,6 +42,14 @@ pub struct VoiceAuditionScope {
     owner_attests_preview_rights: bool,
     #[serde(default, deserialize_with = "present_voice_cut_profile")]
     deliverable_profile_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "present_original_voice_window")]
+    source_window: Option<motionwright_native::mlt_av_audio::OriginalVoiceWindow>,
+}
+
+fn present_original_voice_window<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<motionwright_native::mlt_av_audio::OriginalVoiceWindow>, D::Error> {
+    motionwright_native::mlt_av_audio::OriginalVoiceWindow::deserialize(deserializer).map(Some)
 }
 
 fn present_voice_cut_profile<'de, D: serde::Deserializer<'de>>(
@@ -71,7 +79,22 @@ pub async fn read_original_voice_audition(
     let track_id = request.track_id;
     let source_sha256 = request.source_sha256;
     let profile_id = request.deliverable_profile_id;
+    let window = request.source_window;
+    if profile_id.is_some() && window.is_some() {
+        return Err("Choose a saved delivery cut or an original voice window.".into());
+    }
     let bytes = crate::desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        if let Some(window) = window {
+            return motionwright_native::mlt_av_audio::read_measured_voice_window(
+                &service,
+                project_id,
+                &expected,
+                track_id,
+                &source_sha256,
+                &window,
+            )
+            .map_err(|error| error.to_string());
+        }
         if let Some(profile_id) = profile_id {
             let cut = motionwright_native::mlt_av_audio::prepare_saved_voice_cut(
                 &service,

@@ -2,10 +2,13 @@ import type {AudioReviewClock} from "./audioReviewClock";
 import type {Project} from "./types";
 
 export const MAX_VOICE_AUDITION_BYTES=16*1024*1024;
+export const VOICE_WINDOW_SECONDS = 15;
+const MAX_ORIGINAL_WAV_BYTES = 1024n * 1024n * 1024n;
+export type OriginalVoiceWindow = { start_frame: number; frame_count: number };
 const wavTypes=["audio/wav","audio/x-wav","audio/wave"];
 const sha=/^[0-9a-f]{64}$/;
 
-export function voiceAuditionSource(project:Project,trackId:string){
+export function measuredVoiceAuditionSource(project:Project,trackId:string){
   const track=project.audio.voice_tracks.find(track=>track.id===trackId);
   const asset=track&&project.assets.find(asset=>asset.id===track.asset_id);
   if(!track||!asset||!sha.test(track.source_sha256)||asset.content_sha256!==track.source_sha256
@@ -18,12 +21,60 @@ export function voiceAuditionSource(project:Project,trackId:string){
   if(!/^\d{1,19}$/.test(num)||!/^\d{1,19}$/.test(den))
     throw new Error("Measured take duration is invalid.");
   const n=BigInt(num),d=BigInt(den);
-  if(d<=0n||n<=0n||n>d*180n||(n*BigInt(rate))%d!==0n)
-    throw new Error("The measured take must have an exact sample clock and last no more than 180 seconds.");
+  if(d<=0n||n<=0n||(n*BigInt(rate))%d!==0n)
+    throw new Error("The measured take must have an exact sample clock.");
   const frames=n*BigInt(rate)/d;
-  if(44n+frames*BigInt(channels)*2n>BigInt(MAX_VOICE_AUDITION_BYTES))
+  const bytes=44n+frames*BigInt(channels)*2n;
+  if(bytes>MAX_ORIGINAL_WAV_BYTES) throw new Error("The take exceeds the verified original WAV size limit.");
+  return {track,asset,frames:Number(frames),bytes:Number(bytes)};
+}
+
+export function voiceAuditionSource(project:Project,trackId:string){
+  const {track,asset,frames,bytes}=measuredVoiceAuditionSource(project,trackId);
+  if(frames>track.sample_rate_hz*180)
+    throw new Error("The measured take must last no more than 180 seconds for whole-file playback.");
+  if(bytes>MAX_VOICE_AUDITION_BYTES)
     throw new Error("Original take exceeds the 16 MiB local listening limit.");
   return {track,asset};
+}
+
+export function originalVoiceWindowRequest(project:Project,trackId:string,confirmed:boolean,window:OriginalVoiceWindow){
+  if(!confirmed)throw new Error("Confirm permission to listen to this exact original take locally.");
+  const {track,frames}=measuredVoiceAuditionSource(project,trackId);
+  validateOriginalVoiceWindow(window,track.sample_rate_hz,frames);
+  return {project_id:project.id,generation:project.generation,revision:project.revision,
+    track_id:track.id,source_sha256:track.source_sha256,owner_attests_preview_rights:true as const,
+    source_window:{start_frame:window.start_frame,frame_count:window.frame_count}};
+}
+
+export function validateOriginalVoiceWindow(window:OriginalVoiceWindow,rate:number,frames:number){
+  if(!Number.isSafeInteger(window.start_frame)||window.start_frame<0||
+     !Number.isSafeInteger(window.frame_count)||window.frame_count<1||window.frame_count>rate*VOICE_WINDOW_SECONDS||
+     window.start_frame>frames-window.frame_count)
+    throw new Error("Choose a complete original voice window of up to 15 seconds within the measured take.");
+}
+
+/** Trust the owner-side source match only after checking the exact response clock and representation. */
+export function verifyOriginalVoiceWindowBytes(value:unknown,rate:number,channels:number,frames:number):Uint8Array{
+  const align=channels*2,size=44+frames*align;
+  if(![1,2].includes(channels)||!Number.isInteger(rate)||rate<8000||rate>96000||
+     !Number.isSafeInteger(frames)||frames<1||frames>rate*VOICE_WINDOW_SECONDS)
+    throw new Error("Original voice window has an invalid measured clock.");
+  let bytes:Uint8Array;
+  if(value instanceof Uint8Array)bytes=value;
+  else if(value instanceof ArrayBuffer)bytes=new Uint8Array(value);
+  else if(Array.isArray(value)&&value.length===size&&value.every(v=>typeof v==="number"&&Number.isInteger(v)&&v>=0&&v<=255))
+    bytes=Uint8Array.from(value);
+  else throw new Error("Original voice window did not return bounded PCM.");
+  if(bytes.length!==size)throw new Error("Original voice window sample count changed.");
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const marker=(at:number,n:number)=>String.fromCharCode(...bytes.subarray(at,at+n));
+  if(marker(0,4)!=="RIFF"||marker(8,8)!=="WAVEfmt "||marker(36,4)!=="data"||
+     view.getUint32(4,true)!==size-8||view.getUint32(16,true)!==16||view.getUint16(20,true)!==1||
+     view.getUint16(22,true)!==channels||view.getUint32(24,true)!==rate||view.getUint32(28,true)!==rate*align||
+     view.getUint16(32,true)!==align||view.getUint16(34,true)!==16||view.getUint32(40,true)!==size-44)
+    throw new Error("Original voice window format differs from the measured take.");
+  return bytes;
 }
 
 export function originalVoiceAuditionRequest(project:Project,trackId:string,confirmed:boolean){
