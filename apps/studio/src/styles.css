@@ -3271,6 +3271,10 @@ select:focus {
   line-height: 1.5;
 }
 
+.review-view > .workspace-heading { flex-wrap: wrap; }
+.review-view .review-delivery-launcher, .deliver-view .delivery-review-return { min-block-size: 44px; }
+.caption-export-panel > .delivery-review-return { justify-self: start; }
+
 .workspace-scroll:is(.review-view, .narrative-view) {
   background: var(--surface-1);
 }

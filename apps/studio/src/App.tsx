@@ -162,6 +162,7 @@ import { editorialTimeForMasterMedia, programMasterAtPlayhead, type ProgramAvEvi
 import { resolveSceneRenderReceipt } from "./renderReceipt";
 import { RichAlternativesView, RichBriefView, RichNarrativeView } from "./CreativeWorkspaces";
 import { ChangesWorkspace, ReviewWorkspace } from "./HistoryWorkspaces";
+import type { ReviewAnchorScope } from "./ReviewWorkspace";
 import type {
   Bootstrap,
   StudioBootstrap,
@@ -399,6 +400,8 @@ type DeliveryJobsOrigin = {
   playhead: number;
   motionRequestId?: string;
 };
+
+type ReviewHandoff = { owner: string; anchorScope: ReviewAnchorScope; stage: "open" | "deliver" | "return" };
 
 type ReviewNavigation = { owner: string; reviewId: string } & (
   { destination: "Review" } |
@@ -1337,6 +1340,8 @@ function DeliverView({
   audioTargetsEntry,
   frameRateEntry,
   onRevealBackup,
+  onRevealReviewHandoff,
+  onReturnToReview,
   rememberedProfileId,
   onSelectProfile,
   commit,
@@ -1372,6 +1377,8 @@ function DeliverView({
   audioTargetsEntry?: DeliveryAudioTargetsEntry;
   frameRateEntry?: DeliveryFrameRateEntry;
   onRevealBackup?: () => void;
+  onRevealReviewHandoff?: () => void;
+  onReturnToReview?: () => void;
   rememberedProfileId?: string;
   onSelectProfile: (profileId: string) => void;
   commit: (change: Change) => Promise<void>;
@@ -1401,12 +1408,20 @@ function DeliverView({
     setFontReview(current => current?.scope === portableScope ? current : null);
   }, [portableScope]);
   const portableSection = useRef<HTMLElement>(null);
+  const deliveryView = useRef<HTMLDivElement>(null);
   const [deliveryNavigationHost, setDeliveryNavigationHost] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     if (onRevealBackup && deliveryNavigationHost && portableSection.current && revealDeliverySection(portableSection.current)) {
       onRevealBackup();
     }
   }, [deliveryNavigationHost, onRevealBackup]);
+  useLayoutEffect(() => {
+    if (!onRevealReviewHandoff || !deliveryNavigationHost) return;
+    const surface = deliveryView.current;
+    const target = surface?.querySelector<HTMLElement>("#delivery-export")
+      ?? surface?.querySelector<HTMLElement>("#delivery-profile-settings");
+    if (target && revealDeliverySection(target)) onRevealReviewHandoff();
+  }, [deliveryNavigationHost, onRevealReviewHandoff]);
   const [bundleInspection, setBundleInspection] = useState<{
     path: string;
     plan: PortableBundlePlan;
@@ -1582,7 +1597,7 @@ function DeliverView({
   };
 
   return (
-    <div className="workspace-scroll deliver-view">
+    <div className="workspace-scroll deliver-view" ref={deliveryView}>
       <header className="workspace-heading">
         <div>
           <h2>Deliver</h2>
@@ -1599,7 +1614,7 @@ function DeliverView({
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
         captionResume={captionResume} audioTargetsEntry={audioTargetsEntry} frameRateEntry={frameRateEntry}
         rememberedProfileId={rememberedProfileId} onSelectProfile={onSelectProfile}
-        onReturnToJobs={onReturnToJobs} onInspectDeliveryJobs={onInspectDeliveryJobs}
+        onReturnToJobs={onReturnToJobs} onInspectDeliveryJobs={onInspectDeliveryJobs} onReturnToReview={onReturnToReview}
         commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
@@ -3564,6 +3579,13 @@ export default function App() {
     if (dependencyReturn && !activeDependencyReturn) setDependencyReturn(null);
   }, [activeDependencyReturn, dependencyReturn]);
 
+  const [reviewHandoff, setReviewHandoff] = useState<ReviewHandoff | null>(null);
+  const activeReviewHandoff = project && reviewHandoff?.owner === reviewOwner(project)
+    && workspace === (reviewHandoff.stage === "return" ? "Review" : "Deliver") ? reviewHandoff : null;
+  useEffect(() => {
+    if (reviewHandoff && !activeReviewHandoff) setReviewHandoff(null);
+  }, [reviewHandoff, activeReviewHandoff]);
+
   const followingClaimAsset = workspace === "Media" || inspectingMedia;
   const activeReviewNavigation = project && reviewNavigation
     && reviewNavigation.owner === reviewOwner(project)
@@ -4979,7 +5001,12 @@ export default function App() {
           key={externalReviewResource ?? "selected-resource"} externalResource={externalReviewResource}
           focusReview={activeReviewNavigation?.destination === "Review" ? activeReviewNavigation : undefined}
           onOpenAnchor={openReviewAnchor} onSeekAnchor={seekToReviewAnchor}
-          combinationNavigation={combinationRoute("Review")} />;
+          deliveryReturnScope={activeReviewHandoff?.stage === "return" ? activeReviewHandoff.anchorScope : undefined}
+          onOpenDelivery={anchorScope => {
+            setPlaying(false);
+            setReviewHandoff({ owner: reviewOwner(project), anchorScope, stage: "open" });
+            setWorkspace("Deliver");
+          }} combinationNavigation={combinationRoute("Review")} />;
       case "Deliver":
         return (
           <DeliverView
@@ -5101,6 +5128,13 @@ export default function App() {
             onReturnToJobs={activeJobsNavigation?.destination === "Deliver" ? returnToJobs : undefined}
             savedRenderResume={activeJobsNavigation?.destination === "Deliver" && activeJobsNavigation.view.continuation
               ? { profileId: activeJobsNavigation.profileId, handoff: activeJobsNavigation.view.continuation } : undefined}
+            onRevealReviewHandoff={activeReviewHandoff?.stage === "open" ? () => setReviewHandoff(current =>
+              current === activeReviewHandoff ? { ...current, stage: "deliver" } : current) : undefined}
+            onReturnToReview={activeReviewHandoff ? () => {
+              setPlaying(false);
+              setReviewHandoff({ ...activeReviewHandoff, stage: "return" });
+              setWorkspace("Review");
+            } : undefined}
             onRevealBackup={backupExportScope && backupExportScope === deliveryScope
               ? () => setBackupExportScope(null) : undefined}
             frameRateEntry={activeFrameRateOrigin ? {

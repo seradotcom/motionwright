@@ -1,5 +1,5 @@
 import { ArrowRight, Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import type { CombinationNavigation } from "./BranchCombinationEditor";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
@@ -13,6 +13,8 @@ const reviewLabel: Record<ReviewStatus, string> = {
   open: "OPEN", resolved: "RESOLVED", dismissed: "DISMISSED", needs_recheck: "NEEDS RECHECK",
 };
 
+export type ReviewAnchorScope = "selection" | "project" | "graph" | "object";
+
 export default function ReviewWorkspace({
   project,
   scene,
@@ -21,6 +23,8 @@ export default function ReviewWorkspace({
   onSeek,
   onOpenAnchor,
   onSeekAnchor,
+  onOpenDelivery,
+  deliveryReturnScope,
   focusReview,
   combinationNavigation,
   externalResource = null,
@@ -35,6 +39,8 @@ export default function ReviewWorkspace({
   onSeek: (absoluteSeconds: number) => void;
   onOpenAnchor: (review: CreativeReview) => void;
   onSeekAnchor: (review: CreativeReview) => void;
+  onOpenDelivery: (scope: ReviewAnchorScope) => void;
+  deliveryReturnScope?: ReviewAnchorScope;
   focusReview?: { reviewId: string };
   combinationNavigation?: CombinationNavigation;
 }) {
@@ -45,7 +51,12 @@ export default function ReviewWorkspace({
   const combinationHeading = useRef<HTMLHeadingElement>(null);
   const returningFromCombination = useRef(Boolean(combinationNavigation?.resume));
   const history = useRef<HTMLElement>(null);
+  const deliveryLauncher = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (deliveryReturnScope) deliveryLauncher.current?.focus();
+  }, [deliveryReturnScope]);
   useEffect(() => {
+    if (deliveryReturnScope && !focusReview) return;
     if (returningFromCombination.current &&
         alternativesHeading.current?.closest("section")?.contains(document.activeElement)) return;
     const note = focusReview ? history.current?.querySelector<HTMLElement>(
@@ -57,10 +68,10 @@ export default function ReviewWorkspace({
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "center" });
     } else target?.focus();
-  }, [externalGraph, externalResource, focusReview]);
+  }, [externalGraph, externalResource, focusReview, deliveryReturnScope]);
   const externalObject = externalResource && isCanvasReviewResource(externalResource) ? externalResource : null;
-  const [anchorScope, setAnchorScope] = useState<"selection" | "project" | "graph" | "object">(
-    externalGraph ? "graph" : externalObject ? "object" : "selection",
+  const [anchorScope, setAnchorScope] = useState<ReviewAnchorScope>(
+    deliveryReturnScope ?? (externalGraph ? "graph" : externalObject ? "object" : "selection"),
   );
   const resource = (anchorScope === "graph" ? externalGraph : anchorScope === "object" ? externalObject : null)
     ?? (anchorScope === "project" || !scene ? "project:" + project.id : "scene:" + scene.id);
@@ -109,6 +120,10 @@ export default function ReviewWorkspace({
           <h2 ref={heading} tabIndex={-1}>Review</h2>
         </div>
         <div className="review-heading-actions">
+          <button type="button" className="button compact review-delivery-launcher" ref={deliveryLauncher}
+            onClick={() => onOpenDelivery(anchorScope)}>
+            {project.deliverables.length ? "Open Export" : "Open delivery profiles"} <ArrowRight size={14} aria-hidden="true" />
+          </button>
           {project.reviews.length > 0 && <span className="review-count">{project.reviews.length} {project.reviews.length === 1 ? "review" : "reviews"}</span>}
           {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <>
             <button type="button" className="button compact"

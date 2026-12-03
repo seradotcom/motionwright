@@ -469,6 +469,7 @@ export default function DeliveryProfiles({
   onConfigureRuntime,
   onReturnToNativeInspection,
   onReturnToJobs,
+  onReturnToReview,
   onInspectDeliveryJobs,
   framingResume,
   captionResume,
@@ -501,6 +502,7 @@ export default function DeliveryProfiles({
   onConfigureRuntime?: OpenDeliveryRuntimeSetup;
   onReturnToNativeInspection?: () => void;
   onReturnToJobs?: () => void;
+  onReturnToReview?: () => void;
   onInspectDeliveryJobs?: (profileId: string, motionRequestId?: string, returnProfileId?: string) => void;
   framingResume?: DeliveryFramingResume;
   captionResume?: DeliveryCaptionResume;
@@ -1840,6 +1842,8 @@ export default function DeliveryProfiles({
     };
   }, [selected?.id, masterSection, navigationHost]);
 
+  const reviewReturn = onReturnToReview && <button type="button" className="button compact delivery-review-return"
+    onClick={onReturnToReview}>Back to Review</button>;
   const deliverySections = [
     ["Profile", "delivery-profile-settings"],
     ...(selected ? [["Render", "delivery-render"], ["Master", masterSection], ["Export", "delivery-export"]] : []),
@@ -1876,6 +1880,7 @@ export default function DeliveryProfiles({
                 aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
                 onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</button>}
           </header>
+          {!selected && reviewReturn}
           {manageExistingProfiles && selected && <div id={profileActionsId} className="delivery-profile-actions" hidden={!showProfileActions}>
             <button type="button" className="button compact" aria-disabled={profileActionsBlocked}
               aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
@@ -2944,6 +2949,7 @@ export default function DeliveryProfiles({
                   {!desktopMode && <span id="delivery-verify-shortcut-desktop">Requires Desktop</span>}
                 </div>
               </header>
+              {reviewReturn}
               <div className="caption-controls delivery-mp4-controls">
                 <label className="caption-path">
                   <span className="field-label">MP4 destination</span>
