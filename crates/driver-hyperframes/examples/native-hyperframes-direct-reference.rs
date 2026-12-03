@@ -443,14 +443,8 @@ mod linux {
             }
         };
         store::fresh_json(&config.evidence.join("terminal.json"), &terminal)?;
-        let result = calls
-            .invoke(
-                "driver.hyperframes.render.result",
-                json!({"job_ref":job}),
-                "result",
-            )
-            .await?;
-        require(result == terminal, "direct terminal result changed")?;
+        // The terminal status already contains the verified native receipt.
+        // Reading it again would ask the pinned Host for the job it just removed.
         check_export(config, request, true)?;
         require(
             store::Store::new(config.project.clone())?.inspect()? == request.source,
@@ -473,7 +467,7 @@ mod linux {
             "runtime_lock_sha256":request.runtime_lock_sha256,
             "manifest_sha256":config.manifest.sha256,"driver_sha256":config.driver.sha256,
             "node_sha256":config.node.sha256,"sandbox_helper_sha256":config.sandbox_helper.sha256,
-            "session_sha256":session_sha,"result":result,
+            "session_sha256":session_sha,"result":terminal,
             "separate_empty_project":true,"prepared_export_equal_before":true,
             "prepared_export_equal_after":true,"direct_provider_without_broker":true,
             "original_job_terminal_observed":true,"host_shutdown_observed":true,

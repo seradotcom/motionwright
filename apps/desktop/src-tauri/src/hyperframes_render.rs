@@ -8,7 +8,7 @@ use motionwright_native::{
     production::{
         HyperframesJobObservation, HyperframesJobReadback, HyperframesJobState,
         HyperframesOriginalJob, HyperframesSourceEvidence,
-        read_recorded_hyperframes_job_observation,
+        read_original_hyperframes_terminal_status, read_recorded_hyperframes_job_observation,
     },
 };
 use motionwright_service::{ProductionReceipt, ProductionReceiptInput, StudioService};
@@ -284,18 +284,20 @@ fn original_result(
     service: &StudioService,
     intent: &OriginalIntent,
 ) -> Result<Option<HyperframesSourceEvidence>, String> {
-    let Some(result) = service
+    let result = service
         .latest_production_receipt(
             intent.project.id,
             &format!("{}:render-result", intent.request_id),
         )
-        .map_err(|_| UNCONFIRMED)?
-    else {
-        return Ok(None);
+        .map_err(|_| UNCONFIRMED)?;
+    let Some(result) = result.filter(|row| row.stage == "completed") else {
+        let evidence = read_original_hyperframes_terminal_status(service, &job_binding(intent))
+            .map_err(|_| UNCONFIRMED)?;
+        if let Some(evidence) = &evidence {
+            validate_evidence(intent, evidence)?;
+        }
+        return Ok(evidence);
     };
-    if result.stage != "completed" {
-        return Ok(None);
-    }
     let start = service
         .latest_production_receipt(
             intent.project.id,

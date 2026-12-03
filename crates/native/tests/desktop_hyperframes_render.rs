@@ -424,25 +424,89 @@ mod desktop_render_tests {
 
     #[test]
     fn lost_desktop_ack_recovers_original_result_without_appending_or_dispatching() {
-        let (dir, service, p) = fixture();
-        let grants = EffectGrantRegistry::default();
-        let r = request(&p, &grants);
-        let intent = begin(&service, &grants, &r, &"2".repeat(64)).unwrap();
-        let original = evidence(&intent, dir.path());
-        original_receipts(&service, &intent, &original, None);
-        let before = service.production_receipt_watermark(p.id).unwrap();
-        let recovery = read_attempt(&service, &read(&p, &r)).unwrap();
-        assert_eq!(recovery.view.state, "completed");
-        assert_eq!(service.production_receipt_watermark(p.id).unwrap(), before);
-        assert_eq!(
-            service
-                .latest_production_receipt(p.id, &r.request_id)
-                .unwrap()
-                .unwrap()
-                .stage,
-            "dispatching"
-        );
-        assert!(!recovery.view.automatic_retry);
+        for terminal_status in [false, true] {
+            let (dir, service, project) = fixture();
+            let grants = EffectGrantRegistry::default();
+            let request = request(&project, &grants);
+            let intent = begin(&service, &grants, &request, &"2".repeat(64)).unwrap();
+            let native = evidence(&intent, dir.path());
+            let mut expected = native.result.clone();
+            if terminal_status {
+                acknowledged_start(&service, &intent, &native);
+                expected["fingerprint"] = json!(intent.fingerprint);
+                sdk_receipt(
+                    &service,
+                    &intent,
+                    (
+                        project.revision,
+                        format!("{}:render-status:2", intent.request_id),
+                    ),
+                    "driver.hyperframes.render.status",
+                    json!({"job_ref":native.job_ref}),
+                    expected.clone(),
+                    None,
+                );
+            } else {
+                original_receipts(&service, &intent, &native, None);
+            }
+            let before = service.production_receipt_watermark(project.id).unwrap();
+            drop(service);
+
+            let reopened = StudioService::open(dir.path().join("original.sqlite3")).unwrap();
+            let attempt = read_attempt(&reopened, &read(&project, &request)).unwrap();
+            assert_eq!(attempt.view.state, "completed");
+            assert_eq!(attempt.evidence.unwrap().result, expected);
+            assert_eq!(
+                attempt.view.job_ref.as_deref(),
+                Some(native.job_ref.as_str())
+            );
+            assert_eq!(
+                reopened.production_receipt_watermark(project.id).unwrap(),
+                before
+            );
+            assert_eq!(
+                reopened
+                    .latest_production_receipt(project.id, &request.request_id)
+                    .unwrap()
+                    .unwrap()
+                    .stage,
+                "dispatching"
+            );
+            assert!(!attempt.view.automatic_retry);
+            let jobs = reopened
+                .production_jobs_snapshot(project.id, &before)
+                .unwrap();
+            assert_eq!(jobs.len(), 1);
+            assert!(jobs[0].result_available);
+            if terminal_status {
+                let terminal = reopened
+                    .latest_production_receipt(
+                        project.id,
+                        &format!("{}:render-status:2", intent.request_id),
+                    )
+                    .unwrap()
+                    .unwrap();
+                reopened
+                    .append_production_receipt(ProductionReceiptInput {
+                        project_id: terminal.project_id,
+                        generation: terminal.generation,
+                        revision: terminal.revision,
+                        request_id: terminal.request_id,
+                        request_sha256: terminal.request_sha256,
+                        command: terminal.command,
+                        stage: "outcome_unknown".into(),
+                        payload: json!({"job_ref":native.job_ref}),
+                    })
+                    .unwrap();
+                assert!(read_attempt(&reopened, &read(&project, &request)).is_err());
+                let after = reopened.production_receipt_watermark(project.id).unwrap();
+                let jobs = reopened
+                    .production_jobs_snapshot(project.id, &after)
+                    .unwrap();
+                assert_eq!(jobs.len(), 1);
+                assert!(!jobs[0].result_available);
+            }
+        }
     }
 
     #[test]
@@ -608,7 +672,8 @@ mod desktop_render_tests {
         let mut dispatch =
             json!({"connection":intent.connection_identity,"mutation":mutation,"job_ref":job});
         let mut completed = json!({"job_ref":job,"broker_request_id":Uuid::new_v4(),
-            "result":{"data":data,"execution":{"provenance":{"provider":"driver:hyperframes","provider_generation":3}}}});
+            "result":{"data":data,"provenance_checked":true,"execution":{"dry_run":false,
+               "provenance":{"provider":"driver:hyperframes","source":"driver","descriptor_sha256":"ab".repeat(32),"provider_generation":3}}}});
         match tamper {
             Some("provider") => {
                 completed["result"]["execution"]["provenance"]["provider"] = json!("driver:blender")
@@ -666,7 +731,8 @@ mod desktop_render_tests {
             ),
             "driver.hyperframes.render.start",
             json!({"fingerprint":intent.fingerprint,"runtime_lock_sha256":intent.runtime_lock_sha256,"attempt_id":native.job_ref}),
-            json!({"job_ref":native.job_ref,"state":"running"}),
+            json!({"job_ref":native.job_ref,"state":"running","fingerprint":intent.fingerprint,
+                "runtime_lock_sha256":intent.runtime_lock_sha256}),
             None,
         );
     }

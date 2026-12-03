@@ -757,7 +757,13 @@ pub(crate) fn derive_production_jobs_all(
                         entry.artifact_available |= artifact_available(data);
                     }
                 }
-                if matches!(kind, RenderCommand::Result) {
+                if matches!(kind, RenderCommand::Result)
+                    || (provider == "driver:hyperframes"
+                        && kind == RenderCommand::Status
+                        && data.is_some_and(|data| {
+                            hyperframes_job_observation::terminal_status_has_result(receipt, data)
+                        }))
+                {
                     entry.result_available = true;
                 }
             }

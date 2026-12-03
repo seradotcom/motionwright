@@ -13,6 +13,7 @@ type Positioned<'a> = (usize, &'a ProductionReceipt);
 pub(super) struct OriginalObservations<'a> {
     dispatches: BTreeMap<DispatchKey, Vec<Positioned<'a>>>,
     originals: BTreeMap<OriginalKey, Vec<Positioned<'a>>>,
+    render_pair_counts: BTreeMap<DispatchKey, u8>,
 }
 fn sha(value: &str) -> bool {
     value.len() == 64
@@ -20,13 +21,66 @@ fn sha(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
+fn render_poll_origin(request: &str) -> Option<&str> {
+    let (origin, poll) = request.rsplit_once(":render-status:")?;
+    (!origin.is_empty()
+        && poll
+            .parse::<u32>()
+            .is_ok_and(|number| number.to_string() == poll))
+    .then_some(origin)
+}
+
+/// This is a local result hint. Admission of all frame bytes belongs to native readback.
+pub(super) fn terminal_status_has_result(row: &ProductionReceipt, data: &Value) -> bool {
+    if render_poll_origin(&row.request_id).is_none()
+        || row
+            .payload
+            .pointer("/result/provenance_checked")
+            .and_then(Value::as_bool)
+            != Some(true)
+        || data.get("state").and_then(Value::as_str) != Some("succeeded")
+    {
+        return false;
+    }
+    let Some(receipt) = data.get("receipt") else {
+        return false;
+    };
+    receipt.get("schema").and_then(Value::as_str) == Some("semwright.hyperframes.native-render/1")
+        && receipt.get("status").and_then(Value::as_str) == Some("completed")
+        && data.get("job_ref") == receipt.get("attempt_id")
+        && data
+            .get("fingerprint")
+            .and_then(Value::as_str)
+            .is_some_and(sha)
+        && data.get("fingerprint") == receipt.get("fingerprint")
+        && data
+            .get("runtime_lock_sha256")
+            .and_then(Value::as_str)
+            .is_some_and(sha)
+        && data.get("runtime_lock_sha256") == receipt.get("runtime_lock_sha256")
+        && receipt.get("source_unchanged").and_then(Value::as_bool) == Some(true)
+        && receipt.get("automatic_retry").and_then(Value::as_bool) == Some(false)
+}
+
 impl<'a> OriginalObservations<'a> {
     pub(super) fn new(receipts: &'a [ProductionReceipt]) -> Self {
         let mut result = Self {
             dispatches: BTreeMap::new(),
             originals: BTreeMap::new(),
+            render_pair_counts: BTreeMap::new(),
         };
         for (position, row) in receipts.iter().enumerate() {
+            if (row.command == "driver.hyperframes.render.start"
+                && row.request_id.ends_with(":render-start"))
+                || (row.command == "driver.hyperframes.render.status"
+                    && render_poll_origin(&row.request_id).is_some())
+            {
+                let count = result
+                    .render_pair_counts
+                    .entry((row.project_id, row.generation, row.request_id.clone()))
+                    .or_default();
+                *count = count.saturating_add(1);
+            }
             if row.stage == "dispatching" {
                 result
                     .dispatches
@@ -111,6 +165,27 @@ impl<'a> OriginalObservations<'a> {
         let digest = hex::encode(Sha256::digest(
             serde_json::to_vec(&(row.command.as_str(), json!({"job_ref":job}))).ok()?,
         ));
+        if render_poll_origin(&row.request_id).is_some()
+            && row.command == "driver.hyperframes.render.status"
+        {
+            let data = super::completed_wrapper(row).map(super::driver_data);
+            if data
+                .is_some_and(|data| data.get("state").and_then(Value::as_str) == Some("succeeded"))
+            {
+                let start_data = super::completed_wrapper(start).map(super::driver_data)?;
+                let data = data?;
+                if ["fingerprint", "runtime_lock_sha256"]
+                    .into_iter()
+                    .any(|field| {
+                        let expected = start_data.get(field).and_then(Value::as_str);
+                        !expected.is_some_and(sha)
+                            || expected != data.get(field).and_then(Value::as_str)
+                    })
+                {
+                    return None;
+                }
+            }
+        }
         if connection != read_connection
             || row.request_sha256 != digest
             || intent_position >= start_position
@@ -134,6 +209,24 @@ impl<'a> OriginalObservations<'a> {
             "driver.hyperframes.render.result" => ":result",
             _ => return None,
         };
+        if suffix == ":status"
+            && let Some(original) = render_poll_origin(&row.request_id)
+        {
+            let pair = |request_id: String| {
+                self.render_pair_counts
+                    .get(&(row.project_id, row.generation, request_id))
+                    == Some(&2)
+            };
+            if !pair(row.request_id.clone()) || !pair(format!("{original}:render-start")) {
+                return Some(Err(()));
+            }
+            let origin = hex::encode(Sha256::digest(original.as_bytes()));
+            return Some(
+                self.resolve(row, position, &origin)
+                    .filter(|revision| *revision == row.revision)
+                    .ok_or(()),
+            );
+        }
         let rest = row.request_id.strip_prefix("hf-observe-")?;
         let Some(core) = rest.strip_suffix(suffix) else {
             return Some(Err(()));
