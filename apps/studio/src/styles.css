@@ -299,7 +299,7 @@ textarea:focus-visible {
   margin: 0;
   font-weight: 400;
   min-width: 0;
-  max-width: 290px;
+  max-width: min(100%, 290px);
   color: var(--muted);
   font-size: 12px;
   line-height: 1.25;
@@ -339,6 +339,8 @@ textarea:focus-visible {
   border-inline: 1px solid var(--border-soft);
 }
 .studio-options { position: relative; }
+.command-project .studio-options { flex: none; }
+.command-project .studio-options-panel { inset-inline: 0 auto; }
 
 .studio-options > .studio-options-trigger {
   inline-size: 44px;
