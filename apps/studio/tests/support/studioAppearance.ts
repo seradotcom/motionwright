@@ -6,5 +6,5 @@ export async function setStudioAppearance(page: Page, theme: "light" | "dark") {
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   await settings.getByRole("group", { name: "Appearance", exact: true })
     .getByText(theme === "light" ? "Light" : "Dark", { exact: true }).click();
-  await settings.getByRole("button", { name: "Done", exact: true }).press("Enter");
+  await settings.getByRole("button", { name: "Close settings", exact: true }).press("Enter");
 }

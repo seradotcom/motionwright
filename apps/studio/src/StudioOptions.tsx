@@ -1,19 +1,57 @@
-import { ArrowUpRight, Check, ChevronDown, FileText, HardDrive, Keyboard, MessageSquare, Moon, Palette, Plug, Search, Settings2, Shapes, ShieldCheck, Sun } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, FileText, HardDrive, Keyboard, MessageSquare, Moon, Palette, Plug, Search, Settings2, Shapes, ShieldCheck, Sun, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { productionRuntimeCompatibility, workflowOverview } from "./api";
+import type { AssistantPosition } from "./AssistantDock";
 import { studioShortcuts } from "./studioShortcuts";
+import type { Project } from "./types";
 import type { ProjectProductionTool } from "./ProductionDesignWorkspace";
 
 const settingsSections = [
   { id: "appearance", label: "Appearance", keywords: "theme light dark colors", Icon: Sun },
   { id: "shortcuts", label: "Keyboard shortcuts", keywords: "keys hotkeys playback palette", Icon: Keyboard },
-  { id: "assistant", label: "Assistant and jobs", keywords: "draft work activity history receipts", Icon: MessageSquare },
+  { id: "assistant", label: "Assistant", keywords: "draft chat panel position docking", Icon: MessageSquare },
   { id: "permissions", label: "Permissions", keywords: "agent access workflow authorization grants computer use desktop control", Icon: ShieldCheck },
   { id: "storage", label: "Storage", keywords: "backup backups portable copy copies bundle library import export files", Icon: HardDrive },
   { id: "connections", label: "Connections", keywords: "runtime semwright integrations drivers packages", Icon: Plug },
 ] as const;
 
 type SettingsSection = (typeof settingsSections)[number]["id"];
-export type SettingsDestination = "Assistant" | "Jobs" | "Workflows" | "Integrations" | "Library" | "Portable project";
+export type SettingsDestination = "Library" | "Portable project";
+
+const assistantPositions = [["left", "Left"], ["right", "Right"], ["floating", "Floating"]] as const;
+
+function SettingsAccessCheck({ project, desktopRuntime, kind }: { project: Project; desktopRuntime: boolean; kind: "workflow" | "runtime" }) {
+  const [status, setStatus] = useState("");
+  const [reading, setReading] = useState(false);
+  const inFlight = useRef(false);
+  const workflow = kind === "workflow";
+  const check = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setReading(true);
+    setStatus("");
+    try {
+      if (workflow) {
+        const result = await workflowOverview(project);
+        setStatus(result.status === "available" ? "Workflow reads are available for this session." : "Semwright workflow access is unavailable.");
+      } else {
+        const result = await productionRuntimeCompatibility(project);
+        setStatus(result.status === "ready" && result.version_compatible === true
+          ? "A compatible Semwright runtime is available." : "A compatible runtime could not be confirmed.");
+      }
+    } catch { setStatus("The check failed. Try again."); }
+    finally { setReading(false); inFlight.current = false; }
+  };
+  return <div className="studio-settings-action">
+    <div><h4>{workflow ? "Semwright workflow access" : "Semwright runtime"}</h4>
+      <p>{desktopRuntime ? workflow ? "Check access for this project’s current session." : "Check runtime compatibility for this project."
+        : "Available in Motionwright Studio Desktop."}</p>
+      {desktopRuntime && <p className="studio-settings-check-status" role="status">{reading ? "Checking…" : status}</p>}
+    </div>
+    {desktopRuntime && <button type="button" className="button" aria-disabled={reading || undefined}
+      onClick={() => void check()}>{workflow ? "Check access" : "Check runtime"}</button>}
+  </div>;
+}
 
 const appearanceChoices = [
   { value: "light", label: "Light", Icon: Sun },
@@ -21,9 +59,13 @@ const appearanceChoices = [
 ] as const;
 
 export default function StudioOptions({
-  projectTitle, headingRef, theme, busy, desktopRuntime, projectLibraryAvailable, onAppearance, onBrowseSaved, onOpenDestination, onOpenProjectTool, appearanceRequest, onAppearanceOpened,
+  project, projectTitle, headingRef, theme, busy, desktopRuntime, projectLibraryAvailable, onAppearance, onBrowseSaved, onOpenDestination, onOpenProjectTool,
+  assistantPosition, onAssistantPositionChange, appearanceRequest, onAppearanceOpened,
 }: {
+  project: Project;
   projectTitle: string;
+  assistantPosition: AssistantPosition["placement"];
+  onAssistantPositionChange: (placement: AssistantPosition["placement"]) => void;
   headingRef: Ref<HTMLHeadingElement>;
   theme: "dark" | "light";
   busy: boolean;
@@ -41,6 +83,8 @@ export default function StudioOptions({
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const beganOutside = useRef(false);
+  const accessKey = JSON.stringify([project.id, project.generation, project.active_branch, project.revision]);
   const appearance = useRef<HTMLInputElement>(null);
   const settingsSearch = useRef<HTMLInputElement>(null);
   const settingsHeading = useRef<HTMLHeadingElement>(null);
@@ -109,6 +153,11 @@ export default function StudioOptions({
     trigger.current?.focus({ preventScroll: true });
   };
 
+  const outside = (element: HTMLDialogElement, x: number, y: number) => {
+    const bounds = element.getBoundingClientRect();
+    return x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom;
+  };
+
   return <div className="studio-options" ref={container}
     onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
@@ -162,7 +211,13 @@ export default function StudioOptions({
       </div>
     </div>
     <dialog ref={dialog} className="studio-settings-dialog" aria-labelledby={settingsId}
-      onClose={() => {
+      onPointerDown={event => {
+        beganOutside.current = event.isPrimary && event.target === event.currentTarget && outside(event.currentTarget, event.clientX, event.clientY);
+      }} onPointerCancel={() => { beganOutside.current = false; }}
+      onClick={event => {
+        if (beganOutside.current && event.target === event.currentTarget && outside(event.currentTarget, event.clientX, event.clientY)) event.currentTarget.close();
+        beganOutside.current = false;
+      }} onClose={() => {
         const origin = settingsOrigin.current;
         const destination = settingsDestination.current;
         settingsOrigin.current = null;
@@ -175,7 +230,8 @@ export default function StudioOptions({
       }}>
       <header>
         <h2 id={settingsId}>Settings</h2>
-        <button type="button" className="button compact" onClick={() => dialog.current?.close()}>Done</button>
+        <button type="button" className="icon-button studio-settings-close" aria-label="Close settings" title="Close settings"
+          onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
       </header>
       <div className="studio-settings-layout">
         <div className="studio-settings-navigation">
@@ -220,28 +276,20 @@ export default function StudioOptions({
             {studioShortcuts.map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}
           </dl>}
           {activeSection.id === "assistant" && <>
-            <div className="studio-settings-action">
-              <div><h4>Assistant</h4><p>Prepare a request with the current project context.</p></div>
-              <button type="button" className="button" onClick={() => openDestination("Assistant")}>
-                Open Assistant <ArrowUpRight size={15} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="studio-settings-action">
-              <div><h4>Job history</h4><p>Inspect job status, results and saved receipts.</p></div>
-              <button type="button" className="button" onClick={() => openDestination("Jobs")}>
-                Open Jobs <ArrowUpRight size={15} aria-hidden="true" />
-              </button>
-            </div>
+            <fieldset className="studio-settings-position">
+              <legend>Panel position</legend>
+              <div className="studio-settings-segment">
+                {assistantPositions.map(([placement, label]) => <label key={placement}>
+                  <input type="radio" className="sr-only" name={settingsId + "-assistant-position"} value={placement}
+                    checked={assistantPosition === placement} onChange={() => onAssistantPositionChange(placement)} />
+                  <span>{label}</span>
+                </label>)}
+              </div>
+            </fieldset>
+            <p className="studio-settings-assistant-help">Prepared requests stay local and can be downloaded from the Assistant.</p>
           </>}
           {activeSection.id === "permissions" && <>
-            <div className="studio-settings-action studio-settings-workflow-access">
-              <div><h4>Semwright workflows</h4><p>{desktopRuntime
-                ? "Workflow actions use your current Semwright session’s permissions. Open Workflows to check the connection for this project."
-                : "Open Workflows to see the preview. Live actions require a Semwright connection in Desktop."}</p></div>
-              <button type="button" className="button" onClick={() => openDestination("Workflows")}>
-                Open Workflows <ArrowUpRight size={15} aria-hidden="true" />
-              </button>
-            </div>
+            {settingsEntry && <SettingsAccessCheck key={accessKey} project={project} desktopRuntime={desktopRuntime} kind="workflow" />}
             <div className="studio-settings-action">
               <div><h4>Assistant requests</h4><p>Preparing a request gathers context from the open project. This step stays local.</p></div>
             </div>
@@ -265,14 +313,8 @@ export default function StudioOptions({
               </button>
             </div>
           </>}
-          {activeSection.id === "connections" && <div className="studio-settings-action">
-            <div><h4>Semwright runtime</h4><p>{desktopRuntime
-              ? "Manage runtime profiles and inspect available capabilities."
-              : "Runtime connections are managed in the desktop app."}</p></div>
-            <button type="button" className="button" onClick={() => openDestination("Integrations")}>
-              Open Integrations <ArrowUpRight size={15} aria-hidden="true" />
-            </button>
-          </div>}
+          {activeSection.id === "connections" && settingsEntry &&
+            <SettingsAccessCheck key={accessKey} project={project} desktopRuntime={desktopRuntime} kind="runtime" />}
         </section> : <p className="studio-settings-empty" role="status">No matching settings</p>}
       </div>
     </dialog>
