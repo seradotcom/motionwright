@@ -201,7 +201,7 @@ export default function NativeContrastWorkbench({
             onChange={event=>selectFrame(Number(event.target.value))}>
             {selected < 0 && <option value={-1} disabled>Choose a source frame</option>}
             {plan.samples.map((sample,index)=><option key={sample.frameIndex} value={index}>
-              Frame {sample.frameIndex} · {seconds(sample.timelineTime).toFixed(3)} s
+              Frame {sample.frameIndex} ({seconds(sample.timelineTime).toFixed(3)} s)
             </option>)}
           </select>
         </label>
@@ -216,8 +216,9 @@ export default function NativeContrastWorkbench({
       </p>}
       {previewIsCurrent&&original&&<div className="native-contrast-workspace">
         <section className="native-contrast-preview" aria-label="Pixel sample viewer">
-          <div className="native-contrast-source"><span>f{original.frameIndex} · original {original.width} × {original.height}</span>
-            <span className="mono">PNG SHA-256 {original.pngSha256.slice(0,16)}…</span></div>
+          <div className="native-contrast-source">
+            <strong>Frame {original.frameIndex}</strong><span>{original.width} × {original.height}</span>
+          </div>
           <div className="native-contrast-picture">
             <button type="button" className="native-contrast-picker" onClick={pick}
               aria-label={`Choose ${target} pixel point on native source frame`} disabled={busy||measuring}>
@@ -226,7 +227,11 @@ export default function NativeContrastWorkbench({
               {second&&<span className="native-contrast-pin background" style={{left:second.xPct+"%",top:second.yPct+"%"}}>B</span>}
             </button>
           </div>
-          <p className="production-help">The preview is resized for interaction. The measurement decodes the same SHA-bound PNG at its original resolution.</p>
+          <details className="native-contrast-identity">
+            <summary>Frame identity</summary>
+            <p>PNG SHA-256 <code>{original.pngSha256}</code></p>
+          </details>
+          <p className="production-help">Measurements use the original PNG resolution.</p>
         </section>
         <section className="native-contrast-settings" aria-label="Contrast probe coordinates">
           <h3>Choose two flat-color regions</h3>

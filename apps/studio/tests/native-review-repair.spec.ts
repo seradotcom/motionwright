@@ -162,9 +162,13 @@ test("a sampled native frame becomes a user-authored scoped repair, never an aut
   await expect(page.getByLabel("Pixel probe source frame").locator("option:checked")).toContainText("Frame " + frameNumber);
   await page.getByRole("button", { name: "Read exact native source frame", exact: true }).click();
   await expect(page.getByRole("button", { name: "Choose foreground pixel point on native source frame" })).toBeVisible();
+  const identity = page.locator(".native-contrast-identity");
+  await expect(identity.locator("code")).toBeHidden();
+  await identity.locator("summary").press("Enter");
+  await expect(identity.locator("code")).toHaveText(/^[a-f0-9]{64}$/);
   await page.getByRole("button", { name: "Back to Native inspection", exact: true }).click();
   await expect(openContrast).toBeFocused();
-  await expect(secondFrame).toHaveClass("selected");
+  await expect(secondFrame).toHaveAttribute("aria-pressed", "true");
   await firstFrame.click();
   const exact=page.getByRole("region",{name:"Full-resolution native frame comparison"});
   const beforeCompare=await page.evaluate(()=>(window as unknown as {__REVIEW_TEST_COMMANDS__:string[]}).__REVIEW_TEST_COMMANDS__.slice());
