@@ -1534,6 +1534,67 @@ mod mlt_dissolve_wire_tests {
     }
 
     #[test]
+    fn changing_saved_mlt_dissolve_invalidates_only_master_inputs() {
+        let mut project = crate::Project::new("Hybrid dissolve dependency").unwrap();
+        for name in ["Motion source", "Manim source"] {
+            project
+                .apply_change(&crate::Change::AddScene {
+                    name: name.into(),
+                    objective: "Keep exact source footage".into(),
+                    duration_seconds: 4,
+                })
+                .unwrap();
+        }
+        let outgoing_scene_id = project.scenes[0].id;
+        let incoming_scene_id = project.scenes[1].id;
+        project
+            .apply_change(&crate::Change::SetSceneRenderer {
+                scene_id: incoming_scene_id,
+                renderer: crate::RendererKind::ManimCommunity,
+            })
+            .unwrap();
+        let profile_id = project.deliverables[0].id;
+        let legacy = crate::variant_dependency_fingerprint(&project, profile_id).unwrap();
+
+        let mut previous = legacy.clone();
+        for duration_frames in [6, 12] {
+            let recipe = DeliveryRecipe {
+                mlt_dissolve: Some(MltDissolveIntent {
+                    outgoing_scene_id,
+                    incoming_scene_id,
+                    duration_frames,
+                    mode: MltDissolveMode::HoldOutgoingLastFrame,
+                }),
+                ..Default::default()
+            };
+            project
+                .apply_change(&crate::Change::SetDeliveryRecipe {
+                    deliverable_profile_id: profile_id,
+                    recipe: Some(recipe),
+                })
+                .unwrap();
+            let current = crate::variant_dependency_fingerprint(&project, profile_id).unwrap();
+            assert_eq!(current.frame_inputs_sha256, legacy.frame_inputs_sha256);
+            assert_eq!(current.caption_inputs_sha256, legacy.caption_inputs_sha256);
+            assert_eq!(current.audio_inputs_sha256, legacy.audio_inputs_sha256);
+            assert_ne!(current.master_inputs_sha256, previous.master_inputs_sha256);
+            previous = current;
+        }
+        project
+            .apply_change(&crate::Change::SetDeliveryRecipe {
+                deliverable_profile_id: profile_id,
+                recipe: None,
+            })
+            .unwrap();
+        assert_eq!(
+            crate::variant_dependency_fingerprint(&project, profile_id)
+                .unwrap()
+                .master_inputs_sha256,
+            legacy.master_inputs_sha256,
+        );
+    }
+
+    #[test]
     fn explicit_motion_canvas_audio_cues_preserve_the_legacy_wire_when_absent() {
         let original =
             r#"{"schema":"motionwright.delivery-recipe/1","scene_intents":[],"original_mix":null}"#;
