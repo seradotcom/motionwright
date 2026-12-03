@@ -346,6 +346,16 @@
   align-items: center;
   gap: 6px;
 }
+.project-library-item-actions > button[aria-disabled="true"] {
+  cursor: progress;
+}
+.project-library-item-actions > .project-library-open-error {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  background: var(--surface-1);
+}
 .project-library-item.is-current:has(.project-library-cover[data-cover-ready]) .project-library-item-copy {
   align-self: end;
 }

@@ -48,7 +48,9 @@ export interface ProjectLibraryDialogProps {
 }
 
 type BundleAction = "inspect" | "import" | "recover" | PortableProjectSourceKind;
-type Opening = { kind: "open"; projectId: string; title: string } | { kind: "create" } | { kind: "recover"; title: string }
+type SavedOpenMode = "auto" | "pages";
+type SavedOpenFailure = { projectId: string; mode: SavedOpenMode; title: string; message: string };
+type Opening = { kind: "open"; projectId: string; mode: SavedOpenMode } | { kind: "create" } | { kind: "recover"; title: string }
   | { kind: "bundle"; action: BundleAction; title: string; recoveryKey?: string };
 type PageFailure = { message: string; cursor: ProjectLibraryCursor | null; append: boolean };
 
@@ -94,6 +96,7 @@ export function ProjectLibraryDialog({
   const descriptionId = useId();
   const createId = useId();
   const createHintId = useId();
+  const savedOpenErrorId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const projectTitleRef = useRef<HTMLInputElement>(null);
@@ -104,6 +107,8 @@ export function ProjectLibraryDialog({
   const bundleInspectionHeading = useRef<HTMLHeadingElement>(null);
   const bundleInspectionAlert = useRef<HTMLDivElement>(null);
   const pendingInspectionFocus = useRef(false);
+  const savedOpenError = useRef<HTMLParagraphElement>(null);
+  const savedOpenOrigin = useRef<HTMLButtonElement | null>(null);
   const retainedImportsRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const visibleRef = useRef(open);
@@ -143,6 +148,7 @@ export function ProjectLibraryDialog({
   const [pageFailure, setPageFailure] = useState<PageFailure | null>(null);
   const [opening, setOpening] = useState<Opening | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
+  const [savedOpenFailure, setSavedOpenFailure] = useState<SavedOpenFailure | null>(null);
   const [closeNotice, setCloseNotice] = useState<string | null>(null);
   const [bundleRecoveryResults, setBundleRecoveryResults] = useState<Record<string, { message: string; error?: true }>>({});
   const [newTitle, setNewTitle] = useState("");
@@ -163,6 +169,7 @@ export function ProjectLibraryDialog({
       pageRequest.current++;
       setLoading("refresh");
       setPageFailure(null);
+      setSavedOpenFailure(null);
       setSearchTerm(next);
     }
     setSearch(value);
@@ -216,6 +223,8 @@ export function ProjectLibraryDialog({
     returnFocusRef.current = document.activeElement instanceof HTMLElement
       ? document.activeElement : null;
     setOperationError(null);
+    setSavedOpenFailure(null);
+    savedOpenOrigin.current = null;
     setBundleInspectionError(null);
     setBundleRecoveryResults({});
     if (!dialog.open) dialog.showModal();
@@ -256,15 +265,23 @@ export function ProjectLibraryDialog({
     callbacks.current.onClose();
   }, []);
 
-  async function openSaved(item: ProjectLibrarySummary, mode: "auto" | "pages" = "auto") {
+  useLayoutEffect(() => {
+    if (savedOpenFailure && document.activeElement === savedOpenOrigin.current) {
+      savedOpenError.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [savedOpenFailure]);
+
+  async function openSaved(item: ProjectLibrarySummary, mode: SavedOpenMode, origin: HTMLButtonElement) {
     const open = mode === "pages" ? callbacks.current.onBrowse : callbacks.current.onOpen;
     if (!open || operationRef.current) return;
     const startedSession = session.current;
     const request = ++operationRequest.current;
-    const operation: Opening = { kind: "open", projectId: item.id, title: item.title };
+    const operation: Opening = { kind: "open", projectId: item.id, mode };
     operationRef.current = operation;
+    savedOpenOrigin.current = origin;
     setOpening(operation);
     setOperationError(null);
+    setSavedOpenFailure(null);
     setCloseNotice(null);
     const current = () => visibleRef.current && session.current === startedSession
       && operationRequest.current === request;
@@ -277,7 +294,7 @@ export function ProjectLibraryDialog({
       }
       accepted = true;
     } catch (reason) {
-      if (current()) setOperationError(`Couldn’t open “${item.title}”. ${errorMessage(reason)}`);
+      if (current()) setSavedOpenFailure({ projectId: item.id, mode, title: item.title, message: errorMessage(reason) });
     } finally {
       if (current()) {
         operationRef.current = null;
@@ -548,7 +565,8 @@ export function ProjectLibraryDialog({
           <ul className="project-library-list" aria-label="Saved projects" aria-busy={loading !== null}>
             {orderedItems.map(item => {
               const selected = item.id === currentProjectId?.toLowerCase();
-              const pending = opening?.kind === "open" && opening.projectId === item.id;
+              const pending = opening?.kind === "open" && opening.projectId === item.id ? opening.mode : null;
+              const failure = savedOpenFailure?.projectId === item.id ? savedOpenFailure : null;
               const updated = updatedLabel(item.updated_at);
               return (
                 <li key={item.id} className={"project-library-item" + (selected ? " is-current" : "")}>
@@ -579,13 +597,25 @@ export function ProjectLibraryDialog({
                       Continue editing <MoveRight size={14} aria-hidden="true" />
                     </button>}
                     <button type="button" className="project-library-button project-library-open"
-                      disabled={busy} aria-label={`${selected ? "Reopen" : "Open"} ${item.title}`}
-                      onClick={() => void openSaved(item)}>
-                      {pending ? "Opening…" : selected ? "Reopen" : "Open"}
+                      disabled={busy && pending !== "auto"} aria-disabled={pending === "auto" || undefined}
+                      aria-label={`${selected ? "Reopen" : "Open"} ${item.title}`}
+                      aria-describedby={failure?.mode === "auto" ? savedOpenErrorId : undefined}
+                      onClick={event => void openSaved(item, "auto", event.currentTarget)}>
+                      {pending === "auto" ? "Opening…" : selected ? "Reopen" : "Open"}
                     </button>
                     {onBrowse && <button type="button" className="project-library-button"
-                      disabled={busy} aria-label={"Browse pages of " + item.title}
-                      onClick={() => void openSaved(item, "pages")}>Browse pages</button>}
+                      disabled={busy && pending !== "pages"} aria-disabled={pending === "pages" || undefined}
+                      aria-label={"Browse pages of " + item.title}
+                      aria-describedby={failure?.mode === "pages" ? savedOpenErrorId : undefined}
+                      onClick={event => void openSaved(item, "pages", event.currentTarget)}>
+                      {pending === "pages" ? "Opening pages…" : "Browse pages"}
+                    </button>}
+                    <span className="sr-only" role="status">
+                      {pending === "pages" ? "Opening saved pages…" : pending === "auto" ? "Opening project…" : ""}
+                    </span>
+                    {failure && <p id={savedOpenErrorId} ref={savedOpenError} className="project-library-error project-library-open-error" role="alert">
+                      {failure.mode === "pages" ? "Couldn’t open saved pages. " : "Couldn’t open the project. "}{failure.message}
+                    </p>}
                   </div>
                 </li>
               );
@@ -729,11 +759,13 @@ export function ProjectLibraryDialog({
             <p className="project-library-copy-note">Removing this local request does not cancel creation or delete a saved project.</p>
           </article>)}
         </section>}
+        {savedOpenFailure && !visibleItems.some(item => item.id === savedOpenFailure.projectId) && (
+          <p className="project-library-error" role="alert">Couldn’t open “{savedOpenFailure.title}”. {savedOpenFailure.message}</p>
+        )}
         {operationError && <p className="project-library-error" role="alert">{operationError}</p>}
-        {(opening || closeNotice) && !(opening?.kind === "bundle" && opening.recoveryKey) && (
+        {(closeNotice || (opening && opening.kind !== "open")) && !(opening?.kind === "bundle" && opening.recoveryKey) && (
           <p className="project-library-operation-status" role="status" aria-live="polite">
-            {closeNotice ?? (opening?.kind === "bundle" ? opening.title + "…" : opening?.kind === "recover" ? "Checking the original creation request…" : opening?.kind === "create" ? "Creating the new project…"
-              : `Opening “${opening?.title}”…`)}
+            {closeNotice ?? (opening?.kind === "bundle" ? opening.title + "…" : opening?.kind === "recover" ? "Checking the original creation request…" : opening?.kind === "create" ? "Creating the new project…" : null)}
           </p>
         )}
       </div>
