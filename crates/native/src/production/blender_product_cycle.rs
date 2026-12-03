@@ -71,6 +71,11 @@ impl BlenderProductCycleJournal {
 pub trait BlenderProductCycleHook: Send {
     fn enter(&mut self, phase: BlenderOriginalPhase) -> NativeResult<()>;
     fn leave(&mut self, phase: BlenderOriginalPhase) -> NativeResult<()>;
+
+    /// Re-admit the local source write after the original bytes are captured.
+    fn admit_source_publication(&mut self, _phase: BlenderOriginalPhase) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 struct NoProductCycleHook;
@@ -268,6 +273,7 @@ fn cycle_import_and_attach(
     witness: &ProductNativeSourceWitness,
     source_root: &Path,
     actions: &mut Vec<Value>,
+    admit_publication: impl FnOnce() -> std::io::Result<()>,
 ) -> NativeResult<(motionwright_domain::Project, Uuid)> {
     let before = product_source_scope_project(service, request, witness)?;
     check_product_staged_source(source_root, witness)?;
@@ -295,28 +301,34 @@ fn cycle_import_and_attach(
     // This operation cannot reuse a historical import-only/attach request.
     // The unchanged root source-attempt barrier still rejects old UNKNOWN work.
     let import_id = format!("{}:product-source-v2-{phase}", request.request_id);
+    let intent = motionwright_service::FileImportIntent::NativeCapsuleSource {
+        expected_sha256: None,
+        spec: spec.clone(),
+    };
     let import_index = actions.len();
     actions.push(json!({
         "stage": "source_import_and_capsule_bind",
         "request_id": import_id,
         "expected": request.expected,
         "source": witness.file,
-        "intent": motionwright_service::FileImportIntent::NativeCapsuleSource {
-            expected_sha256: None,
-            spec: spec.clone(),
-        },
+        "intent": intent,
         "atomic_revision": true,
         "source_acceptance_inherited": false,
         "execution_grant_inherited": false,
         "terminal": {"status": "reserved"},
     }));
+    let descriptor = motionwright_service::BlobDescriptor {
+        sha256: witness.file.sha256.clone(),
+        size_bytes: witness.file.bytes,
+    };
     let imported = service
-        .import_native_capsule_source_file(
+        .import_file_verified_checked(
             request.project_id,
             &request.expected,
             &import_id,
-            source_root.join(&witness.file.relative_path),
-            spec.clone(),
+            (&source_root.join(&witness.file.relative_path), &descriptor),
+            intent,
+            admit_publication,
         )
         .map_err(|error| storage_error(error).uncertain());
     // Preserve the mutation terminal before validating its returned source.
@@ -565,6 +577,7 @@ impl ProductionCoordinator {
                 &original,
                 &roots[0],
                 &mut journal.source_actions,
+                || hook.admit_source_publication(BlenderOriginalPhase::CreateOriginal),
             )?;
             let edit_request = cycle_reopen_request(
                 request,
@@ -612,6 +625,7 @@ impl ProductionCoordinator {
                 &edited,
                 &roots[1],
                 &mut journal.source_actions,
+                || hook.admit_source_publication(BlenderOriginalPhase::EditOriginal),
             )?;
             let verify_request = cycle_reopen_request(
                 request,
