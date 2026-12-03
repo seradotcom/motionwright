@@ -55,6 +55,7 @@ impl Fixture {
                 relative_path: source.relative_path.clone(),
                 sha256: source.sha256.clone(),
                 review_only: true,
+                historical_source: false,
                 audio_analysis: None,
             });
         Self {
