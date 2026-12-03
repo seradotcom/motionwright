@@ -75,6 +75,21 @@ class HandoffContractTests(unittest.TestCase):
         self.save_project()
         self.request["project_snapshot"]=self.ref(self.project)
 
+    def test_real_handoff_requires_native_project_and_approval_validation(self)->None:
+        self.request["mode"]="real_work"
+        self.payload["production_design"]["plan"]["objective"]="Changed after approval"
+        self.refresh()
+        output=self.root/"not-created"/"handoff.zip"
+
+        with patch("subprocess.run") as check:
+            check.return_value.returncode=2
+            with self.assertRaisesRegex(Refused,"Native project or its recorded plan approval is invalid"):
+                package(self.request,self.root,output)
+
+        check.assert_called_once()
+        self.assertEqual(check.call_args.kwargs["input"],self.project.read_bytes())
+        self.assertFalse(output.parent.exists())
+
     def test_zip_preserves_exact_project_and_master_without_publish_authority(self)->None:
         first=self.root/"handoff-1.zip"
         result=package(self.request,self.root,first)

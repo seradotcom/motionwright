@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 from typing import BinaryIO
@@ -102,6 +103,24 @@ def includes_private_creative_state(project:dict)->bool:
         if includes_private_design(workspace.get("base_state")) or includes_private_design(workspace.get("current_state")):
             return True
     return False
+
+def require_native_approval(project_bytes: bytes, project_sha256: str) -> None:
+    # Use Domain's canonical plan digest over the bytes going into the ZIP.
+    # Keep Cargo diagnostics and validator errors out of the handoff record.
+    repository = Path(__file__).resolve().parents[2]
+    try:
+        result = subprocess.run(
+            ["cargo", "run", "--locked", "--offline", "--quiet", "-p", "motionwright-domain",
+             "--example", "validate_handoff_source"],
+            cwd=repository, input=project_bytes, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, check=False, timeout=300,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refused("Native project validation could not run. Check the local Rust toolchain and dependency cache.") from error
+    require(result.returncode != 2, "Native project or its recorded plan approval is invalid")
+    require(result.returncode == 0 and result.stdout.strip() == project_sha256.encode("ascii"),
+            "Native project validation could not be completed. Check the local Rust toolchain and dependency cache.")
+
 
 def validate(
     request:dict,root:Path,*,private_snapshot_sha256:str|None=None,
@@ -218,6 +237,8 @@ def validate(
         require(isinstance(c["source_note"],str) and 1<=len(c["source_note"].strip())<=1200,
                 "Claim verification requires an explicit original-source note")
     require(needed==reviewed,"Every claim displayed in the approved plan must be reviewed")
+    if r["mode"] == "real_work":
+        require_native_approval(project_bytes, pref["sha256"])
     manifest={
         "schema":OUT_SCHEMA,
         "scope":"exact_native_motionwright_revision_and_existing_public_launchwright_binding",
