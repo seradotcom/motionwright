@@ -3125,14 +3125,17 @@ export default function App() {
     requestedPanelFocus.current = "assistant";
     setAssistantOpen(true);
   };
+  const openWorkspaceWithHeading = (destination: Workspace) => {
+    paletteDestination.current = "workspace";
+    setWorkspace(destination);
+    setWorkspaceFocusRequest(request => request + 1);
+  };
   const openSettingsDestination = (destination: SettingsDestination) => {
     if (destination === "Assistant") {
       openAssistantPanel();
       return;
     }
-    paletteDestination.current = "workspace";
-    setWorkspace(destination);
-    setWorkspaceFocusRequest(request => request + 1);
+    openWorkspaceWithHeading(destination);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const activeProductionVisit = productionVisit.current?.scope === deliveryScope ? productionVisit.current : null;
@@ -5250,6 +5253,7 @@ export default function App() {
 
   return (
     <main className="app-shell" data-workspace={workspace === "Jobs" ? "jobs" : undefined} ref={editorShellRef}
+      data-editor-desk={workspace === "Timeline" && !activeProposalReview ? "" : undefined}
       data-workspace-navigation={workspaceNavigationExpanded ? "expanded" : undefined}
       data-assistant-placement={movableAssistant ? assistantPosition.placement : undefined}
       style={movableAssistant ? assistantPositionStyle(assistantPosition) : undefined}>
@@ -5408,7 +5412,8 @@ export default function App() {
         <nav id="studio-workspace-tools" className="workspace-bar" aria-label="Workspace tools">
           {toolWorkspaces.map(({ name, icon: Icon }) => (
             <button type="button" key={name} title={name} className={workspace === name ? "active" : ""}
-              aria-label={name} aria-current={workspace === name ? "page" : undefined} onClick={() => setWorkspace(name)}>
+              aria-label={name} aria-current={workspace === name ? "page" : undefined}
+              onClick={() => name === "Audio" ? openWorkspaceWithHeading(name) : setWorkspace(name)}>
               <Icon size={18} aria-hidden="true" />
               <span className="workspace-tool-label" aria-hidden="true">{name}</span>
             </button>
@@ -5546,7 +5551,7 @@ export default function App() {
               {renderWorkspace()}
             </Suspense>}</div>
         </div>
-        <div className={"workspace-inspector" + (!assistantOpen && !workspaceOwnsInspector ? " has-panel-heading" : "")}
+        <div className={"workspace-inspector" + (!assistantOpen && !workspaceOwnsInspector ? " scene-inspector-panel" : "")}
           hidden={!assistantOpen && (workspaceOwnsInspector || !showWorkspaceInspector)}
           onKeyDown={event => {
             if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -5559,7 +5564,6 @@ export default function App() {
               inspectorToggle.current?.focus();
             }
           }}>
-          {!workspaceOwnsInspector && !assistantOpen && <div className="inspector-panel-heading">Inspector</div>}
           {!workspaceOwnsInspector && <div id="studio-inspector-panel" className="inspector-surface" hidden={assistantOpen}>
             <SceneInspector panelRef={inspectorPanel} project={project} scene={selectedScene} commit={commit} commitScene={commitCamera}
               commitBeat={commitCamera} rate={timebaseRate} mode={displayMode} rendererLabels={rendererLabels} />

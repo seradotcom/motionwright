@@ -655,8 +655,10 @@ function AudioWorkspaceEditor({
       if (event.code === "Space" && !event.ctrlKey && !event.metaKey && !event.altKey
         && event.target instanceof HTMLElement && event.target.closest("button, summary")) event.stopPropagation();
     }}>
-      <header className="audio-workspace-head">
-        <h2>Audio</h2>
+      <header className="workspace-section-heading audio-workspace-head">
+        <h2 tabIndex={-1}>
+          <span className="workspace-heading-icon" aria-hidden="true"><AudioLines size={18} /></span>{"Audio"}
+        </h2>
         <div className="audio-playhead-chip">
           <span>Timeline position</span>
           <strong className="mono">{playhead.toFixed(2)} s</strong>

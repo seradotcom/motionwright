@@ -197,8 +197,10 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     project.scenes.some(scene => scene.id === capsule.scene_id)) ?? [] : [];
 
   return <section className="workspace-scroll media-workspace" aria-label="Media library">
-    <header className="workspace-heading">
-      <h2 ref={heading} tabIndex={-1}>Media</h2>
+    <header className="workspace-section-heading">
+      <h2 ref={heading} tabIndex={-1}>
+        <span className="workspace-heading-icon" aria-hidden="true"><Image size={18} /></span>{"Media"}
+      </h2>
       {(showHeaderImport || onReturnToExplorer || onReturnToCapture || returnToOrigin || onBrowseComponents) && <div className="media-header-actions">
         {onReturnToExplorer && <button type="button" className="button" onClick={onReturnToExplorer}>
           <ArrowLeft size={15} aria-hidden="true" /> Back to project explorer

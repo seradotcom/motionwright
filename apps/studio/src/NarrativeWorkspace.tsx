@@ -132,16 +132,25 @@ export default function NarrativeWorkspace({ project, scene, commit, canvasConce
   useEffect(() => { if (!openingFromCanvas) heading.current?.focus(); }, [openingFromCanvas]);
   const selected = scene && project.scenes.find(candidate => candidate.id === scene.id);
   if (!selected) return <div className="workspace-scroll narrative-view">
-    <header className="workspace-heading"><h2 ref={heading} tabIndex={-1}>Narrative</h2></header>
+    <header className="workspace-section-heading">
+      <h2 ref={heading} tabIndex={-1}>
+        <span className="workspace-heading-icon" aria-hidden="true"><Type size={18} /></span>{"Narrative"}
+      </h2>
+    </header>
     <NarrativeEditingPanel project={project} commit={commit} canvasConcept={canvasConcept} />
     <div className="empty-workspace"><Type size={24} /><strong>Select a scene for its objective</strong></div>
   </div>;
   const premise: NarrativeTarget = { kind: "premise" };
   const objective: NarrativeTarget = { kind: "objective", sceneId: selected.id };
   return <div className="workspace-scroll narrative-view">
-    <header className="workspace-heading">
-      <h2 ref={heading} tabIndex={-1}>Narrative</h2>
-      <span className={"status-pill status-" + selected.status}>{selected.status.replace("_", " ").toUpperCase()}</span>
+    <header className="workspace-section-heading">
+      <h2 ref={heading} tabIndex={-1}>
+        <span className="workspace-heading-icon" aria-hidden="true"><Type size={18} /></span>{"Narrative"}
+      </h2>
+      <div className="narrative-scene-context">
+        <span>{selected.name}</span>
+        <span className={"status-pill status-" + selected.status}>{selected.status.replace("_", " ").toUpperCase()}</span>
+      </div>
     </header>
     <div className="narrative-columns">
       <NarrativeEditor key={narrativeScope(project, premise)} project={project} target={premise} commit={commit} />
