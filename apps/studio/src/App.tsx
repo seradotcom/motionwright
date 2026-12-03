@@ -1363,11 +1363,12 @@ function DeliverView({
     setFontReview(current => current?.scope === portableScope ? current : null);
   }, [portableScope]);
   const portableSection = useRef<HTMLElement>(null);
+  const [deliveryNavigationHost, setDeliveryNavigationHost] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    if (onRevealBackup && portableSection.current && revealDeliverySection(portableSection.current)) {
+    if (onRevealBackup && deliveryNavigationHost && portableSection.current && revealDeliverySection(portableSection.current)) {
       onRevealBackup();
     }
-  }, [onRevealBackup]);
+  }, [deliveryNavigationHost, onRevealBackup]);
   const [bundleInspection, setBundleInspection] = useState<{
     path: string;
     plan: PortableBundlePlan;
@@ -1550,11 +1551,11 @@ function DeliverView({
         </div>
         <nav className="delivery-handoffs" aria-label="Editable handoffs">
           <a className="button compact" href="#delivery-otio-cut-review" onClick={jumpToDeliverySection}>OTIO cut review</a>
-          <a className="button compact" href="#delivery-portable-project" onClick={jumpToDeliverySection}>Portable project</a>
         </nav>
       </header>
 
-      <DeliveryProfiles project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
+      <div ref={setDeliveryNavigationHost} className="delivery-navigation-host" />
+      <DeliveryProfiles navigationHost={deliveryNavigationHost} project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
         onReviewFilmTiming={onReviewFilmTiming}
         renderResume={renderResume} savedRenderResume={savedRenderResume} onConfigureRuntime={onConfigureRuntime}
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}

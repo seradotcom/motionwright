@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryAudioTargetsEntry, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
+import { createPortal } from "react-dom";
 import { validEditorRate } from "./timecode";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
 import NativeAvReview, { NativeAudioQcHistory } from "./NativeAvReview";
@@ -457,6 +458,7 @@ export interface DeliveryFrameRateEntry {
 }
 
 export default function DeliveryProfiles({
+  navigationHost,
   project,
   scene,
   playhead,
@@ -488,6 +490,7 @@ export default function DeliveryProfiles({
   onOpenAudio,
   currentProjectState,
 }: {
+  navigationHost?: HTMLElement | null;
   project: Project;
   scene: Project["scenes"][number] | null;
   playhead: number;
@@ -1806,8 +1809,16 @@ export default function DeliveryProfiles({
     let frame = 0;
     const update = () => {
       frame = 0;
-      const edge = nav.getBoundingClientRect().bottom + 18;
-      const current = sections.slice().reverse().find(section => section && section.getBoundingClientRect().top <= edge);
+      const navRect = nav.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      const atEnd = viewport.scrollTop > 0 && viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2;
+      const current = sections.slice().reverse().find(section => {
+        if (!section) return false;
+        const margin = Number.parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
+        const top = section.getBoundingClientRect().top;
+        const edge = Math.max(navRect.bottom + 8, bounds.top + margin) + 3;
+        return top <= edge || (atEnd && top < bounds.bottom - 8);
+      });
       setActiveSection(current?.id ?? "delivery-profile-settings");
     };
     const schedule = () => {
@@ -1815,7 +1826,10 @@ export default function DeliveryProfiles({
     };
     const resize = new ResizeObserver(schedule);
     resize.observe(viewport);
-    if (sections[0]) resize.observe(sections[0]);
+    resize.observe(nav);
+    const workbench = viewport.querySelector(".delivery-profile-workbench");
+    if (workbench) resize.observe(workbench);
+    for (const section of sections) if (section) resize.observe(section);
     viewport.addEventListener("scroll", schedule, { passive: true });
     schedule();
     return () => {
@@ -1823,21 +1837,29 @@ export default function DeliveryProfiles({
       resize.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [selected?.id, masterSection]);
+  }, [selected?.id, masterSection, navigationHost]);
+
+  const deliverySections = [
+    ["Profile", "delivery-profile-settings"],
+    ...(selected ? [["Render", "delivery-render"], ["Master", masterSection], ["Export", "delivery-export"]] : []),
+    ...(navigationHost ? [["Portable project", "delivery-portable-project"]] : []),
+  ];
+  const navigation = <nav ref={sectionNav} className="delivery-section-nav" aria-label="Delivery sections">
+    {deliverySections.map(([label, id]) => <a key={id} href={"#" + id}
+      aria-label={id === "delivery-portable-project" ? label : undefined}
+      aria-current={activeSection === id ? "location" : undefined} onClick={event => jumpToDeliveryStage(event, id)}>
+      {id === "delivery-portable-project" ? <><span className="delivery-portable-full">{label}</span><span className="delivery-portable-short" aria-hidden="true">Portable</span></> : label}
+    </a>)}
+  </nav>;
 
   return (
     <section className="delivery-profile-workbench" aria-label="Delivery profiles" onKeyDown={containRecipeKeyboard}>
-      {selected && <nav ref={sectionNav} className="delivery-section-nav" aria-label="Delivery sections">
-        {([
-          ["Profile", "delivery-profile-settings"], ["Render", "delivery-render"],
-          ["Master", masterSection], ["Export", "delivery-export"],
-        ] as const).map(([label, id]) => <a key={id} href={"#" + id}
-          aria-current={activeSection === id ? "location" : undefined} onClick={event => jumpToDeliveryStage(event, id)}>{label}</a>)}
-      </nav>}
+      {navigationHost ? createPortal(navigation, navigationHost) : navigationHost === undefined && selected ? navigation : null}
       <RetainedProfileDrafts project={project} />
 
       <div className="delivery-profile-layout">
-        <aside className="delivery-profile-selector" aria-label="Output profiles" onKeyDown={event => {
+        <aside className="delivery-profile-selector" aria-label="Output profiles"
+          id={selected ? undefined : "delivery-profile-settings"} tabIndex={selected ? undefined : -1} onKeyDown={event => {
           if (event.key !== "Escape" || !showProfileActions) return;
           event.preventDefault();
           event.stopPropagation();

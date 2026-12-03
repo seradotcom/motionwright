@@ -658,6 +658,8 @@ test("legacy backup opens Portable project and delivery forms reflow without los
   const selectedProfile = page.getByRole("list", { name: "Delivery profile index" })
     .getByRole("button", { name: new RegExp(profile.name) });
   const backup = page.getByRole("region", { name: "Portable project", exact: true });
+  const stages = page.getByRole("navigation", { name: "Delivery sections", exact: true });
+  const portableStage = stages.getByRole("link", { name: "Portable project", exact: true });
   const heading = backup.getByRole("heading", { name: "Portable project", exact: true });
   const revision = page.locator(".command-bar .revision-chip");
   const pane = page.locator(".workspace-scroll.deliver-view");
@@ -665,12 +667,13 @@ test("legacy backup opens Portable project and delivery forms reflow without los
 
   await deliver.click();
   await selectedProfile.click();
-  await page.getByRole("link", { name: "Portable project", exact: true }).press("Enter");
+  await portableStage.press("Enter");
   await expect(backup).toBeFocused();
+  await expect(portableStage).toHaveAttribute("aria-current", "location");
   await expect(heading).toBeInViewport();
   const notice = page.locator(".project-format-notice");
   const openBackup = notice.getByRole("button", { name: "Open backup export", exact: true });
-  for (const width of [1440, 768, 390]) {
+  for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await canvas.click();
     await expect(notice.getByRole("status")).toContainText("Editing upgrades this project.");
@@ -681,11 +684,21 @@ test("legacy backup opens Portable project and delivery forms reflow without los
     await expect(backup).toBeFocused();
     await expect(heading).toBeInViewport({ ratio: 1 });
     await expect(backup.getByText(/Open this project in the desktop app to export or import a bundle/)).toBeInViewport();
+    await expect(stages).toBeInViewport({ ratio: 1 });
+    await expect(portableStage).toHaveAttribute("aria-current", "location");
+    expect((await portableStage.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await expect.poll(async () => (await heading.boundingBox())!.y >=
+      (await stages.boundingBox())!.y + (await stages.boundingBox())!.height).toBe(true);
+    await stages.getByRole("link", { name: "Export", exact: true }).press("Enter");
+    await expect(stages.getByRole("link", { name: "Export", exact: true })).toHaveAttribute("aria-current", "location");
+    await portableStage.press("Enter");
+    await expect(backup).toBeFocused();
     await expect(selectedProfile).toHaveAttribute("aria-pressed", "true");
     await expect(revision).toHaveText(original);
     await expect.poll(() => pane.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   }
 
+  await page.setViewportSize({ width: 390, height: 900 });
   const hyperframes = page.getByRole("region", { name: "HyperFrames editable source" });
   const destination = hyperframes.getByLabel("Full destination path ending in index.html", { exact: true });
   const inspect = hyperframes.getByRole("button", { name: "Inspect saved HyperFrames source", exact: true });
