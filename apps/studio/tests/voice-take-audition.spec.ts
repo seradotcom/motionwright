@@ -151,6 +151,46 @@ test("play a bounded original PCM window from a long measured take without switc
   await expect(revision).toHaveText(before);
 });
 
+test("seeking a decoded voice sample keeps the outgoing scene at a fractionally later cut", async ({ page }) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const project = boot.project;
+  const trackId = "11111111-1111-4111-8111-111111111111";
+  const assetId = "33333333-3333-4333-8333-333333333333";
+  const wav = originalWav(8000, 1, 900);
+  const digest = createHash("sha256").update(Buffer.from(wav)).digest("hex");
+  project.assets.push({ id: assetId, name: "Synthetic sample clock.wav", media_type: "audio/wav",
+    content_sha256: digest, source_revision: null });
+  project.audio = { ...project.audio, active_voice_track_id: trackId, cues: [], transcript: [], voice_tracks: [{
+    id: trackId, asset_id: assetId, label: "Synthetic sample clock", sample_rate_hz: 8000, channels: 1,
+    measured_duration: { num: "1", den: "1" }, source_sha256: digest, loudness_lufs: null, true_peak_dbfs: null,
+  }] };
+  const cut = { num: "18014398509481985", den: "36028797018963968" };
+  expect(Number(cut.num) / Number(cut.den)).toBe(0.5);
+  project.scenes[0].duration = cut;
+  project.scenes[0].beats = [];
+  project.scenes[1].start = cut;
+  await attachVoiceFixture(page, boot, [wav], [trackId]);
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Audio").click();
+  await button("Listen to an original voice take").click();
+  await page.getByRole("checkbox", { name: "Confirm original take listening rights" }).check();
+  await button("Load original take for playback").click();
+  await button("Review active take on project timeline").click();
+  await button("Timeline").click();
+  const player = page.getByLabel("Timeline audio playback", { exact: true });
+  await expect.poll(() => player.evaluate(node => (node as HTMLAudioElement).duration)).toBe(1);
+  const scene = page.locator(".preview-stage .frame-meta span").first();
+  const revision = page.locator(".command-bar .revision-chip"), before = await revision.innerText();
+  await player.evaluate(node => { (node as HTMLAudioElement).currentTime = .5; });
+  await expect(page.locator(".timeline-header .timecode")).toHaveText("00:00:15");
+  await expect(scene).toHaveText(project.scenes[0].name);
+  await player.evaluate(node => { (node as HTMLAudioElement).currentTime = 4001 / 8000; });
+  await expect(scene).toHaveText(project.scenes[1].name);
+  await expect(revision).toHaveText(before);
+});
+
 test("editable A/B studies use one verified voice and no samples outside their shared scene",async({page})=>{
   const boot=structuredClone(fixtureBootstrap);boot.native_sdk.mode="tauri";
   const project=boot.project,scene=project.scenes[0],donor=project.branch_workspaces.find(row=>row.branch_id!==project.active_branch)!;

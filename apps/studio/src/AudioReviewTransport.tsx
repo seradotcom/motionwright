@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Project } from "./types";
+import { seconds, type Project, type RationalTime } from "./types";
 import { audioMediaToProject, audioReviewScope, buildAudioReviewClock, projectToAudioMedia,
   type AudioReviewClock, type AudioReviewRequest } from "./audioReviewClock";
 import { useLocalAudioElement } from "./audioReviewPlayback";
@@ -7,7 +7,9 @@ import { sliceVoiceReviewWav } from "./voiceAudition";
 import "./audio-review.css";
 
 type Props = { project: Project; request: AudioReviewRequest; playhead: number; editorialPlaying: boolean;
-  editorialSeekSequence: number; onSeek: (seconds: number, origin?: "native-audio") => void; onClose: () => void };
+  editorialSeekSequence: number;
+  onSeek: (seconds: number, origin: "editorial" | "native-audio", at: RationalTime) => void;
+  onClose: () => void };
 export default function AudioReviewTransport(props: Props) {
   const inspection = useMemo(() => {
     try {
@@ -35,7 +37,7 @@ function MappedAudioReview({
   const [ready, setReady] = useState(false), readyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const frame = useRef<number | null>(null), lastEmitted = useRef<number | null>(null);
+  const frame = useRef<number | null>(null), lastEmitted = useRef<RationalTime | null>(null);
   const suppressPauseSample = useRef(false), editorSeek = useRef<number | null>(null);
   const live = useRef({ playhead, onSeek, clock }); live.current = { playhead, onSeek, clock };
   const inside = projectToAudioMedia(clock, playhead) !== null;
@@ -48,9 +50,10 @@ function MappedAudioReview({
       element.pause(); stopFrame(); setError("The media clock is outside the saved audio range. Playback stopped.");
       return;
     }
-    if (lastEmitted.current === null || Math.abs(mapped - lastEmitted.current) >= .5 / clock.sampleRate) {
+    const last = lastEmitted.current;
+    if (last?.num !== mapped.num || last.den !== mapped.den) {
       lastEmitted.current = mapped;
-      live.current.onSeek(mapped, "native-audio");
+      live.current.onSeek(seconds(mapped), "native-audio", mapped);
     }
   };
   const tick = () => {
@@ -101,7 +104,7 @@ function MappedAudioReview({
     if (Math.abs(element.currentTime - next) > .5 / clock.sampleRate) {
       editorSeek.current = next; element.currentTime = next;
     }
-    lastEmitted.current = playhead; setNotice(null);
+    lastEmitted.current = null; setNotice(null);
   }, [playhead, editorialPlaying, editorialSeekSequence, clock, ownsPlayback, releasePlayback]);
   const metadata = () => {
     const element = player.element.current;
@@ -114,7 +117,7 @@ function MappedAudioReview({
     }
     readyRef.current = true; setReady(true); setError(null);
     const next = projectToAudioMedia(clock, live.current.playhead);
-    if (next !== null) { editorSeek.current = next; element.currentTime = next; lastEmitted.current = live.current.playhead; }
+    if (next !== null) { editorSeek.current = next; element.currentTime = next; lastEmitted.current = null; }
   };
   return <section className="audio-review-transport" aria-label="Timeline audio review">
     <div className="audio-review-heading">
@@ -142,7 +145,7 @@ function MappedAudioReview({
         onEnded={() => { stopFrame(); if (player.ownsPlayback()) publish(); }}
         onError={() => { readyRef.current = false; setReady(false); stopFrame(); setError("The local decoder could not read this verified WAV."); }}/>
       <button type="button" className="button compact" disabled={!ready || !!error}
-        onClick={() => { const first = audioMediaToProject(clock, 0); if (first !== null) onSeek(first); }}>
+        onClick={() => { const first = audioMediaToProject(clock, 0); if (first !== null) onSeek(seconds(first), "editorial", first); }}>
         Seek reviewed audio start
       </button>
     </div>

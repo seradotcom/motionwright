@@ -150,11 +150,10 @@ export function audioSampleToProject(clock: AudioReviewClock, sample: number): R
   return span ? saved(add(span.projectStart, sub(at, span.outputStart))) : null;
 }
 /** Quantize the observed whole media clock once, never each scene duration. */
-export function audioMediaToProject(clock: AudioReviewClock, seconds: number): number | null {
+export function audioMediaToProject(clock: AudioReviewClock, seconds: number): RationalTime | null {
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > clock.sampleCount / clock.sampleRate + 1 / clock.sampleRate) return null;
   const sample = Math.min(clock.sampleCount, Math.floor(seconds * clock.sampleRate + 1e-7));
-  const at = audioSampleToProject(clock, sample);
-  return at ? Number(at.num) / Number(at.den) : null;
+  return audioSampleToProject(clock, sample);
 }
 /** Source gaps or excluded scenes are explicit, never snapped to a nearby cut. */
 export function projectToAudioMedia(clock: AudioReviewClock, seconds: number): number | null {
