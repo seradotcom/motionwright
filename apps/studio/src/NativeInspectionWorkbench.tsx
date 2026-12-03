@@ -8,7 +8,7 @@ import { useNativeFindingDraft } from "./useNativeFindingDraft";
 import { createNativeReviewRepairDraft } from "./nativeReviewRepair";
 import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
 import type { NativeSampleEvidence } from "./nativeInspection";
-import type { Change, DeliverableProfile, MotionCanvasRenderEvidence, Project, Scene } from "./types";
+import type { Change, DeliverableProfile, MotionCanvasRenderEvidence, Project, RationalTime, Scene } from "./types";
 import { seconds } from "./types";
 
 interface Sample extends NativeSampleEvidence { url:string; }
@@ -49,7 +49,7 @@ function NativeComparison({first,second,mode}:{first:Sample;second:Sample;mode:"
 }
 export default function NativeInspectionWorkbench({project,scene,displayProfile,evidence,commit,busy,onSeek,onOpenRender,onDraftRepair}: {
   project:Project;scene:Scene|null;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null;
-  commit:(change:Change)=>Promise<Project>;busy:boolean;onSeek:(time:number)=>void;onOpenRender:()=>void;
+  commit:(change:Change)=>Promise<Project>;busy:boolean;onSeek:(time:number,at?:RationalTime)=>void;onOpenRender:()=>void;
   onDraftRepair:(draft:NativeReviewRepairDraft)=>void;
 }) {
   const plan=useMemo(()=>planNativeInspection(project,scene,displayProfile,evidence),[project,scene,displayProfile,evidence]);
@@ -104,7 +104,7 @@ export default function NativeInspectionWorkbench({project,scene,displayProfile,
     {!plan?<div className="production-empty"><h3>No current native frame grant</h3><p>Select a scene and matching output profile, then produce a native preview in Deliver. Changed revisions, expired grants, different profiles and oversized decode requests are refused.</p><button className="secondary-button" onClick={onOpenRender}>Open Deliver and render preview</button></div>:<>
       <div className="production-button-row"><button className="primary-button" disabled={busy || loading} onClick={inspect}><RefreshCw size={14}/>{loading?"Reading verified native frames…":"Inspect current native frames"}</button><span className="production-help">Up to eight sequential reads · {plan.width} × {plan.height} · source r{plan.revision}</span></div>
       {error && <p className="production-error" role="alert">{error}</p>}
-      <div className="native-inspection-grid">{currentSamples.map((sample,index)=><button key={sample.frameIndex} className={firstIndex===index?"selected":""} onClick={()=>{setFirstIndex(index);onSeek(seconds(sample.timelineTime));}} aria-label={`Inspect native frame ${sample.frameIndex}`}>
+      <div className="native-inspection-grid">{currentSamples.map((sample,index)=><button key={sample.frameIndex} className={firstIndex===index?"selected":""} onClick={()=>{setFirstIndex(index);onSeek(seconds(sample.timelineTime),sample.timelineTime);}} aria-label={`Inspect native frame ${sample.frameIndex}`}>
         <img src={sample.url} alt={`Native frame ${sample.frameIndex}, source r${plan.revision}`} draggable={false}/><span>f{sample.frameIndex} · {seconds(sample.timelineTime).toFixed(3)} s</span><small>SHA-256 {sample.pngSha256.slice(0,12)}…</small></button>)}</div>
       {first && second && <><div className="production-button-row"><label className="production-field"><span>Compare with</span><select value={secondIndex} onChange={e=>setSecondIndex(Number(e.target.value))}>{currentSamples.map((sample,index)=><option key={sample.frameIndex} value={index}>Frame {sample.frameIndex} · {seconds(sample.timelineTime).toFixed(3)} s</option>)}</select></label><label className="production-field"><span>Inspection mode</span><select value={mode} onChange={e=>setMode(e.target.value as "onion"|"difference")}><option value="onion">50% onion overlay</option><option value="difference">Channel difference</option></select></label></div>
         <NativeComparison first={first} second={second} mode={mode}/><p className="production-help">Comparison uses downsampled, color-managed browser thumbnails. Source PNG digests are preserved; zero thumbnail difference is not an assertion of full-resolution equivalence.</p>

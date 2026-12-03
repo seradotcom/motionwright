@@ -177,7 +177,54 @@ test("finding input without a current native grant stays editable across App nav
 test("six retained finding fields become one real source-anchored review and survive full SQLite reopening",async({page},info)=>{
   const service=await setup(info),boot=await nativeFindingFixture(service),native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
   try{await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
-    await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);const object=await page.getByRole("combobox",{name:"Affected object",exact:true}).inputValue();
+    await inspectSyntheticNative(page,scene.id);
+    const original = page.getByRole("button", { name: /^Inspect native frame / }).nth(1);
+    const frame = Number((await original.getAttribute("aria-label"))?.match(/Inspect native frame (\d+)/)?.[1]);
+    expect(frame).toBeGreaterThan(0);
+    const expectedTime = (frame / 30).toFixed(3) + " s";
+    await original.click();
+    await button(page, "Use current frame for this finding").click();
+    await page.keyboard.press("ArrowRight");
+    const repairNode = scene.nodes.find(node => node.kind === "text" && node.text);
+    if (!repairNode?.text) throw new Error("Synthetic repair fixture needs its visible text object.");
+    await author(page, repairNode.id);
+    await button(page, "Draft scoped repair").click();
+    await expect(page.locator(".production-transport .mono")).toHaveText(expectedTime);
+
+    const replacement = "Synthetic scoped review candidate";
+    const nativeBeforePreview = native.calls.length;
+    const writesBeforePreview = applies(service).length;
+    const grantsBeforePreview = grants(service).length;
+    await page.getByLabel("Patch replacement text", { exact: true }).fill(replacement);
+    await button(page, "Add to proposal").click();
+    await button(page, "Preview scoped changes").click();
+    await expect(page.getByText("Editorial diff prepared", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Before scoped changes", { exact: true })).toContainText(repairNode.text);
+    await expect(page.getByLabel("After scoped changes", { exact: true })).toContainText(replacement);
+    await expect(page.locator(".production-transport .mono")).toHaveText(expectedTime);
+    expect(await service.project(boot.id)).toEqual(initial);
+    expect(await service.history(initial.id, initial.revision)).toEqual([]);
+    expect(native.calls).toHaveLength(nativeBeforePreview);
+    expect(applies(service)).toHaveLength(writesBeforePreview);
+    expect(grants(service)).toHaveLength(grantsBeforePreview);
+
+    await page.getByLabel("Comparison playhead", { exact: true }).press("ArrowRight");
+    await page.reload();
+    await button(page, "Production").click();
+    await button(page, "Scoped changes").click();
+    await expect(page.getByRole("region", { name: "Proposed edits", exact: true })).toContainText(repairNode.name);
+    await expect(page.locator(".production-transport .mono")).toHaveText(expectedTime);
+    const rationale = page.getByLabel("Patch rationale", { exact: true });
+    await expect(rationale).toHaveValue(/Motion Canvas.*synthetic-finding-only/);
+    await expect(button(page, "Apply as one revision")).toBeDisabled();
+    await button(page, "Discard proposal").click();
+    await expect(page.getByRole("region", { name: "Proposed edits", exact: true })).toContainText("No edits queued");
+    expect(await service.project(boot.id)).toEqual(initial);
+    expect(await service.history(initial.id, initial.revision)).toEqual([]);
+
+    await inspectSyntheticNative(page,scene.id);
+    await button(page, "Use current frame for this finding").click();
+    await author(page,scene.nodes[0]?.id??null);const object=await page.getByRole("combobox",{name:"Affected object",exact:true}).inputValue();
     await button(page,"Timeline").click();await open(page,scene.id);await rawPreserved(page);await page.reload();await open(page,scene.id);await rawPreserved(page);
     await expect(button(page,"Record source-anchored review")).toBeDisabled();const writes=applies(service).length,permissions=grants(service).length;
     await inspectSyntheticNative(page,scene.id);await rawPreserved(page);await expect(page.getByRole("combobox",{name:"Affected object",exact:true})).toHaveValue(object);

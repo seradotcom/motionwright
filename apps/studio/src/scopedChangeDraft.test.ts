@@ -674,8 +674,14 @@ describe("untrusted session draft decoding", () => {
       generation: project.generation, revision: project.revision, sceneId: scene.id,
       profileId: project.deliverables[0].id, frameIndex: 3, frameSha256: "b".repeat(64),
       targetNodeId: scene.nodes[0].id, editKind: "text", rationale: "Manual source observation", ...authority,
+      timelineTime: { num: "1001", den: "30000" },
+      render: { provider: "driver:motion-canvas", segment_id: "segment-0", manifest_sha256: "c".repeat(64) },
     };
     const decoded = decodeScopedDraft(JSON.stringify(injected), draft.scope);
+    expect(decoded.nativeSource?.timelineTime).toEqual({ num: "1001", den: "30000" });
+    expect(decoded.nativeSource?.render).toEqual(injected.nativeSource.render);
+    injected.nativeSource.timelineTime = { num: "1001", den: "0" };
+    expect(() => decodeScopedDraft(JSON.stringify(injected), draft.scope)).toThrow("unsupported shape");
     expect(decoded.edits).toEqual(draft.edits);
     expect(decoded.nativeSource?.frameSha256).toBe("b".repeat(64));
     const raw = encodeScopedDraft(decoded);

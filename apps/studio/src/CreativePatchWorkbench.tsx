@@ -21,7 +21,7 @@ import {
   scopedReviewKey, selectDraftNode, unqueuedInputCount, updateDraftTransformInput,
 } from "./scopedChangeDraft";
 import type { DraftEdit, ReviewedScopedChange, ScopedChangeDraft } from "./scopedChangeDraft";
-import type { CanvasNode, Change, DeliverableProfile, Project, Scene } from "./types";
+import type { CanvasNode, Change, DeliverableProfile, Project, RationalTime, Scene } from "./types";
 import { seconds } from "./types";
 
 type Preview = Awaited<ReturnType<typeof previewCreativePatch>>;
@@ -32,7 +32,7 @@ interface Props {
   commit: (change: Change) => Promise<void>;
   busy: boolean;
   playhead: number;
-  onSeek: (time: number) => void;
+  onSeek: (time: number, at?: RationalTime) => void;
   displayProfile: DeliverableProfile | null;
   repairDraft: NativeReviewRepairDraft | null;
   onDismissRepair: () => void;
@@ -76,6 +76,18 @@ function ScopedEditor({ project, scene, commit, busy, playhead, onSeek, displayP
   const submitted = useRef<Review | null>(null);
   const nativeSource = draft.nativeSource;
   const sourceStale = nativeSource !== null && !nativeRepairDraftIsCurrent(project, scene, nativeSource, displayProfile?.id ?? null);
+  const reviewFrame = nativeSource?.timelineTime;
+  const enteredFrame = useRef<string | null>(null);
+  useEffect(() => {
+    if (!reviewFrame || !nativeSource) {
+      enteredFrame.current = null;
+      return;
+    }
+    const sourceKey = JSON.stringify([nativeSource.revision, nativeSource.frameIndex, nativeSource.frameSha256, reviewFrame, nativeSource.render]);
+    if (sourceStale || enteredFrame.current === sourceKey) return;
+    enteredFrame.current = sourceKey;
+    onSeek(seconds(reviewFrame), reviewFrame);
+  }, [nativeSource, onSeek, reviewFrame, sourceStale]);
   const recipeStale = draft.recipeSource !== undefined && draft.recipeSource.revision !== project.revision;
   const draftStale = draft.baseRevision !== project.revision || sourceStale || recipeStale;
   const key = scopedReviewKey(project, scene, draft, undoTarget) + JSON.stringify(displayProfile?.id ?? null);
@@ -270,7 +282,11 @@ function ScopedEditor({ project, scene, commit, busy, playhead, onSeek, displayP
         <button className="secondary-button" disabled={lockedUi} onClick={onDismissRepair}>Keep this draft</button></div>
     </div>}
     {nativeSource && <div className="production-notice" role="status"><strong>Native frame {nativeSource.frameIndex} · source r{nativeSource.revision} · uncommitted repair</strong>
-      <span>PNG SHA-256 {nativeSource.frameSha256.slice(0, 16)}… (full digest retained in the rationale). This handoff is a manual observation, not source authenticity or a quality PASS. The target object is fixed for this draft; discard it to select another. Enter a replacement, preview the scoped diff, then explicitly commit.</span></div>}
+      <span>PNG SHA-256 {nativeSource.frameSha256.slice(0, 16)}… (full digest retained in the rationale). This handoff is a manual observation, not source authenticity or a quality PASS. The target object is fixed for this draft; discard it to select another. Enter a replacement, preview the scoped diff, then explicitly commit.</span>
+      {nativeSource.render && <span style={{ overflowWrap: "anywhere" }}>Motion Canvas · {nativeSource.render.segment_id} · manifest SHA-256 {nativeSource.render.manifest_sha256}</span>}
+      {reviewFrame && <button type="button" className="secondary-button" disabled={sourceStale || lockedUi}
+        onClick={() => onSeek(seconds(reviewFrame), reviewFrame)}>Jump to sampled frame</button>}
+    </div>}
     <div className="production-notice"><strong>Revision {draft.baseRevision} · one scene · {draft.edits.length} proposed edit{draft.edits.length === 1 ? "" : "s"}</strong>
       <span>Scene and property locks are checked in preview and again by the revisioned service at commit. This view is an editorial comparison, not renderer verification.</span></div>
     <p className="production-help" role="status">Uncommitted inputs are kept in this tab for this project, branch and scene. Restoring a draft always requires a new preview.</p>

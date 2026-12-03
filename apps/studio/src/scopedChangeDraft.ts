@@ -1,6 +1,7 @@
 import type { CreativePatch, ScopedCanvasEdit } from "./creativeProduction";
 import { sameValue } from "./creativeProduction";
-import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
+import { isNativeRepairTime, type NativeReviewRepairDraft } from "./nativeReviewRepair";
+import { isNativeFindingRenderReference } from "./nativeInspection";
 import type { CanvasNode, CanvasTransform, Change, Project, Scene } from "./types";
 import { CANVAS_STYLE_FIELDS, cleanScopedMotion, cleanScopedStyle, parseScopedMotion, parseScopedStyle,
   scopedMotionRows, scopedStyleRaw, validScopedMotion, validScopedMotionRows, validScopedStyle, validScopedStyleRaw } from "./scopedPaintMotion";
@@ -593,7 +594,9 @@ function validNativeSource(value: unknown): value is NativeReviewRepairDraft | n
   return value === null || (record(value) && value.schema === "motionwright.native-review-repair-draft/1" &&
     ["projectId", "generation", "sceneId", "profileId", "targetNodeId", "rationale"].every(key => typeof value[key] === "string") &&
     Number.isSafeInteger(value.revision) && Number(value.revision) >= 0 && Number.isSafeInteger(value.frameIndex) && Number(value.frameIndex) >= 0 &&
-    typeof value.frameSha256 === "string" && /^[a-f0-9]{64}$/.test(value.frameSha256) && ["text", "transform"].includes(String(value.editKind)));
+    typeof value.frameSha256 === "string" && /^[a-f0-9]{64}$/.test(value.frameSha256) && ["text", "transform"].includes(String(value.editKind)) &&
+    (!Object.hasOwn(value, "timelineTime") || isNativeRepairTime(value.timelineTime)) &&
+    (!Object.hasOwn(value, "render") || isNativeFindingRenderReference(value.render)));
 }
 /** Local session backups are untrusted input, never persisted previews or authority. */
 export function decodeScopedDraft(raw: string, scope: string): ScopedChangeDraft {
@@ -631,6 +634,8 @@ export function decodeScopedDraft(raw: string, scope: string): ScopedChangeDraft
       projectId: value.nativeSource.projectId, generation: value.nativeSource.generation, revision: value.nativeSource.revision,
       sceneId: value.nativeSource.sceneId, profileId: value.nativeSource.profileId, frameIndex: value.nativeSource.frameIndex,
       frameSha256: value.nativeSource.frameSha256, targetNodeId: value.nativeSource.targetNodeId,
+      ...(value.nativeSource.timelineTime ? { timelineTime: { ...value.nativeSource.timelineTime } } : {}),
+      ...(value.nativeSource.render ? { render: { ...value.nativeSource.render } } : {}),
       editKind: value.nativeSource.editKind, rationale: value.nativeSource.rationale } : null,
   };
 }

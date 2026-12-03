@@ -140,6 +140,20 @@ describe("native review -> scoped repair handoff is never an automatic project e
     expect(nativeRepairDraftIsCurrent(project,scene,draft,plan.profileId)).toBe(true);
     expect(project).toEqual(before);
   });
+  it("keeps the exact rational sample clock and rejects repair times outside the scene", () => {
+    const { project, scene, plan, sample, finding } = checked();
+    const timelineTime = { num: "1001", den: "30000" };
+    const render = { provider: "driver:motion-canvas" as const, segment_id: "segment-0", manifest_sha256: "a".repeat(64) };
+    plan.samples[0].timelineTime = timelineTime;
+    const draft = createNativeReviewRepairDraft(project, scene, { ...plan, render }, { ...sample, timelineTime }, finding);
+    expect(draft.timelineTime).toEqual(timelineTime);
+    expect(draft.render).toEqual(render);
+    expect(draft.rationale).toContain("manifest SHA-256 " + render.manifest_sha256);
+    expect(nativeRepairDraftIsCurrent(project, scene, draft, plan.profileId)).toBe(true);
+    expect(nativeRepairDraftIsCurrent(project, scene, { ...draft, timelineTime: scene.duration }, plan.profileId)).toBe(false);
+    expect(nativeRepairDraftIsCurrent(project, scene, { ...draft, timelineTime: undefined }, plan.profileId)).toBe(true);
+  });
+
   it("refuses stale project generations, wrong sources and unselected objects",()=>{
     const {project,scene,plan,sample,finding}=checked();
     const create=(p=project,s=scene,selection=sample,note=finding)=>
