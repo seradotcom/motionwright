@@ -180,7 +180,13 @@ test("Two original CAS capture fixtures survive source board authoring, ordered 
     expect(flowScene.nodes.map(node=>node.id)).toEqual(ids);
     expect(flowScene.nodes[5].keyframes.map(key=>key.value)).toEqual([0,0,1]);
 
-    await service.close();await service.start();await page.reload();
+    // Stop the mounted editor from scheduling asset inspections while the
+    // Store closes, then drain the original transport before reopening it.
+    await page.goto("about:blank");
+    expect(await service.project(base.id)).toEqual(flow);
+    await service.close();
+    await service.start();
+    await page.goto("/");
     const projectSearch=page.getByRole("searchbox",{name:"Find in project",exact:true});
     const assets=page.locator(".project-asset-row");
     await expect(button(page,"Preview original capture.png (Initial state)")).toBeVisible();
