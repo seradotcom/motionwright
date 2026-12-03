@@ -30,9 +30,13 @@ def decode_handoff_json(data: bytes) -> object:
         raise HandoffVerificationError(str(error)) from error
 
 
-def item_hash(archive:zipfile.ZipFile,name:str,bound:int)->str:
+def verify_original_member(
+    archive:zipfile.ZipFile,name:str,bound:int,receipt:object,mismatch:str,
+)->None:
     descriptor=archive.getinfo(name)
     check(0<descriptor.file_size<=bound,f"Member {name} exceeds byte budget")
+    check(isinstance(receipt,dict) and type(receipt.get("bytes")) is int
+          and receipt["bytes"]==descriptor.file_size,mismatch)
     check(not stat.S_ISLNK((descriptor.external_attr >>16)&0xffff),
           f"Member {name} cannot be a symbolic link")
     digest=hashlib.sha256()
@@ -43,7 +47,7 @@ def item_hash(archive:zipfile.ZipFile,name:str,bound:int)->str:
             check(total<=bound,f"Member {name} streamed too much")
             digest.update(chunk)
     check(total==descriptor.file_size,f"Member {name} changed size during inspection")
-    return digest.hexdigest()
+    check(digest.hexdigest()==receipt.get("sha256"),mismatch)
 
 def verify_zip(path:Path)->dict:
     check(path.is_file() and not path.is_symlink(),"Candidate handoff must be a regular ZIP")
@@ -71,11 +75,10 @@ def verify_zip(path:Path)->dict:
         master=manifest.get("master_video")
         check(isinstance(project,dict) and isinstance(master,dict),"Missing original source receipts")
         src=project.get("file")
-        check(isinstance(src,dict) and
-              item_hash(archive,"source/motionwright-project.json",32*1024*1024)==src.get("sha256"),
-              "Original Project bytes differ from source receipt")
-        check(item_hash(archive,media,512*1024*1024)==master.get("sha256"),
-              "Media master bytes differ from original receipt")
+        verify_original_member(archive,"source/motionwright-project.json",32*1024*1024,src,
+                               "Original Project bytes differ from source receipt")
+        verify_original_member(archive,media,512*1024*1024,master,
+                               "Media master bytes differ from original receipt")
         original=decode_handoff_json(archive.read("source/motionwright-project.json"))
         check(isinstance(original,dict),"Source Project must be a JSON object")
         check(original.get("id")==project.get("id") and
