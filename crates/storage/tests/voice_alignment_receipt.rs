@@ -265,6 +265,153 @@ fn whole_alignment_commits_once_and_reopens_with_exact_words_cues_and_receipt() 
 }
 
 #[test]
+fn qualified_alignment_survives_presentation_edits_and_reopen_without_a_new_observation() {
+    let mut fixture = Fixture::new("completed");
+    let project_id = fixture.project.id;
+    let stamp = fixture.stamp();
+    fixture
+        .store
+        .apply(
+            project_id,
+            &stamp,
+            "alignment-for-presentation-edits",
+            &Change::ApplyVoiceAlignment {
+                application: fixture.application.clone(),
+            },
+        )
+        .unwrap();
+
+    let admitted = fixture.snapshot();
+    let receipts = fixture.store.production_receipts(project_id, 16).unwrap();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].id, fixture.application.receipt.id);
+    let segment = admitted.project.audio.transcript[0].clone();
+    let cue = admitted.project.audio.cues[0].clone();
+
+    let speaker = Change::UpsertTranscriptSegment {
+        segment: TranscriptSegment {
+            speaker: Some("Reviewed speaker".into()),
+            ..segment.clone()
+        },
+    };
+    assert!(admitted.project.retains_qualified_audio_evidence(&speaker));
+    let edited = fixture
+        .store
+        .apply(
+            project_id,
+            &admitted.project.stamp(),
+            "caption-speaker",
+            &speaker,
+        )
+        .unwrap()
+        .project;
+    let label = Change::UpsertAudioCue {
+        cue: AudioCue {
+            label: "Reviewed cue label".into(),
+            ..cue.clone()
+        },
+    };
+    assert!(edited.retains_qualified_audio_evidence(&label));
+    let renamed = fixture
+        .store
+        .apply(project_id, &edited.stamp(), "aligned-cue-label", &label)
+        .unwrap()
+        .project;
+    assert_eq!(renamed.audio.transcript[0].alignment, segment.alignment);
+    assert_eq!(renamed.audio.cues[0].evidence, cue.evidence);
+    let before_reopen = fixture.snapshot();
+    assert_eq!(before_reopen.events, admitted.events + 2);
+    assert_eq!(before_reopen.receipts, admitted.receipts + 2);
+    assert_eq!(
+        before_reopen.production_receipts,
+        admitted.production_receipts
+    );
+    assert_eq!(
+        fixture.store.production_receipts(project_id, 16).unwrap(),
+        receipts
+    );
+
+    let Fixture {
+        _directory,
+        database,
+        store,
+        ..
+    } = fixture;
+    drop(store);
+    let mut reopened = Store::open(&database).unwrap();
+    let current = reopened.load_project(project_id).unwrap();
+    assert_eq!(current, renamed);
+    assert_eq!(
+        reopened.production_receipts(project_id, 16).unwrap(),
+        receipts
+    );
+
+    let edited_segment = &current.audio.transcript[0];
+    let invalid = Change::UpsertTranscriptSegment {
+        segment: TranscriptSegment {
+            text: "Changed measured text".into(),
+            ..edited_segment.clone()
+        },
+    };
+    assert!(!current.retains_qualified_audio_evidence(&invalid));
+    assert!(matches!(
+        reopened.apply(
+            project_id,
+            &admitted.project.stamp(),
+            "stale-presentation-edit",
+            &speaker
+        ),
+        Err(StorageError::Conflict { .. })
+    ));
+    assert_eq!(reopened.load_project(project_id).unwrap(), current);
+
+    // An ordinary text edit drops the affected timing evidence without
+    // changing the cue clock or touching the other measured words.
+    let changed = reopened
+        .apply(
+            project_id,
+            &current.stamp(),
+            "edited-narration-word",
+            &Change::UpsertTranscriptSegment {
+                segment: TranscriptSegment {
+                    text: "Changed measured text".into(),
+                    alignment: AlignmentEvidence::Unknown,
+                    ..edited_segment.clone()
+                },
+            },
+        )
+        .unwrap()
+        .project;
+    assert_eq!(
+        changed.audio.transcript[0].alignment,
+        AlignmentEvidence::Unknown
+    );
+    assert_eq!(changed.audio.transcript[1..], current.audio.transcript[1..]);
+    let invalidated = &changed.audio.cues[0];
+    assert_eq!(invalidated.evidence, CueEvidence::Unknown);
+    assert_eq!(
+        (
+            invalidated.id,
+            invalidated.at,
+            invalidated.source_segment_id
+        ),
+        (cue.id, cue.at, cue.source_segment_id)
+    );
+    assert_eq!(changed.audio.cues[1..], current.audio.cues[1..]);
+    assert_eq!(
+        reopened.production_receipts(project_id, 16).unwrap(),
+        receipts
+    );
+    drop(reopened);
+    let final_store = Store::open(&database).unwrap();
+    assert_eq!(final_store.load_project(project_id).unwrap(), changed);
+    assert_eq!(
+        final_store.production_receipts(project_id, 16).unwrap(),
+        receipts
+    );
+}
+
+#[test]
 fn invalid_last_cue_cannot_publish_earlier_words_or_cues() {
     let mut fixture = Fixture::new("completed");
     let mut application = fixture.application.clone();
