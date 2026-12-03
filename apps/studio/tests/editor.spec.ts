@@ -71,7 +71,7 @@ test("project heading and revision remain visible in compact editor windows", as
   await expect(inspector).toBeFocused();
   await expect(inspectorPanel).toBeHidden();
 
-  const assistant = header.getByRole("button", { name: "Assistant", exact: true });
+  const assistant = page.getByRole("button", { name: "Assistant for Program", exact: true });
   await assistant.focus();
   await page.keyboard.press("Enter");
   const assistantPanel = page.getByRole("complementary", { name: "Assistant", exact: true });
