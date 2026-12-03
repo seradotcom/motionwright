@@ -143,6 +143,10 @@ test("keyboard focus is visible and workspace navigation remains operable", asyn
   await expect.poll(() => workspaceTools.evaluate(nav => getComputedStyle(nav).flexDirection)).toBe("row");
   await workspaceTools.getByRole("button", { name: "Dependencies", exact: true }).press("Enter");
   await expect(page.getByRole("heading", { name: "Dependencies" })).toBeVisible();
+  await workspaceTools.getByRole("button", { name: "Audio", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Audio", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Voice and transcript", exact: true })).toBeFocused();
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 
   await page.setViewportSize({ width: 1440, height: 900 });
