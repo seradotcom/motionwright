@@ -11,7 +11,7 @@ type OrderDrag = { pointerId: number; sceneId: string; x: number; y: number; ori
 type Lift = { sceneId: string; x: number; y: number; width: number; order: string[]; draggingOverComposer: boolean };
 
 export function useProjectSceneOrder({
-  project, list, selected, editable, desktop, commit, refresh, composerDrop,
+  project, list, selected, editable, desktop, commit, refresh, composerDrop, onPreview, onDraftChange,
 }: {
   project: Project;
   list: RefObject<HTMLDivElement | null>;
@@ -21,6 +21,8 @@ export function useProjectSceneOrder({
   commit: (project: Project, change: SceneOrderChange, requestId: string) => Promise<Project>;
   refresh: (project: Project) => Promise<Project>;
   composerDrop: (sceneId: string, x: number, y: number, attach: boolean) => boolean;
+  onPreview: (change: SceneOrderChange, origin: HTMLButtonElement) => void;
+  onDraftChange: (change: SceneOrderChange | null) => void;
 }) {
   const scope = timelineSelectionScope(project);
   const saved = useMemo(() => project.scenes.map(scene => scene.id), [project.scenes]);
@@ -128,6 +130,8 @@ export function useProjectSceneOrder({
     setLift(null);
     if (gesture && list.current?.hasPointerCapture(gesture.pointerId)) list.current.releasePointerCapture(gesture.pointerId);
   }, [disabled, reviewSaved, list]);
+
+  useEffect(() => { onDraftChange(draft); }, [draft, onDraftChange]);
 
   function setOrder(next: string[], focused: string) {
     const change = sameSceneOrder(next, saved) ? null : {
@@ -311,7 +315,11 @@ export function useProjectSceneOrder({
           setDraft({ ...draft, expected: narrativeEditingSource(project) });
           setReviewSaved(false);
         }}>Keep draft order</button>}
-      </> : <button type="button" className="button button-primary compact" data-scene-order-next disabled={working || Boolean(blocked)} onClick={save}>Save order</button>}
+      </> : <>
+        <button type="button" className="button button-primary compact" data-scene-order-next disabled={working || Boolean(blocked)} onClick={save}>Save order</button>
+        {complete && <button type="button" className="button compact" data-scene-order-preview-trigger disabled={working}
+          onClick={event => onPreview(draft, event.currentTarget)}>Preview draft in Timeline</button>}
+      </>}
       <button type="button" className="button compact" data-scene-order-next={reviewSaved && !complete || undefined} disabled={working} onClick={discard}>Discard draft</button>
     </>}
     {(issue || blocked || recovery?.error) && <p role="alert">{issue || blocked || recovery?.error}</p>}
