@@ -447,6 +447,21 @@ try {
   await check(programClock).toHaveText("00:00:01");
   await check(savedClock).toHaveText("00:00:01");
   await check(timeline.getByRole("group", { name: "Editorial playback", exact: true })).toHaveCount(0);
+  const programScrub = program.getByRole("slider", { name: "Seek in Program", exact: true });
+  await programScrub.press("ArrowRight");
+  await check(savedClock).toHaveText("00:00:02");
+  const fullscreenEnabled = await page.evaluate(() => document.fullscreenEnabled);
+  console.log("windows-studio-program-fullscreen-enabled=" + fullscreenEnabled);
+  if (fullscreenEnabled) {
+    const fullScreen = button(program, "Full screen Program");
+    await fullScreen.click();
+    const exitFullScreen = button(program, "Exit full screen");
+    await check(exitFullScreen).toBeFocused();
+    await check.poll(() => page.evaluate(() => document.fullscreenElement?.className)).toBe("preview-stage");
+    await exitFullScreen.press("Enter");
+    await check(fullScreen).toBeFocused();
+    await check(programClock).toHaveText("00:00:02");
+  }
   await seekEditorialTime("1.5s");
   const instruction = assistant.getByRole("textbox", { name: "Editing instruction", exact: true });
   const editingScope = assistant.getByRole("combobox", { name: "Editing scope", exact: true });
