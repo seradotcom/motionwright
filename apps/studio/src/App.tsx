@@ -60,6 +60,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PanelRight,
+  Palette,
   Pause,
   Play,
   Plus,
@@ -68,6 +69,7 @@ import {
   SkipForward,
   Search,
   Settings2,
+  Shapes,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -123,7 +125,7 @@ import type { CraftSourceContext } from "./CraftSourceBar";
 import type { CaptureSourceDraft, CaptureSourceDraftUpdate } from "./CaptureSourceWorkbench";
 import type { ProceduralCanvasResume } from "./ProceduralFieldWorkbench";
 import type { StageCanvasResume } from "./ProductStageWorkbench";
-import type { ComponentCanvasResume, ProductionTool, SourceReplacementTarget } from "./ProductionDesignWorkspace";
+import type { ComponentCanvasResume, ProductionTool, ProjectProductionTool, ProjectToolEntry, SourceReplacementTarget } from "./ProductionDesignWorkspace";
 import type { MeasuredReturnView } from "./MeasuredDataWorkbench";
 import type { IdentityMediaReturn } from "./IdentityOriginWorkbench";
 import type { GenerationMediaView } from "./GenerationOutputReview";
@@ -3182,6 +3184,18 @@ export default function App() {
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const activeProductionVisit = productionVisit.current?.scope === deliveryScope ? productionVisit.current : null;
+  const [projectToolEntry, setProjectToolEntry] = useState<ProjectToolEntry | null>(null);
+  useEffect(() => {
+    if (projectToolEntry && (projectToolEntry.scope !== deliveryScope || workspace !== "Production")) {
+      setProjectToolEntry(current => current === projectToolEntry ? null : current);
+    }
+  }, [projectToolEntry, deliveryScope, workspace]);
+  const openProjectTool = (tool: ProjectProductionTool) => {
+    if (!deliveryScope) return;
+    setPlaying(false);
+    setProjectToolEntry({ scope: deliveryScope, tool });
+    setWorkspace("Production");
+  };
   const rememberProductionTool = useCallback((tool: ProductionTool, boardOrigin?: SourceBoardOrigin) => {
     if (deliveryScope) productionVisit.current = { scope: deliveryScope, tool, boardOrigin };
   }, [deliveryScope]);
@@ -4505,6 +4519,8 @@ export default function App() {
             }} />;
       case "Production":
         return <ProductionDesignWorkspace key={deliveryScope} initialTool={activeProductionVisit?.tool} rememberTool={rememberProductionTool}
+          projectToolEntry={projectToolEntry?.scope === deliveryScope ? projectToolEntry : undefined}
+          onProjectToolOpened={entry => setProjectToolEntry(current => current === entry ? null : current)}
           timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest} project={project} scene={selectedScene} commit={commit} commitCamera={commitCamera}
           commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch} sourceServices={{
             saveSource: ingestNativeSource,
@@ -5190,6 +5206,20 @@ export default function App() {
       },
     })),
     {
+      id: "open-project-brand", group: "Navigate", label: "Open Brand & taste",
+      description: "Edit this project's brand rules and creative preferences",
+      keywords: "brand kit policy style guide visual identity",
+      icon: Palette, movesFocus: true, disabled: busy,
+      run: () => openProjectTool("brand"),
+    },
+    {
+      id: "open-craft-library", group: "Navigate", label: "Open Craft library",
+      description: "Browse reusable motion studies and open their source tools",
+      keywords: "inspiration references motion patterns examples",
+      icon: Shapes, movesFocus: true, disabled: busy,
+      run: () => openProjectTool("library"),
+    },
+    {
       id: "find-project", group: "Navigate", label: "Find in project",
       description: "Search saved scenes, files, and branches", keywords: "explorer search rail",
       icon: Search, movesFocus: true,
@@ -5310,7 +5340,7 @@ export default function App() {
             </button>
             <StudioOptions projectTitle={project.title} headingRef={projectTitleRef}
               theme={theme} onAppearance={setTheme} busy={busy} desktopRuntime={boot.native_sdk.mode === "tauri"}
-              onOpenDestination={openSettingsDestination} appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
+              onOpenDestination={openSettingsDestination} onOpenProjectTool={openProjectTool} appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
               const editorOrigin: SavedPagesEditorOrigin = {
                 projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
                 sceneId: selectedSceneId, playhead, canvasNodeId: selectedAssistantNodeId, exactTime: exactPlayhead,
