@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } f
 import { ArrowRight, ChevronDown, Maximize, Minimize } from "lucide-react";
 import type { RationalTime } from "./types";
 import { seconds } from "./types";
-import { exactFramePosition, formatEditorTimecode, projectFrameIndex, type TimecodeMode } from "./timecode";
+import { exactFramePosition, formatEditorTimecode, parseEditorSeekTime, projectFrameIndex, type TimecodeMode } from "./timecode";
 import type { TimelineClockPosition } from "./timelineNavigation";
 
 export type ProgramGuides = {
@@ -273,8 +273,11 @@ export function ProgramScrub({ at, playhead, rate, mode, end, onSeek, onPreview 
   }, [onSeek]);
 
   const seek = (frame: number) => {
-    const exact = { num: (BigInt(frame) * BigInt(rate.den)).toString(), den: rate.num };
-    const position = frame >= last ? end : { value: seconds(exact), at: exact };
+    let position = end;
+    if (frame < last) {
+      const exact = parseEditorSeekTime(frame + "f", rate, mode);
+      position = { value: seconds(exact), at: exact };
+    }
     const active = gesture.current;
     if (!active) {
       onSeek(position.value, position.at);

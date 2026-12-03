@@ -1913,6 +1913,9 @@ kbd {
 .preview-wrap[data-compact-program]:has(.safe-frame:not(.no-picture)) {
   --program-picture-min: 72px;
 }
+[data-editor-desk]:has(> .timeline-expanded) .preview-wrap[data-compact-program]:has(.safe-frame:not(.no-picture)) {
+  --program-picture-min: 90px;
+}
 [data-compact-program] .preview-toolbar { padding: 0 7px; gap: 4px; }
 [data-compact-program] .preview-mode { gap: 4px; }
 [data-compact-program] .preview-title { flex: none; }
