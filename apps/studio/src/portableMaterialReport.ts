@@ -1,4 +1,13 @@
-import type { PortableBundleExport, Project } from "./types";
+import type { PortableBundleExport, Project, RendererKind } from "./types";
+
+export const rendererLabels: Record<RendererKind, string> = {
+  "motion-canvas": "Motion Canvas",
+  mlt: "MLT",
+  blender: "Blender",
+  "manim-community": "Manim Community",
+  remotion: "Remotion",
+  "manim-gl": "ManimGL",
+};
 
 /**
  * Preflight for the existing SQLite/CAS portable project export.

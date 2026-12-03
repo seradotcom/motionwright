@@ -983,6 +983,9 @@ impl Session {
                 if !inspected.migration_notes.is_empty() {
                     response["migration_notes"] = json!(inspected.migration_notes);
                 }
+                if !inspected.required_renderers.is_empty() {
+                    response["required_renderers"] = json!(inspected.required_renderers);
+                }
                 Ok(response)
             }
             "recover_project_bundle_import" => encoded(

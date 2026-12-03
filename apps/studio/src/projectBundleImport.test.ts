@@ -28,6 +28,16 @@ const project = { project_id: projectId, generation, revision: "7" };
 const committed = { operation_id: operationId, project_id: projectId, generation, fingerprint: plan.fingerprint };
 
 describe("portable import continuity and readonly reconciliation", () => {
+  it("accepts a bounded renderer roster from the exact source inspection", () => {
+    const inspected = { ...plan, required_renderers: ["motion-canvas", "manim-community"] };
+    expect(checkedBundlePlan(inspected)).toEqual(inspected);
+    expect(checkedBundlePlan(plan)).toEqual(plan);
+    for (const required_renderers of [
+      ["not-a-renderer"], ["mlt", "mlt"], "motion-canvas", [null],
+    ]) {
+      expect(() => checkedBundlePlan({ ...plan, required_renderers })).toThrow("incomplete or unsupported");
+    }
+  });
 
   it("binds the import grant to the exact inspected fingerprint and path", async () => {
     const path = '/portable/Edición "original".motionwright';

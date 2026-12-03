@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { canonicalRevision, projectionUuid, validProjectionRevision, type ProjectionRevision } from "./projectMutation";
 import { isPortableImportSourceRefusal } from "./projectBundleImportError";
+import { rendererLabels } from "./portableMaterialReport";
 import type { PortableBundlePlan } from "./types";
 
 export const BUNDLE_IMPORT_PREFIX = "motionwright.bundle-import-continuity/1/";
@@ -54,8 +55,15 @@ export function checkedBundlePlan(value: unknown): PortableBundlePlan {
   const keys = ["project_id", "title", "source_generation", "revision", "event_count",
     "blob_count", "total_blob_bytes", "rotates_generation", "fingerprint"];
   const hasNotes = record(value) && Object.hasOwn(value, "migration_notes");
+  const hasRenderers = record(value) && Object.hasOwn(value, "required_renderers");
   if (hasNotes) keys.push("migration_notes");
+  if (hasRenderers) keys.push("required_renderers");
   if (!record(value) || !exact(value, keys)
+    || (hasRenderers && (!Array.isArray(value.required_renderers)
+      || value.required_renderers.length > Object.keys(rendererLabels).length
+      || new Set(value.required_renderers).size !== value.required_renderers.length
+      || !value.required_renderers.every(renderer =>
+        typeof renderer === "string" && Object.hasOwn(rendererLabels, renderer))))
     || (hasNotes && (!Array.isArray(value.migration_notes)
       || value.migration_notes.length === 0 || value.migration_notes.length > 24
       || !value.migration_notes.every(note => typeof note === "string" && note.trim()

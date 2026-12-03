@@ -10,9 +10,18 @@ import {
   type ProjectCreationCopy,
   type ProjectTemplate,
 } from "./projectLibrary";
+import { rendererLabels } from "./portableMaterialReport";
 import type { Project, PortableBundlePlan } from "./types";
 import type { PortableProjectSourceKind } from "./api";
 import "./project-library.css";
+
+export function PortableRendererRequirements({ plan }: { plan: PortableBundlePlan }) {
+  if (!plan.required_renderers?.length) return null;
+  return <p aria-label="Renderers required by the inspected project">
+    <strong>{plan.required_renderers.map(renderer => rendererLabels[renderer]).join(", ")}</strong>
+    {" · Check runtime availability on this machine before rendering. The bundle contains no renderer software."}
+  </p>;
+}
 
 export interface ProjectLibraryDialogProps {
   open: boolean;
@@ -433,6 +442,7 @@ export function ProjectLibraryDialog({
               <p>Migration creates a new local project and never overwrites an existing project. Review what stays in the archive before importing.</p>
               <ul>{bundlePlan.migration_notes.map((note) => <li key={note}>{note}</li>)}</ul>
             </> : <p>Import preserves the project identity and creates a fresh execution generation. An existing project is never overwritten.</p>}
+            <PortableRendererRequirements plan={bundlePlan} />
             <button type="button" className="project-library-button project-library-primary" disabled={busy || unresolvedBundle}
               onClick={() => void bundleOperation("import")}>Import inspected project</button>
           </div>}
