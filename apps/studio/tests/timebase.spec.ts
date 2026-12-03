@@ -81,7 +81,9 @@ test("an authored cue one rational tick before a scene cut selects the outgoing 
       await expect(activeScene).toHaveText("Pixels are brittle");
     }
   }
-  await page.getByRole("button", { name: "Audio", exact: true }).click();
+  await page.getByRole("button", { name: "Cue: Before scene cut", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Open audio cue", exact: true }).click();
+  await expect(page.getByLabel("Cue label " + cues[0].id, { exact: true })).toBeFocused();
   await page.getByRole("button", { name: "Seek to cue Before scene cut", exact: true }).click();
   await expect(page.locator(".timeline-header .timecode")).toHaveText("00:06:29");
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
