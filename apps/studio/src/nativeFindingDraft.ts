@@ -1,8 +1,8 @@
 /** Recoverable native-frame review input. Retained source references and local
  * copies are comparison data; only StudioService grants authorize mutations. */
 import type { Change, DeliverableProfile, Project, ProjectEvent, RationalTime, Scene } from "./types";
-import { addFrameOffset, nativeFindingBody } from "./nativeInspection";
-import type { ManualCreativeFinding, NativeInspectionPlan, NativeSampleEvidence } from "./nativeInspection";
+import { addFrameOffset, isNativeFindingRenderReference, nativeFindingBody } from "./nativeInspection";
+import type { ManualCreativeFinding, NativeFindingRenderReference, NativeInspectionPlan, NativeSampleEvidence } from "./nativeInspection";
 import { sameValue } from "./creativeProduction";
 import { sameProjectRevision } from "./projectMutation";
 import { graphAddTime, graphCompareTime } from "./semanticGraph";
@@ -13,6 +13,7 @@ export interface NativeFindingSource {
   sceneId:string; profileId:string; frameIndex:number; timelineTime:RationalTime;
   /** Present when this frame's interval ends at an earlier scene boundary. */
   clippedEnd?:RationalTime;
+  render?: NativeFindingRenderReference;
   pngSha256:string; width:number; height:number; frameRate:NativeInspectionPlan["frameRate"];
 }
 export interface NativeFindingInput extends ManualCreativeFinding { source:NativeFindingSource|null }
@@ -54,10 +55,11 @@ function clippedEndShape(value:unknown,start:RationalTime,rate:NativeInspectionP
   }
 }
 const sourceShape=(value:unknown):value is NativeFindingSource=>record(value)
-  &&exact(value,["projectId","generation","branchId","revision","sceneId","profileId","frameIndex","timelineTime","pngSha256","width","height","frameRate"],["clippedEnd"])
+  &&exact(value,["projectId","generation","branchId","revision","sceneId","profileId","frameIndex","timelineTime","pngSha256","width","height","frameRate"],["clippedEnd","render"])
   &&[value.projectId,value.generation,value.branchId,value.sceneId,value.profileId].every(uuid)
   &&integer(value.revision)&&integer(value.frameIndex)&&rational(value.timelineTime)&&frameRate(value.frameRate)
   &&(!Object.hasOwn(value,"clippedEnd")||clippedEndShape(value.clippedEnd,value.timelineTime,value.frameRate))
+  &&(!Object.hasOwn(value,"render")||isNativeFindingRenderReference(value.render))
   &&typeof value.pngSha256==="string"&&/^[a-f0-9]{64}$/.test(value.pngSha256)
   &&integer(value.width)&&value.width>0&&integer(value.height)&&value.height>0&&value.width*value.height<=16_777_216;
 export const nativeFindingScope=(project:Project)=>json([project.id,project.generation,project.active_branch,"native-finding"]);
@@ -92,7 +94,8 @@ export function nativeFindingSource(project:Project,scene:Scene|null,profile:Del
   }
   const source={projectId:project.id,generation:project.generation,branchId:project.active_branch,revision:project.revision,
     sceneId:scene.id,profileId:profile.id,frameIndex:sample.frameIndex,timelineTime:clone(sample.timelineTime),pngSha256:sample.pngSha256,
-    width:sample.width,height:sample.height,frameRate:clone(plan.frameRate),...(clippedEnd?{clippedEnd}:{})};
+    width:sample.width,height:sample.height,frameRate:clone(plan.frameRate),...(clippedEnd?{clippedEnd}:{}),
+    ...(plan.render ? { render: clone(plan.render) } : {})};
   if(!sourceShape(source))throw new Error("The inspected native source is malformed.");
   return source;
 }
@@ -142,7 +145,7 @@ function bodyFromInput(input:NativeFindingInput):string {
   // nativeFindingBody consumes only frame/time from samples. Tokens are never
   // reconstructed or used for native access by an author-input recovery file.
   const plan={projectId:source.projectId,generation:source.generation,revision:source.revision,sceneId:source.sceneId,
-    profileId:source.profileId,width:source.width,height:source.height,frameRate:source.frameRate,
+    profileId:source.profileId,width:source.width,height:source.height,frameRate:source.frameRate,render:source.render,
     samples:[{frameIndex:source.frameIndex,timelineTime:source.timelineTime}]} as NativeInspectionPlan;
   return nativeFindingBody(plan,source,finding);
 }

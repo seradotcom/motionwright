@@ -59,7 +59,7 @@ function installSyntheticNativeIpc(service:ScopedChangeService,projectId:string)
       previews.set(token,{project,profileId:profile.id,frameCount:3600,png,sha256});
       return {project_resource:"project:"+project.id,generation:project.generation,revision:project.revision,deliverable_id:profile.id,frame_rate:{num:30,den:1},
         segments:[{segment_id:"synthetic-finding-only",scene_ids:project.scenes.map(scene=>scene.id),frame_count:3600,
-          plan_ref:"synthetic-only",fingerprint:"synthetic-only",job_ref:"synthetic-only",artifact:{},verification:{}}],
+          plan_ref:"synthetic-only",fingerprint:"synthetic-only",job_ref:"synthetic-only",artifact:{manifest_sha256:"a6".repeat(32)},verification:{}}],
         preview:[{token,segment_id:"synthetic-finding-only",scene_ids:project.scenes.map(scene=>scene.id),frame_count:3600}]} as T;
     }
     const preview=previews.get(request.token??"");
@@ -107,6 +107,15 @@ async function finish(page:Page,info:TestInfo,service:ScopedChangeService,final:
 }
 const setup=(info:TestInfo)=>ScopedChangeService.create({databasePath:info.outputPath("service","studio.sqlite3"),desktopInvokeFixture:true});
 const target=(project:Project)=>{const scene=project.scenes.find(value=>value.renderer==="motion-canvas");if(!scene)throw new Error("No actual Motion Canvas fixture scene.");return scene;};
+async function nativeFindingFixture(service: ScopedChangeService): Promise<Project> {
+  const { project } = await service.fixtureBootstrap();
+  const scene = target(project), other = project.scenes.find(candidate => candidate.id !== scene.id);
+  const family = scene.nodes.find(node => node.kind === "text")?.style.font_family;
+  const text = other?.nodes.find(node => node.kind === "text");
+  if (!other || !text || !family) throw new Error("The two-scene finding fixture needs its original text nodes.");
+  return service.apply(project, { type: "update_canvas_style", scene_id: other.id, node_id: text.id,
+    style: { ...text.style, font_family: family } });
+}
 async function open(page:Page,sceneId:string){await button(page,"Production").click();await button(page,"Native inspection").click();await page.getByLabel("Production working scene",{exact:true}).selectOption(sceneId);}
 async function attach(page:Page,service:ScopedChangeService,project:Project){await service.attachFixturePage(page,project.id);await page.goto("/");}
 async function revision(page:Page,value:number){await expect(page.locator(".revision-chip").first()).toHaveText("r"+value);}
@@ -166,7 +175,7 @@ test("finding input without a current native grant stays editable across App nav
   await finish(page,info,service,final,observations,[],primary);
 });
 test("six retained finding fields become one real source-anchored review and survive full SQLite reopening",async({page},info)=>{
-  const service=await setup(info),boot=(await service.fixtureBootstrap()).project,native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
+  const service=await setup(info),boot=await nativeFindingFixture(service),native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
   try{await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
     await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);const object=await page.getByRole("combobox",{name:"Affected object",exact:true}).inputValue();
     await button(page,"Timeline").click();await open(page,scene.id);await rawPreserved(page);await page.reload();await open(page,scene.id);await rawPreserved(page);
@@ -178,12 +187,29 @@ test("six retained finding fields become one real source-anchored review and sur
     authorPayloadUnchanged(final,initial);expect(applies(service)).toHaveLength(writes+1);expect(grants(service)).toHaveLength(permissions+1);await rawPreserved(page);
     await service.close();await service.start();expect(await service.project(final.id)).toEqual(final);
     await page.reload();await open(page,scene.id);await rawPreserved(page);
+    const nativeRequests = native.calls.length;
+    await button(page,"Review").click();
+    const review = page.locator(`[data-review-id="${recorded.review.id}"]`);
+    const reference = review.getByRole("region", { name: "Recorded native frame reference", exact: true });
+    await expect(reference).toContainText("Motion Canvas");
+    await expect(reference).toContainText("synthetic-finding-only");
+    await expect(reference).toContainText("a6".repeat(32));
+    await expect(reference).toContainText(recorded.body.source.png_sha256);
+    await expect(review).toContainText("Review a small move of only the selected object.");
+    await expect(review).toContainText("Severity blocking · confidence uncertain");
+    await expect(review).toContainText("OPEN");
+    await expect(review.getByRole("button", { name: /^Seek to review time: / })).toBeEnabled();
+    expect(recorded.body.source.render).toEqual({
+      provider: "driver:motion-canvas", segment_id: "synthetic-finding-only", manifest_sha256: "a6".repeat(32),
+    });
+    expect(native.calls).toHaveLength(nativeRequests);
+    expect(await service.project(final.id)).toEqual(final);
     observations.recorded=recorded;observations.copies=await copies(page);await page.screenshot({path:info.outputPath("saved-finding-retained.png"),fullPage:true});
   }catch(error){primary={reason:error};try{final=await service.project(boot.id);}catch{/* Finalizer records unavailable oracle. */}}
   observations.syntheticNativeCalls=native.calls;observations.syntheticNativeOrigins=native.origins();await finish(page,info,service,final,observations,[native.restore],primary);
 });
 test("the original real review response preserves later finding input after App navigation",async({page},info)=>{
-  const service=await setup(info),boot=(await service.fixtureBootstrap()).project,native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let held:ReturnType<typeof holdReviewReply>|undefined,final:Project|undefined,primary:Failure|undefined;
+  const service=await setup(info),boot=await nativeFindingFixture(service),native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let held:ReturnType<typeof holdReviewReply>|undefined,final:Project|undefined,primary:Failure|undefined;
   try{await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
     await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);held=holdReviewReply(service,false);
     await button(page,"Record source-anchored review").click();const saved=await originalResponse(held.observed);
@@ -198,7 +224,7 @@ test("the original real review response preserves later finding input after App 
   await finish(page,info,service,final,observations,[async()=>held?.dispose(),native.restore],primary);
 });
 test("a lost real review response remains UNKNOWN through fresh history review before a separate authored save",async({page},info)=>{
-  const service=await setup(info),boot=(await service.fixtureBootstrap()).project,native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let held:ReturnType<typeof holdReviewReply>|undefined,final:Project|undefined,primary:Failure|undefined;
+  const service=await setup(info),boot=await nativeFindingFixture(service),native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let held:ReturnType<typeof holdReviewReply>|undefined,final:Project|undefined,primary:Failure|undefined;
   try{await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);observations.initial=initial;
     await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);held=holdReviewReply(service,true);
     await button(page,"Record source-anchored review").click();const saved=await originalResponse(held.observed);
@@ -220,7 +246,7 @@ test("a lost real review response remains UNKNOWN through fresh history review b
   observations.syntheticNativeCalls=native.calls;observations.syntheticNativeOrigins=native.origins();await finish(page,info,service,final,observations,[async()=>held?.dispose(),native.restore],primary);
 });
 test("a foreign revision and corrupt local bytes cannot silently rebind or dispatch an authored finding",async({page},info)=>{
-  const service=await setup(info),boot=(await service.fixtureBootstrap()).project,native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
+  const service=await setup(info),boot=await nativeFindingFixture(service),native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
   try{await attach(page,service,boot);await saveSceneRecipe(page,boot);const initial=await service.project(boot.id),scene=target(initial);
     await inspectSyntheticNative(page,scene.id);await author(page,scene.nodes[0]?.id??null);
     final=await service.apply(initial,{type:"rename_project",title:initial.title+" observed elsewhere"});const writes=applies(service).length,permissions=grants(service).length;
@@ -236,7 +262,7 @@ test("a foreign revision and corrupt local bytes cannot silently rebind or dispa
   observations.syntheticNativeCalls=native.calls;observations.syntheticNativeOrigins=native.origins();await finish(page,info,service,final,observations,[native.restore],primary);
 });
 for(const kind of ["data","pointer"] as const)test("a silent finding "+kind+" backup failure grants nothing until explicit local recovery",async({page},info)=>{
-  const service=await setup(info),boot=(await service.fixtureBootstrap()).project,native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
+  const service=await setup(info),boot=await nativeFindingFixture(service),native=installSyntheticNativeIpc(service,boot.id),observations:Record<string,unknown>={};let final:Project|undefined,primary:Failure|undefined;
   try{
     await page.addInitScript(fault=>{const original=Storage.prototype.setItem;Object.assign(window,{__FINDING_BACKUP_FAULT__:true});
       Storage.prototype.setItem=function(key:string,value:string){if((window as unknown as {__FINDING_BACKUP_FAULT__:boolean}).__FINDING_BACKUP_FAULT__

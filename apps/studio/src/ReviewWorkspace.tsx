@@ -10,6 +10,7 @@ import { reviewHasWork, reviewProfileAnchor, reviewTimes, useReviewDraft } from 
 import type { Change, CreativeReview, Project, RationalTime, ReviewKind, ReviewStatus, Scene } from "./types";
 import { seconds } from "./types";
 import { graphReviewAnchor } from "./semanticGraph";
+import { readStoredNativeFinding } from "./nativeInspection";
 
 const reviewLabel: Record<ReviewStatus, string> = {
   open: "OPEN", resolved: "RESOLVED", dismissed: "DISMISSED", needs_recheck: "NEEDS RECHECK",
@@ -231,6 +232,7 @@ export default function ReviewWorkspace({
             const branch = project.branches.find((candidate) => candidate.id === review.anchor.branch_id);
             const sameBranch = review.anchor.branch_id === project.active_branch;
             const isHistorical = review.status === "needs_recheck" || !sameBranch;
+            const nativeFinding = readStoredNativeFinding(project.id, review);
             return (
               <article className="critique-copy" key={review.id} data-review-id={review.id}>
                 <div className="section-title-row">
@@ -239,7 +241,25 @@ export default function ReviewWorkspace({
                     {reviewLabel[review.status]}
                   </span>
                 </div>
-                <p>{review.body}</p>
+                {nativeFinding ? <>
+                  <p className="review-history-note">Severity {nativeFinding.severity} · confidence {nativeFinding.confidence}</p>
+                  <p style={{ whiteSpace: "pre-wrap" }}>{nativeFinding.observation}</p>
+                  <p style={{ whiteSpace: "pre-wrap" }}><strong>Constraint</strong> {nativeFinding.violatedConstraint}</p>
+                  <p style={{ whiteSpace: "pre-wrap" }}><strong>Proposed repair</strong> {nativeFinding.proposedRepair}</p>
+                  <section aria-label="Recorded native frame reference">
+                    <p className="review-history-note">
+                      {nativeFinding.render ? "Motion Canvas · " + nativeFinding.render.segment_id + " · " : ""}
+                      Frame {nativeFinding.frameIndex} · one sampled frame
+                      {nativeFinding.nodeId ? " · object " + nativeFinding.nodeId : ""}
+                    </p>
+                    <p className="review-history-note mono" style={{ overflowWrap: "anywhere" }}>
+                      PNG SHA-256 {nativeFinding.pngSha256}
+                    </p>
+                    {nativeFinding.render && <p className="review-history-note mono" style={{ overflowWrap: "anywhere" }}>
+                      Manifest SHA-256 {nativeFinding.render.manifest_sha256}
+                    </p>}
+                  </section>
+                </> : <p>{review.body}</p>}
                 <div className="story-meta">
                   <span>{branch?.name ?? review.anchor.branch_id.slice(0, 8)} · r{review.anchor.revision}</span>
                   <span className="mono">{review.anchor.resource}</span>
