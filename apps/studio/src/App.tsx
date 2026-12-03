@@ -2408,6 +2408,7 @@ export default function App() {
             timelineRequest={timelineEditorRequest}
             onTimelineRequestHandled={consumeTimelineEditorRequest}
             playhead={playhead}
+            exactPlayhead={playing ? null : exactPlayhead}
             onSeek={(value, at) => seekTo(value, "editorial", at)}
           />
         );

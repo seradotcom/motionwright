@@ -75,3 +75,60 @@ test("caption word selection follows editing, shared playback and explicit forma
   await expect(sidecar.getByLabel("Caption style format conflict")).toHaveCount(0);
   await expect(revision).toHaveText("r" + (initialRevision + 2));
 });
+
+test("the transcript marks the same exact cue as Program and keeps unverified timing out of playback", async ({ page }) => {
+  const second = "33333333-3333-4333-8333-333333333333";
+  const unknown = "44444444-4444-4444-8444-444444444444";
+  const stale = "55555555-5555-4555-8555-555555555555";
+  const at = (num: string, den: string = "1") => ({ num, den });
+  const sourceSha = "5f".repeat(32);
+  const segment = (id: string, start: ReturnType<typeof at>, end: ReturnType<typeof at>, text: string) =>
+    ({ id, voice_track_id: voiceId, start, end, text, speaker: null, alignment: { kind: "manual" } });
+  const transcript = [
+    segment(segmentId, at("0"), at("1"), "Outgoing sentence"),
+    segment(second, at("1"), at("3", "2"), "Incoming sentence"),
+    { ...segment(unknown, at("3", "2"), at("7", "4"), "Unverified sentence"), alignment: { kind: "unknown" } },
+    { ...segment(stale, at("7", "4"), at("2"), "Stale sentence"),
+      alignment: { kind: "measured", engine: "Synthetic fixture", source_sha256: "ca".repeat(32), confidence_millis: null } },
+  ];
+  const markers = [
+    { label: "Before transcript boundary", at: at("36028797018963967", "36028797018963968") },
+    { label: "At transcript boundary", at: at("1") },
+    { label: "Unknown transcript position", at: at("13", "8") },
+    { label: "Stale transcript position", at: at("15", "8") },
+  ].map((marker, index) => ({ ...marker, id: "00000000-0000-4000-8000-00000000007" + index }));
+  await page.route("**/src/fixture.ts*", async route => {
+    const response = await route.fetch(), body = await response.text();
+    const setup = {
+      voice_tracks: [{ id: voiceId, asset_id: "00000000-0000-7000-8000-000000000031", label: "Synthetic transcript fixture",
+        sample_rate_hz: 48000, channels: 1, source_sha256: sourceSha, measured_duration: at("2"),
+        loudness_lufs: null, true_peak_dbfs: null }],
+      active_voice_track_id: voiceId, transcript, cues: [],
+    };
+    await route.fulfill({ response, body: body + "\nObject.assign(fixtureProject.audio," + JSON.stringify(setup) + ");"
+      + "\nfixtureProject.audio.voice_tracks[0].asset_id=fixtureProject.assets[0].id;"
+      + "\nfixtureProject.deliverables[0].voice_track_id=" + JSON.stringify(voiceId) + ";"
+      + "\nfixtureProject.markers=" + JSON.stringify(markers) + ";"
+      + "\nfixtureBootstrap.project=structuredClone(fixtureProject);" });
+  });
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const caption = page.getByLabel("Program caption source study", { exact: true });
+  const row = (id: string) => page.locator(".audio-transcript-row").filter({ has: page.getByLabel("Transcript " + id, { exact: true }) });
+  const revision = page.locator(".command-bar .revision-chip"), before = await revision.innerText();
+  for (const [index, marker] of markers.entries()) {
+    const active = index === 0 ? segmentId : index === 1 ? second : null;
+    await button("Marker: " + marker.label).press("Enter");
+    await expect(caption).toHaveAttribute("data-caption-id", active ?? "");
+    await button("Audio").click();
+    for (const item of transcript) {
+      if (item.id === active) await expect(row(item.id)).toHaveAttribute("aria-current", "true");
+      else await expect(row(item.id)).not.toHaveAttribute("aria-current", "true");
+    }
+    if (index >= 2) {
+      await expect(row(transcript[index].id).getByRole("button", { name: /^Seek to nominal transcript at / })).toBeEnabled();
+    }
+    await button("Timeline").click();
+  }
+  await expect(revision).toHaveText(before);
+});

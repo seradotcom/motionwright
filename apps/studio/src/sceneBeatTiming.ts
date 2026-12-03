@@ -105,6 +105,11 @@ export function compareTimelineTime(left: RationalTime, right: RationalTime): nu
   return compare(stored(left), stored(right));
 }
 
+/** Compare a point with an interval's end without storing a derived time. */
+export function compareTimelineIntervalEnd(point: RationalTime, start: RationalTime, duration: RationalTime): number {
+  return compare(stored(point), add(stored(start), stored(duration)));
+}
+
 /** Convert the exact difference once for approximate display/interpolation. */
 export function timelineDeltaSeconds(left: RationalTime, right: RationalTime): number {
   const delta = subtract(stored(left), stored(right));

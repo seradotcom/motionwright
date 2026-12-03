@@ -146,6 +146,28 @@ describe("source-bound caption emphasis", () => {
     expect(sampleProgramCaption(p, scene, 0.3, profile, boundary)?.cue?.id).toBe(writer);
   });
 
+  it.each(["voice duration", "burn-in scene"] as const)("compares caption end to the exact %s boundary", boundary => {
+    const p = source(), scene = p.scenes[0], profile = p.deliverables[0];
+    const end = { num: "1", den: "1" };
+    const beyond = { num: "36028797018963969", den: "36028797018963968" };
+    expect(Number(beyond.num) / Number(beyond.den)).toBe(1);
+    if (boundary === "voice duration") {
+      p.audio.voice_tracks[0].measured_duration = end;
+    } else {
+      scene.start = { num: "1", den: "10" };
+      scene.duration = { num: "9", den: "10" };
+      profile.burn_in_captions = true;
+    }
+    const cue = p.audio.transcript[0];
+    cue.end = end;
+    const at = { num: "1", den: "2" };
+    expect(sampleProgramCaption(p, scene, 0.5, profile, at)?.cue?.id).toBe(cue.id);
+    cue.end = beyond;
+    const sample = sampleProgramCaption(p, scene, 0.5, profile, at);
+    expect(sample?.issue).toContain(boundary === "voice duration" ? "ends after" : "crosses a native scene boundary");
+    expect(sample?.cue).toBeNull();
+  });
+
   it("refuses overlapping, UNKNOWN and stale-source cues rather than choosing a caption", () => {
     const p = source(), scene = p.scenes[0], profile = p.deliverables[0];
     p.audio.transcript.push({ ...p.audio.transcript[0], id: writer });
