@@ -1,5 +1,5 @@
-//! Explicit observation of an acknowledged original job. This route has only
-//! status/result commands; it cannot plan, apply, start, cancel or retry a render.
+//! Explicit checking of an acknowledged original job issues one status request.
+//! Any separate result from an older check is read from retained receipts.
 use super::*;
 use motionwright_domain::Project;
 use motionwright_service::{ProductionReceipt, StudioService};
@@ -322,6 +322,44 @@ fn paired_dispatch(
     Ok(dispatch.clone())
 }
 
+fn require_terminal_status_origin(
+    service: &StudioService,
+    original: &HyperframesOriginalJob,
+    start: &ProductionReceipt,
+    status: &ProductionReceipt,
+    job: &str,
+) -> NativeResult<()> {
+    let wrapper = status.payload.get("result").ok_or_else(uncertain)?;
+    if wrapper.get("provenance_checked").and_then(Value::as_bool) != Some(true)
+        || wrapper
+            .pointer("/execution/dry_run")
+            .and_then(Value::as_bool)
+            != Some(false)
+        || wrapper
+            .pointer("/execution/provenance/source")
+            .and_then(Value::as_str)
+            != Some("driver")
+        || !wrapper
+            .pointer("/execution/provenance/descriptor_sha256")
+            .and_then(Value::as_str)
+            .is_some_and(model::sha_valid)
+        || status.request_sha256 != request_digest(&status.command, &json!({"job_ref":job}))?
+        || status.payload.get("job_ref").and_then(Value::as_str) != Some(job)
+        || receipt_generation(status)? != receipt_generation(start)?
+    {
+        return Err(uncertain());
+    }
+    paired_dispatch(service, original, start, job, true)?;
+    let dispatch = paired_dispatch(service, original, status, job, false)?;
+    if !service
+        .production_receipt_committed_before(original.project.id, start.id, dispatch.id)
+        .map_err(storage_error)?
+    {
+        return Err(uncertain());
+    }
+    Ok(())
+}
+
 /// A successful status from the original render already contains its result.
 /// On the pinned Host, reading a terminal status removes that job entry.
 pub fn read_original_hyperframes_terminal_status(
@@ -369,36 +407,12 @@ pub fn read_original_hyperframes_terminal_status(
         return Ok(None);
     };
     let (source, job, start) = original_start(service, original)?;
-    let wrapper = status.payload.get("result").ok_or_else(uncertain)?;
-    if wrapper.get("provenance_checked").and_then(Value::as_bool) != Some(true)
-        || wrapper
-            .pointer("/execution/dry_run")
-            .and_then(Value::as_bool)
-            != Some(false)
-        || wrapper
-            .pointer("/execution/provenance/source")
-            .and_then(Value::as_str)
-            != Some("driver")
-        || !wrapper
-            .pointer("/execution/provenance/descriptor_sha256")
-            .and_then(Value::as_str)
-            .is_some_and(model::sha_valid)
-        || status.generation != original.project.generation
+    if status.generation != original.project.generation
         || status.revision != original.project.revision
-        || status.request_sha256 != request_digest(&status.command, &json!({"job_ref":job}))?
-        || status.payload.get("job_ref").and_then(Value::as_str) != Some(job.as_str())
-        || receipt_generation(&status)? != receipt_generation(&start)?
     {
         return Err(uncertain());
     }
-    paired_dispatch(service, original, &start, &job, true)?;
-    let dispatch = paired_dispatch(service, original, &status, &job, false)?;
-    if !service
-        .production_receipt_committed_before(original.project.id, start.id, dispatch.id)
-        .map_err(storage_error)?
-    {
-        return Err(uncertain());
-    }
+    require_terminal_status_origin(service, original, &start, &status, &job)?;
     let data = receipt_data(&status)?;
     if data.get("fingerprint").and_then(Value::as_str) != Some(source.fingerprint.as_str()) {
         return Err(uncertain());
@@ -458,31 +472,37 @@ pub fn read_recorded_hyperframes_job_observation(
     {
         return Err(uncertain());
     }
-    let result = if observation.state == HyperframesJobState::Succeeded {
-        Some(completed(
-            service,
-            original,
-            observation.observed_revision,
-            &format!("{prefix}:result"),
-            "driver.hyperframes.render.result",
-            json!({"job_ref":job}),
-        )?)
-    } else {
-        None
-    };
-    let mut terminals = vec![&start, &status];
-    if let Some(result) = &result {
-        terminals.push(result);
-    }
-    require_dispatches(service, original, &job, &terminals)?;
-    let evidence = if let Some(result) = &result {
-        let data = receipt_data(result)?;
-        if receipt_generation(result)? != provider_generation {
-            return Err(uncertain());
+    let evidence = match (observation.state, data.get("receipt")) {
+        (HyperframesJobState::Succeeded, Some(receipt)) if !receipt.is_null() => {
+            require_terminal_status_origin(service, original, &start, &status, &job)?;
+            Some(terminal_evidence(original, source, job, data)?)
         }
-        Some(terminal_evidence(original, source, job, data)?)
-    } else {
-        None
+        (HyperframesJobState::Succeeded, _) => {
+            // The older path recorded the result separately. Use only its
+            // existing receipts when a terminal status omitted the result.
+            let result = completed(
+                service,
+                original,
+                observation.observed_revision,
+                &format!("{prefix}:result"),
+                "driver.hyperframes.render.result",
+                json!({"job_ref":job}),
+            )?;
+            require_dispatches(service, original, &job, &[&start, &status, &result])?;
+            if receipt_generation(&result)? != provider_generation {
+                return Err(uncertain());
+            }
+            Some(terminal_evidence(
+                original,
+                source,
+                job,
+                receipt_data(&result)?,
+            )?)
+        }
+        _ => {
+            require_dispatches(service, original, &job, &[&start, &status])?;
+            None
+        }
     };
     if service
         .production_receipt_watermark(original.project.id)
@@ -497,8 +517,8 @@ pub fn read_recorded_hyperframes_job_observation(
     })
 }
 impl ProductionCoordinator {
-    /// One explicit observation, bounded to one status and (only after success)
-    /// one result read. An unacknowledged start or changed provider stays unknown.
+    /// One explicit status request through the original owner connection.
+    /// The Host can consume the terminal here, so keep its complete receipt.
     pub async fn observe_original_hyperframes_job(
         &self,
         expected: &RevisionStamp,
@@ -533,30 +553,6 @@ impl ProductionCoordinator {
             return Err(uncertain());
         }
         let state = observed_state(data)?;
-        // Validate the retained status provider before asking even for a result.
-        let status = completed(
-            &self.service,
-            original,
-            expected.revision,
-            &format!("{prefix}:status"),
-            "driver.hyperframes.render.status",
-            json!({"job_ref":job}),
-        )?;
-        if receipt_generation(&status)? != provider_generation {
-            return Err(uncertain());
-        }
-        if state == HyperframesJobState::Succeeded {
-            self.execute(
-                original.project.id,
-                expected,
-                &format!("{prefix}:result"),
-                "driver.hyperframes.render.result",
-                json!({"job_ref":job}),
-                false,
-            )
-            .await
-            .map_err(Error::uncertain)?;
-        }
         read_recorded_hyperframes_job_observation(
             &self.service,
             original,
