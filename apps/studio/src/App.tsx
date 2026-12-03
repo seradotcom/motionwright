@@ -25,6 +25,7 @@ import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
+import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantReference } from "./assistantExchange";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import {
@@ -2036,6 +2037,8 @@ function ProjectRail({
   commitOrder,
   refreshOrder,
   composerDrop,
+  previewOrder,
+  onOrderDraftChange,
   ingestAsset,
   onInspectAsset,
   desktopMode,
@@ -2055,6 +2058,8 @@ function ProjectRail({
   commitOrder: (project: Project, change: SceneOrderChange, requestId: string) => Promise<Project>;
   refreshOrder: (project: Project) => Promise<Project>;
   composerDrop: (sceneId: string, x: number, y: number, attach: boolean) => boolean;
+  previewOrder: (change: SceneOrderChange, origin: HTMLButtonElement) => void;
+  onOrderDraftChange: (change: SceneOrderChange | null) => void;
   ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
   onInspectAsset: (assetId: string) => void;
   desktopMode: boolean;
@@ -2128,6 +2133,7 @@ function ProjectRail({
   const sceneOrder = useProjectSceneOrder({
     project, list: sceneList, selected: selectedSceneId, editable: !collapsed && !searchResults.active && !addingScene,
     desktop: desktopMode, commit: commitOrder, refresh: refreshOrder, composerDrop,
+    onPreview: previewOrder, onDraftChange: onOrderDraftChange,
   });
   const listedScenes = useMemo(() => {
     if (searchResults.active) return searchResults.scenes;
@@ -2408,6 +2414,8 @@ export default function App() {
   } | null>(null);
   const [narrationBaseline, setNarrationBaseline] = useState<NarrationReviewBaseline | null>(null);
   const [timelineEditorRequest, setTimelineEditorRequest] = useState<TimelineEditorRequest | null>(null);
+  const [sceneOrderPreview, setSceneOrderPreview] = useState<SceneOrderChange | null>(null);
+  const sceneOrderPreviewOrigin = useRef<HTMLButtonElement | null>(null);
   const [timelineEditorOrigin, setTimelineEditorOrigin] = useState<{
     scope: string; revision: number; destination: Workspace; sceneId: string | null;
     profileId: string | null; mode: TimecodeMode; position: TimelineReturnPosition;
@@ -3122,6 +3130,16 @@ export default function App() {
     setAssistantOpen(true);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const previewSource = sceneOrderPreview?.expected;
+  const activeSceneOrderPreview = sceneOrderPreview && previewSource && workspace === "Timeline" && project?.id === previewSource.project_id
+    && project.generation === previewSource.generation && project.active_branch === previewSource.branch_id
+    && project.revision === previewSource.base_revision ? sceneOrderPreview : null;
+  const updateSceneOrderPreview = useCallback((next: SceneOrderChange | null) => {
+    setSceneOrderPreview(current => current && next && graphSame(current.expected, next.expected) ? next : null);
+  }, []);
+  useEffect(() => {
+    if (sceneOrderPreview && !activeSceneOrderPreview) setSceneOrderPreview(null);
+  }, [sceneOrderPreview, activeSceneOrderPreview]);
   const activeCanvasConcept = workspace === "Narrative" && canvasConceptVisit?.position.scope === deliveryScope ? canvasConceptVisit : null;
   useEffect(() => {
     if (canvasConceptVisit && !activeCanvasConcept) setCanvasConceptVisit(null);
@@ -5368,6 +5386,13 @@ export default function App() {
             keepSceneOrderPosition(original, next);
             return next;
           }}
+          previewOrder={(change, origin) => {
+            sceneOrderPreviewOrigin.current = origin;
+            setPlaying(false);
+            setWorkspace("Timeline");
+            setSceneOrderPreview(change);
+          }}
+          onOrderDraftChange={updateSceneOrderPreview}
           composerDrop={(sceneId, x, y, attach) => {
             const receiver = sceneReferenceReceiver.current;
             const composer = assistantPanel.current?.querySelector(".assistant-composer-frame");
@@ -5522,9 +5547,30 @@ export default function App() {
         project={project} request={audioReviewSession.request} playhead={playhead} editorialPlaying={playing}
         headingRef={audioReviewHeading} playheadMediaClock={playheadMediaClock} onSeek={seekFromMedia}
         onClose={() => { restoreAudioReviewFocus.current = true; setAudioReviewSession(null); }}/>}
+      {activeSceneOrderPreview && <SceneOrderTimelinePreview
+        project={project} draft={activeSceneOrderPreview} selectedSceneId={selectedSceneId}
+        playhead={playhead} exactPlayhead={exactPlayhead} rate={timebaseRate} mode={displayMode}
+        onSelectScene={selectScene}
+        onClose={() => {
+          setSceneOrderPreview(null);
+          requestAnimationFrame(() => {
+            const original = sceneOrderPreviewOrigin.current;
+            const shell = editorShellRef.current;
+            const source = original?.isConnected ? original : shell?.querySelector<HTMLButtonElement>("[data-scene-order-preview-trigger]");
+            const timeline = shell?.querySelector<HTMLHeadingElement>("#studio-timeline h2");
+            const target = source?.getClientRects().length ? source : timeline;
+            target?.focus({ preventScroll: true });
+            target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          });
+        }}
+        onCanvas={selectedScene ? () => {
+          pendingEditorFocus.current = { scope: scopedDraftScope(project, selectedScene), workspace: "Canvas", nodeId: selectedAssistantNodeId };
+          setSceneOrderPreview(null);
+          setWorkspace("Canvas");
+        } : null} />}
       <Timeline
         key={timelineSelectionScope(project)}
-        hidden={optionalTimeline && !optionalTimelineOpen}
+        hidden={Boolean(activeSceneOrderPreview) || (optionalTimeline && !optionalTimelineOpen)}
         assistantReferences={assistantOpen}
         playbackInProgram={workspace === "Timeline" && !activeProposalReview}
         project={project}

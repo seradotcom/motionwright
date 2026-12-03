@@ -213,7 +213,7 @@ test("theme preference persists without mutating the project revision", async ({
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 });
 
-test("scene selection and timeline seeking share one playhead context", async ({ page }) => {
+test("scene selection and timeline seeking share one playhead context", async ({ page }, info) => {
   await page.goto("/");
   const timelineTimecode = page.locator(".timeline-header .timecode");
 
@@ -320,6 +320,33 @@ test("scene selection and timeline seeking share one playhead context", async ({
   await expect(rail.locator("[data-project-scene-id] .tree-name").nth(1)).toHaveText("Semwright acts natively");
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
   await expect(timelineTimecode).toHaveText("00:07:16");
+  const previewOrder = rail.getByRole("button", { name: "Preview draft in Timeline", exact: true });
+  const draftTimeline = page.getByRole("region", { name: "Draft timeline", exact: true });
+  await previewOrder.press("Enter");
+  await expect(draftTimeline.getByRole("heading", { name: "Draft timeline", exact: true })).toBeFocused();
+  await expect(draftTimeline.getByRole("timer", { name: "Draft timecode" })).toHaveText("00:19:16");
+  await expect(page.getByRole("region", { name: "Program preview", exact: true })
+    .getByRole("timer", { name: "Program timecode" })).toHaveText("00:07:16");
+  await expect(page.locator(".revision-chip").first()).toHaveText(revision);
+  await page.setViewportSize({ width: 390, height: 568 });
+  await expect(draftTimeline.getByRole("button", { name: "Show saved cut", exact: true })).toBeInViewport();
+  await expect.poll(() => draftTimeline.evaluate(panel => {
+    const header = panel.querySelector("header")!.getBoundingClientRect();
+    const tracks = panel.querySelector(".scene-order-preview-scroll")!.getBoundingClientRect();
+    return panel.getBoundingClientRect().width <= innerWidth && header.bottom <= tracks.top + 1
+      && [...panel.querySelectorAll("header button")].every(button => button.getBoundingClientRect().bottom <= header.bottom);
+  })).toBe(true);
+  await page.emulateMedia({ forcedColors: "none" });
+  await page.screenshot({ path: info.outputPath("scene-order-draft-timeline-390.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await draftTimeline.getByRole("button", { name: "Show saved cut", exact: true }).press("Enter");
+  await expect(previewOrder).toBeFocused();
+  await expect(timelineTimecode).toHaveText("00:07:16");
+
+  await previewOrder.press("Enter");
+  await draftTimeline.getByRole("button", { name: "Open in Canvas", exact: true }).press("Enter");
+  await expect(draftTimeline).toHaveCount(0);
+  await expect(page.getByLabel("Motion playhead", { exact: true })).toHaveValue("0.533");
   const saveOrder = rail.getByRole("button", { name: "Save order", exact: true });
   expect(await rail.locator('[role="alert"]').allTextContents()).toEqual([]);
   await expect(saveOrder).toBeEnabled();

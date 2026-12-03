@@ -777,6 +777,15 @@ try {
     .toEqual(reordered);
   await check(revision).toHaveText("r" + orderRevision);
   const sceneOrder = projectRail.getByRole("group", { name: "Scene order draft" });
+  const previewOrder = button(sceneOrder, "Preview draft in Timeline");
+  const savedBeforePreview = await savedClock.innerText();
+  await previewOrder.press("Enter");
+  const draftTimeline = page.getByRole("region", { name: "Draft timeline", exact: true });
+  await check(draftTimeline.getByRole("heading", { name: "Draft timeline", exact: true })).toBeFocused();
+  await check(revision).toHaveText("r" + orderRevision);
+  await button(draftTimeline, "Show saved cut").press("Enter");
+  await check(previewOrder).toBeFocused();
+  await check(savedClock).toHaveText(savedBeforePreview);
   await button(sceneOrder, "Save order").press("Enter");
   await check(revision).toHaveText("r" + (orderRevision + 1));
   await check(orderedScene).toBeFocused();
