@@ -401,6 +401,11 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
+.studio-options-project-tools {
+  margin-block-start: 4px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--border-soft);
+}
 .studio-options-panel button:hover:not(:disabled) { background: var(--tool-hover); }
 .studio-options-panel button:disabled { color: var(--disabled-ink); cursor: default; }
 

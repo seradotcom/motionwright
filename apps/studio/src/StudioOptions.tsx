@@ -1,6 +1,7 @@
-import { ArrowUpRight, Check, ChevronDown, FileText, Keyboard, MessageSquare, Moon, Plug, Search, Settings2, ShieldCheck, Sun } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, FileText, Keyboard, MessageSquare, Moon, Palette, Plug, Search, Settings2, Shapes, ShieldCheck, Sun } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { studioShortcuts } from "./studioShortcuts";
+import type { ProjectProductionTool } from "./ProductionDesignWorkspace";
 
 const settingsSections = [
   { id: "appearance", label: "Appearance", keywords: "theme light dark colors", Icon: Sun },
@@ -19,7 +20,7 @@ const appearanceChoices = [
 ] as const;
 
 export default function StudioOptions({
-  projectTitle, headingRef, theme, busy, desktopRuntime, onAppearance, onBrowseSaved, onOpenDestination, appearanceRequest, onAppearanceOpened,
+  projectTitle, headingRef, theme, busy, desktopRuntime, onAppearance, onBrowseSaved, onOpenDestination, onOpenProjectTool, appearanceRequest, onAppearanceOpened,
 }: {
   projectTitle: string;
   headingRef: Ref<HTMLHeadingElement>;
@@ -29,6 +30,7 @@ export default function StudioOptions({
   desktopRuntime: boolean;
   onBrowseSaved?: () => void;
   onOpenDestination: (destination: SettingsDestination) => void;
+  onOpenProjectTool: (tool: ProjectProductionTool) => void;
   appearanceRequest?: { origin: HTMLElement | null } | null;
   onAppearanceOpened?: () => void;
 }) {
@@ -142,6 +144,20 @@ export default function StudioOptions({
       }}>
         <FileText size={16} aria-hidden="true" />Saved pages
       </button>}
+      <div className="studio-options-project-tools" role="group" aria-label="Project tools">
+        <button type="button" disabled={busy} onClick={() => {
+          closeOptions();
+          onOpenProjectTool("brand");
+        }}>
+          <Palette size={16} aria-hidden="true" />Brand &amp; taste
+        </button>
+        <button type="button" disabled={busy} onClick={() => {
+          closeOptions();
+          onOpenProjectTool("library");
+        }}>
+          <Shapes size={16} aria-hidden="true" />Craft library
+        </button>
+      </div>
     </div>
     <dialog ref={dialog} className="studio-settings-dialog" aria-labelledby={settingsId}
       onClose={() => {
