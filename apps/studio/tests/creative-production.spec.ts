@@ -294,14 +294,13 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await body.click();
   await page.getByLabel("Motion playhead", { exact: true }).fill("1.25");
   const assistant = page.getByRole("button", { name: "Assistant", exact: true });
-  const panels = page.getByRole("tablist", { name: "Inspector panels", exact: true });
-  const inspectorTab = panels.getByRole("tab", { name: "Inspector", exact: true });
-  const assistantTab = panels.getByRole("tab", { name: "Assistant", exact: true });
-  await expect(inspectorTab).toHaveAttribute("aria-selected", "true");
-  await inspectorTab.press("ArrowRight");
-  await expect(assistantTab).toBeFocused();
-  await expect(assistantTab).toHaveAttribute("aria-selected", "true");
+  const inspector = page.getByRole("complementary", { name: "Scene inspector", exact: true });
+  await expect(inspector).toBeVisible();
+  await assistant.press("Enter");
   const dock = page.getByRole("complementary", { name: "Assistant", exact: true });
+  await expect(dock).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dock.getByRole("button", { name: "Assistant position", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Close assistant", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
@@ -357,17 +356,17 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await paste.press("Escape");
   await expect(dockFiles).toBeFocused();
   await dock.press("Escape");
-  await expect(inspectorTab).toBeFocused();
-  await expect(inspectorTab).toHaveAttribute("aria-selected", "true");
+  await expect(assistant).toBeFocused();
+  await expect(inspector).toBeVisible();
   await expect(dock).toBeHidden();
-  await page.screenshot({ path: info.outputPath("assistant-return-to-inspector.png") });
-  await inspectorTab.press("ArrowRight");
+  await page.screenshot({ path: info.outputPath("assistant-return-to-editor.png") });
+  await assistant.press("Enter");
   await openPaste(dockFiles);
   await expect(paste).toHaveValue(retainedPaste);
   await files.getByRole("button", { name: "Done", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Close assistant", exact: true }).press("Enter");
-  await expect(inspectorTab).toBeFocused();
-  await inspectorTab.press("ArrowRight");
+  await expect(assistant).toBeFocused();
+  await assistant.press("Enter");
   await openPaste(dockFiles);
   await expect(paste).toHaveValue(retainedPaste);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revisionBeforeDismissal);
@@ -397,7 +396,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await dock.getByRole("button", { name: "Open scoped changes", exact: true }).click();
   await review.getByLabel("Patch rationale").fill("Keep this recovered manual draft.");
   await review.getByRole("button", { name: "Return to editor", exact: true }).click();
-  await expect(inspectorTab).toBeFocused();
+  await expect(assistant).toBeFocused();
   const rawProposal = JSON.stringify(proposal);
   const returnToEditor = review.getByRole("button", { name: "Return to editor", exact: true });
   for (const width of [390, 1440]) {
@@ -405,21 +404,21 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
     if (await page.getByRole("button", { name: "Show inspector", exact: true }).isVisible()) {
       await page.getByRole("button", { name: "Show inspector", exact: true }).click();
     }
-    await inspectorTab.press("ArrowRight");
+    await assistant.press("Enter");
     await openPaste(dockFiles);
     await paste.fill(rawProposal);
     await requestReview.press("Enter");
     await expect(review.getByRole("heading", { name: "Proposal review", exact: true })).toBeFocused();
-    if (width === 390) await expect(inspectorTab).toBeHidden();
+    if (width === 390) await expect(inspector).toBeHidden();
     await returnToEditor.press("Enter");
     await expect(dockFiles).toBeFocused();
-    await expect(assistantTab).toHaveAttribute("aria-selected", "true");
+    await expect(assistant).toHaveAttribute("aria-expanded", "true");
     await openPaste(dockFiles);
     await expect(paste).toHaveValue(rawProposal);
     await paste.press("Escape");
     await expect(dockFiles).toBeFocused();
     await dock.press("Escape");
-    await expect(inspectorTab).toBeFocused();
+    await expect(assistant).toBeFocused();
   }
   await assistant.click();
   await openPaste(dockFiles);
@@ -564,6 +563,70 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(openObject).toBeInViewport();
   await expect(timebase).toHaveValue(priorProfile);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(currentRevision);
+});
+
+test("the Assistant can dock or float without losing its draft", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const program = page.getByRole("region", { name: "Program preview", exact: true });
+  const launcher = program.getByRole("button", { name: "Assistant for Program", exact: true });
+  const shell = page.locator(".app-shell");
+  const move = page.getByRole("button", { name: "Assistant position", exact: true });
+  const instruction = page.getByRole("complementary", { name: "Assistant", exact: true }).getByLabel("Editing instruction");
+  const panel = shell.locator(".editor-grid > .workspace-inspector");
+  const revision = await page.locator(".revision-chip").first().innerText();
+  await expect(page.getByRole("button", { name: "Assistant", exact: true })).toHaveCount(0);
+  await launcher.press("Enter");
+  await expect(shell).toHaveAttribute("data-assistant-placement", "right");
+  await instruction.fill("Keep this draft while moving the panel.");
+  await move.press("Enter");
+  const positions = page.getByRole("group", { name: "Assistant position" });
+  await expect(positions.getByRole("button", { name: "Dock right" })).toHaveAttribute("aria-pressed", "true");
+  await positions.getByRole("button", { name: "Dock left" }).press("Enter");
+  await expect(move).toBeFocused();
+  await expect(shell).toHaveAttribute("data-assistant-placement", "left");
+
+  await page.setViewportSize({ width: 900, height: 720 });
+  const bounds = (await shell.boundingBox())!;
+  const grip = (await move.boundingBox())!;
+  const timeline = (await page.getByRole("region", { name: "Timeline", exact: true }).boundingBox())!;
+  const docked = (await panel.boundingBox())!;
+  expect(Math.abs(docked.x - bounds.x)).toBeLessThan(2);
+  expect(Math.abs(docked.y + docked.height - timeline.y - timeline.height)).toBeLessThan(2);
+  const evidence = program.locator(".preview-evidence");
+  await expect.poll(() => evidence.evaluate(label => label.scrollWidth <= label.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("assistant-docked-left-900.png") });
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width - 20, grip.y + 20, { steps: 10 });
+  await expect(page.locator(".assistant-placement-preview")).toHaveAttribute("data-preview-placement", "right");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(shell).toHaveAttribute("data-assistant-placement", "left");
+  await expect(page.locator(".assistant-placement-preview")).toHaveCount(0);
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width - 20, grip.y + 20, { steps: 10 });
+  await page.mouse.up();
+  await expect(shell).toHaveAttribute("data-assistant-placement", "right");
+
+  await move.press("Enter");
+  await positions.getByRole("button", { name: "Float over editor" }).press("Enter");
+  await expect(shell).toHaveAttribute("data-assistant-placement", "floating");
+  await expect(instruction).toHaveValue("Keep this draft while moving the panel.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(move).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "Assistant", exact: true })).toBeFocused();
+  await expect(instruction).toBeVisible();
+  await expect(instruction).toHaveValue("Keep this draft while moving the panel.");
+  await instruction.press("Escape");
+  await expect(launcher).toBeFocused();
+  await expect(page.locator(".revision-chip").first()).toHaveText(revision);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await launcher.press("Enter");
+  await expect(shell).toHaveAttribute("data-assistant-placement", "floating");
 });
 
 test("dragging a scene or layer adds a reference without editing the cut", async ({page}) => {

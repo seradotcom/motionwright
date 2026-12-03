@@ -1194,10 +1194,11 @@ test("project rail width follows the viewport and survives reopening the editor"
   await dragBy(-72);
   await page.mouse.up();
   await expectWidth(318);
-  await button(page, "Assistant").first().click();
+  const assistant = button(page, "Assistant for Program");
+  await assistant.click();
   await expectWidth(318);
   await expect(page.getByRole("heading", { name: "Program", exact: true })).toBeInViewport();
-  await button(page, "Assistant").first().click();
+  await assistant.click();
   await separator.focus();
   await page.setViewportSize({ width: 1181, height: 900 });
   await expect(separator).toHaveAttribute("aria-valuemax", "390");

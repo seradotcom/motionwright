@@ -126,7 +126,7 @@ import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import type { CombinationCanvasTarget, CombinationNavigation } from "./BranchCombinationEditor";
 import { unavailableBranchCombination, type BranchCombinationCapability } from "./branchCombinationDraft";
 import CanvasWorkspace from "./CanvasWorkspace";
-import AssistantDock, { emptyAssistantComposer, type AssistantComposer } from "./AssistantDock";
+import AssistantDock, { AssistantPlacementControl, assistantPositionStyle, emptyAssistantComposer, readAssistantPosition, rememberAssistantPosition, useAssistantBounds, type AssistantComposer, type AssistantPosition } from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -2579,10 +2579,8 @@ export default function App() {
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const programAssistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
-  const inspectorTab = useRef<HTMLButtonElement>(null);
-  const assistantOrigin = useRef<"command" | "inspector" | "program">("command");
   const assistantPanel = useRef<HTMLElement>(null);
-  const requestedPanelFocus = useRef<"inspector" | "inspector-tab" | "assistant" | "assistant-review-launcher" | "program-assistant" | "change-files-launcher" | null>(null);
+  const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | "assistant-entry" | "change-files-launcher" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
   const changeFilesLauncher = useRef<HTMLElement | null>(null);
   const [changeFilesRequest, setChangeFilesRequest] = useState<{ scope: string; workspace: Workspace } | null>(null);
@@ -2620,22 +2618,27 @@ export default function App() {
       else assistantPanel.current?.focus({ preventScroll: true });
     }
     if (target === "inspector" && inspectorOpen && !assistantOpen) inspectorPanel.current?.focus({ preventScroll: true });
-    if (target === "inspector-tab" && !assistantOpen) {
-      const tab = inspectorOpen ? inspectorTab.current : null;
-      (tab ?? assistantToggle.current)?.focus({ preventScroll: true });
-    }
-    if (target === "program-assistant" && !assistantOpen) {
+    if (target === "assistant-entry" && !assistantOpen) {
       (programAssistantToggle.current ?? assistantToggle.current)?.focus({ preventScroll: true });
     }
     if (target === "change-files-launcher") {
       const launcher = changeFilesLauncher.current;
       const programLauncher = editorShellRef.current?.querySelector<HTMLButtonElement>(".program-change-files");
       const destination = launcher?.isConnected && launcher.getClientRects().length ? launcher
-        : launcher?.classList.contains("program-change-files") ? programLauncher : assistantToggle.current;
+        : launcher?.classList.contains("program-change-files") && programLauncher ? programLauncher
+          : programAssistantToggle.current ?? assistantToggle.current;
       destination?.focus();
     }
   }, [assistantOpen, changeFilesRequest, inspectorOpen, proposalReview, compactProgramAssistant, workspace]);
   const editorShellRef = useRef<HTMLElement>(null);
+  const [assistantPosition, setAssistantPosition] = useState(readAssistantPosition);
+  const movableAssistant = assistantOpen && !compactProgramAssistant;
+  useAssistantBounds(editorShellRef, movableAssistant);
+  const placementControl = movableAssistant ? <AssistantPlacementControl current={assistantPosition}
+    shell={editorShellRef.current} panelRef={assistantPanel} onChange={(position: AssistantPosition) => {
+      setAssistantPosition(position);
+      rememberAssistantPosition(position);
+    }} /> : null;
   useLayoutEffect(() => {
     const destination = paletteDestination.current;
     if (paletteOpen || !destination) return;
@@ -3137,30 +3140,15 @@ export default function App() {
   const describedAssets = useMemo(() => savedAssets ? describeProjectAssets(savedAssets, productionDesign) : [],
     [savedAssets, productionDesign]);
   const workspaceOwnsInspector = workspace === "Production" || workspace === "Media" || workspace === "Jobs";
-  const activateInspectorPanel = (target: "inspector" | "assistant") => {
-    if (target === "inspector") setInspectorOpen(true);
-    else if (!assistantOpen) assistantOrigin.current = "inspector";
-    setAssistantOpen(target === "assistant");
-  };
   const closeAssistantPanel = () => {
-    const origin = assistantOrigin.current;
-    assistantOrigin.current = "command";
-    if (origin === "inspector" && !workspaceOwnsInspector) {
-      requestedPanelFocus.current = "inspector-tab";
-      setInspectorOpen(true);
-    } else if (origin === "program") {
-      requestedPanelFocus.current = "program-assistant";
-    } else {
-      assistantToggle.current?.focus();
-    }
+    requestedPanelFocus.current = "assistant-entry";
     setAssistantOpen(false);
   };
-  const toggleAssistantPanel = (origin: "command" | "program") => {
+  const toggleAssistantPanel = () => {
     if (assistantOpen) {
       closeAssistantPanel();
       return;
     }
-    assistantOrigin.current = origin;
     requestedPanelFocus.current = "assistant";
     setAssistantOpen(true);
   };
@@ -4786,7 +4774,7 @@ export default function App() {
           onNativeSourcesRestored={() => setNativeSourceNavigation(null)}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest}
           assistant={{ buttonRef: programAssistantToggle, expanded: assistantOpen,
-            onToggle: () => toggleAssistantPanel("program") }}
+            onToggle: toggleAssistantPanel }}
           onOpenChangeFiles={selectedScene?.nodes.length ? openChangeFiles : undefined} />;
       case "Jobs":
         return (
@@ -5237,7 +5225,9 @@ export default function App() {
   ];
 
   return (
-    <main className="app-shell" data-workspace={workspace === "Jobs" ? "jobs" : undefined} ref={editorShellRef}>
+    <main className="app-shell" data-workspace={workspace === "Jobs" ? "jobs" : undefined} ref={editorShellRef}
+      data-assistant-placement={movableAssistant ? assistantPosition.placement : undefined}
+      style={movableAssistant ? assistantPositionStyle(assistantPosition) : undefined}>
       <header className="command-bar">
         <div className="command-project">
           <div className="brand">
@@ -5308,12 +5298,13 @@ export default function App() {
               <PanelRight size={16} aria-hidden="true" />
             </button>}
           </div>
-          <button type="button" className={"button compact assistant-toggle" + (assistantOpen ? " active" : "")}
+          {workspace !== "Timeline" && !activeProposalReview && <button type="button"
+            className={"button compact assistant-toggle" + (assistantOpen ? " active" : "")}
             ref={assistantToggle} aria-controls="studio-assistant-panel" aria-expanded={assistantOpen}
-            aria-label="Assistant" title="Assistant" onClick={() => toggleAssistantPanel("command")}>
+            aria-label="Assistant" title="Assistant" onClick={toggleAssistantPanel}>
             <AssistantEntryIcon />
             <span className="assistant-label">Assistant</span>
-          </button>
+          </button>}
           <button type="button" className={"button button-primary workspace-deliver" + (workspace === "Deliver" ? " active" : "")}
             aria-current={workspace === "Deliver" ? "page" : undefined} aria-label="Deliver"
             onClick={() => setWorkspace("Deliver")}>
@@ -5476,7 +5467,7 @@ export default function App() {
               {renderWorkspace()}
             </Suspense>}</div>
         </div>
-        <div className={"workspace-inspector" + (workspaceOwnsInspector ? "" : " has-panel-tabs")}
+        <div className={"workspace-inspector" + (!assistantOpen && !workspaceOwnsInspector ? " has-panel-heading" : "")}
           hidden={!assistantOpen && (workspaceOwnsInspector || !showWorkspaceInspector)}
           onKeyDown={event => {
             if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -5489,37 +5480,15 @@ export default function App() {
               inspectorToggle.current?.focus();
             }
           }}>
-          {!workspaceOwnsInspector && <div className="inspector-tabs">
-            <div role="tablist" aria-label="Inspector panels" onKeyDown={event => {
-              const target = event.key === "Home" ? "inspector" : event.key === "End" ? "assistant"
-                : event.key === "ArrowLeft" || event.key === "ArrowRight" ? assistantOpen ? "inspector" : "assistant" : null;
-              if (!target) return;
-              event.preventDefault();
-              activateInspectorPanel(target);
-              event.currentTarget.querySelector<HTMLButtonElement>("#studio-" + target + "-tab")?.focus();
-            }}>
-              <button type="button" ref={inspectorTab} role="tab" id="studio-inspector-tab" aria-controls="studio-inspector-panel"
-                aria-selected={!assistantOpen} tabIndex={assistantOpen ? -1 : 0}
-                onClick={() => activateInspectorPanel("inspector")}>Inspector</button>
-              <button type="button" className="assistant-entry-tab" role="tab" id="studio-assistant-tab" aria-controls="studio-assistant-panel"
-                aria-selected={assistantOpen} tabIndex={assistantOpen ? 0 : -1}
-                onClick={() => activateInspectorPanel("assistant")}>
-                <AssistantEntryIcon />Assistant
-              </button>
-            </div>
-            {assistantOpen && <IconButton label="Close assistant" onClick={closeAssistantPanel}><X size={15} /></IconButton>}
-          </div>}
-          {!workspaceOwnsInspector && <div id="studio-inspector-panel" className="inspector-surface"
-            role="tabpanel" aria-labelledby="studio-inspector-tab" hidden={assistantOpen}>
+          {!workspaceOwnsInspector && !assistantOpen && <div className="inspector-panel-heading">Inspector</div>}
+          {!workspaceOwnsInspector && <div id="studio-inspector-panel" className="inspector-surface" hidden={assistantOpen}>
             <SceneInspector panelRef={inspectorPanel} project={project} scene={selectedScene} commit={commit} commitScene={commitCamera}
               commitBeat={commitCamera} rate={timebaseRate} mode={displayMode} rendererLabels={rendererLabels} />
           </div>}
-          <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}
-            role={workspaceOwnsInspector ? undefined : "tabpanel"}
-            aria-labelledby={workspaceOwnsInspector ? undefined : "studio-assistant-tab"}>
+          <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}>
             <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
               initialComposer={assistantComposer} onComposerChange={rememberAssistantComposer}
-              showHeader={workspaceOwnsInspector}
+              placementControl={placementControl}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
               onClose={closeAssistantPanel}

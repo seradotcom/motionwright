@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { Ref } from "react";
+import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, ChevronDown, Download, FileUp, Film, Layers, MessageSquareText, Plus, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Download, FileUp, Film, Layers, MessageSquareText, PanelLeft, PanelRight, PanelsTopLeft, Plus, X } from "lucide-react";
 import { assistantReferenceTransferType, createAssistantRequest, MAX_ASSISTANT_EXCHANGE_BYTES, MAX_ASSISTANT_REFERENCES,
   readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -11,7 +11,7 @@ interface Props {
   project: Project;
   open: boolean;
   panelRef?: Ref<HTMLElement>;
-  showHeader?: boolean;
+  placementControl?: ReactNode;
   scene: Scene | null;
   selectedNodeId: string | null;
   playhead: number;
@@ -41,7 +41,7 @@ const assistantPrepareCopy = {
   guidance: "Enter prepares a local request. Shift + Enter adds a line.",
 };
 
-export default function AssistantDock({ project, open, panelRef, showHeader = true, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
+export default function AssistantDock({ project, open, panelRef, placementControl, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
   const [{ intention, requests, references }, setComposer] = useState(initialComposer);
   const addReferenceButton = useRef<HTMLButtonElement>(null);
@@ -251,10 +251,10 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
           </select>
         </label>;
   return <><aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Assistant">
-    {showHeader && <header className="inspector-heading">
-      <h2><MessageSquareText size={14} aria-hidden="true" /> Assistant</h2>
-      <button type="button" className="icon-button" onClick={onClose} aria-label="Close assistant"><X size={14} aria-hidden="true" /></button>
-    </header>}
+    <header className="inspector-heading">
+      {placementControl ?? <h2><MessageSquareText size={14} aria-hidden="true" /> Assistant</h2>}
+      <button type="button" className="icon-button assistant-close" onClick={onClose} aria-label="Close assistant"><X size={16} aria-hidden="true" /></button>
+    </header>
     {!scene ? <p className="inspector-empty">Select a scene to define the editing context.</p> : <div className="assistant-fields">
       <div className="assistant-source">
         <strong>{scene.name}</strong>
@@ -432,4 +432,181 @@ export default function AssistantDock({ project, open, panelRef, showHeader = tr
       </div>
     </dialog>, document.body)}
   </>;
+}
+
+type AssistantPlacement = "left" | "right" | "floating";
+export type AssistantPosition = { placement: AssistantPlacement; x: number; y: number };
+
+const placementKey = "motionwright.assistant.position";
+const defaultPosition: AssistantPosition = { placement: "right", x: 0.5, y: 0.25 };
+const positions = [
+  { value: "left", label: "Dock left", icon: PanelLeft },
+  { value: "right", label: "Dock right", icon: PanelRight },
+  { value: "floating", label: "Float over editor", icon: PanelsTopLeft },
+] as const;
+const clampFraction = (value: number) => Math.max(0, Math.min(1, value));
+
+export function readAssistantPosition(): AssistantPosition {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(placementKey) ?? "null");
+    if (positions.some(({ value: placement }) => placement === value?.placement)
+      && Number.isFinite(value.x) && Number.isFinite(value.y)) {
+      return { placement: value.placement, x: clampFraction(value.x), y: clampFraction(value.y) };
+    }
+  } catch { /* Keep the default if browser storage is unavailable. */ }
+  return defaultPosition;
+}
+
+export function rememberAssistantPosition(position: AssistantPosition) {
+  try { window.localStorage.setItem(placementKey, JSON.stringify(position)); }
+  catch { /* Position still applies for this session. */ }
+}
+
+export function assistantPositionStyle(position: AssistantPosition) {
+  return { "--assistant-x": position.x, "--assistant-y": position.y } as CSSProperties;
+}
+
+export function useAssistantBounds(shellRef: RefObject<HTMLElement | null>, enabled: boolean) {
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    if (!shell || !enabled) return;
+    const sync = () => {
+      const editor = shell.querySelector<HTMLElement>(":scope > .editor-grid");
+      const timeline = shell.querySelector<HTMLElement>(":scope > .timeline-panel:not([hidden])");
+      if (!editor) return;
+      const editorRect = editor.getBoundingClientRect();
+      const bottom = timeline?.getBoundingClientRect().bottom ?? editorRect.bottom;
+      const top = editorRect.top - shell.getBoundingClientRect().top + shell.scrollTop;
+      shell.style.setProperty("--assistant-top", top + "px");
+      shell.style.setProperty("--assistant-room", Math.max(0, bottom - editorRect.top) + "px");
+    };
+    const resize = new ResizeObserver(sync);
+    const observe = () => {
+      resize.disconnect();
+      resize.observe(shell);
+      for (const child of shell.children) {
+        if (!child.classList.contains("assistant-placement-preview")) resize.observe(child);
+      }
+      sync();
+    };
+    const changes = new MutationObserver(records => {
+      if (records.some(record => [...record.addedNodes, ...record.removedNodes]
+        .some(node => !(node instanceof Element && node.classList.contains("assistant-placement-preview"))))) observe();
+    });
+    changes.observe(shell, { childList: true });
+    observe();
+    return () => {
+      resize.disconnect();
+      changes.disconnect();
+      shell.style.removeProperty("--assistant-top");
+      shell.style.removeProperty("--assistant-room");
+    };
+  }, [enabled, shellRef]);
+}
+
+export function AssistantPlacementControl({ current, shell, panelRef, onChange }: {
+  current: AssistantPosition;
+  shell: HTMLElement | null;
+  panelRef: RefObject<HTMLElement | null>;
+  onChange: (position: AssistantPosition) => void;
+}) {
+  const control = useRef<HTMLDivElement>(null);
+  const grip = useRef<HTMLButtonElement>(null);
+  const menu = useId();
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<AssistantPosition | null>(null);
+  useLayoutEffect(() => {
+    const title = control.current;
+    return () => {
+      if (!title?.contains(document.activeElement)) return;
+      queueMicrotask(() => {
+        const panel = panelRef.current;
+        if (document.activeElement === document.body && panel?.getClientRects().length) {
+          panel.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [panelRef]);
+  const end = () => {
+    drag.current = null;
+    setPreview(null);
+  };
+  const closeMenu = () => {
+    setOpen(false);
+    grip.current?.focus({ preventScroll: true });
+  };
+  const destination = (clientX: number, clientY: number): AssistantPosition | null => {
+    const editor = shell?.querySelector<HTMLElement>(":scope > .editor-grid");
+    const panel = grip.current?.closest<HTMLElement>(".workspace-inspector");
+    if (!shell || !editor || !panel) return null;
+    const bounds = shell.getBoundingClientRect();
+    const top = editor.getBoundingClientRect().top;
+    const height = Number.parseFloat(shell.style.getPropertyValue("--assistant-room"));
+    if (!height || clientX < bounds.left || clientX > bounds.right || clientY < top || clientY > top + height) return null;
+    const leftEdge = bounds.left + (current.placement === "left" ? panel.offsetWidth : 0);
+    const rightEdge = bounds.right - (current.placement === "right" ? panel.offsetWidth : 0);
+    const edge = Math.min(96, bounds.width * 0.12);
+    if (clientX <= leftEdge + edge) return { ...current, placement: "left" };
+    if (clientX >= rightEdge - edge) return { ...current, placement: "right" };
+    const floatHeight = Math.min(600, height - 24);
+    return {
+      placement: "floating",
+      x: clampFraction((clientX - bounds.left - panel.offsetWidth / 2 - 12)
+        / Math.max(1, bounds.width - panel.offsetWidth - 24)),
+      y: clampFraction((clientY - top - 28 - 12) / Math.max(1, height - floatHeight - 24)),
+    };
+  };
+  return <div ref={control} className="assistant-placement-control"
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={event => {
+      if (event.key !== "Escape" || (!drag.current && !open)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (drag.current) {
+        const { id } = drag.current;
+        suppressClick.current = true;
+        end();
+        if (grip.current?.hasPointerCapture(id)) grip.current.releasePointerCapture(id);
+      }
+      if (open) closeMenu();
+    }}>
+    <h2><button ref={grip} type="button" className="assistant-placement-title"
+      aria-label="Assistant position" aria-expanded={open} aria-controls={open ? menu : undefined}
+      onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0 || open) return;
+        suppressClick.current = false;
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={event => {
+        if (drag.current?.id !== event.pointerId) return;
+        if (Math.hypot(event.clientX - drag.current.x, event.clientY - drag.current.y) < 7 && !suppressClick.current) return;
+        suppressClick.current = true;
+        setPreview(destination(event.clientX, event.clientY));
+      }}
+      onPointerUp={event => {
+        if (drag.current?.id !== event.pointerId) return;
+        const next = suppressClick.current ? destination(event.clientX, event.clientY) : null;
+        end();
+        if (next) onChange(next);
+      }}
+      onPointerCancel={end} onLostPointerCapture={end}
+      onClick={event => {
+        if (event.detail && suppressClick.current) { suppressClick.current = false; return; }
+        setOpen(value => !value);
+      }}><MessageSquareText size={16} aria-hidden="true" /> <span>Assistant</span> <ChevronDown size={14} aria-hidden="true" /></button></h2>
+    {open && <div id={menu} role="group" aria-label="Assistant position" className="assistant-placement-choices">
+      {positions.map(({ value, label, icon: Icon }) => <button type="button" key={value}
+        aria-pressed={current.placement === value} onClick={() => {
+          onChange({ ...current, placement: value });
+          closeMenu();
+        }}><Icon size={16} aria-hidden="true" />{label}{current.placement === value && <Check size={14} aria-hidden="true" />}</button>)}
+    </div>}
+    {preview && shell && createPortal(<div aria-hidden="true" className="assistant-placement-preview"
+      data-preview-placement={preview.placement} style={assistantPositionStyle(preview)}>
+      {positions.find(({ value }) => value === preview.placement)?.label}
+    </div>, shell)}
+  </div>;
 }
