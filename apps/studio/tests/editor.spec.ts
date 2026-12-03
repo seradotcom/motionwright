@@ -1065,7 +1065,14 @@ test("review point anchors capture the global timeline and seek without making a
 
   await page.locator(".tree-row").filter({ hasText: "Pixels are brittle" }).click();
   await expect(timecode).toHaveText("00:07:00");
-  await review.getByRole("button", { name: "Seek to review time: Check the handoff pacing at this instant" }).click();
+  await page.getByRole("button", { name: "Timeline", exact: true }).press("Enter");
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  const tracks = timeline.getByRole("group", { name: "Timeline navigation surface", exact: true });
+  await timeline.getByRole("button", { name: "Hide timeline", exact: true }).press("Enter");
+  await expect(tracks).toBeHidden();
+  await page.getByRole("button", { name: "Review", exact: true }).press("Enter");
+  await review.getByRole("button", { name: "Jump to time: Check the handoff pacing at this instant" }).press("Enter");
+  await expect(tracks).toBeVisible();
   await expect(timecode).toHaveText("00:18:00");
   await expect(page.locator(".tree-row").filter({ hasText: "Semwright acts natively" })).toHaveClass(/selected/);
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
@@ -1093,7 +1100,7 @@ test("review time ranges are validated and historical anchors do not imply renew
 
   const review = page.locator(".critique-copy").filter({ hasText: "Check the full composite cut" });
   await expect(review).toContainText("21.000s – 22.500s");
-  await review.getByRole("button", { name: "Seek to review time: Check the full composite cut" }).click();
+  await review.getByRole("button", { name: "Jump to time: Check the full composite cut" }).click();
   await expect(timecode).toHaveText("00:21:00");
 
   await review.getByRole("textbox", { name: /Resolution for review/ }).fill("Approved only at the reviewed revision");

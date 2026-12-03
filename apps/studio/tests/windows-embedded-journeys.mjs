@@ -358,9 +358,21 @@ try {
   await check(timeline.locator(".timeline-music-track")).toHaveCount(1);
   await hideEmptyTracks.press("Enter");
   await timelineOptions.press("Enter");
+  const savedClock = timeline.getByTitle("Go to timecode", { exact: true });
+  const timelineTracks = timeline.getByRole("group", { name: "Timeline navigation surface" });
+  const originalTimelineTime = await savedClock.innerText();
+  const foldTimeline = button(timeline, "Hide timeline");
+  const showTimeline = button(timeline, "Show timeline");
+  await foldTimeline.press("Enter");
+  await check(showTimeline).toBeFocused();
+  await check(timelineTracks).toBeHidden();
+  await check(savedClock).toHaveText(originalTimelineTime);
+  await showTimeline.press("Enter");
+  await check(foldTimeline).toBeFocused();
+  await check(timelineTracks).toBeVisible();
+  await check(savedClock).toHaveText(originalTimelineTime);
   console.log("windows-studio-timeline-view=PASS");
 
-  const savedClock = timeline.getByTitle("Go to timecode", { exact: true });
   const clockBeforeFormat = await savedClock.innerText();
   const previewProfile = await timeline.getByLabel("Editor preview timebase", { exact: true }).inputValue();
   expect(previewProfile).not.toBe("");
@@ -778,7 +790,9 @@ try {
   await savedScene.press("Enter");
   await savedChild.getByText("Technical identifiers", { exact: true }).press("Enter");
   await check(identifier).toBeVisible();
-  await button(savedPages, "Open scene in editor").press("Enter");
+  const openSavedScene = button(savedPages, "Open scene in editor");
+  await check(openSavedScene).toBeEnabled();
+  await openSavedScene.press("Enter");
   await check(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
   await check(projectRail.locator(".tree-row.selected")).toContainText("Saved hierarchy");
   await check(revision).toHaveText(hierarchyRevision);

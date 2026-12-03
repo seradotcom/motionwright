@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, PanelBottom, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Change, MarkerChange, Project, RationalTime, RendererKind, SceneTimingChange } from "./types";
@@ -249,6 +249,7 @@ export type TimelineReviewNavigation = { at: RationalTime } | { time: number };
 
 export default function Timeline({
   hidden = false,
+  foldable = false,
   assistantReferences = false,
   project,
   selectedSceneId,
@@ -280,6 +281,7 @@ export default function Timeline({
   onReviewSeekApplied,
 }: {
   hidden?: boolean;
+  foldable?: boolean;
   project: Project;
   selectedSceneId: string | null;
   selectScene: (id: string, seekToStart?: boolean) => void;
@@ -359,6 +361,15 @@ export default function Timeline({
   const heading = useRef<HTMLHeadingElement>(null);
   const [restored, setRestored] = useState<TimelineResumePosition | null>(null);
   const [savedTiming, setSavedTiming] = useState<SavedSceneTiming | null>(null);
+  const [tracksFolded, setTracksFolded] = useState(false);
+  const foldedScroll = useRef<number | null>(null);
+  const returningToTrack = (resume && !("focus" in resume)) || (restored && !("focus" in restored));
+  const folded = foldable && tracksFolded && !returningToTrack && !reviewSeek && !savedTiming;
+  useLayoutEffect(() => {
+    if (!foldable || folded || hidden || foldedScroll.current === null || !body.current) return;
+    body.current.scrollTop = foldedScroll.current;
+    foldedScroll.current = null;
+  }, [foldable, folded, hidden]);
   const focusedSavedClip = useRef<HTMLButtonElement | null>(null);
   const [returnNotice, setReturnNotice] = useState("");
   const [panelHeight, setPanelHeight] = useState(280);
@@ -376,7 +387,7 @@ export default function Timeline({
 
     const measure = () => {
       const editor = shell.querySelector<HTMLElement>(":scope > .editor-grid");
-      if (!editor || !panel.getClientRects().length) return;
+      if (folded || !editor || !panel.getClientRects().length) return;
 
       const editorHeight = editor.getBoundingClientRect().height;
       const minimumEditorHeight = Number.parseFloat(getComputedStyle(editor).minHeight) || 0;
@@ -420,7 +431,7 @@ export default function Timeline({
       layoutChanges.disconnect();
       window.removeEventListener("resize", readViewport);
     };
-  }, []);
+  }, [folded]);
   const compact = viewportWidth <= compactTimelineWidth;
   const maxPanelHeight = Math.max(1, Math.min(MAX_TIMELINE_HEIGHT, availableHeight));
   const minPanelHeight = Math.min(usefulPanelHeight, maxPanelHeight);
@@ -443,8 +454,8 @@ export default function Timeline({
     if (surface?.hasPointerCapture(drag.pointerId)) surface.releasePointerCapture(drag.pointerId);
   }, [setPlayhead]);
   useLayoutEffect(() => {
-    if (hidden) cancelDrag();
-  }, [hidden, cancelDrag]);
+    if (hidden || folded) cancelDrag();
+  }, [hidden, folded, cancelDrag]);
   useEffect(() => {
     if (lastSavedView.current === view) return;
     lastSavedView.current = view;
@@ -457,7 +468,9 @@ export default function Timeline({
   }, [storageKey, view, viewStorage]);
   useEffect(() => {
     if (!area.current) return;
-    const observer = new ResizeObserver(entries => setPixels(entries[0].contentRect.width));
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setPixels(entry.contentRect.width);
+    });
     observer.observe(area.current);
     return () => observer.disconnect();
   }, []);
@@ -477,6 +490,7 @@ export default function Timeline({
   }, [desktopMode, exactPlayhead, playing, selectionIdentity, selectionMissing, selectionStorageKey]);
   useLayoutEffect(() => {
     if (!resume) return;
+    if (!("focus" in resume)) setTracksFolded(false);
     setSelection(resume.selection);
     setView(resume.view);
     setPointsOpen(Boolean(resume.pointList));
@@ -495,7 +509,8 @@ export default function Timeline({
   useLayoutEffect(() => {
     if (!restored) return;
     if ("focus" in restored) {
-      if (body.current) body.current.scrollTop = restored.scrollTop;
+      if (folded) foldedScroll.current = restored.scrollTop;
+      else if (body.current) body.current.scrollTop = restored.scrollTop;
       const clock = panelRef.current?.querySelector<HTMLButtonElement>(".timeline-seek-trigger");
       clock?.focus({ preventScroll: true });
       clock?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -514,9 +529,9 @@ export default function Timeline({
     (row ?? item)?.scrollIntoView({ block: "nearest", inline: "nearest" });
     setReturnNotice(row || item ? "" : "The selected item is unavailable in this Timeline view.");
     setRestored(null);
-  }, [restored]);
+  }, [restored, folded]);
   useLayoutEffect(() => {
-    if (!revealInitialSelection.current || hidden) return;
+    if (!revealInitialSelection.current || hidden || folded) return;
     if (resume || restored || !selection || selectionIdentity !== initialSelection?.target) {
       revealInitialSelection.current = false;
       return;
@@ -543,12 +558,13 @@ export default function Timeline({
     const bottom = Math.min(viewport.bottom, Math.max(window.innerHeight, top + bounds.height + 4));
     if (bounds.bottom > bottom) lanes.scrollTop += Math.ceil(bounds.bottom - bottom + 2);
     else if (bounds.top < top) lanes.scrollTop -= Math.ceil(top - bounds.top + 2);
-  }, [hidden, initialSelection, pixels, restored, resume, selection, selectionIdentity]);
+  }, [hidden, folded, initialSelection, pixels, restored, resume, selection, selectionIdentity]);
   const end = useMemo(() => projectTimelineEnd(project), [project]);
   const duration = end.value;
   const windowRange = timelineWindow(duration, view);
   useLayoutEffect(() => {
     if (!savedTiming) return;
+    setTracksFolded(false);
     if (hidden || savedTiming.scope !== timelineSelectionScope(project)) {
       setSavedTiming(null);
       return;
@@ -660,6 +676,7 @@ export default function Timeline({
   }, [setPlayhead, revealTimelineTime]);
   useLayoutEffect(() => {
     if (!reviewSeek) return;
+    setTracksFolded(false);
     if ("at" in reviewSeek) seekToAddress(reviewSeek.at);
     else revealTimelineTime(reviewSeek.time);
     onReviewSeekApplied?.();
@@ -733,7 +750,7 @@ export default function Timeline({
   const currentPosition = (pointList = pointsOpen): TimelineViewPosition => ({
     selection: selectionIdentity, playhead,
     exactTime: exactPlayhead,
-    view, scrollTop: body.current?.scrollTop ?? 0, pointList,
+    view, scrollTop: folded ? foldedScroll.current ?? 0 : body.current?.scrollTop ?? 0, pointList,
   });
 
   const inspectSelection = (pointListOrigin = false) => {
@@ -745,14 +762,27 @@ export default function Timeline({
   const contextLabel = selection?.label ?? project.scenes.find(scene => scene.id === selectedSceneId)?.name ?? "project";
   const sizeLabel = view.expanded ? timelineCopyEn.compact : timelineCopyEn.expand;
   const shortSizeLabel = view.expanded ? timelineCopyEn.compactShort : timelineCopyEn.expandShort;
+  const foldLabel = folded ? "Show timeline" : "Hide timeline";
+  const toggleTracks = () => {
+    if (!folded) {
+      foldedScroll.current = body.current?.scrollTop ?? 0;
+      setViewOptionsOpen(false);
+      setPointsOpen(false);
+      cancelDrag();
+    }
+    setTracksFolded(!folded);
+  };
 
   return (
     <section id="studio-timeline" hidden={hidden} ref={panelRef} className={"timeline-panel timeline-with-navigation"
-      + (view.expanded ? " timeline-expanded" : "") + (scrollShell ? " timeline-shell-scroll" : "")}
-      aria-label="Timeline" data-scrubbing={scrubbing || undefined} data-playhead-outside={outsidePlayhead ?? undefined} style={{ minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
+      + (folded ? " timeline-folded" : view.expanded ? " timeline-expanded" : "")
+      + (!folded && scrollShell ? " timeline-shell-scroll" : "")}
+      aria-label="Timeline" data-scrubbing={scrubbing || undefined}
+      data-playhead-outside={folded ? undefined : outsidePlayhead ?? undefined}
+      style={folded ? undefined : { minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
       <span className="sr-only timeline-scrub-status" role="status">{scrubbing ? timelineCopyEn.previewing : ""}</span>
-      <TimelineResizeHandle controls={timelineBodyId} height={panelHeight} min={minPanelHeight} max={maxPanelHeight}
-        onResize={height => setView(current => ({ ...current, height }))} />
+      {!folded && <TimelineResizeHandle controls={timelineBodyId} height={panelHeight} min={minPanelHeight} max={maxPanelHeight}
+        onResize={height => setView(current => ({ ...current, height }))} />}
       <div className="timeline-header">
         <h2 className="timeline-title" ref={heading} tabIndex={-1}>
           <Film size={15} aria-hidden="true" />
@@ -762,7 +792,7 @@ export default function Timeline({
           {selection && <span>{selection.kind}</span>}
           <strong title={contextLabel}>{contextLabel}</strong>
         </div>
-        <div className="timeline-timebase" aria-label="Editor timebase controls">
+        <div className="timeline-timebase" hidden={folded} aria-label="Editor timebase controls">
           <label htmlFor="editor-timebase">Preview profile</label>
           <select
             id="editor-timebase"
@@ -794,7 +824,7 @@ export default function Timeline({
           {!playbackInProgram && <EditorPlaybackControls playing={playing} stepFrame={stepFrame} togglePlayback={togglePlayback} />}
           <button
             type="button"
-            className="button compact"
+            className="button compact timeline-add-marker" hidden={folded}
             onClick={() => commit({
               type: "add_marker",
               at: exactPlayhead ?? timelineMarkerTime(playhead, rate),
@@ -805,11 +835,17 @@ export default function Timeline({
           </button>
           <TimelineSeekField key={rate.num + "/" + rate.den + "/" + mode}
             playhead={playhead} exactPlayhead={exactPlayhead} duration={duration} endTime={end.at} rate={rate} mode={mode}
-            outside={outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead}
+            outside={folded ? null : outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead}
             onOpenOutputFormat={onOpenOutputFormat ? () => onOpenOutputFormat(currentPosition()) : undefined} />
+          {foldable && <button type="button" className="button compact timeline-fold-toggle"
+            aria-controls={timelineBodyId} aria-expanded={!folded} onClick={toggleTracks}
+            aria-label={foldLabel} title={foldLabel}>
+            <PanelBottom size={15} aria-hidden="true" />
+            {folded && <span>{foldLabel}</span>}
+          </button>}
         </div>
       </div>
-      <div className="timeline-navigation" aria-label="Timeline view controls">
+      <div className="timeline-navigation" hidden={folded} aria-label="Timeline view controls">
         <div className="timeline-tool-group timeline-view-primary" role="group" aria-label="Timeline layout">
           <button type="button" className="button compact" aria-label={timelineCopyEn.fit}
             onClick={() => setView(current => ({ ...current, zoom: 1, start: 0 }))}>
@@ -921,7 +957,7 @@ export default function Timeline({
         </div>
         {(returnNotice || viewWarning || extras.issues.length > 0) && <span className="timeline-view-warning" role="status">{returnNotice || viewWarning || extras.issues.join(", ")}</span>}
       </div>
-      <div id={timelineBodyId} className="timeline-body" ref={body}>
+      <div id={timelineBodyId} className="timeline-body" ref={body} hidden={folded}>
         <div className="track-labels" style={rows} aria-hidden="true">
           <div className="ruler-label">time</div>
           <div>Scenes</div>

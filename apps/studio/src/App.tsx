@@ -5588,6 +5588,7 @@ export default function App() {
         hidden={Boolean(activeSceneOrderPreview) || (optionalTimeline && !optionalTimelineOpen)}
         assistantReferences={assistantOpen}
         playbackInProgram={workspace === "Timeline" && !activeProposalReview}
+        foldable={workspace === "Timeline" && !activeProposalReview}
         project={project}
         selectedSceneId={selectedSceneId}
         selectScene={selectScene}

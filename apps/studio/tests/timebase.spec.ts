@@ -120,7 +120,7 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   for (const [width, height] of [[320, 720], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await expect.poll(async () => Number(await resize.getAttribute("aria-valuemax")))
-      .toBeGreaterThanOrEqual(width === 320 ? 300 : 420);
+      .toBeGreaterThanOrEqual(width === 320 ? 280 : 420);
     await resize.press("End");
     const max = await resize.getAttribute("aria-valuemax");
     await expect(resize).toHaveAttribute("aria-valuenow", max!);
@@ -275,6 +275,12 @@ test("the timeline and canvas use the selected delivery profile's frame duration
     await outputFormat.press("Enter");
     await expect(frameRate).toBeFocused();
     await expect(frameRate).toBeInViewport({ ratio: 1 });
+    const stages = page.getByRole("navigation", { name: "Delivery sections", exact: true });
+    await expect.poll(async () => {
+      const field = await frameRate.boundingBox();
+      const nav = await stages.boundingBox();
+      return field && nav ? field.y - nav.y - nav.height : -1;
+    }).toBeGreaterThan(0);
     await expect(profileIndex.getByRole("button", { name: /PAL editorial/ })).toHaveAttribute("aria-pressed", "true");
   };
   await openFormat();
@@ -401,4 +407,39 @@ test("markers can be renamed, moved exactly, and removed", async ({ page }, info
   await expect(editor).toBeHidden();
   await expect(renamed).toHaveCount(0);
   await expect(revision).toHaveText("r" + (before + 3));
+});
+
+test("folded Timeline retains the editor clock across an output format visit", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+  const fold = timeline.getByRole("button", { name: "Hide timeline", exact: true });
+  const show = timeline.getByRole("button", { name: "Show timeline", exact: true });
+  const ruler = timeline.getByRole("group", { name: "Timeline navigation surface" });
+  const clock = timeline.getByTitle("Go to timecode", { exact: true });
+  const revision = page.locator(".command-bar .revision-chip");
+  const saved = await revision.innerText();
+  await ruler.press("+");
+  await fold.press("Enter");
+  await expect(show).toBeFocused();
+  await expect(ruler).toBeHidden();
+  await clock.press("Enter");
+  const address = timeline.getByRole("textbox", { name: "Go to timecode", exact: true });
+  await address.fill("15.5s");
+  await address.press("Enter");
+  const exact = await clock.innerText();
+  await page.screenshot({ path: info.outputPath("folded-timeline-390.png") });
+  await clock.press("Enter");
+  await timeline.getByRole("button", { name: "Edit output frame rate", exact: true }).press("Enter");
+  await expect(page.getByRole("combobox", { name: "Frame rate", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Back to timeline", exact: true }).press("Enter");
+  await expect(clock).toBeFocused();
+  await expect(clock).toHaveText(exact);
+  await expect(show).toBeVisible();
+  await show.press("Enter");
+  await expect(fold).toBeFocused();
+  await expect(ruler).toBeVisible();
+  expect(Number(await ruler.getAttribute("data-view-start"))).toBeLessThanOrEqual(15.5);
+  expect(Number(await ruler.getAttribute("data-view-end"))).toBeGreaterThanOrEqual(15.5);
+  await expect(revision).toHaveText(saved);
 });

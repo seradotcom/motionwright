@@ -192,6 +192,33 @@ test("explicit small-project browsing pages 129 native nodes and preserves off-p
       await expect(nodes.getByRole("listitem")).toHaveCount(1);
       await button(page, "Previous nodes").click(); await expect(heading(page, "Nodes 1–128 of 129")).toBeVisible();
     });
+    const openScene = button(page, "Open scene in editor");
+    await bounded("keep scene opening unavailable during a pending reread", async () => {
+      const invoke = service.invoke.bind(service);
+      let releaseNodes!: () => void;
+      const heldNodes = new Promise<void>(resolve => { releaseNodes = resolve; });
+      service.invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+        const response = await invoke<T>(command, args);
+        if (command === "project_scene_nodes") await heldNodes;
+        return response;
+      };
+      try {
+        await button(page, "View nodes of Paged scene 1").press("Enter");
+        await expect(openScene).toBeDisabled();
+        await openScene.press("Enter");
+        await expect(heading(page, "Nodes 1–128 of 129")).toBeVisible();
+        releaseNodes();
+        await expect(openScene).toBeEnabled();
+      } finally {
+        releaseNodes();
+        service.invoke = invoke;
+      }
+    });
+    const beforeOpen = service.transcript.length;
+    await openScene.press("Enter");
+    await expect(page.getByRole("region", { name: "Program preview", exact: true })).toBeFocused();
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + arranged.revision);
+    expect(fullReads(requests(service, beforeOpen)).map(entry => entry.command)).toEqual(["open_project"]);
   });
 });
 
