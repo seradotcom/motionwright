@@ -29,6 +29,18 @@ describe("verified audio review on the saved project clock", () => {
     expect(projectToAudioMedia(clock, 1.5)).toBe(1.5);
     expect(project).toEqual(before);
   });
+  it("maps a preverified window of a long take back to its exact original samples", () => {
+    const p = fixture({ num: "282", den: "1" });
+    const window = { start_frame: 720_001, frame_count: 777 };
+    const clock = buildAudioReviewClock(p, { ...voice(p), sourceWindow: window });
+    expect(audioSampleToProject(clock, 0)).toEqual({ num: "720001", den: "48000" });
+    expect(audioSampleToProject(clock, 777)).toEqual({ num: "360389", den: "24000" });
+    expect(clock.wavSlice).toBeUndefined();
+    expect(() => buildAudioReviewClock(p, { ...voice(p), sourceWindow: { ...window, frame_count: 720_001 } }))
+      .toThrow(/up to 15 seconds/);
+    p.scenes[0].duration = { num: "15", den: "1" };
+    expect(() => buildAudioReviewClock(p, { ...voice(p), sourceWindow: window })).toThrow(/extends beyond/);
+  });
   it("retains mono and non-48-kHz original clocks for active source review", () => {
     const p = fixture({ num: "1", den: "1" });
     p.audio.voice_tracks[0].sample_rate_hz = 44100; p.audio.voice_tracks[0].channels = 1;
@@ -129,6 +141,12 @@ describe("verified audio review on the saved project clock", () => {
     expect(audioSampleToProject(clock, 0)).toEqual(part.start);
     expect(audioSampleToProject(clock, 1601)).toEqual({ num: "7601", den: "48000" });
     expect(projectToAudioMedia(clock, .124)).toBeNull();
+    const window = buildAudioReviewClock(p, { ...source, sourceWindow: { start_frame: 6001, frame_count: 1600 } });
+    expect(audioSampleToProject(window, 0)).toEqual({ num: "6001", den: "48000" });
+    expect(audioSampleToProject(window, 1600)).toEqual({ num: "7601", den: "48000" });
+    expect(window.wavSlice).toBeUndefined();
+    expect(() => buildAudioReviewClock(p, { ...source, sourceWindow: { start_frame: 6001, frame_count: 1601 } }))
+      .toThrow(/outside the common branch scene/);
     expect(p).toEqual(before);
     donor.current_state.scenes[1].duration = { num: "1", den: "30" };
     expect(() => buildAudioReviewClock(p, source)).toThrow(/same scene window/);

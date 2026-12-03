@@ -9,7 +9,9 @@ use motionwright_domain::{
     AlignmentEvidence, AudioCodec, DeliverableProfile, OutputColorSpace, OutputContainer, Project,
     RevisionStamp, VideoCodec, transcript_for_profile,
 };
-use motionwright_service::{StudioService, VerifiedMasterVoice};
+use motionwright_service::{
+    ASSET_MEDIA_RANGE_BYTES, StudioService, VerifiedAssetMedia, VerifiedMasterVoice,
+};
 use semwright_native_sdk::{Error, ErrorCode, Result as NativeResult};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -244,6 +246,148 @@ fn wave_pcm_index_for_format<R: Read + Seek>(
 /// path from the client, or approval is involved. Returned bytes are the
 /// original CAS container, not an audition mix or a derived waveform.
 pub const MAX_VOICE_AUDITION_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Source-frame interval to copy verbatim into a bounded listening WAV.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OriginalVoiceWindow {
+    pub start_frame: u64,
+    pub frame_count: u64,
+}
+
+/// Adapt the held, block-verified original to the existing RIFF index reader.
+struct VoiceWindowReader {
+    source: VerifiedAssetMedia,
+    position: u64,
+}
+
+impl Read for VoiceWindowReader {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = (buffer.len() as u64)
+            .min(self.source.size_bytes() - self.position)
+            .min(ASSET_MEDIA_RANGE_BYTES);
+        if count == 0 {
+            return Ok(0);
+        }
+        let bytes = self
+            .source
+            .read_range(self.position, self.position + count - 1)
+            .map_err(|_| std::io::Error::other("Original voice media range changed"))?;
+        buffer[..bytes.len()].copy_from_slice(&bytes);
+        self.position += bytes.len() as u64;
+        Ok(bytes.len())
+    }
+}
+
+impl Seek for VoiceWindowReader {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let length = i128::from(self.source.size_bytes());
+        let next = match to {
+            SeekFrom::Start(at) => i128::from(at),
+            SeekFrom::End(delta) => length + i128::from(delta),
+            SeekFrom::Current(delta) => i128::from(self.position) + i128::from(delta),
+        };
+        if !(0..=length).contains(&next) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Seek outside the verified WAV",
+            ));
+        }
+        self.position = next as u64;
+        Ok(self.position)
+    }
+}
+
+/// Listen to complete samples of an imported take through the verified original
+/// handle. This path never publishes a file, changes selection or runs a codec.
+pub fn read_measured_voice_window(
+    service: &StudioService,
+    project_id: Uuid,
+    expected: &RevisionStamp,
+    track_id: Uuid,
+    expected_source_sha256: &str,
+    window: &OriginalVoiceWindow,
+) -> NativeResult<Vec<u8>> {
+    let project = service
+        .project(project_id)
+        .map_err(|_| stale("Original voice audition project is unavailable"))?;
+    if project.stamp() != *expected || !digest_valid(expected_source_sha256) {
+        return Err(stale(
+            "Original voice audition revision or source digest changed",
+        ));
+    }
+    let track = project
+        .audio
+        .voice_tracks
+        .iter()
+        .find(|track| track.id == track_id && track.source_sha256 == expected_source_sha256)
+        .ok_or_else(|| stale("Selected measured voice take or source digest changed"))?;
+    let rate = track.sample_rate_hz;
+    let channels = track.channels;
+    if !(8_000..=96_000).contains(&rate)
+        || !matches!(channels, 1 | 2)
+        || track.measured_duration.num <= 0
+        || track.measured_duration.den <= 0
+    {
+        return Err(unsupported(
+            "Original voice windows require measured mono/stereo PCM16 WAV at 8–96 kHz",
+        ));
+    }
+    let measured = &track.measured_duration;
+    let scaled = i128::from(measured.num) * i128::from(rate);
+    let den = i128::from(measured.den);
+    if scaled % den != 0 {
+        return Err(stale(
+            "Original voice duration does not match complete samples",
+        ));
+    }
+    let end = window
+        .start_frame
+        .checked_add(window.frame_count)
+        .filter(|end| i128::from(*end) <= scaled / den)
+        .filter(|_| (1..=u64::from(rate) * 15).contains(&window.frame_count))
+        .ok_or_else(|| {
+            invalid("Choose a nonempty original voice window of up to 15 seconds within the take")
+        })?;
+    let source = service
+        .verified_asset_media(project_id, expected, track.asset_id, expected_source_sha256)
+        .map_err(|_| {
+            stale("Original voice WAV is missing, changed or outside verified media bounds")
+        })?;
+    if source.media_kind().media_type() != "audio/wav" {
+        return Err(unsupported(
+            "Original voice windows require the imported WAV container",
+        ));
+    }
+    let size = source.size_bytes();
+    let mut source = VoiceWindowReader {
+        source,
+        position: 0,
+    };
+    let (frames, offset, align) =
+        wave_pcm_index_for_format(&mut source, size, true, rate, channels)?;
+    if i128::from(frames) != scaled / den || end > frames {
+        return Err(stale(
+            "Original voice WAV frame count differs from the measured take",
+        ));
+    }
+    let byte_count = (window.frame_count * align) as usize;
+    let mut wav = crate::original_mix::pcm16_wave_header(rate, channels, byte_count as u32);
+    wav.resize(44 + byte_count, 0);
+    source
+        .seek(SeekFrom::Start(offset + window.start_frame * align))
+        .and_then(|_| source.read_exact(&mut wav[44..]))
+        .map_err(|_| stale("The verified original voice window became unavailable"))?;
+    let latest = service
+        .project(project_id)
+        .map_err(|_| stale("Original voice audition project became unavailable"))?;
+    if latest.stamp() != *expected {
+        return Err(stale(
+            "Original voice audition revision changed during the read",
+        ));
+    }
+    Ok(wav)
+}
 
 pub fn read_measured_voice_audition(
     service: &StudioService,

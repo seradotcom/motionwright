@@ -1,7 +1,9 @@
 //! Original measured take review over real StudioService and CAS.
 //! Synthetic PCM fixtures are not actual speech or an approval.
 use motionwright_domain::{Change, Project, RevisionStamp};
-use motionwright_native::mlt_av_audio::read_measured_voice_audition;
+use motionwright_native::mlt_av_audio::{
+    OriginalVoiceWindow, read_measured_voice_audition, read_measured_voice_window,
+};
 use motionwright_service::{StudioService, VoiceImportMetadata};
 use std::{fs, path::Path};
 use uuid::Uuid;
@@ -120,6 +122,83 @@ fn original_take_audition_reads_two_exact_wavs_without_selecting_or_mutating_tak
         Some(first_id)
     );
 }
+
+#[test]
+fn a_long_original_is_read_in_exact_source_windows_after_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("long-voice.sqlite3");
+    let rate = 48_000_u32;
+    let source_seconds = 282_u32;
+    let mut original = wav(rate, 1, 16, 300);
+    let source_frames = rate * source_seconds;
+    let data_bytes = source_frames * 2;
+    original[4..8].copy_from_slice(&(36 + data_bytes).to_le_bytes());
+    original[40..44].copy_from_slice(&data_bytes.to_le_bytes());
+    original.resize(44 + data_bytes as usize, 0);
+    assert!(original.len() > 16 * 1024 * 1024);
+    let start_frame = u64::from(source_frames - 777);
+    let at = 44 + start_frame as usize * 2;
+    for (index, sample) in original[at..].chunks_exact_mut(2).enumerate() {
+        sample.copy_from_slice(&(1000 - index as i16 * 3).to_le_bytes());
+    }
+    let service = StudioService::open(&db).unwrap();
+    let project = service.create_project("Synthetic long original").unwrap();
+    let project = import(&service, &project, dir.path(), "long-take", &original);
+    let track = &project.audio.voice_tracks[0];
+    let stamp = project.stamp();
+    assert_eq!(
+        (track.measured_duration.num, track.measured_duration.den),
+        (i64::from(source_seconds), 1)
+    );
+    assert!(
+        read_measured_voice_audition(&service, project.id, &stamp, track.id, &track.source_sha256,)
+            .is_err()
+    );
+    fs::remove_file(dir.path().join("long-take.wav")).unwrap();
+    drop(service);
+
+    let service = StudioService::open(&db).unwrap();
+    let window = OriginalVoiceWindow {
+        start_frame,
+        frame_count: 777,
+    };
+    let read = |stamp: &RevisionStamp, digest: &str, window: &OriginalVoiceWindow| {
+        read_measured_voice_window(&service, project.id, stamp, track.id, digest, window)
+    };
+    let bytes = read(&stamp, &track.source_sha256, &window).unwrap();
+    assert_eq!(&bytes[44..], &original[at..]);
+    assert_eq!(bytes.len(), 44 + 777 * 2);
+    assert_eq!(&bytes[24..28], &rate.to_le_bytes());
+    assert_eq!(&bytes[40..44], &(777_u32 * 2).to_le_bytes());
+    assert!(read(&stamp, &"0".repeat(64), &window).is_err());
+    assert!(
+        read(
+            &stamp,
+            &track.source_sha256,
+            &OriginalVoiceWindow {
+                start_frame,
+                frame_count: 778
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        read(
+            &stamp,
+            &track.source_sha256,
+            &OriginalVoiceWindow {
+                start_frame: 0,
+                frame_count: u64::from(rate) * 15 + 1
+            }
+        )
+        .is_err()
+    );
+    let mut old = stamp.clone();
+    old.revision += 1;
+    assert!(read(&old, &track.source_sha256, &window).is_err());
+    assert_eq!(service.project(project.id).unwrap(), project);
+}
+
 #[test]
 fn source_audition_does_not_silently_convert_a_measured_non_pcm16_wav() {
     let dir = tempfile::tempdir().unwrap();
