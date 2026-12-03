@@ -55,7 +55,8 @@ mod manim_graph;
 mod manim_graph_profile;
 pub use hyperframes::{
     HyperframesJobObservation, HyperframesJobReadback, HyperframesJobState, HyperframesOriginalJob,
-    HyperframesSourceEvidence, read_recorded_hyperframes_job_observation,
+    HyperframesSourceEvidence, read_original_hyperframes_terminal_status,
+    read_recorded_hyperframes_job_observation,
 };
 mod mlt_cleanup;
 pub use mlt_cleanup::PreparedMltClose;

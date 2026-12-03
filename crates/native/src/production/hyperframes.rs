@@ -5,7 +5,7 @@ use crate::hyperframes::build_hyperframes_source;
 use motionwright_hyperframes_profile::{self as model, SourceInventory};
 pub use recovery::{
     HyperframesJobObservation, HyperframesJobReadback, HyperframesJobState, HyperframesOriginalJob,
-    read_recorded_hyperframes_job_observation,
+    read_original_hyperframes_terminal_status, read_recorded_hyperframes_job_observation,
 };
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -172,7 +172,24 @@ impl ProductionCoordinator {
                 );
             }
             match data.get("state").and_then(Value::as_str) {
-                Some("succeeded") => break,
+                Some("succeeded") => {
+                    let original = HyperframesOriginalJob {
+                        project,
+                        request_id: request_id.into(),
+                        deliverable_id,
+                        runtime_lock_sha256: runtime_lock_sha256.into(),
+                        connection_identity: self
+                            .client
+                            .connection()
+                            .identity()
+                            .map_err(Error::uncertain)?,
+                    };
+                    return read_original_hyperframes_terminal_status(&self.service, &original)
+                        .map_err(Error::uncertain)?
+                        .ok_or_else(|| {
+                            backend("HyperFrames terminal status was not retained").uncertain()
+                        });
+                }
                 Some("running") | Some("cancelling") => {}
                 Some("failed") => {
                     return Err(backend(
@@ -197,46 +214,5 @@ impl ProductionCoordinator {
                 .ok_or_else(|| backend("HyperFrames poll identity overflow").uncertain())?;
             sleep(Duration::from_millis(1000)).await;
         }
-        let result = self
-            .execute(
-                project_id,
-                expected,
-                &format!("{request_id}:render-result"),
-                "driver.hyperframes.render.result",
-                json!({"job_ref":job_ref}),
-                false,
-            )
-            .await
-            .map_err(Error::uncertain)?;
-        let data = response_data(&result).map_err(Error::uncertain)?;
-        if data.get("state").and_then(Value::as_str) != Some("succeeded")
-            || data.get("job_ref").and_then(Value::as_str) != Some(job_ref.as_str())
-            || data.pointer("/receipt/frame_count").and_then(Value::as_u64)
-                != Some(source.composition.frame_count as u64)
-            || data
-                .pointer("/receipt/source_sha256")
-                .and_then(Value::as_str)
-                != Some(source.source_sha256.as_str())
-            || data.pointer("/receipt/html_sha256").and_then(Value::as_str)
-                != Some(source.html_sha256.as_str())
-            || data.get("runtime_lock_sha256").and_then(Value::as_str) != Some(runtime_lock_sha256)
-        {
-            return Err(
-                backend("Original HyperFrames result is not source-bound native output")
-                    .uncertain(),
-            );
-        }
-        Ok(HyperframesSourceEvidence {
-            project_resource: project.resource_key(),
-            generation: project.generation,
-            revision: project.revision,
-            deliverable_id,
-            source,
-            runtime_lock_sha256: runtime_lock_sha256.into(),
-            job_ref,
-            result: data.clone(),
-            output_kind: "native_png_sequence_intermediate".into(),
-            human_acceptance: false,
-        })
     }
 }

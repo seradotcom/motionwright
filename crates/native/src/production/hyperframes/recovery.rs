@@ -236,6 +236,184 @@ fn require_dispatches(
     }
     Ok(())
 }
+fn terminal_evidence(
+    original: &HyperframesOriginalJob,
+    source: SourceInventory,
+    job: String,
+    data: &Value,
+) -> NativeResult<HyperframesSourceEvidence> {
+    let receipt = data.get("receipt").ok_or_else(uncertain)?;
+    if observed_state(data)? != HyperframesJobState::Succeeded
+        || receipt.get("schema").and_then(Value::as_str)
+            != Some("semwright.hyperframes.native-render/1")
+        || receipt.get("status").and_then(Value::as_str) != Some("completed")
+        || !receipt
+            .get("frames")
+            .and_then(Value::as_array)
+            .is_some_and(|frames| frames.len() == source.composition.frame_count as usize)
+        || receipt
+            .pointer("/native_command/exit_code")
+            .and_then(Value::as_i64)
+            != Some(0)
+        || receipt.pointer("/native_command/signal") != Some(&Value::Null)
+        || receipt
+            .pointer("/native_command/capture_complete")
+            .and_then(Value::as_bool)
+            != Some(true)
+        || data.get("job_ref").and_then(Value::as_str) != Some(job.as_str())
+        || data.get("directory").and_then(Value::as_str) != Some(format!("render-{job}").as_str())
+        || data.get("runtime_lock_sha256").and_then(Value::as_str)
+            != Some(original.runtime_lock_sha256.as_str())
+        || receipt.get("fingerprint").and_then(Value::as_str) != Some(source.fingerprint.as_str())
+        || receipt.get("source_sha256").and_then(Value::as_str)
+            != Some(source.source_sha256.as_str())
+        || receipt.get("html_sha256").and_then(Value::as_str) != Some(source.html_sha256.as_str())
+        || receipt.get("attempt_id").and_then(Value::as_str) != Some(job.as_str())
+        || receipt.get("runtime_lock_sha256").and_then(Value::as_str)
+            != Some(original.runtime_lock_sha256.as_str())
+        || receipt.get("frame_count").and_then(Value::as_u64)
+            != Some(u64::from(source.composition.frame_count))
+        || receipt.get("source_unchanged") != Some(&Value::Bool(true))
+        || receipt.get("automatic_retry") != Some(&Value::Bool(false))
+    {
+        return Err(uncertain());
+    }
+    Ok(HyperframesSourceEvidence {
+        project_resource: original.project.resource_key(),
+        generation: original.project.generation,
+        revision: original.project.revision,
+        deliverable_id: original.deliverable_id,
+        source,
+        runtime_lock_sha256: original.runtime_lock_sha256.clone(),
+        job_ref: job,
+        result: data.clone(),
+        output_kind: "native_png_sequence_intermediate".into(),
+        human_acceptance: false,
+    })
+}
+
+fn paired_dispatch(
+    service: &StudioService,
+    original: &HyperframesOriginalJob,
+    terminal: &ProductionReceipt,
+    job: &str,
+    mutation: bool,
+) -> NativeResult<ProductionReceipt> {
+    let rows = service
+        .original_production_receipt_pair(original.project.id, &terminal.request_id)
+        .map_err(storage_error)?;
+    let [dispatch, completed] = rows.as_slice() else {
+        return Err(uncertain());
+    };
+    if completed != terminal
+        || dispatch.stage != "dispatching"
+        || dispatch.command != terminal.command
+        || dispatch.request_sha256 != terminal.request_sha256
+        || dispatch.project_id != terminal.project_id
+        || dispatch.generation != terminal.generation
+        || dispatch.revision != terminal.revision
+        || dispatch.payload.get("connection").and_then(Value::as_str)
+            != Some(original.connection_identity.as_str())
+        || dispatch.payload.get("mutation").and_then(Value::as_bool) != Some(mutation)
+        || dispatch.payload.get("job_ref") != Some(&if mutation { Value::Null } else { json!(job) })
+    {
+        return Err(uncertain());
+    }
+    Ok(dispatch.clone())
+}
+
+/// A successful status from the original render already contains its result.
+/// On the pinned Host, reading a terminal status removes that job entry.
+pub fn read_original_hyperframes_terminal_status(
+    service: &StudioService,
+    original: &HyperframesOriginalJob,
+) -> NativeResult<Option<HyperframesSourceEvidence>> {
+    if !service
+        .latest_production_receipt(
+            original.project.id,
+            &format!("{}:render-start", original.request_id),
+        )
+        .map_err(storage_error)?
+        .is_some_and(|receipt| receipt.stage == "completed")
+    {
+        return Ok(None);
+    }
+    let watermark = service
+        .production_receipt_watermark(original.project.id)
+        .map_err(storage_error)?;
+    let prefix = format!("{}:render-status:", original.request_id);
+    let mut terminal = None;
+    audio_analysis::receipt_history::visit_history(service, original.project.id, true, |row| {
+        let Some(poll) = row.request_id.strip_prefix(&prefix) else {
+            return Ok(());
+        };
+        if !poll
+            .parse::<u32>()
+            .is_ok_and(|number| number.to_string() == poll)
+            || row.stage != "completed"
+            || row.command != "driver.hyperframes.render.status"
+            || receipt_data(row)
+                .ok()
+                .and_then(|data| data.get("state"))
+                .and_then(Value::as_str)
+                != Some("succeeded")
+        {
+            return Ok(());
+        }
+        if terminal.replace(row.clone()).is_some() {
+            return Err(uncertain());
+        }
+        Ok(())
+    })?;
+    let Some(status) = terminal else {
+        return Ok(None);
+    };
+    let (source, job, start) = original_start(service, original)?;
+    let wrapper = status.payload.get("result").ok_or_else(uncertain)?;
+    if wrapper.get("provenance_checked").and_then(Value::as_bool) != Some(true)
+        || wrapper
+            .pointer("/execution/dry_run")
+            .and_then(Value::as_bool)
+            != Some(false)
+        || wrapper
+            .pointer("/execution/provenance/source")
+            .and_then(Value::as_str)
+            != Some("driver")
+        || !wrapper
+            .pointer("/execution/provenance/descriptor_sha256")
+            .and_then(Value::as_str)
+            .is_some_and(model::sha_valid)
+        || status.generation != original.project.generation
+        || status.revision != original.project.revision
+        || status.request_sha256 != request_digest(&status.command, &json!({"job_ref":job}))?
+        || status.payload.get("job_ref").and_then(Value::as_str) != Some(job.as_str())
+        || receipt_generation(&status)? != receipt_generation(&start)?
+    {
+        return Err(uncertain());
+    }
+    paired_dispatch(service, original, &start, &job, true)?;
+    let dispatch = paired_dispatch(service, original, &status, &job, false)?;
+    if !service
+        .production_receipt_committed_before(original.project.id, start.id, dispatch.id)
+        .map_err(storage_error)?
+    {
+        return Err(uncertain());
+    }
+    let data = receipt_data(&status)?;
+    if data.get("fingerprint").and_then(Value::as_str) != Some(source.fingerprint.as_str()) {
+        return Err(uncertain());
+    }
+    let evidence = terminal_evidence(original, source, job, data)?;
+    if service
+        .production_receipt_watermark(original.project.id)
+        .map_err(storage_error)?
+        != watermark
+    {
+        return Err(uncertain());
+    }
+    Ok(Some(evidence))
+}
+
 /// Reads original SDK receipts only. No process, connection, permission or
 /// provider command is created by reopening a recorded observation.
 pub fn read_recorded_hyperframes_job_observation(
@@ -299,42 +477,10 @@ pub fn read_recorded_hyperframes_job_observation(
     require_dispatches(service, original, &job, &terminals)?;
     let evidence = if let Some(result) = &result {
         let data = receipt_data(result)?;
-        let receipt = data.get("receipt").ok_or_else(uncertain)?;
-        if receipt_generation(result)? != provider_generation
-            || observed_state(data)? != HyperframesJobState::Succeeded
-            || data.get("job_ref").and_then(Value::as_str) != Some(job.as_str())
-            || data.get("directory").and_then(Value::as_str)
-                != Some(format!("render-{job}").as_str())
-            || data.get("runtime_lock_sha256").and_then(Value::as_str)
-                != Some(original.runtime_lock_sha256.as_str())
-            || receipt.get("fingerprint").and_then(Value::as_str)
-                != Some(source.fingerprint.as_str())
-            || receipt.get("source_sha256").and_then(Value::as_str)
-                != Some(source.source_sha256.as_str())
-            || receipt.get("html_sha256").and_then(Value::as_str)
-                != Some(source.html_sha256.as_str())
-            || receipt.get("attempt_id").and_then(Value::as_str) != Some(job.as_str())
-            || receipt.get("runtime_lock_sha256").and_then(Value::as_str)
-                != Some(original.runtime_lock_sha256.as_str())
-            || receipt.get("frame_count").and_then(Value::as_u64)
-                != Some(u64::from(source.composition.frame_count))
-            || receipt.get("source_unchanged") != Some(&Value::Bool(true))
-            || receipt.get("automatic_retry") != Some(&Value::Bool(false))
-        {
+        if receipt_generation(result)? != provider_generation {
             return Err(uncertain());
         }
-        Some(HyperframesSourceEvidence {
-            project_resource: original.project.resource_key(),
-            generation: original.project.generation,
-            revision: original.project.revision,
-            deliverable_id: original.deliverable_id,
-            source,
-            runtime_lock_sha256: original.runtime_lock_sha256.clone(),
-            job_ref: job,
-            result: data.clone(),
-            output_kind: "native_png_sequence_intermediate".into(),
-            human_acceptance: false,
-        })
+        Some(terminal_evidence(original, source, job, data)?)
     } else {
         None
     };
