@@ -14,7 +14,8 @@ export default function ScopedPaintMotionEditor({ draft, duration, disabled, onC
   if (draft.editor.kind === "style") {
     const values = draftStyleInput(draft), errors = scopedStyleIssues(values);
     return <div className="scoped-paint-editor">
-      <p className="production-help">Edit the object's full saved style. Empty optional fields use the document's inherited style.</p>
+      <p className="production-help">Edit the object's base style. Empty optional fields use the document's inherited style.
+        {draft.editor.source?.style?.text_runs?.length ? " The saved inline formatting stays attached to its text." : ""}</p>
       <div className="production-transform-grid">{CANVAS_STYLE_FIELDS.map(field => <label className="production-field" key={field}>
         <span>{CANVAS_FIELD_LABELS[field]}</span>
         {field === "blend_mode" ? <select aria-label={"Patch " + field} value={values[field]} disabled={disabled}

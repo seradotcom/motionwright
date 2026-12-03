@@ -1,3 +1,4 @@
+import { canvasInlineTextIssue } from "./canvasInlineText";
 import type { CreativePatch, ScopedCanvasEdit } from "./creativeProduction";
 import { sameValue } from "./creativeProduction";
 import { isNativeRepairTime, type NativeReviewRepairDraft } from "./nativeReviewRepair";
@@ -180,7 +181,8 @@ export function draftEditorEdit(draft: ScopedChangeDraft): DraftEdit {
 function editorEdit(editor: DraftEditor, kind: DraftEdit["kind"]): DraftEdit {
   if (!sourceHasKind(editor.source, kind)) throw new Error("The original values for this edit are unavailable. Review the draft on the current revision or start a new draft.");
   if (kind === "text") return { kind: "text", node_id: editor.nodeId, text: editor.text };
-  if (kind === "style") return { kind: "style", node_id: editor.nodeId, style: parseScopedStyle(styleInput(editor)) };
+  if (kind === "style") return { kind: "style", node_id: editor.nodeId,
+    style: parseScopedStyle(styleInput(editor), editor.source?.style?.text_runs) };
   if (kind === "motion") return { kind: "motion", node_id: editor.nodeId, keyframes: parseScopedMotion(motionInput(editor)) };
   const transform = editorTransform(editor);
   if (!transform) throw new Error("Complete every transform value with a finite decimal number before adding it to the proposal.");
@@ -206,7 +208,8 @@ function editorValue(editor: DraftEditor, kind: DraftEdit["kind"]): unknown {
   if (kind === "text") return editor.text;
   if (kind === "style") {
     if (!editor.styleRaw) return editor.source?.style;
-    try { return parseScopedStyle(styleInput(editor)); } catch { return { invalidStyle: styleInput(editor) }; }
+    try { return parseScopedStyle(styleInput(editor), editor.source?.style?.text_runs); }
+    catch { return { invalidStyle: styleInput(editor) }; }
   }
   if (kind === "motion") {
     if (!editor.motionRaw) return editor.source?.keyframes;
@@ -572,7 +575,9 @@ const validTransformRaw = (value: unknown): value is Record<keyof CanvasTransfor
   transformFields.every(field => typeof value[field] === "string");
 const validSource = (value: unknown): value is SourceNode => record(value) && typeof value.id === "string" && typeof value.kind === "string" &&
   (value.parent_id === null || typeof value.parent_id === "string") && (value.text === null || typeof value.text === "string") && validTransform(value) &&
-  (value.style === undefined || validScopedStyle(value.style)) && (value.keyframes === undefined || validScopedMotion(value.keyframes)) &&
+  (value.style === undefined || (validScopedStyle(value.style) &&
+    !canvasInlineTextIssue(value.kind, value.text, value.style.text_runs ?? []))) &&
+  (value.keyframes === undefined || validScopedMotion(value.keyframes)) &&
   (value.coordinate_space === undefined || ["project_pixels", "normalized", "scene_local"].includes(String(value.coordinate_space))) &&
   (value.relations === undefined || (Array.isArray(value.relations) && value.relations.length <= 128 && value.relations.every(relation =>
     record(relation) && typeof relation.id === "string" && typeof relation.target_id === "string" &&

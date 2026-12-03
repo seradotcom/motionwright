@@ -6,6 +6,13 @@ import { inspectPaintMotionProposal, leaveIncompletePaintMotionInput, openPaintM
 // frame claim is made by this test; the companion Service suite exercises SQLite.
 test("scoped style and complete motion survive draft recovery, one-revision apply, undo and deliberate removal", async ({ page }, info) => {
   test.setTimeout(120_000);
+  await page.route("**/src/fixture.ts*", async route => {
+    const response = await route.fetch(), body = await response.text();
+    await route.fulfill({ response, body: body
+      + "\nconst inlineProofNode=fixtureProject.scenes[0].nodes[0];"
+      + "\ninlineProofNode.style.text_runs=[{text:inlineProofNode.text.slice(0,3),weight:null,color:null},{text:inlineProofNode.text.slice(3),weight:600,color:'#A1B2C3'}];"
+      + "\nfixtureBootstrap.project=structuredClone(fixtureProject);\n" });
+  });
   await page.goto("/");
   const initial = await readStudioProject(page);
   const scene = initial.scenes.find(item => Number(item.duration.num) / Number(item.duration.den) > 2 &&
@@ -13,7 +20,9 @@ test("scoped style and complete motion survive draft recovery, one-revision appl
   expect(scene).toBeDefined();
   const target = scene.nodes.find(node => node.kind === "text" && !node.parent_id && !node.relations.length && !node.property_locks.length)!;
   await openPaintMotionProposal(page, scene.id);
+  expect(target.style.text_runs).toHaveLength(2);
   const proposed = await queuePaintMotionProposal(page, target);
+  await expect(page.getByLabel("Patch text_runs", { exact: true })).toHaveCount(0);
   await leaveIncompletePaintMotionInput(page);
   expect(await readStudioProject(page)).toEqual(initial);
   await page.reload();
@@ -40,6 +49,9 @@ test("scoped style and complete motion survive draft recovery, one-revision appl
   await verifyIncompletePaintMotionInput(page);
   const base = await readStudioProject(page);
   await inspectPaintMotionProposal(page);
+  const after = page.getByRole("img", { name: "After scoped changes", exact: true });
+  await expect(after.locator('[data-canvas-node-id="' + target.id + '"] tspan[fill="#A1B2C3"]'))
+    .toHaveText(target.style.text_runs![1].text);
   expect(await readStudioProject(page)).toEqual(base);
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 940 });

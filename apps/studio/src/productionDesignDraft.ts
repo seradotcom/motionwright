@@ -1,3 +1,4 @@
+import { canvasInlineTextIssue } from "./canvasInlineText";
 import { sameProjectRevision } from "./projectMutation";
 import { assertNativeFidelitySource, nativeFidelityCapsuleShape, nativeFidelityInput, nativeFidelityInputShape, nativeFidelityValue, nativePropertyEditorHasInput, proposeNativeFidelity } from "./nativePropertyFidelityDraft";
 import type { ProductionFidelityInput } from "./nativePropertyFidelityDraft";
@@ -525,8 +526,9 @@ function nodesShape(value: unknown): boolean {
     && ["id", "name", "kind", "coordinate_space"].every(key => typeof node[key] === "string")
     && ["parent_id", "text"].every(key => node[key] === null || typeof node[key] === "string")
     && ["x", "y", "width", "height", "rotation_deg", "opacity", "z_index"].every(key => typeof node[key] === "number" && Number.isFinite(node[key]))
-    && record(node.style) && exact(node.style, ["fill", "stroke", "stroke_width", "font_family", "font_size", "font_weight", "line_height", "blend_mode"])
-    && Object.values(node.style).every(item => item === null || typeof item === "string" || (typeof item === "number" && Number.isFinite(item)))
+    && record(node.style) && exact(node.style, ["fill", "stroke", "stroke_width", "font_family", "font_size", "font_weight", "line_height", "blend_mode"], ["text_runs"])
+    && (!Object.hasOwn(node.style, "text_runs") || !canvasInlineTextIssue(node.kind as string, node.text as string | null, node.style.text_runs))
+    && Object.entries(node.style).every(([field, item]) => field === "text_runs" || item === null || typeof item === "string" || (typeof item === "number" && Number.isFinite(item)))
     && strings(node.property_locks) && Array.isArray(node.relations)
     && node.relations.every(relation => record(relation) && exact(relation, ["id", "kind", "target_id"]) && Object.values(relation).every(item => typeof item === "string"))
     && Array.isArray(node.keyframes) && node.keyframes.every(frame => record(frame) && exact(frame, ["at", "property", "value", "interpolation"])
