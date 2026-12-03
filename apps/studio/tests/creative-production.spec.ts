@@ -640,6 +640,8 @@ test("the Assistant can dock or float without losing its draft", async ({ page }
   await resize.press("End");
   const persistedWidth = Number(await resize.getAttribute("aria-valuemax"));
   await expect(resize).toHaveAttribute("aria-valuenow", String(persistedWidth));
+  await expect.poll(async () => Math.round((await shell.locator(".editor-grid > .center-stack").boundingBox())!.width))
+    .toBeGreaterThanOrEqual(240);
 
   await move.press("Enter");
   await positions.getByRole("button", { name: "Float over editor" }).press("Enter");

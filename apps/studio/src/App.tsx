@@ -5705,7 +5705,7 @@ export default function App() {
           </div>}
           <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}>
             {showAssistantResize && <PanelResizeHandle width={assistantWidth} min={assistantWidthMin} max={widthLimit}
-              label="Resize Assistant" controls="studio-assistant-panel" className="project-rail-resize assistant-width-resize"
+              label="Resize Assistant" controls="studio-assistant-panel" className="assistant-width-resize"
               side={assistantPosition.placement === "right" ? "start" : "end"} focusFallback=".assistant-dock"
               onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
             <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
