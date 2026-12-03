@@ -1052,6 +1052,22 @@ async fn observe_scene_trim_receipt(
     .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+async fn observe_scene_order_receipt(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: motionwright_service::SceneOrderReceiptRequest,
+) -> Result<motionwright_service::ApplyReceiptObservation, String> {
+    let service = state.service.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        service
+            .observe_scene_order_receipt(&request)
+            .map_err(sanitized)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 fn scene_split_preview_error(error: motionwright_service::StorageError) -> String {
     use motionwright_domain::DomainError;
     use motionwright_service::StorageError;
@@ -5911,6 +5927,7 @@ fn main() {
             preview_scene_trim_reverse,
             observe_scene_trim_reverse_receipt,
             observe_scene_trim_receipt,
+            observe_scene_order_receipt,
             observe_scene_split_receipt,
             preview_scoped_change,
             observe_scoped_change_receipt,

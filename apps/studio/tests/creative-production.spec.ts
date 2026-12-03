@@ -656,6 +656,21 @@ test("dragging a scene or layer adds a reference without editing the cut", async
   await clip.dragTo(composer, {targetPosition: {x: 24, y: 22}});
   await expect(references).toContainText(next.name);
   await expect(clip).toHaveAttribute("aria-pressed", "false");
+
+  const third = project.scenes[2];
+  const row = page.locator('[data-project-scene-id="' + third.id + '"]');
+  await row.scrollIntoViewIfNeeded();
+  await composer.scrollIntoViewIfNeeded();
+  const source = (await row.boundingBox())!;
+  const target = (await composer.boundingBox())!;
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, target.y + 24, { steps: 18 });
+  await expect(page.locator(".scene-order-lift")).toHaveAttribute("data-composer", "true");
+  await page.mouse.up();
+  await expect(references).toContainText(third.name);
+  await expect(page.getByRole("button", { name: "Save order", exact: true })).toHaveCount(0);
+  await expect(row).toHaveAttribute("aria-pressed", "false");
   await expect(clock).toHaveText(time);
   await expect(draft).toHaveValue("Preserve this draft.");
   await expect(revision).toHaveText(saved);

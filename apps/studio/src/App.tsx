@@ -17,13 +17,15 @@ import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelec
 import Timeline, { EditorPlaybackControls, type TimelineReviewNavigation } from "./Timeline";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
-import { projectTimelineDuration, projectTimelineEnd, sceneAtTimelineTime, stepTimelineFrame } from "./timelineNavigation";
+import { addTimelineTime, projectTimelineDuration, projectTimelineEnd, sceneAtTimelineTime, stepTimelineFrame, subtractTimelineTime } from "./timelineNavigation";
 import HyperframesSourceWorkbench from "./HyperframesSourceWorkbench";
 import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
 import { graphReviewAnchor, graphSame, type SemanticGraphChange } from "./semanticGraph";
 import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./semanticGraphService";
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
+import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
+import type { AssistantReference } from "./assistantExchange";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import {
   Activity,
@@ -163,6 +165,7 @@ import type {
   MarkerChange,
   ScopedMutationChange,
   SceneTimingChange,
+  SceneOrderChange,
   PortableBundlePlan,
   MotionCanvasRenderEvidence,
   MotionCanvasFilmOptions,
@@ -2019,77 +2022,6 @@ function ProjectRailResizeHandle({ width, onPreview, onResize }: {
     }} />;
 }
 
-function ProjectSceneOrder({ scene, index, count, commit }: {
-  scene: Scene;
-  index: number;
-  count: number;
-  commit: (change: Change) => Promise<unknown>;
-}) {
-  const actionsId = useId();
-  const actions = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const inFlight = useRef(false);
-  const restoreFocus = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const [moving, setMoving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useLayoutEffect(() => {
-    if (moving) return;
-    const target = restoreFocus.current;
-    restoreFocus.current = null;
-    if (!target?.isConnected) return;
-    const { activeElement, body } = target.ownerDocument;
-    if (activeElement === target || activeElement === body) {
-      target.focus({ preventScroll: true });
-      const reveal = error && actions.current ? actions.current : target;
-      reveal.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  }, [error, moving]);
-
-  async function move(target: HTMLButtonElement, toIndex: number) {
-    if (inFlight.current || toIndex < 0 || toIndex >= count) return;
-    inFlight.current = true;
-    restoreFocus.current = target;
-    setMoving(true);
-    setError(null);
-    try {
-      await commit({ type: "move_scene", scene_id: scene.id, to_index: toIndex });
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      inFlight.current = false;
-      setMoving(false);
-    }
-  }
-
-  return <div className="rail-scene-order" onKeyDown={event => {
-    if (event.key !== "Escape" || !open) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setOpen(false);
-    trigger.current?.focus();
-  }}>
-    <button className="plain-icon rail-scene-options" type="button" ref={trigger}
-      aria-label={"Scene options for " + scene.name} title="Scene options"
-      aria-expanded={open} aria-controls={open ? actionsId : undefined} onClick={() => setOpen(!open)}>
-      <Ellipsis size={17} aria-hidden="true" />
-    </button>
-    {open && <div ref={actions} className="rail-scene-order-actions" role="group" aria-label="Scene order" id={actionsId}>
-      <button type="button" className="button compact" aria-disabled={moving || index === 0}
-        onClick={event => void move(event.currentTarget, index - 1)}>
-        <ChevronUp size={14} aria-hidden="true" /> Move earlier
-      </button>
-      <button type="button" className="button compact" aria-disabled={moving || index === count - 1}
-        onClick={event => void move(event.currentTarget, index + 1)}>
-        <ChevronDown size={14} aria-hidden="true" /> Move later
-      </button>
-      <p className="sr-only" role="status">{moving ? "Moving scene…" : "Scene " + (index + 1) + " of " + count}</p>
-      {error && <p className="asset-import-error" role="alert">{error}</p>}
-    </div>}
-  </div>;
-}
-
 function projectAssetButton(rail: HTMLElement | null | undefined, assetId: string) {
   return rail?.querySelector<HTMLButtonElement>('[data-project-asset-id="' + CSS.escape(assetId) + '"]');
 }
@@ -2101,6 +2033,9 @@ function ProjectRail({
   selectScene,
   commit,
   mutateScene,
+  commitOrder,
+  refreshOrder,
+  composerDrop,
   ingestAsset,
   onInspectAsset,
   desktopMode,
@@ -2117,6 +2052,9 @@ function ProjectRail({
   selectScene: (id: string) => void;
   commit: (change: Change) => Promise<void>;
   mutateScene: (change: Change) => Promise<Project>;
+  commitOrder: (project: Project, change: SceneOrderChange, requestId: string) => Promise<Project>;
+  refreshOrder: (project: Project) => Promise<Project>;
+  composerDrop: (sceneId: string, x: number, y: number, attach: boolean) => boolean;
   ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
   onInspectAsset: (assetId: string) => void;
   desktopMode: boolean;
@@ -2187,7 +2125,22 @@ function ProjectRail({
     setCollapsed(!collapsed);
   };
   const sceneList = useRef<HTMLDivElement>(null);
-  const listedScenes = searchResults.scenes;
+  const sceneOrder = useProjectSceneOrder({
+    project, list: sceneList, selected: selectedSceneId, editable: !collapsed && !searchResults.active && !addingScene,
+    desktop: desktopMode, commit: commitOrder, refresh: refreshOrder, composerDrop,
+  });
+  const listedScenes = useMemo(() => {
+    if (searchResults.active) return searchResults.scenes;
+    const available = new Map(searchResults.scenes.map(entry => [entry.scene.id, entry]));
+    const ordered = sceneOrder.displayedOrder.flatMap(id => {
+      const entry = available.get(id);
+      if (!entry) return [];
+      available.delete(id);
+      return [entry];
+    });
+    return [...ordered, ...available.values()];
+  }, [searchResults, sceneOrder.displayedOrder]);
+  const liftedScene = sceneOrder.drag ? project.scenes.find(scene => scene.id === sceneOrder.drag?.sceneId) : undefined;
   const visibleThumbnails = useVisibleSceneThumbnails(rail, sceneList, collapsed ? null : listedScenes);
 
   useLayoutEffect(() => {
@@ -2238,7 +2191,6 @@ function ProjectRail({
     );
   }
 
-  const selectedIndex = project.scenes.findIndex((scene) => scene.id === selectedSceneId);
   const thumbnailBackground = canvasBackground(project.visual_language.palette);
   const thumbnailInk = inheritedTextInk(project.visual_language.palette);
   return (
@@ -2267,6 +2219,7 @@ function ProjectRail({
       <div className="rail-section">
         <div className="rail-section-title">
           <span>Scenes</span>
+          {!searchResults.active && sceneOrder.hasDraft && <span className="scene-order-draft-label">Draft</span>}
           {(project.scenes.length > 0 || addingScene) && <button type="button" className="plain-icon"
             aria-label={addingScene ? "Cancel adding scene" : "Add scene"} data-rail-add-scene={!addingScene || undefined}
             disabled={sceneBusy} onClick={addingScene ? cancelSceneForm : () => onSceneFormChange(true)}>
@@ -2321,15 +2274,20 @@ function ProjectRail({
             <Plus size={14} aria-hidden="true" /> Add scene
           </button>
         </div>}
-        <div className="tree-list" ref={sceneList}>
-          {listedScenes.map(({ scene, canPreview }) => <div className="rail-scene-item" key={scene.id}>
+        <div className="tree-list" ref={sceneList} data-order-editable={!sceneOrder.disabled || undefined}
+          onPointerMove={sceneOrder.update} onPointerUp={sceneOrder.end}
+          onPointerCancel={event => sceneOrder.end(event, true)} onLostPointerCapture={event => sceneOrder.end(event, true)}>
+          {listedScenes.map(({ scene, canPreview }) => <div className="rail-scene-item" key={scene.id}
+            data-order-lifted={sceneOrder.drag?.sceneId === scene.id || undefined}>
             <button
               type="button"
               className={"tree-row " + (selectedSceneId === scene.id ? "selected" : "")}
               aria-pressed={selectedSceneId === scene.id}
               data-project-scene-id={scene.id}
               data-scene-preview-id={canPreview ? scene.id : undefined}
-              onClick={() => selectScene(scene.id)}
+              onPointerDown={event => sceneOrder.begin(scene, event)}
+              onKeyDown={event => sceneOrder.keyDown(scene.id, event)}
+              onClick={event => { if (event.detail === 0 || !sceneOrder.wasDragged(scene.id)) selectScene(scene.id); }}
             >
               <ProjectSceneThumbnail scene={scene} visible={canPreview && visibleThumbnails.has(scene.id)}
                 background={thumbnailBackground} ink={thumbnailInk}
@@ -2340,11 +2298,14 @@ function ProjectRail({
               </span>
               <span className={"scene-state-dot state-" + scene.status} />
             </button>
-            {!searchResults.active && selectedSceneId === scene.id && project.scenes.length > 1 &&
-              <ProjectSceneOrder key={railScope} scene={scene} index={selectedIndex}
-                count={project.scenes.length} commit={mutateScene} />}
+
           </div>)}
         </div>
+        {!searchResults.active && sceneOrder.controls}
+        <p className="sr-only" role="status">{sceneOrder.message}</p>
+        {liftedScene && sceneOrder.drag && <SceneOrderLift scene={liftedScene} drag={sceneOrder.drag}
+          thumbnail={<ProjectSceneThumbnail scene={liftedScene} visible={canPreviewProjectScene(liftedScene)}
+            background={thumbnailBackground} ink={thumbnailInk} cameraReframes={project.production_design?.camera_reframes} />} />}
       </div>
 
       <div className="rail-section">
@@ -2587,6 +2548,7 @@ export default function App() {
   const programAssistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
   const assistantPanel = useRef<HTMLElement>(null);
+  const sceneReferenceReceiver = useRef<((reference: AssistantReference) => void) | null>(null);
   const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | "assistant-entry" | "change-files-launcher" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
   const changeFilesLauncher = useRef<HTMLElement | null>(null);
@@ -3781,13 +3743,27 @@ export default function App() {
   const commitMarker = useCallback((change: MarkerChange, requestId: string): Promise<Project> =>
     transactProject(source => applyChange(source, change, requestId)), [transactProject]);
 
-  const commitSceneTiming = useCallback((project: Project, change: SceneTimingChange, requestId: string): Promise<Project> =>
+  const commitSceneTiming = useCallback((project: Project, change: SceneTimingChange | SceneOrderChange, requestId: string): Promise<Project> =>
     transactProject(source => {
       if (timelineSelectionScope(source) !== timelineSelectionScope(project) || source.revision !== project.revision) {
         throw new Error("The saved project changed after you prepared this scene edit.");
       }
       return applyChange(source, change, requestId);
     }), [transactProject]);
+
+  const keepSceneOrderPosition = (original: Project, next: Project) => {
+    const scene = sceneAtTimelineTime(original, playhead, undefined, exactPlayhead);
+    if (!scene || scene.id !== selectedSceneId) return;
+    const moved = next.scenes.find(item => item.id === scene.id);
+    if (!moved || graphSame(scene.start, moved.start)) return;
+    let at: RationalTime | null = null;
+    try {
+      if (exactPlayhead) at = addTimelineTime(moved.start, subtractTimelineTime(exactPlayhead, scene.start));
+    } catch { /* Keep the equivalent displayed position if the derived fraction is out of range. */ }
+    const value = at ? seconds(at) : seconds(moved.start) + (playhead - seconds(scene.start));
+    setPlayheadPosition(current => current.seconds === playhead && current.at === exactPlayhead
+      && current.mediaClock === null && !current.scrubPreview ? { ...current, seconds: value, at } : current);
+  };
 
   const commitScoped = useCallback((change: ScopedMutationChange, requestId: string): Promise<Project> =>
     transactProject(source => applyChange(source, change, requestId)), [transactProject]);
@@ -5382,6 +5358,24 @@ export default function App() {
           selectScene={selectScene}
           commit={commit}
           mutateScene={commitCamera}
+          commitOrder={async (original, change, requestId) => {
+            const next = await commitSceneTiming(original, change, requestId);
+            keepSceneOrderPosition(original, next);
+            return next;
+          }}
+          refreshOrder={async original => {
+            const next = await refreshSavedBranch(original);
+            keepSceneOrderPosition(original, next);
+            return next;
+          }}
+          composerDrop={(sceneId, x, y, attach) => {
+            const receiver = sceneReferenceReceiver.current;
+            const composer = assistantPanel.current?.querySelector(".assistant-composer-frame");
+            const target = document.elementFromPoint(x, y);
+            if (!receiver || !target || !composer?.contains(target)) return false;
+            if (attach) receiver({ sceneId, nodeId: null });
+            return true;
+          }}
           ingestAsset={ingestAsset}
           onInspectAsset={inspectExplorerAsset}
           desktopMode={boot.native_sdk.mode === "tauri"}
@@ -5503,7 +5497,7 @@ export default function App() {
           <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}>
             <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
               initialComposer={assistantComposer} onComposerChange={rememberAssistantComposer}
-              placementControl={placementControl}
+              placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
               onClose={closeAssistantPanel}

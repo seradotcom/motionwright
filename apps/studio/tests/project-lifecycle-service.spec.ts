@@ -1273,66 +1273,81 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
 
   const openingRow = button(rail, opening);
   const endingRow = button(rail, ending);
+  const order = rail.getByRole("group", { name: "Scene order draft" });
+  const save = button(order, "Save order");
+  const names = rail.locator("[data-project-scene-id] .tree-name");
+  const clock = page.getByTitle("Go to timecode", { exact: true });
   await openingRow.press("Enter");
-  const options = button(rail, "Scene options for " + opening);
-  await options.press("Enter");
-  const order = rail.getByRole("group", { name: "Scene order" });
-  const earlier = button(order, "Move earlier");
-  const later = button(order, "Move later");
-  await expect(earlier).toBeDisabled();
-  await expect(later).toBeEnabled();
+  await clock.press("Enter");
+  const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+  await address.fill("16f");
+  await address.press("Enter");
+  await expect(clock).toHaveText("00:00:16");
+
+  await openingRow.press("ArrowDown");
+  await expect(names).toHaveText([ending, opening]);
+  await expect(openingRow).toBeFocused();
+  await revision(page, 2);
+  expect((await service.project(project.id)).scenes.map(scene => scene.name)).toEqual([opening, ending]);
   for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
     await page.setViewportSize({ width, height });
-    await expect(later).toBeInViewport({ ratio: 1 });
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeInViewport({ ratio: 1 });
     await expect.poll(() => rail.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-    if (width < 400) {
-      expect((await options.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-      expect((await later.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    }
   }
+
   await page.setViewportSize({ width: 390, height: 844 });
-  const clock = page.getByTitle("Go to timecode", { exact: true });
-  const oldTime = await clock.innerText();
-  await page.screenshot({ path: testInfo.outputPath("scene-options-390.png") });
-  await later.press("Enter");
+  await openingRow.scrollIntoViewIfNeeded();
+  const first = (await endingRow.boundingBox())!;
+  const second = (await openingRow.boundingBox())!;
+  await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(first.x + first.width / 2, first.y + 5, { steps: 8 });
+  await expect(page.locator(".scene-order-lift")).toContainText(opening);
+  await expect(names).toHaveText([opening, ending]);
+  await page.screenshot({ path: testInfo.outputPath("scene-order-lifted-390.png") });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator(".scene-order-lift")).toHaveCount(0);
+  await expect(names).toHaveText([ending, opening]);
+  await expect(openingRow).toBeFocused();
+
+  await save.press("Enter");
   await revision(page, 3);
-  await expect(later).toBeFocused();
-  await expect(later).toBeDisabled();
-  await expect(earlier).toBeEnabled();
+  await expect(openingRow).toBeFocused();
   await expect(openingRow).toHaveAttribute("aria-pressed", "true");
-  await expect(endingRow).toHaveAttribute("aria-pressed", "false");
-  await expect(clock).toHaveText(oldTime);
+  await expect(clock).toHaveText("00:06:16");
   const saved = await service.project(project.id);
   expect(saved.scenes.map(scene => scene.name)).toEqual([ending, opening]);
-  await later.press("Enter");
-  await revision(page, 3);
-  await later.press("Escape");
-  await expect(options).toBeFocused();
-  await expect(order).toHaveCount(0);
+  expect((await service.history(project.id, 0)).map(event => event.change.type))
+    .toEqual(["add_scene", "add_scene", "reorder_scenes"]);
 
   const search = rail.getByRole("searchbox", { name: "Find in project" });
   await search.fill("opening");
   await expect(openingRow).toBeVisible();
   await expect(endingRow).toHaveCount(0);
-  await expect(options).toHaveCount(0);
+  await openingRow.press("ArrowUp");
+  await expect(order).toHaveCount(0);
   await search.press("Escape");
   await expect(search).toHaveValue("");
-  await expect(options).toBeVisible();
-  await expect(options).toHaveAttribute("aria-expanded", "false");
-  expect((await service.history(project.id, 0)).map(event => event.change.type))
-    .toEqual(["add_scene", "add_scene", "move_scene"]);
 
   const peer = await service.peer();
   peers.push(peer);
   const renamed = await peer.apply(saved, { type: "rename_project", title: "Title from another window" });
-  await page.setViewportSize({ width: 320, height: 568 });
-  await options.press("Enter");
-  await earlier.press("Enter");
-  await expect(order.getByRole("alert")).toBeInViewport({ ratio: 1 });
-  await expect(earlier).toBeFocused();
-  await expect(openingRow).toHaveAttribute("aria-pressed", "true");
+  await openingRow.press("ArrowUp");
+  await save.press("Enter");
+  await expect(order.getByRole("alert")).toBeVisible();
+  await expect(button(order, "Check saved attempt")).toBeFocused();
   await revision(page, 3);
   expect(await service.project(project.id)).toEqual(renamed);
+  await button(order, "Check saved attempt").press("Enter");
+  await revision(page, renamed.revision);
+  await button(order, "Keep attempt and review saved order").press("Enter");
+  await expect(names).toHaveText([ending, opening]);
+  await button(order, "Keep draft order").press("Enter");
+  await expect(names).toHaveText([opening, ending]);
+  await button(order, "Discard draft").press("Enter");
+  await expect(names).toHaveText([ending, opening]);
   expect((await service.history(project.id, 3)).map(event => event.change.type)).toEqual(["rename_project"]);
 
   await service.close();

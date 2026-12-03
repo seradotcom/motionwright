@@ -1341,6 +1341,7 @@ impl Project {
         if matches!(
             change,
             Change::MoveScene { .. }
+                | Change::ReorderScenes { .. }
                 | Change::SetSceneDuration { .. }
                 | Change::SplitScene { .. }
                 | Change::TrimSceneEnd { .. }
@@ -1845,19 +1846,13 @@ impl Project {
                 }
                 let scene = self.scenes.remove(from);
                 self.scenes.insert(*to_index, scene);
-                self.reflow_scene_starts()?;
-                // Explicit cuts select members. Their order follows the project's saved sequence.
-                let positions: BTreeMap<_, _> = self
-                    .scenes
-                    .iter()
-                    .enumerate()
-                    .map(|(index, scene)| (scene.id, index))
-                    .collect();
-                for profile in &mut self.deliverables {
-                    profile
-                        .included_scene_ids
-                        .sort_by_key(|scene_id| positions.get(scene_id).copied());
-                }
+                self.finish_scene_reorder()?;
+            }
+            Change::ReorderScenes {
+                expected,
+                scene_ids,
+            } => {
+                self.reorder_scenes(expected, scene_ids)?;
             }
             Change::UpdateSceneObjective {
                 scene_id,
@@ -3328,6 +3323,10 @@ pub enum Change {
     MoveScene {
         scene_id: Uuid,
         to_index: usize,
+    },
+    ReorderScenes {
+        expected: NarrativeEditSource,
+        scene_ids: Vec<Uuid>,
     },
     UpdateSceneObjective {
         scene_id: Uuid,

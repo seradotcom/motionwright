@@ -22,6 +22,7 @@ fn main() {
             "observe_scene_split_receipt",
             "preview_scene_trim",
             "observe_scene_trim_receipt",
+            "observe_scene_order_receipt",
             "preview_scene_trim_reverse",
             "observe_scene_trim_reverse_receipt",
             "preview_scoped_change",

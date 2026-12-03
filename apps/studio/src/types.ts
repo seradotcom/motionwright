@@ -1,4 +1,4 @@
-import type { NarrativeEditingState, NarrativeEditingChange } from "./narrativeEditing";
+import type { NarrativeEditingState, NarrativeEditingChange, NarrativeEditSource } from "./narrativeEditing";
 import type { ProductionDesign, HeroConfig, ProductionPlan, NativeCapsule, CreativePatch, FontPortableCopyDeclaration } from "./creativeProduction";
 import type { DeliveryRecipe } from "./deliveryRecipe";
 import type { MeasuredTable, MeasuredView } from "./measuredData";
@@ -931,6 +931,7 @@ export type Change =
   | { type: "set_narrative_premise"; premise: string }
   | { type: "add_scene"; name: string; objective: string; duration_seconds: number }
   | { type: "move_scene"; scene_id: string; to_index: number }
+  | SceneOrderChange
   | { type: "update_scene_objective"; scene_id: string; objective: string }
   | { type: "set_scene_renderer"; scene_id: string; renderer: RendererKind }
   | { type: "set_scene_status"; scene_id: string; status: SceneStatus }
@@ -1003,6 +1004,7 @@ export type SceneTrimChange = Extract<Change, { type: "trim_scene_end" }>;
 export interface SceneTrimSource { request_id: string; duration: RationalTime }
 export type SceneTrimReverseChange = Extract<Change, { type: "reverse_scene_trim" }>;
 export type SceneTimingChange = SceneSplitChange | SceneTrimChange | SceneTrimReverseChange;
+export type SceneOrderChange = { type: "reorder_scenes"; expected: NarrativeEditSource; scene_ids: string[] };
 export type MarkerChange = Extract<Change, { type: "edit_marker" | "remove_marker" }>;
 
 export interface ProjectEvent {

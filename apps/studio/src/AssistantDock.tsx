@@ -12,6 +12,7 @@ interface Props {
   open: boolean;
   panelRef?: Ref<HTMLElement>;
   placementControl?: ReactNode;
+  sceneReferenceReceiver?: RefObject<((reference: AssistantReference) => void) | null>;
   scene: Scene | null;
   selectedNodeId: string | null;
   playhead: number;
@@ -41,7 +42,7 @@ const assistantPrepareCopy = {
   guidance: "Enter prepares a local request. Shift + Enter adds a line.",
 };
 
-export default function AssistantDock({ project, open, panelRef, placementControl, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
+export default function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
   const [{ intention, requests, references }, setComposer] = useState(initialComposer);
   const addReferenceButton = useRef<HTMLButtonElement>(null);
@@ -163,6 +164,11 @@ export default function AssistantDock({ project, open, panelRef, placementContro
       setReferenceNotice({ text: "Attached " + target.label + "." });
     }
   };
+  useLayoutEffect(() => {
+    if (!open || !sceneReferenceReceiver) return;
+    sceneReferenceReceiver.current = addReference;
+    return () => { sceneReferenceReceiver.current = null; };
+  });
   const removeReference = (index: number) => {
     const { label } = resolvedReferences[index];
     referenceFocusIndex.current = index;
