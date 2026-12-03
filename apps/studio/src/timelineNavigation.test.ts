@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { defaultTimelineView,lastTimelineFrame,packTimelineRanges,readTimelineView,snapTimelineTime,
+import { defaultTimelineView,lastTimelineFrame,packTimelineRanges,readTimelineView,snapTimelineTime,stepTimelineFrame,
   timelineExtraTracks,timelineTicks,timelineWindow,zoomTimeline } from "./timelineNavigation";
 import { fixtureProject } from "./fixture";
 import { resolveTimelineSelection } from "./timelineSelection";
@@ -29,6 +29,12 @@ describe("shared Timeline viewport and saved-source lanes",()=>{
     expect(lastTimelineFrame(36, { num: "30", den: "1" })).toEqual({ num: "1079", den: "30" });
     expect(lastTimelineFrame(1.001, rate)).toEqual({ num: "29029", den: "30000" });
     expect(lastTimelineFrame(1.015, rate)).toEqual({ num: "1001", den: "1000" });
+    const end = { value: 3, at: { num: "3", den: "1" } };
+    const lastVisible = stepTimelineFrame(end, rate, -1, end);
+    expect(lastVisible).toEqual({ value: 89089 / 30000, at: { num: "89089", den: "30000" } });
+    expect(stepTimelineFrame(lastVisible, rate, -1, end))
+      .toEqual({ value: 88088 / 30000, at: { num: "11011", den: "3750" } });
+    expect(stepTimelineFrame(lastVisible, rate, 1, end)).toEqual(end);
   });
   it("bounds ruler density while every displayed tick remains on the chosen frame grid",()=>{
     const ticks=timelineTicks(100.05,1.25,1200,rate);

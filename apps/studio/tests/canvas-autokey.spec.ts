@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readStudioProject } from "./support/scopedPaintMotionJourney";
 
 async function moveCanvasNode(
   page: import("@playwright/test").Page,
@@ -18,6 +19,16 @@ async function moveCanvasNode(
 
 test("explicit Auto-key drag commits X/Y atomically without altering base pose", async ({ page }) => {
   await page.goto("/");
+  const at = { num: "8", den: "15" };
+  const clock = page.getByTitle("Go to timecode", { exact: true });
+  await clock.press("Enter");
+  const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+  await address.fill("16f");
+  await address.press("Enter");
+  const ordinal = await page.locator(".timeline-marker").count() + 1;
+  const marker = page.getByRole("button", { name: "Marker: Marker " + ordinal, exact: true });
+  await page.getByRole("button", { name: "Marker", exact: true }).press("Enter");
+  await expect(marker).toBeVisible();
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   const checkbox = page.getByRole("checkbox", { name: "Auto-key position" });
   await expect(checkbox).not.toBeChecked();
@@ -30,13 +41,18 @@ test("explicit Auto-key drag commits X/Y atomically without altering base pose",
   await expect(page.locator(".motion-playhead")).toContainText("of 7.00 s");
   await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
 
+  await marker.press("Enter");
+  const keys = () => readStudioProject(page).then(project => project.scenes[0].nodes[0].keyframes);
+  await page.getByRole("button", { name: "Add or replace keyframe at playhead", exact: true }).press("Enter");
+  await expect.poll(keys).toEqual([expect.objectContaining({ property: "opacity", at })]);
   await checkbox.check();
   await expect(page.getByText("KEYED POSITION")).toBeVisible();
   await moveCanvasNode(page, 24, 12);
 
-  await expect(page.locator(".motion-keyframe-row")).toHaveCount(2);
-  await expect(page.locator(".motion-keyframe-row").first()).toContainText("x");
-  await expect(page.locator(".motion-keyframe-row").nth(1)).toContainText("y");
+  await expect(page.locator(".motion-keyframe-row")).toHaveCount(3);
+  await expect.poll(async () => (await keys()).map(key => [key.property, key.at])).toEqual(expect.arrayContaining([
+    ["x", at], ["y", at], ["opacity", at],
+  ]));
   await expect(page.getByLabel("Canvas X")).toHaveValue(baseX);
   await expect(page.getByLabel("Canvas Y")).toHaveValue(baseY);
   await expect.poll(async () => page.locator(".revision-chip").first().innerText()).not.toBe(initialRevision);
