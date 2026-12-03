@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
 import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
+import { applyGeneralSceneTiming } from "./sceneTimingAuthority";
 import type { Change, Project, ProjectEvent, RationalTime, Scene } from "./types";
 
 export type InspectorChange = Extract<Change, { type: "update_scene_objective" | "set_scene_duration" }>;
@@ -319,7 +320,30 @@ export function retainSeparateInspectorIntent(storage: InspectorStorage, tab: Pi
   return custody;
 }
 
+type DurationRippleBasis = { duration: RationalTime; starts: Pick<Scene, "id" | "start">[] };
+type DurationRippleUndo = { previous: RationalTime; saved: DurationRippleBasis };
+
+function durationRippleBasis(project: Project, target: string): DurationRippleBasis | null {
+  const index = project.scenes.findIndex(scene => scene.id === target);
+  if (index < 0) return null;
+  // Only the target duration and the starts affected by the ripple constrain its inverse.
+  return { duration: project.scenes[index].duration,
+    starts: project.scenes.slice(index).map(({ id, start }) => ({ id, start })) };
+}
+
+function durationRestoreChange(project: Project, target: string, undo: DurationRippleUndo | null) {
+  if (!undo || !same(durationRippleBasis(project, target), undo.saved)) return null;
+  const change = { type: "set_scene_duration" as const, scene_id: target, duration: undo.previous };
+  try {
+    applyGeneralSceneTiming({ ...project }, change);
+    return change;
+  } catch {
+    return null;
+  }
+}
+
 interface Session {
+  durationUndo: DurationRippleUndo | null;
   draft: InspectorDraft; custody: InspectorCustody; inFlight: boolean;
   storageError: string | null; readError: string | null; error: string | null; notice: string | null;
   outcome: InspectorOutcome | null; reviewing: boolean;
@@ -370,7 +394,7 @@ function sessionFor(project: Project, target: string): Session {
   } catch (reason) { readError = message(reason) + " Earlier recovery bytes were kept."; }
   const session: Session = { draft: reconcileInspectorDraft(recovered ?? createInspectorDraft(project, target), project),
     custody: { writerId: crypto.randomUUID(), expectedRaw: null, expectedPointer: pointer },
-    inFlight: false, readError, storageError: readError, error: null, notice: null, outcome: null, reviewing: false };
+    inFlight: false, readError, storageError: readError, error: null, notice: null, outcome: null, reviewing: false, durationUndo: null };
   sessions.set(scope, session);
   if (recovered && inspectorHasWork(recovered)) backup(session);
   return session;
@@ -390,11 +414,11 @@ export function useInspectorDraft(project: Project, target: string, commit: (cha
     session.draft = editInspectorDraft(session.draft, field, value); session.error = null; session.notice = null;
     backup(session); notify(session);
   };
-  const submit = async (change: InspectorChange): Promise<boolean> => {
+  const submit = async (change: InspectorChange, input = session.draft): Promise<boolean> => {
     if (busy(project) || inspectorUnknown(session.draft)) return false;
     const id = crypto.randomUUID();
     try {
-      session.draft = prepareInspectorSubmission(session.draft, project, change, id);
+      session.draft = prepareInspectorSubmission(input, project, change, id);
     } catch (reason) { session.error = message(reason); notify(session); return false; }
     session.inFlight = true; session.error = null; session.notice = null;
     if (!backup(session)) {
@@ -404,7 +428,12 @@ export function useInspectorDraft(project: Project, target: string, commit: (cha
     notify(session);
     try {
       const receipt = await commit(change);
+      const original = session.draft.pending;
       session.draft = acknowledgeInspectorDraft(session.draft, id, receipt);
+      if (change.type === "set_scene_duration" && original?.id === id && !session.draft.pending) {
+        const saved = durationRippleBasis(receipt, change.scene_id);
+        session.durationUndo = saved && { previous: original.prior.duration, saved };
+      }
       session.notice = "The original reply confirmed this scene change. Any later author input was retained.";
       backup(session);
       return true;
@@ -412,6 +441,16 @@ export function useInspectorDraft(project: Project, target: string, commit: (cha
       session.draft = retainInspectorFailure(session.draft, id, message(reason));
       session.error = message(reason); backup(session); return false;
     } finally { session.inFlight = false; notify(session); }
+  };
+  const restoration = useMemo(() => durationRestoreChange(project, target, session.durationUndo),
+    [project, target, session.durationUndo]);
+  const canRestore = () => !busy(project) && session.storageError === null && !inspectorHasWork(session.draft);
+  const restoreDuration = async () => {
+    if (!canRestore() || !mounted.current || visibleScope.current !== session.draft.scope) return;
+    const change = durationRestoreChange(project, target, session.durationUndo);
+    if (!change) return;
+    const input = editInspectorDraft(reconcileInspectorDraft(session.draft, project), "duration", formatBeatTime(change.duration));
+    await submit(change, input);
   };
   const advance = () => {
     try {
@@ -468,7 +507,9 @@ export function useInspectorDraft(project: Project, target: string, commit: (cha
     anchor.href = url; anchor.download = "motionwright-inspector-draft-" + session.custody.writerId + ".json";
     anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
-  return { draft: session.draft, edit, submit, advance, retryBackup, download, readOutcome, separateIntent,
+  return { draft: session.draft, edit, submit: (change: InspectorChange) => submit(change),
+    canRestoreDuration: restoration !== null && canRestore(), restoreDuration,
+    advance, retryBackup, download, readOutcome, separateIntent,
     outcome: inspectorOutcomeMatches(session.draft, project, session.outcome) ? session.outcome : null, reviewing: session.reviewing,
     saving: session.inFlight, busy: busy(project), unknown: inspectorUnknown(session.draft),
     stale: inspectorHasInput(session.draft) && session.draft.baseRevision !== project.revision,
