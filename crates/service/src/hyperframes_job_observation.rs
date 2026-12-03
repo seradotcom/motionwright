@@ -30,9 +30,17 @@ fn render_poll_origin(request: &str) -> Option<&str> {
     .then_some(origin)
 }
 
+fn explicit_observation_origin<'a>(request: &'a str, suffix: &str) -> Option<&'a str> {
+    let core = request.strip_prefix("hf-observe-")?.strip_suffix(suffix)?;
+    let (origin, nonce) = core.split_once('-')?;
+    (sha(origin) && Uuid::parse_str(nonce).is_ok_and(|id| !id.is_nil() && id.to_string() == nonce))
+        .then_some(origin)
+}
+
 /// This is a local result hint. Admission of all frame bytes belongs to native readback.
 pub(super) fn terminal_status_has_result(row: &ProductionReceipt, data: &Value) -> bool {
-    if render_poll_origin(&row.request_id).is_none()
+    if (render_poll_origin(&row.request_id).is_none()
+        && explicit_observation_origin(&row.request_id, ":status").is_none())
         || row
             .payload
             .pointer("/result/provenance_checked")
@@ -73,7 +81,8 @@ impl<'a> OriginalObservations<'a> {
             if (row.command == "driver.hyperframes.render.start"
                 && row.request_id.ends_with(":render-start"))
                 || (row.command == "driver.hyperframes.render.status"
-                    && render_poll_origin(&row.request_id).is_some())
+                    && (render_poll_origin(&row.request_id).is_some()
+                        || explicit_observation_origin(&row.request_id, ":status").is_some()))
             {
                 let count = result
                     .render_pair_counts
@@ -165,25 +174,33 @@ impl<'a> OriginalObservations<'a> {
         let digest = hex::encode(Sha256::digest(
             serde_json::to_vec(&(row.command.as_str(), json!({"job_ref":job}))).ok()?,
         ));
-        if render_poll_origin(&row.request_id).is_some()
-            && row.command == "driver.hyperframes.render.status"
+        if row.command == "driver.hyperframes.render.status"
+            && let Some(data) = super::completed_wrapper(row).map(super::driver_data)
+            && data.get("state").and_then(Value::as_str) == Some("succeeded")
+            && (render_poll_origin(&row.request_id).is_some()
+                || data
+                    .get("receipt")
+                    .is_some_and(|receipt| !receipt.is_null()))
         {
-            let data = super::completed_wrapper(row).map(super::driver_data);
-            if data
-                .is_some_and(|data| data.get("state").and_then(Value::as_str) == Some("succeeded"))
-            {
-                let start_data = super::completed_wrapper(start).map(super::driver_data)?;
-                let data = data?;
-                if ["fingerprint", "runtime_lock_sha256"]
+            let start_data = super::completed_wrapper(start).map(super::driver_data)?;
+            let pair = |receipt: &ProductionReceipt| {
+                self.render_pair_counts.get(&(
+                    receipt.project_id,
+                    receipt.generation,
+                    receipt.request_id.clone(),
+                )) == Some(&2)
+            };
+            if !pair(start)
+                || !pair(row)
+                || ["fingerprint", "runtime_lock_sha256"]
                     .into_iter()
                     .any(|field| {
                         let expected = start_data.get(field).and_then(Value::as_str);
                         !expected.is_some_and(sha)
                             || expected != data.get(field).and_then(Value::as_str)
                     })
-                {
-                    return None;
-                }
+            {
+                return None;
             }
         }
         if connection != read_connection
@@ -209,14 +226,14 @@ impl<'a> OriginalObservations<'a> {
             "driver.hyperframes.render.result" => ":result",
             _ => return None,
         };
+        let pair = |request_id: String| {
+            self.render_pair_counts
+                .get(&(row.project_id, row.generation, request_id))
+                == Some(&2)
+        };
         if suffix == ":status"
             && let Some(original) = render_poll_origin(&row.request_id)
         {
-            let pair = |request_id: String| {
-                self.render_pair_counts
-                    .get(&(row.project_id, row.generation, request_id))
-                    == Some(&2)
-            };
             if !pair(row.request_id.clone()) || !pair(format!("{original}:render-start")) {
                 return Some(Err(()));
             }
@@ -236,14 +253,9 @@ impl<'a> OriginalObservations<'a> {
         if Uuid::parse_str(core).is_ok() {
             return None;
         }
-        let Some((origin, nonce)) = core.split_once('-') else {
+        let Some(origin) = explicit_observation_origin(&row.request_id, suffix) else {
             return Some(Err(()));
         };
-        let valid_nonce =
-            Uuid::parse_str(nonce).is_ok_and(|id| !id.is_nil() && id.to_string() == nonce);
-        if !sha(origin) || !valid_nonce {
-            return Some(Err(()));
-        }
         Some(self.resolve(row, position, origin).ok_or(()))
     }
 }

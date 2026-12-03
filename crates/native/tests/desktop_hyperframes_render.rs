@@ -180,6 +180,7 @@ mod desktop_render_tests {
         }).collect::<Vec<_>>();
         let result = json!({
             "state":"succeeded","job_ref":job,"directory":directory,"runtime_lock_sha256":intent.runtime_lock_sha256,
+            "fingerprint":source.fingerprint,
             "receipt":{"schema":"semwright.hyperframes.native-render/1","status":"completed","attempt_id":job,
                 "fingerprint":source.fingerprint,"source_sha256":source.source_sha256,"html_sha256":source.html_sha256,
                 "runtime_lock_sha256":intent.runtime_lock_sha256,"frame_count":30,"fps":30,"frames":frames,
@@ -759,18 +760,24 @@ mod desktop_render_tests {
             provider_generation: 3,
             state,
         };
+        let status = if tamper == Some("terminal_status_source") {
+            native.result.clone()
+        } else {
+            json!({"state":state,"job_ref":native.job_ref,"fingerprint":intent.fingerprint})
+        };
+        let status_tamper = match tamper {
+            Some("terminal_status_source") => Some("source"),
+            Some("source") => None,
+            other => other,
+        };
         sdk_receipt(
             service,
             intent,
             (revision, format!("hf-observe-{id}:status")),
             "driver.hyperframes.render.status",
             json!({"job_ref":native.job_ref}),
-            json!({"state":state,"job_ref":native.job_ref,"fingerprint":intent.fingerprint}),
-            if tamper == Some("source") {
-                None
-            } else {
-                tamper
-            },
+            status,
+            status_tamper,
         );
         if state == HyperframesJobState::Succeeded {
             sdk_receipt(
@@ -836,15 +843,33 @@ mod desktop_render_tests {
             )
             .unwrap()
             .project;
-        let success = observed_receipts(
+        let success = HyperframesJobObservation {
+            observation_id: Uuid::new_v4(),
+            observed_revision: next.revision,
+            state: HyperframesJobState::Succeeded,
+            ..running
+        };
+        let prefix = format!(
+            "hf-observe-{}-{}",
+            sha(intent.request_id.as_bytes()),
+            success.observation_id
+        );
+        sdk_receipt(
             &service,
             &intent,
-            &native,
-            HyperframesJobState::Succeeded,
-            next.revision,
+            (next.revision, format!("{prefix}:status")),
+            "driver.hyperframes.render.status",
+            json!({"job_ref":native.job_ref}),
+            native.result.clone(),
             None,
         );
         retain_observed(&service, &intent, &success);
+        assert!(
+            service
+                .latest_production_receipt(p.id, &format!("{prefix}:result"))
+                .unwrap()
+                .is_none()
+        );
         drop(service);
         let reopened = StudioService::open(dir.path().join("original.sqlite3")).unwrap();
         let before = reopened.production_receipt_watermark(p.id).unwrap();
@@ -853,6 +878,10 @@ mod desktop_render_tests {
         assert!(!recovered.view.source_current);
         assert_eq!(recovered.original_project.as_ref(), Some(&p));
         assert_eq!(recovered.evidence.as_ref().unwrap().revision, p.revision);
+        let jobs = reopened.production_jobs_snapshot(p.id, &before).unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].revision, p.revision);
+        assert!(jobs[0].result_available);
         let previews = NativePreviewRegistry::default();
         let token = previews
             .register_hyperframes(
@@ -901,6 +930,7 @@ mod desktop_render_tests {
             "nonce",
             "revision",
             "nested_result",
+            "terminal_status_source",
         ] {
             let (dir, service, p) = fixture();
             let grants = EffectGrantRegistry::default();
@@ -1146,7 +1176,7 @@ mod desktop_render_tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn native_observer_dispatches_only_original_status_and_result() {
+    async fn native_observer_retains_the_first_original_terminal_status() {
         use motionwright_native::production::ProductionCoordinator;
         let (dir, service, p) = fixture();
         let connection = observation_transport(dir.path(), &p);
@@ -1169,12 +1199,10 @@ mod desktop_render_tests {
                 payload: json!({"mutation":false}),
             })
             .unwrap();
-        fs::write(dir.path().join("status.json"), serde_json::to_vec(&transport_response(
-            "driver.hyperframes.render.status", json!({"state":"succeeded","job_ref":native.job_ref,"fingerprint":intent.fingerprint}), 3)).unwrap()).unwrap();
         fs::write(
-            dir.path().join("result.json"),
+            dir.path().join("status.json"),
             serde_json::to_vec(&transport_response(
-                "driver.hyperframes.render.result",
+                "driver.hyperframes.render.status",
                 native.result.clone(),
                 3,
             ))
@@ -1201,10 +1229,7 @@ mod desktop_render_tests {
         assert_eq!(observed.observation.observed_revision, next.revision);
         assert_eq!(observed.evidence.as_ref().unwrap().revision, p.revision);
         record_job_observation(&service, &intent, &observed).unwrap();
-        assert_eq!(
-            fs::read(dir.path().join("calls")).unwrap(),
-            b"status\nresult\n"
-        );
+        assert_eq!(fs::read(dir.path().join("calls")).unwrap(), b"status\n");
         assert_eq!(
             service
                 .latest_production_receipt(p.id, &unknown_id)
@@ -1224,10 +1249,7 @@ mod desktop_render_tests {
                 .is_none()
         );
         assert_eq!(service.production_receipt_watermark(p.id).unwrap(), before);
-        assert_eq!(
-            fs::read(dir.path().join("calls")).unwrap(),
-            b"status\nresult\n"
-        );
+        assert_eq!(fs::read(dir.path().join("calls")).unwrap(), b"status\n");
         let jobs = service.production_jobs_snapshot(p.id, &before).unwrap();
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].revision, p.revision);

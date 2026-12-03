@@ -480,7 +480,7 @@ jobs:
               "original_job_observation_reopens_original_pngs_and_preserves_later_edits",
               "unacknowledged_or_tampered_job_observation_never_settles_original",
               "terminal_job_observation_cannot_be_downgraded_or_replayed",
-              "native_observer_dispatches_only_original_status_and_result",
+              "native_observer_retains_the_first_original_terminal_status",
               "native_observer_rejects_unacknowledged_start_and_changed_provider_before_result",
           }
           observed = re.findall(r"^test desktop_render_tests::([a-z0-9_]+) \.\.\. ok$", raw, re.M)
