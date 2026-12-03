@@ -275,6 +275,7 @@ pub(super) fn discovery_inventory(
         context: Option<AudioReceiptContext>,
     }
     struct MuxHint {
+        id: Uuid,
         completed: bool,
         digest: Option<String>,
     }
@@ -343,7 +344,11 @@ pub(super) fn discovery_inventory(
             } else {
                 None
             };
-            entry.insert(MuxHint { completed, digest });
+            entry.insert(MuxHint {
+                id: row.id,
+                completed,
+                digest,
+            });
         }
         Ok(())
     })?;
@@ -381,6 +386,7 @@ pub(super) fn discovery_inventory(
         items.push(super::AudioQcReceiptHint {
             decoded_measurement_receipt_id: decoded.id,
             master_sha256,
+            mux_receipt_id: parent.id,
         });
         if items.len() > 128 {
             return Err(Error::new(

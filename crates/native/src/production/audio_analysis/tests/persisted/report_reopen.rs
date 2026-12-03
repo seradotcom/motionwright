@@ -844,6 +844,16 @@ fn durable_inventory_after_restart_recovers_without_a_session_selector() {
     let (root, service, project, coordinator) = fixture();
     let binding = seed_recoverable_chain(&service, &project, &coordinator);
     let (receipt_id, master_sha256) = stored_hints(&coordinator, &binding);
+    let mux_key = format!(
+        "{}{}",
+        binding.namespace().unwrap(),
+        binding.lane.mux_suffix()
+    );
+    let mux_receipt_id = service
+        .latest_production_receipt(project.id, &mux_key)
+        .unwrap()
+        .unwrap()
+        .id;
     let before = read_snapshot(&coordinator, project.id);
     let connection = coordinator.client.connection().clone();
     drop(binding);
@@ -865,6 +875,7 @@ fn durable_inventory_after_restart_recovers_without_a_session_selector() {
         receipt_id
     );
     assert_eq!(inventory.items[0].master_sha256, master_sha256);
+    assert_eq!(inventory.items[0].mux_receipt_id, mux_receipt_id);
     let proof = recover(
         &current,
         &project,
@@ -872,6 +883,8 @@ fn durable_inventory_after_restart_recovers_without_a_session_selector() {
         &inventory.items[0].master_sha256,
     )
     .unwrap();
+    assert_eq!(proof.original_master_mux_receipt_id(), Some(mux_receipt_id));
+    assert_ne!(proof.original_master_mux_receipt_id(), Some(receipt_id));
     let report = serde_json::to_value(proof.delivery_audio_qc_report(&current).unwrap()).unwrap();
     assert_eq!(report["master_artifact_sha256"], master_sha256);
     assert_eq!(

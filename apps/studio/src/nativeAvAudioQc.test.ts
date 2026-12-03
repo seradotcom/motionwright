@@ -205,6 +205,25 @@ describe("native audio QC public reader", () => {
     }
   });
 
+  it("rejects crossed target copies or a delta detached from the original measurement", () => {
+    const crossed: Array<[readonly string[], unknown]> = [
+      [["qc", "targets", "target_lufs"], -14.001],
+      [["qc", "target_true_peak_millidbtp"], -2001],
+      [["qc", "targets"], null],
+      [["qc", "lufs_delta_milli"], 1],
+      [["qc", "lufs_delta_milli"], null],
+    ];
+    for (const [path, value] of crossed) {
+      expect(() => readNativeAvAudioQcResponse(replaced(path, value))).toThrow(invalidMessage);
+    }
+    const valid = reportFixture();
+    valid.qc.targets!.target_lufs = null;
+    valid.qc.target_lufs_milli = null;
+    valid.qc.lufs_delta_milli = null;
+    valid.qc.lufs_status = "not_requested";
+    expect(readReport(valid)).toEqual(valid);
+  });
+
   it("rejects fractional, missing, nonfinite and out-of-range public measurement values", () => {
     const rejected: Array<[readonly string[], unknown]> = [
       [["measured_levels", "momentary_lufs_milli"], -23000.1],
