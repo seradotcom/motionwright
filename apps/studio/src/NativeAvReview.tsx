@@ -18,8 +18,11 @@ type NativeAvSource =
 
 type PlaybackState =
   | { kind: "loading" }
-  | { kind: "ready"; url: string }
+  | { kind: "ready"; url: string; recoverUnsupportedStream?: () => void }
   | { kind: "unavailable"; message: string };
+
+const recoveredDecodeError = "This WebView could not decode the recovered original MP4.";
+const recoveredReadError = "The original MP4 could not be verified for playback in this WebView.";
 
 /**
  * Real H.264/AAC MP4 bytes from the existing Semwright owner artifact.
@@ -104,6 +107,13 @@ export default function NativeAvReview({
     }
     const ticket = guard.current.begin(readKey);
     let objectUrl: string | null = null;
+    let fallbackStarted = false;
+    const isCurrent = () => guard.current.isCurrent(ticket, visibleKey.current);
+    const playBytes = (bytes: Uint8Array) => {
+      const media = Uint8Array.from(bytes);
+      objectUrl = URL.createObjectURL(new Blob([media.buffer], { type: "video/mp4" }));
+      setPlayback({ kind: "ready", url: objectUrl });
+    };
     setPlayback({ kind: "loading" });
     setMetadata(null);
     editorSeekRef.current = null;
@@ -126,21 +136,32 @@ export default function NativeAvReview({
     }
     void promise
       .then((source) => {
-        if (!guard.current.isCurrent(ticket, visibleKey.current)) return;
-        if(source.kind==="stream"){
+        if (!isCurrent()) return;
+        if (source.kind === "stream") {
           if (muxReceiptHint) {
             storeTiming({ identity: timingKey, readKey, timing: source.savedHybridTiming });
           }
-          setPlayback({kind:"ready",url:source.url});
-        }else{
-          // Legacy small binary responses retain their previous playback path.
-          const media=new Uint8Array(source.bytes.byteLength);media.set(source.bytes);
-          objectUrl=URL.createObjectURL(new Blob([media.buffer],{type:"video/mp4"}));
-          setPlayback({kind:"ready",url:objectUrl});
+          const readSmallSavedMaster = source.readSmallSavedMaster;
+          setPlayback({
+            kind: "ready",
+            url: source.url,
+            recoverUnsupportedStream: readSmallSavedMaster && (() => {
+              if (fallbackStarted || !isCurrent()) return;
+              fallbackStarted = true;
+              setPlayback({ kind: "loading" });
+              void readSmallSavedMaster().then(bytes => {
+                if (isCurrent()) playBytes(bytes);
+              }).catch(() => {
+                if (isCurrent()) setPlayback({ kind: "unavailable", message: recoveredReadError });
+              });
+            }),
+          });
+        } else {
+          playBytes(source.bytes);
         }
       })
       .catch(() => {
-        if (guard.current.isCurrent(ticket, visibleKey.current)) {
+        if (isCurrent()) {
           setPlayback({
             kind: "unavailable",
             message: "The original master could not be read in this session. No render or measurement was requested.",
@@ -262,12 +283,18 @@ export default function NativeAvReview({
                 publishMediaTime(event.currentTarget);
               }
             }}
-            onError={() => {
-              if (visibleKey.current !== readKey) return;
+            onError={event => {
+              const media = event.currentTarget;
+              if (visibleKey.current !== readKey || media.getAttribute("src") !== playback.url) return;
+              if (playback.recoverUnsupportedStream && media.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
+                && (!media.currentSrc || media.currentSrc === playback.url)) {
+                playback.recoverUnsupportedStream();
+                return;
+              }
               setPlayback({
                 kind: "unavailable",
                 message:
-                  receiptHint || muxReceiptHint ? "This WebView could not decode the recovered original MP4."
+                  receiptHint || muxReceiptHint ? recoveredDecodeError
                   : reviewOnly
                     ? "The review-only captioned MP4 cannot be decoded by this WebView. Export remains blocked until original master glyph pixels are verified on this device."
                     : "This WebView could not decode the verified MP4. Use Export verified MP4 to review the file in a compatible local player.",

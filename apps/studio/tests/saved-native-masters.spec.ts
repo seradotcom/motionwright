@@ -193,6 +193,86 @@ test("reopening after reload shows the original audio timing without another ren
   ]);
 });
 
+const smallReviewBytes=[0,0,0,24,102,116,121,112,105,115,111,109];
+const smallReviewSha=createHash("sha256").update(Uint8Array.from(smallReviewBytes)).digest("hex");
+
+async function selectCustomStream(page:Page,size:number){
+  await open(page);
+  const current=await selection(page);
+  await find(page).click();
+  await expect.poll(async()=>(await calls(page)).length).toBe(1);
+  const available=inventory(current,smallReviewSha);
+  available.items[0].frame_count=31;
+  await resolve(page,1,available);
+  await choose(page).click();
+  await expect.poll(async()=>(await calls(page)).length).toBe(2);
+  await resolve(page,2,{
+    ...descriptor(current,smallReviewSha,size),
+    url:"motionwright-media://localhost/"+stream,
+    schema:"motionwright.native-av-review/2",
+    saved_hybrid_timing:{status:"observed",clock:{exact_video_clock:true,audio_start_sample:0,
+      presented_audio_samples:49_584,authored_audio_samples:49_600}},
+  });
+  return current;
+}
+
+test("a failed private media scheme reads one exact small saved master through bounded IPC",async({page})=>{
+  await page.addInitScript(()=>{
+    const create=URL.createObjectURL;
+    const state={created:[] as [string,number][],revoked:0};
+    Object.assign(window,{__reviewBlobs:state});
+    URL.createObjectURL=(value)=>{
+      if(value instanceof Blob&&value.type==="video/mp4") state.created.push([value.type,value.size]);
+      return create.call(URL,value);
+    };
+    const revoke=URL.revokeObjectURL;
+    URL.revokeObjectURL=(url)=>{ state.revoked++;revoke.call(URL,url); };
+  });
+  const current=await selectCustomStream(page,smallReviewBytes.length);
+  await expect.poll(async()=>(await calls(page)).length).toBe(3);
+  expect((await calls(page))[2]).toMatchObject({command:"review_native_av_master",args:{request:{
+    project_id:current.projectId,generation:current.generation,revision:current.revision,export_token:token,
+  }}});
+  expect((await calls(page))[2].args!.request).not.toHaveProperty("mux_receipt_id");
+  await resolve(page,3,smallReviewBytes);
+  const blobs=()=>page.evaluate(()=>Object.getOwnPropertyDescriptor(window,"__reviewBlobs")?.value);
+  await expect.poll(async()=>(await blobs()).created).toEqual([["video/mp4",smallReviewBytes.length]]);
+  await expect(page.getByRole("status").filter({hasText:"Review only."})).toContainText(/49\D?584 samples/);
+  await expect.poll(async()=>(await calls(page)).length).toBe(3);
+  await page.evaluate(value=>window.__NATIVE_AV_AUDIO_QC__.setSelection(value),{...current,revision:current.revision+1});
+  await expect.poll(async()=>(await blobs()).revoked).toBe(1);
+});
+
+for(const [name,bytes] of [
+  ["wrong digest",[...smallReviewBytes.slice(0,-1),0]],
+  ["wrong length",[...smallReviewBytes,0]],
+] as const){
+  test(`saved master fallback rejects ${name} before creating a player`,async({page})=>{
+    await selectCustomStream(page,smallReviewBytes.length);
+    await expect.poll(async()=>(await calls(page)).length).toBe(3);
+    await resolve(page,3,bytes);
+    await expect(page.getByRole("alert")).toContainText("The original MP4 could not be verified for playback in this WebView.");
+    await expect(page.locator("video")).toHaveCount(0);
+    expect(await calls(page)).toHaveLength(3);
+  });
+}
+
+test("a late saved master fallback stays closed after the project changes",async({page})=>{
+  const current=await selectCustomStream(page,smallReviewBytes.length);
+  await expect.poll(async()=>(await calls(page)).length).toBe(3);
+  await page.evaluate(value=>window.__NATIVE_AV_AUDIO_QC__.setSelection(value),{...current,revision:current.revision+1});
+  await resolve(page,3,smallReviewBytes);
+  await expect(choose(page)).toHaveCount(0);
+  await expect(page.locator("video")).toHaveCount(0);
+  expect(await calls(page)).toHaveLength(3);
+});
+
+test("a large saved master with a failed scheme keeps the range limit",async({page})=>{
+  await selectCustomStream(page,16*1024*1024+1);
+  await expect(page.getByRole("alert")).toContainText("This WebView could not decode the recovered original MP4.");
+  expect(await calls(page)).toHaveLength(2);
+});
+
 async function selectForExport(page:Page){
   await page.route("http://motionwright-media.localhost/**",route=>route.abort());
   await page.goto("/tests/fixtures/native-av-audio-qc.html?saved=1&export=1&playback=1");
