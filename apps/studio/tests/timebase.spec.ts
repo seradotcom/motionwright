@@ -91,6 +91,37 @@ test("an authored cue one rational tick before a scene cut selects the outgoing 
   await expect(revision).toHaveText(before);
 });
 
+test("seeking exact markers samples the same Hold boundary in Program and Canvas", async ({ page }) => {
+  const marks = [
+    { id: "00000000-0000-4000-8000-000000000501", label: "Before held change",
+      at: { num: "299999999999999999", den: "1000000000000000000" } },
+    { id: "00000000-0000-4000-8000-000000000502", label: "At held change", at: { num: "3", den: "10" } },
+  ];
+  expect(marks.map(mark => Number(mark.at.num) / Number(mark.at.den))).toEqual([0.3, 0.3]);
+  await page.route("**/src/fixture.ts*", async route => {
+    const response = await route.fetch(), body = await response.text();
+    await route.fulfill({ response, body: body
+      + "\nfixtureProject.scenes[0].start={num:'1',den:'10'};fixtureProject.scenes[0].duration={num:'69',den:'10'};"
+      + "\nfixtureProject.scenes[0].nodes[0].opacity=.25;fixtureProject.scenes[0].nodes[0].keyframes=[{at:{num:'1',den:'5'},property:'opacity',value:1,interpolation:'hold'}];"
+      + "\nfixtureProject.markers=" + JSON.stringify(marks) + ";fixtureBootstrap.project=structuredClone(fixtureProject);\n" });
+  });
+  await page.goto("/");
+  const revision = page.locator(".command-bar .revision-chip"), before = await revision.innerText();
+  const node = '[data-canvas-node-id="018f0000-0000-7000-8000-000000000111"]';
+  const program = page.getByRole("img", { name: "Program Canvas editorial study: not native output", exact: true }).locator(node);
+  const canvas = page.getByRole("img", { name: "Editable Canvas source composition", exact: true }).locator(node);
+  for (const [index, mark] of marks.entries()) {
+    const expected = index === 0 ? "0.25" : "1";
+    const marker = page.getByRole("button", { name: "Marker: " + mark.label, exact: true });
+    await marker.press("Enter");
+    await expect(program).toHaveAttribute("opacity", expected);
+    await page.getByRole("button", { name: "Canvas", exact: true }).click();
+    await expect(canvas).toHaveAttribute("opacity", expected);
+    await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  }
+  await expect(revision).toHaveText(before);
+});
+
 test("the timeline and canvas use the selected delivery profile's frame duration", async ({ page }) => {
   await page.goto("/");
   const timecode = page.locator(".timeline-header .timecode");

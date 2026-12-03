@@ -1,6 +1,6 @@
 import { graphFrameTime } from "./semanticGraph";
 import { editorFps, stepEditorialFrame, validEditorRate } from "./timecode";
-import { addTimelineTime, parseBeatTime } from "./sceneBeatTiming";
+import { addTimelineTime, compareTimelineTime, parseBeatTime, subtractTimelineTime } from "./sceneBeatTiming";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { motionKeyRange } from "./timelineMotionRange";
 import { validateSemanticSfx } from "./semanticSfx";
@@ -57,6 +57,22 @@ function sceneEndTime(scene: Pick<Scene, "start" | "duration">): RationalTime | 
 export function timelineSceneEnd(scene: Pick<Scene, "start" | "duration">): number {
   const end = sceneEndTime(scene);
   return end === null ? seconds(scene.start) + seconds(scene.duration) : seconds(end);
+}
+
+/** Only an exact time inside the half-open scene can select exact keyframe boundaries. */
+export function scenePreviewClock(scene: Pick<Scene, "start" | "duration">, playhead: number,
+  exact: RationalTime | null, numericCeiling = seconds(scene.duration),
+): { value: number; at: RationalTime | null; issue: string | null } {
+  const approximate = Math.max(0, Math.min(numericCeiling, playhead - seconds(scene.start)));
+  if (!exact || seconds(exact) !== playhead) return { value: approximate, at: null, issue: null };
+  try {
+    const at = subtractTimelineTime(exact, scene.start);
+    if (at.num.startsWith("-") || compareTimelineTime(at, scene.duration) >= 0)
+      return { value: approximate, at: null, issue: null };
+    return { value: seconds(at), at, issue: null };
+  } catch {
+    return { value: approximate, at: null, issue: "The exact scene-local playhead is outside the supported time range." };
+  }
 }
 
 export function timelineSceneAt(project: Pick<Project, "scenes">, time: number, exact?: RationalTime | null): Scene | null {

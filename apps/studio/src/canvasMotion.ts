@@ -1,4 +1,5 @@
-import type { CanvasNode, CanvasTransform, MotionInterpolation, MotionProperty } from "./types";
+import type { CanvasNode, CanvasTransform, MotionInterpolation, MotionProperty, RationalTime } from "./types";
+import { compareTimelineTime, timelineDeltaSeconds } from "./sceneBeatTiming";
 import { seconds } from "./types";
 
 /** Literal shape orientation; exact motion admission owns channel timing. */
@@ -25,21 +26,23 @@ export function easedProgress(progress: number, interpolation: MotionInterpolati
   return progress;
 }
 /** Editorial sampling; a native frame is authoritative for font/raster appearance. */
-export function previewTransform(node: CanvasNode, playhead: number): CanvasTransform {
+export function previewTransform(node: CanvasNode, playhead: number, exact: RationalTime | null = null): CanvasTransform {
   const output: CanvasTransform = { x:node.x,y:node.y,width:node.width,height:node.height,rotation_deg:node.rotation_deg,opacity:node.opacity };
   for (const property of motionProperties) {
-    const keys = node.keyframes.filter(key => key.property === property).sort((a,b) => seconds(a.at)-seconds(b.at));
-    let fromValue = output[property], fromTime = 0;
+    const keys = node.keyframes.filter(key => key.property === property).sort((a,b) =>
+      exact ? compareTimelineTime(a.at, b.at) : seconds(a.at) - seconds(b.at));
+    let fromValue = output[property], fromTime: RationalTime = { num: "0", den: "1" };
     for (const key of keys) {
-      const keyTime = seconds(key.at);
-      if (playhead < keyTime) {
-        const span = keyTime - fromTime;
+      const at = seconds(key.at);
+      if (exact ? compareTimelineTime(exact, key.at) < 0 : playhead < at) {
+        const span = exact ? timelineDeltaSeconds(key.at, fromTime) : at - seconds(fromTime);
         if (span <= 0) break;
-        const progress = Math.max(0,Math.min(1,(playhead-fromTime)/span));
+        const elapsed = exact ? timelineDeltaSeconds(exact, fromTime) : playhead - seconds(fromTime);
+        const progress = Math.max(0, Math.min(1, elapsed / span));
         output[property] = fromValue + (key.value-fromValue)*easedProgress(progress,key.interpolation);
         break;
       }
-      fromValue = key.value; fromTime = keyTime; output[property] = key.value;
+      fromValue = key.value; fromTime = key.at; output[property] = key.value;
     }
   }
   return output;

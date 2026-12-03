@@ -101,6 +101,16 @@ export function subtractTimelineTime(left: RationalTime, right: RationalTime): R
   return editable(subtract(stored(left), stored(right)));
 }
 
+export function compareTimelineTime(left: RationalTime, right: RationalTime): number {
+  return compare(stored(left), stored(right));
+}
+
+/** Convert the exact difference once for approximate display/interpolation. */
+export function timelineDeltaSeconds(left: RationalTime, right: RationalTime): number {
+  const delta = subtract(stored(left), stored(right));
+  return Number(delta.n) / Number(delta.d);
+}
+
 /** Show an exact finite decimal when available, otherwise an exact fraction. */
 export function formatBeatTime(time: RationalTime): string {
   const value = stored(time);

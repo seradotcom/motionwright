@@ -6,8 +6,8 @@ import { contextLabelNode } from "./contextLabel";
 import CompositionStudy from "./CompositionStudy";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
-import { addTimelineTime, subtractTimelineTime } from "./sceneBeatTiming";
-import { compareBeatTimelineTime } from "./sceneBeatTimeline";
+import { addTimelineTime } from "./sceneBeatTiming";
+import { scenePreviewClock } from "./timelineNavigation";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import "./canvas-source-study.css";
 import { sampledSceneCamera } from "./cameraReframe";
@@ -695,6 +695,7 @@ export default function CanvasWorkspace({
     camera: Scene["camera"];
     commit: Commit;
     keyframeAt: RationalTime | null;
+    previewAt: RationalTime | null;
     at: number;
     interpolation: MotionInterpolation;
   } | null>(null);
@@ -812,25 +813,22 @@ export default function CanvasWorkspace({
     && nativeMoveTime > 0 && nativeMoveTime < sceneDurationSeconds);
   const maxPlayhead = Math.max(0, sceneDurationSeconds - 0.001);
   const sceneStartSeconds = seconds(scene.start);
-  const scenePlayhead = Math.max(0, Math.min(playhead - sceneStartSeconds, maxPlayhead));
+  const clock = scenePreviewClock(scene, playhead, exactPlayhead, maxPlayhead);
+  const scenePlayhead = clock.value;
   const gesture = drag.current;
-  const viewTime = gesture && gesture.sceneId === scene.id && sameProjectRevision(project, gesture.source)
-    ? gesture.at : scenePlayhead;
+  const activeGesture = gesture && gesture.sceneId === scene.id && sameProjectRevision(project, gesture.source) ? gesture : null;
+  const viewTime = activeGesture ? activeGesture.at : scenePlayhead;
+  const viewTimeExact = activeGesture ? activeGesture.previewAt : clock.at;
   const viewCamera = sampledSceneCamera(scene, project.production_design?.camera_reframes, viewTime);
   const seekSceneTime = (relativeSeconds: number) => {
     onSeek(sceneStartSeconds + Math.max(0, Math.min(relativeSeconds, maxPlayhead)));
   };
   const currentKeyframeTime = (): RationalTime | null => {
-    if (exactPlayhead !== null && compareBeatTimelineTime(exactPlayhead, scene.start) >= 0) {
-      try {
-        const relative = subtractTimelineTime(exactPlayhead, scene.start);
-        if (compareBeatTimelineTime(relative, scene.duration) < 0) return relative;
-      } catch {
-        setGestureStatus("The selected time exceeds the exact keyframe range. Select another time.");
-        return null;
-      }
+    if (clock.issue) {
+      setGestureStatus(clock.issue + " Select another time before saving a keyframe.");
+      return null;
     }
-    return rationalSeconds(scenePlayhead);
+    return clock.at ?? rationalSeconds(scenePlayhead);
   };
 
   const addNode = async (kind: "text" | "shape" | "rectangle" | "circle" | "group" | "clip_group" | "context_label") => {
@@ -883,8 +881,8 @@ export default function CanvasWorkspace({
   const objectTransform = (node: CanvasNode) => draftTransforms[node.id] ?? nodeTransform(node);
   const stageTransform = (node: CanvasNode) => {
     const followTrack = alignment?.tracks.get(node.id);
-    if (followTrack) return previewTransform({...node,...draftTransforms[node.id],keyframes:followTrack},viewTime);
-    const base = draftTransforms[node.id] ?? previewTransform(node, viewTime);
+    if (followTrack) return previewTransform({...node,...draftTransforms[node.id],keyframes:followTrack},viewTime,viewTimeExact);
+    const base = draftTransforms[node.id] ?? previewTransform(node, viewTime, viewTimeExact);
     const position = alignment?.positions.get(node.id);
     return position ? {...base,...position} : base;
   };
@@ -954,6 +952,7 @@ export default function CanvasWorkspace({
       // render must not authorize the gesture against its newer revision.
       commit: commitRequired,
       keyframeAt,
+      previewAt: keyframeAt ?? clock.at,
       at: keyframeAt === null ? scenePlayhead : seconds(keyframeAt),
       interpolation: motionInterpolation,
     };
@@ -1105,7 +1104,7 @@ export default function CanvasWorkspace({
               min="0"
               max={Math.max(maxPlayhead, 0)}
               step="0.001"
-              value={scenePlayhead}
+              value={Math.min(scenePlayhead, maxPlayhead)}
               onChange={(event) => seekSceneTime(numberValue(event.target.value, 0))}
             />
           </label>
@@ -1194,13 +1193,14 @@ export default function CanvasWorkspace({
                 ? "Follow translation is inherited during playback. Saved terminal poses and relation identities remain unchanged."
                 : "Static box alignment is resolved in the source preview. The selected delivery resolves the same relations at its own aspect."}
           </p>}
+          {clock.issue && <p className="production-error" role="status">{clock.issue} Source preview is approximate.</p>}
           {viewCamera.issue && <p className="production-error" role="alert">Camera preview unavailable: {viewCamera.issue}</p>}
           <div className="canvas-stage-viewport">
           <div className="canvas-stage">
             {viewCamera.camera && !alignment?.issue && !groupProjectionIssue && <div className="canvas-source-study">
               <CompositionStudy nodes={scene.nodes.map(node => ({...node,...stageTransform(node),
                 keyframes: ["group","clip_group"].includes(node.kind) ? node.keyframes : [], relations: []}))}
-                time={viewTime} camera={viewCamera.camera}
+                time={viewTime} exactTime={viewTimeExact} camera={viewCamera.camera}
                 background={canvasBackground(project.visual_language.palette)}
                 ink={inheritedTextInk(project.visual_language.palette)} label="Editable Canvas source composition"/>
             </div>}

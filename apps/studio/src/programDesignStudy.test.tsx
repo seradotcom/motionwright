@@ -16,6 +16,22 @@ const render = (p: ReturnType<typeof source>, profile: DeliverableProfile | null
   renderToStaticMarkup(<ProgramDesignStudy project={p.project} scene={p.scene} playhead={seconds(p.scene.start)} profile={profile}/>);
 
 describe("saved source Canvas is the Timeline Program editorial representation", () => {
+  it("samples the Hold at the exact scene-local boundary even when both source times have the same float", () => {
+    const p = source();
+    p.scene.start = { num: "1", den: "10" };
+    p.text.opacity = 0.25;
+    p.text.keyframes = [{ at: { num: "1", den: "5" }, property: "opacity", value: 1, interpolation: "hold" }];
+    const earlier = { num: "299999999999999999", den: "1000000000000000000" };
+    const boundary = { num: "3", den: "10" };
+    expect(seconds(earlier)).toBe(seconds(boundary));
+    const at = (exactPlayhead: typeof boundary) => renderToStaticMarkup(
+      <ProgramDesignStudy project={p.project} scene={p.scene} playhead={seconds(exactPlayhead)}
+        profile={null} exactPlayhead={exactPlayhead}/>,
+    ).match(new RegExp('data-canvas-node-id="' + p.text.id + '"[^>]*opacity="([^"]+)"'))?.[1];
+    expect(at(earlier)).toBe("0.25");
+    expect(at(boundary)).toBe("1");
+  });
+
   it("shows actual authored object identity, text and source revision, not a generic diagram", () => {
     const p = source();
     const html = render(p);
