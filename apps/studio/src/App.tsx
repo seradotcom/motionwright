@@ -13,7 +13,7 @@ import { assertPortableExportReceipt, inspectPortableMaterials } from "./portabl
 import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
-import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest, type TimelineBeatTimingTarget } from "./timelineSelection";
+import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest, type TimelineClipTimingTarget } from "./timelineSelection";
 import Timeline, { EditorPlaybackControls, type TimelineReviewNavigation } from "./Timeline";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
@@ -542,6 +542,7 @@ export function PreviewSurface({
   const sourceLauncher = useRef<HTMLButtonElement>(null);
   const programPicture = useRef<HTMLDivElement>(null);
   const programStage = useRef<HTMLDivElement>(null);
+  const programFullscreenSurface = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState(readProgramGuides);
   const changeGuides = (next: ProgramGuides) => {
     setGuides(next);
@@ -1003,6 +1004,7 @@ export function PreviewSurface({
         </div>
       </div>
       {reviewFraming}
+      <div className="program-fullscreen-surface" ref={programFullscreenSurface}>
       <div className="preview-stage" ref={programStage}
         data-program-rulers={Boolean(programSeek && hasPicture && guides.rulers) || undefined}>
         <div ref={programPicture} className={"safe-frame" + (hasPicture ? "" : " no-picture")} data-program-guides={Boolean(programSeek) || undefined}>
@@ -1093,10 +1095,11 @@ export function PreviewSurface({
           <EditorPlaybackControls playing={editorialPlaying} {...editorialPlayback} inProgram />
           {programSeek && <ProgramScrub at={exactPlayhead} playhead={playhead} rate={rate} mode={mode}
             end={programSeek.end} onSeek={programSeek.seek} onPreview={programSeek.preview} />}
-          {programSeek && <ProgramFullscreen stage={programStage} available={hasPicture} />}
+          {programSeek && <ProgramFullscreen surface={programFullscreenSurface} available={hasPicture} />}
         </div>}
         {!compactProgram && programContext}
       </footer>
+      </div>
       {(recovery.frame || recovery.error) && <div className="preview-recovery-status" aria-label="Preview recovery status"
         style={{ padding: "0.6rem 1rem", borderTop: "1px solid var(--border)", fontSize: "0.78rem", lineHeight: 1.5 }}>
         {recovery.frame && <span role="status">{recovery.busy ? "Saving the decoded preview for reopening…"
@@ -4267,7 +4270,7 @@ export default function App() {
     setReviewTimelineSeek({ scope: deliveryScope, request: { at: review.anchor.start } });
   };
 
-  const openTimelineEditor = (position: TimelineReturnPosition, beatTiming?: TimelineBeatTimingTarget) => {
+  const openTimelineEditor = (position: TimelineReturnPosition, timing?: TimelineClipTimingTarget) => {
     const { selection } = position;
     if (selection.kind === "marker" || !sameProjectRevision(bootRef.current?.project ?? null, project)
       || !resolveTimelineSelection(project, selection)) return;
@@ -4291,7 +4294,9 @@ export default function App() {
     if (selection.kind==="beat") setBeatTimelineOpen(true);
     setTimelineEditorRequest({
       nonce: ++timelineRequestSequence.current, scope: timelineSelectionScope(project), selection,
-      sceneId: scene?.id ?? null, beatTiming: selection.kind === "beat" ? beatTiming : undefined,
+      sceneId: scene?.id ?? null,
+      beatTiming: selection.kind === "beat" && timing?.kind === "beat" ? timing.target : undefined,
+      transcriptTiming: selection.kind === "transcript" && timing?.kind === "transcript" ? timing.target : undefined,
     });
     setWorkspace(destination);
   };

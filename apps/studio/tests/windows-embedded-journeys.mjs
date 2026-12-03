@@ -457,7 +457,12 @@ try {
     await fullScreen.click();
     const exitFullScreen = button(program, "Exit full screen");
     await check(exitFullScreen).toBeFocused();
-    await check.poll(() => page.evaluate(() => document.fullscreenElement?.className)).toBe("preview-stage");
+    const deck = page.locator(":fullscreen");
+    await check(deck).toHaveClass("program-fullscreen-surface");
+    await check(button(deck, "Play design preview")).toBeVisible();
+    await button(deck, "Step forward one frame").press("Enter");
+    await check(programClock).toHaveText("00:00:03");
+    await button(deck, "Step back one frame").press("Enter");
     await exitFullScreen.press("Enter");
     await check(fullScreen).toBeFocused();
     await check(programClock).toHaveText("00:00:02");

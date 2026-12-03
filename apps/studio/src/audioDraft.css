@@ -50,6 +50,24 @@
   .audio-section-nav svg { display: none; }
 }
 
+.caption-timing-heading, .caption-timing-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.caption-timing-heading .icon-button { min-inline-size: 44px; min-block-size: 44px; }
+.caption-timing-dialog .caption-timing-text { overflow-wrap: anywhere; }
+.caption-timing-dialog form { display: grid; gap: 12px; }
+.caption-timing-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.caption-timing-fields > * { display: grid; align-content: start; gap: 4px; min-inline-size: 0; }
+.caption-timing-dialog :is(input, .caption-timing-actions .button) { min-block-size: 44px; }
+.caption-timing-fields output { min-block-size: 44px; align-content: center; overflow-wrap: anywhere; }
+.caption-timing-actions { justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 360px) {
+  .caption-timing-fields { grid-template-columns: minmax(0,1fr); }
+}
+
 .audio-draft-feedback {
   grid-column: 1 / -1;
   min-width: 0;

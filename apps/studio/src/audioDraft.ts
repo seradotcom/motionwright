@@ -1,5 +1,6 @@
 import type { Change, Project, ProjectEvent, RationalTime } from "./types";
 import { rationalSeconds } from "./types";
+import { parseBeatTime } from "./sceneBeatTiming";
 import { decodeTranscriptEmphasis, encodeTranscriptEmphasis, sameTranscriptEmphasis, trimTranscriptEmphasis, validateTranscriptEmphasis } from "./transcriptEmphasis";
 
 /** Editor buffers only. The Project, service grants and SQLite CAS retain authority. */
@@ -71,7 +72,8 @@ function comparable(field: string, raw: string): string {
   if (["text", "speaker", "label", "trackId"].includes(field)) return raw.trim();
   if (["targetLufs", "targetPeak"].includes(field) && !raw.trim()) return "";
   try {
-    const value = parseAudioNumber(raw);
+    const value = (field === "start" || field === "end") && raw.includes("/")
+      ? Number(seconds(parseBeatTime(raw))) : parseAudioNumber(raw);
     return String(["voiceGain", "musicGain", "targetLufs", "targetPeak"].includes(field) ? Math.fround(value) : value);
   } catch { return "invalid:" + raw; }
 }
@@ -130,6 +132,12 @@ function authoredTime(raw: string): RationalTime {
   if (value < 0 || !Number.isSafeInteger(Math.round(value * 1000))) throw new Error("Manual timing must be non-negative and fit exact milliseconds.");
   return rationalSeconds(value);
 }
+function transcriptTime(raw: string): RationalTime {
+  if (!raw.includes("/")) return authoredTime(raw);
+  const time = parseBeatTime(raw);
+  if (BigInt(time.num) < 0n) throw new Error("Transcript time must be non-negative.");
+  return time;
+}
 const timeEqual = (left: RationalTime, right: RationalTime) => BigInt(left.num) * BigInt(right.den) === BigInt(right.num) * BigInt(left.den);
 const timeBefore = (left: RationalTime, right: RationalTime) => BigInt(left.num) * BigInt(right.den) < BigInt(right.num) * BigInt(left.den);
 const bytes = (value: string) => new TextEncoder().encode(value).byteLength;
@@ -167,15 +175,19 @@ export function prepareAudioSubmission(input: AudioDraft, project: Project): Aud
     if (!old && project.audio.transcript.some(segment => segment.id === draft.creationId)) throw new Error("The pending segment already exists in the saved project. Review that segment; this draft cannot silently overwrite it.");
     const voiceId = group.voiceId;
     if (!voiceId || !project.audio.voice_tracks.some(track => track.id === voiceId)) throw new Error("Select a measured voice before adding a transcript segment.");
-    // Preserve exact existing rationals when only text/speaker changes. Manual time inputs use milliseconds.
-    const start = old && !audioFieldHasInput(draft.fields.start) ? old.start : authoredTime(raw.start);
-    const end = old && !audioFieldHasInput(draft.fields.end) ? old.end : authoredTime(raw.end);
-    if (!timeBefore(start, end)) throw new Error("Transcript end must be after its start at millisecond precision.");
-    const text = bounded(raw.text, 8000, true, "Transcript");
-    const emphasis = trimTranscriptEmphasis(raw.text, decodeTranscriptEmphasis(raw.emphasis, raw.text));
+    // Timeline supplies exact fractions. Existing decimal manual inputs retain millisecond rounding.
+    const start = old && !audioFieldHasInput(draft.fields.start) ? old.start : transcriptTime(raw.start);
+    const end = old && !audioFieldHasInput(draft.fields.end) ? old.end : transcriptTime(raw.end);
+    if (!timeBefore(start, end)) throw new Error("Transcript end must be after its start.");
+    const textUntouched = !!old && !audioFieldHasInput(draft.fields.text);
+    const text = textUntouched ? old.text : bounded(raw.text, 8000, true, "Transcript");
+    const spans = decodeTranscriptEmphasis(raw.emphasis, raw.text);
+    const emphasis = textUntouched ? spans : trimTranscriptEmphasis(raw.text, spans);
     change = { type: "upsert_transcript_segment", segment: { id: old?.id ?? draft.creationId, voice_track_id: voiceId,
       start: structuredClone(start), end: structuredClone(end), text,
-      speaker: bounded(raw.speaker, 256, false, "Speaker") || null, alignment: { kind: "manual" },
+      speaker: old && !audioFieldHasInput(draft.fields.speaker) ? old.speaker
+        : bounded(raw.speaker, 256, false, "Speaker") || null,
+      alignment: { kind: "manual" },
       ...(emphasis.length ? { emphasis } : {}) } };
   } else {
     const old = group.kind === "cue" ? project.audio.cues.find(cue => cue.id === group.id)! : null;
