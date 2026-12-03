@@ -306,6 +306,23 @@
   min-inline-size: 0;
   aspect-ratio: 16 / 9;
 }
+.project-library-motion {
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block-end: 8px;
+  display: grid;
+  place-items: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--control-radius);
+  background: var(--surface-1);
+  color: var(--text);
+  cursor: pointer;
+}
+.project-library-motion:hover:not(:disabled) { background: var(--surface-3); }
+.project-library-motion:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+
 .project-library-cover-sample {
   position: absolute;
   inset: 0;
@@ -652,5 +669,16 @@
   .project-library-item.is-current .project-library-item-title strong { font-size: 1.125rem; line-height: 1.15; }
   .project-library-item.is-current .project-library-row-details time { display: none; }
   .project-library-compact-updated { display: block; margin-block-start: 3px; }
+  .project-library-cover-stage:has(.project-library-motion) { min-block-size: 44px; }
+  .project-library-motion {
+    inset-inline-end: 2px; inset-block-end: 0; border-color: transparent; background: transparent;
+    justify-items: end; padding: 0 3px;
+  }
+  .project-library-motion:hover:not(:disabled) { background: transparent; }
+  .project-library-motion > svg {
+    inline-size: 28px; block-size: 28px; padding: 6px; border: 1px solid var(--field-border);
+    border-radius: var(--control-radius); background: var(--surface-1);
+  }
+  .project-library-motion:hover:not(:disabled) > svg { background: var(--surface-3); }
   .project-library-cover figcaption { flex-wrap: wrap; gap: 1px 5px; padding-inline: 6px; }
 }

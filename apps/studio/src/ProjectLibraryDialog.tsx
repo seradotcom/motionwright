@@ -572,7 +572,7 @@ export function ProjectLibraryDialog({
                 <li key={item.id} className={"project-library-item" + (selected ? " is-current" : "")}>
                   {selected && currentProject
                     ? <ProjectLibraryCover key={JSON.stringify([currentProject.id, currentProject.generation, currentProject.revision, Boolean(coverCandidates)])}
-                      project={currentProject} candidates={coverCandidates ?? []} />
+                      project={currentProject} candidates={coverCandidates ?? []} disabled={busy} />
                     : <div className="project-library-cover" aria-hidden="true"><Folder size={20} /></div>}
                   <div className="project-library-item-copy">
                     <div className="project-library-item-title">

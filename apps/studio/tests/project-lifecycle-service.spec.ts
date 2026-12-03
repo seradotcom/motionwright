@@ -775,6 +775,11 @@ test("editable bundled example is created from the empty library, edited and reo
   await openLibrary(page);
   const featured = dialog(page).locator(".project-library-item.is-current");
   const frame = featured.locator("svg.scene-thumbnail-image");
+  const preview = featured.getByRole("button", { name: "Play motion preview", exact: true });
+  const stopPreview = featured.getByRole("button", { name: "Stop motion preview", exact: true });
+  const movingNode = current.scenes[0].nodes.find(node => node.name === "Moving card")!;
+  const movingCoverObject = frame.locator('[data-canvas-node-id="' + movingNode.id + '"]');
+  const paintedFrame = () => movingCoverObject.evaluate(element => element.innerHTML);
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 900 });
     await expect.poll(async () => Math.round((await dialog(page).boundingBox())!.width)).toBe(width);
@@ -792,6 +797,23 @@ test("editable bundled example is created from the empty library, edited and reo
     });
     expect(contained).toBe(true);
     if (width === 320) {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(preview).toBeInViewport({ ratio: 1 });
+      const coverBounds = (await featured.locator(".project-library-cover-stage").boundingBox())!;
+      const controlBounds = (await preview.boundingBox())!;
+      expect(controlBounds.y).toBeGreaterThanOrEqual(coverBounds.y - 1);
+      expect(controlBounds.y + controlBounds.height).toBeLessThanOrEqual(coverBounds.y + coverBounds.height + 1);
+      const still = await paintedFrame();
+      await preview.hover();
+      await frame.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(await paintedFrame()).toBe(still);
+      await preview.press("Enter");
+      await expect(stopPreview).toBeFocused();
+      await expect.poll(paintedFrame).not.toBe(still);
+      await stopPreview.press("Space");
+      await expect(preview).toBeFocused();
+      expect(await paintedFrame()).toBe(still);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await expect(featured.getByRole("button", { name: "Continue editing", exact: true }))
         .toBeInViewport({ ratio: 1 });
       const details = featured.getByText("Project details", { exact: true });
@@ -800,6 +822,14 @@ test("editable bundled example is created from the empty library, edited and reo
       const englishTime = await updated.evaluate(time => new Date((time as HTMLTimeElement).dateTime).toLocaleString("en"));
       await expect(updated).toHaveText("Updated " + englishTime);
       await details.press("Enter");
+    }
+    if (width === 1024) {
+      await page.mouse.move(0, 0);
+      const still = await paintedFrame();
+      await featured.locator(".project-library-cover-stage").hover();
+      await expect.poll(paintedFrame).not.toBe(still);
+      await featured.getByRole("button", { name: "Continue editing", exact: true }).hover();
+      await expect.poll(paintedFrame).toBe(still);
     }
     if (width === 320 || width === 1024) {
       await page.screenshot({ path: testInfo.outputPath("current-project-cover-" + width + ".png") });
@@ -848,6 +878,7 @@ test("editable bundled example is created from the empty library, edited and reo
   await revision(page, current.revision);
   await openLibrary(page);
   await expect(frame).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
   await expect(featured.getByRole("button", { name: "Continue editing", exact: true })).toBeVisible();
   await button(page, "Close project library").click();
   expect(await service.project(current.id)).toEqual(current);
