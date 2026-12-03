@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, RefreshCw, Save } from "lucide-react";
-import type { Change, Project, Scene } from "./types";
+import type { Change, Project, RationalTime, Scene } from "./types";
 import { seconds } from "./types";
 import CompositionStudy from "./CompositionStudy";
 import { bootstrap } from "./api";
 import { inheritedTextInk } from "./canvasInheritedInk";
+import { scenePreviewClock } from "./timelineNavigation";
 import { CAMERA_REFRAME_VERSION,CAMERA_DETAIL_RETURN_VERSION,cameraPoseAt,cameraPreviewOffset,validateCameraReframe,validateCameraDetailReturnProfiles } from "./cameraReframe";
 import type { CameraReframe } from "./cameraReframe";
 import {
@@ -17,7 +18,7 @@ import {
 import type { CameraDraft, CameraField } from "./cameraReframeDraft";
 type Props={project:Project;scene:Scene|null;busy:boolean;displayProfile?:Project["deliverables"][number]|null;
   commit?:(change:Change)=>Promise<void>;
-  commitCamera?:(change:Change)=>Promise<Project>;playhead:number;
+  commitCamera?:(change:Change)=>Promise<Project>;playhead:number;exactPlayhead?:RationalTime|null;
   onSeek:(time:number)=>void;onOpenCanvas:()=>void;};
 type CameraView={scope:string;epoch:number;writerId:string};
 type CameraSubmission=CameraView&{attemptId:string;armedRaw:string};
@@ -70,7 +71,7 @@ function newDetailDraft(scene:Scene):CameraReframe{
     duration_frames:90,detail_return:{center_x:camera.center_x,center_y:camera.center_y,zoom:1.1,approach_frames:30,hold_frames:30}};
 }
 function message(error:unknown):string{return error instanceof Error?error.message:String(error);}
-export default function CameraReframeWorkbench({project,scene,busy,commitCamera,playhead,onSeek,onOpenCanvas,displayProfile}:Props){
+export default function CameraReframeWorkbench({project,scene,busy,commitCamera,playhead,exactPlayhead=null,onSeek,onOpenCanvas,displayProfile}:Props){
   const stored=project.production_design?.camera_reframes?.find(reframe=>reframe.scene_id===scene?.id);
   const scope=scene?cameraScope(project,scene):null;
   const writer=useRef<string>(crypto.randomUUID());
@@ -123,7 +124,8 @@ export default function CameraReframeWorkbench({project,scene,busy,commitCamera,
   const locked=project.locks.some(lock=>
     ["project:"+project.id,"scene:"+scene?.id].includes(lock.resource) &&
     ["content","position","timing","renderer"].includes(lock.kind));
-  const localTime=scene?Math.max(0,Math.min(seconds(scene.duration),playhead-seconds(scene.start))):0;
+  const clock = scene ? scenePreviewClock(scene, playhead, exactPlayhead) : null;
+  const localTime = clock?.value ?? 0;
   const terminal=scene?{...scene,camera:{...scene.camera,
     center_x:draft.end_center_x,center_y:draft.end_center_y}}:null;
   const problem=(()=>{
@@ -419,8 +421,9 @@ export default function CameraReframeWorkbench({project,scene,busy,commitCamera,
       <div className="production-viewer-toolbar"><div><strong>Safe-area composition study</strong>
         <span>1920 × 1080 original Canvas · editorial preview only</span></div></div>
       <div className="production-preview-mat">
+        {clock?.issue && <p className="production-error" role="status">{clock.issue} Source preview is approximate.</p>}
         {preview.length?<CompositionStudy nodes={preview} width={1920} height={1080}
-          time={localTime} camera={detailCamera} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides} textRunOverrides={displayProfile?.text_run_overrides}
+          time={localTime} exactTime={clock?.at} camera={detailCamera} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides} textRunOverrides={displayProfile?.text_run_overrides}
           label={"Planar camera at "+localTime.toFixed(3)+" seconds, selected output profile editorial study"}/>:
           <p role="status">{detailMode&&problem?"Resolve the detail-return source constraints before preview.":"Add a semantic Canvas object to preview the move."}</p>}
       </div>
