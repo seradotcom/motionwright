@@ -2468,7 +2468,7 @@ export default function App() {
               return projectHistory(source, after, limit);
             },
           }, refreshProject: refreshGraphProject, openReview: openGraphReview,
-        }} busy={busy} playhead={playhead} onSeek={seekTo} onSelectScene={selectScene} onOpenCanvas={() => setWorkspace("Canvas")} onOpenAudio={target=>{
+        }} busy={busy} playhead={playhead} onSeek={(value, at) => seekTo(value, "editorial", at)} onSelectScene={selectScene} onOpenCanvas={() => setWorkspace("Canvas")} onOpenAudio={target=>{
             setCraftAudioRequest({scope:timelineSelectionScope(project),target});
             setWorkspace("Audio");
           }} displayProfile={selectedProfile} evidence={nativeRenderReceipt} onOpenRender={() => setWorkspace("Deliver")} />;

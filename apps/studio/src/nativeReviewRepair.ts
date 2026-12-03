@@ -1,9 +1,10 @@
 /** Source-anchored, view-only bridge from native frame review to an
  * explicitly authored scoped canvas proposal. NOT an effect grant or verdict.
  */
-import { nativeFindingBody } from "./nativeInspection";
-import type { ManualCreativeFinding, NativeInspectionPlan, NativeSampleEvidence } from "./nativeInspection";
-import type { Project, Scene } from "./types";
+import { isNativeFindingRenderReference, nativeFindingBody } from "./nativeInspection";
+import type { ManualCreativeFinding, NativeFindingRenderReference, NativeInspectionPlan, NativeSampleEvidence } from "./nativeInspection";
+import { graphAddTime, graphCompareTime, graphFraction } from "./semanticGraph";
+import type { Project, RationalTime, Scene } from "./types";
 
 export interface NativeReviewRepairDraft {
   schema: "motionwright.native-review-repair-draft/1";
@@ -14,12 +15,31 @@ export interface NativeReviewRepairDraft {
   profileId: string;
   frameIndex: number;
   frameSha256: string;
+  timelineTime?: RationalTime;
+  render?: NativeFindingRenderReference;
   targetNodeId: string;
   editKind: "text" | "transform";
   rationale: string;
 }
 
 const MAX_RATIONALE_BYTES = 4_000;
+
+export function isNativeRepairTime(time: unknown): time is RationalTime {
+  try {
+    return graphFraction(time).num >= 0n;
+  } catch {
+    return false;
+  }
+}
+
+function belongsToScene(time: RationalTime, scene: Scene): boolean {
+  try {
+    return graphCompareTime(time, scene.start) >= 0 &&
+      graphCompareTime(time, graphAddTime(scene.start, scene.duration)) < 0;
+  } catch {
+    return false;
+  }
+}
 
 export function createNativeReviewRepairDraft(
   project: Project,
@@ -39,6 +59,9 @@ export function createNativeReviewRepairDraft(
   }
   // Validates frame selection and PNG digest, not quality or source authenticity.
   nativeFindingBody(plan, sample, finding);
+  if (!belongsToScene(sample.timelineTime, scene)) {
+    throw new Error("The native repair frame is outside its saved scene.");
+  }
   const node = project.scenes.find((current) => current.id === scene.id)
     ?.nodes.find((candidate) => candidate.id === finding.nodeId);
   if (!node || !scene.nodes.some((candidate) => candidate.id === node.id)) {
@@ -54,9 +77,13 @@ export function createNativeReviewRepairDraft(
     "Observed: " + finding.observation,
     "Suggested manual repair: " + finding.proposedRepair,
   ].join("\n");
-  if (new TextEncoder().encode(rationale).length > MAX_RATIONALE_BYTES) {
+  const size = (value: string) => new TextEncoder().encode(value).length;
+  if (size(rationale) > MAX_RATIONALE_BYTES) {
     throw new Error("Native repair note exceeds the bounded creative rationale budget.");
   }
+  const citedRationale = plan.render
+    ? rationale + "\nMotion Canvas segment " + plan.render.segment_id + " manifest SHA-256 " + plan.render.manifest_sha256
+    : rationale;
   return {
     schema: "motionwright.native-review-repair-draft/1",
     projectId: plan.projectId,
@@ -66,9 +93,11 @@ export function createNativeReviewRepairDraft(
     profileId: plan.profileId,
     frameIndex: sample.frameIndex,
     frameSha256: sample.pngSha256,
+    timelineTime: { ...sample.timelineTime },
+    ...(plan.render ? { render: { ...plan.render } } : {}),
     targetNodeId: node.id,
     editKind: node.kind === "text" ? "text" : "transform",
-    rationale,
+    rationale: size(citedRationale) <= MAX_RATIONALE_BYTES ? citedRationale : rationale,
   };
 }
 
@@ -89,5 +118,7 @@ export function nativeRepairDraftIsCurrent(
     scene.nodes.some((node) => node.id === draft.targetNodeId) &&
     project.scenes.some((current) => current.id === scene.id &&
       current.nodes.some((node) => node.id === draft.targetNodeId)) &&
-    /^[a-f0-9]{64}$/.test(draft.frameSha256);
+    /^[a-f0-9]{64}$/.test(draft.frameSha256) &&
+    (draft.timelineTime === undefined || belongsToScene(draft.timelineTime, scene)) &&
+    (draft.render === undefined || isNativeFindingRenderReference(draft.render));
 }
