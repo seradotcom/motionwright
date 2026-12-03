@@ -568,6 +568,15 @@ try {
   const projectRail = page.locator(".project-rail");
   const commands = button(header, "Open command palette");
   const commandSearch = page.getByRole("combobox", { name: "Search editor commands", exact: true });
+  const projectHeading = header.getByRole("heading", { level: 1 });
+  const projectTitle = (await projectHeading.innerText()).trim();
+  await commands.press("Enter");
+  await commandSearch.fill(projectTitle);
+  const projectMatch = page.getByRole("group", { name: "Projects", exact: true })
+    .getByRole("option", { name: projectTitle + " Saved at revision 1", exact: true });
+  await check(projectMatch).toHaveAttribute("aria-selected", "true");
+  await commandSearch.press("Enter");
+  await check(projectHeading).toBeFocused();
   await commands.press("Enter");
   await commandSearch.fill("Find in project");
   await commandSearch.press("Enter");
@@ -599,6 +608,13 @@ try {
   const settingsSearch = settings.getByRole("searchbox", { name: "Search settings", exact: true });
   await check(settingsSearch).toBeFocused();
   await settingsSearch.fill("permissions");
+  await settingsSearch.press("Enter");
+  await check(settings.getByRole("heading", { name: "Permissions", exact: true })).toBeFocused();
+  await button(settings, "Open Workflows").press("Enter");
+  await check(page.getByRole("heading", { name: "Workflow intelligence", exact: true })).toBeFocused();
+  await button(header, "Options").press("Enter");
+  await button(header, "Settings").press("Enter");
+  await settingsSearch.fill("receipts");
   await settingsSearch.press("Enter");
   await check(settings.getByRole("heading", { name: "Assistant and jobs", exact: true })).toBeFocused();
   await button(settings, "Open Jobs").press("Enter");

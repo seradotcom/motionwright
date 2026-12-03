@@ -89,7 +89,14 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   await seek("00:07:17");
   await expect(timecode).toHaveText("00:07:17");
   await expect(source).toHaveText("Design representation");
-  await expect(program.locator(".frame-meta")).toContainText(first.name);
+  const frameMeta = program.getByRole("group", { name: "Displayed scene and renderer", exact: true });
+  await expect(frameMeta).toContainText(first.name);
+  await expect(frameMeta).toContainText("Motion Canvas");
+  const picture = program.locator(".safe-frame");
+  const contextBox = (await frameMeta.boundingBox())!;
+  const pictureBox = (await picture.boundingBox())!;
+  expect(contextBox.y + contextBox.height).toBeLessThanOrEqual(pictureBox.y);
+  expect(Math.abs(pictureBox.width / pictureBox.height - 16 / 9)).toBeLessThan(0.02);
 
   await seek("7.6s");
   await expect(source).toHaveText("No picture");
