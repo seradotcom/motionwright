@@ -977,6 +977,15 @@ pub fn variant_dependency_fingerprint(
             serde_json::Value::Null
         }
     });
+    if scenes.iter().any(|scene| {
+        scene.renderer == crate::RendererKind::MotionCanvas
+            && (scene.nodes.iter().any(|node| node.kind == "text")
+                || (profile.burn_in_captions && !caption_segments.is_empty()))
+    }) {
+        // Film binds the delivery locale on native text and burned caption
+        // subjects. Sidecars carry their locale in the caption fingerprint.
+        frame_inputs["motion_canvas_text_locale"] = serde_json::json!(profile.language);
+    }
     let frame_run_overrides = profile
         .text_run_overrides
         .iter()
@@ -1123,7 +1132,7 @@ pub fn variant_dependency_fingerprint(
         })?;
     }
     let audio_inputs_sha256 = digest_json(audio_inputs)?;
-    let master_inputs_sha256 = digest_json(serde_json::json!({
+    let mut master_inputs = serde_json::json!({
         "frame_inputs_sha256": &frame_inputs_sha256,
         "audio_inputs_sha256": &audio_inputs_sha256,
         "video_codec": profile.video_codec,
@@ -1132,7 +1141,12 @@ pub fn variant_dependency_fingerprint(
         "frame_rate": profile.frame_rate,
         "color_space": profile.color_space,
         "container": profile.container,
-    }))?;
+    });
+    if let Some(dissolve) = recipe.and_then(|recipe| recipe.mlt_dissolve.as_ref()) {
+        master_inputs["mlt_dissolve"] = serde_json::to_value(dissolve)
+            .map_err(|_| DomainError::Invalid("delivery dissolve serialization failed".into()))?;
+    }
+    let master_inputs_sha256 = digest_json(master_inputs)?;
     let profile_sha256 =
         digest_json(serde_json::to_value(profile).map_err(|_| {
             DomainError::Invalid("deliverable profile serialization failed".into())
@@ -1407,7 +1421,7 @@ fn format_timestamp(milliseconds: i128, comma: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Asset, TranscriptSegment, VoiceTrack};
+    use crate::{Asset, Change, TranscriptSegment, VoiceTrack};
     use uuid::Uuid;
 
     fn fixture(alignment: AlignmentEvidence) -> Project {
@@ -1874,6 +1888,126 @@ mod tests {
             error
                 .to_string()
                 .contains("cannot omit a protected narrative scene")
+        );
+    }
+
+    #[test]
+    fn motion_canvas_text_and_burn_in_locale_are_frame_dependencies() {
+        let mut project = fixture(AlignmentEvidence::Manual);
+        for name in ["Authored title", "Silent closing"] {
+            project
+                .apply_change(&Change::AddScene {
+                    name: name.into(),
+                    objective: "Retain the original picture dependencies".into(),
+                    duration_seconds: 3,
+                })
+                .unwrap();
+        }
+        let text_scene = project.scenes[0].id;
+        let silent_scene = project.scenes[1].id;
+        let node_id = Uuid::now_v7();
+        project
+            .apply_change(&Change::AddCanvasNode {
+                scene_id: text_scene,
+                node: crate::CanvasNode {
+                    id: node_id,
+                    name: "Title".into(),
+                    kind: "text".into(),
+                    parent_id: None,
+                    x: 100.0,
+                    y: 100.0,
+                    width: 600.0,
+                    height: 80.0,
+                    rotation_deg: 0.0,
+                    opacity: 1.0,
+                    text: Some("Version 12".into()),
+                    coordinate_space: Default::default(),
+                    z_index: 0,
+                    style: Default::default(),
+                    relations: Vec::new(),
+                    property_locks: Default::default(),
+                    keyframes: Vec::new(),
+                },
+            })
+            .unwrap();
+        let mut profile = project.deliverables[0].clone();
+        profile.burn_in_captions = false;
+        profile.language = "en-US".into();
+        profile.included_scene_ids = vec![text_scene];
+        let profile_id = profile.id;
+        project
+            .apply_change(&Change::UpsertDeliverable {
+                profile: profile.clone(),
+            })
+            .unwrap();
+        let english = variant_dependency_fingerprint(&project, profile_id).unwrap();
+        profile.language = "fr-FR".into();
+        project
+            .apply_change(&Change::UpsertDeliverable {
+                profile: profile.clone(),
+            })
+            .unwrap();
+        let french = variant_dependency_fingerprint(&project, profile_id).unwrap();
+        assert_ne!(english.frame_inputs_sha256, french.frame_inputs_sha256);
+        assert_ne!(english.master_inputs_sha256, french.master_inputs_sha256);
+        assert_eq!(english.audio_inputs_sha256, french.audio_inputs_sha256);
+
+        profile.included_scene_ids = vec![silent_scene];
+        project
+            .apply_change(&Change::UpsertDeliverable {
+                profile: profile.clone(),
+            })
+            .unwrap();
+        let silent_french = variant_dependency_fingerprint(&project, profile_id).unwrap();
+        profile.language = "en-US".into();
+        project
+            .apply_change(&Change::UpsertDeliverable {
+                profile: profile.clone(),
+            })
+            .unwrap();
+        let silent_english = variant_dependency_fingerprint(&project, profile_id).unwrap();
+        assert_eq!(
+            silent_french.frame_inputs_sha256,
+            silent_english.frame_inputs_sha256
+        );
+        assert_eq!(
+            silent_french.master_inputs_sha256,
+            silent_english.master_inputs_sha256
+        );
+        assert_ne!(
+            silent_french.caption_inputs_sha256,
+            silent_english.caption_inputs_sha256
+        );
+
+        project
+            .apply_change(&Change::RemoveCanvasNode {
+                scene_id: text_scene,
+                node_id,
+            })
+            .unwrap();
+        profile.included_scene_ids = vec![text_scene];
+        profile.captions = true;
+        profile.burn_in_captions = true;
+        profile.voice_track_id = Some(project.audio.voice_tracks[0].id);
+        project
+            .apply_change(&Change::UpsertDeliverable {
+                profile: profile.clone(),
+            })
+            .unwrap();
+        assert_eq!(transcript_for_profile(&project, &profile).unwrap().len(), 1);
+        let burned_english = variant_dependency_fingerprint(&project, profile_id).unwrap();
+        profile.language = "fr-FR".into();
+        project
+            .apply_change(&Change::UpsertDeliverable { profile })
+            .unwrap();
+        let burned_french = variant_dependency_fingerprint(&project, profile_id).unwrap();
+        assert_ne!(
+            burned_english.frame_inputs_sha256,
+            burned_french.frame_inputs_sha256
+        );
+        assert_eq!(
+            burned_english.audio_inputs_sha256,
+            burned_french.audio_inputs_sha256
         );
     }
 
