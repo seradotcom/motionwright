@@ -863,7 +863,7 @@ mod desktop_render_tests {
             native.result.clone(),
             None,
         );
-        retain_observed(&service, &intent, &success);
+        // Close after SQLite retained the SDK status but before the Desktop summary.
         assert!(
             service
                 .latest_production_receipt(p.id, &format!("{prefix}:result"))
@@ -909,6 +909,14 @@ mod desktop_render_tests {
         );
         assert_eq!(reopened.production_receipt_watermark(p.id).unwrap(), before);
         assert_eq!(reopened.project(p.id).unwrap(), next);
+        retain_observed(&reopened, &intent, &success);
+        let summarized = reopened.production_receipt_watermark(p.id).unwrap();
+        assert_eq!(summarized.count, before.count + 1);
+        retain_observed(&reopened, &intent, &success);
+        assert_eq!(
+            reopened.production_receipt_watermark(p.id).unwrap(),
+            summarized
+        );
         assert!(
             reopened
                 .latest_production_receipt(p.id, &format!("{}:render-result", r.request_id))

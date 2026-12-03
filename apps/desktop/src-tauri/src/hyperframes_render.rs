@@ -685,6 +685,59 @@ fn observation_stage(state: HyperframesJobState) -> &'static str {
         HyperframesJobState::Running | HyperframesJobState::Cancelling => "outcome_unknown",
     }
 }
+fn retained_owner_terminal(
+    row: &ProductionReceipt,
+    intent: &OriginalIntent,
+    prefix: &str,
+    job_ref: &str,
+) -> Result<Option<HyperframesJobObservation>, String> {
+    if row.command != "driver.hyperframes.render.status"
+        || row.stage != "completed"
+        || row.generation != intent.source.generation
+    {
+        return Ok(None);
+    }
+    let Some(nonce) = row
+        .request_id
+        .strip_prefix(prefix)
+        .and_then(|request| request.strip_suffix(":status"))
+    else {
+        return Ok(None);
+    };
+    let Some(data) = row.payload.pointer("/result/data") else {
+        return Ok(None);
+    };
+    if data.get("state").and_then(Value::as_str) != Some("succeeded")
+        || data.get("receipt").is_none_or(Value::is_null)
+    {
+        return Ok(None);
+    }
+    let observation_id = Uuid::parse_str(nonce).map_err(|_| UNCONFIRMED)?;
+    if observation_id.is_nil()
+        || observation_id.to_string() != nonce
+        || data.get("job_ref").and_then(Value::as_str) != Some(job_ref)
+    {
+        return Err(UNCONFIRMED.into());
+    }
+    let provider_generation = row
+        .payload
+        .pointer("/result/execution/provenance/provider_generation")
+        .and_then(Value::as_u64)
+        .ok_or(UNCONFIRMED)?;
+    // This is only a candidate. Native readback checks the ordered dispatch,
+    // original start, provider/connection identity and complete receipt.
+    Ok(Some(HyperframesJobObservation {
+        schema: "motionwright.hyperframes-job-observation/1".into(),
+        observation_id,
+        original_request_id: intent.request_id.clone(),
+        generation: row.generation,
+        observed_revision: row.revision,
+        job_ref: job_ref.into(),
+        provider_generation,
+        state: HyperframesJobState::Succeeded,
+    }))
+}
+
 /// Inspect the bounded original history once, then authenticate only the chosen
 /// observation against its SDK dispatch and completion records. A terminal
 /// result cannot be hidden by a later nonterminal observation.
@@ -700,6 +753,9 @@ fn retained_job_observation(
     }
     let encoded = serde_json::to_value(intent).map_err(|_| UNCONFIRMED)?;
     let request_sha = digest(intent)?;
+    let prefix = format!("hf-observe-{}-", sha(intent.request_id.as_bytes()));
+    let job_ref = original_job(intent);
+    let mut recorded = BTreeSet::new();
     let mut observations = std::collections::BTreeMap::<Uuid, HyperframesJobObservation>::new();
     let mut recent = None;
     let mut terminal: Option<HyperframesJobObservation> = None;
@@ -715,33 +771,40 @@ fn retained_job_observation(
         inspected += page.len() as u64;
         before = page.last().map(|row| row.id);
         for row in page {
-            if row.request_id != intent.request_id || row.command != COMMAND {
-                continue;
-            }
-            let Some(raw) = row.payload.pointer("/outcome/job_observation") else {
-                continue;
+            let observed = if row.request_id == intent.request_id && row.command == COMMAND {
+                let Some(raw) = row.payload.pointer("/outcome/job_observation") else {
+                    continue;
+                };
+                if row.request_sha256 != request_sha
+                    || row.project_id != intent.project.id
+                    || row.generation != intent.source.generation
+                    || row.revision != intent.source.revision
+                    || row.payload.get("intent") != Some(&encoded)
+                    || row.payload.get("mutation") != Some(&Value::Bool(true))
+                {
+                    return Err(UNCONFIRMED.into());
+                }
+                let observed: HyperframesJobObservation =
+                    serde_json::from_value(raw.clone()).map_err(|_| UNCONFIRMED)?;
+                if observed.schema != "motionwright.hyperframes-job-observation/1"
+                    || observed.observation_id.is_nil()
+                    || observed.original_request_id != intent.request_id
+                    || observed.generation != intent.source.generation
+                    || observed.observed_revision < intent.source.revision
+                    || observed.job_ref != job_ref
+                    || row.stage != observation_stage(observed.state)
+                {
+                    return Err(UNCONFIRMED.into());
+                }
+                recorded.insert(observed.observation_id);
+                observed
+            } else {
+                let Some(observed) = retained_owner_terminal(&row, intent, &prefix, &job_ref)?
+                else {
+                    continue;
+                };
+                observed
             };
-            if row.request_sha256 != request_sha
-                || row.project_id != intent.project.id
-                || row.generation != intent.source.generation
-                || row.revision != intent.source.revision
-                || row.payload.get("intent") != Some(&encoded)
-                || row.payload.get("mutation") != Some(&Value::Bool(true))
-            {
-                return Err(UNCONFIRMED.into());
-            }
-            let observed: HyperframesJobObservation =
-                serde_json::from_value(raw.clone()).map_err(|_| UNCONFIRMED)?;
-            if observed.schema != "motionwright.hyperframes-job-observation/1"
-                || observed.observation_id.is_nil()
-                || observed.original_request_id != intent.request_id
-                || observed.generation != intent.source.generation
-                || observed.observed_revision < intent.source.revision
-                || observed.job_ref != original_job(intent)
-                || row.stage != observation_stage(observed.state)
-            {
-                return Err(UNCONFIRMED.into());
-            }
             if let Some(previous) = observations.insert(observed.observation_id, observed.clone())
                 && previous != observed
             {
@@ -782,7 +845,7 @@ fn retained_job_observation(
     {
         return Err("Original observation history changed during readback.".into());
     }
-    Ok((readback, observations.keys().copied().collect()))
+    Ok((readback, recorded))
 }
 /// A completed retained result is returned locally. An absent/unacknowledged
 /// Native start is never replaced with another render.
@@ -825,6 +888,7 @@ pub fn record_job_observation(
     }
     if let Some(prior) = prior
         && prior.observation.state.terminal()
+        && prior.observation.observation_id != confirmed.observation.observation_id
     {
         if confirmed.observation.state.terminal()
             && confirmed.observation.state != prior.observation.state
