@@ -36,6 +36,12 @@ describe("verified audio review on the saved project clock", () => {
     expect(audioSampleToProject(clock, 0)).toEqual({ num: "720001", den: "48000" });
     expect(audioSampleToProject(clock, 777)).toEqual({ num: "360389", den: "24000" });
     expect(clock.wavSlice).toBeUndefined();
+    // Each pair of exact inputs shares one approximate double at a real window edge.
+    const edge = buildAudioReviewClock(p, { ...voice(p), sourceWindow: { start_frame: 720_000, frame_count: 48_000 } });
+    expect(projectToAudioMedia(edge, 15, { num: "540431955284459519", den: "36028797018963968" })).toBeNull();
+    expect(projectToAudioMedia(edge, 15, { num: "15", den: "1" })).toBe(0);
+    expect(projectToAudioMedia(edge, 16, { num: "16", den: "1" })).toBe(1);
+    expect(projectToAudioMedia(edge, 16, { num: "576460752303423489", den: "36028797018963968" })).toBeNull();
     expect(() => buildAudioReviewClock(p, { ...voice(p), sourceWindow: { ...window, frame_count: 720_001 } }))
       .toThrow(/up to 15 seconds/);
     p.scenes[0].duration = { num: "15", den: "1" };
