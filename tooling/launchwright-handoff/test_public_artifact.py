@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 
 from export_handoff import package
+from verify_handoff import HandoffVerificationError, verify_zip
 import test_handoff
 from public_artifact import publish, PublicRefused, ZIP_NAME
 
@@ -53,6 +55,31 @@ class HandoffPublicationTests(unittest.TestCase):
             self.assertIsNone(output["handoff_archive_sha256"])
             self.assertEqual([p.name for p in target.iterdir()],
                              ["public-evidence.json"])
+
+    def test_receiver_refuses_metadata_that_disagrees_with_the_exact_originals(self):
+        original = self.private / ZIP_NAME
+        with zipfile.ZipFile(original) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        manifest = json.loads(members["handoff.json"])
+        variants = {
+            "reviewer": {"source_approval": {**manifest["source_approval"], "reviewer": "Different reviewer"}},
+            "approval": {"source_approval": {**manifest["source_approval"], "production_plan_sha256": "9e" * 32}},
+            "rights": {"assets": []},
+            "asset-digest": {"assets": [{**manifest["assets"][0], "sha256": "9d" * 32}]},
+            "claims": {"claims": []},
+            "claimed-source": {"claims": [{**manifest["claims"][0], "claim_id": "unrelated"}]},
+        }
+        for case, fields in variants.items():
+            with self.subTest(case=case):
+                rewritten = self.root / f"rewritten-{case}.zip"
+                with zipfile.ZipFile(rewritten, "w") as archive:
+                    for name, data in members.items():
+                        if name == "handoff.json":
+                            data = json.dumps({**manifest, **fields}).encode()
+                        archive.writestr(name, data)
+                with self.assertRaises(HandoffVerificationError):
+                    verify_zip(rewritten)
+        self.assertEqual(verify_zip(original)["byte_identity"], "PASS")
 
     def test_tampered_archive_cannot_be_certified(self):
         with (self.private / ZIP_NAME).open("ab") as f:
