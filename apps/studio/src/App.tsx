@@ -2686,11 +2686,12 @@ export default function App() {
       else window.localStorage.setItem(assistantWidthKey, String(width));
     } catch { /* Keep the chosen width for this session. */ }
   };
+  const saveAssistantPosition = (position: AssistantPosition) => {
+    setAssistantPosition(position);
+    rememberAssistantPosition(position);
+  };
   const placementControl = movableAssistant ? <AssistantPlacementControl current={assistantPosition}
-    shell={editorShellRef.current} panelRef={assistantPanel} onChange={(position: AssistantPosition) => {
-      setAssistantPosition(position);
-      rememberAssistantPosition(position);
-    }} /> : null;
+    shell={editorShellRef.current} panelRef={assistantPanel} onChange={saveAssistantPosition} /> : null;
   useLayoutEffect(() => {
     const destination = paletteDestination.current;
     if (paletteOpen || !destination) return;
@@ -3225,11 +3226,6 @@ export default function App() {
       openPortableProject();
       return;
     }
-    if (destination === "Assistant") {
-      openAssistantPanel();
-      return;
-    }
-    openWorkspaceWithHeading(destination);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const activeProductionVisit = productionVisit.current?.scope === deliveryScope ? productionVisit.current : null;
@@ -5408,9 +5404,11 @@ export default function App() {
               }}>
               {workspaceNavigationExpanded ? <PanelLeftClose size={17} aria-hidden="true" /> : <PanelLeftOpen size={17} aria-hidden="true" />}
             </button>
-            <StudioOptions projectTitle={project.title} headingRef={projectTitleRef}
+            <StudioOptions project={project} projectTitle={project.title} headingRef={projectTitleRef}
               theme={theme} onAppearance={setTheme} busy={busy} desktopRuntime={boot.native_sdk.mode === "tauri"}
               projectLibraryAvailable={desktopBridge} onOpenDestination={openSettingsDestination} onOpenProjectTool={openProjectTool}
+              assistantPosition={assistantPosition.placement}
+              onAssistantPositionChange={placement => saveAssistantPosition({ ...assistantPosition, placement })}
               appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)}
               onBrowseSaved={desktopBridge ? () => {
               const editorOrigin: SavedPagesEditorOrigin = {
