@@ -732,6 +732,12 @@ def observe_link_layout(repo, source, runner_temp, environment):
     return record
 
 
+def pinned_tool_cache_home(environment):
+    runner = Path(environment["RUNNER_TEMP"]).resolve(strict=True)
+    return runner / ("motionwright-pinned-tauri-" + environment["GITHUB_RUN_ID"]
+                     + "-" + environment["GITHUB_RUN_ATTEMPT"])
+
+
 def bundle_packages(repo, source, environment):
     """Package the verified captured executable without another Cargo build."""
     link_environment(environment)
@@ -757,17 +763,12 @@ def bundle_packages(repo, source, environment):
         except FileNotFoundError:
             continue
         raise ValueError("tauri_input_bundle_replay_refused")
-    # Tauri's default cache is mutable and unverified. Use one fresh private
-    # cache only for this real packaging invocation, without changing the
-    # parent environment or a previously built candidate.
-    runner = Path(environment["RUNNER_TEMP"]).resolve(strict=True)
-    cache_home = capture.new_directory(
-        runner, runner / ("motionwright-pinned-tauri-" +
-                          environment["GITHUB_RUN_ID"] + "-" +
-                          environment["GITHUB_RUN_ATTEMPT"]))
+    # Use only the run's privately staged originals. Recheck the exact files
+    # before Tauri starts, even though downloads finished before Cargo.
+    cache_home = pinned_tool_cache_home(environment)
     environment = dict(environment)
     environment["XDG_CACHE_HOME"] = str(cache_home)
-    pinned = toolpins.stage(cache_home)
+    pinned = toolpins.read_staged(cache_home)
     before_tool_cache = toolpins.verify_cached(cache_home, pinned)
     pinned.update({
         "source": source, "source_tree": before[0]["tree"],
@@ -968,6 +969,9 @@ def main(argv=None):
         if args.phase.startswith("frontend"):
             shared.authenticate_frontend(ROOT, source, base=BASE,
                                          recheck=args.phase == "frontend-recheck")
+            if args.phase == "frontend":
+                cache_home = pinned_tool_cache_home(os.environ)
+                toolpins.stage(capture.new_directory(cache_home.parent, cache_home))
         elif args.phase == "stage":
             observe_link_layout(ROOT, source, Path(os.environ["RUNNER_TEMP"]).resolve(strict=True),
                                 dict(os.environ))

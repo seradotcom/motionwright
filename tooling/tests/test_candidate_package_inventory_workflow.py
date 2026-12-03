@@ -148,7 +148,14 @@ class PackageInventoryWorkflowTests(unittest.TestCase):
             self.assertIn("ci-evidence/linux-cargo/resources/linux-native-notices/**", artifact)
         bundler = (ROOT / "tooling/ci_linux_dependency_capture.py").read_text(encoding="utf-8")
         scoped = bundler.split("def bundle_packages(", 1)[1].split("\ndef verify_packages(", 1)[0]
-        self.assertIn("toolpins.stage(cache_home)", scoped)
+        frontend = 'tooling/ci_linux_dependency_capture.py frontend\n'
+        for owner in (self.installed, self.linux):
+            build = step(owner, "Build unsigned Linux candidate bundles")
+            self.assertLess(build.index(frontend), build.index("build --locked --release"))
+        self.assertIn('if args.phase == "frontend":', bundler)
+        self.assertEqual(bundler.count("toolpins.stage("), 1)
+        self.assertNotIn("toolpins.stage(", scoped)
+        self.assertIn("toolpins.read_staged(cache_home)", scoped)
         self.assertLess(scoped.index("toolpins.verify_cached(cache_home, pinned)"),
                         scoped.index('capture.run_captured(command, repo / "apps/desktop"'))
         self.assertGreater(scoped.index("toolpins.verify_cached(cache_home, pinned, post=True)"),

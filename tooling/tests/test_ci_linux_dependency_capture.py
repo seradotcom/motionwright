@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -290,6 +291,32 @@ class LinuxScopeTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 gate.link_environment({**selected, key: value})
 
+    def test_frontend_stages_the_pinned_cache_once_before_packaging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve(strict=True)
+            runner = root / "runner"
+            runner.mkdir()
+            env = {
+                "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
+                "GITHUB_REPOSITORY": "seradotcom/motionwright",
+                "GITHUB_REF": "refs/heads/integrate/phase1-final-composition-20261027",
+                "MW_LINUX_CANDIDATE_SCOPE": "linux_bundle", "GITHUB_RUN_ATTEMPT": "1",
+                "GITHUB_SHA": "1" * 40, "GITHUB_RUN_ID": "123",
+                "GITHUB_WORKSPACE": str(root), "RUNNER_TEMP": str(runner),
+                "RUSTFLAGS": gate.RUSTFLAGS, "PATCHELF": gate.PATCHELF, "NO_STRIP": "1",
+            }
+            phases = []
+            with mock.patch.dict(os.environ, env, clear=True), \
+                 mock.patch.object(gate, "ROOT", root), \
+                 mock.patch.object(gate.shared, "authenticate_frontend",
+                                   side_effect=lambda *_args, **_kwargs: phases.append("frontend")), \
+                 mock.patch.object(gate.toolpins, "stage",
+                                   side_effect=lambda _cache: phases.append("tools")) as stage, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(gate.main(["frontend"]), 0)
+                self.assertEqual(gate.main(["frontend-recheck"]), 0)
+            stage.assert_called_once_with(runner / "motionwright-pinned-tauri-123-1")
+            self.assertEqual(phases, ["frontend", "tools", "frontend"])
 
     def test_installed_scope_requires_its_exact_original_job(self):
         env = {
@@ -503,8 +530,8 @@ class TauriInputObservationTests(unittest.TestCase):
 
     def invoke(self, *, callback=None, failure=None, collect=None):
         binding = ({"tree": self.tree}, {}, {}, {})
-        # The new bundle-tool cache has a source-bound real runner parent; the
-        # fake runner never fetches or executes a vendor binary in these tests.
+        # The cache belongs to this runner. The bundle only reads what the
+        # frontend phase already staged, using inert tool metadata here.
         runner = self.root / "runner-temp"
         runner.mkdir(exist_ok=True)
         bundle_environment = {
@@ -544,7 +571,8 @@ class TauriInputObservationTests(unittest.TestCase):
              mock.patch.object(gate.shared, "resource_mapping", return_value={}), \
              mock.patch.object(gate.native_notices, "mapping", return_value={}), \
              mock.patch.object(gate._CliInputObservation, "collect", side_effect=chosen, autospec=True), \
-             mock.patch.object(gate.toolpins, "stage", return_value=fake_pins), \
+             mock.patch.object(gate.toolpins, "read_staged", return_value=fake_pins), \
+             mock.patch.object(gate.toolpins, "stage", side_effect=AssertionError("late vendor download")), \
              mock.patch.object(gate.toolpins, "verify_cached", side_effect=verified), \
              mock.patch.object(gate.capture, "run_captured", side_effect=run) as process:
             try:
