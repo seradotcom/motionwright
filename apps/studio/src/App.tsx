@@ -2505,7 +2505,8 @@ export default function App() {
           key={[project.id, project.generation, project.revision].join(":")}
           project={project} desktopMode={boot.native_sdk.mode === "tauri"} />;
       case "Review":
-        return <ReviewWorkspace project={project} scene={selectedScene} commit={commitCamera} playhead={playhead} onSeek={seekTo} audioReview={audioReviewActions}
+        return <ReviewWorkspace project={project} scene={selectedScene} commit={commitCamera}
+          playhead={playhead} exactPlayhead={playing ? null : exactPlayhead} onSeek={(value, at) => seekTo(value, "editorial", at)} audioReview={audioReviewActions}
           desktopMode={boot.native_sdk.mode === "tauri"}
           key={graphReviewSelection?.owner === JSON.stringify([project.id, project.generation, project.active_branch]) ? graphReviewSelection.resource : "selected-resource"}
           externalResource={graphReviewSelection?.owner === JSON.stringify([project.id, project.generation, project.active_branch]) ? graphReviewSelection.resource : null} />;

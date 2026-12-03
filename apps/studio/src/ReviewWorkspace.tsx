@@ -21,6 +21,7 @@ export default function ReviewWorkspace({
   scene,
   commit,
   playhead,
+  exactPlayhead = null,
   onSeek,
   externalResource = null,
   desktopMode = false,
@@ -33,7 +34,8 @@ export default function ReviewWorkspace({
   scene: Scene | null;
   commit: (change: Change) => Promise<Project>;
   playhead: number;
-  onSeek: (absoluteSeconds: number) => void;
+  exactPlayhead?: RationalTime | null;
+  onSeek: (absoluteSeconds: number, at?: RationalTime) => void;
 }) {
   const [anchorScope, setAnchorScope] = useState<"selection" | "project" | "graph">(externalResource ? "graph" : "selection");
   const resource = anchorScope === "graph" && externalResource ? externalResource : anchorScope === "project" || !scene ? "project:" + project.id : "scene:" + scene.id;
@@ -63,7 +65,7 @@ export default function ReviewWorkspace({
   const boundsEnd = graphAnchor?.end ? seconds(graphAnchor.end) : scene && anchorScope === "selection"
     ? seconds(scene.start) + seconds(scene.duration) : projectDuration;
   let times: { start: RationalTime | null; end: RationalTime | null } | null = null;
-  try { times = reviewTimes(project, resource, editor.draft.raw, playhead); } catch { /* Keep incomplete author input unchanged. */ }
+  try { times = reviewTimes(project, resource, editor.draft.raw, playhead, exactPlayhead); } catch { /* Keep incomplete author input unchanged. */ }
   let profileAnchor: ReturnType<typeof reviewProfileAnchor> | null = null, profileError: string | null = null;
   try { profileAnchor = reviewProfileAnchor(project, resource, editor.draft.raw); }
   catch (reason) { profileError = reason instanceof Error ? reason.message : String(reason); }
@@ -283,7 +285,7 @@ export default function ReviewWorkspace({
                       title={sameBranch
                         ? "Seek to stored project timestamp. This does not revalidate the historical content."
                         : "Select the review's original branch before seeking."}
-                      onClick={() => onSeek(seconds(review.anchor.start!))}
+                      onClick={() => onSeek(seconds(review.anchor.start!), review.anchor.start!)}
                     >
                       <Clock3 size={13} aria-hidden="true" /> Jump to time
                     </button>
