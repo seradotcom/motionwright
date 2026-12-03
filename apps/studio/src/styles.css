@@ -5433,6 +5433,7 @@ select:focus {
 
 /* Delivery profiles and output settings share one continuous work surface. */
 .delivery-profile-workbench,
+.delivery-navigation-host,
 .deliver-view > .workspace-heading {
   max-inline-size: 1180px;
   margin-inline: auto;
@@ -5704,6 +5705,35 @@ select:focus {
   margin-block-end: 18px;
   background: var(--surface-1);
   border-block-end: 1px solid var(--border);
+}
+.delivery-navigation-host {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin-block-end: 18px;
+}
+.delivery-navigation-host:empty { display: none; }
+.delivery-navigation-host .delivery-section-nav { position: static; margin-block-end: 0; }
+.delivery-navigation-host .delivery-section-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 44px;
+  padding-inline: 9px;
+  text-align: center;
+}
+.delivery-portable-short { display: none; }
+@container (max-width: 335px) {
+  .delivery-navigation-host .delivery-section-nav { gap: 2px; }
+  .delivery-navigation-host .delivery-section-nav a { min-inline-size: 44px; padding-inline: 6px; }
+  .delivery-navigation-host .delivery-portable-full { display: none; }
+  .delivery-navigation-host .delivery-portable-short { display: inline; }
+}
+@media (forced-colors: active) {
+  .delivery-navigation-host a[aria-current="location"] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
 }
 .delivery-section-nav a {
   color: var(--muted);
