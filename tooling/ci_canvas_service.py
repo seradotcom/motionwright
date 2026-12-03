@@ -5327,8 +5327,9 @@ def archive_closed_bindings(root, inventory, source):
                     "PLAYWRIGHT_JSON_OUTPUT_FILE": str(root / "e" / (label + ".json"))},
                 "browser selected command differs")
         else:
-            require(selection["command"].get("argv") == service_command(
-                node, cli, root / "e", (label, filename, titles), scope=CAMERA_EIGHT_SCOPE if camera_mode else PHASE1_SERVICE47_SCOPE if phase1_mode else None)
+            service_scope = CAMERA_EIGHT_SCOPE if camera_mode else PHASE1_SERVICE47_SCOPE if phase1_mode else None
+            require(selection["command"].get("argv") in retained_service_commands(
+                node, cli, root / "e", (label, filename, titles), scope=service_scope)
                 and selection["command"].get("cwd") == cwd
                 and selection["command"].get("selected_environment") == service_environment_binding(
                     target, root / "e", label, binary_path), "service selected invocation differs")
@@ -5866,7 +5867,21 @@ def service_command(node, cli, output, selection, *, listing=False, scope=None):
             "--output=" + str(output / (label + "-test-results"))]
     if label == "ink":
         argv += ["--grep", re.escape(INK_TITLE) + "$"]
+    if label == "branch-combination":
+        require(selection in BRANCH_CLAIM_SELECTIONS, "unknown branch combination selection")
+        pattern = "^(?:" + "|".join(re.escape(" ".join(("chromium", filename, title)))
+                                      for title in _titles) + ")$"
+        argv += ["--grep", pattern]
     return argv
+
+
+def retained_service_commands(node, cli, output, selection, *, scope):
+    command = service_command(node, cli, output, selection, scope=scope)
+    if scope is None and selection[0] == "branch-combination":
+        # Older originals used file discovery. Their report must still pass
+        # the same exact title and result checks as the filtered invocation.
+        return command, command[:-2]
+    return (command,)
 
 
 def browser_command(node, cli, output, selection=None, *, scope="browser-contracts"):

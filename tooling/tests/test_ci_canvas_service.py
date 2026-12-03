@@ -3247,6 +3247,27 @@ class BranchClaimScopeTests(unittest.TestCase):
             with self.subTest(selection=selection), self.assertRaises(ValueError):
                 gate.selected_selections(selection)
 
+    def test_branch_combination_dispatch_selects_only_the_bound_titles(self):
+        selection = gate.selected_selections("branch-claim")[-1]
+        label, filename, titles = selection
+        self.assertEqual(label, "branch-combination")
+        command = gate.service_command("node", Path("cli.js"), Path("out"), selection)
+        self.assertEqual(command[-2], "--grep")
+        pattern = command[-1]
+        for title in titles:
+            self.assertIsNotNone(re.fullmatch(pattern, f"chromium {filename} {title}"))
+        for title in ("strategy comparison refuses a donor with a different saved scene window",
+                      "combines unlocked opacity while retaining identical locked position keys in SQLite",
+                      titles[0] + " extra"):
+            self.assertIsNone(re.fullmatch(pattern, f"chromium {filename} {title}"))
+        with self.assertRaises(ValueError):
+            gate.service_command("node", Path("cli.js"), Path("out"), (label, filename, ("foreign",)))
+        self.assertEqual(gate.retained_service_commands("node", Path("cli.js"), Path("out"), selection, scope=None),
+                         (command, command[:-2]))
+        scoped = gate.service_command("node", Path("cli.js"), Path("out"), selection, scope=gate.PHASE1_SERVICE47_SCOPE)
+        self.assertEqual(gate.retained_service_commands(
+            "node", Path("cli.js"), Path("out"), selection, scope=gate.PHASE1_SERVICE47_SCOPE), (scoped,))
+
     def test_every_new_original_service_identity_is_required(self):
         for _, filename, titles in gate.BRANCH_CLAIM_SELECTIONS:
             original = selection_report(filename, titles)
