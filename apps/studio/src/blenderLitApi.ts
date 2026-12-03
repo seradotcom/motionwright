@@ -177,5 +177,12 @@ export async function readBlenderLitPng(project: Project, view: BlenderLitAttemp
   if (!header.every((v, i) => bytes[i] === v) || dimensions.getUint32(16) !== saved.width || dimensions.getUint32(20) !== saved.height) {
     throw new Error("The original Blender PNG dimensions changed.");
   }
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error("The saved Blender PNG digest cannot be verified on this device.");
+  const observedSha256 = Array.from(new Uint8Array(await subtle.digest("SHA-256", value)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+  if (observedSha256 !== saved.image.sha256) {
+    throw new Error("The Blender PNG response does not match the saved original.");
+  }
   return new Blob([value], { type: "image/png" });
 }
