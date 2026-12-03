@@ -1346,33 +1346,23 @@ pub fn read_cached_motion_canvas_window_frame(
 ) -> NativeResult<Vec<u8>> {
     let frame = original_window_frame(original, index)?;
     let shared = service.store();
-    let store = shared.lock();
-    let project = store
-        .load_project(frame.key.project_id)
-        .map_err(storage_error)?;
-    require_scope(&project, &frame.key.expected)?;
-    let hit = store
-        .lookup_render_window_proxy(&frame.key)
+    let expected = motionwright_service::BlobDescriptor {
+        sha256: frame.sha256.clone(),
+        size_bytes: frame.bytes,
+    };
+    let missing = || {
+        Error::new(
+            ErrorCode::NotFound,
+            "Original native window cache is absent; no native render was dispatched",
+        )
+    };
+    let capture = shared
+        .lock()
+        .prepare_render_window_proxy_read(&frame.key, &expected)
         .map_err(storage_error)?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::NotFound,
-                "Original native window cache is absent; no native render was dispatched",
-            )
-        })?;
-    if hit.record.blob_sha256 != frame.sha256
-        || hit.record.size_bytes != frame.bytes
-        || hit.validated_bytes != frame.bytes
-        || hit.record.fingerprint_sha256 != frame.key.fingerprint_sha256
-    {
-        return Err(backend(
-            "Native cache lookup disagrees with the retained original PNG",
-        ));
-    }
-    let bytes = store
-        .read_blob(&frame.sha256, MAX_WINDOW_FRAME_BYTES)
-        .map_err(storage_error)?;
-    if bytes.len() as u64 != frame.bytes || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        .ok_or_else(missing)?;
+    let bytes = capture().map_err(storage_error)?.ok_or_else(missing)?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err(backend(
             "Native cache payload is not the original bounded PNG",
         ));
@@ -1380,12 +1370,14 @@ pub fn read_cached_motion_canvas_window_frame(
     if let Some(raster) = original.raster {
         require_window_raster(&bytes, raster)?;
     }
-    require_scope(
-        &store
-            .load_project(frame.key.project_id)
-            .map_err(storage_error)?,
-        &frame.key.expected,
-    )?;
+    if shared
+        .lock()
+        .prepare_render_window_proxy_read(&frame.key, &expected)
+        .map_err(storage_error)?
+        .is_none()
+    {
+        return Err(missing());
+    }
     Ok(bytes)
 }
 
@@ -2069,6 +2061,45 @@ mod tests {
             serde_json::to_value(&reused.original_capture).unwrap(),
             original_capture
         );
+        assert_eq!(
+            service.production_receipts(project.id, 512).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn reading_original_window_preserves_proxy_reclamation() {
+        let (dir, service, project, evidence) = fixture();
+        let frame = read_cached_motion_canvas_window_frame(&service, &evidence, 0).unwrap();
+        let before = service.production_receipts(project.id, 512).unwrap();
+        let request = motionwright_domain::RenderTailInspectRequest {
+            expected_generation: project.generation,
+            expected_revision: project.revision,
+            changed_scene_ids: vec![],
+            cause: motionwright_domain::RenderImpactCause::GlobalMix,
+            tail_frames: 0,
+            tail_source_asset_id: None,
+        };
+        let report = service
+            .purge_render_window_proxies(project.id, &request)
+            .unwrap();
+        assert_eq!(report.registrations_removed, 2);
+        assert!(read_cached_motion_canvas_window_frame(&service, &evidence, 0).is_err());
+        let reclaimed = service
+            .store()
+            .lock()
+            .recover_cas(motionwright_storage::CasRetentionPolicy {
+                retention: std::time::Duration::ZERO,
+                max_objects: 64,
+            })
+            .unwrap();
+        assert!(reclaimed.root_managed && !reclaimed.truncated);
+        assert_eq!(
+            reclaimed.removed, 1,
+            "a preview read must allow reclamation of the evicted shared proxy"
+        );
+        assert_eq!(fs::read(dir.path().join("original.png")).unwrap(), frame);
+        assert_eq!(service.project(project.id).unwrap(), project);
         assert_eq!(
             service.production_receipts(project.id, 512).unwrap(),
             before
