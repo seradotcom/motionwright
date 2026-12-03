@@ -389,8 +389,47 @@ test("a genuinely missing selected head preserves preference and allows an expli
       const response = service.transcript.find(entry => entry.direction === "response" && entry.payload.id === request.id)!;
       expect(response.payload).toMatchObject({ id: request.id, ok: false, error: { code: "not_found" } });
       observations.originalMissingHeadResponse = response;
-      await button(page, "Open project library").click(); await button(page, "Browse pages of " + baseline.title).click();
-      await expect(heading(page, baseline.title)).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await button(page, "Open project library").click();
+      const row = page.getByRole("listitem").filter({ hasText: baseline.title });
+      const browse = row.getByRole("button", { name: "Browse pages of " + baseline.title, exact: true });
+      const originalInvoke = service.invoke.bind(service);
+      let release!: () => void;
+      const heldHead = new Promise<void>(resolve => { release = resolve; });
+      let rejectFirstHead = true;
+      service.invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+        const response = await originalInvoke<T>(command, args);
+        if (command === "project_projection_head" && rejectFirstHead) {
+          rejectFirstHead = false;
+          await heldHead;
+          throw new Error("The saved pages response could not be read.");
+        }
+        return response;
+      };
+      try {
+        const beforeBrowse = service.transcript.length;
+        await browse.press("Enter");
+        await expect(browse).toHaveText("Opening pages…");
+        await expect(browse).toBeFocused();
+        await expect(row.getByRole("button", { name: "Open " + baseline.title, exact: true })).toHaveText("Open");
+        await browse.press("Enter");
+        release();
+        const notice = row.getByRole("alert");
+        await expect(notice).toContainText("open saved pages.");
+        await expect(notice).toBeInViewport({ ratio: 1 });
+        await expect(browse).toBeFocused();
+        await expect(browse).toBeEnabled();
+        expect(requests(service, beforeBrowse).filter(entry => entry.command === "project_projection_head")).toHaveLength(1);
+        expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).project_id, SELECTION)).toBe(missing);
+        await page.screenshot({ path: info.outputPath("library-saved-pages-retry-390.png") });
+        await browse.press("Enter");
+        await expect(heading(page, baseline.title)).toBeFocused();
+        expect(requests(service, beforeBrowse).filter(entry => entry.command === "project_projection_head")
+          .map(entry => (entry.args.request as { project_id: string }).project_id)).toEqual([baseline.id, baseline.id]);
+      } finally {
+        release();
+        service.invoke = originalInvoke;
+      }
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).project_id, SELECTION)).toBe(baseline.id);
     });
   });
