@@ -432,36 +432,31 @@ impl Project {
             .unwrap_or_default();
         let mut keys = BTreeSet::new();
         let mut scenes = BTreeSet::new();
-        for old_binding in next
+        let mut updates = Vec::new();
+        for (index, binding) in next
             .production_design
             .measured_bindings
             .iter()
-            .filter(|b| b.table_id == table.id)
+            .enumerate()
+            .filter(|(_, binding)| binding.table_id == table.id)
         {
-            // Referential integrity, including deleted keys, is checked before
-            // committing. A changed dependent node can veto the entire update.
-            old_binding.ensure_writable(&next)?;
-            old_binding.ensure_output(old_binding.current_node(&next.scenes)?)?;
-            let incoming = measured_output(table.row(&old_binding.datum_key)?, &old_binding.view)?;
-            if incoming != old_binding.baseline
-                || changed_semantic_keys.contains(&old_binding.datum_key)
-            {
-                keys.insert(old_binding.datum_key.clone());
-                scenes.insert(old_binding.scene_id);
+            // Validate every existing reference and its authored preimage.
+            // Only a changed output or meaning requires write authority.
+            binding.ensure_output(binding.current_node(&next.scenes)?)?;
+            let incoming = measured_output(table.row(&binding.datum_key)?, &binding.view)?;
+            if incoming != binding.baseline || changed_semantic_keys.contains(&binding.datum_key) {
+                binding.ensure_writable(&next)?;
+                keys.insert(binding.datum_key.clone());
+                scenes.insert(binding.scene_id);
+                updates.push((index, incoming));
             }
         }
-        let dependent: Vec<_> = next
-            .production_design
-            .measured_bindings
-            .iter()
-            .filter(|b| b.table_id == table.id)
-            .cloned()
-            .collect();
-        for binding in &dependent {
-            let updated = measured_output(table.row(&binding.datum_key)?, &binding.view)?;
+        for (index, updated) in updates {
+            let binding = &mut next.production_design.measured_bindings[index];
             if updated != binding.baseline {
                 apply_output(binding, &mut next.scenes, &updated)?;
-            } else if changed_semantic_keys.contains(&binding.datum_key) {
+                binding.baseline = updated;
+            } else {
                 let scene = next
                     .scenes
                     .iter_mut()
@@ -469,14 +464,6 @@ impl Project {
                     .ok_or_else(|| DomainError::NotFound(format!("scene:{}", binding.scene_id)))?;
                 scene.status = SceneStatus::Draft;
             }
-        }
-        for binding in next
-            .production_design
-            .measured_bindings
-            .iter_mut()
-            .filter(|b| b.table_id == table.id)
-        {
-            binding.baseline = measured_output(table.row(&binding.datum_key)?, &binding.view)?;
         }
         if let Some(index) = found {
             next.production_design.measured_tables[index] = table.clone();
