@@ -489,6 +489,7 @@ jobs:
           print("HYPERFRAMES_DESKTOP_ORIGINAL_RECOVERY=PASS; cases=14; SQLite=REAL; provider_transport=SYNTHETIC; NativeHost=NOT_RUN; G2=NOT_GRANTED")
           PY_HF_RENDER
           cargo test --locked --jobs 2 -p motionwright-service --lib jobs::tests:: -- --test-threads=1
+          cargo check --locked --jobs 2 -p motionwright-driver-hyperframes --example native-hyperframes-direct-reference
       - name: Native PNG preview security regressions
         if: github.event_name != 'workflow_dispatch' || !contains(fromJSON('["desktop-source","desktop-compile","desktop-hyperframes","desktop-blender","desktop-playback","desktop-saved-delivery","desktop-workflow"]'), inputs.verification_scope)
         run: cargo test --locked -p motionwright-desktop native_preview
