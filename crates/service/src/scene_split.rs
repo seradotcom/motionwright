@@ -1,10 +1,18 @@
 use crate::{ApplyReceiptObservation, StorageError, StorageResult, StudioService};
 use motionwright_domain::{
-    Change, DomainError, MotionInterpolation, MotionProperty, Project, RationalTime, RevisionStamp,
-    SceneTrimMotion, SceneTrimSource,
+    Change, DomainError, MotionInterpolation, MotionProperty, NarrativeEditSource, Project,
+    RationalTime, RevisionStamp, SceneTrimMotion, SceneTrimSource,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneOrderReceiptRequest {
+    request_id: Uuid,
+    expected: NarrativeEditSource,
+    scene_ids: Vec<Uuid>,
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -301,6 +309,28 @@ impl StudioService {
             animated_objects,
             continuation_visibility,
         })
+    }
+
+    pub fn observe_scene_order_receipt(
+        &self,
+        request: &SceneOrderReceiptRequest,
+    ) -> StorageResult<ApplyReceiptObservation> {
+        let expected = &request.expected;
+        let change = Change::ReorderScenes {
+            expected: expected.clone(),
+            scene_ids: request.scene_ids.clone(),
+        };
+        self.observe_scene_timing_receipt(
+            expected.project_id,
+            RevisionStamp {
+                resource: format!("project:{}", expected.project_id),
+                generation: expected.generation,
+                revision: expected.base_revision,
+            },
+            expected.branch_id,
+            request.request_id,
+            &change,
+        )
     }
 
     pub fn observe_scene_split_receipt(

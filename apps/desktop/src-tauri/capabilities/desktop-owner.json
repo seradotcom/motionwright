@@ -27,6 +27,7 @@
     "allow-observe-scene-split-receipt",
     "allow-preview-scene-trim",
     "allow-observe-scene-trim-receipt",
+    "allow-observe-scene-order-receipt",
     "allow-preview-scene-trim-reverse",
     "allow-observe-scene-trim-reverse-receipt",
     "allow-preview-scoped-change",

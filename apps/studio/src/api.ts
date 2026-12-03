@@ -84,6 +84,7 @@ import type {
   ScopedMutationChange,
   SceneSplitChange,
   SceneTimingChange,
+  SceneOrderChange,
   SceneTrimChange,
   SceneTrimReverseChange,
   RationalTime,
@@ -1899,13 +1900,15 @@ export async function previewSceneSplit(project: Project, change: SceneSplitChan
   return result;
 }
 
-export async function observeSceneTimingReceipt(project: Project, change: SceneTimingChange, revision: number, requestId: string): Promise<boolean> {
+export async function observeSceneTimingReceipt(project: Project, change: SceneTimingChange | SceneOrderChange, revision: number, requestId: string): Promise<boolean> {
   if (!isTauri()) throw new Error("A durable scene edit receipt requires Studio Desktop.");
-  const operation = change.type === "split_scene" ? "split"
+  const operation = change.type === "reorder_scenes" ? "order" : change.type === "split_scene" ? "split"
     : change.type === "trim_scene_end" ? "trim" : "trim_reverse";
-  const request = change.type === "reverse_scene_trim"
-    ? { ...sceneTimingScope(project, revision), request_id: requestId, change }
-    : { request_id: requestId, [operation]: sceneTimingRequest(project, change, revision) };
+  const request = change.type === "reorder_scenes"
+    ? { request_id: requestId, expected: change.expected, scene_ids: change.scene_ids }
+    : change.type === "reverse_scene_trim"
+      ? { ...sceneTimingScope(project, revision), request_id: requestId, change }
+      : { request_id: requestId, [operation]: sceneTimingRequest(project, change, revision) };
   const response = await invoke<{
     state: string;
     binding?: {
@@ -1982,7 +1985,8 @@ export async function observeScopedChangeReceipt(
 export async function applyChange(project: Project, change: Change, retainedRequestId?: string): Promise<Project> {
   const graphChange = change.type === "upsert_semantic_graph" || change.type === "remove_semantic_graph";
   const markerChange = change.type === "edit_marker" || change.type === "remove_marker";
-  const sceneTimingChange = change.type === "split_scene" || change.type === "trim_scene_end" || change.type === "reverse_scene_trim";
+  const sceneTimingChange = change.type === "split_scene" || change.type === "trim_scene_end" || change.type === "reverse_scene_trim"
+    || change.type === "reorder_scenes";
   const proposalChange = change.type === "apply_creative_patch" || change.type === "undo_creative_patch";
   const validRequest = graphUuid(retainedRequestId) && retainedRequestId.length === 36;
   // Both editors retain the original request identity before asking for a grant.
@@ -2304,6 +2308,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       break;
     }
     case "move_scene":
+    case "reorder_scenes":
       applyGeneralSceneTiming(next, change);
       break;
     case "update_scene_objective": {

@@ -62,8 +62,8 @@ pub use scene_boundary::{
     SceneBoundaryAuthoringContext, SceneBoundaryContextRequest, SceneBoundaryPredecessorContext,
 };
 pub use scene_split::{
-    SceneSplitPreview, SceneSplitReceiptRequest, SceneSplitRequest, SceneTrimPreview,
-    SceneTrimReceiptRequest, SceneTrimRequest, SceneTrimReversePreview,
+    SceneOrderReceiptRequest, SceneSplitPreview, SceneSplitReceiptRequest, SceneSplitRequest,
+    SceneTrimPreview, SceneTrimReceiptRequest, SceneTrimRequest, SceneTrimReversePreview,
     SceneTrimReverseReceiptRequest, SceneTrimReverseRequest,
 };
 pub use scoped_changes::{

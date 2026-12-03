@@ -57,6 +57,7 @@ jobs:
           }
 
           foreach ($contract in @(
+            'complete_scene_order_publishes_one_revision_and_recovers_its_exact_receipt',
             'scene_split_persists_linear_geometry_through_the_cut',
             'scene_split_persists_binary_opacity_at_the_cut',
             'animated_trim_restores_original_motion_from_its_receipt',
@@ -67,7 +68,7 @@ jobs:
             $result = $LASTEXITCODE
             $lines | Write-Output
             if ($result -ne 0 -or $lines -cnotcontains "test $contract ... ok") {
-              throw "Scene split contract failed: $contract"
+              throw "Scene timing contract failed: $contract"
             }
           }
           $sfxCase = 'split_preserves_sound_effect_positions_and_beat_anchors_after_reopen'

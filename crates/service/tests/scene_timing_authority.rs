@@ -74,6 +74,84 @@ fn preserve_closed_store(
     .unwrap();
 }
 
+#[test]
+fn complete_scene_order_publishes_one_revision_and_recovers_its_exact_receipt() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("scene-order.sqlite3");
+    let service = StudioService::open(&path).unwrap();
+    let initial = project(&service);
+    let original = apply(
+        &service,
+        &initial,
+        "absolute-marker",
+        Change::AddMarker {
+            at: time(5, 3),
+            label: "Absolute cue".into(),
+        },
+    );
+    let ids: Vec<_> = original.scenes.iter().map(|scene| scene.id).collect();
+    let expected = NarrativeEditSource::from(&original);
+    let order = vec![ids[2], ids[0], ids[1]];
+    let original_history = service.history(original.id, 0, 256).unwrap();
+
+    let duplicate = Change::ReorderScenes {
+        expected: expected.clone(),
+        scene_ids: vec![ids[2], ids[0], ids[0]],
+    };
+    assert!(
+        service
+            .apply(original.id, &original.stamp(), "duplicate", &duplicate)
+            .is_err()
+    );
+    assert_eq!(service.project(original.id).unwrap(), original);
+    assert_eq!(
+        service.history(original.id, 0, 256).unwrap(),
+        original_history
+    );
+
+    let request_id = uuid::Uuid::new_v4();
+    let saved = apply(
+        &service,
+        &original,
+        &request_id.to_string(),
+        Change::ReorderScenes {
+            expected: expected.clone(),
+            scene_ids: order.clone(),
+        },
+    );
+    assert_eq!(saved.revision, original.revision + 1);
+    assert_eq!(
+        saved
+            .scenes
+            .iter()
+            .map(|scene| scene.id)
+            .collect::<Vec<_>>(),
+        order
+    );
+    assert_eq!(
+        saved
+            .scenes
+            .iter()
+            .map(|scene| scene.start)
+            .collect::<Vec<_>>(),
+        [time(0, 1), time(12, 1), time(19, 1)]
+    );
+    assert_eq!(saved.markers, original.markers);
+    assert_eq!(saved.audio, original.audio);
+
+    drop(service);
+    let reopened = StudioService::open(&path).unwrap();
+    assert_eq!(reopened.project(original.id).unwrap(), saved);
+    let request = serde_json::from_value(serde_json::json!({
+        "request_id": request_id, "expected": expected, "scene_ids": order
+    }))
+    .unwrap();
+    assert!(matches!(
+        reopened.observe_scene_order_receipt(&request).unwrap(),
+        motionwright_service::ApplyReceiptObservation::KnownVerifiedV1 { .. }
+    ));
+}
+
 fn reject_and_reopen(reorder: bool, project_lock: bool) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("scene-timing.sqlite3");

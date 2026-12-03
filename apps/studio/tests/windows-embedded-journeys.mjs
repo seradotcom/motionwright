@@ -765,6 +765,26 @@ try {
   await check(projectRail.locator(".tree-row.selected")).toContainText("Saved hierarchy");
   await check(revision).toHaveText(hierarchyRevision);
   console.log("windows-studio-saved-pages-references=PASS");
+
+  const orderedScene = button(projectRail, "Saved hierarchy");
+  const orderRevision = await readRevision();
+  const orderBefore = await projectRail.locator("[data-project-scene-id]").evaluateAll(rows => rows.map(row => row.dataset.projectSceneId));
+  const orderedId = await orderedScene.getAttribute("data-project-scene-id");
+  expect(orderBefore.at(-1)).toBe(orderedId);
+  await orderedScene.press("ArrowUp");
+  const reordered = [...orderBefore.slice(0, -2), orderedId, orderBefore.at(-2)];
+  await check.poll(() => projectRail.locator("[data-project-scene-id]").evaluateAll(rows => rows.map(row => row.dataset.projectSceneId)))
+    .toEqual(reordered);
+  await check(revision).toHaveText("r" + orderRevision);
+  const sceneOrder = projectRail.getByRole("group", { name: "Scene order draft" });
+  await button(sceneOrder, "Save order").press("Enter");
+  await check(revision).toHaveText("r" + (orderRevision + 1));
+  await check(orderedScene).toBeFocused();
+  await button(header, "Options").press("Enter");
+  await button(header, "Saved pages").press("Enter");
+  await check(savedPages.getByText("Revision " + (orderRevision + 1), { exact: true })).toBeVisible();
+  await check(button(savedPages, "View nodes of Saved hierarchy")).toBeVisible();
+  console.log("windows-studio-scene-order=PASS");
 } finally {
   await browser.close();
 }

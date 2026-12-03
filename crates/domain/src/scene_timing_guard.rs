@@ -1,7 +1,7 @@
 //! Atomic authority for scene timing edits that can reflow later scenes.
 use crate::{
     CanvasKeyframe, CanvasNode, CanvasTransform, Change, DomainError, LockKind, MotionProperty,
-    Project, RationalTime, RendererKind, Result, SceneStatus,
+    NarrativeEditSource, Project, RationalTime, RendererKind, Result, SceneStatus,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,7 +52,7 @@ impl Project {
         // and all final project validation remain authoritative.
         candidate.apply_change_in_place(change)?;
         let protected_delivery_operation = match change {
-            Change::MoveScene { .. } => Some("Scene reorder"),
+            Change::MoveScene { .. } | Change::ReorderScenes { .. } => Some("Scene reorder"),
             Change::TrimSceneEnd { .. } | Change::ReverseSceneTrim { .. } => Some("Scene trim"),
             _ => None,
         };
@@ -66,7 +66,15 @@ impl Project {
                 DomainError::Invalid("general timing cannot replace a scene identity".into())
             })?;
             if changed.start != original.start || changed.duration != original.duration {
-                self.ensure_unlocked(&format!("scene:{}", original.id), &[LockKind::Timing])?;
+                let timing =
+                    self.ensure_unlocked(&format!("scene:{}", original.id), &[LockKind::Timing]);
+                if matches!(change, Change::ReorderScenes { .. }) {
+                    timing.map_err(|_| {
+                        DomainError::Invalid(format!("{} has a timing lock.", original.name))
+                    })?;
+                } else {
+                    timing?;
+                }
                 if matches!(
                     change,
                     Change::TrimSceneEnd { .. } | Change::ReverseSceneTrim { .. }
@@ -77,7 +85,7 @@ impl Project {
                     ));
                 }
                 if let Some(operation) = protected_delivery_operation
-                    && self.deliverables.iter().any(|profile| {
+                    && let Some(profile) = self.deliverables.iter().find(|profile| {
                         profile.protected_scene_ids.contains(&original.id)
                             || (profile.timing_locked
                                 && (profile.included_scene_ids.is_empty()
@@ -85,12 +93,89 @@ impl Project {
                     })
                 {
                     return Err(DomainError::Invalid(format!(
-                        "{operation} would change protected delivery timing."
+                        "{operation} would change protected delivery timing for {}.",
+                        profile.name
                     )));
                 }
             }
         }
         *self = candidate;
+        Ok(())
+    }
+
+    pub(crate) fn reorder_scenes(
+        &mut self,
+        expected: &NarrativeEditSource,
+        scene_ids: &[Uuid],
+    ) -> Result<()> {
+        if expected != &NarrativeEditSource::from(&*self) {
+            return Err(DomainError::Invalid(
+                "The saved project changed after preparing the scene order.".into(),
+            ));
+        }
+        let positions: BTreeMap<_, _> = self
+            .scenes
+            .iter()
+            .enumerate()
+            .map(|(index, scene)| (scene.id, index))
+            .collect();
+        let requested: BTreeSet<_> = scene_ids.iter().copied().collect();
+        if scene_ids.len() != positions.len()
+            || requested.len() != positions.len()
+            || !positions.keys().all(|id| requested.contains(id))
+        {
+            return Err(DomainError::Invalid(
+                "The scene order must include each saved scene exactly once.".into(),
+            ));
+        }
+        let mut changed = false;
+        for (index, id) in scene_ids.iter().enumerate() {
+            if positions[id] != index {
+                self.ensure_unlocked(
+                    &format!("scene:{id}"),
+                    &[LockKind::Content, LockKind::Timing],
+                )
+                .map_err(|_| {
+                    DomainError::Invalid(format!(
+                        "{} has a scene order lock.",
+                        self.scenes[positions[id]].name
+                    ))
+                })?;
+                changed = true;
+            }
+        }
+        if !changed {
+            return Err(DomainError::Invalid(
+                "The scene order is already saved.".into(),
+            ));
+        }
+        let scenes = std::mem::take(&mut self.scenes);
+        let mut ordered: Vec<_> = scenes.into_iter().map(Some).collect();
+        self.scenes = scene_ids
+            .iter()
+            .map(|id| {
+                ordered[positions[id]]
+                    .take()
+                    .expect("validated scene permutation")
+            })
+            .collect();
+        self.finish_scene_reorder()
+    }
+
+    pub(crate) fn finish_scene_reorder(&mut self) -> Result<()> {
+        self.reflow_scene_starts()?;
+        let positions: BTreeMap<_, _> = self
+            .scenes
+            .iter()
+            .enumerate()
+            .map(|(index, scene)| (scene.id, index))
+            .collect();
+        // Explicit cuts select members. Their order follows the saved sequence.
+        for profile in &mut self.deliverables {
+            profile
+                .included_scene_ids
+                .sort_by_key(|scene_id| positions.get(scene_id).copied());
+        }
         Ok(())
     }
 

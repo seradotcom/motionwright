@@ -309,6 +309,24 @@ test("scene selection and timeline seeking share one playhead context", async ({
     })).toBe(true);
   }
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
+
+  const rail = page.locator(".project-rail");
+  const scene = rail.getByRole("button", { name: "Pixels are brittle", exact: true });
+  await scene.press("Enter");
+  await page.getByTitle("Go to timecode", { exact: true }).press("Enter");
+  await address.fill("226f");
+  await address.press("Enter");
+  await scene.press("ArrowDown");
+  await expect(rail.locator("[data-project-scene-id] .tree-name").nth(1)).toHaveText("Semwright acts natively");
+  await expect(page.locator(".revision-chip").first()).toHaveText(revision);
+  await expect(timelineTimecode).toHaveText("00:07:16");
+  const saveOrder = rail.getByRole("button", { name: "Save order", exact: true });
+  expect(await rail.locator('[role="alert"]').allTextContents()).toEqual([]);
+  await expect(saveOrder).toBeEnabled();
+  await saveOrder.press("Enter");
+  await expect(page.locator(".revision-chip").first()).toHaveText("r" + (Number(revision.slice(1)) + 1));
+  await expect(scene).toBeFocused();
+  await expect(timelineTimecode).toHaveText("00:19:16");
 });
 
 test("beat and cue selection share scene and playhead without mutating project state", async ({ page }) => {
