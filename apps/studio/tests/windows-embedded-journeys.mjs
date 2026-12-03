@@ -569,7 +569,8 @@ try {
   const commands = button(header, "Open command palette");
   const commandSearch = page.getByRole("combobox", { name: "Search editor commands", exact: true });
   const projectHeading = header.getByRole("heading", { level: 1 });
-  const projectTitle = (await projectHeading.innerText()).trim();
+  const projectTitle = await projectHeading.getAttribute("aria-label");
+  expect(projectTitle).toBeTruthy();
   await commands.press("Enter");
   await commandSearch.fill(projectTitle);
   const projectMatch = page.getByRole("group", { name: "Projects", exact: true })
