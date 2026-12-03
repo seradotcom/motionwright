@@ -14,7 +14,10 @@ use crate::multi_renderer::{
     BlenderOriginalSceneCamera, BlenderOriginalScenePlan, BlenderPrimitive,
     BlenderSceneContribution, build_blender_original_scene_plan,
 };
-use semwright_semantic_composition::{Verdict, VerificationReport};
+use semwright_driver_blender::authoring::{AuthoringIntent, NativeOperation, NativeSnapshot};
+use semwright_semantic_composition::{
+    BaseStateSet, Digest, PreparedPlan, SupportLevel, Verdict, VerificationReport, canonical_digest,
+};
 use std::collections::{BTreeMap, BTreeSet};
 const LIT_PHASE_NATIVE_DEADLINE_SECS: u64 = 300;
 const LIT_PRIVATE_CALL_LEDGER_LIMIT: u64 = 4 * 1024 * 1024;
@@ -655,9 +658,23 @@ fn check_getter(value: &Value, reference: &str, property: &str) -> NativeResult<
     Ok(())
 }
 
-fn require_composition_pass(value: &Value) -> NativeResult<()> {
+fn require_composition_pass(
+    value: &Value,
+    expected_plan: &Digest,
+    expected_rules: &BTreeSet<String>,
+    expected_base: &BaseStateSet,
+) -> NativeResult<()> {
     let report: VerificationReport = serde_json::from_value(value.clone())
         .map_err(|_| backend("Lit-still canonical composition report is malformed"))?;
+    if report.validation.plan_digest != *expected_plan
+        || report.validation.required_rules != *expected_rules
+        || report.validation.base != *expected_base
+        || report.support_level != SupportLevel::Native
+    {
+        return Err(backend(
+            "Lit-still canonical report does not match the applied composition",
+        ));
+    }
     let verdict = report
         .verdict()
         .map_err(|_| backend("Lit-still canonical composition report could not be evaluated"))?;
@@ -1383,20 +1400,18 @@ impl LitSession<'_> {
             )
             .await?;
         let plan_ref = string_field(&planned, "plan_ref")?.to_owned();
+        let prepared: PreparedPlan<AuthoringIntent, NativeOperation> =
+            serde_json::from_value(planned["plan"].clone())
+                .map_err(|_| backend("Lit-still canonical composition plan is malformed"))?;
         if !local_authoring_id(&plan_ref)
             || planned.pointer("/plan/body/intent") != Some(&intent)
-            || !planned
-                .pointer("/plan/digest")
-                .and_then(Value::as_str)
-                .is_some_and(is_sha256)
-            || planned
-                .pointer("/plan/body/profile/id")
-                .and_then(Value::as_str)
-                != Some("blender-native-authoring")
-            || planned
-                .pointer("/plan/body/profile/version")
-                .and_then(Value::as_u64)
-                != Some(1)
+            || prepared.digest
+                != canonical_digest(&prepared.body)
+                    .map_err(|_| backend("Lit-still canonical composition plan cannot be hashed"))?
+            || prepared.body.profile.id != "blender-native-authoring"
+            || prepared.body.profile.version != 1
+            || prepared.body.required_rules.is_empty()
+            || prepared.body.required_rules.len() > 256
         {
             return Err(backend(
                 "Lit-still composition plan is not bound to the exact requested intent",
@@ -1436,7 +1451,23 @@ impl LitSession<'_> {
         }
         // The driver owns the F evaluator. This adapter does not recreate its rules or
         // convert completed execution into an acceptance verdict.
-        require_composition_pass(&applied["report"])?;
+        let native_snapshot: NativeSnapshot =
+            serde_json::from_value(snapshot.clone()).map_err(|_| {
+                backend("Lit-still applied composition snapshot is malformed").uncertain()
+            })?;
+        let base = native_snapshot
+            .base(&prepared.body.owner)
+            .map_err(|_| backend("Lit-still applied composition has no exact base").uncertain())?;
+        let check_report = |value: &Value| {
+            require_composition_pass(
+                value,
+                &prepared.digest,
+                &prepared.body.required_rules,
+                &base,
+            )
+            .map_err(Error::uncertain)
+        };
+        check_report(&applied["report"])?;
         let verified = self
             .call(
                 "driver.blender.composition.verify",
@@ -1444,7 +1475,7 @@ impl LitSession<'_> {
                 false,
             )
             .await?;
-        require_composition_pass(&verified)?;
+        check_report(&verified)?;
         let observed = self.composition_snapshot(Some(&island)).await?;
         if observed != *snapshot {
             return Err(backend(
@@ -2774,6 +2805,55 @@ mod tests {
 
     #[test]
     fn malformed_or_status_only_reports_cannot_replace_canonical_verification() {
+        use semwright_semantic_composition::{Owner, PrincipalBinding};
+
+        let owner = Owner {
+            session: "owner".into(),
+            principal: PrincipalBinding::HostSession,
+        };
+        let snapshot = NativeSnapshot {
+            native_session: "native-session".into(),
+            island: Some("island".into()),
+            fingerprint: Digest::of_bytes(b"selected scene"),
+            drift: false,
+            total: 0,
+            items: Vec::new(),
+            source_only: true,
+            exhaustive: true,
+        };
+        let base = snapshot.base(&owner).unwrap();
+        let digest = Digest::of_bytes(b"original plan");
+        let required_rules = BTreeSet::from(["geometry".into()]);
+        let check =
+            |value: &Value| require_composition_pass(value, &digest, &required_rules, &base);
+        let report = |plan: &Digest, observed_base: &BaseStateSet, rule: &str| {
+            json!({
+                "execution_status":"completed","support_level":"native","effects_observed":[],"effects_unobservable":[],
+                "validation":{"plan_digest":plan,"base":observed_base,"required_rules":[rule],
+                    "checks":[{"rule":rule,"version":1,"verdict":"PASS","evidence_class":"DETERMINISTIC",
+                        "reason":null,"evidence":[{"id":"observation","base":observed_base,
+                            "source":"native_api","method":"test-readback-wire","method_version":1,
+                            "scope":[],"artifact":null,"exhaustive":true}]}]}
+            })
+        };
+        assert!(check(&report(&digest, &base, "geometry")).is_ok());
+
+        // Each crossed report is independently PASS on its own inputs.
+        let foreign_plan = Digest::of_bytes(b"another plan");
+        let foreign_snapshot = NativeSnapshot {
+            fingerprint: Digest::of_bytes(b"other native scene"),
+            ..snapshot
+        };
+        let foreign_base = foreign_snapshot.base(&owner).unwrap();
+        for unbound in [
+            report(&foreign_plan, &base, "geometry"),
+            report(&digest, &foreign_base, "geometry"),
+            report(&digest, &base, "other-rule"),
+        ] {
+            let valid: VerificationReport = serde_json::from_value(unbound.clone()).unwrap();
+            assert_eq!(valid.verdict().unwrap(), Verdict::Pass);
+            assert!(check(&unbound).is_err());
+        }
         for value in [
             Value::Null,
             json!({}),
@@ -2781,7 +2861,7 @@ mod tests {
             json!({"verdict":"pass"}),
             json!({"passed":true}),
         ] {
-            assert!(require_composition_pass(&value).is_err());
+            assert!(check(&value).is_err());
         }
     }
 }

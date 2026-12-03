@@ -621,13 +621,28 @@ pub fn read_attempt(
     {
         return Err(UNCONFIRMED.into());
     }
-    let Some(receipt) = service
-        .latest_production_receipt(current.id, &request.attempt_key)
-        .map_err(|_| UNCONFIRMED)?
-    else {
-        return Ok(None);
+    let receipts = service
+        .original_production_receipt_pair(current.id, &request.attempt_key)
+        .map_err(|_| UNCONFIRMED)?;
+    let (dispatch, receipt) = match receipts.as_slice() {
+        [] => return Ok(None),
+        [dispatch] => (dispatch, dispatch),
+        [dispatch, terminal] if terminal.stage != "dispatching" => (dispatch, terminal),
+        _ => return Err(UNCONFIRMED.into()),
     };
-    let intent = read_intent(&receipt)?;
+    if dispatch.stage != "dispatching"
+        || dispatch
+            .payload
+            .as_object()
+            .is_none_or(|payload| payload.len() != 1)
+        || dispatch.payload.get("intent") != receipt.payload.get("intent")
+    {
+        return Err(UNCONFIRMED.into());
+    }
+    let intent = read_intent(dispatch)?;
+    if receipt.id != dispatch.id {
+        read_intent(receipt)?;
+    }
     if intent.request.source.scene_id != request.source.scene_id {
         return Err(UNCONFIRMED.into());
     }
@@ -1042,13 +1057,11 @@ mod tests {
                 "island":"synthetic-fixture","composition_fingerprint":"a".repeat(64),"origin_native_session":"synthetic-fixture","edited_node_id":null}
         })
     }
-    #[test]
-    fn blender_lit_synthetic_native_reply_adopts_both_originals_and_reads_verified_cas_after_reopen()
-     {
-        let f = fixture();
-        let original = admitted(&f);
-        original.reserve(&f.service).unwrap();
-        let reply = synthetic_reply(&f);
+    fn save_synthetic_original(
+        f: &Fixture,
+        original: &AdmittedStill,
+    ) -> (AttemptView, SavedAssets) {
+        let reply = synthetic_reply(f);
         let measured = original.measure(&reply).unwrap();
         let image = original.import_image(&f.service, &measured).unwrap();
         let saved = original
@@ -1063,6 +1076,16 @@ mod tests {
         );
         assert_eq!(view.state, "completed");
         assert!(!view.visual_acceptance);
+        (view, saved)
+    }
+
+    #[test]
+    fn blender_lit_synthetic_native_reply_adopts_both_originals_and_reads_verified_cas_after_reopen()
+     {
+        let f = fixture();
+        let original = admitted(&f);
+        original.reserve(&f.service).unwrap();
+        let (view, saved) = save_synthetic_original(&f, &original);
         drop(original);
         fs::remove_file(f.connection.output_root.join("lit-original.png")).unwrap();
         fs::remove_file(f.connection.output_root.join("lit-original.blend")).unwrap();
@@ -1099,6 +1122,55 @@ mod tests {
             ..request
         };
         assert!(read_png(&reopened, &stale).is_err());
+
+        for reserve_before_unknown in [false, true] {
+            let f = fixture();
+            let original = admitted(&f);
+            if reserve_before_unknown {
+                original.reserve(&f.service).unwrap();
+                let error = NativeError::new(
+                    semwright_native_sdk::ErrorCode::BackendFailed,
+                    "Synthetic original uncertainty",
+                )
+                .uncertain();
+                let unknown = original.finish(
+                    &f.service,
+                    &Err(error),
+                    &BlenderLitStillJournal::default(),
+                    Err("No adoption".into()),
+                );
+                let request = ReadRequest {
+                    source: source(&f.project),
+                    attempt_key: unknown.attempt_key,
+                };
+                assert_eq!(
+                    read_attempt(&f.service, &request).unwrap().unwrap().state,
+                    "outcome_unknown"
+                );
+            }
+
+            let (view, _) = save_synthetic_original(&f, &original);
+            let project_id = f.project.id;
+            let database = f._temp.path().join("lit.sqlite3");
+            drop(original);
+            drop(f.service);
+            let reopened = StudioService::open(database).unwrap();
+            let current = reopened.project(project_id).unwrap();
+            let request = ReadRequest {
+                source: source(&current),
+                attempt_key: view.attempt_key,
+            };
+            let before = reopened.production_receipt_watermark(project_id).unwrap();
+            assert!(
+                matches!(read_attempt(&reopened, &request), Err(error) if error == UNCONFIRMED)
+            );
+            assert!(matches!(read_png(&reopened, &request), Err(error) if error == UNCONFIRMED));
+            assert_eq!(
+                before,
+                reopened.production_receipt_watermark(project_id).unwrap()
+            );
+            assert_eq!(current, reopened.project(project_id).unwrap());
+        }
     }
     #[test]
     fn blender_lit_changed_source_bytes_fail_before_any_adoption_and_unknown_cannot_restart() {
