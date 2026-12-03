@@ -838,8 +838,9 @@ try {
   const savedPages = page.getByRole("region", { name: "Saved project pages", exact: true });
   await check(savedPages.getByText("Revision " + hierarchyRevision.slice(1), { exact: true })).toBeVisible();
   const savedScene = button(savedPages, "View nodes of Saved hierarchy");
+  const savedNodeHeading = savedPages.getByRole("heading", { name: "Nodes 1–2 of 2", exact: true });
   await savedScene.press("Enter");
-  await check(savedPages.getByRole("heading", { name: "Nodes 1–2 of 2", exact: true })).toBeFocused();
+  await check(savedNodeHeading).toBeFocused();
   const savedChild = savedPages.getByRole("listitem").filter({
     has: page.getByText("Rectangle 1", { exact: true }),
   });
@@ -852,7 +853,8 @@ try {
   await returnToScene.press("Enter");
   await check(savedScene).toBeFocused();
   await savedScene.press("Enter");
-  await savedChild.getByText("Technical identifiers", { exact: true }).press("Enter");
+  await check(savedNodeHeading).toBeFocused();
+  await savedChild.locator("summary").filter({ hasText: "Technical identifiers" }).press("Enter");
   await check(identifier).toBeVisible();
   const openSavedScene = button(savedPages, "Open scene in editor");
   await check(openSavedScene).toBeEnabled();
