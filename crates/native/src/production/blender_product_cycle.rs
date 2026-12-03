@@ -72,7 +72,7 @@ pub trait BlenderProductCycleHook: Send {
     fn enter(&mut self, phase: BlenderOriginalPhase) -> NativeResult<()>;
     fn leave(&mut self, phase: BlenderOriginalPhase) -> NativeResult<()>;
 
-    /// Re-admit the local source write after the original bytes are captured.
+    /// Re-admit a local source write after the original bytes are verified.
     fn admit_source_publication(&mut self, _phase: BlenderOriginalPhase) -> std::io::Result<()> {
         Ok(())
     }
@@ -391,14 +391,42 @@ fn cycle_import_and_attach(
     Ok((saved, asset_id))
 }
 
+fn write_product_stage(
+    destination: &Path,
+    bytes: &[u8],
+    admit_publication: impl FnOnce() -> std::io::Result<()>,
+) -> NativeResult<()> {
+    use std::io::Write;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    admit_publication().map_err(|_| {
+        Error::new(
+            ErrorCode::PermissionDenied,
+            "The owner or original staging root changed before writing the Blender source",
+        )
+    })?;
+    let mut file = options
+        .open(destination)
+        .map_err(|_| backend("Product CAS destination could not be created exclusively"))?;
+    file.write_all(bytes)
+        .map_err(|_| backend("Product CAS staging write did not complete").uncertain())?;
+    file.sync_all()
+        .map_err(|_| backend("Product CAS staging sync did not complete").uncertain())
+}
+
 fn cycle_stage_cas_source(
     service: &motionwright_service::StudioService,
     request: &BlenderProductReopenRequest,
     witness: &ProductNativeSourceWitness,
     root: &Path,
     actions: &mut Vec<Value>,
+    admit_publication: impl FnOnce() -> std::io::Result<()>,
 ) -> NativeResult<()> {
-    use std::io::Write;
     let (project, asset_id) = read_saved_product_native_source(
         service,
         request,
@@ -437,21 +465,7 @@ fn cycle_stage_cas_source(
         "terminal": {"status": "reserved"},
     }));
     let staged = (|| -> NativeResult<()> {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options
-            .open(&destination)
-            .map_err(|_| backend("Product CAS destination could not be created exclusively"))?;
-        file.write_all(&bytes)
-            .map_err(|_| backend("Product CAS staging write did not complete").uncertain())?;
-        file.sync_all()
-            .map_err(|_| backend("Product CAS staging sync did not complete").uncertain())?;
-        drop(file);
+        write_product_stage(&destination, &bytes, admit_publication)?;
         check_product_staged_source(root, witness).map_err(Error::uncertain)?;
         if service.project(project.id).map_err(storage_error)? != project {
             return Err(Error::new(
@@ -592,6 +606,7 @@ impl ProductionCoordinator {
                 &original,
                 &roots[1],
                 &mut journal.source_actions,
+                || hook.admit_source_publication(BlenderOriginalPhase::EditOriginal),
             )?;
             let mut edited = None;
             hook.enter(BlenderOriginalPhase::EditOriginal)?;
@@ -638,6 +653,7 @@ impl ProductionCoordinator {
                 &edited,
                 &roots[2],
                 &mut journal.source_actions,
+                || hook.admit_source_publication(BlenderOriginalPhase::VerifyEdited),
             )?;
             let mut unused_continuation = None;
             hook.enter(BlenderOriginalPhase::VerifyEdited)?;
@@ -874,6 +890,24 @@ mod tests {
         assert!(journal.evidence.is_empty());
         fn require_send<T: Send>() {}
         require_send::<NoProductCycleHook>();
+    }
+
+    #[test]
+    fn product_stage_refuses_creation_after_owner_retires() {
+        let root = tempfile::tempdir().unwrap();
+        let destination = root.path().join("original.blend");
+        let bytes = b"verified bytes of an original native source";
+        let rejected = write_product_stage(&destination, bytes, || {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        })
+        .unwrap_err();
+        assert_eq!(rejected.code, ErrorCode::PermissionDenied);
+        assert!(rejected.outcome_known);
+        assert!(!destination.exists());
+        write_product_stage(&destination, bytes, || Ok(())).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), bytes);
+        assert!(write_product_stage(&destination, b"another original", || Ok(())).is_err());
+        assert_eq!(fs::read(&destination).unwrap(), bytes);
     }
 
     #[test]
