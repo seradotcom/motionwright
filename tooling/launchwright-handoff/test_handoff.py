@@ -2,6 +2,7 @@
 """Synthetic immutable native handoff tests. Never publishes to Launchwright."""
 from __future__ import annotations
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -164,13 +165,37 @@ class HandoffContractTests(unittest.TestCase):
         self.assertEqual(result["archive_sha256"],hashlib.sha256(output.read_bytes()).hexdigest())
         self.assertEqual(set(self.root.iterdir()),before|{output})
 
+    def test_source_hashing_stops_when_the_original_grows_after_stat(self)->None:
+        admitted=self.master.read_bytes()
+        output=self.root/"handoff.zip"
+        file_open=Path.open
+        read_count=0
+
+        class GrowingOriginal(io.BytesIO):
+            def read(self, size=-1):
+                nonlocal read_count
+                data=super().read(size)
+                read_count+=len(data)
+                return data
+
+        def open_source(path, mode="r", *args, **kwargs):
+            if path==self.master and mode=="rb":
+                return GrowingOriginal(admitted+b"!"*4096)
+            return file_open(path,mode,*args,**kwargs)
+
+        with patch.object(Path,"open",new=open_source):
+            with self.assertRaises(Refused):
+                package(self.request,self.root,output)
+        self.assertLessEqual(read_count,len(admitted)+1)
+        self.assertFalse(output.exists())
+
     def test_late_media_replacement_never_creates_a_handoff(self)->None:
         output=self.root/"handoff.zip"
         original=self.master.read_bytes()
         before=set(self.root.iterdir())
         replacements=(
             (original[:-1]+b"!", "Receiver validation rejected"),
-            (original+b"!", "Master grew after handoff validation"),
+            (original+b"!", "Master did not keep its admitted byte count"),
         )
         for replacement,expected_error in replacements:
             with self.subTest(expected_error=expected_error):

@@ -7,6 +7,7 @@ duplication, Launchwright private storage, network or publish authority.
 """
 from __future__ import annotations
 import argparse
+from collections.abc import Iterator
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+from typing import BinaryIO
 import zipfile
 from verify_handoff import verify_zip, HandoffVerificationError
 from strict_json import AmbiguousJSON, parse_strict_json
@@ -44,6 +46,16 @@ def exact_fields(value:object,fields:set[str],name:str)->dict:
             f"{name} must contain exactly {sorted(fields)}")
     return value
 
+def original_chunks(handle:BinaryIO,size:int,name:str)->Iterator[bytes]:
+    remaining=size
+    while remaining:
+        block=handle.read(min(1024*1024,remaining))
+        require(bool(block),f"{name} did not keep its admitted byte count")
+        remaining-=len(block)
+        yield block
+    require(not handle.read(1),f"{name} did not keep its admitted byte count")
+
+
 def relative_file(root:Path,reference:object,budget:int,name:str)->tuple[Path,dict]:
     ref=exact_fields(reference,{"path","sha256"},name)
     require(isinstance(ref["path"],str) and 1<=len(ref["path"])<=240
@@ -61,8 +73,8 @@ def relative_file(root:Path,reference:object,budget:int,name:str)->tuple[Path,di
     size=file.stat().st_size
     require(0<size<=budget,f"{name} exceeds its byte budget")
     digest=hashlib.sha256()
-    with file.open("rb")as handle:
-        while block:=handle.read(1024*1024):
+    with file.open("rb",buffering=0)as handle:
+        for block in original_chunks(handle,size,name):
             digest.update(block)
     require(digest.hexdigest()==ref["sha256"],f"{name} content changed from its admitted SHA")
     return file,{"path":ref["path"],"sha256":digest.hexdigest(),"bytes":size}
@@ -103,15 +115,15 @@ def validate(
     pfile,pref=relative_file(root,r["project_snapshot"],MAX_PROJECT,"Project snapshot")
     vfile,vref=relative_file(root,r["master_video"],MAX_MASTER,"Approved master")
     require(vfile.suffix.lower() in (".mp4",".mov",".mkv"),"Master requires a video container")
-    with vfile.open("rb")as handle:
+    with vfile.open("rb",buffering=0)as handle:
         header=handle.read(24)
     require((len(header)>=12 and header[4:8]==b"ftyp")
             or (vfile.suffix.lower()==".mkv" and header[:4]==b"\x1aE\xdf\xa3"),
             "Master lacks a bounded MOV/MP4/Matroska container signature")
     require(pfile.suffix.lower()==".json","Project snapshot must be the original exported native JSON")
-    with pfile.open("rb") as source:
-        project_bytes=source.read(MAX_PROJECT+1)
-    require(len(project_bytes)==pref["bytes"] and hashlib.sha256(project_bytes).hexdigest()==pref["sha256"],
+    with pfile.open("rb",buffering=0) as source:
+        project_bytes=b"".join(original_chunks(source,pref["bytes"],"Project snapshot"))
+    require(hashlib.sha256(project_bytes).hexdigest()==pref["sha256"],
             "Project snapshot changed before inspection")
     project=load_owner_json(project_bytes,"Project snapshot")
     require(isinstance(project,dict),"Project snapshot is not a native project object")
@@ -247,13 +259,9 @@ def package(
             video=zipfile.ZipInfo("media/creative-master"+vfile.suffix.lower(),date_time=(2026,1,1,0,0,0))
             video.external_attr=0o644<<16
             media_bytes=manifest["master_video"]["bytes"]
-            total=0
-            with vfile.open("rb") as inp,archive.open(video,"w") as dest:
-                while block:=inp.read(min(1024*1024,media_bytes-total+1)):
-                    total+=len(block)
-                    require(total<=media_bytes,"Master grew after handoff validation")
+            with vfile.open("rb",buffering=0) as inp,archive.open(video,"w") as dest:
+                for block in original_chunks(inp,media_bytes,"Master"):
                     dest.write(block)
-            require(total==media_bytes,"Master shrank after handoff validation")
             info=zipfile.ZipInfo("handoff.json",date_time=(2026,1,1,0,0,0))
             info.external_attr=0o644<<16
             archive.writestr(info,json.dumps(manifest,sort_keys=True,indent=2).encode()+b"\n")
