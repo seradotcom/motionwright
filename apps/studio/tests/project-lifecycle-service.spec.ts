@@ -1314,6 +1314,17 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
   await expect(names).toHaveText([ending, opening]);
   await expect(openingRow).toBeFocused();
 
+  await page.reload();
+  await revision(page, 2);
+  if (await expand.isVisible()) await expand.press("Enter");
+  await expect(names).toHaveText([ending, opening]);
+  await expect(save).toBeEnabled();
+  expect((await service.project(project.id)).scenes.map(scene => scene.name)).toEqual([opening, ending]);
+  await openingRow.press("Enter");
+  await clock.press("Enter");
+  await address.fill("16f");
+  await address.press("Enter");
+
   await save.press("Enter");
   await revision(page, 3);
   await expect(openingRow).toBeFocused();
@@ -1335,9 +1346,11 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
 
   const peer = await service.peer();
   peers.push(peer);
-  const renamed = await peer.apply(saved, { type: "rename_project", title: "Title from another window" });
   await openingRow.press("ArrowUp");
-  await save.press("Enter");
+  await expect(openingRow).toBeFocused();
+  await expect(names).toHaveText([opening, ending]);
+  const renamed = await peer.apply(saved, { type: "rename_project", title: "Title from another window" });
+  await save.click();
   await expect(order.getByRole("alert")).toBeVisible();
   await expect(button(order, "Check saved attempt")).toBeFocused();
   await revision(page, 3);
@@ -1346,8 +1359,19 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
   await revision(page, renamed.revision);
   await button(order, "Keep attempt and review saved order").press("Enter");
   await expect(names).toHaveText([ending, opening]);
+
+  await page.reload();
+  await revision(page, renamed.revision);
+  if (await expand.isVisible()) await expand.press("Enter");
+  await expect(names).toHaveText([opening, ending]);
+  await expect(save).toHaveCount(0);
+  await button(order, "Review saved order").press("Enter");
+  await expect(names).toHaveText([ending, opening]);
+  await expect(rail.locator(".scene-order-draft-label")).toHaveText("Saved order");
+  await expect(button(order, "Keep draft order")).toBeFocused();
   await button(order, "Keep draft order").press("Enter");
   await expect(names).toHaveText([opening, ending]);
+  await expect(save).toBeFocused();
   await button(order, "Discard draft").press("Enter");
   await expect(names).toHaveText([ending, opening]);
   expect((await service.history(project.id, 3)).map(event => event.change.type)).toEqual(["rename_project"]);
@@ -1356,5 +1380,8 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
   await service.start();
   await page.reload();
   await revision(page, renamed.revision);
+  if (await expand.isVisible()) await expand.press("Enter");
+  await expect(names).toHaveText([ending, opening]);
+  await expect(order).toHaveCount(0);
   expect(await service.project(project.id)).toEqual(renamed);
 });
