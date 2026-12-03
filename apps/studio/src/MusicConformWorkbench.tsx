@@ -95,51 +95,46 @@ export default function MusicConformWorkbench({
   return <section className="music-conform" aria-label="Multi-scene musical conform">
     <header className="music-clock-heading"><ListChecks size={17} aria-hidden="true"/><div>
       <h3>Conform multiple cuts to the music grid</h3>
-      <p>One source-locked project revision · explicit beat boundaries · no automatic audio retiming</p>
+      <p>Choose saved beats for at least two scene endings.</p>
     </div></header>
-    <p className="production-help">
-      Select at least two scene endings and their exact saved beat times.
-      Scene durations and later starts update together, or none of them change.
-      This is an editorial timeline operation: beats are author-entered,
-      not detected from the waveform.
-    </p>
     <div className="music-conform-list" role="group" aria-label="Scene beat boundary assignments">
       {project.scenes.slice(0,16).map((scene,i)=>{
         const selected=targets.find(item=>item.scene_id===scene.id);
-        return <div className="music-conform-row" key={scene.id}>
+        return <div className="music-conform-row" key={scene.id} data-selected={Boolean(selected)}>
           <label>
             <input type="checkbox" checked={!!selected} disabled={locked}
               aria-label={"Conform "+scene.name}
               onChange={e=>toggle(scene.id,e.target.checked,i)}/>
-            <span>{String(i+1).padStart(2,"0")} · {scene.name}</span>
+            <span dir="auto">{scene.name}</span>
           </label>
-          <span className="mono">{fmt({
-            num:String(scene.start.num),den:String(scene.start.den)
-          })} · {fmt(scene.duration)} duration</span>
-          <select aria-label={"Beat for "+scene.name} disabled={locked||!selected}
-            value={selected?.beat_index??0}
+          <div className="music-conform-timing">
+            <span>Start {fmt({ num: String(scene.start.num), den: String(scene.start.den) })}</span>
+            <span>Duration {fmt(scene.duration)}</span>
+          </div>
+          {selected && <select aria-label={"Beat for " + scene.name} disabled={locked}
+            value={selected.beat_index}
             onChange={e=>changeBeat(scene.id,Number(e.target.value))}>
             {(savedClock?.beats??[]).slice(0,512).map((beat,index)=>
               <option key={index} value={index}>
-                Beat {String(index+1).padStart(3,"0")} · {musicBeatClockLabel(project,savedClock!.asset_id,beat)}
+                Beat {index + 1} ({musicBeatClockLabel(project,savedClock!.asset_id,beat)})
               </option>)}
-          </select>
+          </select>}
         </div>;
       })}
     </div>
-    <p className="production-help">
-      Selected boundaries: {ordered.length} · max 16 per transaction.
-      This operation preserves unselected scene durations; the
-      original relative scene order is never changed.
-    </p>
+    <p className="production-help">{ordered.length} of 16 cut boundaries selected</p>
     {review?<div className="music-conform-review" aria-label="Multi-scene conform impact preview">
       <div className="music-cut-impact">
         <div><span>Changed source scenes</span><strong>{review.changed_scene_count}</strong></div>
         <div><span>Total film duration</span><strong>{fmt(review.original_duration)} → {fmt(review.conformed_duration)}</strong></div>
         <div><span>Fixed cues / markers / transcripts</span><strong>{review.affected_cue_count} / {review.affected_marker_count} / {review.affected_transcript_count}</strong></div>
         <div><span>Scene-linked SFX to review</span><strong>{review.affected_sfx_cue_count}</strong></div>
-        <div><span>Source revision and identity</span><strong>r{review.base_revision} · {review.source_sha256.slice(0,12)}…</strong></div>
+        <div><span>Source revision</span><strong>Revision {review.base_revision}</strong></div>
       </div>
+      <details className="music-clock-source">
+        <summary>Source identity</summary>
+        <p>SHA-256 <code>{review.source_sha256}</code></p>
+      </details>
       <div className="music-conform-changes">
         {review.scenes.filter(scene=>scene.changed).slice(0,12).map(item=>
           <div key={item.scene_id}>
@@ -155,12 +150,7 @@ export default function MusicConformWorkbench({
       </div>
     </div>:<p className="production-help" role="status">{result.reason}</p>}
     {review&&<div className="music-cut-footnote"><ShieldAlert size={17} aria-hidden="true"/>
-      <p>Every affected scene returns to Draft and the previous concept approval is invalidated.
-        Global audio cues, markers and transcripts retain their absolute times.
-        Scene-linked SFX follow their scenes, with tails prevalidated; their
-        new energy and sync still require independent listening and native playback.
-        The entire change is rejected if a selected beat is invalid or any affected
-        scene/profile is timing-locked.</p>
+      <p>Applying saves the whole conform together. Affected scenes return to Draft and plan approval clears. Fixed cues, markers and transcripts keep their timeline positions. Scene-linked effects follow their scenes.</p>
     </div>}
     {review?.anchors_need_acknowledgement&&<label className="production-check music-cut-acknowledge">
       <input type="checkbox" aria-label="Acknowledge fixed anchors across conformed scenes"
