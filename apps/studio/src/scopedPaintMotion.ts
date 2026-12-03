@@ -1,9 +1,11 @@
-import { CANVAS_STYLE_FIELDS, canvasFieldIssue, canvasNumber } from "./canvasWorkspaceDraft";
+import { CANVAS_STYLE_FIELDS as ALL_CANVAS_STYLE_FIELDS, canvasFieldIssue, canvasNumber } from "./canvasWorkspaceDraft";
+import { parseCanvasTextRuns } from "./canvasInlineText";
 import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
 import type { CanvasKeyframe, MotionInterpolation, MotionProperty, NodeStyle, RationalTime } from "./types";
 
-export { CANVAS_STYLE_FIELDS };
-export type ScopedStyleRaw = Record<keyof NodeStyle, string>;
+// Inline runs are bound to the authoring source and are not raw paint controls.
+export const CANVAS_STYLE_FIELDS = ALL_CANVAS_STYLE_FIELDS.filter(field => field !== "text_runs");
+export type ScopedStyleRaw = Record<typeof CANVAS_STYLE_FIELDS[number], string>;
 export interface ScopedMotionRow { at: string; property: MotionProperty; value: string; interpolation: MotionInterpolation }
 export const SCOPED_MOTION_PROPERTIES = ["x", "y", "width", "height", "rotation_deg", "opacity"] as const;
 export const SCOPED_MOTION_CURVES = ["linear", "ease_in_out", "ease_out_cubic", "hold"] as const;
@@ -14,7 +16,8 @@ const record = (value: unknown): value is Record<string, unknown> => value !== n
 
 export function cleanScopedStyle(style: NodeStyle): NodeStyle {
   return { fill: style.fill, stroke: style.stroke, stroke_width: style.stroke_width, font_family: style.font_family,
-    font_size: style.font_size, font_weight: style.font_weight, line_height: style.line_height, blend_mode: style.blend_mode };
+    font_size: style.font_size, font_weight: style.font_weight, line_height: style.line_height, blend_mode: style.blend_mode,
+    ...(style.text_runs?.length ? { text_runs: structuredClone(style.text_runs) } : {}) };
 }
 export function scopedStyleRaw(style: NodeStyle): ScopedStyleRaw {
   return Object.fromEntries(CANVAS_STYLE_FIELDS.map(field => [field, String(style[field] ?? "")])) as ScopedStyleRaw;
@@ -30,7 +33,7 @@ export function scopedStyleIssues(raw: ScopedStyleRaw): Partial<Record<keyof Nod
   }
   return errors;
 }
-export function parseScopedStyle(raw: ScopedStyleRaw): NodeStyle {
+export function parseScopedStyle(raw: ScopedStyleRaw, textRuns?: NodeStyle["text_runs"]): NodeStyle {
   const errors = scopedStyleIssues(raw);
   if (Object.keys(errors).length) throw new Error("Complete the style fields before adding this proposal.");
   const result: Record<string, unknown> = {};
@@ -40,6 +43,7 @@ export function parseScopedStyle(raw: ScopedStyleRaw): NodeStyle {
       : (optionalStyleNumbers as readonly string[]).includes(field) ? text === "" ? null : canvasNumber(text)
         : field === "blend_mode" ? text : canvasNumber(text);
   }
+  if (textRuns?.length) result.text_runs = structuredClone(textRuns);
   return result as unknown as NodeStyle;
 }
 export const validScopedStyleRaw = (value: unknown): value is ScopedStyleRaw => record(value) &&
@@ -48,6 +52,9 @@ export function validScopedStyle(value: unknown): value is NodeStyle {
   if (!record(value) || !styleStrings.every(field => value[field] === null || typeof value[field] === "string")
     || typeof value.stroke_width !== "number" || !optionalStyleNumbers.every(field => value[field] === null || typeof value[field] === "number")
     || typeof value.blend_mode !== "string") return false;
+  if (Object.hasOwn(value, "text_runs")) {
+    try { parseCanvasTextRuns(value.text_runs); } catch { return false; }
+  }
   return Object.keys(scopedStyleIssues(scopedStyleRaw(value as unknown as NodeStyle))).length === 0;
 }
 export function cleanScopedMotion(keys: CanvasKeyframe[]): CanvasKeyframe[] {

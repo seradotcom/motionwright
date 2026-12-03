@@ -55,6 +55,30 @@ describe("scoped style and complete animation repair", () => {
     expect(decodeScopedDraft(encodeScopedDraft(draft), scopedDraftScope(project, scene))).toEqual(draft);
   });
 
+  it("retains exact inline formatting when a scoped proposal edits the object's base paint", async () => {
+    const { project, scene, node } = source();
+    node.kind = "text"; node.text = "Saved title";
+    node.style.text_runs = [
+      { text: "Saved ", weight: null, color: null },
+      { text: "title", weight: 600, color: "#A1B2C3" },
+    ];
+    const originalRuns = structuredClone(node.style.text_runs);
+    const draft = kind(createScopedDraft(project, scene), "style");
+    expect(draftStyleInput(draft)).not.toHaveProperty("text_runs");
+    const edited = updateDraftStyleInput(draft, "fill", "#C95D63");
+    const recovered = decodeScopedDraft(encodeScopedDraft(edited), scopedDraftScope(project, scene));
+    const queued = queueDraftEdit(recovered);
+    const retained = decodeScopedDraft(encodeScopedDraft(queued), scopedDraftScope(project, scene));
+    const patch = draftPatch({ ...retained, rationale: "Adjust the inherited paint, preserving the inline emphasis." }, scene.id);
+    expect(patch.edits).toMatchObject([{ kind: "style", style: { fill: "#C95D63", text_runs: originalRuns } }]);
+    const result = await previewCreativePatch(project, patch);
+    expect(result.after.find(item => item.id === node.id)?.style.text_runs).toEqual(originalRuns);
+    const updated = structuredClone(project);
+    updated.revision++;
+    updated.scenes[0].nodes[0].style.text_runs![1].color = "#008080";
+    expect(scopedDraftConflicts(retained, updated.scenes[0]).map(item => item.kind)).toEqual(["style"]);
+  });
+
   it("queues both full values, keeps exact rational time and removes obsolete endpoint keys", async () => {
     const { project, scene, node, draft } = proposal();
     const before = structuredClone(project), patch = draftPatch(draft, scene.id);

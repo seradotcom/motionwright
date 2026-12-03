@@ -144,6 +144,22 @@ describe("Production author input and original response authority", () => {
     expect(acknowledged.input).toEqual(draft.input); expect(acknowledged.pending).toBeNull(); expect(acknowledged.intent).toBe(true);
     expect(receipt.scenes[0].nodes).toEqual(saved.scenes[0].nodes);
   });
+  it("recovers a pending component detach with styled source text and refuses mismatched runs", async () => {
+    const { project, prepared } = await armed("hero");
+    const saved = await applyChange(project, prepared.change);
+    const node = saved.scenes[0].nodes.find(item => item.kind === "text" && item.text && !item.text.includes("\n"))!;
+    node.style.text_runs = [{ text: node.text!, weight: 700, color: "#A1B2C3" }];
+    const draft = createProductionDraft(saved, target(saved, "hero"));
+    const detach = await prepareProductionSubmission(draft, saved, fork, "detach");
+    const raw = encodeProductionCopy({ schema: "motionwright.production-recovery/1", scope: draft.scope,
+      writerId: writer, updatedAt: 1, draft: detach.draft });
+    expect(decodeProductionCopy(raw, draft.scope, writer).draft.pending?.nodesBefore
+      ?.find(item => item.id === node.id)?.style.text_runs).toEqual(node.style.text_runs);
+    const forged = JSON.parse(raw);
+    forged.draft.pending.nodesBefore.find((item: CanvasNode) => item.id === node.id).style.text_runs[0].text = "Unrelated copy";
+    expect(() => decodeProductionCopy(JSON.stringify(forged), draft.scope, writer)).toThrow();
+  });
+
   it("will not dispatch plan or component submissions through content locks", async () => {
     const { project, source: draft } = await armed();
     project.locks.push({ id: writer, resource: "project:" + project.id, kind: "content", note: "Human lock" });
