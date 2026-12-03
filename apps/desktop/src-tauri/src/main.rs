@@ -89,8 +89,8 @@ use motionwright_native::{
 };
 use motionwright_service::{
     AssetIntegrityPage, BundleFingerprint, MltCleanupInventory, ModelRequestDraft,
-    ModelRequestPreflight, ProductionJobProjection, ProjectCreationIntent, ProjectCreationOutcome,
-    ProjectEvent, StudioService, WaveformPage,
+    ModelRequestPreflight, PortableExternalMaterials, ProductionJobProjection,
+    ProjectCreationIntent, ProjectCreationOutcome, ProjectEvent, StudioService, WaveformPage,
 };
 use native_preview::{NativeFrameGrant, NativeFrameRequest, NativePreviewRegistry};
 use project_export::{
@@ -506,6 +506,8 @@ struct BundlePlanResponse {
     migration_notes: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     required_renderers: Vec<RendererKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    external_materials: Option<PortableExternalMaterials>,
 }
 
 #[tauri::command]
@@ -5538,6 +5540,7 @@ async fn inspect_project_bundle(
             fingerprint: inspected.fingerprint,
             migration_notes: inspected.migration_notes,
             required_renderers: inspected.required_renderers,
+            external_materials: inspected.external_materials,
         })
     })
     .await

@@ -63,7 +63,7 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { compareDecimalRevision, ProjectMutationGate, ProjectReadSupersededError } from "./projectMutation";
-import { PortableRendererRequirements, ProjectLibraryDialog } from "./ProjectLibraryDialog";
+import { PortableImportRequirements, ProjectLibraryDialog } from "./ProjectLibraryDialog";
 import ProjectProjectionWorkspace from "./ProjectProjectionWorkspace";
 import {
   openSavedProjectView, projectViewId, projectViewRevision,
@@ -1362,7 +1362,7 @@ function DeliverView({
           </div>
         )}
 
-        {bundlePlan && <PortableRendererRequirements plan={bundlePlan} />}
+        {bundlePlan && <PortableImportRequirements plan={bundlePlan} />}
 
         {desktopMode && retainedImportPending && (
           <div className="portable-message portable-actions portable-source-actions">

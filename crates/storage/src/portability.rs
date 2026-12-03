@@ -67,6 +67,72 @@ pub struct InspectedProjectBundle {
     /// Renderer intent from the inspected source, including saved branches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required_renderers: Vec<RendererKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_materials: Option<PortableExternalMaterials>,
+}
+
+/// Display labels for declared requirements outside the bundle. The counts
+/// keep larger projects inspectable without including source paths in the reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortableExternalMaterials {
+    pub fonts: Vec<String>,
+    pub native_editors: Vec<String>,
+    pub omitted_fonts: usize,
+    pub omitted_editors: usize,
+}
+
+fn material_label(value: &str) -> Option<String> {
+    let label = value
+        .split(|character: char| {
+            character.is_whitespace() || character.is_control() || character == '\u{feff}'
+        })
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!label.is_empty()).then_some(label)
+}
+
+fn external_materials(project: &Project) -> Option<PortableExternalMaterials> {
+    const DISPLAY_LIMIT: usize = 16;
+    let bundled_assets: BTreeSet<_> = project
+        .assets
+        .iter()
+        .filter(|asset| asset.content_sha256.is_some())
+        .map(|asset| format!("asset:{}", asset.id))
+        .collect();
+    let states = project.branch_workspaces.iter().flat_map(|branch| {
+        [&branch.base_state, &branch.current_state]
+            .into_iter()
+            .map(|state| (&state.visual_language, &state.production_design))
+    });
+    let mut fonts = BTreeSet::new();
+    let mut editors = BTreeSet::new();
+    for (language, design) in
+        std::iter::once((&project.visual_language, &project.production_design)).chain(states)
+    {
+        fonts.extend(language.fonts.iter().filter_map(|font| {
+            if bundled_assets.contains(&font.source) {
+                return None;
+            }
+            material_label(&font.family)
+        }));
+        editors.extend(
+            design
+                .capsules
+                .iter()
+                .filter_map(|capsule| material_label(&capsule.native_editor_hint)),
+        );
+    }
+    if fonts.is_empty() && editors.is_empty() {
+        return None;
+    }
+    Some(PortableExternalMaterials {
+        omitted_fonts: fonts.len().saturating_sub(DISPLAY_LIMIT),
+        omitted_editors: editors.len().saturating_sub(DISPLAY_LIMIT),
+        fonts: fonts.into_iter().take(DISPLAY_LIMIT).collect(),
+        native_editors: editors.into_iter().take(DISPLAY_LIMIT).collect(),
+    })
 }
 
 fn required_renderers(project: &Project) -> Vec<RendererKind> {
@@ -635,6 +701,7 @@ impl Store {
             fingerprint,
             migration_notes: vec![],
             required_renderers: required_renderers(&manifest.backup.project),
+            external_materials: external_materials(&manifest.backup.project),
         })
     }
 
@@ -693,6 +760,7 @@ impl Store {
             fingerprint,
             migration_notes,
             required_renderers: required_renderers(&backup.project),
+            external_materials: external_materials(&backup.project),
         })
     }
 
@@ -2475,6 +2543,43 @@ mod tests {
                 renderer: RendererKind::ManimCommunity,
             },
         );
+        let mut visual_language = project.visual_language.clone();
+        visual_language.fonts.push(motionwright_domain::FontRight {
+            family: "Alternate Text".into(),
+            source: "system font".into(),
+            rights_status: motionwright_domain::RightsStatus::Unknown,
+        });
+        apply(
+            &mut project,
+            "set-alternate-font",
+            Change::SetVisualLanguage { visual_language },
+        );
+        let asset = &project.assets[0];
+        let capsule = motionwright_domain::NativeCapsule {
+            id: Uuid::now_v7(),
+            scene_id,
+            source_asset_id: asset.id,
+            source_sha256: asset.content_sha256.clone().unwrap(),
+            label: "Original composition".into(),
+            fidelity: motionwright_domain::FidelityReport {
+                renderer: "manim-community".into(),
+                renderer_version: "fixture".into(),
+                visual: motionwright_domain::Fidelity::Native,
+                temporal: motionwright_domain::Fidelity::Native,
+                structural: motionwright_domain::Fidelity::Native,
+                editable: motionwright_domain::Fidelity::Native,
+                losses: vec![],
+                evidence_sha256: None,
+            },
+            editable_parameters: vec![],
+            native_editor_hint: "Alternate native editor".into(),
+            property_fidelity: vec![],
+        };
+        apply(
+            &mut project,
+            "set-alternate-source",
+            Change::UpsertNativeCapsule { capsule },
+        );
         apply(
             &mut project,
             "return-to-main",
@@ -2507,6 +2612,13 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&inspected).unwrap()["required_renderers"],
             serde_json::json!(["motion-canvas", "manim-community"])
+        );
+        assert_eq!(
+            serde_json::to_value(&inspected).unwrap()["external_materials"],
+            serde_json::json!({
+                "fonts": ["Alternate Text"], "native_editors": ["Alternate native editor"],
+                "omitted_fonts": 0, "omitted_editors": 0
+            })
         );
         let independently_hashed = hex::encode(
             Sha256::new()

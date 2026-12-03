@@ -986,6 +986,9 @@ impl Session {
                 if !inspected.required_renderers.is_empty() {
                     response["required_renderers"] = json!(inspected.required_renderers);
                 }
+                if let Some(materials) = inspected.external_materials {
+                    response["external_materials"] = json!(materials);
+                }
                 Ok(response)
             }
             "recover_project_bundle_import" => encoded(

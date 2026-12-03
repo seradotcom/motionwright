@@ -39,6 +39,27 @@ describe("portable import continuity and readonly reconciliation", () => {
     }
   });
 
+  it("bounds external material labels and keeps the original recovery identity", async () => {
+    const storage = memory();
+    const external_materials = {
+      fonts: ["Alternate Text"], native_editors: ["Alternate native editor"],
+      omitted_fonts: 2, omitted_editors: 0,
+    };
+    const inspected = { ...plan, external_materials };
+    expect(checkedBundlePlan(inspected)).toEqual(inspected);
+    for (const malformed of [
+      { fonts: ["\n"] }, { fonts: ["x".repeat(257)] }, { fonts: ["duplicate", "duplicate"] },
+      { native_editors: Array.from({ length: 17 }, (_, i) => String(i)) }, { omitted_fonts: -1 },
+      { source_path: "/unexpected" },
+    ]) {
+      expect(() => checkedBundlePlan({ ...plan, external_materials: { ...external_materials, ...malformed } }))
+        .toThrow("incomplete or unsupported");
+    }
+    const { identity } = await importBundleWithRetainedPlan("/original", inspected, async () => project, storage);
+    expect(identity).toEqual(project);
+    expect(readBundleImports(storage).copies[0].value?.plan).toEqual(plan);
+  });
+
   it("binds the import grant to the exact inspected fingerprint and path", async () => {
     const path = '/portable/Edición "original".motionwright';
     const expectedSubject = "portable-import:v1:b3965cce296081ec8f2d5d400320800a3470d56e78683df37a179942c7954802";

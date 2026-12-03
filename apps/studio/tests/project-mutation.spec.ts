@@ -244,6 +244,10 @@ test("a pending portable restore cannot race source edits or publish into anothe
         revision: "0", event_count: 9, blob_count: 1,
         total_blob_bytes: "1024", rotates_generation: true, fingerprint: (++inspections === 1 ? "a" : "b").repeat(64),
         required_renderers: ["motion-canvas", "manim-community"],
+        external_materials: {
+          fonts: ["Alternate Text"], native_editors: ["Alternate native editor"],
+          omitted_fonts: 1, omitted_editors: 0,
+        },
       };
       if (command === "issue_effect_grant") {
         if (args?.request?.effect === "deliver_local" && Reflect.get(window, "__PAUSE_PORTABLE_EXPORT_GRANT__")) {
@@ -338,11 +342,16 @@ test("a pending portable restore cannot race source edits or publish into anothe
   const requiredRenderers = page.getByLabel("Renderers required by the inspected project");
   await expect(requiredRenderers).toContainText("Motion Canvas, Manim Community");
   await expect(requiredRenderers).toContainText("Check runtime availability on this machine");
+  const external = page.getByRole("group", { name: "External materials required by the inspected project", exact: true });
+  await expect(external).toContainText("Alternate Text");
+  await expect(external).toContainText("1 more font family");
+  await expect(external).toContainText("Alternate native editor");
   const importButton = page.getByRole("button", { name: "Import verified bundle", exact: true });
   await importButton.click();
   await expect(page.getByRole("region", { name: "Portable project", exact: true })).toContainText("Inspect it again before importing");
   await expect(page.getByLabel("Portable bundle preflight")).toHaveCount(0);
   await expect(requiredRenderers).toHaveCount(0);
+  await expect(external).toHaveCount(0);
   expect(await page.evaluate(() => Object.keys(localStorage)
     .filter(key => key.startsWith("motionwright.bundle-import-continuity/")))).toEqual([]);
   await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();

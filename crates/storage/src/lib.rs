@@ -60,8 +60,8 @@ pub use integrity::{
 };
 pub use portability::{
     BundleAssetAdmission, BundleFingerprint, BundleImportCommit, BundleImportRecoveryRequest,
-    InspectedProjectBundle, PreparedProjectBundleExport, PreparedProjectBundleImport,
-    ProjectBundleImportTarget, publish_bundle_directory,
+    InspectedProjectBundle, PortableExternalMaterials, PreparedProjectBundleExport,
+    PreparedProjectBundleImport, ProjectBundleImportTarget, publish_bundle_directory,
 };
 #[cfg(windows)]
 /// Admit a bounded, regular local source and return its held file identity.
