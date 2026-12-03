@@ -7,8 +7,9 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
-from export_handoff import Refused,package
+from export_handoff import Refused,package,validate
 from verify_handoff import verify_zip,HandoffVerificationError
 
 PROJECT="018f0000-0000-7000-8000-000000000001"
@@ -92,6 +93,61 @@ class HandoffContractTests(unittest.TestCase):
         self.assertEqual(result["archive_sha256"],other["archive_sha256"])
         with self.assertRaisesRegex(Refused,"overwrite"):
             package(self.request,self.root,first)
+
+    def test_refuses_private_creative_state_before_creating_an_archive(self)->None:
+        for scope in ("active", "base_state", "current_state"):
+            with self.subTest(scope=scope):
+                active=self.payload["production_design"]
+                active.pop("taste_profile", None)
+                self.payload.pop("branch_workspaces", None)
+                if scope=="active":
+                    active["taste_profile"]={"label":"Private synthetic preference"}
+                else:
+                    self.payload["branch_workspaces"]=[{
+                        "base_state":{}, "current_state":{},
+                        scope:{"production_design":{"project_decisions":[{"id":"synthetic-private"}]}},
+                    }]
+                self.refresh()
+                archive=self.root/"handoff"/f"{scope}.zip"
+                with self.assertRaisesRegex(Refused,"Private creative state"):
+                    package(self.request,self.root,archive)
+                self.assertFalse(archive.parent.exists())
+
+    def test_private_snapshot_consent_is_bound_to_exact_bytes(self)->None:
+        self.payload["production_design"]["project_decisions"]=[{"id":"synthetic-private"}]
+        self.refresh()
+        archive=self.root/"handoff.zip"
+        with self.assertRaisesRegex(Refused,"exact snapshot SHA-256"):
+            package(self.request,self.root,archive,private_snapshot_sha256="0"*64)
+        self.assertFalse(archive.exists())
+
+        admitted_sha=self.request["project_snapshot"]["sha256"]
+        admitted_bytes=self.project.read_bytes()
+        result=package(self.request,self.root,archive,private_snapshot_sha256=admitted_sha)
+        self.assertFalse(result["publication_approved"])
+        with zipfile.ZipFile(archive) as contents:
+            self.assertEqual(contents.read("source/motionwright-project.json"),admitted_bytes)
+
+        self.payload["production_design"]["project_decisions"].append({"id":"later"})
+        self.refresh()
+        with self.assertRaisesRegex(Refused,"exact snapshot SHA-256"):
+            package(self.request,self.root,self.root/"later.zip",private_snapshot_sha256=admitted_sha)
+
+    def test_packages_only_the_snapshot_bytes_checked_for_private_state(self)->None:
+        admitted=self.project.read_bytes()
+        archive=self.root/"handoff.zip"
+
+        def replace_after_validation(*args,**kwargs):
+            result=validate(*args,**kwargs)
+            self.payload["production_design"]["taste_profile"]={"label":"Late private preference"}
+            self.save_project()
+            return result
+
+        with patch("export_handoff.validate",side_effect=replace_after_validation):
+            package(self.request,self.root,archive)
+        with zipfile.ZipFile(archive) as contents:
+            self.assertEqual(contents.read("source/motionwright-project.json"),admitted)
+        self.assertNotEqual(self.project.read_bytes(),admitted)
 
     def test_mutated_master_and_stale_project_are_rejected(self)->None:
         self.master.write_bytes(b"\x00\x00\x00\x14ftypisom---tampered")

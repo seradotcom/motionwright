@@ -93,6 +93,12 @@ python3 tooling/launchwright-handoff/export_handoff.py \
   --output /path/to/NEW-motionwright-launchwright-handoff.zip
 ```
 
+The local ZIP includes the full original Project JSON. If the active project
+or a saved branch contains private taste preferences or creative decisions,
+the exporter refuses by default. To include them in the local ZIP, the owner
+must pass `--include-private-creative-state SNAPSHOT_SHA256` for the exact
+snapshot named in the request.
+
 The script refuses stale project generations/revisions, missing real
 ProductionPlan approval, a binding targeting another product, media hash
 mismatch, unapproved claims/rights, unknown fields, malformed file formats,

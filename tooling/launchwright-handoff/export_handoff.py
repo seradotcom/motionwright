@@ -71,7 +71,28 @@ def identity(value:object,name:str)->str:
             f"{name} must be an exact UUID")
     return value.lower()
 
-def validate(request:dict,root:Path)->tuple[dict,Path,Path]:
+def includes_private_creative_state(project:dict)->bool:
+    def includes_private_design(state:object)->bool:
+        require(isinstance(state,dict),"Project branch state is malformed")
+        design=state.get("production_design",{})
+        require(isinstance(design,dict),"Production design is malformed")
+        decisions=design.get("project_decisions",[])
+        require(isinstance(decisions,list),"Project decisions are malformed")
+        return design.get("taste_profile") is not None or bool(decisions)
+
+    workspaces=project.get("branch_workspaces",[])
+    require(isinstance(workspaces,list),"Project branch workspaces are malformed")
+    if includes_private_design(project):
+        return True
+    for workspace in workspaces:
+        require(isinstance(workspace,dict),"Project branch workspace is malformed")
+        if includes_private_design(workspace.get("base_state")) or includes_private_design(workspace.get("current_state")):
+            return True
+    return False
+
+def validate(
+    request:dict,root:Path,*,private_snapshot_sha256:str|None=None,
+)->tuple[dict,bytes,Path]:
     require(not root.is_symlink() and root.is_dir(),"Artifact root must be an owner-controlled directory")
     root=root.resolve(strict=True)
     r=exact_fields(request,{"schema","mode","project_snapshot","master_video",
@@ -87,8 +108,17 @@ def validate(request:dict,root:Path)->tuple[dict,Path,Path]:
             or (vfile.suffix.lower()==".mkv" and header[:4]==b"\x1aE\xdf\xa3"),
             "Master lacks a bounded MOV/MP4/Matroska container signature")
     require(pfile.suffix.lower()==".json","Project snapshot must be the original exported native JSON")
-    project=load_owner_json(pfile.read_bytes(),"Project snapshot")
+    with pfile.open("rb") as source:
+        project_bytes=source.read(MAX_PROJECT+1)
+    require(len(project_bytes)==pref["bytes"] and hashlib.sha256(project_bytes).hexdigest()==pref["sha256"],
+            "Project snapshot changed before inspection")
+    project=load_owner_json(project_bytes,"Project snapshot")
     require(isinstance(project,dict),"Project snapshot is not a native project object")
+    if private_snapshot_sha256 is not None:
+        require(private_snapshot_sha256==pref["sha256"],
+                "Private creative state consent must match the exact snapshot SHA-256")
+    require(not includes_private_creative_state(project) or private_snapshot_sha256 is not None,
+            "Private creative state requires explicit consent for this project snapshot")
     identity_project=exact_fields(r["expected_project"],{"id","generation","revision"},"Project revision")
     for name in ("id","generation"):
         require(identity(project.get(name),f"Current project {name}")==identity(identity_project[name],f"Requested {name}"),
@@ -199,21 +229,23 @@ def validate(request:dict,root:Path)->tuple[dict,Path,Path]:
         "creative_quality_independently_verified":False,
         "technical_media_decode_verified":False,
     }
-    return manifest,pfile,vfile
+    return manifest,project_bytes,vfile
 
-def package(request:dict,root:Path,output:Path)->dict:
+def package(
+    request:dict,root:Path,output:Path,*,private_snapshot_sha256:str|None=None,
+)->dict:
     require(not output.exists(),"Refusing to overwrite a handoff or prior approval evidence")
-    manifest,pfile,vfile=validate(request,root)
+    manifest,project_bytes,vfile=validate(request,root,private_snapshot_sha256=private_snapshot_sha256)
     output.parent.mkdir(parents=True,exist_ok=True)
-    members=(("source/motionwright-project.json",pfile),
-             ("media/creative-master"+vfile.suffix.lower(),vfile))
     with zipfile.ZipFile(output,"x",compression=zipfile.ZIP_STORED,allowZip64=True)as archive:
-        for name,original in members:
-            item=zipfile.ZipInfo(name,date_time=(2026,1,1,0,0,0))
-            item.external_attr=0o644<<16
-            item.compress_type=zipfile.ZIP_STORED
-            with original.open("rb")as inp,archive.open(item,"w")as dest:
-                shutil.copyfileobj(inp,dest,1024*1024)
+        snapshot=zipfile.ZipInfo("source/motionwright-project.json",date_time=(2026,1,1,0,0,0))
+        snapshot.external_attr=0o644<<16
+        with archive.open(snapshot,"w") as dest:
+            dest.write(project_bytes)
+        video=zipfile.ZipInfo("media/creative-master"+vfile.suffix.lower(),date_time=(2026,1,1,0,0,0))
+        video.external_attr=0o644<<16
+        with vfile.open("rb")as inp,archive.open(video,"w")as dest:
+            shutil.copyfileobj(inp,dest,1024*1024)
         info=zipfile.ZipInfo("handoff.json",date_time=(2026,1,1,0,0,0))
         info.external_attr=0o644<<16
         archive.writestr(info,json.dumps(manifest,sort_keys=True,indent=2).encode()+b"\n")
@@ -241,12 +273,16 @@ def main()->None:
     parser.add_argument("request",type=Path)
     parser.add_argument("--root",type=Path,required=True)
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--include-private-creative-state",metavar="SNAPSHOT_SHA256",
+                        help="Include private taste and decisions from this exact snapshot in the local ZIP")
     args=parser.parse_args()
     try:
         require(args.request.is_file() and not args.request.is_symlink()
                 and args.request.stat().st_size<=MAX_REQUEST,"Handoff request missing or oversized")
         request=load_owner_json(args.request.read_bytes(),"Handoff request")
-        print(json.dumps(package(request,args.root,args.output),sort_keys=True))
+        result=package(request,args.root,args.output,
+                       private_snapshot_sha256=args.include_private_creative_state)
+        print(json.dumps(result,sort_keys=True))
     except (OSError,Refused,json.JSONDecodeError)as error:
         print(f"handoff-refused: {error}",file=sys.stderr)
         raise SystemExit(2)from error
