@@ -140,7 +140,7 @@ test("theme preference persists without mutating the project revision", async ({
   expect(initialTheme === "dark" || initialTheme === "light").toBeTruthy();
 
   const targetTheme = initialTheme === "dark" ? "light" : "dark";
-  const options = page.getByRole("button", { name: "Options", exact: true });
+  const options = page.locator(".command-project").getByRole("button", { name: "Options", exact: true });
   for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await options.press("Enter");
@@ -149,6 +149,7 @@ test("theme preference persists without mutating the project revision", async ({
     await expect(settings).toBeInViewport({ ratio: 1 });
     const popup = (await settings.boundingBox())!;
     const anchor = (await options.boundingBox())!;
+    expect(anchor.width).toBeGreaterThanOrEqual(44);
     expect(popup.x).toBeLessThan(anchor.x + anchor.width);
     expect(popup.x + popup.width).toBeGreaterThan(anchor.x);
     if (width === 390) await page.screenshot({ path: info.outputPath("studio-options-390.png") });

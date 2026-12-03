@@ -5244,6 +5244,19 @@ export default function App() {
               <strong>Motionwright</strong>
               <h1 ref={projectTitleRef} className="project-title" tabIndex={-1}>{project.title}</h1>
             </div>
+            <StudioOptions theme={theme} onAppearance={setTheme} busy={busy}
+              appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
+              const editorOrigin: SavedPagesEditorOrigin = {
+                projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
+                sceneId: selectedSceneId, playhead, canvasNodeId: selectedAssistantNodeId, exactTime: exactPlayhead,
+                profileId: selectedProfile?.id ?? null, mode: displayMode,
+              };
+              void openLibraryProject(project.id, "pages", undefined, editorOrigin).catch(reason => {
+                if (!(reason instanceof ProjectReadSupersededError)) {
+                  setError(reason instanceof Error ? reason.message : String(reason));
+                }
+              });
+            } : undefined} />
           </div>
           <div className="project-context">
             <span className="branch-chip"><GitBranch size={14} aria-hidden="true" /> {project.branches.find((branch) => branch.id === project.active_branch)?.name ?? "main"}</span>
@@ -5293,19 +5306,6 @@ export default function App() {
               <PanelRight size={16} aria-hidden="true" />
             </button>}
           </div>
-          <StudioOptions theme={theme} onAppearance={setTheme} busy={busy}
-            appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
-            const editorOrigin: SavedPagesEditorOrigin = {
-              projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
-              sceneId: selectedSceneId, playhead, canvasNodeId: selectedAssistantNodeId, exactTime: exactPlayhead,
-              profileId: selectedProfile?.id ?? null, mode: displayMode,
-            };
-            void openLibraryProject(project.id, "pages", undefined, editorOrigin).catch(reason => {
-              if (!(reason instanceof ProjectReadSupersededError)) {
-                setError(reason instanceof Error ? reason.message : String(reason));
-              }
-            });
-          } : undefined} />
           <button type="button" className={"button compact assistant-toggle" + (assistantOpen ? " active" : "")}
             ref={assistantToggle} aria-controls="studio-assistant-panel" aria-expanded={assistantOpen}
             aria-label="Assistant" title="Assistant" onClick={() => toggleAssistantPanel("command")}>
