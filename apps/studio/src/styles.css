@@ -6391,6 +6391,7 @@ select:focus {
 }
 .saved-master-list > li > div { display: grid; gap: 2px; }
 .saved-master-list > li span { color: var(--muted); font-size: 12px; }
+.saved-master-list > li strong { overflow-wrap: anywhere; }
 .saved-master-list > li > .button { min-block-size: 44px; scroll-margin-block: 12px; white-space: normal; }
 .saved-master-file-details {
   grid-column: 1 / -1;

@@ -1,7 +1,8 @@
 import { keyframeFitsSceneDuration } from "./canvasMotion";
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
 import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseSavedMotionContinuationHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory,type SavedMotionContinuationHint} from "./savedMotionCapture";
-import {parseSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
+import {parseHistoricalSavedMasterInventory, parseSavedMasterInventory, parseSavedMasterExportReceipt,
+  type HistoricalSavedMasterInventory, type SavedMasterHint, type SavedMasterInventory} from "./savedNativeMedia";
 import { MAX_BINARY_REVIEW_BYTES, parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
 import { applyDeliverySettingPropagation } from "./deliveryFamily";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
@@ -3443,6 +3444,13 @@ export async function readSavedNativeMasterInventory(project:Project,deliverable
       ...(sourceRevision===undefined?{}:{source_revision:sourceRevision})},
   }),project,deliverableId,sourceRevision);
 }
+export async function readHistoricalSavedNativeMasterInventory(project: Project, sourceRevision: number): Promise<HistoricalSavedMasterInventory> {
+  if (!isTauri()) throw new Error("Saved original media requires the desktop runtime.");
+  return parseHistoricalSavedMasterInventory(await invoke<unknown>("native_av_saved_master_inventory", {
+    request: { project_id: project.id, generation: project.generation, revision: project.revision, source_revision: sourceRevision },
+  }), project, sourceRevision);
+}
+
 export async function prepareSavedNativeMuxReview(
   project:Project,deliverableId:string,hint:SavedMasterHint,sourceRevision?:number,
 ):Promise<NativeAvPlayback>{

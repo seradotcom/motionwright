@@ -496,6 +496,8 @@ jobs:
           grep -E 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$log"
           cargo clippy --locked --jobs 2 -p motionwright-native --lib -- -D warnings
           cargo test --locked --jobs 2 -p motionwright-desktop effect_grants -- --test-threads=1
+          cargo test --locked --jobs 2 -p motionwright-desktop removed_profile_is_available_only_to_historical_playback -- --test-threads=1 | tee "$log"
+          grep -F 'removed_profile_is_available_only_to_historical_playback ... ok' "$log"
       - name: Original workflow completion read and durable no-replay regressions
         if: inputs.verification_scope == 'desktop-workflow'
         run: |

@@ -4112,7 +4112,9 @@ async fn review_native_av_master(
     let mut expected_connection = None;
     let response = match request {
         av_delivery::streaming::PlaybackSelection::Session(request) => {
-            let source = state.av_delivery.resolve(&project, request.export_token)?;
+            let source = state
+                .av_delivery
+                .resolve_playback(&project, request.export_token)?;
             if request.stream {
                 let streams = state.av_review.clone();
                 let token = request.export_token;
@@ -4271,7 +4273,7 @@ async fn native_av_saved_master_inventory(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: av_delivery::SavedMasterInventoryRequest,
-) -> Result<motionwright_native::production::SavedMasterReceiptInventory, String> {
+) -> Result<av_delivery::SavedMasterInventoryResponse, String> {
     let project = state
         .service
         .project(request.project_id)
