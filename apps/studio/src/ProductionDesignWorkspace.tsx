@@ -39,7 +39,7 @@ import MusicClockWorkbench from "./MusicClockWorkbench";
 import ProductStageWorkbench, { type StageCanvasResume, type StageCanvasView } from "./ProductStageWorkbench";
 import CameraReframeWorkbench from "./CameraReframeWorkbench";
 import SemanticGraphWorkbench, { type SemanticGraphWorkbenchProps } from "./SemanticGraphWorkbench";
-import CaptureSourceWorkbench, { type CaptureSourceDraft } from "./CaptureSourceWorkbench";
+import CaptureSourceWorkbench, { type CaptureSourceDraft, type CaptureSourceDraftUpdate } from "./CaptureSourceWorkbench";
 import CaptureBoardWorkbench, { type SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import IdentityOriginWorkbench, { type IdentityMediaReturn } from "./IdentityOriginWorkbench";
 import MeasuredDataWorkbench, { type MeasuredCanvasTarget, type MeasuredReturnView } from "./MeasuredDataWorkbench";
@@ -1369,7 +1369,7 @@ const productionToolGroups = [
     ["contrast", "Pixel contrast"], ["distillation", "Distillation"]] },
 ] as const;
 
-type ProductionTool = (typeof productionToolGroups)[number]["tools"][number][0];
+export type ProductionTool = (typeof productionToolGroups)[number]["tools"][number][0];
 type ProductionArea = (typeof productionToolGroups)[number]["id"];
 const productionNavigationCopy = {
   area: "Area",
@@ -1382,8 +1382,11 @@ const productionNavigationCopy = {
 };
 
 
-export default function ProductionDesignWorkspace(props:{timelineRequest?:TimelineEditorRequest|null;onTimelineRequestHandled?:(nonce:number)=>void;sourceServices:NativeSourceServices;graphServices:Pick<SemanticGraphWorkbenchProps,"commit"|"readContext"|"outcomeTransport"|"refreshProject"|"openReview"|"openRender">;project:Project;scene:Scene|null;commit:Commit; commitCamera:(change:Change)=>Promise<Project>;commitScoped:(change:ScopedMutationChange,requestId:string)=>Promise<Project>;refreshScopedProject:(source:Project)=>Promise<Project>;busy:boolean;playhead:number;onSeek:(time:number)=>void;onSelectScene:(id:string)=>void;onOpenCanvas:()=>void;onOpenCraft?:(route:CraftRoute,definition:CraftDefinition,selection:CraftLibrarySelection,audioTarget?:CraftAudioTarget)=>void;craftContext?:CraftSourceContext;restoredCraft?:CraftLibrarySelection;onCraftRestored?:()=>void;onAbandonCraft?:()=>void;captureResumeDraft?:CaptureSourceDraft;restoredBoardOrigin?:SourceBoardOrigin;onCaptureResumed?:()=>void;
-  onOpenCaptureMedia?:(draft:CaptureSourceDraft,boardOrigin?:SourceBoardOrigin)=>void;
+export default function ProductionDesignWorkspace(props:{timelineRequest?:TimelineEditorRequest|null;onTimelineRequestHandled?:(nonce:number)=>void;sourceServices:NativeSourceServices;graphServices:Pick<SemanticGraphWorkbenchProps,"commit"|"readContext"|"outcomeTransport"|"refreshProject"|"openReview"|"openRender">;project:Project;scene:Scene|null;commit:Commit; commitCamera:(change:Change)=>Promise<Project>;commitScoped:(change:ScopedMutationChange,requestId:string)=>Promise<Project>;refreshScopedProject:(source:Project)=>Promise<Project>;busy:boolean;playhead:number;onSeek:(time:number)=>void;onSelectScene:(id:string)=>void;onOpenCanvas:()=>void;onOpenCraft?:(route:CraftRoute,definition:CraftDefinition,selection:CraftLibrarySelection,audioTarget?:CraftAudioTarget)=>void;craftContext?:CraftSourceContext;restoredCraft?:CraftLibrarySelection;onCraftRestored?:()=>void;onAbandonCraft?:()=>void;
+  initialTool?:ProductionTool;rememberTool:(tool:ProductionTool,boardOrigin?:SourceBoardOrigin)=>void;
+  captureDraft?:CaptureSourceDraft;onCaptureDraftChange:(update:CaptureSourceDraftUpdate)=>void;
+  returningFromCaptureMedia?:boolean;restoredBoardOrigin?:SourceBoardOrigin;onCaptureResumed?:()=>void;
+  onOpenCaptureMedia?:(boardOrigin?:SourceBoardOrigin)=>void;
   onRestoreBoardOrigin?:(origin:SourceBoardOrigin)=>void;desktopMode?:boolean;
   onReturnToMedia?:()=>void;
   resumeComponent?:ComponentCanvasResume;onComponentResumed?:()=>void;
@@ -1400,7 +1403,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   onOpenProceduralCanvas?:(view:ProceduralCanvasView,pattern:CraftDefinition|null)=>void;
   sourceReplacementResume?:SourceReplacementResume;onOpenSourceReplacementMedia?:OpenSourceReplacementMedia;
   nativeSourceEntry?:NativeSourceEntry;onLeaveNativeSource?:()=>void;onOpenRender:()=>void;onOpenInspectionRender?:()=>void;initialNativeInspection?:boolean;resumeEvaluationLauncher?:string;onEvaluationResumed?:()=>void;onOpenEvaluationCanvas?:(target:EvaluationCanvasTarget)=>void;resumeDistillationInstanceId?:string;onDistillationResumed?:()=>void;onOpenDistillationInstance?:(instanceId:string)=>void;displayProfile:DeliverableProfile|null;evidence:MotionCanvasRenderEvidence|null}) {
-  const [tab, setActiveTool] = useState<ProductionTool>(() => props.nativeSourceEntry || props.sourceReplacementResume ? "sources" : props.initialNativeInspection ? "inspection" : props.resumeEvaluationLauncher ? "evaluator" : props.resumeDistillationInstanceId ? "distillation" : props.resumeProcedural ? "procedural" : props.resumeMeasured ? "data" : props.resumeGeneration ? "generation" : props.resumeIdentity ? "identity" : props.resumeStage ? "stage" : props.resumeComponent ? "component" : props.restoredCraft ? "library" : props.captureResumeDraft ? "captures" : "component");
+  const [tab, setActiveTool] = useState<ProductionTool>(() => props.nativeSourceEntry || props.sourceReplacementResume ? "sources" : props.initialNativeInspection ? "inspection" : props.resumeEvaluationLauncher ? "evaluator" : props.resumeDistillationInstanceId ? "distillation" : props.resumeProcedural ? "procedural" : props.resumeMeasured ? "data" : props.resumeGeneration ? "generation" : props.resumeIdentity ? "identity" : props.resumeStage ? "stage" : props.resumeComponent ? "component" : props.restoredCraft ? "library" : props.returningFromCaptureMedia ? "captures" : props.initialTool ?? "component");
   const selectedArea = productionToolGroups.find(group => group.tools.some(([id]) => id === tab)) ?? productionToolGroups[0];
   const [browse, setBrowse] = useState<ProductionArea | null>(null);
   const activeArea = browse ?? selectedArea.id;
@@ -1441,7 +1444,13 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   const craftHeading = useRef<HTMLHeadingElement>(null);
   const [requestedBoardOrigin, setBoardOrigin] = useState(props.restoredBoardOrigin);
   const boardScope = timelineSelectionScope(props.project);
-  const boardOrigin = requestedBoardOrigin?.scope === boardScope ? requestedBoardOrigin : undefined;
+  const originSceneId = requestedBoardOrigin?.sceneId;
+  const boardOrigin = requestedBoardOrigin?.scope === boardScope
+    && (!originSceneId || props.project.scenes.some(scene => scene.id === originSceneId)) ? requestedBoardOrigin : undefined;
+  const { rememberTool } = props;
+  useLayoutEffect(() => {
+    rememberTool(tab, boardOrigin);
+  }, [rememberTool, tab, boardOrigin]);
   useEffect(() => {
     if (requestedBoardOrigin && !boardOrigin) setBoardOrigin(undefined);
   }, [requestedBoardOrigin, boardOrigin]);
@@ -1460,9 +1469,11 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
       profileId: props.displayProfile?.id ?? null, playhead: props.playhead });
     setTab("captures");
   };
-  const enteredFromSource = useRef(Boolean(props.restoredCraft || props.captureResumeDraft || props.nativeSourceEntry || props.sourceReplacementResume || props.resumeProcedural || props.resumeMeasured || props.resumeGeneration || props.resumeIdentity || props.resumeStage || props.resumeComponent));
+  const enteredFromSource = useRef(Boolean(props.restoredCraft || props.returningFromCaptureMedia || props.nativeSourceEntry || props.sourceReplacementResume || props.resumeProcedural || props.resumeMeasured || props.resumeGeneration || props.resumeIdentity || props.resumeStage || props.resumeComponent));
   useLayoutEffect(() => {
-    if (!enteredFromSource.current && tab !== "component") productionHeading.current?.focus();
+    if (!enteredFromSource.current && tab !== "component" && tab !== "captures" && tab !== "source_board") {
+      productionHeading.current?.focus();
+    }
   }, []);
   const graphHeading = useRef<HTMLHeadingElement>(null);
   const inspectionHeading = useRef<HTMLHeadingElement>(null);
@@ -1634,8 +1645,9 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
       onOpenCanvas={view=>props.onOpenComponentCanvas(view,catalogChoice)}/>:tab==="stage"?<ProductStageWorkbench {...props} commit={props.commitCamera} catalogChoice={catalogChoice}
       resume={props.resumeStage} onResumed={props.onStageResumed} showsCraftContext={showingCraftSource}
       onOpenCanvas={view=>props.onOpenStageCanvas(view,catalogChoice)}/>:tab==="camera"?<CameraReframeWorkbench {...props}/>:tab==="boundary"?<SceneBoundaryWorkbench key={JSON.stringify([props.project.id,props.project.generation,props.project.active_branch,props.scene?.id ?? null])} {...props}/>:tab==="graph"?<SemanticGraphWorkbench {...props} {...props.graphServices} headingRef={graphHeading} preferredKind={craftGraphKind(catalogChoice)}/>:tab==="plan"?<PlanWorkbench key={productionScope(props.project,{kind:"plan"})} {...props} headingRef={planHeading}/>:tab==="brand"?<BrandTasteWorkbench project={props.project} commit={props.commitCamera} busy={props.busy}/>:tab==="sources"?<SourcesWorkbench {...props} catalogChoice={catalogChoice}/>:tab==="captures"?<CaptureSourceWorkbench key={timelineSelectionScope(props.project)} project={props.project} commit={props.commitCamera} busy={props.busy}
-      restoredDraft={props.captureResumeDraft} onRestored={props.onCaptureResumed} desktopMode={props.desktopMode}
-      onOpenMedia={props.onOpenCaptureMedia ? draft => props.onOpenCaptureMedia?.(draft,boardOrigin) : undefined}
+      draft={props.captureDraft} onDraftChange={props.onCaptureDraftChange} returningFromMedia={props.returningFromCaptureMedia}
+      onRestored={props.onCaptureResumed} desktopMode={props.desktopMode}
+      onOpenMedia={props.onOpenCaptureMedia ? () => props.onOpenCaptureMedia?.(boardOrigin) : undefined}
       onReturnToBoard={boardOrigin ? returnToBoard : undefined}/>:tab==="source_board"?<CaptureBoardWorkbench {...props} commit={props.commitCamera} preferredMode={craftSourceBoardMode(catalogChoice)}
       onOpenCaptures={openCapturesFromBoard} restoreLauncher={restoreBoardLauncher.current}
       onRestored={()=>{restoreBoardLauncher.current=false;}}/>:tab==="generation"?<PaidGenerationWorkspace key={timelineSelectionScope(props.project)} project={props.project} scene={props.scene} busy={props.busy} commit={props.commit}

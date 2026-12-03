@@ -174,6 +174,45 @@ test("Production plan raw drafts, claim references and content-bound approval su
   finally { await finish(page, info, service, [], final, observations, [], primary); }
 });
 
+test("Review returns to the active capture tool with its uncommitted source draft", async ({ page }, info) => {
+  const service = await setup(info);
+  let final: Project | undefined, primary: Failure | undefined;
+  try {
+    const initial = await unlocked(service);
+    final = initial;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await service.attachFixturePage(page, initial.id);
+    await page.goto("/");
+    await button(page, "Production").click();
+    await openProductionTool(page, "Source boards");
+    await button(page, "Open Capture sources").click();
+    const heading = page.getByRole("heading", { name: "First-party capture provenance" });
+    const claim = page.getByLabel("First-party capture claim");
+    const mask = page.getByLabel("Redaction X", { exact: true });
+    const raw = "  The selected clip shows an editable title.  ";
+    await claim.fill(raw);
+    await mask.fill("14.5");
+
+    await button(page, "Review").click();
+    await page.getByLabel("Review comment").fill("Check evidence before registering a source.");
+    await button(page, "Add anchored review").click();
+    await revision(page, initial.revision + 1);
+    final = await service.project(initial.id);
+    expect(final.reviews.at(-1)?.body).toBe("Check evidence before registering a source.");
+
+    await button(page, "Production").press("Enter");
+    await expect(heading).toBeFocused();
+    await expect(claim).toHaveValue(raw);
+    await expect(mask).toHaveValue("14.5");
+    await expect(page.getByText("Project revision changed", { exact: true })).toBeVisible();
+    await expect(button(page, "Record source-revision claim")).toBeDisabled();
+    await button(page, "Back to Source boards").click();
+    await expect(button(page, "Open Capture sources")).toBeFocused();
+    expect((await service.history(initial.id, initial.revision)).map(event => event.change.type)).toEqual(["add_review"]);
+  } catch (reason) { primary = { reason }; }
+  finally { await finish(page, info, service, [], final, {}, [], primary); }
+});
+
 test("Production Hero updates retain editable node identities and a human override; detach preserves objects across SQLite restart", async ({ page }, info) => {
   const service = await setup(info), observations: Record<string, unknown> = {};
   let final: Project | undefined, primary: Failure | undefined;

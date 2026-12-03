@@ -642,6 +642,13 @@ try {
   await check(areas).toHaveValue("sources");
   await check(captureDraft).toHaveValue("Capture review draft");
   await check(savedClock).toHaveText(productionTime);
+  await button(page, "Review").press("Enter");
+  await check(page.getByRole("region", { name: "New review", exact: true })).toBeVisible();
+  await button(page, "Production").press("Enter");
+  await check(production.getByRole("heading", { name: "First-party capture provenance", exact: true })).toBeFocused();
+  await check(captureDraft).toHaveValue("Capture review draft");
+  await check(selectedTool).toHaveValue("captures");
+  await check(savedClock).toHaveText(productionTime);
   await check(revision).toHaveText("r1");
   console.log("windows-studio-production-areas=PASS");
 
@@ -776,6 +783,12 @@ try {
   await check.poll(() => projectRail.locator("[data-project-scene-id]").evaluateAll(rows => rows.map(row => row.dataset.projectSceneId)))
     .toEqual(reordered);
   await check(revision).toHaveText("r" + orderRevision);
+  await page.reload();
+  await check(revision).toHaveText("r" + orderRevision);
+  if (await button(projectRail, "Open project rail").isVisible()) await button(projectRail, "Open project rail").press("Enter");
+  await check.poll(() => projectRail.locator("[data-project-scene-id]").evaluateAll(rows => rows.map(row => row.dataset.projectSceneId)))
+    .toEqual(reordered);
+  await orderedScene.press("Enter");
   const sceneOrder = projectRail.getByRole("group", { name: "Scene order draft" });
   const previewOrder = button(sceneOrder, "Preview draft in Timeline");
   const savedBeforePreview = await savedClock.innerText();
