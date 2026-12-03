@@ -60,7 +60,7 @@ export function EditorPlaybackControls({ playing, togglePlayback, stepFrame, inP
     <IconButton label="Step back one frame" onClick={() => stepFrame(-1)}><SkipBack size={15} aria-hidden="true" /></IconButton>
     {inProgram ? <button type="button" className="button button-primary program-play-button"
       aria-label={playLabel} title={playLabel} onClick={togglePlayback}>
-      {playbackIcon}<span>{playing ? "Pause design" : "Play design"}</span>
+      {playbackIcon}
     </button> : <IconButton label={playLabel} onClick={togglePlayback}>{playbackIcon}</IconButton>}
     <IconButton label="Step forward one frame" onClick={() => stepFrame(1)}><SkipForward size={15} aria-hidden="true" /></IconButton>
   </div>;

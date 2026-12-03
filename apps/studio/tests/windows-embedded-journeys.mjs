@@ -400,7 +400,7 @@ try {
 
   const program = page.getByRole("region", { name: "Program preview", exact: true });
   await check(program.getByRole("heading", { name: "Program", level: 2, exact: true })).toBeVisible();
-  const assistantLauncher = button(program, "Assistant for Program");
+  const assistantLauncher = button(page.locator(".command-bar"), "Assistant");
   await assistantLauncher.press("Enter");
   const assistant = page.getByRole("complementary", { name: "Assistant", exact: true });
   await check(assistant).toBeFocused();
@@ -582,6 +582,17 @@ try {
   await page.keyboard.press("Escape");
   await check(settings).toHaveCount(0);
   await check(commands).toBeFocused();
+  await button(header, "Options").press("Enter");
+  await button(header, "Settings").press("Enter");
+  const settingsSearch = settings.getByRole("searchbox", { name: "Search settings", exact: true });
+  await check(settingsSearch).toBeFocused();
+  await settingsSearch.fill("permissions");
+  await settingsSearch.press("Enter");
+  await check(settings.getByRole("heading", { name: "Assistant and jobs", exact: true })).toBeFocused();
+  await button(settings, "Open Jobs").press("Enter");
+  await check(page.getByRole("heading", { name: "Production jobs", exact: true })).toBeFocused();
+  await button(page, "Timeline").press("Enter");
+  await check(savedClock).toHaveText(beforeExplorer);
   await check(revision).toHaveText("r1");
   console.log("windows-studio-explorer-file=PASS");
 

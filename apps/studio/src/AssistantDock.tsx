@@ -47,6 +47,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   const [{ intention, requests, references }, setComposer] = useState(initialComposer);
   const addReferenceButton = useRef<HTMLButtonElement>(null);
   const referenceList = useRef<HTMLUListElement>(null);
+  const preparedRequests = useRef<HTMLOListElement>(null);
   const referenceFocusIndex = useRef<number | null>(null);
   const [referenceNotice, setReferenceNotice] = useState<{ text: string; visible?: boolean }>({ text: "" });
   const referenceHelpId = useId();
@@ -65,6 +66,10 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     const target = buttons?.length ? buttons[Math.min(index, buttons.length - 1)] : addReferenceButton.current;
     target?.focus();
   }, [references]);
+  useLayoutEffect(() => {
+    const list = preparedRequests.current;
+    if (open && list) list.scrollTop = list.scrollHeight;
+  }, [open, requests.length]);
   const updateComposer = (next: AssistantComposer) => {
     onComposerChange(next);
     setComposer(next);
@@ -269,7 +274,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
       <>
         {scene.nodes.length === 0 &&
           <p className="production-help assistant-request-help">Add an object in Canvas to prepare a request for this scene.</p>}
-        <ol className="assistant-requests" aria-label="Prepared requests" aria-live="polite">
+        <ol ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests" aria-live="polite">
           {requests.map((request, index) => <li key={index}>
             <div className="assistant-request-scope">
               <strong dir="auto">{request.scene}</strong>
@@ -460,7 +465,8 @@ export function readAssistantPosition(): AssistantPosition {
       return { placement: value.placement, x: clampFraction(value.x), y: clampFraction(value.y) };
     }
   } catch { /* Keep the default if browser storage is unavailable. */ }
-  return defaultPosition;
+  const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 1180px)").matches;
+  return wide ? { ...defaultPosition, placement: "left" } : defaultPosition;
 }
 
 export function rememberAssistantPosition(position: AssistantPosition) {
@@ -551,7 +557,8 @@ export function AssistantPlacementControl({ current, shell, panelRef, onChange }
     const top = editor.getBoundingClientRect().top;
     const height = Number.parseFloat(shell.style.getPropertyValue("--assistant-room"));
     if (!height || clientX < bounds.left || clientX > bounds.right || clientY < top || clientY > top + height) return null;
-    const leftEdge = bounds.left + (current.placement === "left" ? panel.offsetWidth : 0);
+    const railRight = shell.querySelector(".workspace-bar")?.getBoundingClientRect().right ?? bounds.left;
+    const leftEdge = railRight + (current.placement === "left" ? panel.offsetWidth : 0);
     const rightEdge = bounds.right - (current.placement === "right" ? panel.offsetWidth : 0);
     const edge = Math.min(96, bounds.width * 0.12);
     if (clientX <= leftEdge + edge) return { ...current, placement: "left" };
