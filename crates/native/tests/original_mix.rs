@@ -89,7 +89,7 @@ fn fixture() -> (domain::Project, OriginalMixPlan, [Vec<u8>; 3]) {
         channels: 2,
         sample_frames: n as u64,
         measured_voice: stem(0),
-        original_music: stem(1),
+        original_music: Some(stem(1)),
         original_sfx: stem(2).into(),
         voice_gain_db: 0.0,
         music_gain_db: -12.0,
@@ -257,7 +257,7 @@ fn short_voice_envelopes_do_not_attenuate_voice_or_sfx_buses() {
     };
     for (index, stem) in [
         &mut plan.measured_voice,
-        &mut plan.original_music,
+        plan.original_music.as_mut().unwrap(),
         sfx_receipt,
     ]
     .into_iter()
@@ -386,8 +386,9 @@ fn unity_gain_original_pcm16_source_retains_exact_quantized_samples() {
 
         let music_sha = hex(&music);
         project.assets[1].content_sha256 = Some(music_sha.clone());
-        plan.original_music.source_asset_sha256 = music_sha.clone();
-        plan.original_music.decoded_pcm_sha256 = music_sha;
+        let receipt = plan.original_music.as_mut().unwrap();
+        receipt.source_asset_sha256 = music_sha.clone();
+        receipt.decoded_pcm_sha256 = music_sha;
 
         plan.duck_attenuation_db = 0.0;
         let (rendered, evidence) =
@@ -416,8 +417,9 @@ fn emitted_pcm16_peak_and_rms_receipts_follow_actual_quantized_samples() {
         let music = pcm(input, plan.sample_frames as usize);
         let digest = hex(&music);
         project.assets[1].content_sha256 = Some(digest.clone());
-        plan.original_music.source_asset_sha256 = digest.clone();
-        plan.original_music.decoded_pcm_sha256 = digest;
+        let receipt = plan.original_music.as_mut().unwrap();
+        receipt.source_asset_sha256 = digest.clone();
+        receipt.decoded_pcm_sha256 = digest;
         project.audio.mix.music_gain_db = gain_db as f32;
         plan.music_gain_db = gain_db;
         plan.duck_attenuation_db = 0.0;
@@ -650,7 +652,7 @@ fn persisted_mix_recipe_rejects_an_unsaved_duck_or_source_override() {
         domain::DeliveryRecipe {
             audio_targets: None,
             original_mix: Some(domain::OriginalMixRecipe {
-                music_asset_id: Some(plan.original_music.asset_id),
+                music_asset_id: plan.original_music.as_ref().map(|music| music.asset_id),
                 sfx_asset_id: plan.original_sfx.imported_asset_id(),
                 sfx_gain_db: plan.sfx_gain_db,
                 duck_attenuation_db: plan.duck_attenuation_db,

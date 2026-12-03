@@ -132,7 +132,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         channels: 2,
         sample_frames: n,
         measured_voice: stem(0),
-        original_music: stem(1),
+        original_music: Some(stem(1)),
         original_sfx: stem(2).into(),
         voice_gain_db: f64::from(project.audio.mix.voice_gain_db),
         music_gain_db: f64::from(project.audio.mix.music_gain_db),

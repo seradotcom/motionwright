@@ -37,9 +37,9 @@ async function saveFixtureRecipe(page: RecipeFixturePage, group: "film" | "mix" 
 async function openAudition(page:import("@playwright/test").Page){
   await page.goto("/");
   await page.getByRole("button",{name:"Audio",exact:true}).click();
-  const desk=page.locator('details[aria-label="Original three-bus native PCM audition"]');
+  const desk = page.getByRole("region", { name: "Original three-bus native PCM audition" });
   await expect(desk).toBeVisible();
-  await desk.locator(":scope > summary").click();
+  await desk.getByRole("button", { name: /original source mix/ }).click();
   return desk;
 }
 test("browser-only Audio cannot fabricate a mixed WAV or rights receipt",async({page})=>{
@@ -74,7 +74,7 @@ test("explicit desktop audition reads a saved recipe and leaves that project rev
     text:"Source words manually reviewed",speaker:null,alignment:{kind:"manual"},
   }];
   await installRecipeAuthoringFixture(page);
-  await page.addInitScript(({boot,selectedMusic,selectedSfx})=>{
+  await page.addInitScript(({boot,selectedSfx})=>{
     const runtime=window as unknown as {
       __TAURI_INTERNALS__:{invoke:(command:string,args?:Record<string,unknown>)=>Promise<unknown>};
       __MIX_TEST_CALLS__:Array<{name:string;request?:Record<string,unknown>}>;
@@ -107,7 +107,7 @@ test("explicit desktop audition reads a saved recipe and leaves that project rev
         calls.push({name:command,request});
         if(request?.project_id!==boot.project.id || request?.revision!==boot.project.revision ||
            request?.generation!==boot.project.generation ||
-           request?.music_asset_id!==selectedMusic || request?.sfx_asset_id!==selectedSfx ||
+           request?.music_asset_id!==boot.project.production_design.delivery_recipes[boot.project.deliverables[0].id]?.original_mix?.music_asset_id || request?.sfx_asset_id!==selectedSfx ||
            request?.owner_attests_preview_rights!==true)
           throw new Error("Synthetic local PCM source scope not acknowledged.");
         // Synthetic transport fixture, not evidence of real audio mastering.
@@ -125,7 +125,7 @@ test("explicit desktop audition reads a saved recipe and leaves that project rev
       calls.push({name:command});
       throw new Error("Unexpected synthetic desktop operation: "+command);
     }};
-  },{boot,selectedMusic:music,selectedSfx:sfx});
+  },{boot,selectedSfx:sfx});
   const desk=await openAudition(page);
   await desk.getByLabel("Delivery language / profile").selectOption(project.deliverables[0].id);
   await desk.getByLabel("Original music asset").selectOption(music);
@@ -158,4 +158,20 @@ test("explicit desktop audition reads a saved recipe and leaves that project rev
   await expect(desk.locator("audio")).toHaveCount(0);
   await expect(desk.getByRole("button",{name:"Enable local original PCM playback controls"})).toHaveCount(0);
   await expect(request).toBeDisabled();
+
+  const noMusicRevision = await saveFixtureRecipe(page, "mix");
+  const permission = desk.getByLabel(/I confirm I have permission to use these exact original sources/);
+  await expect(permission).toBeEnabled();
+  await expect(permission).not.toBeChecked();
+  await permission.check();
+  await request.click();
+  await expect(playback).toBeVisible();
+  await expect(page.locator(".revision-chip")).toHaveText("r" + noMusicRevision);
+  const withoutMusic = await page.evaluate(() => (window as unknown as {
+    __MIX_TEST_CALLS__: Array<{ name: string; request?: Record<string, unknown> }>;
+  }).__MIX_TEST_CALLS__.filter(call => call.name === "native_original_mix_audition"));
+  expect(withoutMusic).toHaveLength(2);
+  expect(withoutMusic[1].request).toMatchObject({
+    music_asset_id: null, sfx_asset_id: sfx, revision: noMusicRevision,
+  });
 });

@@ -180,6 +180,102 @@ fn sample(bytes: &[u8], frame: usize, channel: usize) -> i16 {
 }
 
 #[test]
+fn saved_voice_and_sfx_mix_reopens_without_music_or_duck_windows() {
+    let (root, service, mut project) = fixture();
+    let profile_id = project.deliverables[0].id;
+    let with_music = prepare_saved_original_mix(&service, project.id, &project.stamp(), profile_id)
+        .expect("The preceding recipe selects music");
+    let mut recipe = project.production_design.delivery_recipes[&profile_id].clone();
+    let music_asset_id = recipe
+        .original_mix
+        .as_mut()
+        .unwrap()
+        .music_asset_id
+        .take()
+        .unwrap();
+    apply(
+        &service,
+        &mut project,
+        "save-without-music",
+        Change::SetDeliveryRecipe {
+            deliverable_profile_id: profile_id,
+            recipe: Some(recipe),
+        },
+    );
+    let segment_id = project.audio.transcript[0].id;
+    apply(
+        &service,
+        &mut project,
+        "remove-duck-window",
+        Change::RemoveTranscriptSegment { segment_id },
+    );
+    apply(
+        &service,
+        &mut project,
+        "remove-unused-music",
+        Change::RemoveAsset {
+            asset_id: music_asset_id,
+        },
+    );
+    assert!(with_music.verify_project(&project, profile_id).is_err());
+
+    drop(service);
+    let reopened = StudioService::open(root.path().join("studio.sqlite3")).unwrap();
+    let mixed =
+        prepare_saved_original_mix(&reopened, project.id, &project.stamp(), profile_id).unwrap();
+    assert_eq!(mixed.plan().sample_frames, 96_000);
+    assert!(mixed.plan().original_music.is_none());
+    assert!(mixed.plan().voice_windows.is_empty());
+    assert_eq!(mixed.evidence().measured_music_duck_windows, 0);
+    assert_eq!(mixed.evidence().minimum_music_duck_gain, 1.0);
+    assert_eq!(
+        mixed.evidence().input_source_checks,
+        "VOICE_AND_SELECTED_SFX_ALL_SOURCE_PCM_SHA256_VERIFIED"
+    );
+    let expected = 2_398_i16.to_le_bytes();
+    assert!(
+        mixed.wav_bytes()[44..]
+            .chunks_exact(2)
+            .all(|sample| sample == expected)
+    );
+    assert_ne!(mixed.wav_sha256(), with_music.wav_sha256());
+    assert_eq!(reopened.project(project.id).unwrap(), project);
+
+    let mut forged = mixed.plan().clone();
+    forged.music_source_start_sample = Some(0);
+    assert!(forged.validate(&project).is_err());
+    let voice = wav(2_000);
+    let sfx = wav(1_000);
+    let error = motionwright_native::original_mix::render_original_source_mix(
+        mixed.plan(),
+        &project,
+        &voice[44..],
+        &[0; 4],
+        &sfx[44..],
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Music PCM has no admitted original source"
+    );
+
+    let serialized = serde_json::to_value(mixed.plan()).unwrap();
+    assert_eq!(
+        serialized.get("original_music"),
+        Some(&serde_json::Value::Null)
+    );
+    let mut without_field = serialized;
+    without_field
+        .as_object_mut()
+        .unwrap()
+        .remove("original_music");
+    assert!(
+        serde_json::from_value::<motionwright_native::original_mix::OriginalMixPlan>(without_field)
+            .is_err()
+    );
+}
+
+#[test]
 fn saved_recipe_and_real_cas_sources_produce_one_exact_mix_without_a_new_revision() {
     let (_root, service, project) = fixture();
     let profile_id = project.deliverables[0].id;
@@ -546,14 +642,15 @@ fn saved_music_window_selects_exact_original_samples_and_reopens_without_source_
     let selected =
         prepare_saved_original_mix(&service, project.id, &project.stamp(), profile_id).unwrap();
     assert_eq!(selected.plan().music_source_start_sample, Some(48_000));
-    assert_eq!(selected.plan().original_music.sample_frames, 144_000);
+    let original_music = selected.plan().original_music.as_ref().unwrap();
+    assert_eq!(original_music.sample_frames, 144_000);
     assert_eq!(selected.plan().sample_frames, 96_000);
     assert_eq!(
-        selected.plan().original_music.source_asset_sha256,
+        original_music.source_asset_sha256,
         source_asset.content_sha256.clone().unwrap()
     );
     assert_eq!(
-        selected.plan().original_music.decoded_pcm_sha256,
+        original_music.decoded_pcm_sha256,
         hex::encode(Sha256::digest(&source[44..]))
     );
     assert_eq!(&selected.wav_bytes()[44..], &source[44 + 48_000 * 4..]);
@@ -1415,6 +1512,60 @@ fn explicit_voice_montage_uses_exact_original_samples_and_reopens_without_replay
             .is_err()
     );
     assert_eq!(reopened.project(restored.id).unwrap(), restored);
+    let mut restored = restored;
+    let mut without_music = restored.production_design.delivery_recipes[&profile_id].clone();
+    let no_music_source = without_music.original_mix.as_mut().unwrap();
+    no_music_source.music_asset_id = None;
+    no_music_source.music_source_start_sample = None;
+    apply(
+        &reopened,
+        &mut restored,
+        "reviewed-cut-without-music",
+        Change::SetDeliveryRecipe {
+            deliverable_profile_id: profile_id,
+            recipe: Some(without_music),
+        },
+    );
+    let music_free =
+        prepare_saved_original_mix(&reopened, restored.id, &restored.stamp(), profile_id).unwrap();
+    assert_eq!(music_free.wav_bytes(), mixed.wav_bytes());
+    assert_eq!(music_free.plan().voice_windows, mixed.plan().voice_windows);
+    assert_eq!(music_free.evidence().measured_music_duck_windows, 0);
+
+    let segment_id = Uuid::new_v4();
+    apply(
+        &reopened,
+        &mut restored,
+        "interval-crosses-cut",
+        Change::AddTranscriptSegment {
+            segment: TranscriptSegment {
+                id: segment_id,
+                voice_track_id: track.id,
+                start: RationalTime::new(7, 4).unwrap(),
+                end: RationalTime::new(9, 4).unwrap(),
+                text: "Synthetic interval crossing the selected cut".into(),
+                speaker: None,
+                alignment: AlignmentEvidence::Manual,
+                emphasis: vec![],
+            },
+        },
+    );
+    let Err(error) =
+        prepare_saved_original_mix(&reopened, restored.id, &restored.stamp(), profile_id)
+    else {
+        panic!("Voice conform must reject an interval crossing a selected scene boundary");
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("crosses a selected scene boundary")
+    );
+    apply(
+        &reopened,
+        &mut restored,
+        "remove-crossing-interval",
+        Change::RemoveTranscriptSegment { segment_id },
+    );
     let mut changed = restored.deliverables[0].clone();
     changed.included_scene_ids = vec![restored.scenes[0].id, restored.scenes[1].id];
     project = restored;

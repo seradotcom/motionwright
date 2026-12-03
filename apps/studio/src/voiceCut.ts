@@ -90,7 +90,7 @@ export function validateVoiceCutIntervals(project: Project, profile: Deliverable
     }
   }
   if (count < 1 || count > 64)
-    throw new Error("The selected cut needs 1 to 64 reviewed voice intervals for ducking.");
+    throw new Error("The selected cut needs 1 to 64 reviewed voice intervals.");
 }
 /** The UI and Native independently recompute the binding before dispatch. */
 export async function requireCurrentVoiceCut(project: Project, profile: DeliverableProfile, saved?: string): Promise<VoiceCut | null> {
