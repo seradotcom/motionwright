@@ -66,6 +66,9 @@ class PinnedTauriToolsTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 3)
         self.assertEqual(before["status"], "PRE_BUNDLE_TOOLS_MATCH_PINNED_ORIGINALS")
         self.assertEqual(len(before["tools"]), 3)
+        with mock.patch.object(pins, "ASSETS", self.assets), \
+             mock.patch.object(pins, "pinned_bytes", side_effect=AssertionError("unexpected download")):
+            self.assertEqual(pins.read_staged(self.home), staged)
         self.assertFalse(staged["claims"]["tools_exec_in_this_phase"])
         self.assertEqual(staged["claims"]["G3"], "STOP")
 
@@ -114,6 +117,8 @@ class PinnedTauriToolsTests(unittest.TestCase):
         with mock.patch.object(pins, "ASSETS", self.assets):
             with self.assertRaisesRegex(ValueError, "cache_pre_changed"):
                 pins.verify_cached(self.home, staged)
+            with self.assertRaisesRegex(ValueError, "cache_pre_changed"):
+                pins.read_staged(self.home)
 
     def test_same_size_wrong_vendor_download_refused(self):
         item = self.assets[0]

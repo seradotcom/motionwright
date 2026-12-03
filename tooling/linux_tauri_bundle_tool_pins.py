@@ -112,7 +112,6 @@ def stage(cache_home, *, assets=ASSETS, opener=None):
     directory = home / "tauri"
     need(not os.path.lexists(directory), "tauri_tool_cache_replay")
     directory.mkdir(mode=0o700)
-    rows = []
     for asset in assets:
         data = pinned_bytes(
             asset["url"], asset["bytes"], asset["sha256"], opener=opener)
@@ -122,15 +121,37 @@ def stage(cache_home, *, assets=ASSETS, opener=None):
         need(not os.path.lexists(dst), "tauri_tool_preexisting")
         inventory.capture.write_new(dst, data)
         os.chmod(dst, 0o700)
-        need(raw_tool(directory, asset["cache"]) == data,
-             "tauri_tool_original_readback_changed")
+    return read_staged(home, assets=assets)
+
+
+def read_staged(cache_home, *, assets=None):
+    """Recheck the early cache using the reviewed pins, without vendor requests."""
+    if assets is None:
+        assets = ASSETS
+    home = Path(cache_home).absolute()
+    directory = home / "tauri"
+    need(home.is_dir() and not home.is_symlink()
+         and directory.is_dir() and not directory.is_symlink(),
+         "tauri_cache_redirected")
+    need({path.name for path in home.iterdir()} == {"tauri"}
+         and {path.name for path in directory.iterdir()} == {asset["cache"] for asset in assets},
+         "tauri_tool_cache_roster_changed")
+    rows = []
+    total = 0
+    for asset in assets:
+        data = raw_tool(directory, asset["cache"])
+        original = identity(data)
+        need(original == {"bytes": asset["bytes"], "sha256": asset["sha256"]},
+             "tauri_tool_cache_pre_changed")
+        total += len(data)
+        need(total <= MAX_TOTAL, "tauri_tool_download_total_budget")
         post = data
         if asset["name"] == "linuxdeploy-x86_64.AppImage":
             post = data[:8] + b"\x00\x00\x00" + data[11:]
         rows.append({
             "asset_id": asset["asset_id"], "name": asset["name"],
             "cache": asset["cache"], "url": asset["url"],
-            "original": identity(data), "allowed_post_sha256": sha(post),
+            "original": original, "allowed_post_sha256": sha(post),
             "post_rule": ("EXACT_THREE_BYTE_LINUXDEPLOY_ZERO_PATCH"
                           if post != data else "UNCHANGED"),
         })
