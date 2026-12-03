@@ -45,6 +45,7 @@ fn fixture(text: &str, height: f64) -> (Project, Uuid, Uuid, FilmBuildOptions) {
                     fill: Some("#F5F5F2".into()),
                     stroke: None,
                     stroke_width: 0.0,
+                    text_runs: Vec::new(),
                     font_family: Some(MOTION_CANVAS_FONT_FAMILY.into()),
                     font_size: Some(44.0),
                     font_weight: Some(700),

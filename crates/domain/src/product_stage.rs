@@ -280,6 +280,7 @@ fn static_node(
             fill: Some(color.into()),
             stroke: None,
             stroke_width: 0.0,
+            text_runs: Vec::new(),
             font_family: if is_text {
                 Some("Instrument Sans Variable".into())
             } else {

@@ -1004,6 +1004,13 @@ test("authored Canvas style persists across two real revisions and reopen withou
     await service.attachFixturePage(page, initial.id); await page.goto("/");
     await openCanvas(page, scene.name, target.name);
 
+    const originalText = "Independent work must survive every scoped revision.";
+    await expect(page.getByLabel("Select words to format", { exact: true })).toHaveValue(originalText);
+    await page.getByLabel("Select words to format", { exact: true })
+      .evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(0, "Independent".length));
+    await page.getByLabel("Selected text weight", { exact: true }).selectOption("600");
+    await page.getByLabel("Selected text color", { exact: true }).fill("#A1B2C3");
+    await button(page, "Format selected text").click();
     await page.getByLabel("Canvas fill", { exact: true }).fill("#F7EAD7");
     await page.getByLabel("Canvas font size", { exact: true }).fill("1e");
     await expect(button(page, "Commit style")).toBeDisabled();
@@ -1022,6 +1029,10 @@ test("authored Canvas style persists across two real revisions and reopen withou
     const first = await checkpoint(service, page, evidence, initial.id, initial.revision + 1, "saved original palette and typography");
     const firstNode = storedNode(first, scene.id, target.id);
     expect(firstNode.style.fill).toBe("#F7EAD7");
+    expect(firstNode.style.text_runs).toEqual([
+      { text: "Independent", weight: 600, color: "#A1B2C3" },
+      { text: " work must survive every scoped revision.", weight: null, color: null },
+    ]);
     expect(firstNode.style.font_size).toBe(64);
     expect(firstNode.style.stroke).toBe(target.style.stroke);
     expect(firstNode.text).toBe(target.text);
@@ -1034,6 +1045,7 @@ test("authored Canvas style persists across two real revisions and reopen withou
     await expect(page.getByLabel("Canvas fill", { exact: true })).toHaveValue("#1A7D83");
     await expect(page.getByLabel("Canvas line height", { exact: true })).toHaveValue("1e");
     await page.getByLabel("Canvas line height", { exact: true }).fill("1.4");
+    await expect(button(page, "Commit style")).toBeEnabled();
     await button(page, "Commit style").click();
     const final = await checkpoint(service, page, evidence, initial.id, initial.revision + 2, "second style revision");
     expect(storedNode(final, scene.id, target.id).style).toEqual({
@@ -1049,6 +1061,10 @@ test("authored Canvas style persists across two real revisions and reopen withou
     await expect(page.getByLabel("Canvas fill", { exact: true })).toHaveValue("#1A7D83");
     await expect(page.getByLabel("Canvas font size", { exact: true })).toHaveValue("64");
     await expect(page.getByLabel("Canvas line height", { exact: true })).toHaveValue("1.4");
+    const preview = page.getByRole("img", { name: "Editable Canvas source composition", exact: true });
+    const accented = preview.locator(`[data-canvas-node-id="${target.id}"] tspan[fill="#A1B2C3"]`);
+    await expect(accented).toHaveText("Independent");
+    await expect(accented).toHaveAttribute("font-weight", "600");
     expect(await service.project(initial.id)).toEqual(final);
     expect(await service.history(initial.id,initial.revision)).toEqual(journal);
     evidence.observations.push({label:"style_two_revisions_exact_sqlite_reopen",saved:final.revision,nodeId:target.id,

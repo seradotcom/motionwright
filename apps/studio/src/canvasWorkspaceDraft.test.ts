@@ -45,6 +45,24 @@ function retain(storage: MemoryStorage, value: CanvasRecovery) {
 }
 
 describe("Canvas input continuity invariants", () => {
+  it("preserves a legacy pending style receipt and rejects a rich-text draft after the source text changes", () => {
+    const project = source();
+    const previous = prepareCanvasSubmission(editCanvasField(draftFor(project), "fill", "#A1B2C3"), project, "style", "previous");
+    Reflect.deleteProperty(previous.draft.fields, "text_runs");
+    Reflect.deleteProperty(previous.draft.awaiting!.fields, "text_runs");
+    const observed = nextProject(project, { style: { ...node(project).style, fill: "#A1B2C3" } });
+    const recovered = reconcileCanvasDraft(roundTrip(previous.draft), observed);
+    expect(recovered.awaiting).toBeNull();
+    expect(recovered.fields.text_runs.raw).toBe("");
+
+    const runs = [{ text: node(project).text!, weight: 600, color: "#A1B2C3" }];
+    const draft = roundTrip(editCanvasField(draftFor(project), "text_runs", JSON.stringify(runs)));
+    const other = nextProject(project, { text: "Different title" });
+    expect(canvasGroupIssue(reconcileCanvasDraft(draft, other), other, "style")).toContain("exact text changes");
+    const valid = prepareCanvasSubmission(draft, project, "style", "current");
+    expect(valid.change).toMatchObject({ type: "update_canvas_style", style: { text_runs: runs } });
+  });
+
   it("keeps raw decimal fragments and exact human text through durable recovery", () => {
     const project = source();
     for (const raw of ["", "-", "1e", " 1.25e+ ", "Infinity", "0x10"]) {
@@ -729,6 +747,18 @@ describe("Canvas style uses one recoverable, revision-bound authoring session", 
     expect(canvasGroupIssue(draft, project, "style")).toBeNull();
     const change = prepareCanvasSubmission(draft, project, "style", "composed").change;
     if (change.type === "update_canvas_style") expect(change.style).toMatchObject({ stroke: "#AA3412", font_size: 63 });
+  });
+
+  it("matches a saved inline style acknowledgement with reordered JSON fields", () => {
+    const project = source();
+    const text = node(project).text!;
+    const draft = editCanvasField(draftFor(project), "text_runs", JSON.stringify([{ text, weight: 600, color: null }]));
+    const submitted = prepareCanvasSubmission(draft, project, "style", "inline-style");
+    const saved = nextProject(project, { style: { ...node(project).style, text_runs: [{ color: null, text, weight: 600 }] } });
+    expect(canvasSubmissionMatches(saved, submitted.draft, submitted.submission)).toBe(true);
+    const acknowledged = reconcileCanvasDraft(submitted.draft, saved);
+    expect(acknowledged.awaiting).toBeNull();
+    expect(canvasDraftConflicts(acknowledged, saved)).toEqual([]);
   });
 
   it("keeps a later human style decision through the saved acknowledgement", async () => {

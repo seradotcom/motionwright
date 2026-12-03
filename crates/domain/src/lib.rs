@@ -275,6 +275,8 @@ impl CanvasNode {
         }
         .validate()?;
         self.style.validate()?;
+        self.style
+            .validate_text_run_source(&self.kind, self.text.as_deref())?;
         if self
             .text
             .as_ref()
@@ -354,6 +356,11 @@ impl Scene {
         let mut ids = HashSet::new();
         for node in &self.nodes {
             node.validate()?;
+            if self.renderer != RendererKind::MotionCanvas && !node.style.text_runs.is_empty() {
+                return Err(DomainError::Invalid(
+                    "Canvas inline formatting requires the Motion Canvas renderer".into(),
+                ));
+            }
             if node
                 .keyframes
                 .iter()
@@ -1893,6 +1900,17 @@ impl Project {
                     }
                     _ => {}
                 }
+                if *renderer != RendererKind::MotionCanvas
+                    && scene
+                        .nodes
+                        .iter()
+                        .any(|node| !node.style.text_runs.is_empty())
+                {
+                    return Err(DomainError::Invalid(
+                        "Clear Canvas inline formatting before switching this scene's renderer"
+                            .into(),
+                    ));
+                }
                 scene.renderer = renderer.clone();
             }
             Change::SetSceneStatus { scene_id, status } => {
@@ -2087,6 +2105,12 @@ impl Project {
                 {
                     return Err(DomainError::Invalid(
                         "canvas keyframe must stay inside the half-open scene interval".into(),
+                    ));
+                }
+                if scene.renderer != RendererKind::MotionCanvas && !node.style.text_runs.is_empty()
+                {
+                    return Err(DomainError::Invalid(
+                        "Canvas inline formatting requires the Motion Canvas renderer".into(),
                     ));
                 }
                 if scene.nodes.iter().any(|existing| existing.id == node.id) {
@@ -2484,6 +2508,8 @@ impl Project {
                 if node.property_locks.contains(&NodeProperty::Text) {
                     return Err(DomainError::Locked(format!("node:{node_id} text")));
                 }
+                node.style
+                    .validate_text_run_source(&node.kind, text.as_deref())?;
                 node.text = text.clone();
             }
             Change::UpdateCanvasStyle {
@@ -2507,6 +2533,12 @@ impl Project {
                 if node.property_locks.contains(&NodeProperty::Style) {
                     return Err(DomainError::Locked(format!("node:{node_id} style")));
                 }
+                if scene.renderer != RendererKind::MotionCanvas && !style.text_runs.is_empty() {
+                    return Err(DomainError::Invalid(
+                        "Canvas inline formatting requires the Motion Canvas renderer".into(),
+                    ));
+                }
+                style.validate_text_run_source(&node.kind, node.text.as_deref())?;
                 node.style = style.clone();
             }
             Change::ReparentCanvasNode {

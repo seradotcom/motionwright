@@ -573,6 +573,7 @@ mod tests {
             fill: Some("#1D242C".into()),
             stroke: Some("#5A6570".into()),
             stroke_width: 1.0,
+            text_runs: Vec::new(),
             font_family: None,
             font_size: None,
             font_weight: None,

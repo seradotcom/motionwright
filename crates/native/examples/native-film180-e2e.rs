@@ -128,6 +128,7 @@ fn source_node(
             }),
             stroke: None,
             stroke_width: 0.0,
+            text_runs: Vec::new(),
             font_family: is_text.then(|| MOTION_CANVAS_FONT_FAMILY.into()),
             font_size: is_text.then_some(44.0),
             font_weight: is_text.then_some(700),

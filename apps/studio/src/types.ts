@@ -32,7 +32,9 @@ export type MotionInterpolation = "hold" | "linear" | "ease_in_out" | "ease_out_
 export type RelationKind = "align_left" | "align_center_x" | "align_right" | "align_top" | "align_center_y" | "align_bottom" | "follow" | "attach";
 
 export interface RationalTime { num: string; den: string; }
+export interface CanvasTextRun { text: string; weight: number | null; color: string | null }
 export interface NodeStyle {
+  text_runs?: CanvasTextRun[];
   fill: string | null;
   stroke: string | null;
   stroke_width: number;

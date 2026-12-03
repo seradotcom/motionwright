@@ -1699,13 +1699,30 @@ fn subject(
                     node.id
                 )));
             }
-            SubjectContent::Text {
-                runs: vec![TextRun {
+            node.style
+                .validate_text_run_source(&node.kind, Some(text))
+                .map_err(|error| contract("Native inline text", error))?;
+            let runs = if node.style.text_runs.is_empty() {
+                vec![TextRun {
                     text: text.clone(),
                     weight,
                     color: node.style.fill.clone(),
                     emphasis: false,
-                }],
+                }]
+            } else {
+                node.style
+                    .text_runs
+                    .iter()
+                    .map(|run| TextRun {
+                        text: run.text.clone(),
+                        weight: run.weight.unwrap_or(weight),
+                        color: run.color.clone().or_else(|| node.style.fill.clone()),
+                        emphasis: false,
+                    })
+                    .collect()
+            };
+            SubjectContent::Text {
+                runs,
                 style,
                 line_height: node.style.line_height,
                 direction: TextDirection::Auto,
@@ -3599,6 +3616,7 @@ mod tests {
                     Some("#5A6570".into())
                 },
                 stroke_width: if kind == "text" { 0.0 } else { 1.0 },
+                text_runs: Vec::new(),
                 font_family: (kind == "text").then(|| "Instrument Sans Variable".into()),
                 font_size: (kind == "text").then_some(64.0),
                 font_weight: (kind == "text").then_some(700),
@@ -8681,6 +8699,97 @@ mod tests {
         assert_eq!(segments[0].film.output.aspect, AspectFamily::Portrait);
         assert_eq!(segments[0].frame_count, 90);
         assert!(realize(&segments[0].film).is_ok());
+    }
+
+    #[test]
+    fn canvas_inline_style_projects_exact_source_runs_and_rejects_a_different_variant_copy() {
+        let mut project = fixture_project();
+        let scene_id = project.scenes[0].id;
+        let node = &project.scenes[0].nodes[0];
+        let node_id = node.id;
+        assert!(
+            !serde_json::to_value(&node.style)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .contains_key("text_runs")
+        );
+        let style = NodeStyle {
+            text_runs: vec![
+                motionwright_domain::CanvasTextRun {
+                    text: "Motion".into(),
+                    weight: Some(400),
+                    color: None,
+                },
+                motionwright_domain::CanvasTextRun {
+                    text: "wright".into(),
+                    weight: Some(700),
+                    color: Some("#A1B2C3".into()),
+                },
+            ],
+            ..node.style.clone()
+        };
+        project
+            .apply_change(&Change::UpdateCanvasStyle {
+                scene_id,
+                node_id,
+                style,
+            })
+            .unwrap();
+        let saved = project.clone();
+        assert!(
+            project
+                .apply_change(&Change::UpdateCanvasText {
+                    scene_id,
+                    node_id,
+                    text: Some("Replacement".into())
+                })
+                .is_err()
+        );
+        assert_eq!(project, saved);
+
+        let options = fixture_options(&project);
+        let segments =
+            build_motion_canvas_segments(&project, project.deliverables[0].id, &options).unwrap();
+        let root_id = subject_id(node_id, None);
+        let subject = segments[0]
+            .film
+            .shots()
+            .flat_map(|shot| &shot.subjects)
+            .find(|subject| subject.id == root_id)
+            .unwrap();
+        let SubjectContent::Text { runs, .. } = &subject.content else {
+            panic!("expected original text")
+        };
+        assert_eq!(runs.len(), 2);
+        assert_eq!(
+            (
+                runs[0].text.as_str(),
+                runs[0].weight,
+                runs[0].color.as_deref()
+            ),
+            ("Motion", 400, Some("#F5F5F2"))
+        );
+        assert_eq!(
+            (
+                runs[1].text.as_str(),
+                runs[1].weight,
+                runs[1].color.as_deref()
+            ),
+            ("wright", 700, Some("#A1B2C3"))
+        );
+        realize(&segments[0].film).unwrap();
+
+        let mut vertical = project.deliverables[1].clone();
+        let vertical_id = vertical.id;
+        vertical
+            .text_overrides
+            .insert(node_id, "Different original".into());
+        project
+            .apply_change(&Change::UpsertDeliverable { profile: vertical })
+            .unwrap();
+        let error = build_motion_canvas_segments(&project, vertical_id, &options).unwrap_err();
+        assert!(error.message.contains("inline formatting needs review"));
     }
 
     #[test]

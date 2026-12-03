@@ -167,6 +167,7 @@ mod production {
                             fill: Some("#F5F5F2".into()),
                             stroke: None,
                             stroke_width: 0.0,
+                            text_runs: Vec::new(),
                             font_family: Some(MOTION_CANVAS_FONT_FAMILY.into()),
                             font_size: Some(64.0),
                             font_weight: Some(700),

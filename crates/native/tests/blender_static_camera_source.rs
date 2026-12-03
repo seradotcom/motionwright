@@ -79,6 +79,7 @@ fn saved_static_camera_and_circle_survive_sqlite_and_project_into_original_and_l
                         fill: Some(fill.into()),
                         stroke: None,
                         stroke_width: 0.0,
+                        text_runs: Vec::new(),
                         font_family: None,
                         font_size: None,
                         font_weight: None,

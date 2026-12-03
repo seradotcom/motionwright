@@ -1,5 +1,6 @@
 import { Link2, Trash2 } from "lucide-react";
 import { useMemo } from "react";
+import CanvasInlineTextEditor from "./CanvasInlineTextEditor";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { CANVAS_STYLE_FIELDS, CANVAS_HIERARCHY_FIELDS, CANVAS_TRANSFORM_FIELDS, CANVAS_FIELD_LABELS,
   canvasConceptRemovalIssue, canvasDraftHasWork, canvasDraftReparentProposal, canvasFieldHasInput, canvasFieldIssue,
@@ -178,6 +179,10 @@ export default function CanvasStructureEditor({
             </label>;
           })}
         </div>}
+        {node.kind === "text" && scene.renderer === "motion-canvas" && node.text &&
+          <CanvasInlineTextEditor key={node.id + "\n" + node.text} text={node.text}
+            raw={draft.fields.text_runs.raw} disabled={styleLocked || pending}
+            edit={value => edit("text_runs", value)}/>}
         <button type="button" className="button full"
           disabled={!styleDirty || styleLocked || pending || styleIssue !== null}
           title={styleIssue ?? undefined} onClick={() => saveStyle()}>Commit style</button>

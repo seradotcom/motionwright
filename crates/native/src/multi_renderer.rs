@@ -801,6 +801,7 @@ mod tests {
                 fill: Some("#F5B84A".into()),
                 stroke: None,
                 stroke_width: 0.0,
+                text_runs: Vec::new(),
                 font_family: (kind == "text").then(|| "Instrument Sans Variable".into()),
                 font_size: (kind == "text").then_some(48.0),
                 font_weight: (kind == "text").then_some(600),
