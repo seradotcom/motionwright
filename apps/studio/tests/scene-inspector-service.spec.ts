@@ -241,6 +241,52 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
     };
   });
 });
+test("undoing a duration ripple preserves a later scene edit and refuses a protected shift", async ({page}, info) => {
+  await withInspector(page, info, async ({service,baseline,sceneId,sceneName,observe,restart}) => {
+    const tailName = "Downstream Inspector scene";
+    const arrangement = await service.apply(baseline,{type:"add_scene",name:tailName,objective:"Initial downstream objective",duration_seconds:6});
+    const tail = arrangement.scenes.at(-1)!;
+    await restart(arrangement);
+
+    await duration(page).fill("8");
+    await button(page,"Ripple").click();
+    await revision(page,arrangement.revision+1);
+    const rippled = await observe("ripple shifted the downstream scene");
+    expect(rippled.scenes.at(-1)?.start).not.toEqual(tail.start);
+
+    await openInspector(page,tailName);
+    await objective(page).fill("Later edit to the downstream scene");
+    await button(page,"Commit objective").click();
+    await revision(page,rippled.revision+1);
+    const edited = await observe("another scene independently changed after the ripple");
+
+    await openInspector(page,sceneName);
+    const restore = button(page,"Restore previous scene duration");
+    await expect(restore).toBeEnabled();
+    await restore.click();
+    await revision(page,edited.revision+1);
+    const restored = await observe("only original timing restored by a new change");
+    expect(restored.scenes.map(({id,start,duration})=>({id,start,duration}))).toEqual(
+      arrangement.scenes.map(({id,start,duration})=>({id,start,duration})));
+    expect(restored.scenes.at(-1)?.objective).toBe("Later edit to the downstream scene");
+    expect(applies(service).at(-1)?.request).toMatchObject({
+      revision:edited.revision,change:{type:"set_scene_duration",scene_id:sceneId,duration:{num:"5",den:"1"}},
+    });
+
+    await openInspector(page,tailName);
+    await button(page.locator(".inspector"),"Timing").click();
+    await revision(page,restored.revision+1);
+    const locked = await observe("the downstream timing lock is saved");
+    await openInspector(page,sceneName);
+    await expect(restore).toHaveCount(0);
+    expect(await service.project(baseline.id)).toEqual(locked);
+    expect((await service.history(baseline.id,arrangement.revision)).map(event=>event.change.type)).toEqual([
+      "set_scene_duration","update_scene_objective","set_scene_duration","set_lock",
+    ]);
+    await restart(locked);
+  });
+});
+
 test("held original Inspector reply retains later input before a separately granted save", async ({ page }, info) => {
   await withInspector(page, info, async ({ service, baseline, sceneId, applyCount, cleanup, observe, restart }) => {
     const held = holdReply(service, "update_scene_objective"); cleanup.push(() => held.dispose());

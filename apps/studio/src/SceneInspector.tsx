@@ -137,6 +137,8 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           </button>
         </div>
         {duration.error && <p role="status">{duration.error}</p>}
+        {editor.canRestoreDuration && <button type="button" className="button compact"
+          onClick={() => void editor.restoreDuration()}>Restore previous scene duration</button>}
         <div className="renderer-note">
           <Clock3 size={13} />
           Duration accepts exact seconds or fractions. Ripple reflows later scene starts without stretching or inferring voice timing.
