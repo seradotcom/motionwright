@@ -1,3 +1,4 @@
+import { canvasInlineTextIssue } from "./canvasInlineText";
 import type { CanvasNode, Change, Project, Scene } from "./types";
 import { emptyProductionDesign } from "./creativeProduction";
 import { compareBeatTimelineTime } from "./sceneBeatTimeline";
@@ -151,6 +152,10 @@ export function distilledInstanceNodes(instance: DistilledComponentInstance, pro
     const key = proposal.input.roles[index].key;
     node.id = instance.node_ids[index];
     if (overrides && Object.hasOwn(overrides, key)) node.text = overrides[key];
+    if (node.style.text_runs?.length) {
+      const issue = canvasInlineTextIssue(node.kind, node.text, node.style.text_runs);
+      if (issue) reject(issue);
+    }
     return node;
   });
 }

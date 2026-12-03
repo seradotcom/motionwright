@@ -1,3 +1,4 @@
+import { canvasInlineTextIssue } from "./canvasInlineText";
 /** Typed, source-bound measurement projections. Mirror of Rust measured_data.rs.
  * No invented data, implicit axes, live spreadsheet connections or verification
  * of imported source bytes is implied by this editorial model.
@@ -151,6 +152,11 @@ function projectUnlocked(project:Project):void{
   if(project.locks.some(l=>l.resource==="project:"+project.id && l.kind==="content"))
     invalid("Measured project content is locked.");
 }
+function checkInlineText(node:CanvasNode,output:MeasuredOutput):void{
+  if(output.kind!=="text"||!node.style.text_runs?.length)return;
+  const issue=canvasInlineTextIssue(node.kind,output.value,node.style.text_runs);
+  if(issue)invalid(issue);
+}
 function writeOutput(project:Project,binding:MeasuredBinding,output:MeasuredOutput):void{
   const {scene,node}=nodeFor(project,binding);
   if(output.kind==="text"){
@@ -204,12 +210,14 @@ export function applyMeasuredTable(project:Project,table:MeasuredTable):void{
   const affected=new Set<string>(),keys=new Set<string>();
   const updates:{binding:MeasuredBinding;output:MeasuredOutput}[]=[];
   for(const binding of design.measured_bindings.filter(b=>b.table_id===table.id)){
-    verifyBaseline(nodeFor(project,binding).node,binding.baseline);
+    const {node}=nodeFor(project,binding);
+    verifyBaseline(node,binding.baseline);
     const datum=table.rows.find(row=>row.key===binding.datum_key);
     if(!datum)invalid("Bound datum cannot disappear on measured update.");
     const output=measuredOutput(datum,binding.view);
     if(!sameValue(output,binding.baseline) || semanticChanges.has(binding.datum_key)){
       checkWritable(project,binding);
+      checkInlineText(node,output);
       keys.add(binding.datum_key);
       affected.add(binding.scene_id);
       updates.push({binding,output});
@@ -261,6 +269,7 @@ export function applyMeasuredBinding(project:Project,input:BindMeasuredInput):vo
     baseline:computed,
   };
   checkWritable(project,binding);
+  checkInlineText(nodeFor(project,binding).node,computed);
   writeOutput(project,binding,computed);
   if(pos>=0)design.measured_bindings[pos]=binding;
   else design.measured_bindings.push(binding);
