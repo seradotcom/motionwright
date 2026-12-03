@@ -3,11 +3,12 @@ import type { Project, RationalTime } from "./types";
 import { selectedAudioScenes } from "./audioRecipeContract";
 import { measuredVoiceAuditionSource, validateOriginalVoiceWindow, voiceAuditionSource, type OriginalVoiceWindow } from "./voiceAudition";
 import { deriveVoiceCut, isOriginalVoiceMontage } from "./voiceCut";
+import { validateOriginalMixAuditionWindow, type OriginalMixAuditionWindow } from "./nativeMixTypes";
 
 /** View-only mapping of verified PCM to the saved project. Exact rational
  * boundaries are accumulated before conversion to the browser's media clock. */
 export type AudioComparisonWindow = { donorBranchId: string; sceneId: string };
-export type AudioReviewSource = { kind: "voice" | "mix"; sourceId: string; comparison?: AudioComparisonWindow; sourceWindow?: OriginalVoiceWindow };
+export type AudioReviewSource = { kind: "voice" | "mix"; sourceId: string; comparison?: AudioComparisonWindow; sourceWindow?: OriginalVoiceWindow; mixWindow?: OriginalMixAuditionWindow };
 export type AudioReviewRequest = AudioReviewSource & { scope: string; label: string; wav: Blob };
 export type AudioReviewActions = { open: (request: AudioReviewRequest) => void; invalidate: (source: AudioReviewSource) => void };
 type Fraction = { n: bigint; d: bigint };
@@ -55,6 +56,7 @@ export function sharedVoiceSampleSpan(project: Project, comparison: AudioCompari
 
 export function buildAudioReviewClock(project: Project, source: AudioReviewSource): AudioReviewClock {
   let sampleRate: number, spans: AudioReviewSpan[], duration: Fraction;
+  if (source.mixWindow && source.kind !== "mix") return fail("This sample window belongs to the saved mix.");
   if (source.kind === "voice") {
     if (source.sourceId !== project.audio.active_voice_track_id)
       return fail("An alternate take can be heard independently. Select it explicitly before linking it to the project timeline.");
@@ -90,10 +92,12 @@ export function buildAudioReviewClock(project: Project, source: AudioReviewSourc
       return fail("The original mix needs its saved 48-kHz delivery profile.");
     if (!profile.voice_track_id)
       return fail("The saved mix must bind an explicit measured delivery voice.");
-    const voice = voiceAuditionSource(project, profile.voice_track_id).track;
+    const voice = (source.mixWindow ? measuredVoiceAuditionSource : voiceAuditionSource)(project, profile.voice_track_id).track;
     if (voice.sample_rate_hz !== 48000 || voice.channels !== 2)
       return fail("The saved original mix requires the existing stereo 48-kHz voice source.");
     const recipe = project.production_design?.delivery_recipes?.[profile.id];
+    if (source.mixWindow && !recipe?.original_mix)
+      return fail("A sample window needs an enabled saved original mix.");
     const binding = recipe?.original_mix?.voice_cut_sha256 ?? recipe?.voice_only_cut_sha256;
     if (isOriginalVoiceMontage(project, profile)) {
       if (!binding || !/^[a-f0-9]{64}$/.test(binding))
@@ -102,10 +106,10 @@ export function buildAudioReviewClock(project: Project, source: AudioReviewSourc
       // Media is admitted only by the separately source-verified Native API.
       // The exact saved scope and native output length are checked by playback.
       const at = (samples: number) => fraction(BigInt(samples), 48000n);
-      return {sampleRate: 48000, sampleCount: cut.outputFrames, spans: cut.spans.map(span => ({
+      return clipMixClock({sampleRate: 48000, sampleCount: cut.outputFrames, spans: cut.spans.map(span => ({
         outputStart: at(span.outputStart), outputEnd: at(span.outputStart + span.sourceEnd - span.sourceStart),
         projectStart: at(span.sourceStart), projectEnd: at(span.sourceEnd),
-      }))};
+      }))}, source.mixWindow);
     }
     if (binding !== undefined) return fail("Saved voice cut binding is stale; clear or review it.");
     sampleRate = 48000; duration = ZERO; spans = [];
@@ -132,7 +136,25 @@ export function buildAudioReviewClock(project: Project, source: AudioReviewSourc
   const samples = scaled / duration.d;
   if (samples <= 0n || samples > BigInt(sampleRate) * 180n)
     return fail("Audio review supports the existing bounded original source duration.");
-  return { sampleRate, sampleCount: Number(samples), spans };
+  return clipMixClock({ sampleRate, sampleCount: Number(samples), spans }, source.mixWindow);
+}
+
+function clipMixClock(clock: AudioReviewClock, window?: OriginalMixAuditionWindow): AudioReviewClock {
+  if (!window) return clock;
+  validateOriginalMixAuditionWindow(window, clock.sampleCount);
+  const at = (samples: number) => fraction(BigInt(samples), BigInt(clock.sampleRate));
+  const first = at(window.start_frame), last = at(window.start_frame + window.frame_count);
+  const spans = clock.spans.flatMap(span => {
+    const start = compare(first, span.outputStart) > 0 ? first : span.outputStart;
+    const end = compare(last, span.outputEnd) < 0 ? last : span.outputEnd;
+    if (compare(start, end) >= 0) return [];
+    return [{
+      outputStart: sub(start, first), outputEnd: sub(end, first),
+      projectStart: add(span.projectStart, sub(start, span.outputStart)),
+      projectEnd: add(span.projectStart, sub(end, span.outputStart)),
+    }];
+  });
+  return { sampleRate: clock.sampleRate, sampleCount: window.frame_count, spans };
 }
 
 function projectVoiceReviewEnd(project: Project): Fraction {

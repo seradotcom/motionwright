@@ -3,6 +3,8 @@ import { fixtureBootstrap } from "./fixture";
 import { audioMediaToProject, audioReviewScope, audioSampleToProject, buildAudioReviewClock, projectToAudioMedia } from "./audioReviewClock";
 import type { Project } from "./types";
 import { sliceVoiceReviewWav } from "./voiceAudition";
+import { defaultOriginalMix } from "./deliveryRecipe";
+import { emptyProductionDesign } from "./creativeProduction";
 
 function fixture(duration = { num: "4", den: "1" }): Project {
   const project = structuredClone(fixtureBootstrap.project), id = "11111111-1111-4111-8111-111111111111";
@@ -46,6 +48,30 @@ describe("verified audio review on the saved project clock", () => {
       .toThrow(/up to 15 seconds/);
     p.scenes[0].duration = { num: "15", den: "1" };
     expect(() => buildAudioReviewClock(p, { ...voice(p), sourceWindow: window })).toThrow(/extends beyond/);
+  });
+  it("retains the source jump inside a bounded window of a long saved mix", () => {
+    const p = fixture({ num: "120", den: "1" });
+    const scene = p.scenes[0], profile = p.deliverables[0];
+    p.scenes = [0, 40, 80].map((at, index) => ({
+      ...scene, id: "00000000-0000-4000-8000-00000000000" + (index + 1),
+      start: { num: String(at), den: "1" }, duration: { num: "40", den: "1" },
+    }));
+    profile.included_scene_ids = [p.scenes[0].id, p.scenes[2].id];
+    p.production_design = { ...emptyProductionDesign(), delivery_recipes: {
+      [profile.id]: { schema: "motionwright.delivery-recipe/1", scene_intents: [],
+        original_mix: { ...defaultOriginalMix(), voice_cut_sha256: "a".repeat(64) } },
+    } };
+    const before = structuredClone(p);
+    const clock = buildAudioReviewClock(p, {
+      ...mix(p), mixWindow: { start_frame: 40 * 48_000 - 1, frame_count: 3 },
+    });
+    expect(clock.sampleCount).toBe(3);
+    expect(audioSampleToProject(clock, 0)).toEqual({ num: "1919999", den: "48000" });
+    expect(audioSampleToProject(clock, 1)).toEqual({ num: "80", den: "1" });
+    expect(audioSampleToProject(clock, 3)).toEqual({ num: "1920001", den: "24000" });
+    expect(projectToAudioMedia(clock, 50)).toBeNull();
+    expect(projectToAudioMedia(clock, 80, { num: "80", den: "1" })).toBe(1 / 48_000);
+    expect(p).toEqual(before);
   });
   it("retains mono and non-48-kHz original clocks for active source review", () => {
     const p = fixture({ num: "1", den: "1" });

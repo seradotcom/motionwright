@@ -12,6 +12,7 @@ import type { NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse } 
 import { validateTranscriptEmphasis } from "./transcriptEmphasis";
 import type { OtioEditPreview } from "./otioCutReview";
 import { savedOriginalMixAuditionRequest } from "./audioRecipeContract";
+import { validateOriginalMixAuditionWindow } from "./nativeMixTypes";
 import { requireCurrentVoiceCut } from "./voiceCut";
 import { measuredVoiceAuditionSource, originalVoiceAuditionRequest, originalVoiceWindowRequest, verifyOriginalVoiceAuditionBytes,
   verifyOriginalVoiceWindowBytes, verifyVoiceCutAuditionBytes, type OriginalVoiceWindow } from "./voiceAudition";
@@ -3533,11 +3534,17 @@ export async function nativeOriginalMixAudition(
     throw new Error('Original mixing needs saved source-bound assets, explicit preview-use rights confirmation and bounded sample gains.');
   }
   const cut = await requireCurrentVoiceCut(project, profile, mix.voice_cut_sha256);
+  const window = options.output_window;
+  if (window) {
+    const frames = measuredVoiceAuditionSource(project, profile.voice_track_id).frames;
+    validateOriginalMixAuditionWindow(window, cut?.outputFrames ?? frames);
+  }
   const request = savedOriginalMixAuditionRequest(project, options, mix);
   const result=await invoke<Uint8Array|ArrayBuffer|number[]>('native_original_mix_audition',{request});
   const bytes=result instanceof Uint8Array?result:
     result instanceof ArrayBuffer?new Uint8Array(result):
-    Array.isArray(result)?Uint8Array.from(result):null;
+    Array.isArray(result) && result.length<=3*1024*1024
+      && result.every(byte=>Number.isInteger(byte)&&byte>=0&&byte<=255)?Uint8Array.from(result):null;
   if(!bytes||bytes.byteLength<44||bytes.byteLength>3*1024*1024||
      bytes[0]!==82||bytes[1]!==73||bytes[2]!==70||bytes[3]!==70||
      bytes[8]!==87||bytes[9]!==65||bytes[10]!==86||bytes[11]!==69){
@@ -3550,8 +3557,9 @@ export async function nativeOriginalMixAudition(
      bytes[36]!==100||bytes[37]!==97||bytes[38]!==116||bytes[39]!==97||
      view.getUint32(40,true)!==bytes.byteLength-44)
     throw new Error("Native source mixer returned a malformed or mismatched stereo PCM payload.");
-  if (cut && bytes.byteLength !== 44 + cut.outputFrames * 4)
-    throw new Error("Native audition does not cover the exact reviewed original voice cut.");
+  const outputFrames = window?.frame_count ?? cut?.outputFrames;
+  if (outputFrames !== undefined && bytes.byteLength !== 44 + outputFrames * 4)
+    throw new Error("Native audition does not match the exact saved mix sample range.");
   return bytes;
 }
 

@@ -4,8 +4,8 @@
 use crate::{AppState, sanitized};
 use motionwright_domain::{Project, RevisionStamp};
 use motionwright_native::original_mix::{
-    PreparedOriginalMix, prepare_saved_original_mix_for_audition,
-    prepare_saved_original_mix_with_budget,
+    OriginalMixAuditionWindow, PreparedOriginalMix, prepare_saved_original_mix_for_audition,
+    prepare_saved_original_mix_window, prepare_saved_original_mix_with_budget,
 };
 use motionwright_service::{OriginalMixDecodeBudget, StudioService};
 use serde::{Deserialize, Deserializer};
@@ -41,6 +41,14 @@ pub struct NativeOriginalMixPreviewRequest {
     duck_attack_samples: u32,
     duck_release_samples: u32,
     owner_attests_preview_rights: bool,
+    #[serde(default, deserialize_with = "required_window_if_present")]
+    output_window: Option<OriginalMixAuditionWindow>,
+}
+
+fn required_window_if_present<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<OriginalMixAuditionWindow>, D::Error> {
+    OriginalMixAuditionWindow::deserialize(deserializer).map(Some)
 }
 
 fn required_optional_asset<'de, D: Deserializer<'de>>(
@@ -212,6 +220,36 @@ pub async fn native_original_mix_audition(
         request.revision,
     )?;
     validate_saved_audition_request(&project, &request)?;
+    if let Some(window) = request.output_window {
+        state
+            .development_audition_custody
+            .require_whole_mix_for_custody()?;
+        let service = state.service.clone();
+        let audition_guard = state.semantic_sfx_audition.clone();
+        let project_id = project.id;
+        let expected = project.stamp();
+        let profile = request.deliverable_profile_id;
+        let pcm = crate::desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+            let _guard = audition_guard
+                .lock()
+                .map_err(|_| "The original mix audition worker is unavailable.".to_owned())?;
+            prepare_saved_original_mix_window(&service, project_id, &expected, profile, window)
+                .map_err(|error| error.to_string())
+        })
+        .await
+        .map_err(|_| "The saved mix window could not be prepared.".to_owned())??;
+        if pcm.len() as u64 != 44 + window.frame_count * 4 || pcm.len() > 3 * 1024 * 1024 {
+            return Err("Unmastered local audition exceeded its source/authority budget.".into());
+        }
+        owner.begin_phase()?;
+        current(
+            &state,
+            request.project_id,
+            request.generation,
+            request.revision,
+        )?;
+        return Ok(tauri::ipc::Response::new(pcm));
+    }
     let original_custody = state.development_audition_custody.reserve(
         &state.service,
         &project,
@@ -448,6 +486,7 @@ pub(crate) mod tests {
             duck_attack_samples: recipe.duck_attack_samples,
             duck_release_samples: recipe.duck_release_samples,
             owner_attests_preview_rights: true,
+            output_window: None,
         }
     }
 
@@ -707,6 +746,22 @@ pub(crate) mod tests {
         });
         let parsed: NativeOriginalMixPreviewRequest = serde_json::from_value(raw.clone()).unwrap();
         assert!(parsed.sfx_asset_id.is_none());
+        assert!(parsed.output_window.is_none());
+        let mut range = raw.clone();
+        range["output_window"] = serde_json::json!({"start_frame": 720_000, "frame_count": 777});
+        let parsed: NativeOriginalMixPreviewRequest =
+            serde_json::from_value(range.clone()).unwrap();
+        assert_eq!(
+            parsed.output_window,
+            Some(OriginalMixAuditionWindow {
+                start_frame: 720_000,
+                frame_count: 777,
+            })
+        );
+        range["output_window"]["whole_mix"] = serde_json::Value::Bool(true);
+        assert!(serde_json::from_value::<NativeOriginalMixPreviewRequest>(range.clone()).is_err());
+        range["output_window"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<NativeOriginalMixPreviewRequest>(range).is_err());
         let mut no_music = raw.clone();
         no_music["music_asset_id"] = serde_json::Value::Null;
         let parsed: NativeOriginalMixPreviewRequest = serde_json::from_value(no_music).unwrap();

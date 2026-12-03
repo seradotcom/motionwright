@@ -83,6 +83,29 @@ fn maximum_samples(budget: OriginalMixDecodeBudget) -> u64 {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OriginalMixAuditionWindow {
+    pub start_frame: u64,
+    pub frame_count: u64,
+}
+
+impl OriginalMixAuditionWindow {
+    fn range(self, output_frames: u64) -> Result<std::ops::Range<u64>> {
+        let end = self
+            .start_frame
+            .checked_add(self.frame_count)
+            .filter(|end| {
+                *end <= output_frames
+                    && (1..=maximum_samples(OriginalMixDecodeBudget::Audition15Seconds))
+                        .contains(&self.frame_count)
+            });
+        Ok(self.start_frame..end.ok_or_else(|| {
+            mix_unsupported("Choose complete samples within a saved mix window of up to 15 seconds")
+        })?)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PcmStemReceipt {
@@ -538,6 +561,67 @@ pub fn render_original_source_mix_with_budget(
     sfx: &[u8],
     budget: OriginalMixDecodeBudget,
 ) -> Result<(Vec<u8>, OriginalMixEvidence)> {
+    let rendered = render_mix_pcm(
+        plan,
+        project,
+        voice,
+        music,
+        sfx,
+        budget,
+        0..plan.sample_frames,
+    )?;
+    let rms = (rendered.sum_squared / (plan.sample_frames as f64 * 2.0)).sqrt();
+    let level = |x: f64| if x == 0.0 { -120.0 } else { 20.0 * x.log10() };
+    let evidence = OriginalMixEvidence {
+        schema: "motionwright.original-mix-source-pcm/1".into(),
+        source_plan_sha256: canonical_digest(plan)?,
+        rendered_pcm_sha256: hex::encode(Sha256::digest(&rendered.pcm)),
+        language: plan.language.clone(),
+        sample_rate: 48000,
+        channels: 2,
+        frames: plan.sample_frames,
+        measured_pcm_sample_peak_dbfs: level(rendered.peak),
+        measured_pcm_rms_dbfs: level(rms),
+        minimum_music_duck_gain: rendered.lowest_duck,
+        measured_music_duck_windows: if rendered.music_duck_active {
+            plan.voice_windows.len() as u32
+        } else {
+            0
+        },
+        input_source_checks: if plan.original_music.is_none() {
+            "VOICE_AND_SELECTED_SFX_ALL_SOURCE_PCM_SHA256_VERIFIED"
+        } else if plan.original_sfx.semantic_bus().is_some() {
+            "VOICE_MUSIC_AND_SELECTED_SFX_BUS_ALL_SOURCE_PCM_SHA256_VERIFIED"
+        } else {
+            "ALL_THREE_FULL_PCM_SHA256_VERIFIED"
+        }
+        .into(),
+        rendered_media: "RAW_PCM_S16LE_ONLY".into(),
+        independently_verified_lufs: false,
+        independently_verified_true_peak: false,
+        listening_intelligibility_approved: false,
+        owner_release_approved: false,
+    };
+    Ok((rendered.pcm, evidence))
+}
+
+struct RenderedMixPcm {
+    pcm: Vec<u8>,
+    peak: f64,
+    sum_squared: f64,
+    lowest_duck: f64,
+    music_duck_active: bool,
+}
+
+fn render_mix_pcm(
+    plan: &OriginalMixPlan,
+    project: &Project,
+    voice: &[u8],
+    music: &[u8],
+    sfx: &[u8],
+    budget: OriginalMixDecodeBudget,
+    range: std::ops::Range<u64>,
+) -> Result<RenderedMixPcm> {
     plan.validate_with_budget(project, budget)?;
     let limit_samples = maximum_samples(budget);
     digest_pcm(voice, &plan.measured_voice, limit_samples)?;
@@ -571,7 +655,7 @@ pub fn render_original_source_mix_with_budget(
         && !plan.voice_envelope.muted
         && !plan.music_envelope.muted
         && plan.duck_attenuation_db > 0.0;
-    let mut out = Vec::with_capacity(plan.sample_frames as usize * 4);
+    let mut out = Vec::with_capacity((range.end - range.start) as usize * 4);
     let mut peak = 0.0_f64;
     let mut sum_squared = 0.0_f64;
     let mut lowest_duck = 1.0_f64;
@@ -597,8 +681,8 @@ pub fn render_original_source_mix_with_budget(
     )
     .map_err(|error| mix_unsupported(error.to_string()))?;
     let mut cut_index = 0usize;
-    for index in 0..plan.sample_frames as usize {
-        let at = index as u64;
+    for at in range {
+        let index = at as usize;
         let voice_index = if let Some(cut) = &cut {
             while cut_index + 1 < cut.spans.len() && cut.spans[cut_index + 1].output_start <= at {
                 cut_index += 1;
@@ -668,39 +752,13 @@ pub fn render_original_source_mix_with_budget(
             out.extend_from_slice(&quantized.to_le_bytes());
         }
     }
-    let rms = (sum_squared / (plan.sample_frames as f64 * 2.0)).sqrt();
-    let level = |x: f64| if x == 0.0 { -120.0 } else { 20.0 * x.log10() };
-    let evidence = OriginalMixEvidence {
-        schema: "motionwright.original-mix-source-pcm/1".into(),
-        source_plan_sha256: canonical_digest(plan)?,
-        rendered_pcm_sha256: hex::encode(Sha256::digest(&out)),
-        language: plan.language.clone(),
-        sample_rate: 48000,
-        channels: 2,
-        frames: plan.sample_frames,
-        measured_pcm_sample_peak_dbfs: level(peak),
-        measured_pcm_rms_dbfs: level(rms),
-        minimum_music_duck_gain: lowest_duck,
-        measured_music_duck_windows: if music_duck_active {
-            plan.voice_windows.len() as u32
-        } else {
-            0
-        },
-        input_source_checks: if music.is_none() {
-            "VOICE_AND_SELECTED_SFX_ALL_SOURCE_PCM_SHA256_VERIFIED"
-        } else if plan.original_sfx.semantic_bus().is_some() {
-            "VOICE_MUSIC_AND_SELECTED_SFX_BUS_ALL_SOURCE_PCM_SHA256_VERIFIED"
-        } else {
-            "ALL_THREE_FULL_PCM_SHA256_VERIFIED"
-        }
-        .into(),
-        rendered_media: "RAW_PCM_S16LE_ONLY".into(),
-        independently_verified_lufs: false,
-        independently_verified_true_peak: false,
-        listening_intelligibility_approved: false,
-        owner_release_approved: false,
-    };
-    Ok((out, evidence))
+    Ok(RenderedMixPcm {
+        pcm: out,
+        peak,
+        sum_squared,
+        lowest_duck,
+        music_duck_active,
+    })
 }
 pub fn write_mix_wav<W: Write>(
     plan: &OriginalMixPlan,
@@ -1015,6 +1073,115 @@ fn prepare_saved_original_mix_inner(
     budget: OriginalMixDecodeBudget,
     semantic_sfx: semantic_bus::SemanticSfxPreparation<'_>,
 ) -> Result<PreparedOriginalMix> {
+    let SampleMixSources {
+        project,
+        plan,
+        voice,
+        music,
+        sfx,
+    } = read_saved_mix_sources(
+        service,
+        project_id,
+        expected,
+        profile_id,
+        budget,
+        semantic_sfx,
+        None,
+    )?;
+    let mut wav_bytes = Vec::new();
+    let evidence = write_mix_wav_with_budget(
+        &plan,
+        &project,
+        &voice,
+        &music,
+        &sfx,
+        &mut wav_bytes,
+        budget,
+    )?;
+    let fingerprint = variant_dependency_fingerprint(&project, profile_id)
+        .map_err(|error| MixError::Unsupported(error.to_string()))?;
+    let result = PreparedOriginalMix {
+        plan,
+        evidence,
+        wav_sha256: hex::encode(Sha256::digest(&wav_bytes)),
+        wav_bytes,
+        audio_inputs_sha256: fingerprint.audio_inputs_sha256,
+        budget,
+    };
+    // The reads and DSP may have overlapped a real edit or generation replacement.
+    let latest = service
+        .project(project_id)
+        .map_err(|_| mix_stale("Saved mix project became unavailable during preparation"))?;
+    result.verify_project(&latest, profile_id)?;
+    Ok(result)
+}
+
+/// Source verification may cover a complete master-capable cut, while DSP and
+/// the returned WAV are restricted to one window. No master evidence is minted.
+pub fn prepare_saved_original_mix_window(
+    service: &StudioService,
+    project_id: Uuid,
+    expected: &RevisionStamp,
+    profile_id: Uuid,
+    window: OriginalMixAuditionWindow,
+) -> Result<Vec<u8>> {
+    let budget = OriginalMixDecodeBudget::FullCut180Seconds;
+    let SampleMixSources {
+        project,
+        plan,
+        voice,
+        music,
+        sfx,
+    } = read_saved_mix_sources(
+        service,
+        project_id,
+        expected,
+        profile_id,
+        budget,
+        semantic_bus::SemanticSfxPreparation::Uncached(budget),
+        Some(window),
+    )?;
+    let range = window.range(plan.sample_frames)?;
+    let rendered = render_mix_pcm(&plan, &project, &voice, &music, &sfx, budget, range)?;
+    let mut wav = Vec::with_capacity(44 + rendered.pcm.len());
+    write_pcm16_wave(&rendered.pcm, &mut wav)?;
+    let latest = service
+        .project(project_id)
+        .map_err(|_| mix_stale("Saved mix project became unavailable during preparation"))?;
+    check_current(
+        latest.stamp() == *expected,
+        "Saved mix source revision or generation changed",
+    )?;
+    plan.validate_with_budget(&latest, budget)?;
+    check_current(
+        variant_dependency_fingerprint(&latest, profile_id)
+            .map_err(|error| mix_unsupported(error.to_string()))?
+            .audio_inputs_sha256
+            == variant_dependency_fingerprint(&project, profile_id)
+                .map_err(|error| mix_unsupported(error.to_string()))?
+                .audio_inputs_sha256,
+        "Saved mix sources changed while preparing the selected window",
+    )?;
+    Ok(wav)
+}
+
+struct SampleMixSources {
+    project: Project,
+    plan: OriginalMixPlan,
+    voice: Vec<u8>,
+    music: Vec<u8>,
+    sfx: Vec<u8>,
+}
+
+fn read_saved_mix_sources(
+    service: &StudioService,
+    project_id: Uuid,
+    expected: &RevisionStamp,
+    profile_id: Uuid,
+    budget: OriginalMixDecodeBudget,
+    semantic_sfx: semantic_bus::SemanticSfxPreparation<'_>,
+    window: Option<OriginalMixAuditionWindow>,
+) -> Result<SampleMixSources> {
     let project = service
         .project(project_id)
         .map_err(|_| mix_stale("Saved mix source project is unavailable"))?;
@@ -1034,6 +1201,12 @@ fn prepare_saved_original_mix_inner(
         recipe.voice_cut_sha256.as_deref(),
     )
     .map_err(|error| mix_unsupported(error.to_string()))?;
+    if let Some(window) = window {
+        window.range(cut.as_ref().map_or_else(
+            || time_to_sample(track.measured_duration),
+            |cut| Ok(cut.output_frames),
+        )?)?;
+    }
     let voice_windows = if recipe.music_asset_id.is_some() || cut.is_some() {
         mix_voice_windows(&project, track.id, cut.as_ref())?
     } else {
@@ -1121,33 +1294,11 @@ fn prepare_saved_original_mix_inner(
         owner_mixing_approval_authenticated: false,
         is_mastered: false,
     };
-    let mut wav_bytes = Vec::new();
-    let evidence = write_mix_wav_with_budget(
-        &plan,
-        &project,
-        &voice.interleaved_s16le,
-        music
-            .as_ref()
-            .map_or(&[], |(_, pcm)| pcm.interleaved_s16le.as_slice()),
-        &sfx_pcm,
-        &mut wav_bytes,
-        budget,
-    )?;
-    let fingerprint = variant_dependency_fingerprint(&project, profile_id)
-        .map_err(|error| MixError::Unsupported(error.to_string()))?;
-    let result = PreparedOriginalMix {
+    Ok(SampleMixSources {
+        project,
         plan,
-        evidence,
-        wav_sha256: hex::encode(Sha256::digest(&wav_bytes)),
-        wav_bytes,
-        audio_inputs_sha256: fingerprint.audio_inputs_sha256,
-        budget,
-    };
-    // All three reads and DSP may have overlapped a real edit or a generation
-    // replacement. Never return an artifact from the stale source snapshot.
-    let latest = service
-        .project(project_id)
-        .map_err(|_| mix_stale("Saved mix project became unavailable during preparation"))?;
-    result.verify_project(&latest, profile_id)?;
-    Ok(result)
+        voice: voice.interleaved_s16le,
+        music: music.map_or_else(Vec::new, |(_, pcm)| pcm.interleaved_s16le),
+        sfx: sfx_pcm,
+    })
 }

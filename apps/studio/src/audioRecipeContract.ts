@@ -301,5 +301,9 @@ export function savedOriginalMixAuditionRequest(project: Project, options: Origi
     sfx_gain_db: saved.sfx_gain_db, duck_attenuation_db: saved.duck_attenuation_db,
     duck_attack_samples: saved.duck_attack_samples, duck_release_samples: saved.duck_release_samples,
     owner_attests_preview_rights: true,
+    ...(options.output_window ? { output_window: {
+      start_frame: options.output_window.start_frame,
+      frame_count: options.output_window.frame_count,
+    } } : {}),
   };
 }
