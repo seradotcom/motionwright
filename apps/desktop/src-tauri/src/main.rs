@@ -2729,6 +2729,15 @@ impl motionwright_native::production::BlenderProductCycleHook for BlenderCycleOw
         // The coordinator retains that original reply and any leave failure.
         self.enter(phase)
     }
+
+    fn admit_source_publication(
+        &mut self,
+        phase: motionwright_native::production::BlenderOriginalPhase,
+    ) -> std::io::Result<()> {
+        self.enter(phase).map_err(|error| {
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, error.message)
+        })
+    }
 }
 
 #[tauri::command]
