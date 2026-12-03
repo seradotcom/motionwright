@@ -4,7 +4,7 @@
  */
 import type {Change, Project} from "./types";
 import {emptyProductionDesign} from "./creativeProduction";
-import {validateCaptureRecord} from "./captureSource";
+import {validateRegisteredCaptureRecord} from "./captureSource";
 import {stageNodeId} from "./productStage";
 
 export interface StageCaptureCard {
@@ -22,7 +22,7 @@ async function check(project:Project,card:StageCaptureCard):Promise<void>{
   const source=project.production_design?.captures?.find(c=>c.id===card.capture_id);
   if(!stage || !source)
     throw new Error("Stage source tile requires an owned ProductStage and registered first-party capture.");
-  validateCaptureRecord(project,source);
+  validateRegisteredCaptureRecord(project,source);
   if(source.source_project_id!==project.id ||
     source.declared_scope!=="first-party-synthetic-fixture-only" ||
     source.origin!=="http://127.0.0.1:1420" ||

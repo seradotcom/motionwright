@@ -167,21 +167,44 @@ test("Two original CAS capture fixtures survive source board authoring, ordered 
     expect(flowScene.nodes.map(node=>node.id)).toEqual(ids);
     expect(flowScene.nodes[5].keyframes.map(key=>key.value)).toEqual([0,0,1]);
 
+    const capturedClaim=flow.brief.claims.find(claim=>claim.id===a.record.claim_id)!;
+    await button(page,"Brief").click();
+    const claims=page.getByRole("region",{name:"Claims and sources",exact:true});
+    await claims.locator(".claim-choice").filter({has:page.getByText(capturedClaim.text,{exact:true})}).click();
+    const claimEditor=claims.locator('.claim-editor[data-claim-id="'+capturedClaim.id+'"]');
+    await expect(claimEditor.getByLabel("Claim source revision",{exact:true})).toHaveValue(String(a.record.source_revision));
+    await claimEditor.getByLabel("Claim source revision",{exact:true}).fill(String(flow.revision));
+    const saveClaim=claimEditor.getByRole("button",{name:"Save claim changes",exact:true});
+    await expect(saveClaim).toBeEnabled();
+    await saveClaim.click();
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+(flow.revision+1));
+    const revised=await service.project(base.id);
+    expect(revised.brief.claims).toEqual(flow.brief.claims.map(claim=>claim.id===capturedClaim.id
+      ? {...claim,source:{kind:"project_revision",revision:flow.revision}} : claim));
+    expect(revised.production_design?.captures).toEqual(flow.production_design?.captures);
+    expect(revised.assets).toEqual(flow.assets);
+
     await service.close();await service.start();await page.reload();
+    await button(page,"Production").click();
+    await button(page,"Capture sources").click();
+    const captureArticle=(record:CaptureSourceRecord)=>page.getByRole("article")
+      .filter({has:page.getByText("PNG sha256:"+record.screenshot_sha256,{exact:true})});
+    await expect(captureArticle(a.record).getByText("Historical source · claim changed",{exact:true})).toBeVisible();
+    await expect(captureArticle(b.record).getByText("Source declaration / human review required",{exact:true})).toBeVisible();
     editor=await openBoard(page,sceneId);
     await expect(editor.getByLabel("Board capture 1",{exact:true})).toHaveValue(a.record.id);
     await expect(editor.getByLabel("Source board mode",{exact:true})).toHaveValue("product_flow_bridge");
     await expectOriginalImages(page,[a.record,b.record]);
-    expect(await service.project(base.id)).toEqual(flow);
+    expect(await service.project(base.id)).toEqual(revised);
     await expect(editor.getByRole("button",{name:"Remove board and generated slots",exact:true})).toBeEnabled();
     await editor.getByRole("button",{name:"Remove board and generated slots",exact:true}).click();
-    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+(flow.revision+1));
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+(revised.revision+1));
     const final=await service.project(base.id);
     expect(final.scenes.find(item=>item.id===sceneId)?.nodes).toEqual([]);
     expect(final.production_design?.captures).toEqual(base.production_design?.captures);
-    expect(final.assets).toEqual(base.assets);expect(final.brief.claims).toEqual(base.brief.claims);
+    expect(final.assets).toEqual(base.assets);expect(final.brief.claims).toEqual(revised.brief.claims);
     expect(final.scenes.filter(item=>item.id!==sceneId)).toEqual(base.scenes.filter(item=>item.id!==sceneId));
-    expect((await service.history(base.id,base.revision,8)).map(event=>event.change.type)).toEqual(["upsert_capture_board","upsert_capture_board","remove_capture_board"]);
+    expect((await service.history(base.id,base.revision,8)).map(event=>event.change.type)).toEqual(["upsert_capture_board","upsert_capture_board","update_claim","remove_capture_board"]);
     const closure=await service.finalizeClosedStore(info.outputPath("closed-store"),final,[],[async()=>{await page.close();}]);
     finalized=true;expect(closure.oracle?.project).toEqual(final);expect(service.lifecycleTaints).toEqual([]);
   }finally{

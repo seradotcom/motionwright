@@ -49,6 +49,9 @@ pub struct ProductionDesign {
     /// Append-only source records, not certified screenshots or client evidence.
     #[serde(default)]
     pub captures: Vec<CaptureSourceRecord>,
+    /// Claim payload at capture admission, keyed by immutable capture ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub capture_claim_bindings: BTreeMap<Uuid, Claim>,
     /// Explicit first-party synthetic source tiles inside original editable
     /// ProductStage cards. No asset URI/code is stored or executed here.
     #[serde(default)]

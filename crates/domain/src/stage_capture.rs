@@ -45,7 +45,7 @@ impl StageCaptureCard {
                         .into(),
                 )
             })?;
-        capture.validate(project)?;
+        capture.retained_claim(project)?;
         if capture.source_project_id != project.id
             || capture.declared_scope != "first-party-synthetic-fixture-only"
             || capture.origin != "http://127.0.0.1:1420"

@@ -91,6 +91,33 @@ pub struct CaptureSourceRecord {
 }
 impl CaptureSourceRecord {
     pub fn validate(&self, project: &Project) -> Result<()> {
+        let claim = project
+            .brief
+            .all_claims()
+            .find(|claim| claim.id == self.claim_id);
+        self.validate_with_claim(project, claim)
+    }
+
+    /// Resolves a stored capture's authored source without treating a newer claim
+    /// revision as evidence for the original. Registration must validate the
+    /// active claim independently.
+    pub fn retained_claim<'a>(&self, project: &'a Project) -> Result<&'a Claim> {
+        let current = project
+            .brief
+            .all_claims()
+            .find(|claim| claim.id == self.claim_id)
+            .ok_or_else(|| DomainError::Invalid("Capture claim identity is missing".into()))?;
+        let original = project
+            .production_design
+            .capture_claim_bindings
+            .get(&self.id)
+            .unwrap_or(current);
+        original.validate()?;
+        self.validate_with_claim(project, Some(original))?;
+        Ok(original)
+    }
+
+    fn validate_with_claim(&self, project: &Project, claim: Option<&Claim>) -> Result<()> {
         if self.schema != CAPTURE_RECORD_SCHEMA
             || self.source_project_id != project.id
             || self.source_revision == 0
@@ -151,16 +178,17 @@ impl CaptureSourceRecord {
                 "Capture requires independently imported content-addressed PNG and JSON evidence assets".into(),
             ));
         }
-        if !project.brief.all_claims().any(|claim| {
-            claim.id == self.claim_id
-                && claim.context == "synthetic-first-party-capture-validation"
-                && matches!(claim.source.as_ref(), Some(SourceReference::ProjectRevision { revision }) if *revision == self.source_revision)
-        }) {
+        if !claim.is_some_and(|claim| self.matches_claim_source(claim)) {
             return Err(DomainError::Invalid(
                 "Capture must reference an existing first-party project-revision claim".into(),
             ));
         }
         Ok(())
+    }
+    fn matches_claim_source(&self, claim: &Claim) -> bool {
+        claim.id == self.claim_id
+            && claim.context == "synthetic-first-party-capture-validation"
+            && matches!(claim.source.as_ref(), Some(SourceReference::ProjectRevision { revision }) if *revision == self.source_revision)
     }
 }
 impl Project {
@@ -177,27 +205,36 @@ impl Project {
                 "Capture evidence collection full or duplicate append-only identity".into(),
             ));
         }
-        if !self
+        let claim = self
             .brief
             .claims
             .iter()
-            .any(|claim| claim.id == record.claim_id)
-        {
-            return Err(DomainError::Invalid(
-                "New capture requires an active claim".into(),
-            ));
-        }
-        record.validate(self)?;
+            .find(|claim| claim.id == record.claim_id)
+            .ok_or_else(|| DomainError::Invalid("New capture requires an active claim".into()))?;
+        record.validate_with_claim(self, Some(claim))?;
         if record.source_generation != self.generation {
             return Err(DomainError::Invalid(
                 "new capture source must match the current project generation".into(),
             ));
         }
+        self.production_design
+            .capture_claim_bindings
+            .insert(record.id, claim.clone());
         self.production_design.captures.push(record.clone());
         Ok(())
     }
 }
 impl ProductionDesign {
+    pub(crate) fn retain_capture_claim_preimage(&mut self, claim: &Claim) {
+        for record in &self.captures {
+            if record.matches_claim_source(claim) {
+                self.capture_claim_bindings
+                    .entry(record.id)
+                    .or_insert_with(|| claim.clone());
+            }
+        }
+    }
+
     pub(crate) fn validate_capture_sources(&self, project: &Project) -> Result<()> {
         if self.captures.len() > 32 {
             return Err(DomainError::Invalid(
@@ -211,7 +248,16 @@ impl ProductionDesign {
                     "Duplicate capture provenance identity".into(),
                 ));
             }
-            record.validate(project)?;
+            record.retained_claim(project)?;
+        }
+        if self
+            .capture_claim_bindings
+            .keys()
+            .any(|id| !ids.contains(id))
+        {
+            return Err(DomainError::Invalid(
+                "Capture claim binding has no capture".into(),
+            ));
         }
         Ok(())
     }

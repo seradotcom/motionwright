@@ -255,6 +255,88 @@ fn forged_foreign_sources_claims_revisions_and_sensitive_state_fail_closed() {
 }
 
 #[test]
+fn current_claim_can_move_to_a_new_revision_without_rewriting_its_capture() {
+    let (mut p, record) = prepare();
+    p.apply_change(&Change::RegisterCaptureSource {
+        record: record.clone(),
+    })
+    .unwrap();
+    let original_claim = p.brief.claims[0].clone();
+    assert_eq!(
+        p.production_design.capture_claim_bindings[&record.id],
+        original_claim
+    );
+    // A legacy snapshot without this binding still accepts the existing capture
+    // and captures the exact prior claim before changing its current source.
+    p.production_design.capture_claim_bindings.clear();
+    let expected = ClaimEditableFields::from(&original_claim);
+    // Store advances the head after persisting the capture change.
+    p.revision += 1;
+    let next_source_revision = p.revision;
+    p.apply_change(&Change::UpdateClaim {
+        claim_id: record.claim_id,
+        expected: expected.clone(),
+        replacement: ClaimEditableFields {
+            source: Some(SourceReference::ProjectRevision {
+                revision: next_source_revision,
+            }),
+            source_revision: Some(format!("fixture-{next_source_revision}")),
+            ..expected
+        },
+    })
+    .unwrap();
+    assert_eq!(p.brief.claims[0].id, original_claim.id);
+    assert_eq!(p.production_design.captures, vec![record.clone()]);
+    assert_eq!(
+        p.production_design.capture_claim_bindings[&record.id],
+        original_claim
+    );
+    let restored: Project = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+    restored.validate().unwrap();
+    assert_eq!(restored.production_design.captures, vec![record.clone()]);
+    let mut tampered = restored.clone();
+    tampered
+        .production_design
+        .capture_claim_bindings
+        .get_mut(&record.id)
+        .unwrap()
+        .source = Some(SourceReference::ProjectRevision {
+        revision: next_source_revision,
+    });
+    assert!(tampered.validate().is_err());
+
+    let mut fresh = restored;
+    let new_record_id = Uuid::new_v4();
+    assert!(
+        fresh
+            .apply_change(&Change::RegisterCaptureSource {
+                record: CaptureSourceRecord {
+                    id: new_record_id,
+                    ..record.clone()
+                },
+            })
+            .is_err()
+    );
+    fresh
+        .apply_change(&Change::RegisterCaptureSource {
+            record: CaptureSourceRecord {
+                id: new_record_id,
+                source_revision: next_source_revision,
+                ..record.clone()
+            },
+        })
+        .unwrap();
+    assert_eq!(
+        fresh.production_design.capture_claim_bindings[&record.id],
+        original_claim
+    );
+    assert_eq!(
+        fresh.production_design.capture_claim_bindings[&new_record_id],
+        fresh.brief.claims[0]
+    );
+}
+
+#[test]
 fn capture_source_generation_must_match_current_owner_at_registration_only() {
     let (mut p, mut record) = prepare();
     record.source_generation = Uuid::nil();

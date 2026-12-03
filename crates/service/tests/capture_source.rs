@@ -2,7 +2,8 @@
 //! provenance. The PNG and JSON are ingested as actual content-addressed blobs;
 //! we do NOT claim this fixture is a third-party capture or human-approved.
 use motionwright_domain::{
-    CAPTURE_RECORD_SCHEMA, CaptureMask, CaptureSourceRecord, Change, Project, SourceReference,
+    CAPTURE_RECORD_SCHEMA, CaptureMask, CaptureSourceRecord, Change, ClaimEditableFields, Project,
+    SourceReference,
 };
 use motionwright_service::StudioService;
 use std::fs;
@@ -219,6 +220,101 @@ fn registered_first_party_capture_survives_durable_reopen_and_prevents_asset_del
     let opened = StudioService::open(&db).unwrap();
     assert_eq!(opened.project(p.id).unwrap(), result.project);
 }
+#[test]
+fn registered_capture_reopens_exact_bytes_after_claim_source_changes() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("capture-claim-edit.sqlite3");
+    let service = StudioService::open(&db).unwrap();
+    let (initial, capture) = prepare(&service, folder.path());
+    let registered = apply(
+        &service,
+        &initial,
+        "register-historical-capture",
+        Change::RegisterCaptureSource {
+            record: capture.clone(),
+        },
+    );
+    let original_claim = registered.brief.claims[0].clone();
+    let original_png = service
+        .registered_capture_png(
+            registered.id,
+            &registered.stamp(),
+            capture.id,
+            &capture.screenshot_sha256,
+        )
+        .unwrap();
+    let prior_claim = ClaimEditableFields::from(&original_claim);
+    let updated = apply(
+        &service,
+        &registered,
+        "update-first-party-source",
+        Change::UpdateClaim {
+            claim_id: capture.claim_id,
+            expected: prior_claim.clone(),
+            replacement: ClaimEditableFields {
+                text: "A later project revision has new source review pending".into(),
+                source: Some(SourceReference::ProjectRevision {
+                    revision: registered.revision,
+                }),
+                source_revision: Some("synthetic-later-source".into()),
+                ..prior_claim
+            },
+        },
+    );
+    assert_eq!(updated.brief.claims[0].id, capture.claim_id);
+    assert_eq!(updated.production_design.captures, vec![capture.clone()]);
+    assert_eq!(
+        updated.production_design.capture_claim_bindings[&capture.id],
+        original_claim
+    );
+    let history = service.history(updated.id, 0, 100).unwrap();
+
+    // Re-labeling the earlier CAS assets as a new capture cannot admit them
+    // for the new source, even with an otherwise valid current claim.
+    let old_assets_as_new_capture = CaptureSourceRecord {
+        id: Uuid::new_v4(),
+        source_revision: registered.revision,
+        ..capture.clone()
+    };
+    assert!(
+        service
+            .apply(
+                updated.id,
+                &updated.stamp(),
+                "reuse-earlier-capture-cas",
+                &Change::RegisterCaptureSource {
+                    record: old_assets_as_new_capture
+                }
+            )
+            .is_err()
+    );
+    drop(service);
+    let reopened = StudioService::open(&db).unwrap();
+    assert_eq!(reopened.project(updated.id).unwrap(), updated);
+    assert_eq!(
+        reopened
+            .registered_capture_png(
+                updated.id,
+                &updated.stamp(),
+                capture.id,
+                &capture.screenshot_sha256
+            )
+            .unwrap(),
+        original_png,
+    );
+    assert!(
+        reopened
+            .registered_capture_png(
+                updated.id,
+                &registered.stamp(),
+                capture.id,
+                &capture.screenshot_sha256
+            )
+            .is_err()
+    );
+    assert_eq!(reopened.history(updated.id, 0, 100).unwrap(), history);
+}
+
 #[test]
 fn forged_and_stale_source_receipts_do_not_mutate_sqlite_history() {
     let folder = tempfile::tempdir().unwrap();
