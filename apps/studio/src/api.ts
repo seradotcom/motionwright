@@ -798,11 +798,14 @@ export async function chooseBundleExportDestination(
 export async function exportProjectBundle(
   project: Project,
   destination: string,
+  beforeDispatch: NativeDeliveryDispatchCheck,
 ): Promise<PortableBundleExport> {
   if (!isTauri()) {
     throw new Error("Portable project bundles require the Motionwright desktop runtime.");
   }
+  beforeDispatch();
   const grant = await issueEffectGrant("deliver_local", project, destination);
+  beforeDispatch();
   return invoke<PortableBundleExport>("export_project_bundle", {
     request: {
       project_id: project.id,

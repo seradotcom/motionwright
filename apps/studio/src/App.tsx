@@ -1468,8 +1468,10 @@ function DeliverView({
   const exportBundle = (source: HTMLButtonElement) => {
     const path = exportPath.trim();
     if (!path || portableReport.blocking.length > 0) return;
-    return runExportAction("export", source, async () => {
-      const result = await exportProjectBundle(project, path);
+    return runExportAction("export", source, async isCurrent => {
+      const result = await exportProjectBundle(project, path, () => {
+        if (!isCurrent()) throw new Error("The project or delivery view changed. Choose the export destination again.");
+      });
       assertPortableExportReceipt(portableReport, result);
       return { kind: "success", title: portableExportCopy.exported,
         summary: "Saved r" + portableReport.revision + " with " + result.blob_count +
