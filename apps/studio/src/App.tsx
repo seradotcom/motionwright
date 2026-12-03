@@ -23,6 +23,7 @@ import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
 import { graphReviewAnchor, graphSame, type SemanticGraphChange } from "./semanticGraph";
 import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./semanticGraphService";
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
+import { readProgramGuides, rememberProgramGuides, ProgramFullscreen, ProgramGuideOptions, ProgramPictureGuides, ProgramScrub, type ProgramGuides } from "./ProgramViewTools";
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
@@ -485,6 +486,7 @@ export function PreviewSurface({
   onPauseEditorial,
   editorialPlaying,
   editorialPlayback,
+  programSeek,
   desktopMode = false,
   windowEditors,
   onWindowEditors,
@@ -519,6 +521,8 @@ export function PreviewSurface({
   onPauseEditorial: () => void;
   editorialPlaying: boolean;
   editorialPlayback?: { togglePlayback: () => void; stepFrame: (direction: -1 | 1) => void };
+  programSeek?: { end: ReturnType<typeof projectTimelineEnd>; seek: (time: number, at: RationalTime | null) => void;
+    preview: (time: number, at: RationalTime | null) => void };
   desktopMode?: boolean;
   windowEditors?: NativeWindowEditors;
   onWindowEditors?: UpdateNativeWindowEditors;
@@ -536,10 +540,22 @@ export function PreviewSurface({
   onOpenChangeFiles?: (launcher: HTMLButtonElement) => void;
 }) {
   const sourceLauncher = useRef<HTMLButtonElement>(null);
+  const programPicture = useRef<HTMLDivElement>(null);
+  const programStage = useRef<HTMLDivElement>(null);
+  const [guides, setGuides] = useState(readProgramGuides);
+  const changeGuides = (next: ProgramGuides) => {
+    setGuides(next);
+    rememberProgramGuides(next);
+  };
   const previewPane = useRef<HTMLElement>(null);
   const shortViewport = useCompactLayout("(max-width: 430px) and (max-height: 650px)");
   const metadataId = useId();
   const sourceActionsId = useId();
+  const qualityHintId = useId();
+  const nativeWindowDetails = useRef<HTMLDetailsElement>(null);
+  const nativeQuality = useRef<HTMLSelectElement>(null);
+  const qualityOrigin = useRef<{ opener: HTMLButtonElement; closeDetails: boolean; closeCompactDetails: boolean } | null>(null);
+  const [qualityFocusRequested, setQualityFocusRequested] = useState(false);
   const detailsButton = useRef<HTMLButtonElement>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const pictureScene = sceneAtTimelineTime(project, playhead, undefined, exactPlayhead);
@@ -561,6 +577,20 @@ export function PreviewSurface({
   }
   const windowEditor = windowEditors?.[windowDraftKey] ?? { startRaw: defaultBounds.start, endRaw: defaultBounds.end, receipt: null, pending: null, error: null };
   const windowScale = windowEditor.renderScale ?? "full";
+  const qualityOptions = useMemo(() => ([
+    ["full", "Full raster"],
+    ["half", "Half raster (50%)"],
+    ["quarter", "Quarter raster (25%)"],
+  ] as const).map(([scale, label]) => {
+    if (!profile) return { scale, label, dimensions: null, unavailable: false };
+    try {
+      const raster = nativeWindowRaster(profile, scale) ?? profile;
+      return { scale, label, dimensions: raster.width + " × " + raster.height, unavailable: false };
+    } catch {
+      return { scale, label, dimensions: null, unavailable: true };
+    }
+  }), [profile]);
+  const selectedQuality = qualityOptions.find(option => option.scale === windowScale);
   if (scene && profile && !windowInputIssue) {
     try {
       nativeWindowRaster(profile, windowScale);
@@ -735,6 +765,22 @@ export function PreviewSurface({
     && !showingAv && !reviewFraming && !recovery.frame && !recovery.error
     && !onReturnToJobs && !onReturnToDependencies && !onReturnToReview && !onReturnToFilmTiming;
   const detailsHidden = compactProgram && !detailsOpen;
+  const openWindowQuality = (opener: HTMLButtonElement) => {
+    if (!nativeWindowDetails.current) return;
+    qualityOrigin.current = { opener, closeDetails: !nativeWindowDetails.current.open, closeCompactDetails: detailsHidden };
+    if (detailsHidden) setDetailsOpen(true);
+    setQualityFocusRequested(true);
+  };
+  useLayoutEffect(() => {
+    if (!qualityFocusRequested || detailsHidden) return;
+    const disclosure = nativeWindowDetails.current;
+    if (disclosure) {
+      disclosure.open = true;
+      const target = nativeQuality.current?.disabled ? disclosure.querySelector("summary") : nativeQuality.current;
+      target?.focus();
+    }
+    setQualityFocusRequested(false);
+  }, [detailsHidden, qualityFocusRequested]);
   useLayoutEffect(() => {
     if (!restoringNativeSources) return;
     if (detailsHidden) {
@@ -805,6 +851,9 @@ export function PreviewSurface({
               {compactProgram ? <FileText size={16} aria-hidden="true" /> : "Change files"}
             </button>
           </div>}
+          {programSeek && <ProgramGuideOptions guides={guides} onChange={changeGuides}
+            quality={desktopMode && onWindowEditors && scene && profile && selectedQuality
+              ? { summary: selectedQuality.dimensions ?? selectedQuality.label, open: openWindowQuality } : undefined} />}
           {compactProgram && <button type="button" className="button compact program-details-toggle" ref={detailsButton}
             aria-label="Program details" title="Program details" aria-expanded={detailsOpen}
             aria-controls={metadataId + " " + sourceActionsId} onClick={() => setDetailsOpen(open => !open)}>
@@ -871,7 +920,20 @@ export function PreviewSurface({
           {showingWindow ? "Show design" : "Show window frames"}
         </button>}
         {!editorialPlayback && <div className="timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>}
-        {onWindowEditors && <details style={{ flex: "1 1 100%", minWidth: 0, paddingBottom: 6 }}>
+        {onWindowEditors && <details ref={nativeWindowDetails} style={{ flex: "1 1 100%", minWidth: 0, paddingBottom: 6 }}
+          onKeyDown={event => {
+            const origin = qualityOrigin.current;
+            if (event.defaultPrevented || event.key !== "Escape" || !origin ||
+                (event.target !== nativeQuality.current && event.target !== nativeWindowDetails.current?.querySelector("summary"))) return;
+            event.preventDefault();
+            event.stopPropagation();
+            qualityOrigin.current = null;
+            if (origin.closeDetails) event.currentTarget.open = false;
+            if (origin.closeCompactDetails) setDetailsOpen(false);
+            if (origin.opener.isConnected) origin.opener.focus({ preventScroll: true });
+            else previewPane.current?.focus({ preventScroll: true });
+          }}
+          onToggle={event => { if (!event.currentTarget.open) qualityOrigin.current = null; }}>
           <summary>Native window preview</summary>
           <div role="region" aria-label="Native window controls" style={{ display: "grid", gap: 6, minWidth: 0, overflowWrap: "anywhere", paddingTop: 7 }}>
             <p style={{ margin: 0 }}>Preview a selected range from the saved source scene. This capture remains preview-only.</p>
@@ -887,12 +949,14 @@ export function PreviewSurface({
                   onChange={event => { const raw = event.target.value; updateWindow(windowDraftKey, windowEditor, value => ({ ...value, endRaw: raw, error: null })); }} />
               </label>
               <label style={{ display: "grid", gap: 3, minWidth: 0 }}>Native preview resolution
-                <select aria-label="Native preview resolution" value={windowScale} disabled={anyWindowPending}
-                  onChange={event => { const scale = event.target.value as import("./types").NativeWindowScale;
-                    updateWindow(windowDraftKey, windowEditor, value => ({ ...value, renderScale: scale, error: null })); }}>
-                  <option value="full">Full raster</option>
-                  <option value="half">Half raster (50%)</option>
-                  <option value="quarter">Quarter raster (25%)</option>
+                <select ref={nativeQuality} aria-label="Native preview resolution" aria-describedby={qualityHintId}
+                  value={windowScale} disabled={anyWindowPending}
+                  onChange={event => {
+                    const choice = qualityOptions.find(option => option.scale === event.target.value && !option.unavailable);
+                    if (choice) updateWindow(windowDraftKey, windowEditor, value => ({ ...value, renderScale: choice.scale, error: null }));
+                  }}>
+                  {qualityOptions.map(({ scale, label, dimensions, unavailable }) =>
+                    <option key={scale} value={scale} disabled={unavailable}>{label}{dimensions ? " (" + dimensions + ")" : unavailable ? " (unavailable)" : ""}</option>)}
                 </select>
               </label>
               <button type="button" className="button compact" disabled={!desktopMode || !scene || !profile || !windowRange || !windowOptions
@@ -903,11 +967,11 @@ export function PreviewSurface({
               <button type="button" className="button compact" onClick={() => onInspectRender()}>Inspect saved Film</button>
               {onInspectWindow && <button type="button" className="button compact" onClick={onInspectWindow}>Inspect original jobs</button>}
             </div>
+            <p id={qualityHintId} className="production-help" style={{ margin: 0 }}>Choose the resolution for your next preview capture.</p>
             {!desktopMode && <p role="status" style={{ margin: 0 }}>Native window capture requires the installed desktop runtime.</p>}
             {windowInputIssue && <p role="status" style={{ margin: 0 }}>{windowInputIssue}</p>}
             {cutRange && windowRange && <p style={{ margin: 0 }} aria-label="Selected native window coordinates">
-              Source frames {windowRange.start} to {windowRange.end} (end excluded); selected cut {formatTime(seconds(cutRange.start), rate, mode)} to {formatTime(seconds(cutRange.end), rate, mode)}.
-              {profile && windowScale !== "full" && <span> Native preview raster {profile.width / (windowScale === "half" ? 2 : 4)} x {profile.height / (windowScale === "half" ? 2 : 4)}. Saved delivery resolution unchanged.</span>}
+              Source frames {windowRange.start} to {windowRange.end} (end excluded). Cut {formatTime(seconds(cutRange.start), rate, mode)} to {formatTime(seconds(cutRange.end), rate, mode)}.
             </p>}
             {anyWindowPending && <p role="status" style={{ margin: 0 }}>Waiting for the original window request. No native request will be retried.</p>}
             {(windowCopyIssue || (unresolvedWindows.length > 0 && !anyWindowPending)) && <p role="alert" style={{ margin: 0 }}>
@@ -939,15 +1003,16 @@ export function PreviewSurface({
         </div>
       </div>
       {reviewFraming}
-      <div className="preview-stage">
-        <div className={"safe-frame" + (hasPicture ? "" : " no-picture")}>
+      <div className="preview-stage" ref={programStage}
+        data-program-rulers={Boolean(programSeek && hasPicture && guides.rulers) || undefined}>
+        <div ref={programPicture} className={"safe-frame" + (hasPicture ? "" : " no-picture")} data-program-guides={Boolean(programSeek) || undefined}>
           {hasPicture && displayScene && (
             <>
               {hasProgramDesign && !showingNative && !showingWindow && !showingAv && !showingHistorical &&
                 <ProgramDesignStudy project={project} scene={displayScene} time={relative} profile={profile}/>}
-              <div className="preview-progress" aria-hidden="true">
+              {!programSeek && <div className="preview-progress" aria-hidden="true">
                 <span style={{ width: `${Math.max(4, (relative / Math.max(seconds(displayScene.duration), 1)) * 100)}%` }} />
-              </div>
+              </div>}
             </>
           )}
           {!hasPicture && (
@@ -1019,11 +1084,16 @@ export function PreviewSurface({
             />
           )}
         </div>
+        {programSeek && hasPicture && (guides.grid || guides.rulers || guides.safeZone !== "off") &&
+          <ProgramPictureGuides picture={programPicture} stage={programStage} guide={guides} />}
       </div>
       <footer className="preview-footer">
-        {editorialPlayback && <div className="program-playback">
+        {editorialPlayback && <div className="program-playback" data-program-scrub={Boolean(programSeek) || undefined}>
           <div className="timecode" role="timer" aria-label="Program timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>
           <EditorPlaybackControls playing={editorialPlaying} {...editorialPlayback} inProgram />
+          {programSeek && <ProgramScrub at={exactPlayhead} playhead={playhead} rate={rate} mode={mode}
+            end={programSeek.end} onSeek={programSeek.seek} onPreview={programSeek.preview} />}
+          {programSeek && <ProgramFullscreen stage={programStage} available={hasPicture} />}
         </div>}
         {!compactProgram && programContext}
       </footer>
@@ -4877,6 +4947,7 @@ export default function App() {
           onPauseEditorial={() => setPlaying(false)}
           editorialPlaying={playing} desktopMode={boot.native_sdk.mode === "tauri"}
           editorialPlayback={{ togglePlayback: () => setPlaying(current => !current), stepFrame }}
+          programSeek={{ end: editorialEnd, seek: seekOnCanvas, preview: previewTimelinePlayhead }}
           windowEditors={nativeWindowEditors} onWindowEditors={setNativeWindowEditors}
           onInspectWindow={() => setWorkspace("Jobs")}
           onReturnToReview={returnToReview} reviewFraming={reviewFraming}

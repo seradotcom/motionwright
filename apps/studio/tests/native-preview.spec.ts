@@ -580,7 +580,9 @@ test("Window PNG opt-in keeps source, reordered cut and local indices distinct w
   // The clock oracle below deliberately narrows the valid original default.
   await startInput.fill("1");
   await endInput.fill("3");
-  await expect(page.getByLabel("Selected native window coordinates")).toContainText("Source frames 1 to 3 (end excluded); selected cut");
+  const coordinates = page.getByLabel("Selected native window coordinates");
+  await expect(coordinates).toContainText("Source frames 1 to 3 (end excluded)");
+  await expect(coordinates).toContainText("00:09:01 to 00:09:03");
   const layout = await page.getByRole("region", { name: "Native window controls", exact: true }).evaluate(element => {
     const bounds = element.getBoundingClientRect();
     return {
@@ -792,7 +794,20 @@ test("reduced native window selection uses provider raster identity without chan
   const revision=await prepareWindowThroughUi(page,boot);
   const profile=boot.project.deliverables[0];
   const scale=page.getByLabel("Native preview resolution",{exact:true});
+  const program = page.getByRole("region", { name: "Program preview", exact: true });
+  const options = program.getByRole("button", { name: "Program view options", exact: true });
+  await options.press("Enter");
+  const quality = program.getByRole("button", { name: /^Native preview quality/ });
+  await expect(quality).toContainText(profile.width + " × " + profile.height);
+  await quality.press("Enter");
+  await expect(scale).toBeFocused();
+  const grants = await nativeWindowTrace(page, "issue_effect_grant");
   await scale.selectOption("half");
+  await expect(scale.locator("option:checked")).toContainText(profile.width / 2 + " × " + profile.height / 2);
+  await scale.press("Escape");
+  await expect(options).toBeFocused();
+  expect(await nativeWindowTrace(page, "issue_effect_grant")).toEqual(grants);
+  await expect(page.locator(".revision-chip")).toHaveText("r" + revision);
   await page.getByLabel("Source window start frame",{exact:true}).fill("0");
   await page.getByLabel("Source window end frame (exclusive)",{exact:true}).fill("2");
   expect(await nativeWindowTrace(page,"render_motion_canvas_window")).toEqual([]);

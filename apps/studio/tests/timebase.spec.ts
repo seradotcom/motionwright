@@ -39,6 +39,57 @@ test("compact Program shows the complete frame and transport beside the first ti
   await expect(details).toBeFocused();
   await expect(details).toHaveAttribute("aria-expanded", "false");
   await expect(frame).toBeInViewport({ ratio: 1 });
+
+  const revision = page.locator(".command-bar .revision-chip");
+  const revisionBefore = await revision.innerText();
+  const scrub = program.getByRole("slider", { name: "Seek in Program", exact: true });
+  await expect(scrub).toBeInViewport({ ratio: 1 });
+  await scrub.press("Home");
+  await scrub.press("ArrowRight");
+  await expect(scrub).toHaveAttribute("aria-valuetext", "00:00:01");
+  await expect(timeline.locator(".timeline-header .timecode")).toHaveText("00:00:01");
+
+  const fullscreen = program.getByRole("button", { name: "Full screen Program", exact: true });
+  await expect(fullscreen).toBeInViewport({ ratio: 1 });
+  await fullscreen.click();
+  const exitFullScreen = program.getByRole("button", { name: "Exit full screen", exact: true });
+  await expect(exitFullScreen).toBeFocused();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.className)).toBe("preview-stage");
+  await exitFullScreen.press("Enter");
+  await expect(fullscreen).toBeFocused();
+  await expect(scrub).toHaveAttribute("aria-valuetext", "00:00:01");
+
+  const options = program.getByRole("button", { name: "Program view options", exact: true });
+  await options.press("Enter");
+  const menu = program.locator(".program-view-menu");
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await program.getByLabel("Grid", { exact: true }).check();
+  await program.getByLabel("Rulers", { exact: true }).check();
+  await program.getByRole("combobox", { name: "Safe zone", exact: true }).selectOption("title");
+  const guides = program.locator(".program-picture-guides");
+  await expect(guides).toBeVisible();
+  await expect(guides).toHaveAttribute("data-grid", "true");
+  await expect(guides).toHaveAttribute("data-safe-zone", "title");
+  const guideBox = (await guides.boundingBox())!;
+  expect(guideBox.width / guideBox.height).toBeCloseTo(16 / 9, 2);
+  const rulerX = guides.locator(".program-guide-ruler-x");
+  const rulerY = guides.locator(".program-guide-ruler-y");
+  await expect(rulerX).toBeInViewport({ ratio: 1 });
+  await expect(rulerY).toBeInViewport({ ratio: 1 });
+  const top = (await rulerX.boundingBox())!;
+  const left = (await rulerY.boundingBox())!;
+  expect(top.width).toBeCloseTo(guideBox.width, 0);
+  expect(top.y + top.height).toBeLessThan(guideBox.y);
+  expect(left.height).toBeCloseTo(guideBox.height, 0);
+  expect(left.x + left.width).toBeLessThan(guideBox.x);
+  await program.getByRole("combobox", { name: "Safe zone", exact: true }).press("Escape");
+  await expect(options).toBeFocused();
+  await expect(menu).toBeHidden();
+  await expect(revision).toHaveText(revisionBefore);
+  await page.screenshot({ path: info.outputPath("studio-program-guides-320.png") });
+  await page.reload();
+  await expect(guides).toHaveAttribute("data-safe-zone", "title");
+  await expect(guides).toHaveAttribute("data-grid", "true");
 });
 
 test("the design preview follows elapsed time when a playback update is delayed", async ({ page }) => {
