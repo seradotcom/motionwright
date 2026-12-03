@@ -64,8 +64,8 @@ CAS_INDEXES = {
 # Source and SQLite declarations for Storage schema six.
 BUDGET_SOURCE_PATH = 'crates/storage/src/root_operation_budget.rs'
 # Reviewed exact current Storage v6 module source; drift must fail closed.
-BUDGET_SOURCE_GIT_BYTES = 33795
-BUDGET_SOURCE_GIT_SHA256 = 'd0d0d8fd99c6de65c8a98326bd2ff3eb8feba63ad378077bb632edf47458aa17'
+BUDGET_SOURCE_GIT_BYTES = 35330
+BUDGET_SOURCE_GIT_SHA256 = '0df8a166f2a2f08f1a5c32c2104ab09aebcd64aa8b2e7f66bd198081d847e6fe'
 BUDGET_OBJECTS = {'production_operation_debit_budget_gate': ('trigger',
                                             'production_operation_debits',
                                             'CREATE TRIGGER '
