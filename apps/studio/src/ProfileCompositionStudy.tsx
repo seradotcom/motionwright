@@ -33,7 +33,7 @@ export default function ProfileCompositionStudy({ project, scene, profile, time,
       <p className="production-help">{profile.name} · {profile.width} × {profile.height} · {profile.framing_strategy === "replan" ? "Replan" : "Crop"}{grid ? " · " + grid.columns + " columns × " + grid.rows + " rows" : ""}</p>
       <div className="production-preview-mat" style={{ height: 320, flex: "none", padding: 8 }}>
         <CompositionStudy nodes={sampled.nodes} width={profile.width} height={profile.height} time={0}
-          background={canvasBackground(project.visual_language.palette)} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={resolvedProfileTextOverrides(sampled.nodes,profile)} label={label}/>
+          background={canvasBackground(project.visual_language.palette)} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={resolvedProfileTextOverrides(sampled.nodes,profile)} responsiveTextLayout label={label}/>
       </div>
       {!!project.visual_language.layout_tokens?.length && <details className="production-help">
         <summary>Saved layout tokens · v{project.visual_language.version}</summary>

@@ -1,13 +1,14 @@
 import type { CanvasTextRun } from "./types";
 
-export function parseCanvasTextRuns(value: unknown): CanvasTextRun[] {
+export function parseCanvasTextRuns(value: unknown, allowLayoutBreaks = false): CanvasTextRun[] {
   if (!Array.isArray(value) || value.length > 32) throw new Error("Use up to 32 inline text runs.");
   let bytes = 0;
+  const forbiddenControls = allowLayoutBreaks ? /[\x00-\x09\x0b-\x1f\x7f-\x9f]/ : /[\x00-\x1f\x7f-\x9f]/;
   const encoder = new TextEncoder(), decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   for (const run of value) {
     if (!run || typeof run !== "object" || Object.keys(run).length !== 3 ||
       !Object.hasOwn(run, "text") || !Object.hasOwn(run, "weight") || !Object.hasOwn(run, "color") ||
-      typeof run.text !== "string" || run.text.length === 0 || /[\x00-\x1f\x7f-\x9f]/.test(run.text) ||
+      typeof run.text !== "string" || run.text.length === 0 || forbiddenControls.test(run.text) ||
       (run.weight !== null && ![400, 500, 600, 700].includes(run.weight)) ||
       (run.color !== null && (typeof run.color !== "string" || !/^#[0-9a-f]{6}$/i.test(run.color))))
       throw new Error("Use single-line text, a pinned weight and an RGB hex color for each run.");
@@ -19,9 +20,9 @@ export function parseCanvasTextRuns(value: unknown): CanvasTextRun[] {
   return value as CanvasTextRun[];
 }
 
-export function canvasInlineTextIssue(kind: string, text: string | null, runs: unknown): string | null {
+export function canvasInlineTextIssue(kind: string, text: string | null, runs: unknown, allowLayoutBreaks = false): string | null {
   try {
-    const parsed = parseCanvasTextRuns(runs);
+    const parsed = parseCanvasTextRuns(runs, allowLayoutBreaks);
     if (parsed.length && (kind !== "text" || parsed.map(run => run.text).join("") !== text))
       return "Canvas inline formatting needs review when its exact text changes.";
     return null;

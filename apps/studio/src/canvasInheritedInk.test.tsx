@@ -72,6 +72,23 @@ describe("canonical palette influences actual editorial SVG ink", () => {
     expect(localized).not.toContain('fill="#A1B2C3"');
   });
 
+  it("keeps weight and paint on separate lines of a resolved profile study", () => {
+    const node = rootText();
+    node.text = "Ideas claras para\ntodos";
+    node.style.text_runs = [
+      { text: "Ideas claras ", weight: null, color: null },
+      { text: "para\ntodos", weight: 600, color: "#336699" },
+    ];
+    const render = (responsiveTextLayout: boolean) => renderToStaticMarkup(
+      <CompositionStudy nodes={[node]} time={0} background="#101820" label="Resolved profile"
+        textOverrides={{ [node.id]: node.text! }} responsiveTextLayout={responsiveTextLayout} />,
+    );
+    const html = render(true);
+    expect(html).toMatch(/<tspan[^>]*dy="0"[^>]*><tspan[^>]*>Ideas claras <\/tspan><tspan[^>]*font-weight="600"[^>]*fill="#336699">para<\/tspan><\/tspan>/);
+    expect(html).toMatch(/<tspan[^>]*dy="[1-9][^"]*"[^>]*><tspan[^>]*font-weight="600"[^>]*fill="#336699">todos<\/tspan><\/tspan>/);
+    expect(render(false)).toContain("inline formatting needs review");
+  });
+
   it("uses the same inherited text ink in the expanded composition viewer", () => {
     const node = rootText(); node.style.fill = null;
     const html = renderToStaticMarkup(<ExpandedStudy nodes={[node]} width={1920} height={1080}

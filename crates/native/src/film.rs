@@ -8859,6 +8859,177 @@ mod tests {
     }
 
     #[test]
+    fn localized_hero_inline_formatting_survives_generated_wrap_in_film() {
+        let mut project = Project::new("Responsive typography").unwrap();
+        project
+            .apply_change(&Change::AddScene {
+                name: "Hero".into(),
+                objective: "Preserve typography across aspect layouts".into(),
+                duration_seconds: 6,
+            })
+            .unwrap();
+        let scene_id = project.scenes[0].id;
+        let instance_id = Uuid::now_v7();
+        project
+            .apply_change(&Change::UpsertProductHero {
+                scene_id,
+                instance_id,
+                config: motionwright_domain::HeroConfig {
+                    headline: "An original idea".into(),
+                    body: "The supporting source.".into(),
+                    motion: false,
+                    ..Default::default()
+                },
+            })
+            .unwrap();
+        let source = project.scenes[0].clone();
+        let headline_id = motionwright_domain::hero_node_id(instance_id, "headline");
+        let mut profile = project.deliverables[1].clone();
+        let profile_id = profile.id;
+        profile.width = 1080;
+        profile.height = 1920;
+        profile.language = "es-MX".into();
+        profile
+            .text_overrides
+            .insert(headline_id, "Ideas claras para todos".into());
+        profile.text_run_overrides.insert(
+            headline_id,
+            vec![
+                motionwright_domain::CanvasTextRun {
+                    text: "Ideas claras ".into(),
+                    weight: None,
+                    color: None,
+                },
+                motionwright_domain::CanvasTextRun {
+                    text: "para todos".into(),
+                    weight: Some(600),
+                    color: Some("#336699".into()),
+                },
+            ],
+        );
+        project
+            .apply_change(&Change::UpsertDeliverable {
+                profile: profile.clone(),
+            })
+            .unwrap();
+        let reopened: Project =
+            serde_json::from_slice(&serde_json::to_vec(&project).unwrap()).unwrap();
+        let segments =
+            build_motion_canvas_segments(&reopened, profile_id, &fixture_options(&reopened))
+                .unwrap();
+        let film = &segments[0].film;
+        let root = subject_id(headline_id, None);
+        for (index, (words, styled_word)) in [("Ideas claras para", "para"), ("todos", "todos")]
+            .into_iter()
+            .enumerate()
+        {
+            let id = format!("{root}-line-{index}");
+            let line = film
+                .shots()
+                .flat_map(|shot| &shot.subjects)
+                .find(|subject| subject.id == id)
+                .unwrap();
+            assert_eq!(line.parent.as_deref(), Some(root.as_str()));
+            let SubjectContent::Text { runs, .. } = &line.content else {
+                panic!("expected a styled text leaf")
+            };
+            assert_eq!(
+                runs.iter().map(|run| run.text.as_str()).collect::<String>(),
+                words
+            );
+            let styled = runs.last().unwrap();
+            assert_eq!(
+                (styled.text.as_str(), styled.weight, styled.color.as_deref()),
+                (styled_word, 600, Some("#336699"))
+            );
+        }
+        assert_eq!(reopened.scenes[0], source);
+        assert_eq!(reopened.deliverables[1], profile);
+        realize(film).unwrap();
+    }
+
+    #[test]
+    fn inherited_hero_inline_formatting_survives_generated_wrap() {
+        let mut project = Project::new("Inherited responsive typography").unwrap();
+        project
+            .apply_change(&Change::AddScene {
+                name: "Hero".into(),
+                objective: "Retain source typography in the portrait study".into(),
+                duration_seconds: 6,
+            })
+            .unwrap();
+        let scene_id = project.scenes[0].id;
+        let instance_id = Uuid::now_v7();
+        project
+            .apply_change(&Change::UpsertProductHero {
+                scene_id,
+                instance_id,
+                config: motionwright_domain::HeroConfig {
+                    headline: "Ideas claras y datos".into(),
+                    body: "The supporting source.".into(),
+                    motion: false,
+                    ..Default::default()
+                },
+            })
+            .unwrap();
+        let node_id = motionwright_domain::hero_node_id(instance_id, "headline");
+        let node = project.scenes[0]
+            .nodes
+            .iter()
+            .find(|node| node.id == node_id)
+            .unwrap();
+        let runs = vec![
+            motionwright_domain::CanvasTextRun {
+                text: "Ideas claras ".into(),
+                weight: None,
+                color: None,
+            },
+            motionwright_domain::CanvasTextRun {
+                text: "y datos".into(),
+                weight: Some(600),
+                color: Some("#336699".into()),
+            },
+        ];
+        project
+            .apply_change(&Change::UpdateCanvasStyle {
+                scene_id,
+                node_id,
+                style: NodeStyle {
+                    text_runs: runs.clone(),
+                    ..node.style.clone()
+                },
+            })
+            .unwrap();
+        let source = &project.scenes[0];
+        let projected = responsive_scene(&project, source, &project.deliverables[1]).unwrap();
+        let heading = projected
+            .nodes
+            .iter()
+            .find(|node| node.id == node_id)
+            .unwrap();
+        assert_eq!(heading.text.as_deref(), Some("Ideas claras y\ndatos"));
+        assert_eq!(heading.style.text_runs[0], runs[0]);
+        assert_eq!(
+            heading.style.text_runs[1],
+            motionwright_domain::CanvasTextRun {
+                text: "y\ndatos".into(),
+                ..runs[1].clone()
+            }
+        );
+        assert_eq!(
+            source
+                .nodes
+                .iter()
+                .find(|node| node.id == node_id)
+                .unwrap()
+                .style
+                .text_runs,
+            runs
+        );
+        assert!(project.deliverables[1].text_run_overrides.is_empty());
+    }
+
+    #[test]
     fn localized_text_override_enters_canonical_film() {
         let mut project = fixture_project();
         let vertical_id = project.deliverables[1].id;

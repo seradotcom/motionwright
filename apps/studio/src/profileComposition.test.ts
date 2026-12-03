@@ -184,11 +184,11 @@ it("validates retained group motion before profile sampling can erase its tracks
 });
 
 describe("delivery-local Hero copy is realized before the output layout",()=>{
-  async function heroSource(){
+  async function heroSource(headline = "An original idea"){
     const p=base();
     return applyChange(p,{type:"upsert_product_hero",scene_id:p.scenes[0].id,
       instance_id:"00000000-0000-4000-8000-000000000005",
-      config:{...defaultHeroConfig(),motion:false,headline:"An original idea",body:"The supporting source."}});
+      config:{...defaultHeroConfig(),motion:false,headline,body:"The supporting source."}});
   }
   it("retains all authored words and local copy after three aspect-specific line layouts",async()=>{
     let p=await heroSource();
@@ -210,6 +210,23 @@ describe("delivery-local Hero copy is realized before the output layout",()=>{
       expect(p).toEqual(source);
     }
   });
+  it("preserves inherited Hero styles when only the aspect layout wraps the heading", async () => {
+    const p=await heroSource("Ideas claras y datos");
+    const scene=p.scenes[0], heading=scene.nodes.find(node=>node.name.endsWith(" / headline"))!;
+    expect(heading.text).toBe("Ideas claras y datos");
+    const styled=await applyChange(p,{type:"update_canvas_style",scene_id:scene.id,node_id:heading.id,
+      style:{...heading.style,text_runs:[
+        {text:"Ideas claras ",weight:null,color:null},
+        {text:"y datos",weight:600,color:"#336699"},
+      ]}});
+    const target=profile(styled,1080,1920);
+    const reflowed=await reflowSceneForProfile(styled,styled.scenes[0],target);
+    const projected=reflowed.nodes.find(node=>node.id===heading.id)!;
+    expect(projected.text).toBe("Ideas claras y\ndatos");
+    expect(projected.style.text_runs?.at(-1)).toEqual({text:"y\ndatos",weight:600,color:"#336699"});
+    expect(styled.scenes[0].nodes.find(node=>node.id===heading.id)?.style.text_runs?.at(-1)?.text).toBe("y datos");
+  });
+
   it("uses a saved local exception over source copy, then reopens without changing either",async()=>{
     let p=await heroSource();
     const heading=p.scenes[0].nodes.find(node=>node.name.endsWith(" / headline"))!;
@@ -221,10 +238,22 @@ describe("delivery-local Hero copy is realized before the output layout",()=>{
     expect(result.nodes.find(node=>node.id===heading.id)?.text).toBe("Ideas claras para\ntodos");
     const reopened:Project=JSON.parse(JSON.stringify(p));
     expect(await reflowSceneForProfile(reopened,reopened.scenes[0],reopened.deliverables.find(item=>item.id===target.id)!)).toEqual(result);
-    const styled = { ...stored, text_run_overrides: {
-      [heading.id]: [{ text: stored.text_overrides[heading.id], weight: 600, color: null }],
-    } };
-    await expect(reflowSceneForProfile(p, p.scenes[0], styled)).rejects.toThrow(/requires one output line/);
+    const styled = { ...stored, text_run_overrides: { [heading.id]: [
+      { text: "Ideas claras ", weight: null, color: null },
+      { text: "para todos", weight: 600, color: "#336699" },
+    ] } };
+    const savedStyled=await applyChange(p,{type:"upsert_deliverable",profile:styled});
+    const restored:Project=JSON.parse(JSON.stringify(savedStyled));
+    const localProfile=restored.deliverables.find(item=>item.id===styled.id)!;
+    const reflowed=await reflowSceneForProfile(restored,restored.scenes[0],localProfile);
+    const localHeading=reflowed.nodes.find(node=>node.id===heading.id)!;
+    expect(localHeading.text).toBe("Ideas claras para\ntodos");
+    expect(localHeading.style.text_runs).toEqual([
+      { text: "Ideas claras ", weight: null, color: null },
+      { text: "para\ntodos", weight: 600, color: "#336699" },
+    ]);
+    expect(localProfile).toEqual(styled);
+    expect(restored.scenes).toEqual(savedStyled.scenes);
     expect(await reflowSceneForProfile(p, p.scenes[0], {
       ...styled, text_run_overrides: { [heading.id]: [] },
     })).toEqual({

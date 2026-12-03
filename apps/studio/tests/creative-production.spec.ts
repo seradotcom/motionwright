@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readStudioProject } from "./support/scopedPaintMotionJourney";
 
 test("creative workstation adds an editable component and commits a scoped proposal once",async({page},testInfo)=>{
   await page.goto("/");
@@ -27,6 +28,43 @@ test("creative workstation adds an editable component and commits a scoped propo
   await page.getByRole("button",{name:"9:16",exact:true}).click();
   await expect(page.getByRole("img",{name:/ProductHeroReveal 9:16/})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath("production-hero-portrait.png"),fullPage:true});
+
+  const beforeVariant = await readStudioProject(page);
+  const portrait = beforeVariant.deliverables.find(profile => profile.width === 1080 && profile.height === 1920)!;
+  const deliver = () => page.getByRole("button", { name: "Deliver", exact: true }).click();
+  const selectProfile = (id: string) => page.locator('[data-profile-id="' + id + '"]').click();
+  const viewHero = async () => {
+    await page.getByRole("button", { name: "Production", exact: true }).click();
+    await page.getByLabel("Production working scene").selectOption({ label: "Hero design study" });
+  };
+  await deliver();
+  await selectProfile(portrait.id);
+  const copy = page.getByRole("textbox", { name: "Delivery text for ProductHeroReveal / headline in Hero design study", exact: true });
+  await copy.fill("Ideas claras para todos");
+  const entry = page.locator(".delivery-text-entry").filter({ has: copy });
+  await entry.getByLabel("Select words to format").evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(13, 23));
+  await entry.getByLabel("Selected text weight").selectOption("600");
+  await entry.getByLabel("Selected text color").fill("#336699");
+  await entry.getByRole("button", { name: "Format selected text", exact: true }).click();
+  await page.getByRole("button", { name: "Save profile", exact: true }).click();
+  await expect.poll(async () => (await readStudioProject(page)).revision).toBe(beforeVariant.revision + 1);
+  const savedVariant = await readStudioProject(page);
+  expect(savedVariant.scenes).toEqual(beforeVariant.scenes);
+  await viewHero();
+  await page.getByRole("combobox", { name: "Editor preview timebase", exact: true }).selectOption(portrait.id);
+  await page.getByRole("button", { name: "9:16", exact: true }).click();
+  const localized = page.getByRole("img", { name: /ProductHeroReveal 9:16/ });
+  const styledWords = localized.locator('tspan[font-weight="600"][fill="#336699"]');
+  await expect(styledWords).toHaveText(["para", "todos"]);
+  const baselines = await styledWords.evaluateAll(elements =>
+    elements.map(element => (element as SVGTSpanElement).getStartPositionOfChar(0).y));
+  expect(baselines[1]).toBeGreaterThan(baselines[0]);
+  expect(await readStudioProject(page)).toEqual(savedVariant);
+
+  await deliver();
+  await selectProfile(beforeVariant.deliverables[0].id);
+  await viewHero();
+  await page.getByRole("combobox", { name: "Editor preview timebase", exact: true }).selectOption(beforeVariant.deliverables[0].id);
   await page.getByRole("button",{name:"Scoped changes",exact:true}).click();
   await page.getByLabel("Patch target object").selectOption({label:"ProductHeroReveal / body"});
   await page.getByLabel("Patch replacement text").fill("A deliberate human editorial decision.");
