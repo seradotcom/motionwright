@@ -60,6 +60,23 @@ describe("measured data and explicit units",()=>{
     expect(measuredOutput({...value,milli:25000},barView)).toEqual({kind:"bar",width_px:200});
     expect(()=>measuredOutput({...value,milli:25000},{...barView,axis_min_milli:30000})).toThrow(/axis/);
   });
+  it("requires new inline formatting when a measured value replaces its exact text", async () => {
+    const { project, assets, sceneA, nodeIds } = seeded();
+    const table = await applyChange(project, { type: "upsert_measured_table", table: report(assets[0], 1, 12500) });
+    const withMetric = await applyChange(table, { type: "upsert_measured_binding", binding_id: counterId,
+      scene_id: sceneA.id, node_id: nodeIds[0], table_id: tableId, datum_key: "conversion",
+      view: { kind: "counter", decimals: 1 } });
+    const counter = withMetric.scenes[0].nodes[0];
+    const style = { ...counter.style, text_runs: [{ text: counter.text!, weight: 600, color: null }] };
+    const authored = await applyChange(withMetric, { type: "update_canvas_style", scene_id: sceneA.id, node_id: counter.id, style });
+    const before = structuredClone(authored);
+    await expect(applyChange(authored, { type: "upsert_measured_table", table: report(assets[1], 2, 37500) }))
+      .rejects.toThrow(/inline formatting/i);
+    expect(authored).toEqual(before);
+    const sameValue = await applyChange(authored, { type: "upsert_measured_table", table: report(assets[1], 2, 12500) });
+    expect(sameValue.scenes[0].nodes[0].style).toEqual(style);
+  });
+
   it("revises only dependent objects, scenes and explicitly included variants",async()=>{
     const {project,assets,sceneA,sceneB,nodeIds}=seeded();
     let p=await applyChange(project,{type:"upsert_measured_table",table:report(assets[0],1,12500)});

@@ -72,6 +72,27 @@ describe("validated component distillation source proposals",()=>{
     expect(changed.production_design?.distillations?.[0].samples[0].nodes[1].text).toBe("Sign in");
     expect(JSON.parse(JSON.stringify(changed)).production_design.distillations).toHaveLength(1);
   });
+  it("requires new inline formatting before replacing the copy of a frozen component sample", async () => {
+    const { p, input } = seed();
+    const title = p.scenes[0].nodes[1];
+    title.style.text_runs = [{ text: title.text!, weight: 600, color: null }];
+    const candidate = await propose(p, input);
+    const reviewed = await applyChange(candidate, { type: "review_component_distillation", id: input.id,
+      review: { reviewer: "Independent reviewer", verdict: "compatible_proposal",
+        rationale: "The editable examples are structurally compatible.",
+        source_revision: input.source_revision, compatibility: DISTILLATION_RENDERER } });
+    const instance = { id: crypto.randomUUID(), proposal_id: input.id,
+      sample_scene_id: p.scenes[0].id, scene_id: p.scenes[2].id,
+      node_ids: [crypto.randomUUID(), crypto.randomUUID()] };
+    const before = structuredClone(reviewed);
+    await expect(applyChange(reviewed, { type: "instantiate_component_distillation",
+      instance: { ...instance, text_overrides: { headline: "Start" } } })).rejects.toThrow(/inline formatting/i);
+    expect(reviewed).toEqual(before);
+    const sameCopy = await applyChange(reviewed, { type: "instantiate_component_distillation",
+      instance: { ...instance, text_overrides: { headline: "Sign in" } } });
+    expect(sameCopy.scenes[2].nodes.find(node => node.id === instance.node_ids[1])?.style).toEqual(title.style);
+  });
+
   it("requires an independent source-bound reviewer and never performs an installation",async()=>{
     const {p,input}=seed();
     const candidate=await propose(p,input);
