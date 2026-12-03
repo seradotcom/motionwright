@@ -338,19 +338,33 @@ textarea:focus-visible {
   padding-inline: 5px;
   border-inline: 1px solid var(--border-soft);
 }
-.studio-options { position: relative; }
-.command-project .studio-options { flex: none; }
+.studio-options { position: relative; min-inline-size: 0; }
 .command-project .studio-options-panel { inset-inline: 0 auto; }
 
-.studio-options > .studio-options-trigger {
-  inline-size: 44px;
-  block-size: 44px;
-  background: transparent;
-  border-color: transparent;
+.studio-project-heading {
+  min-inline-size: 0;
+  margin: 0;
 }
 
-.studio-options > .studio-options-trigger:hover,
-.studio-options > .studio-options-trigger[aria-expanded="true"] { background: var(--tool-hover); }
+.studio-options-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  padding-inline: 4px 6px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.studio-options-trigger > svg { flex: none; color: var(--muted); }
+.studio-options-trigger:is(:hover, [aria-expanded="true"]) { background: var(--tool-hover); }
 
 .studio-options-panel {
   position: absolute;

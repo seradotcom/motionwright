@@ -1,12 +1,14 @@
-import { Check, Ellipsis, FileText, Moon, Settings2, Sun } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Check, ChevronDown, FileText, Moon, Settings2, Sun } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 
 const appearanceChoices = [
   { value: "light", label: "Light", Icon: Sun },
   { value: "dark", label: "Dark", Icon: Moon },
 ] as const;
 
-export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved, appearanceRequest, onAppearanceOpened }: {
+export default function StudioOptions({ projectTitle, headingRef, theme, busy, onAppearance, onBrowseSaved, appearanceRequest, onAppearanceOpened }: {
+  projectTitle: string;
+  headingRef: Ref<HTMLHeadingElement>;
   theme: "dark" | "light";
   busy: boolean;
   onAppearance: (theme: "dark" | "light") => void;
@@ -74,10 +76,16 @@ export default function StudioOptions({ theme, busy, onAppearance, onBrowseSaved
         closeOptions();
       }
     }}>
-    <button type="button" className="icon-button studio-options-trigger" ref={trigger} title="Options" aria-label="Options"
-      aria-controls={optionsId} aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      <Ellipsis size={16} aria-hidden="true" />
-    </button>
+    <h1 className="studio-project-heading" ref={headingRef} tabIndex={-1} aria-label={projectTitle}>
+      <button type="button" className="studio-options-trigger" ref={trigger} title={projectTitle} aria-label="Options"
+        aria-controls={optionsId} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+        <span className="brand-copy">
+          <strong>Motionwright</strong>
+          <span className="project-title">{projectTitle}</span>
+        </span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+    </h1>
     <div id={optionsId} ref={panel} className="studio-options-panel" hidden={!open}>
       <button type="button" onClick={() => {
         setOpen(false);

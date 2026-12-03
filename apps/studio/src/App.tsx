@@ -5232,11 +5232,8 @@ export default function App() {
         <div className="command-project">
           <div className="brand">
             <div className="brand-mark" aria-hidden="true">MW</div>
-            <div className="brand-copy">
-              <strong>Motionwright</strong>
-              <h1 ref={projectTitleRef} className="project-title" tabIndex={-1}>{project.title}</h1>
-            </div>
-            <StudioOptions theme={theme} onAppearance={setTheme} busy={busy}
+            <StudioOptions projectTitle={project.title} headingRef={projectTitleRef}
+              theme={theme} onAppearance={setTheme} busy={busy}
               appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
               const editorOrigin: SavedPagesEditorOrigin = {
                 projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
