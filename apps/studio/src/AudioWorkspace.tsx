@@ -20,12 +20,14 @@ import type { AudioReviewActions } from "./audioReviewClock";
 import type { CraftAudioTarget } from "./craftLibrary";
 import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
 import NativeOriginalMixReview from "./NativeOriginalMixReview";
+import { transcriptContainsTime, transcriptSourceTimingIssue } from "./transcriptSourceTiming";
 import type {
   AudioCue,
   Change,
   Project,
   RationalTime,
   TranscriptSegment,
+  VoiceTrack,
   WaveformPage,
 } from "./types";
 import {
@@ -254,8 +256,8 @@ function AudioDraftFeedback({ editor, group, fieldId }: { editor: AudioEditor; g
   </div>;
 }
 
-function TranscriptRow({ segment, project, commit, playhead, onSeek, referencedByCue }: {
-  segment: TranscriptSegment; project: Project; commit: Commit; playhead: number;
+function TranscriptRow({ segment, voice, project, commit, playhead, exactPlayhead, onSeek, referencedByCue }: {
+  segment: TranscriptSegment; voice: VoiceTrack | null; project: Project; commit: Commit; playhead: number; exactPlayhead: RationalTime | null;
   onSeek: (seconds: number, at?: RationalTime) => void; referencedByCue: boolean;
 }) {
   const group: AudioDraftGroup = { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id };
@@ -264,15 +266,19 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek, referencedB
   const control = (field: string) => ({ id: fieldId(field), value: editor.fields[field].raw, disabled: editor.sourceProtected,
     "aria-invalid": editor.conflicts.some(conflict => conflict.field === field),
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => editor.edit(field, event.target.value) });
-  const current = playhead >= valueOf(segment.start) && playhead < valueOf(segment.end);
+  const timingIssue = useMemo(() => transcriptSourceTimingIssue(segment, voice), [segment, voice]);
+  const current = timingIssue === null && transcriptContainsTime(segment, playhead, exactPlayhead);
   return <div className={"audio-transcript-row" + (current ? " playback-current" : "")} aria-current={current ? "true" : undefined}>
     <div className="audio-time-pair"><input aria-label={"Start " + segment.id} inputMode="decimal" {...control("start")}/><span>→</span>
       <input aria-label={"End " + segment.id} inputMode="decimal" {...control("end")}/></div>
     <input aria-label={"Speaker " + segment.id} maxLength={256} placeholder="Speaker" {...control("speaker")}/>
     <textarea aria-label={"Transcript " + segment.id} maxLength={8000} {...control("text")}/>
-    <span className={"evidence-chip evidence-" + segment.alignment.kind}>{segment.alignment.kind.toUpperCase()}</span>
+    <span className={"evidence-chip evidence-" + segment.alignment.kind} title={timingIssue ?? undefined}>{segment.alignment.kind.toUpperCase()}</span>
     <div className="audio-row-actions">
-      <button type="button" className="icon-action" title="Seek project timeline to transcript start" aria-label={"Seek to transcript at " + secondsLabel(segment.start)} onClick={() => onSeek(valueOf(segment.start), segment.start)}><LocateFixed size={14}/></button>
+      <button type="button" className="icon-action"
+        title={timingIssue ?? "Seek project timeline to transcript start"}
+        aria-label={(timingIssue ? "Seek to nominal transcript at " : "Seek to transcript at ") + secondsLabel(segment.start)}
+        onClick={() => onSeek(valueOf(segment.start), segment.start)}><LocateFixed size={14}/></button>
       <button type="button" className="icon-action" title="Save transcript segment" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
       <button type="button" className="icon-action" title="Remove transcript segment"
         disabled={editor.locked || editor.pending || editor.blocked || referencedByCue}
@@ -394,7 +400,7 @@ function MixEditor({ project, commit }: { project: Project; commit: Commit }) {
 
 type AudioWorkspaceProps = { audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void;
   timelineRequest?: TimelineEditorRequest | null; onTimelineRequestHandled?: (nonce: number) => void;
-  project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number, at?: RationalTime) => void };
+  project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; exactPlayhead?: RationalTime | null; onSeek: (seconds: number, at?: RationalTime) => void };
 
 function AudioRetainedDrafts({ project }: { project: Project }) {
   const [copies, setCopies] = useState<AudioRecoveryCopy[]>([]), [error, setError] = useState<string | null>(null);
@@ -471,6 +477,7 @@ function AudioWorkspaceEditor({
   desktopMode,
   importVoice,
   playhead,
+  exactPlayhead = null,
   onSeek,
   audioReview,
   craftTarget,
@@ -746,7 +753,8 @@ function AudioWorkspaceEditor({
             </header>
             {activeSegments.map(segment => <TranscriptRow
               key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })}
-              segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}
+              segment={segment} voice={active} project={project} commit={commit}
+              playhead={playhead} exactPlayhead={exactPlayhead} onSeek={onSeek}
               referencedByCue={anchoredSegmentIds.has(segment.id)}/>)}
             <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>
           </section>

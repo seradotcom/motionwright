@@ -1,6 +1,7 @@
 import { captionTextRuns, type CaptionTextRun } from "./transcriptEmphasis";
 import { timelineSceneAt, timelineSceneEnd } from "./timelineNavigation";
-import { compareTimelineTime } from "./sceneBeatTiming";
+import { compareTimelineIntervalEnd, compareTimelineTime } from "./sceneBeatTiming";
+import { transcriptContainsTime, transcriptSourceTimingIssue } from "./transcriptSourceTiming";
 import { seconds, type DeliverableProfile, type Project, type RationalTime, type Scene, type TranscriptSegment } from "./types";
 
 export interface ProgramCaptionSample { cue: TranscriptSegment | null; runs: CaptionTextRun[]; issue: string | null }
@@ -35,19 +36,19 @@ export function sampleProgramCaption(project: Project, scene: Scene, playhead: n
       : !Number.isFinite(seconds(cue.start)) || !Number.isFinite(seconds(cue.end))
         || seconds(cue.start) < 0 || seconds(cue.end) <= seconds(cue.start)))
       return blocked("Correct the caption source intervals before playback.");
-    active = selected.filter(cue => exact
-      ? compareTimelineTime(cue.start, exact) <= 0 && compareTimelineTime(exact, cue.end) < 0
-      : seconds(cue.start) <= playhead && playhead < seconds(cue.end));
+    active = selected.filter(cue => transcriptContainsTime(cue, playhead, exact));
   } catch { return blocked("Correct the caption source intervals before playback."); }
   if (active.length > 1) return blocked("Caption cues overlap at this source time. Review their timing in Audio.");
   const cue = active[0];
   if (!cue) return empty;
-  if (cue.alignment.kind === "unknown") return blocked("This cue has no manual or measured timing.");
-  if (cue.alignment.kind === "measured" && cue.alignment.source_sha256 !== voice.source_sha256)
-    return blocked("The caption alignment refers to a different voice source.");
-  if (seconds(cue.end) > seconds(voice.measured_duration)) return blocked("The caption ends after the measured voice source.");
-  if (profile.burn_in_captions && (seconds(cue.start) < sceneStart || seconds(cue.end) > sceneEnd))
-    return blocked("This burn-in cue crosses a native scene boundary.");
+  const timingIssue = transcriptSourceTimingIssue(cue, voice);
+  if (timingIssue) return blocked(timingIssue);
+  if (profile.burn_in_captions) {
+    try {
+      if (compareTimelineTime(cue.start, scene.start) < 0 || compareTimelineIntervalEnd(cue.end, scene.start, scene.duration) > 0)
+        return blocked("This burn-in cue crosses a native scene boundary.");
+    } catch { return blocked("The caption source clock is invalid."); }
+  }
   if (typeof cue.text !== "string" || Array.from(cue.text).length > 8000 || !cue.text.trim())
     return blocked("Correct the caption text before playback.");
   try { return { cue, runs: captionTextRuns(cue.text, cue.emphasis), issue: null }; }
