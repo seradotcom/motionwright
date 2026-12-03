@@ -249,7 +249,7 @@ function AudioDraftFeedback({ editor, group, fieldId }: { editor: AudioEditor; g
 
 function TranscriptRow({ segment, project, commit, playhead, onSeek, referencedByCue }: {
   segment: TranscriptSegment; project: Project; commit: Commit; playhead: number;
-  onSeek: (seconds: number) => void; referencedByCue: boolean;
+  onSeek: (seconds: number, at?: RationalTime) => void; referencedByCue: boolean;
 }) {
   const group: AudioDraftGroup = { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id };
   const editor = useAudioEditor(project, group, commit);
@@ -265,7 +265,7 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek, referencedB
     <textarea aria-label={"Transcript " + segment.id} maxLength={8000} {...control("text")}/>
     <span className={"evidence-chip evidence-" + segment.alignment.kind}>{segment.alignment.kind.toUpperCase()}</span>
     <div className="audio-row-actions">
-      <button type="button" className="icon-action" title="Seek project timeline to transcript start" aria-label={"Seek to transcript at " + secondsLabel(segment.start)} onClick={() => onSeek(valueOf(segment.start))}><LocateFixed size={14}/></button>
+      <button type="button" className="icon-action" title="Seek project timeline to transcript start" aria-label={"Seek to transcript at " + secondsLabel(segment.start)} onClick={() => onSeek(valueOf(segment.start), segment.start)}><LocateFixed size={14}/></button>
       <button type="button" className="icon-action" title="Save transcript segment as explicit manual alignment" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
       <button type="button" className="icon-action" title="Remove transcript segment"
         disabled={editor.locked || editor.pending || editor.blocked || referencedByCue}
@@ -319,7 +319,7 @@ function CueTranscriptAnchor({ project, editor, id, label }: {
 }
 
 function CueRow({ cue, project, commit, playhead, onSeek }: {
-  cue: AudioCue; project: Project; commit: Commit; playhead: number; onSeek: (seconds: number) => void;
+  cue: AudioCue; project: Project; commit: Commit; playhead: number; onSeek: (seconds: number, at?: RationalTime) => void;
 }) {
   const group: AudioDraftGroup = { kind: "cue", id: cue.id }, editor = useAudioEditor(project, group, commit);
   const fieldId = (field: string) => "audio-cue-" + cue.id + "-" + field;
@@ -328,7 +328,7 @@ function CueRow({ cue, project, commit, playhead, onSeek }: {
     <input id={fieldId("at")} aria-label={"Cue time " + cue.id} disabled={editor.sourceProtected} value={editor.fields.at.raw} inputMode="decimal" onChange={event => editor.edit("at", event.target.value)}/>
     <input id={fieldId("label")} aria-label={"Cue label " + cue.id} disabled={editor.sourceProtected} value={editor.fields.label.raw} maxLength={512} onChange={event => editor.edit("label", event.target.value)}/>
     <span className={"evidence-chip evidence-" + cue.evidence}>{cue.evidence.toUpperCase()}</span>
-    <button type="button" className="icon-action" title="Seek project timeline to cue" aria-label={"Seek to cue " + cue.label} onClick={() => onSeek(valueOf(cue.at))}><LocateFixed size={14}/></button>
+    <button type="button" className="icon-action" title="Seek project timeline to cue" aria-label={"Seek to cue " + cue.label} onClick={() => onSeek(valueOf(cue.at), cue.at)}><LocateFixed size={14}/></button>
     <button type="button" className="icon-action" title="Save cue" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
     <button type="button" className="icon-action" title="Remove cue" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_audio_cue", cue_id: cue.id })}><Trash2 size={14}/></button>
     <CueTranscriptAnchor project={project} editor={editor} id={fieldId("sourceSegmentId")} label={"Cue transcript anchor " + cue.id}/>
@@ -378,7 +378,7 @@ function MixEditor({ project, commit }: { project: Project; commit: Commit }) {
 
 type AudioWorkspaceProps = { audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void;
   timelineRequest?: TimelineEditorRequest | null; onTimelineRequestHandled?: (nonce: number) => void;
-  project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
+  project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number, at?: RationalTime) => void };
 
 function AudioRetainedDrafts({ project }: { project: Project }) {
   const [copies, setCopies] = useState<AudioRecoveryCopy[]>([]), [error, setError] = useState<string | null>(null);

@@ -2417,7 +2417,7 @@ export default function App() {
             timelineRequest={timelineEditorRequest}
             onTimelineRequestHandled={consumeTimelineEditorRequest}
             playhead={playhead}
-            onSeek={seekTo}
+            onSeek={(value, at) => seekTo(value, "editorial", at)}
           />
         );
       case "Storyboard":
