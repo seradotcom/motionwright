@@ -323,7 +323,10 @@ jobs:
         run: |
           set -euo pipefail
           cargo check --locked --jobs 2 -p motionwright-service --example studio_review_session
-          cargo test --locked --jobs 2 -p motionwright-storage --test voice_alignment_receipt -- --test-threads=1
+          log="$RUNNER_TEMP/retained-audio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          cargo test --locked --jobs 2 -p motionwright-storage --test voice_alignment_receipt -- --test-threads=1 | tee "$log"
+          grep -F 'qualified_alignment_survives_presentation_edits_and_reopen_without_a_new_observation ... ok' "$log"
+          grep -F '10 passed; 0 failed; 0 ignored' "$log"
       - name: Seek and play a large verified original through the Linux GTK player
         if: inputs.verification_scope == 'desktop-playback' && runner.os == 'Linux'
         run: |
