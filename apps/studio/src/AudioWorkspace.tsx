@@ -18,7 +18,7 @@ import NarrationTakeReview from "./NarrationTakeReview";
 import VoiceTakeAudition from "./VoiceTakeAudition";
 import type { AudioReviewActions } from "./audioReviewClock";
 import type { CraftAudioTarget } from "./craftLibrary";
-import type { TimelineEditorRequest } from "./timelineSelection";
+import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
 import NativeOriginalMixReview from "./NativeOriginalMixReview";
 import type {
   AudioCue,
@@ -318,13 +318,16 @@ function CueTranscriptAnchor({ project, editor, id, label }: {
   </details>;
 }
 
+const cueFieldId = (cueId: string, field: string) => "audio-cue-" + cueId + "-" + field;
+
 function CueRow({ cue, project, commit, playhead, onSeek }: {
   cue: AudioCue; project: Project; commit: Commit; playhead: number; onSeek: (seconds: number, at?: RationalTime) => void;
 }) {
   const group: AudioDraftGroup = { kind: "cue", id: cue.id }, editor = useAudioEditor(project, group, commit);
-  const fieldId = (field: string) => "audio-cue-" + cue.id + "-" + field;
+  const fieldId = (field: string) => cueFieldId(cue.id, field);
   const current = Math.abs(playhead - valueOf(cue.at)) < 1 / 24;
-  return <div className={"audio-cue-row" + (current ? " playback-current" : "")} aria-current={current ? "true" : undefined}>
+  return <div className={"audio-cue-row" + (current ? " playback-current" : "")} aria-current={current ? "true" : undefined}
+    role="group" aria-label={"Audio cue " + cue.label} tabIndex={-1}>
     <input id={fieldId("at")} aria-label={"Cue time " + cue.id} disabled={editor.sourceProtected} value={editor.fields.at.raw} inputMode="decimal" onChange={event => editor.edit("at", event.target.value)}/>
     <input id={fieldId("label")} aria-label={"Cue label " + cue.id} disabled={editor.sourceProtected} value={editor.fields.label.raw} maxLength={512} onChange={event => editor.edit("label", event.target.value)}/>
     <span className={"evidence-chip evidence-" + cue.evidence}>{cue.evidence.toUpperCase()}</span>
@@ -471,6 +474,18 @@ function AudioWorkspaceEditor({
     (destination ?? workspace.current)?.focus();
     onCraftTargetHandled?.();
   }, [focusTarget, onCraftTargetHandled]);
+
+  useEffect(() => {
+    if (!timelineRequest || timelineRequest.selection.kind !== "cue") return;
+    if (timelineRequest.scope === timelineSelectionScope(project) && resolveTimelineSelection(project, timelineRequest.selection)) {
+      const label = document.getElementById(cueFieldId(timelineRequest.selection.id, "label"));
+      if (label instanceof HTMLInputElement && workspace.current?.contains(label)) {
+        const control = label.disabled ? label.closest<HTMLElement>(".audio-cue-row") : label;
+        control?.focus();
+      }
+    }
+    onTimelineRequestHandled?.(timelineRequest.nonce);
+  }, [timelineRequest, project, onTimelineRequestHandled]);
 
   // A recorded original voice protects the media, transcript and timed cues.
   // The domain/SQLite CAS enforce authority; disabled controls explain it.
