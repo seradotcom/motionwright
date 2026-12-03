@@ -58,8 +58,36 @@ test("Save and reopen a bounded music source window without pretending to render
   expect(slipped.scenes).toEqual(before.scenes);
   expect(slipped.audio).toEqual(before.audio);
 
-  await offset.fill("");await save.click();
+  await panel.getByLabel("SFX gain dB",{exact:true}).fill("-6");
+  await save.click();
   await expect(revision).toHaveText("r"+(slipped.revision+1));
+  const adjusted=await readStudioProject(page);
+
+  const undo=panel.getByRole("button",{name:"Restore previous music source window",exact:true});
+  await expect(undo).toBeEnabled();
+  await open(otherProfile.id);
+  await expect(undo).toHaveCount(0);
+  await open();
+  await expect(undo).toBeEnabled();
+  await offset.fill("97000");
+  await expect(undo).toHaveCount(0);
+  await offset.fill("96000");
+  await expect(undo).toBeEnabled();
+  expect(await readStudioProject(page)).toEqual(adjusted);
+  await undo.click();
+  await expect(revision).toHaveText("r"+(adjusted.revision+1));
+  await expect(offset).toHaveValue("48000");
+  const undone=await readStudioProject(page);
+  expect(undone.production_design?.delivery_recipes?.[profile.id].original_mix).toEqual({
+    ...adjusted.production_design!.delivery_recipes![profile.id].original_mix,
+    music_source_start_sample:48000,
+  });
+  expect(undone.production_design?.delivery_recipes?.[otherProfile.id]).toEqual(withBoth.production_design?.delivery_recipes?.[otherProfile.id]);
+  expect(undone.scenes).toEqual(adjusted.scenes);
+  expect(undone.audio).toEqual(adjusted.audio);
+
+  await offset.fill("");await save.click();
+  await expect(revision).toHaveText("r"+(undone.revision+1));
   const cleared=await readStudioProject(page);
   expect(Object.hasOwn(cleared.production_design!.delivery_recipes![profile.id].original_mix!,"music_source_start_sample")).toBe(false);
   expect(cleared.assets).toEqual(before.assets);
