@@ -126,6 +126,29 @@ test("keyboard focus is visible and workspace navigation remains operable", asyn
   await expect(page.getByText("Graph status unknown")).toBeVisible();
   await expect(page.getByRole("table", { name: "Project asset dependencies and integrity" }))
     .toContainText("Not checked");
+
+  const workspaceTools = page.getByRole("navigation", { name: "Workspace tools" });
+  const expand = page.getByRole("button", { name: "Expand workspace navigation" });
+  const collapse = page.getByRole("button", { name: "Collapse workspace navigation" });
+  const revision = await page.locator(".revision-chip").first().innerText();
+  await expect.poll(async () => (await workspaceTools.boundingBox())?.width).toBe(54);
+  await expand.press("Enter");
+  await expect(collapse).toBeFocused();
+  await expect(workspaceTools.getByText("Dependencies", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(collapse).toBeHidden();
+  await expect.poll(() => workspaceTools.evaluate(nav => getComputedStyle(nav).flexDirection)).toBe("row");
+  await workspaceTools.getByRole("button", { name: "Dependencies", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Dependencies" })).toBeVisible();
+  await expect(page.locator(".revision-chip").first()).toHaveText(revision);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(collapse).toBeVisible();
+  await collapse.press("Enter");
+  await expect(expand).toBeFocused();
 });
 
 
