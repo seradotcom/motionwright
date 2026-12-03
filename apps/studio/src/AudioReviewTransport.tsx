@@ -6,7 +6,8 @@ import { useLocalAudioElement } from "./audioReviewPlayback";
 import { sliceVoiceReviewWav } from "./voiceAudition";
 import "./audio-review.css";
 
-type Props = { project: Project; request: AudioReviewRequest; playhead: number; editorialPlaying: boolean;
+type Props = { project: Project; request: AudioReviewRequest; playhead: number;
+  exactPlayhead: RationalTime | null; editorialPlaying: boolean;
   editorialSeekSequence: number;
   onSeek: (seconds: number, origin: "editorial" | "native-audio", at: RationalTime) => void;
   onClose: () => void };
@@ -28,7 +29,7 @@ export default function AudioReviewTransport(props: Props) {
 }
 
 function MappedAudioReview({
-  project, request, clock, playhead, editorialPlaying, editorialSeekSequence, onSeek, onClose,
+  project, request, clock, playhead, exactPlayhead, editorialPlaying, editorialSeekSequence, onSeek, onClose,
 }: Props & { clock: AudioReviewClock }) {
   const [url, setUrl] = useState<string | undefined>();
   const player = useLocalAudioElement();
@@ -39,8 +40,9 @@ function MappedAudioReview({
   const [notice, setNotice] = useState<string | null>(null);
   const frame = useRef<number | null>(null), lastEmitted = useRef<RationalTime | null>(null);
   const suppressPauseSample = useRef(false), editorSeek = useRef<number | null>(null);
-  const live = useRef({ playhead, onSeek, clock }); live.current = { playhead, onSeek, clock };
-  const inside = projectToAudioMedia(clock, playhead) !== null;
+  const live = useRef({ playhead, exactPlayhead, onSeek, clock });
+  live.current = { playhead, exactPlayhead, onSeek, clock };
+  const inside = projectToAudioMedia(clock, playhead, exactPlayhead) !== null;
   const stopFrame = () => { if (frame.current !== null) cancelAnimationFrame(frame.current); frame.current = null; };
   const publish = () => {
     const element = player.element.current;
@@ -96,7 +98,7 @@ function MappedAudioReview({
       && (editorSeek.current === null || Math.abs(element.currentTime - editorSeek.current) >= .5 / clock.sampleRate)))) return;
     suppressPauseSample.current = true; releasePlayback(); stopFrame();
     if (!readyRef.current) return;
-    const next = projectToAudioMedia(clock, playhead);
+    const next = projectToAudioMedia(clock, playhead, exactPlayhead);
     if (next === null) {
       setNotice("The project playhead is outside this reviewed audio range. Seek to an included scene or the audio start.");
       return;
@@ -105,7 +107,7 @@ function MappedAudioReview({
       editorSeek.current = next; element.currentTime = next;
     }
     lastEmitted.current = null; setNotice(null);
-  }, [playhead, editorialPlaying, editorialSeekSequence, clock, ownsPlayback, releasePlayback]);
+  }, [playhead, exactPlayhead, editorialPlaying, editorialSeekSequence, clock, ownsPlayback, releasePlayback]);
   const metadata = () => {
     const element = player.element.current;
     if (!element) return;
@@ -116,7 +118,7 @@ function MappedAudioReview({
       return;
     }
     readyRef.current = true; setReady(true); setError(null);
-    const next = projectToAudioMedia(clock, live.current.playhead);
+    const next = projectToAudioMedia(clock, live.current.playhead, live.current.exactPlayhead);
     if (next !== null) { editorSeek.current = next; element.currentTime = next; lastEmitted.current = null; }
   };
   return <section className="audio-review-transport" aria-label="Timeline audio review">

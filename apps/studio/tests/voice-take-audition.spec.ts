@@ -115,6 +115,12 @@ test("play a bounded original PCM window from a long measured take without switc
     id: trackId, asset_id: assetId, label: "Measured long take", sample_rate_hz: 48_000, channels: 1,
     measured_duration: { num: "282", den: "1" }, source_sha256: sourceDigest, loudness_lufs: null, true_peak_dbfs: null,
   }] };
+  const beforeWindow = { num: "540431955284459519", den: "36028797018963968" };
+  expect(Number(beforeWindow.num) / Number(beforeWindow.den)).toBe(15);
+  project.markers.push(
+    { id: "55555555-5555-4555-8555-555555555555", label: "Before the verified voice window", at: beforeWindow },
+    { id: "66666666-6666-4666-8666-666666666666", label: "At the verified voice window", at: { num: "15", den: "1" } },
+  );
   await attachVoiceFixture(page, boot, [bytes], [trackId]);
   await page.goto("/");
   await page.getByRole("button", { name: "Audio", exact: true }).click();
@@ -144,6 +150,11 @@ test("play a bounded original PCM window from a long measured take without switc
   const linked = page.getByLabel("Timeline audio playback", { exact: true });
   await expect(linked).toBeVisible();
   await expect(page.locator(".timeline-header .timecode")).toHaveText("00:15:00");
+  const transport = page.getByRole("region", { name: "Timeline audio review", exact: true });
+  await page.getByRole("button", { name: "Marker: Before the verified voice window", exact: true }).press("Enter");
+  await expect(transport.getByRole("status")).toContainText("outside this reviewed audio range");
+  await page.getByRole("button", { name: "Marker: At the verified voice window", exact: true }).press("Enter");
+  await expect(transport.getByRole("status")).toHaveCount(0);
   await panel.getByRole("button", { name: "Next listening window", exact: true }).click();
   await expect(audio).toHaveCount(0);
   await expect(linked).toHaveCount(0);

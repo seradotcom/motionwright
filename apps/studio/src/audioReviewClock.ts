@@ -156,10 +156,21 @@ export function audioMediaToProject(clock: AudioReviewClock, seconds: number): R
   return audioSampleToProject(clock, sample);
 }
 /** Source gaps or excluded scenes are explicit, never snapped to a nearby cut. */
-export function projectToAudioMedia(clock: AudioReviewClock, seconds: number): number | null {
+export function projectToAudioMedia(clock: AudioReviewClock, seconds: number, exact: RationalTime | null = null): number | null {
   if (!Number.isFinite(seconds) || seconds < 0) return null;
+  const last = clock.spans[clock.spans.length - 1];
+  if (exact && Number(exact.num) / Number(exact.den) === seconds) {
+    try {
+      const at = read(exact);
+      const span = clock.spans.find(item => compare(at, item.projectStart) >= 0 && compare(at, item.projectEnd) < 0);
+      if (span) {
+        const delta = at.n * span.projectStart.d - span.projectStart.n * at.d;
+        return numeric(span.outputStart) + Number(delta) / Number(at.d * span.projectStart.d);
+      }
+      return compare(at, last.projectEnd) === 0 ? clock.sampleCount / clock.sampleRate : null;
+    } catch { return null; }
+  }
   const span = clock.spans.find(item => seconds >= numeric(item.projectStart) && seconds < numeric(item.projectEnd));
   if (span) return numeric(span.outputStart) + seconds - numeric(span.projectStart);
-  const last = clock.spans[clock.spans.length - 1];
   return seconds === numeric(last.projectEnd) ? clock.sampleCount / clock.sampleRate : null;
 }

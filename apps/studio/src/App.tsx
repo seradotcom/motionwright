@@ -2696,7 +2696,8 @@ export default function App() {
       </div>
 
       {audioReviewSession&&<AudioReviewTransport key={audioReviewSession.key}
-        project={project} request={audioReviewSession.request} playhead={playhead} editorialPlaying={playing}
+        project={project} request={audioReviewSession.request} playhead={playhead}
+        exactPlayhead={playing ? null : exactPlayhead} editorialPlaying={playing}
         editorialSeekSequence={editorialSeekSequence} onSeek={seekTo} onClose={()=>setAudioReviewSession(null)}/>}
       <Timeline
         key={timelineSelectionScope(project)}
