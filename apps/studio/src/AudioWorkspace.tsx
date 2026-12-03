@@ -14,8 +14,9 @@ import {
   SlidersHorizontal,
   Volume2,
   Trash2,
+  X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import SemanticSfxWorkbench from "./SemanticSfxWorkbench";
 import NarrationTakeReview, { narrationComparisonCopy } from "./NarrationTakeReview";
 import type { NarrationReviewBaseline } from "./narrationReviewTypes";
@@ -25,7 +26,10 @@ import type { TimecodeMode } from "./timecode";
 import type { CraftAudioTarget } from "./craftLibrary";
 import type { OriginalMixTargetsResume } from "./deliveryNavigation";
 import type { DeliveryCaptionTranscript } from "./deliveryNavigation";
-import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
+import { resolveTimelineSelection, timelineSelectionScope, type TimelineEditorRequest, type TimelineTranscriptTimingTarget } from "./timelineSelection";
+import { addTimelineTime, projectTimelineEnd, subtractTimelineTime } from "./timelineNavigation";
+import { compareBeatTimelineTime } from "./sceneBeatTimeline";
+import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
 import NativeOriginalMixReview from "./NativeOriginalMixReview";
 import type {
   AudioCue,
@@ -124,9 +128,10 @@ function useAudioEditor(project: Project, group: AudioDraftGroup, commit: Commit
     }
   }
   function replace(next: AudioDraft) { remember(next); setDraft(next); backup(next); refresh(); window.dispatchEvent(new Event("motionwright-audio-draft")); }
+  const [acknowledgedRevision, setAcknowledgedRevision] = useState<number | null>(null);
   function observe(current: Project) {
     const result = observeAudioDraft(draftRef.current, current);
-    if (result.acknowledged) { setError(null); setNotice("Submitted audio values match saved revision r" + current.revision + ". Newer inputs are retained."); }
+    if (result.acknowledged) { setAcknowledgedRevision(current.revision); setError(null); setNotice("Submitted audio values match saved revision r" + current.revision + ". Newer inputs are retained."); }
     if (JSON.stringify(result.draft) !== JSON.stringify(draftRef.current)) replace(result.draft);
     return result.acknowledged;
   }
@@ -148,6 +153,13 @@ function useAudioEditor(project: Project, group: AudioDraftGroup, commit: Commit
   const locked = group.kind === "mix" ? contentLock : !!project.production_design?.narration_take_lock || timingLock
     || ((group.kind === "transcript" || group.kind === "new-transcript") && contentLock);
   function edit(field: string, raw: string) { setError(null); setNotice(null); replace(editAudioField(draftRef.current, field, raw)); }
+  function stageTiming(start: RationalTime, end: RationalTime) {
+    if (inFlight.current || locked || blockedRef.current || draftRef.current.awaiting) return false;
+    const before = draftRef.current;
+    const withStart = editAudioField(before, "start", start.num + "/" + start.den);
+    replace(editAudioField(withStart, "end", end.num + "/" + end.den));
+    return true;
+  }
   async function save() {
     if (inFlight.current || locked || blockedRef.current) return;
     let attempt: AudioSubmission;
@@ -204,7 +216,7 @@ function useAudioEditor(project: Project, group: AudioDraftGroup, commit: Commit
   return { draft, fields: draft.fields, scope, pending, locked, conflicts, copies, limited, warning, blocked, notice, error, invalid,
     sourceProtected: group.kind !== "mix" && !!project.production_design?.narration_take_lock,
     canSave: !pending && !locked && !blocked && !invalid && !draft.awaiting,
-    edit, save, remove, resolve, restore, discardCopy, refresh,
+    edit, stageTiming, save, remove, resolve, restore, discardCopy, refresh, acknowledgedRevision,
     retryBackup: () => { backup(draftRef.current); refresh(); },
     reviewUnconfirmed: () => {
       if (inFlight.current) return;
@@ -267,9 +279,96 @@ function focusAudioField(workspace: HTMLElement | null, fieldId: string | null):
   return target;
 }
 
-function TranscriptRow({ segment, project, commit, playhead, onSeek, onReturnToComparison }: {
+function CaptionTimingDialog({ editor, project, segment, request, close }: {
+  editor: AudioEditor; project: Project; segment: TranscriptSegment;
+  request: TimelineTranscriptTimingTarget; close: () => void;
+}) {
+  const titleId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const startInput = useRef<HTMLInputElement>(null);
+  const running = useRef(false);
+  const [startText, setStartText] = useState(() => formatBeatTime(request.start ?? segment.start));
+  const [endText, setEndText] = useState(() => formatBeatTime(segment.end));
+  const [submitted, setSubmitted] = useState(false);
+  useEffect(() => {
+    if (submitted && editor.acknowledgedRevision === project.revision && project.revision > request.revision)
+      dialog.current?.close();
+  }, [submitted, editor.acknowledgedRevision, project.revision, request.revision]);
+  const trim = request.operation === "trim";
+  const existingDraft = !submitted && audioDraftHasWork(editor.draft);
+  const stale = request.revision !== project.revision;
+  const blocked = stale || editor.locked || editor.blocked || !!editor.draft.awaiting || editor.pending;
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+    startInput.current?.focus();
+  }, []);
+
+  let timing: { start: RationalTime; end: RationalTime } | null = null;
+  let error = "";
+  try {
+    const start = parseBeatTime(startText);
+    const end = trim ? parseBeatTime(endText) : addTimelineTime(start, subtractTimelineTime(segment.end, segment.start));
+    const take = project.audio.voice_tracks.find(track => track.id === segment.voice_track_id);
+    const cutEnd = projectTimelineEnd(project).at;
+    if (!take) throw new Error("The saved voice take is unavailable.");
+    if (BigInt(start.num) < 0n || compareBeatTimelineTime(start, end) >= 0)
+      throw new Error("Enter an end after the start within the available voice.");
+    if (compareBeatTimelineTime(end, take.measured_duration) > 0 || (cutEnd && compareBeatTimelineTime(end, cutEnd) > 0))
+      throw new Error("Keep the caption within the voice take and project.");
+    if (trim && (compareBeatTimelineTime(start, segment.start) < 0 || compareBeatTimelineTime(end, segment.end) > 0))
+      throw new Error("Trim within the saved caption range.");
+    if (compareBeatTimelineTime(start, segment.start) !== 0 || compareBeatTimelineTime(end, segment.end) !== 0)
+      timing = { start, end };
+  } catch (reason) { error = messageOf(reason); }
+
+  const status = editor.error ?? (stale ? "The saved project changed. Close and reopen this timing action."
+    : editor.locked ? "Timing is protected by the saved audio lock." : editor.draft.awaiting && !editor.pending
+      ? "The save is unconfirmed. Close to review the retained audio draft." : error);
+  const dismiss = () => { if (!running.current) dialog.current?.close(); };
+  return <dialog ref={dialog} className="timeline-marker-dialog caption-timing-dialog" aria-labelledby={titleId}
+    onCancel={event => { if (running.current) event.preventDefault(); }} onClose={close}>
+    <div className="caption-timing-heading">
+      <h2 id={titleId}>{trim ? "Trim caption" : "Move caption"}</h2>
+      <button type="button" className="icon-button" aria-label="Close caption timing" disabled={editor.pending} onClick={dismiss}>
+        <X size={17} aria-hidden="true" />
+      </button>
+    </div>
+    <p className="caption-timing-text">{segment.text}</p>
+    <form onSubmit={async event => {
+      event.preventDefault();
+      if (blocked || !timing || running.current) return;
+      const hasDraft = existingDraft;
+      if (!editor.stageTiming(timing.start, timing.end)) return;
+      if (hasDraft) { dismiss(); return; }
+      running.current = true;
+      setSubmitted(true);
+      try {
+        await editor.save();
+      } finally { running.current = false; }
+    }}>
+      <div className="caption-timing-fields">
+        <label>Caption start<input ref={startInput} maxLength={96} value={startText} readOnly={editor.pending}
+          onChange={event => setStartText(event.target.value)}/></label>
+        {trim ? <label>Caption end<input maxLength={96} value={endText} readOnly={editor.pending}
+          onChange={event => setEndText(event.target.value)}/></label>
+          : <div className="caption-timing-end">Caption end<output>{timing ? formatBeatTime(timing.end) : formatBeatTime(segment.end)}</output></div>}
+      </div>
+      {existingDraft ? <p>The proposed times replace the timing fields in your audio draft. Review and save those inputs together.</p>
+        : <p>Times use project seconds. Saving records this interval as manual alignment.</p>}
+      {status && <p role="status" className="production-notice">{status}</p>}
+      <div className="caption-timing-actions">
+        <button type="submit" className="button button-primary" disabled={blocked || !timing}>
+          {editor.pending ? "Saving timing…" : existingDraft ? "Use timing in audio draft" : "Save timing"}
+        </button>
+      </div>
+    </form>
+  </dialog>;
+}
+
+function TranscriptRow({ segment, project, commit, playhead, onSeek, onReturnToComparison, timingRequest, onTimingClosed }: {
   segment: TranscriptSegment; project: Project; commit: Commit; playhead: number; onSeek: (seconds: number) => void;
   onReturnToComparison?: () => void;
+  timingRequest?: TimelineTranscriptTimingTarget; onTimingClosed: () => void;
 }) {
   const group: AudioDraftGroup = { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id };
   const editor = useAudioEditor(project, group, commit);
@@ -296,6 +395,8 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek, onReturnToC
     <TranscriptEmphasisEditor id={fieldId("emphasis")} text={editor.fields.text.raw} raw={editor.fields.emphasis.raw}
       disabled={editor.sourceProtected} onChange={raw => editor.edit("emphasis", raw)}/>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
+    {timingRequest && <CaptionTimingDialog editor={editor} project={project} segment={segment} request={timingRequest}
+      close={() => { onTimingClosed(); document.getElementById(fieldId("start"))?.focus(); }} />}
   </div>;
 }
 
@@ -493,6 +594,7 @@ function AudioWorkspaceEditor({
   const requestedTranscript = audioTarget?.kind === "transcript"
     ? project.audio.transcript.find(segment => segment.id === audioTarget.id) : undefined;
   const [viewedTakeId, setViewedTakeId] = useState<string | null>(captionTranscript?.takeId ?? null);
+  const [captionTiming, setCaptionTiming] = useState<{ id: string; target: TimelineTranscriptTimingTarget } | null>(null);
   const viewedTake = project.audio.voice_tracks.find(track =>
     track.id === (requestedTranscript?.voice_track_id ?? viewedTakeId) && track.id !== activeId);
   const missingCaptionTake = Boolean(captionTranscript?.takeId && viewedTakeId === captionTranscript.takeId
@@ -521,6 +623,12 @@ function AudioWorkspaceEditor({
 
   useLayoutEffect(() => {
     if (!audioRequest || audioTarget?.kind === "music" || audioTarget?.kind === "sfx") return;
+    if (requestedTranscript && audioRequest.transcriptTiming) {
+      setViewedTakeId(requestedTranscript.voice_track_id === activeId ? null : requestedTranscript.voice_track_id);
+      setCaptionTiming({ id: requestedTranscript.id, target: audioRequest.transcriptTiming });
+      onTimelineRequestHandled?.(audioRequest.nonce);
+      return;
+    }
     const fieldId = audioTarget?.kind === "transcript" ? "audio-transcript-" + audioTarget.id + "-text"
       : audioTarget?.kind === "cue" ? "audio-cue-" + audioTarget.id + "-label" : null;
     if (requestedTranscript) setViewedTakeId(requestedTranscript.voice_track_id === activeId ? null : requestedTranscript.voice_track_id);
@@ -816,6 +924,8 @@ function AudioWorkspaceEditor({
               {transcriptSegments.map(segment => <TranscriptRow
                 key={audioDraftScope(project, { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id })}
                 segment={segment} project={project} commit={commit} playhead={playhead} onSeek={onSeek}
+                timingRequest={captionTiming?.id === segment.id ? captionTiming.target : undefined}
+                onTimingClosed={() => setCaptionTiming(null)}
                 onReturnToComparison={currentNarrationJump?.segmentId === segment.id ? returnToNarrationComparison : undefined}/>)}
               {draftTakeId !== undefined &&
                 <NewTranscript key={draftTakeId ?? "no-voice"} project={project} commit={commitTranscriptCreation ?? commit} voiceId={draftTakeId}/>}

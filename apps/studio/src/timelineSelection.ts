@@ -3,6 +3,10 @@ import { seconds, type Project, type RationalTime } from "./types";
 import type { TimelineView } from "./timelineNavigation";
 
 export type TimelineBeatTimingTarget = { operation: "trim" } | { operation: "move"; start?: RationalTime };
+export type TimelineTranscriptTimingTarget = { operation: "move" | "trim"; start?: RationalTime; revision: number };
+export type TimelineClipTimingTarget =
+  | { kind: "beat"; target: TimelineBeatTimingTarget }
+  | { kind: "transcript"; target: TimelineTranscriptTimingTarget };
 
 export interface TimelineEditorRequest {
   nonce: number;
@@ -10,6 +14,7 @@ export interface TimelineEditorRequest {
   selection: TimelineSelection;
   sceneId: string | null;
   beatTiming?: TimelineBeatTimingTarget;
+  transcriptTiming?: TimelineTranscriptTimingTarget;
 }
 
 export interface TimelineViewPosition {

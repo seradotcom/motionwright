@@ -1,5 +1,4 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { createPortal } from "react-dom";
 import { ArrowRight, ChevronDown, Maximize, Minimize } from "lucide-react";
 import type { RationalTime } from "./types";
 import { seconds } from "./types";
@@ -106,56 +105,52 @@ export function ProgramGuideOptions({ guides, onChange, quality }: {
   </div>;
 }
 
-export function ProgramFullscreen({ stage, available }: {
-  stage: RefObject<HTMLDivElement | null>;
+export function ProgramFullscreen({ surface, available }: {
+  surface: RefObject<HTMLDivElement | null>;
   available: boolean;
 }) {
-  const opener = useRef<HTMLButtonElement>(null);
-  const exitButton = useRef<HTMLButtonElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const [active, setActive] = useState(false);
   const [error, setError] = useState("");
-  const wasActive = useRef(false);
+  const restoreFocus = useRef(false);
 
   useEffect(() => {
     const update = () => {
-      const fullscreen = stage.current !== null && document.fullscreenElement === stage.current;
-      setActive(fullscreen);
-      if (wasActive.current && !fullscreen) {
-        (opener.current ?? stage.current?.closest("section"))?.focus({ preventScroll: true });
-      }
-      wasActive.current = fullscreen;
+      const next = surface.current !== null && document.fullscreenElement === surface.current;
+      if (next === active) return;
+      restoreFocus.current = true;
+      setActive(next);
     };
     document.addEventListener("fullscreenchange", update);
     return () => document.removeEventListener("fullscreenchange", update);
-  }, [stage]);
+  }, [active, surface]);
 
   useLayoutEffect(() => {
-    if (active) exitButton.current?.focus({ preventScroll: true });
-  }, [active]);
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    (button.current ?? surface.current?.closest("section"))?.focus({ preventScroll: true });
+  }, [active, surface]);
 
-  async function open() {
-    if (!stage.current) return;
+  async function toggle() {
+    const target = surface.current;
+    if (!target) return;
+    const exiting = document.fullscreenElement === target;
     setError("");
     try {
-      await stage.current.requestFullscreen();
+      if (exiting) await document.exitFullscreen();
+      else await target.requestFullscreen();
     } catch {
-      setError("Program could not enter full screen.");
+      setError(exiting ? "Program could not exit full screen." : "Program could not enter full screen.");
     }
   }
 
+  const label = active ? "Exit full screen" : "Full screen Program";
   return <>
-    {available && document.fullscreenEnabled && <button ref={opener} type="button"
+    {(active || available && document.fullscreenEnabled) && <button ref={button} type="button"
       className="button compact icon-button program-fullscreen-button"
-      aria-label="Full screen Program" title="Full screen Program" onClick={() => void open()}>
-      <Maximize size={16} aria-hidden="true" />
+      aria-label={label} title={label} onClick={() => void toggle()}>
+      {active ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
     </button>}
-    {active && stage.current && createPortal(<button ref={exitButton} type="button"
-      className="button compact icon-button program-fullscreen-exit"
-      aria-label="Exit full screen" title="Exit full screen" onClick={() => {
-        void document.exitFullscreen().catch(() => setError("Program could not exit full screen."));
-      }}>
-      <Minimize size={18} aria-hidden="true" />
-    </button>, stage.current)}
     {error && <span className="sr-only" role="status">{error}</span>}
   </>;
 }

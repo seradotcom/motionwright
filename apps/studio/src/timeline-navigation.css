@@ -620,8 +620,8 @@
   background: var(--accent-wash);
   white-space: nowrap;
 }
-.timeline-with-navigation button.timeline-beat { touch-action: pan-y; }
-.timeline-with-navigation button.timeline-beat[data-beat-dragging] {
+.timeline-with-navigation button:is(.timeline-beat,.timeline-transcript) { touch-action: pan-y; }
+.timeline-with-navigation button:is(.timeline-beat[data-beat-dragging],.timeline-transcript[data-clip-dragging]) {
   z-index: 3;
   outline: 1px solid var(--accent);
   outline-offset: -1px;
@@ -660,7 +660,7 @@
   .timeline-beat-menu button { min-block-size: 44px; }
 }
 @media (forced-colors: active) {
-  .timeline-with-navigation button.timeline-beat[data-beat-dragging] { outline-color: Highlight; }
+  .timeline-with-navigation button:is(.timeline-beat[data-beat-dragging],.timeline-transcript[data-clip-dragging]) { outline-color: Highlight; }
   .timeline-beat-menu { border-color: CanvasText; }
   .timeline-beat-menu button:focus-visible { outline-color: Highlight; }
 }

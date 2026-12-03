@@ -54,7 +54,12 @@ test("compact Program shows the complete frame and transport beside the first ti
   await fullscreen.click();
   const exitFullScreen = program.getByRole("button", { name: "Exit full screen", exact: true });
   await expect(exitFullScreen).toBeFocused();
-  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.className)).toBe("preview-stage");
+  const deck = page.locator(":fullscreen");
+  await expect(deck).toHaveClass("program-fullscreen-surface");
+  await expect(deck.getByRole("button", { name: "Play design preview", exact: true })).toBeInViewport({ ratio: 1 });
+  await deck.getByRole("button", { name: "Step forward one frame", exact: true }).click();
+  await expect(deck.getByRole("slider", { name: "Seek in Program" })).toHaveAttribute("aria-valuetext", "00:00:02");
+  await deck.getByRole("button", { name: "Step back one frame", exact: true }).click();
   await exitFullScreen.press("Enter");
   await expect(fullscreen).toBeFocused();
   await expect(scrub).toHaveAttribute("aria-valuetext", "00:00:01");
