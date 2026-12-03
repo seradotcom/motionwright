@@ -428,7 +428,7 @@ export function ProjectLibraryDialog({
           {bundlePlan && <div role="status" aria-label="Portable project inspection">
             <strong>{bundlePlan.title}</strong>
             <p>{bundlePlan.migration_notes ? "New editable snapshot" : "Saved revision " + bundlePlan.revision}
-              {" · "}{bundlePlan.event_count} changes · {bundlePlan.blob_count} original assets · {bundlePlan.total_blob_bytes} bytes</p>
+              {" · "}{bundlePlan.event_count} changes · {bundlePlan.blob_count} distinct original {bundlePlan.blob_count === 1 ? "file" : "files"} · {bundlePlan.total_blob_bytes} bytes</p>
             {bundlePlan.migration_notes ? <>
               <p>Migration creates a new local project and never overwrites an existing project. Review what stays in the archive before importing.</p>
               <ul>{bundlePlan.migration_notes.map((note) => <li key={note}>{note}</li>)}</ul>

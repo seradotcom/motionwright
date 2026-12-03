@@ -1365,7 +1365,7 @@ function DeliverView({
             <div><span>Project</span><strong>{bundlePlan.title}</strong></div>
             <div><span>Revision</span><strong className="mono">r{bundlePlan.revision}</strong></div>
             <div><span>Journal</span><strong>{bundlePlan.event_count} events</strong></div>
-            <div><span>Assets</span><strong>{bundlePlan.blob_count} blobs · {formatByteCount(bundlePlan.total_blob_bytes)}</strong></div>
+            <div><span>Original files</span><strong>{bundlePlan.blob_count} distinct {bundlePlan.blob_count === 1 ? "file" : "files"} · {formatByteCount(bundlePlan.total_blob_bytes)}</strong></div>
             <div><span>Authority</span><strong>{bundlePlan.migration_notes ? "New local project" : bundlePlan.rotates_generation ? "New generation on import" : "Unchanged"}</strong></div>
             {bundlePlan.migration_notes && <ul aria-label="Legacy archive migration notes">
               {bundlePlan.migration_notes.map(note => <li key={note}>{note}</li>)}
