@@ -3,7 +3,10 @@ import { createPortal } from "react-dom";
 import { observeSceneTimingReceipt } from "./api";
 import { narrativeEditingSource } from "./narrativeEditing";
 import { applyGeneralSceneTiming } from "./sceneTimingAuthority";
-import { finishSceneOrderAttempt, readSceneOrderAttempt, retainSceneOrderAttempt, sameSceneOrder, sceneOrderAttemptKey, type SceneOrderAttempt } from "./sceneOrderDraft";
+import {
+  clearMatchedSceneOrderDraft, finishSceneOrderAttempt, readSceneOrderAttempt, readSceneOrderDraft, retainSceneOrderAttempt,
+  sameSceneOrder, sameSceneOrderDraft, sceneOrderAttemptKey, writeSceneOrderDraft, type SceneOrderAttempt,
+} from "./sceneOrderDraft";
 import { rulerTime } from "./timecode";
 import { timelineSelectionScope } from "./timelineSelection";
 import { seconds, type Project, type Scene, type SceneOrderChange } from "./types";
@@ -34,7 +37,7 @@ export function useProjectSceneOrder({
   const suppressClick = useRef<string | null>(null);
   const pending = useRef(false);
   const controlsRef = useRef<HTMLDivElement>(null);
-  const restoreControls = useRef(false);
+  const restoreControls = useRef<HTMLElement | null>(null);
   const [drag, setDrag] = useState<Lift | null>(null);
   const [draftState, setDraft] = useState<SceneOrderChange | null>(null);
   const [recovery, setRecovery] = useState<{ scope: string; attempt: SceneOrderAttempt | null; error?: string } | null>(null);
@@ -42,10 +45,12 @@ export function useProjectSceneOrder({
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const [issue, setIssue] = useState("");
+  const [draftStorageIssue, setDraftStorageIssue] = useState("");
   const [mayArchive, setMayArchive] = useState(false);
   const orderKey = draftState ? JSON.stringify([draftState.expected.project_id, draftState.expected.generation, draftState.expected.branch_id]) : null;
-  const draft = orderKey === scope ? draftState : null;
+  const localDraft = orderKey === scope ? draftState : null;
   const attempt = recovery?.scope === scope ? recovery.attempt : null;
+  const draft = attempt?.change ?? localDraft;
   const stale = Boolean(draft && project.revision !== draft.expected.base_revision);
   const complete = Boolean(draft && draft.scene_ids.length === saved.length && draft.scene_ids.every(id => saved.includes(id)));
   const disabled = !editable || saved.length < 2 || working || Boolean(attempt) || stale;
@@ -76,20 +81,48 @@ export function useProjectSceneOrder({
     });
   }
 
+  function updateDraft(next: SceneOrderChange | null) {
+    setDraft(next);
+    try {
+      writeSceneOrderDraft(window.sessionStorage, project, next);
+      setDraftStorageIssue("");
+    } catch {
+      setDraftStorageIssue(next ? "This draft is available while this window stays open."
+        : "The editor cleared this draft. Its recovery copy could not be removed.");
+    }
+  }
+
+  function clearConfirmedDraft(confirmed: SceneOrderChange) {
+    if (liveScope.current === scope) {
+      setDraft(current => sameSceneOrderDraft(current, confirmed) ? null : current);
+    }
+    try {
+      clearMatchedSceneOrderDraft(window.sessionStorage, project, confirmed);
+    } catch {
+      if (liveScope.current === scope) setDraftStorageIssue("The order is saved. Its draft recovery copy could not be removed.");
+    }
+  }
+
   useLayoutEffect(() => {
     original.current = null;
     setLift(null);
     setReviewSaved(false);
+    restoreControls.current = null;
     setIssue("");
     setMessage("");
     setMayArchive(false);
+    setDraftStorageIssue("");
+    try {
+      setDraft(readSceneOrderDraft(window.sessionStorage, project));
+    } catch {
+      setDraft(null);
+      setDraftStorageIssue("The local scene order draft could not be restored.");
+    }
     try {
       const attempt = readSceneOrderAttempt(window.localStorage, project);
       setRecovery({ scope, attempt });
-      setDraft(attempt?.change ?? null);
     } catch (error) {
       setRecovery({ scope, attempt: null, error: error instanceof Error ? error.message : String(error) });
-      setDraft(null);
     }
   }, [scope]);
 
@@ -99,7 +132,6 @@ export function useProjectSceneOrder({
       try {
         const attempt = readSceneOrderAttempt(window.localStorage, project);
         setRecovery({ scope, attempt });
-        if (attempt) setDraft(current => current ?? attempt.change);
       } catch (error) {
         setRecovery({ scope, attempt: null, error: error instanceof Error ? error.message : String(error) });
       }
@@ -138,7 +170,7 @@ export function useProjectSceneOrder({
     const change = sameSceneOrder(next, saved) ? null : {
       type: "reorder_scenes" as const, expected: draft?.expected ?? narrativeEditingSource(project), scene_ids: next,
     };
-    setDraft(change);
+    updateDraft(change);
     setMessage("Scene moved to position " + (next.indexOf(focused) + 1) + " of " + next.length + ".");
     setIssue("");
   }
@@ -210,19 +242,22 @@ export function useProjectSceneOrder({
   }
 
   useLayoutEffect(() => {
-    if (working || !restoreControls.current) return;
-    restoreControls.current = false;
+    const launcher = restoreControls.current;
+    if (working || !launcher) return;
+    restoreControls.current = null;
     const controls = controlsRef.current;
-    if (!controls || (document.activeElement !== document.body && !controls.contains(document.activeElement))) return;
-    const next = controls.querySelector<HTMLButtonElement>("[data-scene-order-next]");
-    if (document.activeElement === document.body) next?.focus({ preventScroll: true });
-    (controls.querySelector('[role="alert"]') ?? next)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!controls || (document.activeElement !== document.body && document.activeElement !== launcher)) return;
+    const next = controls.querySelector<HTMLButtonElement>("[data-scene-order-next]:not(:disabled)");
+    const alert = controls.querySelector<HTMLElement>('[role="alert"]');
+    (next ?? alert)?.focus({ preventScroll: true });
+    (alert ?? next)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [working, issue, attempt, reviewSaved]);
 
   async function perform(action: () => Promise<void>) {
     if (pending.current) return;
     pending.current = true;
-    restoreControls.current = Boolean(controlsRef.current?.contains(document.activeElement));
+    const current = document.activeElement;
+    restoreControls.current = current instanceof HTMLElement && controlsRef.current?.contains(current) ? current : null;
     setWorking(true);
     setIssue("");
     try {
@@ -249,9 +284,9 @@ export function useProjectSceneOrder({
         throw new Error("The original scene order could not be confirmed. Check the saved attempt.");
       }
       if (desktop) finishSceneOrderAttempt(window.localStorage, project, attempt);
+      clearConfirmedDraft(draft);
       if (liveScope.current !== scope) return;
       setRecovery({ scope, attempt: null });
-      setDraft(null);
       setMessage("Scene order saved.");
       focusScene(selected);
     });
@@ -273,8 +308,8 @@ export function useProjectSceneOrder({
         return;
       }
       finishSceneOrderAttempt(window.localStorage, project, attempt);
+      clearConfirmedDraft(attempt.change);
       setRecovery({ scope, attempt: null });
-      setDraft(null);
       setMessage("The original scene order was confirmed.");
       focusScene(selected);
     });
@@ -284,6 +319,7 @@ export function useProjectSceneOrder({
     if (!attempt || !mayArchive) return;
     void perform(async () => {
       finishSceneOrderAttempt(window.localStorage, project, attempt, true);
+      if (!localDraft) updateDraft(attempt.change);
       setRecovery({ scope, attempt: null });
       setMayArchive(false);
       setReviewSaved(true);
@@ -292,13 +328,13 @@ export function useProjectSceneOrder({
 
   function discard() {
     setReviewSaved(false);
-    setDraft(null);
+    updateDraft(null);
     setIssue("");
     setMessage("Scene order draft discarded.");
     focusScene(selected);
   }
 
-  const controls = (draft || attempt || issue || recovery?.error) && <div className="scene-order-controls" ref={controlsRef} role="group" aria-label="Scene order draft">
+  const controls = (draft || attempt || issue || recovery?.error || draftStorageIssue) && <div className="scene-order-controls" ref={controlsRef} role="group" aria-label="Scene order draft">
     {attempt ? <>
       <p>Check the saved result before applying another order.</p>
       <button type="button" className="button compact" disabled={working} data-scene-order-next={!mayArchive || undefined} onClick={check}>Check saved attempt</button>
@@ -307,13 +343,13 @@ export function useProjectSceneOrder({
       {!stale && hasAbsoluteReferences && <p>Markers, reviews, and audio with absolute times keep their saved positions.</p>}
       {stale ? <>
         <p>The saved cut changed after this draft.</p>
-        {!reviewSaved && <button type="button" className="button compact" data-scene-order-next onClick={() => {
-          restoreControls.current = true;
+        {!reviewSaved && <button type="button" className="button compact" data-scene-order-next onClick={event => {
+          restoreControls.current = event.currentTarget;
           setReviewSaved(true);
         }}>Review saved order</button>}
-        {reviewSaved && complete && <button type="button" className="button compact" data-scene-order-next onClick={() => {
-          restoreControls.current = true;
-          setDraft({ ...draft, expected: narrativeEditingSource(project) });
+        {reviewSaved && complete && <button type="button" className="button compact" data-scene-order-next onClick={event => {
+          restoreControls.current = event.currentTarget;
+          updateDraft({ ...draft, expected: narrativeEditingSource(project) });
           setReviewSaved(false);
         }}>Keep draft order</button>}
       </> : <>
@@ -323,10 +359,11 @@ export function useProjectSceneOrder({
       </>}
       <button type="button" className="button compact" data-scene-order-next={reviewSaved && !complete || undefined} disabled={working} onClick={discard}>Discard draft</button>
     </>}
-    {(issue || blocked || recovery?.error) && <p role="alert">{issue || blocked || recovery?.error}</p>}
+    {(issue || blocked || recovery?.error) && <p role="alert" tabIndex={-1}>{issue || blocked || recovery?.error}</p>}
+    {draftStorageIssue && <p role="status">{draftStorageIssue}</p>}
   </div>;
 
-  return { displayedOrder, hasDraft: Boolean(draft), disabled, controls, message, drag, begin, update, end, keyDown, wasDragged };
+  return { displayedOrder, hasDraft: Boolean(draft), reviewingSavedOrder: reviewSaved, disabled, controls, message, drag, begin, update, end, keyDown, wasDragged };
 }
 
 export function SceneOrderLift({ scene, drag, thumbnail }: {

@@ -2225,7 +2225,7 @@ function ProjectRail({
       <div className="rail-section">
         <div className="rail-section-title">
           <span>Scenes</span>
-          {!searchResults.active && sceneOrder.hasDraft && <span className="scene-order-draft-label">Draft</span>}
+          {!searchResults.active && sceneOrder.hasDraft && <span className="scene-order-draft-label">{sceneOrder.reviewingSavedOrder ? "Saved order" : "Draft"}</span>}
           {(project.scenes.length > 0 || addingScene) && <button type="button" className="plain-icon"
             aria-label={addingScene ? "Cancel adding scene" : "Add scene"} data-rail-add-scene={!addingScene || undefined}
             disabled={sceneBusy} onClick={addingScene ? cancelSceneForm : () => onSceneFormChange(true)}>
