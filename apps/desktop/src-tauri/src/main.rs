@@ -68,7 +68,7 @@ use caption_export::{CaptionExportResponse, ExportCaptionRequest};
 use effect_authority::IssueEffectGrantRequest;
 use effect_grants::{EffectGrantReceipt, EffectGrantRegistry, EffectKind, EffectScope};
 use local_error::{portable_bundle_error, portable_import_error, sanitized};
-use motionwright_domain::{Change, Project, RevisionStamp};
+use motionwright_domain::{Change, Project, RendererKind, RevisionStamp};
 use motionwright_native::{
     assembly::preflight_multi_segment_mlt,
     build_application,
@@ -504,6 +504,8 @@ struct BundlePlanResponse {
     fingerprint: BundleFingerprint,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     migration_notes: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    required_renderers: Vec<RendererKind>,
 }
 
 #[tauri::command]
@@ -5535,6 +5537,7 @@ async fn inspect_project_bundle(
             rotates_generation: plan.project.rotates_generation,
             fingerprint: inspected.fingerprint,
             migration_notes: inspected.migration_notes,
+            required_renderers: inspected.required_renderers,
         })
     })
     .await

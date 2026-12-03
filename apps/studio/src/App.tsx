@@ -6,7 +6,7 @@ import CommandPalette, { type EditorCommand } from "./CommandPalette";
 import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import { audioReviewScope, audioSampleToProject, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
-import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
+import { assertPortableExportReceipt, inspectPortableMaterials, rendererLabels } from "./portableMaterialReport";
 import SceneInspector from "./SceneInspector";
 import { sceneOrderChanges, StoryboardOrderImpact, type SceneOrderChange } from "./StoryboardOrderImpact";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
@@ -63,7 +63,7 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { compareDecimalRevision, ProjectMutationGate, ProjectReadSupersededError } from "./projectMutation";
-import { ProjectLibraryDialog } from "./ProjectLibraryDialog";
+import { PortableRendererRequirements, ProjectLibraryDialog } from "./ProjectLibraryDialog";
 import ProjectProjectionWorkspace from "./ProjectProjectionWorkspace";
 import {
   openSavedProjectView, projectViewId, projectViewRevision,
@@ -139,7 +139,6 @@ import type {
   ProjectState,
   RationalTime,
   ReviewAnchor,
-  RendererKind,
   Scene,
   SourceFrameWindow,
 } from "./types";
@@ -202,16 +201,6 @@ const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
   { name: "Review", icon: MessageSquareText },
   { name: "Deliver", icon: FileOutput },
 ];
-
-const rendererLabels: Record<RendererKind, string> = {
-  "motion-canvas": "Motion Canvas",
-  mlt: "MLT",
-  blender: "Blender",
-  "manim-community": "Manim Community",
-  remotion: "Remotion",
-  "manim-gl": "ManimGL",
-};
-
 
 
 function stateLabel(state: ProjectState) {
@@ -1372,6 +1361,8 @@ function DeliverView({
             </ul>}
           </div>
         )}
+
+        {bundlePlan && <PortableRendererRequirements plan={bundlePlan} />}
 
         {desktopMode && retainedImportPending && (
           <div className="portable-message portable-actions portable-source-actions">

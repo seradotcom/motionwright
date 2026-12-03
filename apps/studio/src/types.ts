@@ -1123,6 +1123,7 @@ export interface PortableBundlePlan {
   /** Exact inspected manifest or archive, never a grant or permission to retry. */
   fingerprint: string;
   migration_notes?: string[];
+  required_renderers?: RendererKind[];
 }
 
 export interface PortableBundleExport {

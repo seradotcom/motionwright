@@ -1,5 +1,6 @@
 //! Snapshot-bound exports and inspected portable bundle admission.
 use super::*;
+use motionwright_domain::RendererKind;
 use std::collections::BTreeMap;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -63,6 +64,26 @@ pub struct InspectedProjectBundle {
     pub fingerprint: BundleFingerprint,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub migration_notes: Vec<String>,
+    /// Renderer intent from the inspected source, including saved branches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_renderers: Vec<RendererKind>,
+}
+
+fn required_renderers(project: &Project) -> Vec<RendererKind> {
+    let branch_scenes = project.branch_workspaces.iter().flat_map(|branch| {
+        branch
+            .base_state
+            .scenes
+            .iter()
+            .chain(&branch.current_state.scenes)
+    });
+    let mut renderers = Vec::new();
+    for scene in project.scenes.iter().chain(branch_scenes) {
+        if !renderers.contains(&scene.renderer) {
+            renderers.push(scene.renderer.clone());
+        }
+    }
+    renderers
 }
 
 /// A read-only lookup of the exact inspected manifest in this Store.
@@ -613,6 +634,7 @@ impl Store {
             plan,
             fingerprint,
             migration_notes: vec![],
+            required_renderers: required_renderers(&manifest.backup.project),
         })
     }
 
@@ -658,7 +680,7 @@ impl Store {
         admission: &impl BundleAssetAdmission,
         check_target: impl Fn(Uuid) -> Result<()>,
     ) -> Result<InspectedProjectBundle> {
-        let (_, plan) = Self::validate_migrated_archive(
+        let (backup, plan) = Self::validate_migrated_archive(
             project,
             originals,
             &fingerprint,
@@ -670,6 +692,7 @@ impl Store {
             plan,
             fingerprint,
             migration_notes,
+            required_renderers: required_renderers(&backup.project),
         })
     }
 
@@ -2409,7 +2432,64 @@ mod tests {
     #[test]
     fn bundle_inspection_is_readonly_and_hashes_the_same_manifest_bytes() {
         let directory = tempfile::tempdir().unwrap();
-        let (bundle, manifest) = bundle_fixture(directory.path());
+        let (_, original) = bundle_fixture(directory.path());
+        let mut source = Store::open(directory.path().join("source/state.sqlite3")).unwrap();
+        let mut project = original.backup.project;
+        let main = project.active_branch;
+        let mut apply = |project: &mut Project, key, change| {
+            *project = source
+                .apply(project.id, &project.stamp(), key, &change)
+                .unwrap()
+                .project;
+        };
+        apply(
+            &mut project,
+            "add-renderer-scene",
+            Change::AddScene {
+                name: "Opening".into(),
+                objective: "Portable title".into(),
+                duration_seconds: 3,
+            },
+        );
+        let scene_id = project.scenes.last().unwrap().id;
+        apply(
+            &mut project,
+            "create-renderer-branch",
+            Change::CreateBranch {
+                name: "Alternate renderer".into(),
+            },
+        );
+        let alternate = project.branches.last().unwrap().id;
+        apply(
+            &mut project,
+            "checkout-renderer-branch",
+            Change::CheckoutBranch {
+                branch_id: alternate,
+            },
+        );
+        apply(
+            &mut project,
+            "set-alternate-renderer",
+            Change::SetSceneRenderer {
+                scene_id,
+                renderer: RendererKind::ManimCommunity,
+            },
+        );
+        apply(
+            &mut project,
+            "return-to-main",
+            Change::CheckoutBranch { branch_id: main },
+        );
+        assert!(
+            project
+                .scenes
+                .iter()
+                .all(|scene| scene.renderer != RendererKind::ManimCommunity)
+        );
+        let bundle = directory.path().join("portable-branch");
+        let manifest = source
+            .export_project_bundle_at(project.id, &project.stamp(), &bundle)
+            .unwrap();
         let target = Store::open(directory.path().join("target/state.sqlite3")).unwrap();
         let cas_before = cas_control_bytes(&target);
         let before = snapshot(&target);
@@ -2424,6 +2504,10 @@ mod tests {
             manifest.backup.project.id
         );
         assert_eq!(inspected.plan.blob_count, 2);
+        assert_eq!(
+            serde_json::to_value(&inspected).unwrap()["required_renderers"],
+            serde_json::json!(["motion-canvas", "manim-community"])
+        );
         let independently_hashed = hex::encode(
             Sha256::new()
                 .chain_update(b"motionwright.bundle-inspection.v1\0")
