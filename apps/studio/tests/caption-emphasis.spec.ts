@@ -28,7 +28,7 @@ test("caption word selection follows editing, shared playback and explicit forma
   const row = page.locator(".audio-transcript-row").filter({ has: input });
   await expect(row).toHaveCount(1);
   const editor = row.getByRole("group", { name: "Caption emphasis audio-transcript-" + segmentId + "-emphasis", exact: true });
-  const save = row.getByTitle("Save transcript segment as explicit manual alignment", { exact: true });
+  const save = row.getByTitle("Save transcript segment", { exact: true });
   const word = editor.getByRole("button", { name: "Emphasis word 2: decisión", exact: true });
   const revision = page.locator(".command-bar .revision-chip");
   const initialRevision = Number((await revision.innerText()).replace("r", ""));

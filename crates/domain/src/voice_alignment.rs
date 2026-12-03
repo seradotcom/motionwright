@@ -4,8 +4,8 @@
 //! private native caller may construct this Change from an authenticated,
 //! qualified observation; generic adapters must reject the entire variant.
 use crate::{
-    AlignmentEvidence, AudioCue, CueEvidence, DomainError, LockKind, Project, RationalTime, Result,
-    TranscriptSegment,
+    AlignmentEvidence, AudioCue, Change, CueEvidence, DomainError, LockKind, Project, RationalTime,
+    Result, TranscriptSegment,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -14,6 +14,49 @@ use uuid::Uuid;
 
 pub const VOICE_ALIGNMENT_PROFILE_V1: &str = "acc007-en-ctc-1";
 pub const MAX_VOICE_ALIGNMENT_TRANSCRIPT_VERSION: u64 = 9_007_199_254_740_991;
+
+impl TranscriptSegment {
+    pub(crate) fn same_alignment_basis(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.voice_track_id == other.voice_track_id
+            && self.text == other.text
+            && self.start == other.start
+            && self.end == other.end
+            && self.alignment == other.alignment
+    }
+}
+
+impl Project {
+    /// A saved presentation edit can carry the same qualified timing only
+    /// when its entire measured basis is unchanged in the current revision.
+    /// Callers still enforce the ordinary editing grant and revision CAS.
+    pub fn retains_qualified_audio_evidence(&self, change: &Change) -> bool {
+        match change {
+            Change::UpsertTranscriptSegment { segment }
+                if matches!(segment.alignment, AlignmentEvidence::Measured { .. }) =>
+            {
+                self.audio
+                    .transcript
+                    .iter()
+                    .any(|saved| saved.same_alignment_basis(segment))
+            }
+            Change::UpsertAudioCue { cue }
+                if matches!(
+                    cue.evidence,
+                    CueEvidence::Measured | CueEvidence::TranscriptAligned
+                ) =>
+            {
+                self.audio.cues.iter().any(|saved| {
+                    saved.id == cue.id
+                        && saved.at == cue.at
+                        && saved.source_segment_id == cue.source_segment_id
+                        && saved.evidence == cue.evidence
+                })
+            }
+            _ => false,
+        }
+    }
+}
 
 /// An integrity reference to the actual durable observation. Its presence
 /// never authenticates a native invocation or grants permission to edit.

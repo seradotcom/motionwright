@@ -38,6 +38,7 @@ import { applyCameraReframeChange, validateCameraReframes } from "./cameraRefram
 import { applyStageCaptureChange, validateStageCaptureCards } from "./stageCapture";
 import { applyCaptureBoardChange,validateCaptureBoards } from "./captureBoard";
 import { registerCaptureRecord, retainCaptureClaimPreimage, validateCaptureRecords } from "./captureSource";
+import { sameCueTimingBasis, sameTranscriptAlignmentBasis } from "./audioDraft";
 import { registerIdentityOrigin, revokeIdentityOrigin, validateIdentityRegistry } from "./identityOrigin";
 import { applyMeasuredTable, applyMeasuredBinding, detachMeasuredBinding, validateMeasuredData } from "./measuredData";
 import type { CreativePatch, ScopedCanvasEdit } from "./creativeProduction";
@@ -2902,11 +2903,18 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         !segment.text.trim() || segment.text.length > 8000 ||
         compareBeatTimelineTime(segment.start, zero) < 0 || compareBeatTimelineTime(segment.end, segment.start) <= 0
       ) throw new Error("transcript segment is invalid");
-      if (segment.alignment.kind === "measured") {
+      const index = next.audio.transcript.findIndex((candidate) => candidate.id === segment.id);
+      const previous = next.audio.transcript[index];
+      const sameBasis = previous !== undefined && sameTranscriptAlignmentBasis(previous, segment);
+      if (segment.alignment.kind === "measured" && !sameBasis) {
         throw new Error("measured transcript alignment requires a qualified alignment boundary");
       }
-      const index = next.audio.transcript.findIndex((candidate) => candidate.id === segment.id);
-      if (index >= 0) next.audio.transcript[index] = segment;
+      if (previous && !sameBasis) {
+        for (const cue of next.audio.cues) {
+          if (cue.source_segment_id === segment.id && cue.evidence === "transcript_aligned") cue.evidence = "unknown";
+        }
+      }
+      if (previous) next.audio.transcript[index] = segment;
       else next.audio.transcript.push(segment);
       break;
     }
@@ -2930,10 +2938,12 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       if (cue.source_segment_id && !next.audio.transcript.some((segment) => segment.id === cue.source_segment_id)) {
         throw new Error("audio cue references an unknown transcript segment");
       }
-      if (cue.evidence === "measured" || cue.evidence === "transcript_aligned") {
+      const index = next.audio.cues.findIndex((candidate) => candidate.id === cue.id);
+      const previous = next.audio.cues[index];
+      if ((cue.evidence === "measured" || cue.evidence === "transcript_aligned") &&
+        (!previous || !sameCueTimingBasis(previous, cue))) {
         throw new Error("measured cue evidence requires a qualified evidence boundary");
       }
-      const index = next.audio.cues.findIndex((candidate) => candidate.id === cue.id);
       if (index >= 0) next.audio.cues[index] = cue;
       else next.audio.cues.push(cue);
       break;

@@ -317,6 +317,13 @@ jobs:
           echo "LINUX_H264_AAC_PLUGIN_DECODE=PASS; source=SYNTHETIC; NativeHost=NOT_RUN; installed_WebView=NOT_VERIFIED"
       - name: Check bounded desktop command surface
         run: cargo check --locked --jobs 2 -p motionwright-desktop
+      - name: Verify editing retains the original measured audio evidence
+        if: inputs.verification_scope == 'desktop-compile' && inputs.first_use_case == 'audio-cut'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo check --locked --jobs 2 -p motionwright-service --example studio_review_session
+          cargo test --locked --jobs 2 -p motionwright-storage --test voice_alignment_receipt -- --test-threads=1
       - name: Seek and play a large verified original through the Linux GTK player
         if: inputs.verification_scope == 'desktop-playback' && runner.os == 'Linux'
         run: |
