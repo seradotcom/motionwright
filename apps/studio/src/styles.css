@@ -899,6 +899,9 @@ textarea:focus-visible {
   inset-inline-end: -12px;
   z-index: 2;
   inline-size: 24px;
+}
+
+:is(.project-rail-resize, .assistant-width-resize) {
   display: grid;
   place-items: center;
   cursor: col-resize;
@@ -906,38 +909,38 @@ textarea:focus-visible {
   outline: none;
 }
 
-.project-rail-resize::before,
-.project-rail-resize::after {
+:is(.project-rail-resize, .assistant-width-resize)::before,
+:is(.project-rail-resize, .assistant-width-resize)::after {
   content: "";
   grid-area: 1 / 1;
   inline-size: 2px;
 }
 
-.project-rail-resize::before {
+:is(.project-rail-resize, .assistant-width-resize)::before {
   block-size: 100%;
 }
 
-.project-rail-resize::after {
+:is(.project-rail-resize, .assistant-width-resize)::after {
   block-size: 24px;
   border-radius: 2px;
   background: var(--muted);
 }
 
-.project-rail-resize:is(:hover, :focus-visible, :active)::before,
-.project-rail-resize:is(:hover, :focus-visible, :active)::after {
+:is(.project-rail-resize, .assistant-width-resize):is(:hover, :focus-visible, :active)::before,
+:is(.project-rail-resize, .assistant-width-resize):is(:hover, :focus-visible, :active)::after {
   background: var(--focus);
 }
 
-.project-rail-resize:focus-visible::after {
+:is(.project-rail-resize, .assistant-width-resize):focus-visible::after {
   inline-size: 4px;
 }
 
 @media (forced-colors: active) {
-  .project-rail-resize::before,
-  .project-rail-resize::after { forced-color-adjust: none; }
-  .project-rail-resize::after { background: CanvasText; }
-  .project-rail-resize:is(:hover, :focus-visible, :active)::before,
-  .project-rail-resize:is(:hover, :focus-visible, :active)::after { background: Highlight; }
+  :is(.project-rail-resize, .assistant-width-resize)::before,
+  :is(.project-rail-resize, .assistant-width-resize)::after { forced-color-adjust: none; }
+  :is(.project-rail-resize, .assistant-width-resize)::after { background: CanvasText; }
+  :is(.project-rail-resize, .assistant-width-resize):is(:hover, :focus-visible, :active)::before,
+  :is(.project-rail-resize, .assistant-width-resize):is(:hover, :focus-visible, :active)::after { background: Highlight; }
 }
 
 .editor-grid.assistant-layout { --inspector-width: 330px; }
@@ -9392,14 +9395,17 @@ select:focus {
   --assistant-float-height: max(0px, min(600px, var(--assistant-room) - 24px));
 }
 
+.app-shell[data-assistant-placement] #studio-assistant-panel { position: relative; }
+
 .app-shell[data-assistant-placement] .assistant-width-resize {
   position: absolute;
-  inset: 46px 0 0 auto;
+  inset-block: 46px 0;
+  inset-inline: auto 0;
   z-index: 2;
   inline-size: 11px;
 }
 
-.app-shell[data-assistant-placement="right"] .assistant-width-resize { inset: 46px auto 0 0; }
+.app-shell[data-assistant-placement="right"] .assistant-width-resize { inset-inline: 0 auto; }
 
 .app-shell[data-assistant-placement] > .editor-grid.assistant-layout {
   position: static;

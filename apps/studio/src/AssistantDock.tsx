@@ -506,9 +506,16 @@ export function useAssistantBounds(shellRef: RefObject<HTMLElement | null>, enab
       const wide = window.innerWidth >= 1180;
       const rails = [...editor.querySelectorAll<HTMLElement>(":scope > :is(.project-rail, .workspace-bar)")];
       const occupied = rails.reduce((total, rail) => total + rail.offsetWidth, 0);
-      const gaps = (Number.parseFloat(getComputedStyle(editor).columnGap) || 0) * 3;
+      const pixels = (value: string) => Number.parseFloat(value) || 0;
+      const layout = getComputedStyle(editor);
+      const padding = pixels(layout.paddingInlineStart) + pixels(layout.paddingInlineEnd);
+      const center = editor.querySelector(":scope > .center-stack");
+      const centerLayout = center ? getComputedStyle(center) : null;
+      const gutter = centerLayout ? pixels(centerLayout.marginInlineStart) + pixels(centerLayout.marginInlineEnd) : 0;
+      const gaps = pixels(layout.columnGap) * 3;
       const reserve = wide ? 300 : 240;
-      const widthLimit = Math.max(assistantWidthMin, Math.min(assistantWidthMax, shell.clientWidth - occupied - gaps - reserve));
+      const available = Math.floor(shell.clientWidth - occupied - padding - gutter - gaps - reserve);
+      const widthLimit = Math.max(assistantWidthMin, Math.min(assistantWidthMax, available));
       const preferred = wide ? Math.min(460, Math.max(315, window.innerWidth * .32))
         : Math.min(360, Math.max(300, window.innerWidth * .24));
       const defaultWidth = Math.min(Math.round(preferred), widthLimit);
