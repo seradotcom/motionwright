@@ -583,6 +583,7 @@ export default function ProductionJobsWorkspace({
     if (!restoredView) setSelectedJobKey(null);
     setLoading(desktopMode && !restoredView?.recent.readAt && !restoredView?.recent.error);
     setRefreshing(false);
+    if (!desktopMode) return;
     refreshRef.current = () => { void readReceipts(false); };
     document.addEventListener("visibilitychange", onVisibilityChange);
     if (!restoredView?.recent.error) {
@@ -926,14 +927,14 @@ export default function ProductionJobsWorkspace({
             setUnfilteredScope(filterByProfile ? sourceScope : undefined);
             heading.current?.focus();
           }}>{filterByProfile ? jobsScopeText.all : originalMotionRequestId ? "Show original render jobs" : jobsScopeText.profile}</button>}
-          {!receiptListUnavailable && <span className="count-label" aria-live="polite">
+          {desktopMode && !receiptListUnavailable && <span className="count-label" aria-live="polite">
             {historyOpen
               ? historicalLoading && historicalJobs.length === 0
                 ? "Reading history…"
                 : filterByProfile ? `${profileReceipts.length} matching jobs in loaded history` : historicalJobs.length + " / " + historicalTotal + " historical jobs"
               : loading ? "Reading receipts…" : profileReceipts.length + (profileReceipts.length === 1 ? " job" : " jobs")}
           </span>}
-          {lastReadAt && <span className="jobs-read-at">Last refresh {observedAt(lastReadAt)}</span>}
+          {desktopMode && lastReadAt && <span className="jobs-read-at">Last refresh {observedAt(lastReadAt)}</span>}
           <button
             type="button"
             className="button compact"
@@ -1053,7 +1054,11 @@ export default function ProductionJobsWorkspace({
             onChange={event => setQuery(event.target.value)} />
         </label>
       </div>}
-      {receiptListUnavailable ? null : !waitingForFirstPage && filterByProfile && profileReceipts.length === 0 ? (
+      {!desktopMode ? <div className="jobs-empty">
+        <CircleDashed size={20} aria-hidden="true" />
+        <strong>Saved job receipts</strong>
+        <span>Open Studio desktop to view saved job receipts.</span>
+      </div> : receiptListUnavailable ? null : !waitingForFirstPage && filterByProfile && profileReceipts.length === 0 ? (
         <div className="jobs-empty" role="status">
           <strong>{originalMotionRequestId ? "No jobs for this render in the loaded receipts."
             : historyOpen ? "No matching receipts in the loaded history." : "No matching receipts in recent jobs."}</strong>
@@ -1068,9 +1073,8 @@ export default function ProductionJobsWorkspace({
         <div className="jobs-empty">
           <CircleDashed size={20} aria-hidden="true" />
           <strong>{historyOpen ? "No historical production jobs in this snapshot." :
-            "No canonical render job receipts yet."}</strong>
-          {!historyOpen && <span>{desktopMode ? "Render jobs appear here after their first receipt."
-            : "Open Studio desktop to view saved job receipts."}</span>}
+            "No render receipts yet."}</strong>
+          {!historyOpen && <span>Render jobs appear here once Studio records a receipt.</span>}
         </div>
       ) : (
         <div className="jobs-ledger-scroll">

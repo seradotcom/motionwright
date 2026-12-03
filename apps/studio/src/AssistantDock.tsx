@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Check, ChevronDown, Download, FileUp, Film, Layers, MessageSquareText, PanelLeft, PanelRight, PanelsTopLeft, Plus, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Download, FileText, FileUp, Film, Layers, MessageSquareText, PanelLeft, PanelRight, PanelsTopLeft, Plus, X } from "lucide-react";
 import { assistantReferenceTransferType, createAssistantRequest, MAX_ASSISTANT_EXCHANGE_BYTES, MAX_ASSISTANT_REFERENCES,
   readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -48,6 +48,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   const addReferenceButton = useRef<HTMLButtonElement>(null);
   const referenceList = useRef<HTMLUListElement>(null);
   const preparedRequests = useRef<HTMLOListElement>(null);
+  const [preparedNotice, setPreparedNotice] = useState("");
   const referenceFocusIndex = useRef<number | null>(null);
   const [referenceNotice, setReferenceNotice] = useState<{ text: string; visible?: boolean }>({ text: "" });
   const referenceHelpId = useId();
@@ -189,6 +190,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
       const request = { text: intention.trim(), raw, scene: scene.name, scope: scopeLabel, playhead,
         revision: project.revision, references: resolvedReferences.map(item => item.label) };
       updateComposer({ intention: "", requests: [...requests, request], references: [] });
+      setPreparedNotice("Request " + (requests.length + 1) + " prepared locally and ready to download.");
       setReferenceNotice({ text: "" });
       instructionInput.current?.focus();
     } catch (reason) {
@@ -274,9 +276,11 @@ export default function AssistantDock({ project, open, panelRef, placementContro
       <>
         {scene.nodes.length === 0 &&
           <p className="production-help assistant-request-help">Add an object in Canvas to prepare a request for this scene.</p>}
-        <ol ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests" aria-live="polite">
+        <div className="sr-only" role="status">{preparedNotice}</div>
+        <ol ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests">
           {requests.map((request, index) => <li key={index}>
             <div className="assistant-request-scope">
+              <span className="assistant-request-state"><FileText size={13} aria-hidden="true" /> Prepared locally</span>
               <strong dir="auto">{request.scene}</strong>
               <div className="assistant-request-details">
                 <span dir="auto">{request.scope}</span>
@@ -288,8 +292,9 @@ export default function AssistantDock({ project, open, panelRef, placementContro
             {request.references.length > 0 && <ul className="assistant-request-references" aria-label="Attached project references">
               {request.references.map((label, index) => <li key={index}><bdi>{label}</bdi></li>)}
             </ul>}
-            <button className="button compact" type="button" onClick={() => download(request.raw)}>
-              <Download size={14} aria-hidden="true" /> Download context
+            <button className="button compact" type="button"
+              aria-label={"Download request " + (index + 1) + " for " + request.scene} onClick={() => download(request.raw)}>
+              <Download size={14} aria-hidden="true" /> Download request
             </button>
           </li>)}
         </ol>
