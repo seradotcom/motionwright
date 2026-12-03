@@ -286,11 +286,11 @@ jobs:
       - name: Tauri Linux prerequisites
         if: runner.os == 'Linux'
         run: |
-          # Regional EC2 mirrors stalled the original prerequisite download.
+          # Regional runner mirrors can stall prerequisite downloads.
           # Change only that URI; suites, components and signed keyrings stay intact.
           for apt_source in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt; do
             if test -f "$apt_source"; then
-              sudo sed -i -E 's@https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/?@https://archive.ubuntu.com/ubuntu/@g' "$apt_source"
+              sudo sed -i -E 's@https?://([a-z0-9-]+\.ec2|azure)\.archive\.ubuntu\.com/ubuntu/?@https://archive.ubuntu.com/ubuntu/@g' "$apt_source"
             fi
           done
           sudo apt-get update
@@ -698,11 +698,11 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-service --test project_portability_authority portable_import_recovery_ -- --test-threads=1
       - name: Stable Ubuntu package mirrors
         run: |
-          # Regional EC2 mirrors stalled the original prerequisite download.
+          # Regional runner mirrors can stall prerequisite downloads.
           # Change only that URI; suites, components and signed keyrings stay intact.
           for apt_source in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/apt-mirrors.txt; do
             if test -f "$apt_source"; then
-              sudo sed -i -E 's@https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/?@https://archive.ubuntu.com/ubuntu/@g' "$apt_source"
+              sudo sed -i -E 's@https?://([a-z0-9-]+\.ec2|azure)\.archive\.ubuntu\.com/ubuntu/?@https://archive.ubuntu.com/ubuntu/@g' "$apt_source"
             fi
           done
       - name: Native source prerequisites
