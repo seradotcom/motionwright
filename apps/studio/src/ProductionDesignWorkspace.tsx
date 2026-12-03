@@ -559,7 +559,7 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
   </div>;
 }
 
-function PlanWorkbench({project,commit,commitCamera,busy,onSeek}:{project:Project;commit:Commit;commitCamera:ProductionCommit;busy:boolean;onSeek:(time:number)=>void}) {
+function PlanWorkbench({project,commit,commitCamera,busy,onSeek}:{project:Project;commit:Commit;commitCamera:ProductionCommit;busy:boolean;onSeek:(time:number,at?:RationalTime)=>void}) {
   const stored = project.production_design?.plan;
   const editor = useProductionEditor(project, { kind: "plan" }, commitCamera, busy);
   const input = editor.draft.input as Extract<ProductionInput, { kind: "plan" }>;
