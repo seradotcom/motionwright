@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ChevronDown, FileText, Keyboard, MessageSquare, Moon, Palette, Plug, Search, Settings2, Shapes, ShieldCheck, Sun } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, FileText, HardDrive, Keyboard, MessageSquare, Moon, Palette, Plug, Search, Settings2, Shapes, ShieldCheck, Sun } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { studioShortcuts } from "./studioShortcuts";
 import type { ProjectProductionTool } from "./ProductionDesignWorkspace";
@@ -8,11 +8,12 @@ const settingsSections = [
   { id: "shortcuts", label: "Keyboard shortcuts", keywords: "keys hotkeys playback palette", Icon: Keyboard },
   { id: "assistant", label: "Assistant and jobs", keywords: "draft work activity history receipts", Icon: MessageSquare },
   { id: "permissions", label: "Permissions", keywords: "agent access workflow authorization grants computer use desktop control", Icon: ShieldCheck },
+  { id: "storage", label: "Storage", keywords: "backup backups portable copy copies bundle library import export files", Icon: HardDrive },
   { id: "connections", label: "Connections", keywords: "runtime semwright integrations drivers packages", Icon: Plug },
 ] as const;
 
 type SettingsSection = (typeof settingsSections)[number]["id"];
-export type SettingsDestination = "Assistant" | "Jobs" | "Workflows" | "Integrations";
+export type SettingsDestination = "Assistant" | "Jobs" | "Workflows" | "Integrations" | "Library" | "Portable project";
 
 const appearanceChoices = [
   { value: "light", label: "Light", Icon: Sun },
@@ -20,7 +21,7 @@ const appearanceChoices = [
 ] as const;
 
 export default function StudioOptions({
-  projectTitle, headingRef, theme, busy, desktopRuntime, onAppearance, onBrowseSaved, onOpenDestination, onOpenProjectTool, appearanceRequest, onAppearanceOpened,
+  projectTitle, headingRef, theme, busy, desktopRuntime, projectLibraryAvailable, onAppearance, onBrowseSaved, onOpenDestination, onOpenProjectTool, appearanceRequest, onAppearanceOpened,
 }: {
   projectTitle: string;
   headingRef: Ref<HTMLHeadingElement>;
@@ -28,6 +29,7 @@ export default function StudioOptions({
   busy: boolean;
   onAppearance: (theme: "dark" | "light") => void;
   desktopRuntime: boolean;
+  projectLibraryAvailable: boolean;
   onBrowseSaved?: () => void;
   onOpenDestination: (destination: SettingsDestination) => void;
   onOpenProjectTool: (tool: ProjectProductionTool) => void;
@@ -166,8 +168,10 @@ export default function StudioOptions({
         settingsOrigin.current = null;
         settingsDestination.current = null;
         setSettingsEntry(null);
+        if (!destination || destination === "Library") {
+          (origin?.isConnected && origin.getClientRects().length ? origin : trigger.current)?.focus({ preventScroll: true });
+        }
         if (destination) onOpenDestination(destination);
-        else (origin?.isConnected && origin.getClientRects().length ? origin : trigger.current)?.focus({ preventScroll: true });
       }}>
       <header>
         <h2 id={settingsId}>Settings</h2>
@@ -243,6 +247,22 @@ export default function StudioOptions({
             </div>
             <div className="studio-settings-action">
               <div><h4>Computer use</h4><p>Desktop control for agents is unavailable in Studio.</p></div>
+            </div>
+          </>}
+          {activeSection.id === "storage" && <>
+            <div className="studio-settings-action">
+              <div><h4>Saved projects</h4><p>{projectLibraryAvailable
+                ? "Browse, create or import projects in your local library."
+                : "The local project library is available in Studio Desktop."}</p></div>
+              {projectLibraryAvailable && <button type="button" className="button" disabled={busy} onClick={() => openDestination("Library")}>
+                Open project library <ArrowUpRight size={15} aria-hidden="true" />
+              </button>}
+            </div>
+            <div className="studio-settings-action">
+              <div><h4>Portable copies</h4><p>Back up or restore a project with its history and original assets.</p></div>
+              <button type="button" className="button" disabled={busy} onClick={() => openDestination("Portable project")}>
+                Open Portable project <ArrowUpRight size={15} aria-hidden="true" />
+              </button>
             </div>
           </>}
           {activeSection.id === "connections" && <div className="studio-settings-action">

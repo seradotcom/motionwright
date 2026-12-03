@@ -554,6 +554,23 @@ test("real pagination preserves all identities and library keyboard focus surviv
     await commandSearch.press("Enter");
     await expect(activeProject).toBeFocused();
     expect(calls(service, "open_project")).toHaveLength(openedProjects);
+
+    const options = button(header, "Options");
+    await options.press("Enter");
+    await button(header, "Settings").press("Enter");
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    const settingsSearch = settings.getByRole("searchbox", { name: "Search settings", exact: true });
+    await settingsSearch.fill("backups");
+    await settingsSearch.press("Enter");
+    await expect(settings.getByRole("heading", { name: "Storage", exact: true })).toBeFocused();
+    await button(settings, "Open project library").press("Enter");
+    await expect(dialog(page).getByRole("heading", { name: "Project library", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toBeHidden();
+    await expect(options).toBeFocused();
+    await expect(activeProject).toBeVisible();
+    await revision(page, 0);
+    expect(calls(service, "open_project")).toHaveLength(openedProjects);
   } finally {
     finishEarlierQuery();
     service.invoke = originalInvoke;

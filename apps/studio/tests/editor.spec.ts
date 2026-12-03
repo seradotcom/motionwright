@@ -223,6 +223,12 @@ test("settings search reaches the current project's assistant, job history, perm
   await find("runtime", "Connections");
   await settings.getByRole("button", { name: "Open Integrations", exact: true }).press("Enter");
   await expect(integrations).toBeFocused();
+  await openSettings();
+  await find("backup", "Storage");
+  await expect(settings.getByRole("button", { name: "Open project library", exact: true })).toHaveCount(0);
+  await settings.getByRole("button", { name: "Open Portable project", exact: true }).press("Enter");
+  await expect(page.getByRole("region", { name: "Portable project", exact: true })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Portable project", exact: true })).toBeInViewport();
   await page.getByRole("button", { name: "Timeline", exact: true }).press("Enter");
   await expect(clock).toHaveText(savedTime);
   await expect(revision).toHaveText(savedRevision);

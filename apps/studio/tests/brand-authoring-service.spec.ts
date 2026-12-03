@@ -283,6 +283,11 @@ test("Brand policy, taste and decision saves preserve other raw fields through a
     await button(commandBar, "Open command palette").press("Enter");
     const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
     const search = palette.getByRole("combobox", { name: "Search editor commands", exact: true });
+    await search.fill("inspirations");
+    await expect(palette.getByRole("option", { name: /Open Craft library/ })).toHaveAttribute("aria-selected", "true");
+    await search.press("Enter");
+    await expect(page.getByRole("heading", { name: "Craft library", exact: true })).toBeFocused();
+    await button(commandBar, "Open command palette").press("Enter");
     await search.fill("brand kit");
     await expect(palette.getByRole("option", { name: /Open Brand & taste/ })).toHaveAttribute("aria-selected", "true");
     await search.press("Enter");

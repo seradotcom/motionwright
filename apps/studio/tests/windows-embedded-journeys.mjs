@@ -622,6 +622,16 @@ try {
   await button(header, "Settings").press("Enter");
   const settingsSearch = settings.getByRole("searchbox", { name: "Search settings", exact: true });
   await check(settingsSearch).toBeFocused();
+  await settingsSearch.fill("backups");
+  await settingsSearch.press("Enter");
+  await check(settings.getByRole("heading", { name: "Storage", exact: true })).toBeFocused();
+  await button(settings, "Open project library").press("Enter");
+  await check(projectLibrary.getByRole("heading", { name: "Project library", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await check(projectLibrary).toBeHidden();
+  await check(button(header, "Options")).toBeFocused();
+  await button(header, "Options").press("Enter");
+  await button(header, "Settings").press("Enter");
   await settingsSearch.fill("permissions");
   await settingsSearch.press("Enter");
   await check(settings.getByRole("heading", { name: "Permissions", exact: true })).toBeFocused();
