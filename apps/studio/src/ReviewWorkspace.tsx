@@ -83,7 +83,7 @@ export default function ReviewWorkspace({
         <span className="count-label">{project.reviews.length} anchored</span>
       </header>
 
-      <CreativeAlternativesPanel project={project} commit={commit} playhead={playhead} onSeek={onSeek} audioReview={desktopMode?audioReview:undefined}
+      <CreativeAlternativesPanel project={project} commit={commit} playhead={playhead} exactPlayhead={exactPlayhead} onSeek={onSeek} audioReview={desktopMode?audioReview:undefined}
         combinationCapability={desktopMode ? {status:"available",preview:previewBranchCombination} : unavailableBranchCombination} />
 
       <div className="review-columns">

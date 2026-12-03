@@ -4,12 +4,13 @@ import SceneCompositionStudy from "./SceneCompositionStudy";
 import VoiceTakeAudition from "./VoiceTakeAudition";
 import type { AudioReviewActions } from "./audioReviewClock";
 import { inheritedTextInk } from "./canvasInheritedInk";
+import { scenePreviewClock } from "./timelineNavigation";
 import { seconds } from "./types";
 import { BranchRecovery, useBranchDraft } from "./useBranchDraft";
 import { branchUnknown } from "./branchDraft";
 import { unavailableBranchCombination } from "./branchCombinationDraft";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
-import type { BranchCombinationField, CanvasNode, Change, Project } from "./types";
+import type { BranchCombinationField, CanvasNode, Change, Project, RationalTime } from "./types";
 
 const labels: Record<BranchCombinationField,string> = {transform:"Composition",style:"Style",motion:"Motion"};
 const choices = ["transform","style","motion"] as const;
@@ -23,8 +24,8 @@ function FieldValue({node,field}:{node:CanvasNode|undefined;field:BranchCombinat
   return <dl>{values.map(([name,value])=><div key={name}><dt>{name.replaceAll("_"," ")}</dt><dd>{value===null?"None":String(value)}</dd></div>)}</dl>;
 }
 
-export default function BranchCombinationEditor({project,commit,capability=unavailableBranchCombination,playhead=0,onSeek,audioReview}:{
-  project:Project;commit:(change:Change)=>Promise<Project>;capability?:BranchCombinationCapability;playhead?:number;onSeek?:(absoluteSeconds:number)=>void;audioReview?:AudioReviewActions;
+export default function BranchCombinationEditor({project,commit,capability=unavailableBranchCombination,playhead=0,exactPlayhead=null,onSeek,audioReview}:{
+  project:Project;commit:(change:Change)=>Promise<Project>;capability?:BranchCombinationCapability;playhead?:number;exactPlayhead?:RationalTime|null;onSeek?:(absoluteSeconds:number)=>void;audioReview?:AudioReviewActions;
 }) {
   const [opening,setOpening]=useState(false),[openError,setOpenError]=useState<string|null>(null),[page,setPage]=useState(0);
   const [localTime,setLocalTime]=useState(0),[profileId,setProfileId]=useState("");
@@ -45,7 +46,8 @@ export default function BranchCombinationEditor({project,commit,capability=unava
   const takeLocked=!!project.production_design?.narration_take_lock;
   const unavailable=capability.status==="unavailable"?capability.reason:null;
   const profile=project.deliverables.find(item=>item.id===profileId)??project.deliverables[0];
-  const time=scene?Math.max(0,Math.min(seconds(scene.duration),onSeek?playhead-seconds(scene.start):localTime)):0;
+  const clock = scene && onSeek ? scenePreviewClock(scene, playhead, exactPlayhead) : null;
+  const time = clock?.value ?? (scene ? Math.max(0, Math.min(seconds(scene.duration), localTime)) : 0);
   const surface=(palette:Project["visual_language"]["palette"])=>palette.find(token=>["surface","background"].includes(token.name.toLowerCase()))?.value??"#0F1216";
   const candidateNodes=scene&&editor.combinationPreview?scene.nodes.map(node=>
     editor.combinationPreview!.preview.after.find(after=>after.id===node.id)??node):null;
@@ -119,18 +121,19 @@ export default function BranchCombinationEditor({project,commit,capability=unava
       </div>}
       {comparisonIssue&&<p role="status" className="production-error">{comparisonIssue}</p>}
       {scene&&other&&profile&&!comparisonIssue&&<section aria-label="Editable strategy source studies">
+        {clock?.issue && <p className="production-error" role="status">{clock.issue} Source preview is approximate.</p>}
         <label><span className="field-label">Comparison profile</span><select aria-label="Combination comparison profile" value={profile.id} onChange={event=>setProfileId(event.target.value)}>
           {project.deliverables.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
         <div className="production-compare-grid">
           <figure><figcaption>BASE · current editable source</figcaption><SceneCompositionStudy scene={scene} frameRate={profile.frame_rate} cameraReframes={project.production_design?.camera_reframes}
-            time={time} background={surface(project.visual_language.palette)} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={profile.text_overrides} textRunOverrides={profile.text_run_overrides}
+            time={time} exactTime={clock?.at} background={surface(project.visual_language.palette)} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={profile.text_overrides} textRunOverrides={profile.text_run_overrides}
             label="Combination base source study"/></figure>
           <figure><figcaption>DONOR · saved editable source</figcaption><SceneCompositionStudy scene={other} frameRate={profile.frame_rate} cameraReframes={saved?.production_design?.camera_reframes}
-            time={time} background={surface(saved!.visual_language.palette)} ink={inheritedTextInk(saved!.visual_language.palette)} textOverrides={profile.text_overrides} textRunOverrides={profile.text_run_overrides}
+            time={time} exactTime={clock?.at} background={surface(saved!.visual_language.palette)} ink={inheritedTextInk(saved!.visual_language.palette)} textOverrides={profile.text_overrides} textRunOverrides={profile.text_run_overrides}
             label="Combination donor source study"/></figure>
           {candidateNodes&&<figure><figcaption>CANDIDATE · canonical source diff</figcaption><SceneCompositionStudy scene={scene} frameRate={profile.frame_rate} nodes={candidateNodes} cameraReframes={project.production_design?.camera_reframes}
-            time={time} background={surface(project.visual_language.palette)} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={profile.text_overrides} textRunOverrides={profile.text_run_overrides}
+            time={time} exactTime={clock?.at} background={surface(project.visual_language.palette)} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={profile.text_overrides} textRunOverrides={profile.text_run_overrides}
             label="Combination candidate source study"/></figure>}
         </div>
         <label><span className="field-label">Shared scene time · {time.toFixed(3)} s</span><input aria-label="Combination comparison time" type="range" min="0" max={seconds(scene.duration)} step="0.001" value={time}
