@@ -306,6 +306,87 @@ fn saved_master_reopens_real_sqlite_without_audio_measurements_or_new_effects() 
 }
 
 #[test]
+fn saved_master_historical_readback_uses_the_committed_source_after_project_edit() {
+    let fixture = Fixture::hybrid();
+    let selected = fixture.seed(|_, _| {});
+    let generation = fixture.project.generation;
+    let source_revision = fixture.project.revision;
+    let id = fixture.project.id;
+    let profile = fixture.project.deliverables[0].id;
+    let sha256 = fixture.data["artifact"]["sha256"].as_str().unwrap();
+    let head = fixture
+        .service
+        .apply(
+            id,
+            &fixture.project.stamp(),
+            "new-editorial-revision",
+            &motionwright_domain::Change::RenameProject {
+                title: "Revised claim and editorial cut".into(),
+            },
+        )
+        .unwrap()
+        .project;
+    let reopened = StudioService::open(fixture.root.path().join("studio.sqlite3")).unwrap();
+    let durable = reopened.production_receipts(id, 256).unwrap();
+    let coordinator = ProductionCoordinator::new(
+        reopened.clone(),
+        fixture.coordinator.client.connection().clone(),
+    )
+    .unwrap();
+
+    assert!(
+        coordinator
+            .saved_master_receipt_inventory(id, &head.stamp(), profile)
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    let originals = coordinator
+        .saved_master_inventory_at_revision(id, &head.stamp(), profile, source_revision)
+        .unwrap();
+    assert_eq!(originals.generation, generation);
+    assert_eq!(originals.revision, source_revision);
+    assert_eq!(originals.items.len(), 1);
+    assert_eq!(originals.items[0].mux_receipt_id, selected.id);
+
+    let proof = coordinator
+        .recover_saved_master_at_revision(
+            id,
+            &head.stamp(),
+            selected.id,
+            profile,
+            sha256,
+            source_revision,
+        )
+        .unwrap();
+    assert_eq!(proof.stamp(), &fixture.project.stamp());
+    let (root, relative, sha, length) = proof.artifact();
+    assert_eq!(sha, sha256);
+    assert_eq!(length, fixture.bytes.len() as u64);
+    assert_eq!(fs::read(root.join(relative)).unwrap(), fixture.bytes);
+    assert!(
+        coordinator
+            .qualify_saved_master_delivery(id, &head.stamp(), selected.id, profile, sha256)
+            .is_err()
+    );
+    assert!(
+        coordinator
+            .recover_saved_master_at_revision(
+                id,
+                &fixture.project.stamp(),
+                selected.id,
+                profile,
+                sha256,
+                source_revision,
+            )
+            .is_err()
+    );
+    assert_eq!(reopened.project(id).unwrap(), head);
+    assert_eq!(reopened.production_receipts(id, 256).unwrap(), durable);
+    assert_eq!(coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
 fn saved_master_refuses_foreign_identity_source_owner_and_changed_original_bytes() {
     let f = Fixture::new();
     let selected = f.seed(|_, _| {});

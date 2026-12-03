@@ -12,9 +12,9 @@ import {
 import type { DeliveryAudioQcReport, NativeAvAudioQcResponse, NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse, Project } from "./types";
 
 type NativeAvSource =
-  | {exportToken:string;receiptHint?:never;muxReceiptHint?:never}
-  | {exportToken?:never;receiptHint:NativeAudioQcReceiptHint;muxReceiptHint?:never}
-  | {exportToken?:never;receiptHint?:never;muxReceiptHint:SavedMasterHint};
+  | {exportToken:string;receiptHint?:never;muxReceiptHint?:never;sourceRevision?:never}
+  | {exportToken?:never;receiptHint:NativeAudioQcReceiptHint;muxReceiptHint?:never;sourceRevision?:never}
+  | {exportToken?:never;receiptHint?:never;muxReceiptHint:SavedMasterHint;sourceRevision?:number};
 
 type PlaybackState =
   | { kind: "loading" }
@@ -34,6 +34,7 @@ export default function NativeAvReview({
   exportToken,
   receiptHint,
   muxReceiptHint,
+  sourceRevision,
   reviewOnly = false,
   initialHybridClock,
   savedDelivery,
@@ -68,7 +69,7 @@ export default function NativeAvReview({
   const guard = useRef(createNativeAvReadGuard());
   const selector = receiptHint
     ? "saved-receipt:"+receiptHint.decoded_measurement_receipt_id+":"+receiptHint.master_sha256
-    : muxReceiptHint ? "saved-mux:"+muxReceiptHint.mux_receipt_id+":"+muxReceiptHint.master_sha256 : exportToken;
+    : muxReceiptHint ? JSON.stringify(["saved-mux", muxReceiptHint.mux_receipt_id, muxReceiptHint.master_sha256, sourceRevision]) : exportToken;
   const identity = nativeAvReadScope(project, selector, deliverableId, masterSha256);
   const timingKey = JSON.stringify(identity);
   const readKey = guard.current.viewKey(JSON.stringify([identity, retry.index]));
@@ -124,7 +125,7 @@ export default function NativeAvReview({
           : prepareSavedNativeAvReview(project, deliverableId, receiptHint)
         : muxReceiptHint
           ? deliverableId === null ? Promise.reject(new Error("Saved output profile unavailable."))
-            : prepareSavedNativeMuxReview(project, deliverableId, muxReceiptHint)
+            : prepareSavedNativeMuxReview(project, deliverableId, muxReceiptHint, sourceRevision)
           : prepareVerifiedNativeAvReview(project, exportToken, deliverableId, masterSha256);
     if (!existing || existing.key !== readKey) {
       pendingRef.current = { key: readKey, promise };
@@ -306,7 +307,7 @@ export default function NativeAvReview({
       <div className="native-av-review-footnote">
         {metadata && <span>{metadata}</span>}
         {reviewOnly && <strong className="native-av-caption-warning">Caption playback needs verification. Export remains blocked.</strong>}
-        <span>{receiptHint || muxReceiptHint
+        <span>{sourceRevision !== undefined ? "Earlier revision, review only." : receiptHint || muxReceiptHint
           ? playback.kind === "ready" && metadata !== null
             ? "Recovered for review. Export requires fresh permission."
             : "Export requires fresh permission."

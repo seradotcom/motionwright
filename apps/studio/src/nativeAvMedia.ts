@@ -16,6 +16,7 @@ export interface NativeAvPlaybackScope {
   deliverableId?:string|null;
   masterSha256?:string|null;
   savedHybridFrameCount?:number;
+  sourceRevision?:number;
 }
 
 export const MAX_BINARY_REVIEW_BYTES=16*1024*1024;
@@ -58,11 +59,15 @@ export function parseNativeAvPlayback(data:unknown,scope:NativeAvPlaybackScope):
   const allowed=new Set(["schema","project_id","generation","revision","deliverable_id","export_token",
     "stream_token","url","sha256","size_bytes","max_range_bytes","media_type"]);
   if(version2) allowed.add("saved_hybrid_timing");
+  const sourceRevision=scope.sourceRevision;
+  if(sourceRevision!==undefined) allowed.add("source_revision");
   if(Object.keys(value).some(key=>!allowed.has(key))||Object.keys(value).length!==allowed.size||
     (!version2&&value.schema!=="motionwright.native-av-review/1")||
     (version2&&(scope.exportToken!==null||frameCount===undefined||!Number.isSafeInteger(frameCount)||frameCount<30||frameCount>180))||
     value.project_id!==scope.project.id||
     value.generation!==scope.project.generation||value.revision!==scope.project.revision||
+    (sourceRevision!==undefined&&(scope.exportToken!==null||!Number.isSafeInteger(sourceRevision)
+      ||sourceRevision<0||sourceRevision>=scope.project.revision||value.source_revision!==sourceRevision))||
     (scope.exportToken!==null&&value.export_token!==scope.exportToken)||
     (scope.exportToken===null&&(typeof value.export_token!=="string"||!uuid.test(value.export_token)))||
     typeof value.deliverable_id!=="string"||

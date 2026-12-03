@@ -159,6 +159,16 @@ pub struct AudioQcInventoryRequest {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct SavedMasterInventoryRequest {
+    pub project_id: Uuid,
+    pub generation: Uuid,
+    pub revision: u64,
+    pub deliverable_id: Uuid,
+    pub source_revision: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AudioQcRecoveryRequest {
     pub project_id: Uuid,
     pub generation: Uuid,
@@ -177,6 +187,7 @@ pub struct SavedMasterRecoveryRequest {
     pub deliverable_id: Uuid,
     pub mux_receipt_id: Uuid,
     pub expected_master_sha256: String,
+    pub source_revision: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -303,7 +314,7 @@ pub(crate) fn recover_master_review(
             .map_err(|_| UNAVAILABLE.to_owned())?;
         let token = playback
             .0
-            .register_recovered_review(&original)
+            .register_recovered_review(&original, project)
             .ok_or_else(|| UNAVAILABLE.to_owned())?;
         let source = playback.0.resolve(project, token)?;
         playback.1.prepare(&source, token)
@@ -314,14 +325,23 @@ pub(crate) fn recover_master_review(
 pub(crate) fn read_saved_master_inventory(
     project: &Project,
     deliverable_id: Uuid,
+    source_revision: Option<u64>,
     service: StudioService,
     connection_path: Option<&Path>,
     custody: &ProductionReceiptCustody,
 ) -> Result<motionwright_native::production::SavedMasterReceiptInventory, String> {
     const UNAVAILABLE: &str = "Saved original media references are unavailable.";
+    if source_revision.is_some_and(|revision| revision >= project.revision) {
+        return Err(UNAVAILABLE.into());
+    }
     with_audio_connection(project, service, connection_path, custody, |coordinator| {
         coordinator
-            .saved_master_receipt_inventory(project.id, &project.stamp(), deliverable_id)
+            .saved_master_inventory_at_revision(
+                project.id,
+                &project.stamp(),
+                deliverable_id,
+                source_revision.unwrap_or(project.revision),
+            )
             .map_err(|_| UNAVAILABLE.to_owned())
     })
     .map_err(|_| UNAVAILABLE.to_owned())?
@@ -336,6 +356,12 @@ pub(crate) fn recover_saved_mux_review(
     playback: (&NativeMasterDeliveryRegistry, &streaming::ReviewStreams),
 ) -> Result<streaming::ReviewDescriptor, String> {
     const UNAVAILABLE: &str = "The saved original master is unavailable for read-only recovery.";
+    if request
+        .source_revision
+        .is_some_and(|revision| revision >= project.revision)
+    {
+        return Err(UNAVAILABLE.into());
+    }
     if project.id != request.project_id
         || project.generation != request.generation
         || project.revision != request.revision
@@ -345,21 +371,24 @@ pub(crate) fn recover_saved_mux_review(
     }
     with_audio_connection(project, service, connection_path, custody, |coordinator| {
         let original = coordinator
-            .recover_saved_master_review(
+            .recover_saved_master_at_revision(
                 project.id,
                 &project.stamp(),
                 request.mux_receipt_id,
                 request.deliverable_id,
                 &request.expected_master_sha256,
+                request.source_revision.unwrap_or(project.revision),
             )
             .map_err(|_| UNAVAILABLE.to_owned())?;
         let token = playback
             .0
-            .register_recovered_review(&original)
+            .register_recovered_review(&original, project)
             .ok_or_else(|| UNAVAILABLE.to_owned())?;
         let source = playback.0.resolve(project, token)?;
         let descriptor = playback.1.prepare(&source, token)?;
-        Ok(descriptor.with_saved_hybrid_timing(original.saved_hybrid_timing()))
+        Ok(descriptor
+            .with_saved_hybrid_timing(original.saved_hybrid_timing())
+            .with_source_revision(request.source_revision.map(|_| original.stamp().revision)))
     })
     .map_err(|_| UNAVAILABLE.to_owned())?
 }
@@ -626,7 +655,17 @@ impl NativeMasterDeliveryRegistry {
     fn register_recovered_review(
         &self,
         original: &motionwright_native::production::VerifiedOriginalMasterReview,
+        project: &Project,
     ) -> Option<Uuid> {
+        let source = original.stamp();
+        let head = project.stamp();
+        if original.project_id() != project.id
+            || source.generation != head.generation
+            || source.resource != head.resource
+            || source.revision > head.revision
+        {
+            return None;
+        }
         let (owner_root, relative_path, sha256, bytes) = original.artifact();
         let (num, den, frames) = original.clock();
         if !(12..=MAX_MASTER_BYTES).contains(&bytes)
@@ -640,9 +679,9 @@ impl NativeMasterDeliveryRegistry {
         let token = Uuid::new_v4();
         let entry = DeliveryHandle {
             token,
-            project_id: original.project_id(),
-            generation: original.stamp().generation,
-            revision: original.stamp().revision,
+            project_id: project.id,
+            generation: head.generation,
+            revision: head.revision,
             deliverable_id: original.deliverable_id(),
             frame_rate_num: num,
             frame_rate_den: den,

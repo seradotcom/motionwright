@@ -4270,7 +4270,7 @@ async fn read_native_av_audio_qc(
 async fn native_av_saved_master_inventory(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
-    request: av_delivery::AudioQcInventoryRequest,
+    request: av_delivery::SavedMasterInventoryRequest,
 ) -> Result<motionwright_native::production::SavedMasterReceiptInventory, String> {
     let project = state
         .service
@@ -4292,6 +4292,7 @@ async fn native_av_saved_master_inventory(
         av_delivery::read_saved_master_inventory(
             &project,
             request.deliverable_id,
+            request.source_revision,
             service,
             path.as_deref(),
             &custody,

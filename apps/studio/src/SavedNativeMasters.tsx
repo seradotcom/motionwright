@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useRef,useState} from "react";
+import {useEffect,useId,useLayoutEffect,useRef,useState} from "react";
 import {readSavedNativeMasterInventory} from "./api";
 import NativeAvReview from "./NativeAvReview";
 import SavedMasterDelivery from "./SavedMasterDelivery";
@@ -28,7 +28,15 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
   project:Project;deliverableId:string;blocked?:boolean;currentProjectState?:()=>DeliveryProjectState;sectionId?:string;
 }){
   const guard=useRef(createNativeAvReadGuard());
-  const readKey=guard.current.viewKey(JSON.stringify([project.id,project.generation,project.active_branch,project.revision,deliverableId]));
+  const sourceKey=JSON.stringify([project.id,project.generation,project.active_branch,project.revision,deliverableId]);
+  const [revisionFilter,setRevisionFilter]=useState<{key:string;value:string}|null>(null);
+  const revisionText=revisionFilter?.key===sourceKey?revisionFilter.value:"";
+  const revisionNumber=Number(revisionText);
+  const sourceRevision=/^(0|[1-9][0-9]*)$/.test(revisionText)&&Number.isSafeInteger(revisionNumber)
+    &&revisionNumber<project.revision?revisionNumber:undefined;
+  const invalidRevision=revisionText!==""&&sourceRevision===undefined;
+  const revisionHelp=useId();
+  const readKey=guard.current.viewKey(JSON.stringify([sourceKey,revisionText]));
   const visible=useRef(readKey);visible.current=readKey;
   const active=useRef<{scope:string}|null>(null);
   const findButton=useRef<HTMLButtonElement>(null);
@@ -63,7 +71,7 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
   },[hint]);
 
   async function discover(){
-    if(active.current?.scope===readKey)return;
+    if(invalidRevision||active.current?.scope===readKey)return;
     const ticket=guard.current.begin(readKey);active.current=ticket;
     reviewOpener.current=null;
     setSelected(null);setStored({key:readKey,state:{kind:"loading"}});
@@ -73,7 +81,7 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
       setStored({key:readKey,state:result});
     };
     try{
-      const inventory=await readSavedNativeMasterInventory(project,deliverableId);
+      const inventory=await readSavedNativeMasterInventory(project,deliverableId,sourceRevision);
       show({kind:"ready",inventory});
     }catch{
       show({kind:"error"});
@@ -96,11 +104,24 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
   return <section id={sectionId} tabIndex={-1} className="caption-export-panel delivery-artifact" aria-label="Saved original MP4s">
     <header>
       <div><strong>Saved original MP4s</strong><span>Reopen a completed master to review or export it.</span></div>
-      <button ref={findButton} type="button" className="button" aria-disabled={state.kind==="loading"}
+      <button ref={findButton} type="button" className="button" aria-disabled={invalidRevision||state.kind==="loading"}
         aria-busy={state.kind==="loading"} onClick={()=>void discover()}>
         Find saved MP4s
       </button>
     </header>
+    {project.revision>0&&<details className="saved-master-file-details saved-master-revision-filter">
+      <summary>Earlier revisions</summary>
+      <div className="delivery-field-grid">
+        <label>
+          <span className="field-label">Source revision</span>
+          <input type="text" inputMode="numeric" maxLength={16} placeholder={"Current revision (r"+project.revision+")"}
+            value={revisionText} aria-invalid={invalidRevision}
+            aria-describedby={invalidRevision?revisionHelp:undefined}
+            onChange={event=>setRevisionFilter({key:sourceKey,value:event.target.value})} />
+        </label>
+      </div>
+      {invalidRevision&&<p id={revisionHelp} role="status">Enter a revision from 0 to {project.revision-1}.</p>}
+    </details>}
     {state.kind==="loading"&&<p role="status">Finding completed original masters...</p>}
     {state.kind==="error"&&<p ref={resultStatus} tabIndex={-1} role="alert">Saved originals are unavailable for this source and owner connection. Your project is unchanged.</p>}
     {inventory&&<>
@@ -131,12 +152,13 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
         <button type="button" className="button compact" onClick={closeReview}>{savedMasterCopyEn.close}</button>
       </div>
       <dl className="saved-master-review-scope">
-        {profile&&<div><dt>{savedMasterCopyEn.outputProfile}</dt><dd><bdi>{profile.name}</bdi></dd></div>}
-        <div><dt>{savedMasterCopyEn.projectRevision}</dt><dd>r{project.revision}</dd></div>
+        {profile&&sourceRevision===undefined&&<div><dt>{savedMasterCopyEn.outputProfile}</dt><dd><bdi>{profile.name}</bdi></dd></div>}
+        <div><dt>{sourceRevision===undefined?savedMasterCopyEn.projectRevision:"Source revision"}</dt>
+          <dd>r{sourceRevision??project.revision}</dd></div>
       </dl>
       <NativeAvReview project={project} muxReceiptHint={hint} deliverableId={deliverableId}
-        masterSha256={hint.master_sha256}
-        savedDelivery={currentProjectState&&<SavedMasterDelivery key={JSON.stringify([readKey,hint.mux_receipt_id,hint.master_sha256])}
+        masterSha256={hint.master_sha256} sourceRevision={sourceRevision}
+        savedDelivery={sourceRevision===undefined&&currentProjectState&&<SavedMasterDelivery key={JSON.stringify([readKey,hint.mux_receipt_id,hint.master_sha256])}
           project={project} deliverableId={deliverableId} hint={hint} blocked={blocked}
           currentProjectState={currentProjectState}/>}/>
     </section>}

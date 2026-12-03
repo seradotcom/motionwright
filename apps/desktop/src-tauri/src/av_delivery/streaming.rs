@@ -82,10 +82,17 @@ pub(crate) struct ReviewDescriptor {
     max_range_bytes: u64,
     media_type: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    source_revision: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     saved_hybrid_timing: Option<motionwright_native::production::SavedHybridTiming>,
 }
 
 impl ReviewDescriptor {
+    pub(super) fn with_source_revision(mut self, source_revision: Option<u64>) -> Self {
+        self.source_revision = source_revision;
+        self
+    }
+
     pub(super) fn with_saved_hybrid_timing(
         mut self,
         timing: Option<motionwright_native::production::SavedHybridTiming>,
@@ -150,6 +157,7 @@ impl ReviewStream {
             size_bytes: self.size,
             max_range_bytes: MAX_RANGE_BYTES,
             media_type: "video/mp4",
+            source_revision: None,
             saved_hybrid_timing: None,
         }
     }

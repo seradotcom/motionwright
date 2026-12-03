@@ -6281,6 +6281,7 @@ select:focus {
 .saved-master-file-details summary { min-block-size: 44px; padding-block: 11px; cursor: pointer; }
 .saved-master-file-details dl { display: grid; gap: 6px; margin: 4px 0; }
 .saved-master-file-details dd { margin: 0; }
+.saved-master-revision-filter .delivery-field-grid { grid-template-columns: minmax(0, 18rem); }
 
 .saved-master-receipt {
   display: grid;

@@ -3435,21 +3435,25 @@ export async function readNativeAudioQcReceipt(
   }
 }
 
-/** Read current completed mux selectors without Native execution or audio measurement. */
-export async function readSavedNativeMasterInventory(project:Project,deliverableId:string):Promise<SavedMasterInventory>{
+/** Read completed mux selectors for the current source or an exact earlier revision. */
+export async function readSavedNativeMasterInventory(project:Project,deliverableId:string,sourceRevision?:number):Promise<SavedMasterInventory>{
   if(!isTauri())throw new Error("Saved original media requires the desktop runtime.");
   return parseSavedMasterInventory(await invoke<unknown>("native_av_saved_master_inventory",{
-    request:{project_id:project.id,generation:project.generation,revision:project.revision,deliverable_id:deliverableId},
-  }),project,deliverableId);
+    request:{project_id:project.id,generation:project.generation,revision:project.revision,deliverable_id:deliverableId,
+      ...(sourceRevision===undefined?{}:{source_revision:sourceRevision})},
+  }),project,deliverableId,sourceRevision);
 }
-export async function prepareSavedNativeMuxReview(project:Project,deliverableId:string,hint:SavedMasterHint):Promise<NativeAvPlayback>{
+export async function prepareSavedNativeMuxReview(
+  project:Project,deliverableId:string,hint:SavedMasterHint,sourceRevision?:number,
+):Promise<NativeAvPlayback>{
   if(!isTauri())throw new Error("Saved original media requires the desktop runtime.");
   const data=await invoke<unknown>("review_native_av_master",{
     request:{project_id:project.id,generation:project.generation,revision:project.revision,
-      deliverable_id:deliverableId,mux_receipt_id:hint.mux_receipt_id,expected_master_sha256:hint.master_sha256},
+      deliverable_id:deliverableId,mux_receipt_id:hint.mux_receipt_id,expected_master_sha256:hint.master_sha256,
+      ...(sourceRevision===undefined?{}:{source_revision:sourceRevision})},
   });
   const playback = parseNativeAvPlayback(data, {
-    project, exportToken: null, deliverableId, masterSha256: hint.master_sha256,
+    project, exportToken: null, deliverableId, masterSha256: hint.master_sha256, sourceRevision,
     savedHybridFrameCount: hint.fps_num === 30 && hint.fps_den === 1 ? hint.frame_count : undefined,
   });
   if (playback.kind !== "stream" || !playback.url.startsWith("motionwright-media://localhost/")
