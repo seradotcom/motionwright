@@ -133,7 +133,7 @@ import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import type { CombinationCanvasTarget, CombinationNavigation } from "./BranchCombinationEditor";
 import { unavailableBranchCombination, type BranchCombinationCapability } from "./branchCombinationDraft";
 import CanvasWorkspace from "./CanvasWorkspace";
-import AssistantDock, { AssistantPlacementControl, assistantPositionStyle, emptyAssistantComposer, readAssistantPosition, rememberAssistantPosition, useAssistantBounds, type AssistantComposer, type AssistantPosition } from "./AssistantDock";
+import AssistantDock, { AssistantPlacementControl, assistantPositionStyle, assistantWidthKey, assistantWidthMin, emptyAssistantComposer, readAssistantPosition, readAssistantWidth, rememberAssistantPosition, useAssistantBounds, type AssistantComposer, type AssistantPosition } from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -1984,13 +1984,24 @@ function readProjectRailWidth(): number | undefined {
   }
 }
 
-function ProjectRailResizeHandle({ width, onPreview, onResize }: {
+function PanelResizeHandle({ width, onPreview, onResize, min = PROJECT_RAIL_MIN_WIDTH, max = PROJECT_RAIL_MAX_WIDTH,
+  label = "Resize project rail", controls = "studio-project-rail", className = "project-rail-resize",
+  side = "end", focusFallback = "#studio-project-rail-toggle",
+}: {
   width: number;
+  min?: number;
+  max?: number;
+  label?: string;
+  controls?: string;
+  className?: string;
+  side?: "start" | "end";
+  focusFallback?: string;
   onPreview: (width: number | undefined) => void;
   onResize: (width: number | undefined) => void;
 }) {
   const drag = useRef<{ pointerId: number; x: number; width: number; direction: number } | null>(null);
-  const bound = (value: number) => Math.max(PROJECT_RAIL_MIN_WIDTH, Math.min(PROJECT_RAIL_MAX_WIDTH, Math.round(value)));
+  const bound = (value: number) => Math.max(min, Math.min(max, Math.round(value)));
+  const direction = (target: HTMLElement) => (getComputedStyle(target).direction === "rtl" ? -1 : 1) * (side === "start" ? -1 : 1);
   const grip = useRef<HTMLDivElement>(null);
   useEffect(() => () => onPreview(undefined), [onPreview]);
   useLayoutEffect(() => {
@@ -2001,11 +2012,11 @@ function ProjectRailResizeHandle({ width, onPreview, onResize }: {
       // Let the compact rail mount its toggle before restoring keyboard focus.
       requestAnimationFrame(() => {
         if (document.activeElement === document.body) {
-          shell?.querySelector<HTMLButtonElement>("#studio-project-rail-toggle")?.focus({ preventScroll: true });
+          shell?.querySelector<HTMLElement>(focusFallback)?.focus({ preventScroll: true });
         }
       });
     };
-  }, []);
+  }, [focusFallback]);
 
   function cancelDrag(target: HTMLDivElement) {
     const active = drag.current;
@@ -2015,11 +2026,9 @@ function ProjectRailResizeHandle({ width, onPreview, onResize }: {
     if (target.hasPointerCapture(active.pointerId)) target.releasePointerCapture(active.pointerId);
   }
 
-  return <div ref={grip} role="separator" tabIndex={0} aria-label="Resize project rail"
-    aria-controls="studio-project-rail" aria-orientation="vertical"
-    aria-valuemin={PROJECT_RAIL_MIN_WIDTH} aria-valuemax={PROJECT_RAIL_MAX_WIDTH}
-    aria-valuenow={width} aria-valuetext={width + " pixels"}
-    className="project-rail-resize"
+  return <div ref={grip} role="separator" tabIndex={0} aria-label={label}
+    aria-controls={controls} aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max}
+    aria-valuenow={width} aria-valuetext={width + " pixels"} className={className}
     title="Drag or use Left and Right to resize. Enter or double-click to reset."
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0 || drag.current) return;
@@ -2028,7 +2037,7 @@ function ProjectRailResizeHandle({ width, onPreview, onResize }: {
       target.focus({ preventScroll: true });
       target.setPointerCapture(event.pointerId);
       drag.current = { pointerId: event.pointerId, x: event.clientX, width,
-        direction: getComputedStyle(target).direction === "rtl" ? -1 : 1 };
+        direction: direction(target) };
     }}
     onPointerMove={event => {
       const active = drag.current;
@@ -2064,10 +2073,9 @@ function ProjectRailResizeHandle({ width, onPreview, onResize }: {
         onResize(undefined);
         return;
       }
-      const direction = getComputedStyle(event.currentTarget).direction === "rtl" ? -1 : 1;
-      const step = (event.shiftKey ? 48 : 16) * direction;
+      const step = (event.shiftKey ? 48 : 16) * direction(event.currentTarget);
       const positions: Record<string, number> = {
-        ArrowLeft: width - step, ArrowRight: width + step, Home: PROJECT_RAIL_MIN_WIDTH, End: PROJECT_RAIL_MAX_WIDTH,
+        ArrowLeft: width - step, ArrowRight: width + step, Home: min, End: max,
       };
       const position = positions[event.key];
       if (typeof position !== "number") return;
@@ -2666,7 +2674,18 @@ export default function App() {
   const editorShellRef = useRef<HTMLElement>(null);
   const [assistantPosition, setAssistantPosition] = useState(readAssistantPosition);
   const movableAssistant = assistantOpen && !compactProgramAssistant;
-  useAssistantBounds(editorShellRef, movableAssistant);
+  const { defaultWidth, widthLimit } = useAssistantBounds(editorShellRef, movableAssistant);
+  const [preferredAssistantWidth, setPreferredAssistantWidth] = useState(readAssistantWidth);
+  const [previewAssistantWidth, setPreviewAssistantWidth] = useState<number>();
+  const assistantWidth = Math.min(widthLimit, previewAssistantWidth ?? preferredAssistantWidth ?? defaultWidth);
+  const showAssistantResize = movableAssistant && assistantPosition.placement !== "floating" && widthLimit > assistantWidthMin;
+  const saveAssistantWidth = (width: number | undefined) => {
+    setPreferredAssistantWidth(width);
+    try {
+      if (width === undefined) window.localStorage.removeItem(assistantWidthKey);
+      else window.localStorage.setItem(assistantWidthKey, String(width));
+    } catch { /* Keep the chosen width for this session. */ }
+  };
   const placementControl = movableAssistant ? <AssistantPlacementControl current={assistantPosition}
     shell={editorShellRef.current} panelRef={assistantPanel} onChange={(position: AssistantPosition) => {
       setAssistantPosition(position);
@@ -5372,7 +5391,9 @@ export default function App() {
       data-editor-desk={workspace === "Timeline" && !activeProposalReview ? "" : undefined}
       data-workspace-navigation={workspaceNavigationExpanded ? "expanded" : undefined}
       data-assistant-placement={movableAssistant ? assistantPosition.placement : undefined}
-      style={movableAssistant ? assistantPositionStyle(assistantPosition) : undefined}>
+      style={movableAssistant ? { ...assistantPositionStyle(assistantPosition),
+        "--assistant-preferred-width": assistantWidth + "px",
+      } as CSSProperties : undefined}>
       <header className="command-bar">
         <div className="command-project">
           <div className="brand">
@@ -5589,7 +5610,7 @@ export default function App() {
             closeSceneForm(true);
           }}
         />
-        {showRailResize && <ProjectRailResizeHandle width={railWidth}
+        {showRailResize && <PanelResizeHandle width={railWidth}
           onPreview={setPreviewRailWidth} onResize={saveRailWidth} />}
         <div className={"center-stack" + (activeTimelineOrigin || activeHybridVoice || activeCaption && !activeCaption.returning ? " timeline-context-open" : "")}>
           {activeTimelineOrigin && <div className="timeline-source-return" role="region" aria-label="Timeline selection">
@@ -5683,6 +5704,10 @@ export default function App() {
               commitBeat={commitCamera} rate={timebaseRate} mode={displayMode} rendererLabels={rendererLabels} />
           </div>}
           <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}>
+            {showAssistantResize && <PanelResizeHandle width={assistantWidth} min={assistantWidthMin} max={widthLimit}
+              label="Resize Assistant" controls="studio-assistant-panel" className="project-rail-resize assistant-width-resize"
+              side={assistantPosition.placement === "right" ? "start" : "end"} focusFallback=".assistant-dock"
+              onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
             <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
               initialComposer={assistantComposer} onComposerChange={rememberAssistantComposer}
               placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver}

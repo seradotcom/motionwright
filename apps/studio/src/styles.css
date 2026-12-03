@@ -9388,13 +9388,18 @@ select:focus {
 
 .app-shell[data-assistant-placement] {
   position: relative;
-  --assistant-width: clamp(300px, 24vw, 360px);
+  --assistant-width: min(var(--assistant-preferred-width, clamp(300px, 24vw, 360px)), var(--assistant-width-limit, 560px));
   --assistant-float-height: max(0px, min(600px, var(--assistant-room) - 24px));
 }
 
-@media (min-width: 1180px) {
-  .app-shell[data-assistant-placement] { --assistant-width: clamp(315px, 32vw, 460px); }
+.app-shell[data-assistant-placement] .assistant-width-resize {
+  position: absolute;
+  inset: 46px 0 0 auto;
+  z-index: 2;
+  inline-size: 11px;
 }
+
+.app-shell[data-assistant-placement="right"] .assistant-width-resize { inset: 46px auto 0 0; }
 
 .app-shell[data-assistant-placement] > .editor-grid.assistant-layout {
   position: static;

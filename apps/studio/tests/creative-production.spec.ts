@@ -581,6 +581,23 @@ test("the Assistant can dock or float without losing its draft", async ({ page }
   await expect(launcher).toHaveCount(0);
   await expect(shell).toHaveAttribute("data-assistant-placement", "left");
   expect((await panel.boundingBox())?.width).toBeGreaterThanOrEqual(400);
+  const resize = page.getByRole("separator", { name: "Resize Assistant", exact: true });
+  await resize.press("Home");
+  const minimum = Number(await resize.getAttribute("aria-valuemin"));
+  await expect(resize).toHaveAttribute("aria-valuenow", String(minimum));
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(minimum);
+  const handle = (await resize.boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 25);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + 48, handle.y + 25, { steps: 6 });
+  await expect(resize).toHaveAttribute("aria-valuenow", String(minimum + 48));
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(resize).toHaveAttribute("aria-valuenow", String(minimum));
+  await resize.press("ArrowRight");
+  await expect(resize).toHaveAttribute("aria-valuenow", String(minimum + 16));
+  await resize.press("Enter");
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThanOrEqual(400);
   await instruction.fill("Keep this draft while moving the panel.");
   await move.press("Enter");
   const positions = page.getByRole("group", { name: "Assistant position" });
@@ -617,9 +634,16 @@ test("the Assistant can dock or float without losing its draft", async ({ page }
   await page.mouse.move(bounds.x + bounds.width - 20, grip.y + 20, { steps: 10 });
   await page.mouse.up();
   await expect(shell).toHaveAttribute("data-assistant-placement", "right");
+  await resize.press("Home");
+  await resize.press("ArrowLeft");
+  await expect(resize).toHaveAttribute("aria-valuenow", String(minimum + 16));
+  await resize.press("End");
+  const persistedWidth = Number(await resize.getAttribute("aria-valuemax"));
+  await expect(resize).toHaveAttribute("aria-valuenow", String(persistedWidth));
 
   await move.press("Enter");
   await positions.getByRole("button", { name: "Float over editor" }).press("Enter");
+  await expect(resize).toHaveCount(0);
   await expect(shell).toHaveAttribute("data-assistant-placement", "floating");
   await expect(instruction).toHaveValue("Keep this draft while moving the panel.");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -634,6 +658,7 @@ test("the Assistant can dock or float without losing its draft", async ({ page }
   await page.reload();
   await launcher.press("Enter");
   await expect(shell).toHaveAttribute("data-assistant-placement", "floating");
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(persistedWidth);
 });
 
 test("dragging a scene or layer adds a reference without editing the cut", async ({page}) => {

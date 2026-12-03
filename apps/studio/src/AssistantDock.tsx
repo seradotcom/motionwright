@@ -478,7 +478,19 @@ export function assistantPositionStyle(position: AssistantPosition) {
   return { "--assistant-x": position.x, "--assistant-y": position.y } as CSSProperties;
 }
 
+export const assistantWidthMin = 256;
+const assistantWidthMax = 560;
+export const assistantWidthKey = "motionwright.assistant.width";
+
+export function readAssistantWidth() {
+  try {
+    const stored = Number(window.localStorage.getItem(assistantWidthKey));
+    if (Number.isInteger(stored) && stored >= assistantWidthMin && stored <= assistantWidthMax) return stored;
+  } catch { /* The panel remains adjustable in this session. */ }
+}
+
 export function useAssistantBounds(shellRef: RefObject<HTMLElement | null>, enabled: boolean) {
+  const [width, setWidth] = useState({ defaultWidth: 315, widthLimit: assistantWidthMax });
   useLayoutEffect(() => {
     const shell = shellRef.current;
     if (!shell || !enabled) return;
@@ -491,6 +503,18 @@ export function useAssistantBounds(shellRef: RefObject<HTMLElement | null>, enab
       const top = editorRect.top - shell.getBoundingClientRect().top + shell.scrollTop;
       shell.style.setProperty("--assistant-top", top + "px");
       shell.style.setProperty("--assistant-room", Math.max(0, bottom - editorRect.top) + "px");
+      const wide = window.innerWidth >= 1180;
+      const rails = [...editor.querySelectorAll<HTMLElement>(":scope > :is(.project-rail, .workspace-bar)")];
+      const occupied = rails.reduce((total, rail) => total + rail.offsetWidth, 0);
+      const gaps = (Number.parseFloat(getComputedStyle(editor).columnGap) || 0) * 3;
+      const reserve = wide ? 300 : 240;
+      const widthLimit = Math.max(assistantWidthMin, Math.min(assistantWidthMax, shell.clientWidth - occupied - gaps - reserve));
+      const preferred = wide ? Math.min(460, Math.max(315, window.innerWidth * .32))
+        : Math.min(360, Math.max(300, window.innerWidth * .24));
+      const defaultWidth = Math.min(Math.round(preferred), widthLimit);
+      shell.style.setProperty("--assistant-width-limit", widthLimit + "px");
+      setWidth(current => current.defaultWidth === defaultWidth && current.widthLimit === widthLimit
+        ? current : { defaultWidth, widthLimit });
     };
     const resize = new ResizeObserver(sync);
     const observe = () => {
@@ -499,6 +523,7 @@ export function useAssistantBounds(shellRef: RefObject<HTMLElement | null>, enab
       for (const child of shell.children) {
         if (!child.classList.contains("assistant-placement-preview")) resize.observe(child);
       }
+      for (const rail of shell.querySelectorAll(":scope > .editor-grid > :is(.project-rail, .workspace-bar)")) resize.observe(rail);
       sync();
     };
     const changes = new MutationObserver(records => {
@@ -512,8 +537,10 @@ export function useAssistantBounds(shellRef: RefObject<HTMLElement | null>, enab
       changes.disconnect();
       shell.style.removeProperty("--assistant-top");
       shell.style.removeProperty("--assistant-room");
+      shell.style.removeProperty("--assistant-width-limit");
     };
   }, [enabled, shellRef]);
+  return width;
 }
 
 export function AssistantPlacementControl({ current, shell, panelRef, onChange }: {
