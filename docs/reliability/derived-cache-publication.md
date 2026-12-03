@@ -24,6 +24,11 @@ A concurrent equivalent winner returns the complete winner record. A concurrent
 different output or unrelated regular destination is an error. The store cleans
 only the staging name created by that attempt.
 
+Waveform paging reads a bounded, verified temporary copy after releasing the
+Store lock. Discarding its manifest makes the derived object eligible for CAS
+retention. A caller that borrows a legacy path can reopen it later, so that
+lookup continues to pin the bytes.
+
 ## Regression boundaries
 
 The service tests use real SQLite/CAS stores and caller-owned fixture files:
