@@ -1303,7 +1303,9 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
   await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2);
   await page.mouse.down();
   await page.mouse.move(first.x + first.width / 2, first.y + 5, { steps: 8 });
-  await expect(page.locator(".scene-order-lift")).toContainText(opening);
+  const lift = page.locator(".scene-order-lift");
+  await expect(lift).toContainText(opening);
+  expect((await lift.locator(".scene-thumbnail").boundingBox())?.width).toBeLessThanOrEqual(48);
   await expect(names).toHaveText([opening, ending]);
   await page.screenshot({ path: testInfo.outputPath("scene-order-lifted-390.png") });
   await page.keyboard.press("Escape");

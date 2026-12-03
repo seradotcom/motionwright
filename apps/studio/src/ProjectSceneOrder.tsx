@@ -4,8 +4,9 @@ import { observeSceneTimingReceipt } from "./api";
 import { narrativeEditingSource } from "./narrativeEditing";
 import { applyGeneralSceneTiming } from "./sceneTimingAuthority";
 import { finishSceneOrderAttempt, readSceneOrderAttempt, retainSceneOrderAttempt, sameSceneOrder, sceneOrderAttemptKey, type SceneOrderAttempt } from "./sceneOrderDraft";
+import { rulerTime } from "./timecode";
 import { timelineSelectionScope } from "./timelineSelection";
-import type { Project, Scene, SceneOrderChange } from "./types";
+import { seconds, type Project, type Scene, type SceneOrderChange } from "./types";
 
 type OrderDrag = { pointerId: number; sceneId: string; x: number; y: number; original: string[] };
 type Lift = { sceneId: string; x: number; y: number; width: number; order: string[]; draggingOverComposer: boolean };
@@ -331,8 +332,14 @@ export function useProjectSceneOrder({
 export function SceneOrderLift({ scene, drag, thumbnail }: {
   scene: Scene; drag: Lift; thumbnail?: ReactNode;
 }) {
+  const left = Math.max(8, Math.min(drag.x - drag.width * 0.28, window.innerWidth - drag.width - 8));
+  const top = Math.max(26, Math.min(drag.y, window.innerHeight - 26));
   return createPortal(<div className="scene-order-lift" aria-hidden="true" data-composer={drag.draggingOverComposer || undefined}
-    style={{ left: drag.x, top: drag.y, width: drag.width }}>
-    {thumbnail}<span>{scene.name}</span>
+    style={{ left, top, width: drag.width }}>
+    {thumbnail}
+    <span className="scene-order-lift-copy">
+      <strong>{scene.name}</strong>
+      <time>{rulerTime(seconds(scene.start))}</time>
+    </span>
   </div>, document.body);
 }
