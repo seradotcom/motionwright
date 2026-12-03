@@ -3,7 +3,8 @@ import { sampleProgramCaption } from "./programCaption";
 import "./program-caption.css";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
-import { seconds, type DeliverableProfile, type Project, type Scene } from "./types";
+import { scenePreviewClock } from "./timelineNavigation";
+import type { DeliverableProfile, Project, RationalTime, Scene } from "./types";
 
 /** This is a bounded source-Canvas representation, never a substitute for
  * the separately verified native PNG or AV review stages. */
@@ -24,21 +25,24 @@ export function programSceneCutScope(
 }
 
 export default function ProgramDesignStudy({
-  project, scene, playhead, profile,
+  project, scene, playhead, exactPlayhead = null, profile,
 }: {
-  project: Project; scene: Scene; playhead: number; profile: DeliverableProfile | null;
+  project: Project; scene: Scene; playhead: number; exactPlayhead?: RationalTime | null;
+  profile: DeliverableProfile | null;
 }) {
   const surface = canvasBackground(project.visual_language.palette);
   const ink = inheritedTextInk(project.visual_language.palette);
   const cutScope = programSceneCutScope(scene, profile);
-  const time = Math.max(0, Math.min(seconds(scene.duration), playhead - seconds(scene.start)));
-  const caption = sampleProgramCaption(project, scene, playhead, profile);
+  const clock = scenePreviewClock(scene, playhead, exactPlayhead);
+  const time = clock.value;
+  const caption = sampleProgramCaption(project, scene, playhead, profile, exactPlayhead);
   const sourceConflict = profile && cutScope!=="excluded" ? deliveryTextSourceConflict(project,profile,scene) : null;
   return <div className="program-design-study" aria-label="Saved Canvas editorial design monitor"
     data-source-revision={project.revision} data-selected-profile-id={profile?.id ?? ""}
     data-output-cut-scope={cutScope}>
+    {clock.issue && <p className="production-error" role="status">{clock.issue} Source preview is approximate.</p>}
     {sourceConflict ? <p className="production-error" role="alert">Delivery source layout unavailable: {sourceConflict}</p>
-      : <SceneCompositionStudy scene={scene} frameRate={profile?.frame_rate} cameraReframes={project.production_design?.camera_reframes} time={time}
+      : <SceneCompositionStudy scene={scene} frameRate={profile?.frame_rate} cameraReframes={project.production_design?.camera_reframes} time={time} exactTime={clock.at}
         background={surface} ink={ink} textOverrides={cutScope === "excluded" ? undefined : profile?.text_overrides}
         label="Program Canvas editorial study: not native output"/>}
     {caption && <div className="program-caption-study" aria-label="Program caption source study" data-source-revision={project.revision}

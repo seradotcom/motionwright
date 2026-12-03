@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { CameraState, CanvasNode } from "./types";
+import type { CameraState, CanvasNode, RationalTime } from "./types";
 import { cameraSvgTransform } from "./canvasCamera";
 import { isStaticNativeGroup, nativeGroupOrderIssue, staticNativeGroupAncestors } from "./nativeGroupHierarchy";
 import { intersectRectangularClips } from "./canvasClip";
@@ -10,8 +10,8 @@ import { resolveCanvasRelations, type FollowClock } from "./canvasFollow";
 function safePaint(value: string | null, fallback: string): string { return value && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : fallback; }
 
 /** A DOM/SVG editorial study. Raster/native evidence is shown by the existing native frame stage. */
-export default function CompositionStudy({ nodes, width=1920, height=1080, time, background, label, ink=null, textOverrides, imageSources, camera, relationClock }: {
-  nodes: CanvasNode[]; width?:number; height?:number; time:number; background:string; label:string; ink?:string|null;
+export default function CompositionStudy({ nodes, width=1920, height=1080, time, exactTime, background, label, ink=null, textOverrides, imageSources, camera, relationClock }: {
+  nodes: CanvasNode[]; width?:number; height?:number; time:number; exactTime?:RationalTime|null; background:string; label:string; ink?:string|null;
   textOverrides?: Readonly<Record<string,string>>; camera?: CameraState; relationClock?: FollowClock;
   imageSources?: Readonly<Record<string,{url:string;sha256:string}>>;
 }) {
@@ -49,7 +49,7 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
     <g data-camera-layer={camera ? "scene" : undefined} transform={cameraTransform ?? undefined}>
     {nodes.filter(node => !["group","clip_group"].includes(node.kind)).sort((a,b) => a.z_index-b.z_index).map(node => {
       const followTrack = alignment.tracks.get(node.id);
-      const t = {...previewTransform(followTrack ? {...node,keyframes:followTrack} : node,time),
+      const t = {...previewTransform(followTrack ? {...node,keyframes:followTrack} : node,time,exactTime),
         ...alignment.positions.get(node.id)}, size = node.style.font_size ?? 30;
       // A selected DeliverableProfile override has the same precedence as
       // native Film's text_overrides. Even an explicitly empty override must

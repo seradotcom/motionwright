@@ -135,6 +135,17 @@ describe("source-bound caption emphasis", () => {
     expect(sampleProgramCaption(p, scene, 1, profile)).toBeNull();
     profile.included_scene_ids = []; expect(p).toEqual(before);
   });
+  it("keeps the previous caption until the exact half-open boundary with indistinguishable float times", () => {
+    const p = source(), scene = p.scenes[0], profile = p.deliverables[0];
+    const boundary = { num: "3", den: "10" };
+    const earlier = { num: "299999999999999999", den: "1000000000000000000" };
+    const first = p.audio.transcript[0];
+    first.start = { num: "1", den: "10" }; first.end = boundary;
+    p.audio.transcript = [first, { ...first, id: writer, start: boundary, end: { num: "2", den: "5" } }];
+    expect(sampleProgramCaption(p, scene, 0.3, profile, earlier)?.cue?.id).toBe(first.id);
+    expect(sampleProgramCaption(p, scene, 0.3, profile, boundary)?.cue?.id).toBe(writer);
+  });
+
   it("refuses overlapping, UNKNOWN and stale-source cues rather than choosing a caption", () => {
     const p = source(), scene = p.scenes[0], profile = p.deliverables[0];
     p.audio.transcript.push({ ...p.audio.transcript[0], id: writer });

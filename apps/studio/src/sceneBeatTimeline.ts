@@ -1,4 +1,4 @@
-import { formatBeatTime, inspectBeatCoverage, inspectBeatTiming, parseBeatTime } from "./sceneBeatTiming";
+import { compareTimelineTime, formatBeatTime, inspectBeatCoverage, inspectBeatTiming, parseBeatTime } from "./sceneBeatTiming";
 import { assertSceneBeatRosterUnlocked } from "./sceneBeatLocks";
 import { narrativeEditingSource, preserveEditorialMinimumHolds, sameEditorialValue } from "./narrativeEditing";
 import type { NarrativeEditSource } from "./narrativeEditing";
@@ -26,11 +26,7 @@ const uuid = (value:unknown):value is string => typeof value==="string" && /^[0-
 const bytes = (value:string) => new TextEncoder().encode(value).length;
 const equal = sameEditorialValue;
 const zero = ():RationalTime => ({num:"0",den:"1"});
-export function compareBeatTimelineTime(a:RationalTime,b:RationalTime):number {
-  formatBeatTime(a);formatBeatTime(b);
-  const value=BigInt(a.num)*BigInt(b.den)-BigInt(b.num)*BigInt(a.den);
-  return value<0n?-1:value>0n?1:0;
-}
+export const compareBeatTimelineTime = compareTimelineTime;
 function arithmetic(a:RationalTime,b:RationalTime,subtract=false):RationalTime {
   formatBeatTime(a);formatBeatTime(b);
   return parseBeatTime((BigInt(a.num)*BigInt(b.den)+(subtract?-1n:1n)*BigInt(b.num)*BigInt(a.den))+"/"+(BigInt(a.den)*BigInt(b.den)));
