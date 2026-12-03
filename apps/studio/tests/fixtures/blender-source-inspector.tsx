@@ -62,7 +62,22 @@ const unknownAttempt = (p: Project, request: string): BlenderAttemptProjection =
   }, lineage: null, current_source_matches: false, source_cas_verified: false, effective_recipe: null,
   source_unavailable_reason: "original_attempt_has_no_completed_lineage", automatic_retry: false, ...flags,
 });
-const litFixture = new URL(location.href).searchParams.has("lit-permission");
+const params = new URL(location.href).searchParams;
+const litReadback = params.has("lit-readback");
+const litFixture = params.has("lit-permission") || litReadback;
+const litPng = Uint8Array.from(atob(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"), char => char.charCodeAt(0)).buffer;
+const litImage = {
+  asset_id: "11111111-2222-4333-8444-555555555555",
+  sha256: "b1ff9c8ea3a780bad09b346c423d2d0e46815926879b18e841d928376a946640",
+  bytes: litPng.byteLength,
+};
+const litEditable = { asset_id: assetId, sha256: digest, bytes: 1024 };
+if (litReadback) {
+  project.revision = 6;
+  project.assets.push({ id: litImage.asset_id, name: "Original.png", media_type: "image/png",
+    content_sha256: litImage.sha256, source_revision: null });
+}
 const litFingerprint = "b".repeat(64), litKey = "blender-lit-" + litFingerprint;
 let litGrants = 0, litOriginal: BlenderLitIntent | null = null;
 const litSource = {
@@ -70,10 +85,30 @@ const litSource = {
 };
 function litReply(command: string, request: unknown) {
   const original = litOriginal;
+  if (litReadback) {
+    if (command === "preview_blender_lit_still") return litPng.slice(0);
+    if (command === "read_original_blender_lit_still") {
+      return {
+        schema: "motionwright.blender.desktop-lit-attempt/1", attempt_key: litKey,
+        original_request_id: "blit-ui-ffffffff-ffff-4fff-8fff-ffffffffffff",
+        source: { ...litSource, revision: 4 }, source_sha256: digest, fingerprint: litFingerprint,
+        state: "completed", source_current: true,
+        native_outcome: { Ok: {
+          schema: "motionwright.blender.lit-still/1", profile: "planar-project-cycles-lit-still-v1",
+          phase: "create", project_json_sha256: digest, native_render_invoked: true, native_render_file_measured: true,
+          visual_acceptance: false, general_product_3d_authoring: false, image: litImage, saved_source: { file: litEditable },
+        } },
+        saved_assets: { expected_after: { resource: "project:" + project.id, generation: project.generation, revision: 6 },
+          capsule_id: capsuleId, image: litImage, editable_source: litEditable, width: 1, height: 1 },
+        journal: null, receipt_id: assetId, automatic_retry: false, execution_grant_inherited: false, visual_acceptance: false,
+      };
+    }
+    if (command !== "native_blender_lit_source") throw new Error("Unexpected effect in Blender readback fixture.");
+  }
   switch (command) {
     case "native_blender_lit_source":
       return { schema: "motionwright.blender.desktop-lit-source/1", source: litSource,
-        source_sha256: digest, fingerprint: litFingerprint, attempt_key: litKey, attempted: !!original,
+        source_sha256: digest, fingerprint: litFingerprint, attempt_key: litKey, attempted: litReadback || !!original,
         width: 64, height: 64, object_count: 1, profile: "planar-project-cycles-lit-still-v1",
         native_dispatch_performed: false };
     case "prepare_blender_lit_still":
@@ -102,7 +137,7 @@ function litReply(command: string, request: unknown) {
     default: throw new Error("Unexpected command in Blender permission fixture: " + command);
   }
 }
-if (litFixture) {
+if (litFixture && !litReadback) {
   const request_id = "blit-ui-ffffffff-ffff-4fff-8fff-ffffffffffff";
   const intent = { source: litSource, source_sha256: digest, fingerprint: litFingerprint, request_id };
   // A preparation left by an earlier webview is not a dispatched original.
