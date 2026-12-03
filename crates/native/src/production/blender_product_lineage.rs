@@ -130,6 +130,8 @@ pub struct BlenderProductSourceSnapshot {
     pub current_source: BlenderProductAssetBinding,
     pub original_recipe: BlenderProductAssetBinding,
     pub effective_recipe: ProductScene,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera_path: Option<crate::blender_product_scene::ProductCameraPath>,
     pub source_kind: &'static str,
     pub lineage: Option<BlenderProductLineageSnapshot>,
     /// Only this Store is observed. None is not evidence of never-dispatched.
@@ -1151,6 +1153,7 @@ pub fn read_blender_product_source(
         capsule_id: scope.capsule_id,
         current_source: current,
         original_recipe: recipe,
+        camera_path: crate::blender_product_scene::product_camera_path(&effective),
         effective_recipe: effective,
         source_kind: kind,
         lineage,
@@ -1252,7 +1255,7 @@ pub fn read_blender_product_attempt(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blender_product_scene::{CameraCurve, Coating};
+    use crate::blender_product_scene::{CameraCurve, Coating, ProductCameraMotion};
     use crate::production::receipt_custody::ReceiptCustody;
     use motionwright_domain::{Change, Fidelity, FidelityReport, RendererKind};
 
@@ -1264,6 +1267,10 @@ mod tests {
     }
 
     fn fixture() -> Fixture {
+        fixture_with_camera(None)
+    }
+
+    fn fixture_with_camera(camera_motion: Option<ProductCameraMotion>) -> Fixture {
         let root = tempfile::tempdir().unwrap();
         let service = StudioService::open(root.path().join("lineage.sqlite3")).unwrap();
         let mut project = service
@@ -1295,7 +1302,13 @@ mod tests {
             )
             .unwrap()
             .project;
-        let mut recipe = ProductScene::vessel("LineageFixture", CameraCurve::BezierAutoClamped);
+        let curve = if camera_motion.is_some() {
+            CameraCurve::Linear
+        } else {
+            CameraCurve::BezierAutoClamped
+        };
+        let mut recipe = ProductScene::vessel("LineageFixture", curve);
+        recipe.camera_motion = camera_motion;
         recipe.coating = Coating::Graphite;
         recipe.annotation = "ORIGINAL\nSURFACE".into();
         let bytes = serde_json::to_vec_pretty(&recipe).unwrap();
@@ -1503,22 +1516,39 @@ mod tests {
 
     #[test]
     fn product_lineage_authored_recipe_survives_restart_without_any_write_or_native_grant() {
-        let f = fixture();
-        let before = f.source.project.clone();
-        let watermark = f.service.production_receipt_watermark(before.id).unwrap();
-        let reopened = StudioService::open(f.root.path().join("lineage.sqlite3")).unwrap();
-        let read = read_blender_product_source(&reopened, &scope(&f, &before)).unwrap();
-        assert_eq!(read.project, before);
-        assert_eq!(read.effective_recipe, f.source.source);
-        assert_eq!(read.source_kind, "authored_recipe");
-        assert!(read.lineage.is_none() && read.attempt.is_none());
-        assert!(!read.execution_grant_inherited && !read.native_dispatch_performed);
-        assert!(!read.full_1200_frame_render && !read.human_acceptance);
-        assert_eq!(reopened.project(before.id).unwrap(), before);
-        assert_eq!(
-            reopened.production_receipt_watermark(before.id).unwrap(),
-            watermark
-        );
+        for motion in [
+            None,
+            Some(ProductCameraMotion {
+                arc_degrees: 25,
+                dolly_percent: 12,
+            }),
+        ] {
+            let f = fixture_with_camera(motion);
+            let before = f.source.project.clone();
+            let watermark = f.service.production_receipt_watermark(before.id).unwrap();
+            let reopened = StudioService::open(f.root.path().join("lineage.sqlite3")).unwrap();
+            let read = read_blender_product_source(&reopened, &scope(&f, &before)).unwrap();
+            assert_eq!(read.project, before);
+            assert_eq!(read.effective_recipe, f.source.source);
+            assert_eq!(read.source_kind, "authored_recipe");
+            assert!(read.lineage.is_none() && read.attempt.is_none());
+            assert!(!read.execution_grant_inherited && !read.native_dispatch_performed);
+            assert!(!read.full_1200_frame_render && !read.human_acceptance);
+            let wire = serde_json::to_value(&read).unwrap();
+            if motion.is_some() {
+                assert_eq!(wire["camera_path"]["frame_rate"], 30);
+                assert_eq!(wire["camera_path"]["shots"][0]["keys"][2]["frame"], 599);
+                assert_eq!(wire["camera_path"]["shots"][1]["keys"][0]["frame"], 600);
+                assert_eq!(wire["camera_path"]["shots"][1]["lens_mm"], 70);
+            } else {
+                assert!(wire.get("camera_path").is_none());
+            }
+            assert_eq!(reopened.project(before.id).unwrap(), before);
+            assert_eq!(
+                reopened.production_receipt_watermark(before.id).unwrap(),
+                watermark
+            );
+        }
     }
 
     #[test]

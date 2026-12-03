@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import BlenderExecutionPanel from "./BlenderExecutionPanel";
+import BlenderCameraPathPreview from "./BlenderCameraPathPreview";
 import {
   readBlenderSource, readBlenderAttempt,
   type BlenderRecipe, type BlenderAttemptSummary, type BlenderLineage,
@@ -106,6 +107,7 @@ export default function BlenderSourceInspector({ project, sceneId, capsuleId, bu
       <p className="production-help">Source bytes verified · {source.source_kind === "authored_recipe" ? "authored recipe" : "edited native source"} ·
         {" "}<span className="mono" title={source.current_source.sha256}>{source.current_source.sha256.slice(0, 12)}…</span></p>
       <Recipe value={source.effective_recipe}/>
+      {source.camera_path && <BlenderCameraPathPreview path={source.camera_path}/>}
       {source.attempt ? <Attempt value={source.attempt}/> :
         <p className="production-help">No original attempt is recorded for this saved recipe in this local project history.</p>}
       {source.lineage && <Lineage project={project} value={source.lineage}/>}

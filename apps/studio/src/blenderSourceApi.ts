@@ -32,10 +32,20 @@ interface ReadFlags {
   full_1200_frame_render: false; decoded_pixel_difference_verified: false;
   visual_acceptance: false; human_acceptance: false;
 }
+export type BlenderCameraVector = [number, number, number];
+interface BlenderCameraKey { frame: number; position_m: BlenderCameraVector; }
+interface BlenderCameraShot {
+  start_frame: number; end_frame_exclusive: number; lens_mm: number;
+  focus_m: BlenderCameraVector; keys: BlenderCameraKey[];
+}
+export interface BlenderCameraPath {
+  frame_rate: 30; shots: [BlenderCameraShot, BlenderCameraShot];
+}
 export interface BlenderSourceSnapshot extends ReadFlags {
   schema: "motionwright.blender.product-source-snapshot/1";
   project: Project; scene_id: string; capsule_id: string;
   current_source: AssetBinding; original_recipe: AssetBinding; effective_recipe: BlenderRecipe;
+  camera_path?: BlenderCameraPath;
   source_kind: "authored_recipe" | "edited_native_source";
   lineage: BlenderLineage | null; attempt: BlenderAttemptSummary | null;
   source_cas_verified: true; source_acceptance_inherited: false;
@@ -160,14 +170,42 @@ function envelope(project: Project, sceneId: string, capsuleId: string, value: u
   for (const field of FLAGS) if (row[field] !== false) invalid();
   return row;
 }
+function cameraVector(value: unknown): void {
+  if (!Array.isArray(value) || value.length !== 3 ||
+    value.some(axis => typeof axis !== "number" || !Number.isFinite(axis) || Math.abs(axis) > 1)) invalid();
+}
+function verifyCameraPath(value: unknown, effective: BlenderRecipe): void {
+  const path = object(value);
+  keys(path, ["frame_rate", "shots"]);
+  if (!effective.camera_motion || path.frame_rate !== 30 || !Array.isArray(path.shots) || path.shots.length !== 2) invalid();
+  const clocks = [
+    { start: 0, end: 600, lens: 50, keys: [0, 299, 599], focus: [0, 0, 0.052] },
+    { start: 600, end: 1200, lens: 70, keys: [600, 1199], focus: [0, -0.012, 0.075] },
+  ];
+  for (const [index, expected] of clocks.entries()) {
+    const shot = object(path.shots[index]);
+    keys(shot, ["start_frame", "end_frame_exclusive", "lens_mm", "focus_m", "keys"]);
+    if (shot.start_frame !== expected.start || shot.end_frame_exclusive !== expected.end ||
+      shot.lens_mm !== expected.lens || !sameValue(shot.focus_m, expected.focus) ||
+      !Array.isArray(shot.keys) || shot.keys.length !== expected.keys.length) invalid();
+    for (const [keyIndex, frame] of expected.keys.entries()) {
+      const key = object(shot.keys[keyIndex]);
+      keys(key, ["frame", "position_m"]);
+      if (key.frame !== frame) invalid();
+      cameraVector(key.position_m);
+    }
+  }
+}
 export function validateBlenderSource(project: Project, sceneId: string, capsuleId: string, value: unknown): BlenderSourceSnapshot {
+  const hasCameraPath = Object.hasOwn(object(value), "camera_path");
   const row = envelope(project, sceneId, capsuleId, value, "motionwright.blender.product-source-snapshot/1",
     ["current_source", "original_recipe", "effective_recipe", "source_kind", "lineage", "attempt",
-      "source_cas_verified", "source_acceptance_inherited"]);
+      "source_cas_verified", "source_acceptance_inherited", ...(hasCameraPath ? ["camera_path"] : [])]);
   if (row.source_cas_verified !== true || row.source_acceptance_inherited !== false) invalid();
   const capsule = selected(project, sceneId, capsuleId);
   const current = binding(project, row.current_source, false, true), original = binding(project, row.original_recipe, false, true);
   const effective = recipe(row.effective_recipe);
+  if (hasCameraPath) verifyCameraPath(row.camera_path, effective);
   if (current.asset_id !== capsule.source_asset_id || current.sha256 !== capsule.source_sha256) invalid();
   const observation = row.attempt === null ? null : attempt(project, row.attempt);
   if (row.source_kind === "authored_recipe") {
