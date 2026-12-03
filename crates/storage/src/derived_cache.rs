@@ -401,7 +401,7 @@ impl Store {
         Ok(None)
     }
 
-    fn lookup_derived_cache_record(
+    pub(super) fn lookup_derived_cache_record(
         &self,
         scope: &str,
         kind: &str,

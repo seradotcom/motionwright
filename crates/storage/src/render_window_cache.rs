@@ -2,7 +2,7 @@
 //! derived artifacts. No direct renderer admission or incremental-frame savings claim.
 use super::{
     BlobDescriptor, DerivedCacheHit, DerivedCacheRecord, Result, StorageError, Store,
-    validate_digest,
+    read_verified_blob_from_root, validate_digest,
 };
 use crate::cas_retention::derived::proxy;
 use motionwright_domain::{
@@ -271,6 +271,54 @@ impl Store {
         key: &RenderWindowCacheKey,
     ) -> Result<Option<DerivedCacheHit>> {
         validate_key(self, key)?;
+        if !self.render_window_proxy_registered(key)? {
+            return Ok(None);
+        }
+        self.lookup_derived_cache(&scope(key), KIND, &key.fingerprint_sha256)
+    }
+
+    /// Prepare a bounded read of an original frame without lending a CAS path.
+    /// The caller can release the Store lock while the frame is verified.
+    pub fn prepare_render_window_proxy_read(
+        &self,
+        key: &RenderWindowCacheKey,
+        expected: &BlobDescriptor,
+    ) -> Result<Option<impl FnOnce() -> Result<Option<Vec<u8>>> + use<>>> {
+        validate_key(self, key)?;
+        if !self.render_window_proxy_registered(key)? {
+            return Ok(None);
+        }
+        let Some(record) =
+            self.lookup_derived_cache_record(&scope(key), KIND, &key.fingerprint_sha256)?
+        else {
+            return Ok(None);
+        };
+        if record.blob_sha256 != expected.sha256 || record.size_bytes != expected.size_bytes {
+            return Err(invalid(
+                "cache manifest disagrees with the retained original frame",
+            ));
+        }
+        let blob_root = self.blob_root.clone();
+        Ok(Some(move || {
+            let bytes = match read_verified_blob_from_root(
+                &blob_root,
+                &record.blob_sha256,
+                record.size_bytes,
+            ) {
+                Ok(bytes) => bytes,
+                Err(StorageError::BlobMissing { .. }) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            if bytes.len() as u64 != record.size_bytes {
+                return Err(invalid(
+                    "cache manifest byte length differs from verified blob length",
+                ));
+            }
+            Ok(Some(bytes))
+        }))
+    }
+
+    fn render_window_proxy_registered(&self, key: &RenderWindowCacheKey) -> Result<bool> {
         let exists: Option<i64> = self
             .conn
             .query_row(
@@ -290,10 +338,7 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?;
-        if exists.is_none() {
-            return Ok(None);
-        }
-        self.lookup_derived_cache(&scope(key), KIND, &key.fingerprint_sha256)
+        Ok(exists.is_some())
     }
 
     /// Physically purges overlapping cache manifests while preserving CAS
