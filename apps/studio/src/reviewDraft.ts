@@ -4,6 +4,7 @@ import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
 import { claimReviewReplacements } from "./claimReviewBinding";
 import { graphReviewAnchor, isGraphReviewResource } from "./semanticGraph";
+import { seconds } from "./types";
 import type { Change, CreativeReview, Project, ProjectEvent, RationalTime, ReviewKind } from "./types";
 
 export type ReviewChange = Extract<Change, { type: "add_review" | "resolve_review" | "reopen_review" | "supersede_claim_review" }>;
@@ -109,7 +110,7 @@ const sum = (left: RationalTime, right: RationalTime): RationalTime => {
   return { num: (a.n * b.d + b.n * a.d).toString(), den: (a.d * b.d).toString() };
 };
 /** Use the existing exact author-time parser; incomplete inputs stay raw. */
-export function reviewTimes(project: Project, resource: string, raw: ReviewRaw, playhead: number): {
+export function reviewTimes(project: Project, resource: string, raw: ReviewRaw, playhead: number, exactPlayhead: RationalTime | null = null): {
   start: RationalTime | null; end: RationalTime | null;
 } {
   const graph = isGraphReviewResource(resource) ? graphReviewAnchor(project, resource) : null;
@@ -124,7 +125,9 @@ export function reviewTimes(project: Project, resource: string, raw: ReviewRaw, 
     ...project.markers.map(marker => marker.at)];
   const lower = graph?.start ?? scene?.start ?? zero;
   const upper = graph?.end ?? (scene ? sum(scene.start, scene.duration) : ends.reduce((a, b) => compare(a, b) < 0 ? b : a, one));
-  const start = parseBeatTime(raw.timeMode === "playhead" ? String(playhead) : raw.rangeStart);
+  const exactPoint = raw.timeMode === "playhead" && exactPlayhead && seconds(exactPlayhead) === playhead
+    ? exactPlayhead : null;
+  const start = exactPoint ?? parseBeatTime(raw.timeMode === "playhead" ? String(playhead) : raw.rangeStart);
   const end = raw.timeMode === "range" ? parseBeatTime(raw.rangeEnd) : null;
   if (compare(start, lower) < 0 || compare(start, upper) > 0 || (end && (compare(end, start) < 0 || compare(end, upper) > 0)))
     throw new Error("Review time must stay within its resource; the end cannot precede the start.");
