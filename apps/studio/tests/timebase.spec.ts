@@ -46,8 +46,9 @@ test("compact Program shows the complete frame and transport beside the first ti
   await expect(scrub).toBeInViewport({ ratio: 1 });
   await scrub.press("Home");
   await scrub.press("ArrowRight");
-  await expect(scrub).toHaveAttribute("aria-valuetext", "00:00:01");
-  await expect(timeline.locator(".timeline-header .timecode")).toHaveText("00:00:01");
+  await scrub.press("ArrowRight");
+  await expect(scrub).toHaveAttribute("aria-valuetext", "00:00:02");
+  await expect(timeline.locator(".timeline-header .timecode")).toHaveText("00:00:02");
 
   const fullscreen = program.getByRole("button", { name: "Full screen Program", exact: true });
   await expect(fullscreen).toBeInViewport({ ratio: 1 });
@@ -58,11 +59,12 @@ test("compact Program shows the complete frame and transport beside the first ti
   await expect(deck).toHaveClass("program-fullscreen-surface");
   await expect(deck.getByRole("button", { name: "Play design preview", exact: true })).toBeInViewport({ ratio: 1 });
   await deck.getByRole("button", { name: "Step forward one frame", exact: true }).click();
-  await expect(deck.getByRole("slider", { name: "Seek in Program" })).toHaveAttribute("aria-valuetext", "00:00:02");
-  await deck.getByRole("button", { name: "Step back one frame", exact: true }).click();
+  await expect(deck.getByRole("slider", { name: "Seek in Program" })).toHaveAttribute("aria-valuetext", "00:00:03");
+  await deck.getByRole("button", { name: "Step back one frame", exact: true }).press("Space");
   await exitFullScreen.press("Enter");
   await expect(fullscreen).toBeFocused();
-  await expect(scrub).toHaveAttribute("aria-valuetext", "00:00:01");
+  await expect(scrub).toHaveAttribute("aria-valuetext", "00:00:02");
+  await expect(timeline.locator(".timeline-header .timecode")).toHaveText("00:00:02");
 
   const options = program.getByRole("button", { name: "Program view options", exact: true });
   await options.press("Enter");
