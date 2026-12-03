@@ -224,7 +224,9 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await coldInstruction.fill("Make the existing statement shorter.");
   await coldInstruction.press("Enter");
   const requests = coldDock.getByRole("list", { name: "Prepared requests", exact: true });
-  const downloadButtons = requests.getByRole("button", { name: "Download context", exact: true });
+  await expect(coldInstruction).toBeFocused();
+  await expect(requests.getByText("Prepared locally", { exact: true })).toBeVisible();
+  const downloadButtons = requests.getByRole("button", { name: /^Download request \d+ for / });
   const coldBytes = await downloadRequest(downloadButtons.first());
   const coldRequest = JSON.parse(coldBytes);
   expect(coldRequest.playhead_seconds).toBe(1.5);
@@ -324,7 +326,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await instruction.press("Enter");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    dock.getByRole("button", { name: "Download context", exact: true }).last().click(),
+    dock.getByRole("button", { name: /^Download request \d+ for / }).last().click(),
   ]);
   const path = await download.path();
   if (!path) throw new Error("Missing assistant context download");

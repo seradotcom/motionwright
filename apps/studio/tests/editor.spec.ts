@@ -728,11 +728,12 @@ test("production jobs workspace never fabricates runtime evidence in browser dem
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
 
   await expect(page.getByRole("region", { name: "Production jobs" })).toBeVisible();
-  await expect(page.getByText("No canonical render job receipts yet.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Saved job receipts", { exact: true })).toBeVisible();
+  await expect(page.locator(".jobs-heading .count-label")).toHaveCount(0);
   await expect(page.getByText("Open Studio desktop to view saved job receipts.", { exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "Canonical production job receipts" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Refresh production receipts" })).toBeDisabled();
-  await expect(page.getByText(/Last refresh/)).toBeVisible();
+  await expect(page.getByText(/Last refresh/)).toHaveCount(0);
 });
 
 test("portable project delivery is truthful in browser demo mode", async ({ page }) => {
@@ -1240,7 +1241,7 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
   }, failRecent);
   await expect(readError).toContainText("Saved receipts are temporarily unavailable.");
   await expect(page.getByText("0 jobs", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("No canonical render job receipts yet.", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("No render receipts yet.", { exact: true })).toHaveCount(0);
   await expect(refresh).toHaveClass(/button-primary/);
   const viewport = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });

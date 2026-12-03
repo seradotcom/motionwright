@@ -1060,6 +1060,7 @@ textarea:focus-visible {
 .assistant-request-scope { display: grid; gap: 2px; min-inline-size: 0; color: var(--muted); overflow-wrap: anywhere; font-size: 12px; }
 .assistant-request-scope strong { color: var(--ink); }
 .assistant-request-details { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.assistant-request-state { display: inline-flex; align-items: center; gap: 5px; margin-block-end: 3px; }
 @media (max-width: 860px) { .assistant-requests li .button { min-block-size: 44px; } }
 .assistant-composer-frame {
   position: relative;
