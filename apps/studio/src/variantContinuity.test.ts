@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { applyChange } from "./api";
+import type { MeasuredTable } from "./measuredData";
 import { fixtureProject } from "./fixture";
 import { inspectVariantContinuity } from "./variantContinuity";
 import { emptyNarrativeEditing } from "./narrativeEditing";
@@ -113,6 +115,58 @@ describe("MW05-E14-02 source-bound narrative variant continuity",()=>{
     const result=inspectVariantContinuity(p,variant(p));
     expect(result.retained_claim_ids).toContain(claimId);
     expect(result.findings.map(x=>x.code)).toContain("CLAIM_NOT_SOURCE_BOUND");
+  });
+  it("traces the measured binding to the same retained shot and exact declared data source",async()=>{
+    const p=source();
+    p.schema_version=2; p.branch_workspaces=[]; p.reviews=[]; p.merges=[];
+    const scene=p.scenes[0],node=scene.nodes.find(item=>item.kind==="text")!;
+    scene.renderer="motion-canvas";
+    const {claimId,sourceId}=addedClaim(p,0,"source");
+    const asset=p.assets.find(item=>item.id===sourceId)!;
+    asset.media_type="application/json";
+    p.production_design!.plan!.shots[0].evidence_kind="graphic_study";
+    const updatedAsset={...asset,id:crypto.randomUUID(),content_sha256:"c".repeat(64)};
+    p.assets.push(updatedAsset);
+    const table:MeasuredTable={
+      schema:"motionwright.measured-table/1",id:crypto.randomUUID(),label:"Measured latency",
+      version:1,source_asset_id:sourceId,source_sha256:SHA,
+      rows:[{key:"duration",label:"Duration",milli:375000,unit:"milliseconds"}],
+    };
+    const registered=await applyChange(p,{type:"upsert_measured_table",table});
+    const bound=await applyChange(registered,{type:"upsert_measured_binding",binding_id:crypto.randomUUID(),
+      scene_id:scene.id,node_id:node.id,table_id:table.id,datum_key:"duration",view:{kind:"label",decimals:0}});
+    const profile=variant(bound);
+    const flags=(value:Project)=>inspectVariantContinuity(value,profile).findings;
+    const current=inspectVariantContinuity(bound,profile);
+    expect(current.verdict).toBe("EDITOR_REVIEW_REQUIRED");
+    expect(current.findings).toEqual([{code:"CLAIM_MEASURED_SOURCE",severity:"review",scene_id:scene.id,claim_id:claimId,
+      description:expect.stringContaining("Measured latency v1 · Duration (milliseconds)") }]);
+
+    const wrongCopy={...profile,text_overrides:{[node.id]:"A different metric"}};
+    expect(inspectVariantContinuity(bound,wrongCopy).findings.map(finding=>finding.code)).toEqual(["CLAIM_NOT_SOURCE_BOUND"]);
+    const wrongShot=structuredClone(bound);
+    wrongShot.production_design!.plan!.shots[0].asset_ids=[updatedAsset.id];
+    expect(flags(wrongShot).map(finding=>finding.code)).toEqual(["CLAIM_NOT_SOURCE_BOUND"]);
+    const stale=structuredClone(bound);
+    stale.scenes[0].nodes.find(item=>item.id===node.id)!.text="Changed";
+    expect(flags(stale).map(finding=>finding.code)).toEqual(["CLAIM_NOT_SOURCE_BOUND"]);
+    const revised=await applyChange(bound,{type:"upsert_measured_table",table:{
+      ...table,version:2,source_asset_id:updatedAsset.id,source_sha256:updatedAsset.content_sha256,
+      rows:[{...table.rows[0],milli:425000}],
+    }});
+    expect(flags(revised).map(finding=>finding.code)).toEqual(["CLAIM_NOT_SOURCE_BOUND"]);
+    expect(revised.brief.claims[0].source).toEqual({kind:"asset",asset_id:sourceId});
+    const {id,...expected}=revised.brief.claims[0];
+    const updated=await applyChange(revised,{type:"update_claim",claim_id:id,expected,replacement:{
+      ...expected,source:{kind:"asset",asset_id:updatedAsset.id},source_revision:"declared data v2",
+    }});
+    expect(flags(updated).map(finding=>finding.code)).toEqual(["CLAIM_NOT_SOURCE_BOUND"]);
+    const plan=structuredClone(updated.production_design!.plan!);
+    plan.shots[0].asset_ids=[updatedAsset.id];
+    const relinked=await applyChange(updated,{type:"set_production_plan",plan});
+    expect(flags(JSON.parse(JSON.stringify(relinked)))).toEqual([{
+      ...current.findings[0],description:expect.stringContaining("Measured latency v2 · Duration (milliseconds)"),
+    }]);
   });
   it("rejects removing a protected scene from an authored social cut",()=>{
     const p=source(),profile=variant(p);
