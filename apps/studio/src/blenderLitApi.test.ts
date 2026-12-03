@@ -2,7 +2,7 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { fixtureProject } from "./fixture";
 import { createBlenderLitIntent, inspectBlenderLitSource, prepareBlenderLitStill, startBlenderLitStill,
-  readBlenderLitAttempt, BlenderLitUnconfirmedError, type BlenderLitPlan, type BlenderLitSource } from "./blenderLitApi";
+  readBlenderLitAttempt, readBlenderLitPng, BlenderLitUnconfirmedError, type BlenderLitAttempt, type BlenderLitPlan, type BlenderLitSource } from "./blenderLitApi";
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 const planId = "11111111-2222-4333-8444-555555555555", token = "22222222-3333-4444-8555-666666666666";
@@ -80,6 +80,45 @@ it("keeps Native UNKNOWN and rejects a malformed claimed completion", async () =
   invokeMock.mockReset(); invokeMock.mockResolvedValueOnce(f.grant).mockResolvedValueOnce({ ...f.unknown, state: "completed", native_outcome: { Ok: {} } });
   await expect(startBlenderLitStill(f.project, f.intent, f.plan, () => {})).rejects.toBeInstanceOf(BlenderLitUnconfirmedError);
   expect(invokeMock).toHaveBeenCalledTimes(2);
+});
+it("uses only the saved PNG bytes for preview and download, even when another PNG matches its shape", async () => {
+  const f = fixture();
+  // Both are valid 1×1 PNGs with the same length and different pixels.
+  const decode = (encoded: string) => Uint8Array.from(atob(encoded), char => char.charCodeAt(0)).buffer;
+  const saved = decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
+  const different = decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC");
+  expect(saved.byteLength).toBe(different.byteLength);
+  const image = {
+    asset_id: planId,
+    sha256: "b1ff9c8ea3a780bad09b346c423d2d0e46815926879b18e841d928376a946640",
+    bytes: saved.byteLength,
+  };
+  const editableSource = { asset_id: token, sha256: "c".repeat(64), bytes: 1024 };
+  const revision = ++f.project.revision;
+  f.project.assets.push({
+    id: image.asset_id, name: "Original.png", media_type: "image/png", content_sha256: image.sha256, source_revision: null,
+  });
+  const completed: BlenderLitAttempt = {
+    ...f.unknown,
+    schema: "motionwright.blender.desktop-lit-attempt/1",
+    state: "completed",
+    automatic_retry: false, execution_grant_inherited: false, visual_acceptance: false,
+    saved_assets: {
+      expected_after: { resource: "project:" + f.project.id, generation: f.project.generation, revision },
+      capsule_id: token, image, editable_source: editableSource, width: 1, height: 1,
+    },
+    native_outcome: { Ok: {
+      schema: "motionwright.blender.lit-still/1", phase: "create", profile: f.source.profile,
+      project_json_sha256: f.source.source_sha256, native_render_invoked: true, native_render_file_measured: true,
+      visual_acceptance: false, general_product_3d_authoring: false, image, saved_source: { file: editableSource },
+    } },
+  };
+  invokeMock.mockResolvedValueOnce(saved).mockResolvedValueOnce(different);
+  const preview = await readBlenderLitPng(f.project, completed);
+  expect(preview.type).toBe("image/png");
+  expect(await preview.arrayBuffer()).toEqual(saved);
+  await expect(readBlenderLitPng(f.project, completed)).rejects.toThrow("does not match the saved original");
+  expect(invokeMock.mock.calls.map(row => row[0])).toEqual(["preview_blender_lit_still", "preview_blender_lit_still"]);
 });
 it("rejects a foreign grant and browser-only dispatch", async () => {
   const f = fixture(); invokeMock.mockResolvedValueOnce({ ...f.grant, generation: planId });
