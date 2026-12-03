@@ -343,7 +343,7 @@ impl ReviewStreams {
             return Err(StatusCode::GONE);
         }
         let source = deliveries
-            .resolve(project, selected.export_token)
+            .resolve_playback(project, selected.export_token)
             .map_err(|_| StatusCode::GONE)?;
         if source.sha256 != stream.sha256 || source.deliverable_id != selected.deliverable_id {
             return Err(StatusCode::GONE);
@@ -528,7 +528,7 @@ pub(crate) fn handle(
         }
         state
             .av_delivery
-            .resolve(&latest, stream.selection.export_token)
+            .resolve_playback(&latest, stream.selection.export_token)
             .map_err(|_| StatusCode::GONE)?;
         Ok(response)
     })();

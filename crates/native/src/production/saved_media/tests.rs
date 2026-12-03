@@ -217,12 +217,16 @@ impl Fixture {
     }
 
     fn append(&self, stage: &str, payload: Value) -> ProductionReceipt {
+        self.append_for("synthetic-original-mux", stage, payload)
+    }
+
+    fn append_for(&self, request_id: &str, stage: &str, payload: Value) -> ProductionReceipt {
         self.service
             .append_production_receipt(ProductionReceiptInput {
                 project_id: self.project.id,
                 generation: self.project.generation,
                 revision: self.project.revision,
-                request_id: "synthetic-original-mux".into(),
+                request_id: request_id.into(),
                 request_sha256: request_digest(COMMAND, &self.context.args).unwrap(),
                 command: COMMAND.into(),
                 stage: stage.into(),
@@ -309,6 +313,15 @@ fn saved_master_reopens_real_sqlite_without_audio_measurements_or_new_effects() 
 fn saved_master_historical_readback_uses_the_committed_source_after_project_edit() {
     let fixture = Fixture::hybrid();
     let selected = fixture.seed(|_, _| {});
+    let mut foreign = selected.payload.clone();
+    let other_connection = "ef".repeat(32);
+    foreign["original_media_reopen"]["connection_identity"] = json!(other_connection);
+    fixture.append_for(
+        "another-connection-mux",
+        "dispatching",
+        json!({"mutation":true,"connection":other_connection,"job_ref":null,
+            "original_media_reopen":foreign["original_media_reopen"]}),
+    );
     let generation = fixture.project.generation;
     let source_revision = fixture.project.revision;
     let id = fixture.project.id;
@@ -379,6 +392,81 @@ fn saved_master_historical_readback_uses_the_committed_source_after_project_edit
                 sha256,
                 source_revision,
             )
+            .is_err()
+    );
+    assert_eq!(reopened.project(id).unwrap(), head);
+    assert_eq!(reopened.production_receipts(id, 256).unwrap(), durable);
+    let foreign = fixture.append_for("another-connection-mux", "completed", foreign);
+    let durable = reopened.production_receipts(id, 256).unwrap();
+    let mut replacement = fixture.project.deliverables[0].clone();
+    replacement.id = Uuid::new_v4();
+    replacement.name = "Current variant".into();
+    let next = reopened
+        .apply(
+            id,
+            &head.stamp(),
+            "add-current-variant",
+            &motionwright_domain::Change::UpsertDeliverable {
+                profile: replacement,
+            },
+        )
+        .unwrap()
+        .project;
+    let head = reopened
+        .apply(
+            id,
+            &next.stamp(),
+            "remove-original-profile",
+            &motionwright_domain::Change::RemoveDeliverable {
+                profile_id: profile,
+            },
+        )
+        .unwrap()
+        .project;
+    assert!(head.deliverables.iter().all(|item| item.id != profile));
+    let historical = coordinator
+        .historical_saved_master_inventory(id, &head.stamp(), source_revision)
+        .unwrap();
+    assert_eq!(historical.revision, source_revision);
+    assert_eq!(historical.items.len(), 1);
+    assert_eq!(historical.items[0].deliverable_id, profile);
+    assert_eq!(
+        historical.items[0].profile_name,
+        fixture.project.deliverables[0].name
+    );
+    assert_eq!(historical.items[0].master.mux_receipt_id, selected.id);
+    assert!(
+        coordinator
+            .recover_saved_master_at_revision(
+                id,
+                &head.stamp(),
+                foreign.id,
+                profile,
+                sha256,
+                source_revision,
+            )
+            .is_err()
+    );
+    assert!(
+        coordinator
+            .historical_saved_master_inventory(id, &head.stamp(), head.revision)
+            .is_err()
+    );
+    let recovered = coordinator
+        .recover_saved_master_at_revision(
+            id,
+            &head.stamp(),
+            selected.id,
+            profile,
+            sha256,
+            source_revision,
+        )
+        .unwrap();
+    assert_eq!(recovered.stamp(), &fixture.project.stamp());
+    assert_eq!(recovered.artifact().2, sha256);
+    assert!(
+        coordinator
+            .qualify_saved_master_delivery(id, &head.stamp(), selected.id, profile, sha256)
             .is_err()
     );
     assert_eq!(reopened.project(id).unwrap(), head);

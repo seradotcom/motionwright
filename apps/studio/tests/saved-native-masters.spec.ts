@@ -138,7 +138,7 @@ test("late and foreign saved-media discovery cannot populate a changed source",a
   ]);
 });
 
-test("an earlier original keeps its source revision and cannot start delivery",async({page},info)=>{
+test("an earlier original keeps its removed profile and cannot start delivery",async({page},info)=>{
   const sha="1".repeat(64);
   let releaseMedia!:()=>void;
   const holdMedia=new Promise<void>(resolve=>{releaseMedia=resolve;});
@@ -150,6 +150,7 @@ test("an earlier original keeps its source revision and cannot start delivery",a
     await page.setViewportSize({width:390,height:844});
     await page.goto("/tests/fixtures/native-av-audio-qc.html?saved=1&export=1&playback=1");
     const current=await selection(page), earlier=current.revision-1;
+    const originalProfile="44444444-4444-4444-8444-444444444444";
     const filter=page.getByLabel("Source revision",{exact:true});
     await expect(filter).toBeHidden();
     await page.getByText("Earlier revisions",{exact:true}).press("Enter");
@@ -160,20 +161,22 @@ test("an earlier original keeps its source revision and cannot start delivery",a
     await filter.fill(String(earlier));
     await find(page).press("Enter");
     await expect.poll(async()=>(await calls(page)).length).toBe(1);
-    const head={project_id:current.projectId,generation:current.generation,revision:current.revision,
-      deliverable_id:current.deliverableId,source_revision:earlier};
+    const head={project_id:current.projectId,generation:current.generation,revision:current.revision,source_revision:earlier};
     expect((await calls(page))[0].args!.request).toEqual(head);
-    const found=inventory({...current,revision:earlier},sha);
-    found.items[0]={...found.items[0],fps_num:24};
-    await resolve(page,1,found);
+    await resolve(page,1,{schema:"motionwright.saved-master-inventory/2",project_id:current.projectId,
+      generation:current.generation,revision:earlier,truncated:false,items:[
+        {mux_receipt_id:receipt,master_sha256:sha,frame_count:120,fps_num:24,fps_den:1,
+          deliverable_id:originalProfile,profile_name:"Original portrait"},
+      ]});
     await expect(page.getByRole("heading",{name:"1 saved MP4",exact:true})).toBeFocused();
     await choose(page).press("Enter");
     const review=page.getByRole("region",{name:"Review saved MP4",exact:true});
     await expect(review.getByText("r"+earlier,{exact:true})).toBeVisible();
+    await expect(review.getByText("Original portrait",{exact:true})).toBeVisible();
     await expect(review.getByText("Earlier revision, review only.",{exact:true})).toBeVisible();
     await expect.poll(async()=>(await calls(page)).length).toBe(2);
-    expect((await calls(page))[1].args!.request).toEqual({...head,mux_receipt_id:receipt,expected_master_sha256:sha});
-    const original=descriptor(current,sha,1000);
+    expect((await calls(page))[1].args!.request).toEqual({...head,deliverable_id:originalProfile,mux_receipt_id:receipt,expected_master_sha256:sha});
+    const original=descriptor({...current,deliverableId:originalProfile},sha,1000);
     await resolve(page,2,{...original,source_revision:earlier-1});
     await expect(review.getByRole("alert")).toContainText("Native MP4 review unavailable");
     await expect(review.locator("video")).toHaveCount(0);
