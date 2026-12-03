@@ -696,23 +696,23 @@ pub fn project_product_scene(scene: &ProductScene) -> Result<ProductProjection, 
             "camera_form",
             "Shot A - form",
             "focus_form",
-            [0.22, -0.30, 0.19],
-            [0.0, 0.0, 0.052],
-            50.0,
+            CAMERA_POSES[0].2,
+            CAMERA_FOCUS[0],
+            CAMERA_LENS_MM[0],
         ),
         (
             "camera_surface",
             "Shot B - surface",
             "focus_surface",
-            [0.14, -0.18, 0.145],
-            [0.0, -0.012, 0.075],
-            70.0,
+            CAMERA_POSES[3].2,
+            CAMERA_FOCUS[1],
+            CAMERA_LENS_MM[1],
         ),
     ] {
         entities.push(entity(
             id,
             name,
-            json!({"kind":"camera","lens_mm":lens,"clip_start":0.005,"clip_end":20.0}),
+            json!({"kind":"camera","lens_mm":f64::from(lens),"clip_start":0.005,"clip_end":20.0}),
             position,
             &[],
             false,
@@ -821,6 +821,8 @@ fn surface_steps() -> Vec<SemanticStep> {
     steps
 }
 
+const CAMERA_FOCUS: [[f64; 3]; 2] = [[0.0, 0.0, 0.052], [0.0, -0.012, 0.075]];
+const CAMERA_LENS_MM: [u32; 2] = [50, 70];
 const CAMERA_POSES: [(&str, u32, [f64; 3]); 5] = [
     ("camera_form", 1, [0.22, -0.30, 0.19]),
     ("camera_form", 300, [0.28, -0.24, 0.18]),
@@ -854,13 +856,61 @@ pub(crate) fn product_camera_poses(scene: &ProductScene) -> [(&'static str, u32,
         }
         if motion.dolly_percent != 0 {
             let start = CAMERA_POSES[3].2;
-            let target = [0.0, -0.012, 0.075];
+            let target = CAMERA_FOCUS[1];
             let ratio = f64::from(motion.dolly_percent) / 100.0;
             poses[4].2 =
                 std::array::from_fn(|axis| start[axis] + (target[axis] - start[axis]) * ratio);
         }
     }
     poses
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ProductCameraPath {
+    frame_rate: u32,
+    shots: [ProductCameraPathShot; 2],
+}
+
+#[derive(Debug, Serialize)]
+struct ProductCameraPathShot {
+    start_frame: u32,
+    end_frame_exclusive: u32,
+    lens_mm: u32,
+    focus_m: [f64; 3],
+    keys: Vec<ProductCameraPathKey>,
+}
+
+#[derive(Debug, Serialize)]
+struct ProductCameraPathKey {
+    frame: u32,
+    position_m: [f64; 3],
+}
+
+/// Read-only preview of the exact planned spatial track in canonical frames.
+/// The legacy Bézier curve has no linear interpolation contract.
+pub(crate) fn product_camera_path(scene: &ProductScene) -> Option<ProductCameraPath> {
+    scene.camera_motion?.validate(scene.camera_curve).ok()?;
+    let poses = product_camera_poses(scene);
+    Some(ProductCameraPath {
+        frame_rate: FPS,
+        shots: std::array::from_fn(|index| {
+            let shot = &SHOTS[index];
+            ProductCameraPathShot {
+                start_frame: shot.start_frame,
+                end_frame_exclusive: shot.end_frame_exclusive,
+                lens_mm: CAMERA_LENS_MM[index],
+                focus_m: CAMERA_FOCUS[index],
+                keys: poses
+                    .iter()
+                    .filter(|(camera, _, _)| *camera == shot.camera)
+                    .map(|(_, native_frame, position_m)| ProductCameraPathKey {
+                        frame: native_frame - 1,
+                        position_m: *position_m,
+                    })
+                    .collect(),
+            }
+        }),
+    })
 }
 
 /// A source-derived oracle, not a native observation. The consumer checks

@@ -585,6 +585,7 @@ fn spatial_camera_extension_preserves_legacy_wire_and_projects_real_positions() 
     let legacy = serde_json::to_value(&source).unwrap();
     assert!(legacy.get("camera_motion").is_none());
     assert_eq!(product_camera_poses(&source), CAMERA_POSES);
+    assert!(product_camera_path(&source).is_none());
     let mut null = legacy.clone();
     null["camera_motion"] = Value::Null;
     assert!(serde_json::from_value::<ProductScene>(null).is_err());
@@ -630,6 +631,8 @@ fn spatial_camera_extension_preserves_legacy_wire_and_projects_real_positions() 
             }
         }
         let projection = project_product_scene(&source).unwrap();
+        let path = product_camera_path(&source).unwrap();
+        assert_eq!(path.frame_rate, FPS);
         for (index, entity) in ["camera_form", "camera_surface"].into_iter().enumerate() {
             let expected = poses
                 .iter()
@@ -639,6 +642,24 @@ fn spatial_camera_extension_preserves_legacy_wire_and_projects_real_positions() 
             assert_eq!(
                 projection.composition_spec["animation"]["channels"][index]["keys"],
                 json!(expected)
+            );
+            let preview = &path.shots[index];
+            assert_eq!(preview.start_frame, SHOTS[index].start_frame);
+            assert_eq!(
+                preview.end_frame_exclusive,
+                SHOTS[index].end_frame_exclusive
+            );
+            assert_eq!(preview.lens_mm, [50, 70][index]);
+            assert_eq!(
+                preview.focus_m,
+                [[0.0, 0.0, 0.052], [0.0, -0.012, 0.075]][index]
+            );
+            let preview_native_keys: Vec<_> = preview.keys.iter()
+                .map(|key| json!({"frame": native_frame(key.frame).unwrap(), "value": key.position_m}))
+                .collect();
+            assert_eq!(
+                projection.composition_spec["animation"]["channels"][index]["keys"],
+                json!(preview_native_keys)
             );
         }
         for (entity, frame, position) in poses {

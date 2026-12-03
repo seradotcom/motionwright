@@ -164,7 +164,7 @@ interface Harness {
   requests(): Read[];
   reopen(): Promise<void>;
   setRevision(revision: number): Promise<void>;
-  source(id: number, annotation: string): Promise<void>;
+  source(id: number, annotation: string, path?: "camera" | "wrong-cut"): Promise<void>;
   unknown(id: number): Promise<void>;
   reject(id: number): Promise<void>;
 }
@@ -173,7 +173,25 @@ window.__BLENDER_SOURCE__ = {
   capsuleId, requests: () => structuredClone(records),
   async reopen() { view++; render(); await settle(); },
   async setRevision(revision) { project = { ...project, revision }; render(); await settle(); },
-  async source(id, annotation) { const read = take(id); read.resolve(source(read.project, annotation)); await settle(); },
+  async source(id, annotation, path) {
+    const read = take(id), reply = source(read.project, annotation);
+    const camera_path = { frame_rate: 30, shots: [
+      { start_frame: 0, end_frame_exclusive: 600, lens_mm: 50, focus_m: [0, 0, 0.052], keys: [
+        { frame: 0, position_m: [0.22, -0.30, 0.19] },
+        { frame: 299, position_m: [0.2797170057478162, -0.24527208706959738, 0.19] },
+        { frame: 599, position_m: [0.3261731916702728, -0.17891631852804107, 0.19] },
+      ] },
+      { start_frame: path === "wrong-cut" ? 599 : 600, end_frame_exclusive: 1200, lens_mm: 70,
+        focus_m: [0, -0.012, 0.075], keys: [
+          { frame: 600, position_m: [0.14, -0.18, 0.145] },
+          { frame: 1199, position_m: [0.1232, -0.15984, 0.1366] },
+        ] },
+    ] };
+    read.resolve(path ? { ...reply, camera_path, effective_recipe: {
+      ...reply.effective_recipe, camera_curve: "linear", camera_motion: { arc_degrees: 25, dolly_percent: 12 },
+    } } : reply);
+    await settle();
+  },
   async unknown(id) {
     const read = take(id), request = read.record.request as { original_request_id: string };
     read.resolve(unknownAttempt(read.project, request.original_request_id)); await settle();

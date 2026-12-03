@@ -84,6 +84,38 @@ test("saved recipe and UNKNOWN attempt are usable through the real native-source
     source: { revision: 4, capsule_id: "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb" } });
 });
 
+test("scrubs the saved Blender camera path at the original cut without dispatch", async ({ page }) => {
+  const panel = page.getByRole("region", { name: panelName });
+  const read = panel.getByRole("button", { name: "Read saved Blender source", exact: true });
+  await read.click();
+  await page.evaluate(() => window.__BLENDER_SOURCE__.source(1, "WRONG CUT", "wrong-cut"));
+  await expect(panel.getByRole("alert")).toContainText("read-only contract");
+  await expect(panel.getByRole("region", { name: "Authored camera path" })).toHaveCount(0);
+
+  await read.click();
+  await page.evaluate(() => window.__BLENDER_SOURCE__.source(2, "ARC THEN DOLLY", "camera"));
+  const preview = panel.getByRole("region", { name: "Authored camera path" });
+  const slider = preview.getByRole("slider", { name: "Camera preview frame" });
+  const pose = preview.getByLabel("Authored camera position");
+  await expect(slider).toHaveValue("0");
+  await expect(preview).toContainText("Form · frame 0 · 0.000 s · 50 mm");
+  await expect(pose).toHaveText("X 0.2200 m · Y -0.3000 m · Z 0.1900 m");
+  await slider.fill("149");
+  await expect(pose).toHaveText("X 0.2498 m · Y -0.2727 m · Z 0.1900 m");
+  await slider.fill("599");
+  await expect(preview).toContainText("Form · frame 599 · 19.967 s · 50 mm");
+  await expect(pose).toHaveText("X 0.3262 m · Y -0.1789 m · Z 0.1900 m");
+  await slider.press("ArrowRight");
+  await expect(preview).toContainText("Surface · frame 600 · 20.000 s · 70 mm");
+  await expect(pose).toHaveText("X 0.1400 m · Y -0.1800 m · Z 0.1450 m");
+  await slider.press("End");
+  await expect(pose).toHaveText("X 0.1232 m · Y -0.1598 m · Z 0.1366 m");
+  expect(await page.evaluate(() => window.__BLENDER_SOURCE__.requests().map(row => row.command)))
+    .toEqual(["native_blender_product_source", "native_blender_product_source"]);
+  await page.evaluate(() => window.__BLENDER_SOURCE__.setRevision(5));
+  await expect(preview).toHaveCount(0);
+});
+
 test("returning to a saved revision cannot inherit an obsolete read or its completion", async ({ page }) => {
   const panel = page.getByRole("region", { name: panelName });
   const read = panel.getByRole("button", { name: "Read saved Blender source", exact: true });
