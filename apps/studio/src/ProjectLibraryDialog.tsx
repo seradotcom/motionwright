@@ -15,12 +15,29 @@ import type { Project, PortableBundlePlan } from "./types";
 import type { PortableProjectSourceKind } from "./api";
 import "./project-library.css";
 
-export function PortableRendererRequirements({ plan }: { plan: PortableBundlePlan }) {
-  if (!plan.required_renderers?.length) return null;
-  return <p aria-label="Renderers required by the inspected project">
-    <strong>{plan.required_renderers.map(renderer => rendererLabels[renderer]).join(", ")}</strong>
-    {" · Check runtime availability on this machine before rendering. The bundle contains no renderer software."}
-  </p>;
+export function PortableImportRequirements({ plan }: { plan: PortableBundlePlan }) {
+  const materials = plan.external_materials;
+  return <>
+    {!!plan.required_renderers?.length && <p aria-label="Renderers required by the inspected project">
+      <strong>{plan.required_renderers.map(renderer => rendererLabels[renderer]).join(", ")}</strong>
+      {" · Check runtime availability on this machine before rendering. The bundle contains no renderer software."}
+    </p>}
+    {materials && <div role="group" aria-label="External materials required by the inspected project">
+      {(materials.fonts.length > 0 || materials.omitted_fonts > 0) && <p>
+        <strong>External fonts</strong>{" · "}{materials.fonts.join(", ")}
+        {materials.omitted_fonts > 0 && (
+          " · " + materials.omitted_fonts + (materials.omitted_fonts === 1 ? " more font family" : " more font families")
+        )}
+      </p>}
+      {(materials.native_editors.length > 0 || materials.omitted_editors > 0) && <p>
+        <strong>Native editors</strong>{" · "}{materials.native_editors.join(", ")}
+        {materials.omitted_editors > 0 && (
+          " · " + materials.omitted_editors + (materials.omitted_editors === 1 ? " more editor" : " more editors")
+        )}
+      </p>}
+      <p>Check these fonts and editors on this machine. The saved project retains their references.</p>
+    </div>}
+  </>;
 }
 
 export interface ProjectLibraryDialogProps {
@@ -442,7 +459,7 @@ export function ProjectLibraryDialog({
               <p>Migration creates a new local project and never overwrites an existing project. Review what stays in the archive before importing.</p>
               <ul>{bundlePlan.migration_notes.map((note) => <li key={note}>{note}</li>)}</ul>
             </> : <p>Import preserves the project identity and creates a fresh execution generation. An existing project is never overwritten.</p>}
-            <PortableRendererRequirements plan={bundlePlan} />
+            <PortableImportRequirements plan={bundlePlan} />
             <button type="button" className="project-library-button project-library-primary" disabled={busy || unresolvedBundle}
               onClick={() => void bundleOperation("import")}>Import inspected project</button>
           </div>}

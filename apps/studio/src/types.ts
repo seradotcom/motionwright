@@ -1124,6 +1124,14 @@ export interface PortableBundlePlan {
   fingerprint: string;
   migration_notes?: string[];
   required_renderers?: RendererKind[];
+  external_materials?: PortableExternalMaterials;
+}
+
+export interface PortableExternalMaterials {
+  fonts: string[];
+  native_editors: string[];
+  omitted_fonts: number;
+  omitted_editors: number;
 }
 
 export interface PortableBundleExport {

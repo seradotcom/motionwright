@@ -47,6 +47,14 @@ const exact = (value: Record<string, unknown>, keys: string[]) =>
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const bytes = (value: string) => new TextEncoder().encode(value).length;
+const materialNames = (value: unknown): boolean =>
+  Array.isArray(value) && value.length <= 16 && new Set(value).size === value.length &&
+  value.every(name => typeof name === "string" && name === name.trim() && name.length > 0 &&
+    bytes(name) <= 256 && !/[\u0000-\u001f\u007f-\u009f]/.test(name));
+const externalMaterials = (value: unknown): boolean =>
+  record(value) && exact(value, ["fonts", "native_editors", "omitted_fonts", "omitted_editors"]) &&
+  materialNames(value.fonts) && materialNames(value.native_editors) &&
+  count(value.omitted_fonts) && count(value.omitted_editors);
 function storageView(): StorageView {
   try { return window.localStorage; }
   catch { throw new Error("The portable import cannot be retained locally. Restore local storage before importing."); }
@@ -56,9 +64,12 @@ export function checkedBundlePlan(value: unknown): PortableBundlePlan {
     "blob_count", "total_blob_bytes", "rotates_generation", "fingerprint"];
   const hasNotes = record(value) && Object.hasOwn(value, "migration_notes");
   const hasRenderers = record(value) && Object.hasOwn(value, "required_renderers");
+  const hasMaterials = record(value) && Object.hasOwn(value, "external_materials");
   if (hasNotes) keys.push("migration_notes");
   if (hasRenderers) keys.push("required_renderers");
+  if (hasMaterials) keys.push("external_materials");
   if (!record(value) || !exact(value, keys)
+    || (hasMaterials && !externalMaterials(value.external_materials))
     || (hasRenderers && (!Array.isArray(value.required_renderers)
       || value.required_renderers.length > Object.keys(rendererLabels).length
       || new Set(value.required_renderers).size !== value.required_renderers.length
@@ -124,8 +135,12 @@ export async function importBundleWithRetainedPlan(
   if (existing.limited || existing.copies.length) {
     throw new Error("Review the retained portable import before starting another. Saved projects remain available.");
   }
+  const retainedPlan = checkedBundlePlan(plan);
+  // Dependency labels are preflight information. Recovery needs the original
+  // fingerprint and project identity, which remain in the continuity copy.
+  delete retainedPlan.external_materials;
   const value: RetainedBundleImport = { schema: "motionwright.bundle-import-continuity/1",
-    copyId: crypto.randomUUID(), createdAt: Date.now(), path: retainedPath(path), plan: checkedBundlePlan(plan) };
+    copyId: crypto.randomUUID(), createdAt: Date.now(), path: retainedPath(path), plan: retainedPlan };
   const key = BUNDLE_IMPORT_PREFIX + value.copyId, raw = JSON.stringify(value);
   if (storage.getItem(key) !== null) throw new Error("This local import identity is occupied. Nothing was dispatched.");
   storage.setItem(key, raw);

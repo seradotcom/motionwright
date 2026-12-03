@@ -119,12 +119,11 @@ Reopening and editing that import must continue from the retained identities and
 decisions. The technical continuity tests export SRT again from the imported
 store and compare its exact bytes with the original.
 
-The current consumer still uses the legacy path-based bundle commands. The
-required empty-library import and confirmation tied to an inspected fingerprint
-are pending integration with the revision-bound portability service APIs. A
-round trip without concurrent package mutation does not certify that missing
-inspection-to-commit boundary. Portable restore does not restore native session
-tokens or establish current render authority.
+Before importing, the library shows the renderers, external fonts and native
+editors declared by the inspected document and its saved branches. The report
+identifies prerequisites to check on this machine. The bundle carries the saved
+references and original source files. Renderer software, editor software,
+external font files and native session authority are managed separately.
 
 ## Reproducible verification
 
