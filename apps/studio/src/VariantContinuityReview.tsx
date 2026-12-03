@@ -64,6 +64,7 @@ export default function VariantContinuityReview({project,profile,saved,captionRe
             <strong>{finding.code.replaceAll("_"," ")}</strong>
             <p>{finding.description}</p>
             {finding.scene_id && <small>Scene: {sourceNames.get(finding.scene_id)??"Unknown"}</small>}
+            {finding.claim_id && <small>Claim: {claimNames.get(finding.claim_id)??"Unresolved claim"}</small>}
           </article>)}
           {remaining>0 && <p>{remaining} more findings require a detailed project review; this display is intentionally bounded.</p>}
         </div>}

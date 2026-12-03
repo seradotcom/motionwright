@@ -2,6 +2,7 @@
  * Editing and saving variants still use the canonical Semwright Native SDK.
  */
 import { inspectCaptionReadability, type CaptionReadabilityReport } from "./captionReadability";
+import { isHistoricalCapture, validateRegisteredCaptureRecord, type CaptureSourceRecord } from "./captureSource";
 import { protectedCutOrderIssue, protectedNarrativeCutFindings, reversedProtectedCutRelations } from "./narrativeEditing";
 import { localizedVoiceConflict } from "./localizedVoice";
 import type { DeliverableProfile, Project, RationalTime, Scene } from "./types";
@@ -110,14 +111,40 @@ export function inspectVariantContinuity(
   for(const id of lost)flag("CLAIM_LOST","review",
     "All planned scenes supporting this authored claim are absent from the cut; review the argument.",
     null,id);
+  const captures = project.production_design?.captures ?? [];
+  const captureAssets = new Set(captures.map(record => record.screenshot_asset_id));
+  type RetainedCapture = { sceneId: string; record: CaptureSourceRecord };
+  const currentCaptures = new Map<string, RetainedCapture>();
+  const historicalCaptures = new Map<string, RetainedCapture>();
+  for (const record of captures) {
+    const sourceScene = retained.find(scene => {
+      const shot = shots.get(scene.id);
+      return shot && (shot.evidence_kind === "real_capture" || shot.evidence_kind === "synthetic_labeled")
+        && shot.claim_ids.includes(record.claim_id) && shot.asset_ids.includes(record.screenshot_asset_id);
+    });
+    if (!sourceScene) continue;
+    try { validateRegisteredCaptureRecord(project, record); }
+    catch { continue; }
+    const matches = isHistoricalCapture(project, record) ? historicalCaptures : currentCaptures;
+    if (!matches.has(record.claim_id)) matches.set(record.claim_id, { sceneId: sourceScene.id, record });
+  }
   for(const id of [...keptClaims].sort()) {
     const claim=project.brief.claims.find(item=>item.id===id);
     if(!claim){flag("UNKNOWN_CLAIM","block","A retained shot references a missing brief claim.",null,id);continue;}
+    const historicalCapture = historicalCaptures.get(id);
+    if (historicalCapture) flag("CLAIM_CAPTURE_STALE", "review",
+      `The retained capture from source r${historicalCapture.record.source_revision} belongs to an earlier claim version. Review or replace that capture for the current claim.`,
+      historicalCapture.sceneId, id);
+    const currentCapture = currentCaptures.get(id);
+    if (currentCapture) flag("CLAIM_CAPTURE_FIXTURE", "review",
+      `This shot retains the synthetic first-party fixture for this claim, captured at source r${currentCapture.record.source_revision} in Studio ${currentCapture.record.app_version}. Wider product behavior requires independent review.`,
+      currentCapture.sceneId, id);
+    if (historicalCapture || currentCapture) continue;
     const reference=claim.source;
-    const claimAssetId=reference?.kind==="asset" ? reference.asset_id : null;
+    const claimAssetId=reference?.kind==="asset" && !captureAssets.has(reference.asset_id) ? reference.asset_id : null;
     const trustedAsset=!!claimAssetId && project.assets.some(asset=>
       asset.id===claimAssetId && sourceDigest.test(asset.content_sha256??""));
-    const sourceShot=retained.some(scene=>{
+    const sourceShot=trustedAsset && retained.some(scene=>{
       const shot=shots.get(scene.id);
       if(!shot || !shot.claim_ids.includes(id) ||
         !["real_capture","licensed_footage"].includes(shot.evidence_kind))return false;
@@ -128,7 +155,7 @@ export function inspectVariantContinuity(
           ?(asset.media_type.startsWith("image/")||asset.media_type.startsWith("video/"))
           :asset.media_type.startsWith("video/"))));
     });
-    if(!trustedAsset||!sourceShot)
+    if(!sourceShot)
       flag("CLAIM_NOT_SOURCE_BOUND","review",
         "An authored claim lacks a matching digest-bound claim source and retained source-bearing shot. It is not verified product evidence.",
         null,id);
