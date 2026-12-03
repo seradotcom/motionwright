@@ -422,8 +422,11 @@ mod desktop_render_tests {
         assert_eq!(reopened.project(p.id).unwrap(), p);
     }
 
-    #[test]
-    fn lost_desktop_ack_recovers_original_result_without_appending_or_dispatching() {
+    #[tokio::test]
+    async fn lost_desktop_ack_recovers_original_result_without_appending_or_dispatching() {
+        #[cfg(unix)]
+        original_render_recovers_first_transport_terminal().await;
+
         for terminal_status in [false, true] {
             let (dir, service, project) = fixture();
             let grants = EffectGrantRegistry::default();
@@ -1005,6 +1008,86 @@ mod desktop_render_tests {
     }
 
     #[cfg(unix)]
+    async fn original_render_recovers_first_transport_terminal() {
+        use motionwright_native::production::ProductionCoordinator;
+
+        let (dir, service, project) = fixture();
+        let connection = observation_transport(dir.path(), &project);
+        let grants = EffectGrantRegistry::default();
+        let request = request(&project, &grants);
+        let intent = begin(&service, &grants, &request, &connection.identity().unwrap()).unwrap();
+        let native = evidence(&intent, &connection.output_root);
+        let mut status = native.result.clone();
+        status["fingerprint"] = json!(intent.fingerprint);
+        for (stage, command, data) in [
+            (
+                "plan",
+                "driver.hyperframes.project.plan",
+                json!({"source":native.source,"runtime_lock_sha256":intent.runtime_lock_sha256,
+                    "runnable":true,"dependencies_verified":true,"implicit_installation":false}),
+            ),
+            (
+                "inspect",
+                "driver.hyperframes.project.inspect",
+                json!({"source":null}),
+            ),
+            (
+                "apply",
+                "driver.hyperframes.project.apply",
+                json!({"source":native.source,"applied":true}),
+            ),
+            (
+                "start",
+                "driver.hyperframes.render.start",
+                json!({"job_ref":native.job_ref,"state":"running","fingerprint":intent.fingerprint,
+                    "runtime_lock_sha256":intent.runtime_lock_sha256}),
+            ),
+            ("status", "driver.hyperframes.render.status", status.clone()),
+        ] {
+            let response = transport_response(command, data, 3);
+            fs::write(
+                dir.path().join(format!("{stage}.json")),
+                serde_json::to_vec(&response).unwrap(),
+            )
+            .unwrap();
+        }
+        // No result.json exists: the synthetic transport provides one terminal
+        // and exposes any attempt to look it up again.
+        let coordinator = ProductionCoordinator::new(service.clone(), connection).unwrap();
+        let observed = coordinator
+            .render_hyperframes_source(
+                project.id,
+                &project.stamp(),
+                &intent.request_id,
+                intent.source.deliverable_id,
+                &intent.runtime_lock_sha256,
+            )
+            .await
+            .expect("the first terminal contains the original evidence");
+        assert_eq!(observed.result, status);
+        assert_eq!(
+            fs::read(dir.path().join("calls")).unwrap(),
+            b"plan\ninspect\napply\nstart\nstatus\n"
+        );
+        let before = service.production_receipt_watermark(project.id).unwrap();
+        drop(coordinator);
+        drop(service);
+
+        let reopened = StudioService::open(dir.path().join("original.sqlite3")).unwrap();
+        let recovered = read_attempt(&reopened, &read(&project, &request)).unwrap();
+        assert_eq!(recovered.view.state, "completed");
+        assert_eq!(recovered.evidence.unwrap().result, status);
+        assert_eq!(
+            reopened.production_receipt_watermark(project.id).unwrap(),
+            before
+        );
+        assert_eq!(
+            fs::read(dir.path().join("calls")).unwrap(),
+            b"plan\ninspect\napply\nstart\nstatus\n"
+        );
+    }
+
+    #[cfg(unix)]
     fn observation_transport(
         dir: &Path,
         p: &Project,
@@ -1012,14 +1095,24 @@ mod desktop_render_tests {
         use std::os::unix::fs::PermissionsExt;
         let quote = |path: &Path| path.to_string_lossy().replace('\'', "'\\''");
         let executable = dir.join("synthetic-semwright");
-        let script = format!(
-            "#!/bin/sh\ncase \"$*\" in\n*driver.hyperframes.render.status*) printf 'status\\n' >> '{}'; cat '{}' ;;\n*driver.hyperframes.render.result*) printf 'result\\n' >> '{}'; cat '{}' ;;\n*) printf 'unexpected\\n' >> '{}'; exit 42 ;;\nesac\n",
-            quote(&dir.join("calls")),
-            quote(&dir.join("status.json")),
-            quote(&dir.join("calls")),
-            quote(&dir.join("result.json")),
-            quote(&dir.join("calls"))
-        );
+        let calls = quote(&dir.join("calls"));
+        let mut script = String::from("#!/bin/sh\ncase \"$*\" in\n");
+        for (command, stage) in [
+            ("project.plan", "plan"),
+            ("project.inspect", "inspect"),
+            ("project.apply", "apply"),
+            ("render.start", "start"),
+            ("render.status", "status"),
+            ("render.result", "result"),
+        ] {
+            let response = quote(&dir.join(format!("{stage}.json")));
+            script.push_str(&format!(
+                "*driver.hyperframes.{command}*) printf '{stage}\\n' >> '{calls}'; cat '{response}' ;;\n"
+            ));
+        }
+        script.push_str(&format!(
+            "*) printf 'unexpected\\n' >> '{calls}'; exit 42 ;;\nesac\n"
+        ));
         fs::write(&executable, script.as_bytes()).unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
         let socket = dir.join("broker.sock");
