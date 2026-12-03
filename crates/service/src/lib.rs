@@ -1090,10 +1090,17 @@ impl StudioService {
         );
         let kind = "waveform-proxy";
 
-        let hit = match self.lookup_derived_cache(&scope, kind, &fingerprint)? {
-            Some(hit) => {
+        let capture_proxy = || {
+            let capture =
+                self.store
+                    .lock()
+                    .prepare_derived_cache_capture(&scope, kind, &fingerprint)?;
+            capture()
+        };
+        let proxy = match capture_proxy()? {
+            Some(proxy) => {
                 verify_original()?;
-                hit
+                proxy
             }
             None => {
                 let source = capture_original()?;
@@ -1132,21 +1139,16 @@ impl StudioService {
                 );
                 let _ = fs::remove_file(&temporary);
                 admitted?;
-                self.lookup_derived_cache(&scope, kind, &fingerprint)?
-                    .ok_or_else(|| {
-                        StorageError::InvalidDerivedCache(
-                            "waveform proxy disappeared after cache admission".into(),
-                        )
-                    })?
+                capture_proxy()?.ok_or_else(|| {
+                    StorageError::InvalidDerivedCache(
+                        "waveform proxy disappeared after cache admission".into(),
+                    )
+                })?
             }
         };
 
-        let capture_proxy = self
-            .store
-            .lock()
-            .prepare_verified_blob_file(&hit.record.blob_sha256, hit.record.size_bytes);
         let page = audio::read_waveform_page(
-            capture_proxy()?.into_file(),
+            proxy.into_file(),
             &track.source_sha256,
             track.sample_rate_hz,
             track.channels,
@@ -2076,6 +2078,33 @@ mod audio_import_tests {
         assert!(!last.has_next);
         drop(service);
         let reopened = StudioService::open(database).unwrap();
+        assert_eq!(
+            reopened.waveform_page(project.id, track.id, 1, 2).unwrap(),
+            last
+        );
+        {
+            let mut store = reopened.store.lock();
+            assert!(
+                store
+                    .evict_derived_cache_exact(&scope, "waveform-proxy", &fingerprint)
+                    .unwrap()
+            );
+            let report = store
+                .recover_cas(motionwright_storage::CasRetentionPolicy {
+                    retention: std::time::Duration::ZERO,
+                    max_objects: 64,
+                })
+                .unwrap();
+            assert!(report.root_managed && !report.truncated);
+            assert_eq!(
+                report.removed, 1,
+                "a waveform read must allow reclamation after eviction"
+            );
+            assert_eq!(
+                store.read_blob(&track.source_sha256, 1024 * 1024).unwrap(),
+                fs::read(&wav).unwrap()
+            );
+        }
         assert_eq!(
             reopened.waveform_page(project.id, track.id, 1, 2).unwrap(),
             last

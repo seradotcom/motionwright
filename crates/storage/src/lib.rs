@@ -1140,14 +1140,7 @@ impl Store {
         move || {
             validate_digest(&digest)?;
             cas_retention::pin_digests(&blob_root, [digest.as_str()])?;
-            ensure_regular_directory(&blob_root, "content-addressed source directory")?;
-            let mut file = tempfile::tempfile_in(&blob_root)?;
-            capture_verified_blob_from_root(&blob_root, &digest, limit, |chunk, _| {
-                file.write_all(chunk)?;
-                Ok(())
-            })?;
-            file.rewind()?;
-            Ok(VerifiedBlobFile { file, digest })
+            capture_verified_blob_file_from_root(&blob_root, digest, limit)
         }
     }
 
@@ -2437,6 +2430,21 @@ impl VerifiedBlobFile {
     pub fn into_file(self) -> fs::File {
         self.file
     }
+}
+
+fn capture_verified_blob_file_from_root(
+    blob_root: &Path,
+    digest: String,
+    limit: u64,
+) -> Result<VerifiedBlobFile> {
+    ensure_regular_directory(blob_root, "content-addressed source directory")?;
+    let mut file = tempfile::tempfile_in(blob_root)?;
+    capture_verified_blob_from_root(blob_root, &digest, limit, |chunk, _| {
+        file.write_all(chunk)?;
+        Ok(())
+    })?;
+    file.rewind()?;
+    Ok(VerifiedBlobFile { file, digest })
 }
 
 fn read_verified_blob_from_root(blob_root: &Path, digest: &str, limit: u64) -> Result<Vec<u8>> {

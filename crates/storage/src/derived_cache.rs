@@ -1,6 +1,7 @@
 use super::{
-    BlobDescriptor, Result, StorageError, Store, create_checked_blob_directory,
-    ensure_regular_directory, ensure_regular_file, validate_digest,
+    BlobDescriptor, Result, StorageError, Store, VerifiedBlobFile,
+    capture_verified_blob_file_from_root, create_checked_blob_directory, ensure_regular_directory,
+    ensure_regular_file, validate_digest,
 };
 use motionwright_domain::UtcTimestamp;
 use serde::{Deserialize, Serialize};
@@ -400,21 +401,65 @@ impl Store {
         Ok(None)
     }
 
+    fn lookup_derived_cache_record(
+        &self,
+        scope: &str,
+        kind: &str,
+        fingerprint_sha256: &str,
+    ) -> Result<Option<DerivedCacheRecord>> {
+        validate_scope(scope)?;
+        validate_kind(kind)?;
+        validate_digest(fingerprint_sha256)?;
+        self.read_derived_cache_record(&digest_text(scope), kind, fingerprint_sha256)
+    }
+
+    /// Capture verified derived bytes after releasing the Store lock. The
+    /// caller receives a private file so cache eviction can reclaim the CAS object.
+    pub fn prepare_derived_cache_capture(
+        &self,
+        scope: &str,
+        kind: &str,
+        fingerprint_sha256: &str,
+    ) -> Result<impl FnOnce() -> Result<Option<VerifiedBlobFile>> + use<>> {
+        let record = self.lookup_derived_cache_record(scope, kind, fingerprint_sha256)?;
+        let blob_root = self.blob_root.clone();
+        Ok(move || {
+            let Some(record) = record else {
+                return Ok(None);
+            };
+            let capture = match capture_verified_blob_file_from_root(
+                &blob_root,
+                record.blob_sha256,
+                record.size_bytes,
+            ) {
+                Ok(capture) => capture,
+                Err(StorageError::BlobMissing { .. }) => return Ok(None),
+                Err(StorageError::BlobTooLarge { .. }) => {
+                    return Err(invalid(
+                        "cache manifest byte length differs from verified blob length",
+                    ));
+                }
+                Err(error) => return Err(error),
+            };
+            if capture.file.metadata()?.len() != record.size_bytes {
+                return Err(invalid(
+                    "cache manifest byte length differs from verified blob length",
+                ));
+            }
+            Ok(Some(capture))
+        })
+    }
+
     pub fn lookup_derived_cache(
         &self,
         scope: &str,
         kind: &str,
         fingerprint_sha256: &str,
     ) -> Result<Option<DerivedCacheHit>> {
-        validate_scope(scope)?;
-        validate_kind(kind)?;
-        validate_digest(fingerprint_sha256)?;
-        let scope_sha256 = digest_text(scope);
-        let record =
-            match self.read_derived_cache_record(&scope_sha256, kind, fingerprint_sha256)? {
-                Some(record) => record,
-                None => return Ok(None),
-            };
+        let Some(record) = self.lookup_derived_cache_record(scope, kind, fingerprint_sha256)?
+        else {
+            return Ok(None);
+        };
         let descriptor = match self.verify_blob(&record.blob_sha256) {
             Ok(value) => value,
             Err(StorageError::BlobMissing { .. }) => return Ok(None),
