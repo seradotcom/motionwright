@@ -88,6 +88,35 @@ describe("measured data and explicit units",()=>{
     expect(p.production_design?.last_measured_impact?.scene_ids).toEqual([]);
     expect(p.production_design?.measured_bindings?.[0].view).toEqual({kind:"label",decimals:2});
   });
+  it("revises only the changed datum while retaining another scene's locked row and profile",async()=>{
+    const {project,assets,sceneA,sceneB,nodeIds}=seeded();
+    const orderNode={...structuredClone(sceneA.nodes[0]),id:crypto.randomUUID(),name:"Protected orders"};
+    let p=await applyChange(project,{type:"add_canvas_node",scene_id:sceneB.id,node:orderNode});
+    p=await applyChange(p,{type:"upsert_measured_table",table:report(assets[0],1,12500)});
+    for(const [bindingId,sceneId,nodeId,key] of [
+      [counterId,sceneA.id,nodeIds[0],"conversion"],[barId,sceneB.id,orderNode.id,"orders"],
+    ]){
+      p=await applyChange(p,{type:"upsert_measured_binding",binding_id:bindingId,
+        scene_id:sceneId,node_id:nodeId,table_id:tableId,datum_key:key,view:{kind:"counter",decimals:2}});
+    }
+    p=await applyChange(p,{type:"set_node_property_lock",scene_id:sceneB.id,node_id:orderNode.id,property:"text",locked:true});
+    p.scenes[1].status="approved";
+    const unchanged=structuredClone(p.scenes[1]);
+    const unchangedBinding=structuredClone(p.production_design!.measured_bindings![1]);
+    p=await applyChange(p,{type:"upsert_measured_table",table:report(assets[1],2,37500)});
+    expect(p.scenes[0].nodes[0].text).toBe("37.50%");
+    expect(p.scenes[1]).toEqual(unchanged);
+    expect(p.production_design!.measured_bindings![1]).toEqual(unchangedBinding);
+    expect(p.production_design?.last_measured_impact).toEqual({
+      table_id:tableId,version:2,changed_keys:["conversion"],
+      scene_ids:[sceneA.id],deliverable_ids:[p.deliverables[0].id],
+    });
+    const beforeRefused=structuredClone(p);
+    const denied=report(assets[2],3,37500);
+    denied.rows[1].label="Renamed protected orders";
+    await expect(applyChange(p,{type:"upsert_measured_table",table:denied})).rejects.toThrow(/locked/);
+    expect(p).toEqual(beforeRefused);
+  });
   it("refuses unbound sources, wrong schema, forged hashes, duplicate keys or absent values",async()=>{
     const {project,assets,sceneA,nodeIds}=seeded();
     const t=report(assets[0],1,12500);

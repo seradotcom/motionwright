@@ -281,6 +281,69 @@ fn one_changed_measurement_invalidates_only_its_dependent_scene_and_deliverable(
     );
 }
 #[test]
+fn revisions_leave_unchanged_locked_measurements_and_profiles_intact() {
+    let (mut p, table_id, assets, scenes, nodes) = seed();
+    let order_node = node("Protected orders", "text");
+    let order_node_id = order_node.id;
+    p.apply_change(&Change::AddCanvasNode {
+        scene_id: scenes[1],
+        node: order_node,
+    })
+    .unwrap();
+    p.apply_change(&Change::UpsertMeasuredTable {
+        table: table(&assets[0], table_id, 1, 12500),
+    })
+    .unwrap();
+    for (scene, node, key) in [
+        (scenes[0], nodes[0], "conversion"),
+        (scenes[1], order_node_id, "orders"),
+    ] {
+        bind(
+            &mut p,
+            Uuid::new_v4(),
+            scene,
+            node,
+            table_id,
+            key,
+            MeasuredView::Counter { decimals: 2 },
+        )
+        .unwrap();
+    }
+    p.apply_change(&Change::SetNodePropertyLock {
+        scene_id: scenes[1],
+        node_id: order_node_id,
+        property: NodeProperty::Text,
+        locked: true,
+    })
+    .unwrap();
+    p.scenes[1].status = SceneStatus::Approved;
+    let unchanged = p.scenes[1].clone();
+    let unchanged_binding = p.production_design.measured_bindings[1].clone();
+    p.apply_change(&Change::UpsertMeasuredTable {
+        table: table(&assets[1], table_id, 2, 37500),
+    })
+    .unwrap();
+    assert_eq!(p.scenes[0].nodes[0].text.as_deref(), Some("37.50%"));
+    assert_eq!(p.scenes[1], unchanged);
+    assert_eq!(p.production_design.measured_bindings[1], unchanged_binding);
+    let impact = p.production_design.last_measured_impact.as_ref().unwrap();
+    assert_eq!(impact.changed_keys, vec!["conversion"]);
+    assert_eq!(impact.scene_ids, vec![scenes[0]]);
+    assert_eq!(impact.deliverable_ids, vec![p.deliverables[0].id]);
+
+    let before_refused = p.clone();
+    let mut denied = table(&assets[2], table_id, 3, 37500);
+    denied.rows[1].label = "Renamed protected orders".into();
+    assert!(
+        p.apply_change(&Change::UpsertMeasuredTable { table: denied })
+            .unwrap_err()
+            .to_string()
+            .contains("locked")
+    );
+    assert_eq!(p, before_refused);
+}
+
+#[test]
 fn source_sha_versions_missing_rows_edits_and_locks_fail_closed() {
     let (mut p, id, assets, scenes, nodes) = seed();
     let original = table(&assets[0], id, 1, 12500);

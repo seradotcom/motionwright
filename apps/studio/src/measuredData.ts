@@ -204,20 +204,24 @@ export function applyMeasuredTable(project:Project,table:MeasuredTable):void{
   const affected=new Set<string>(),keys=new Set<string>();
   const updates:{binding:MeasuredBinding;output:MeasuredOutput}[]=[];
   for(const binding of design.measured_bindings.filter(b=>b.table_id===table.id)){
-    checkWritable(project,binding);
     verifyBaseline(nodeFor(project,binding).node,binding.baseline);
     const datum=table.rows.find(row=>row.key===binding.datum_key);
     if(!datum)invalid("Bound datum cannot disappear on measured update.");
     const output=measuredOutput(datum,binding.view);
     if(!sameValue(output,binding.baseline) || semanticChanges.has(binding.datum_key)){
-      keys.add(binding.datum_key);affected.add(binding.scene_id);
+      checkWritable(project,binding);
+      keys.add(binding.datum_key);
+      affected.add(binding.scene_id);
+      updates.push({binding,output});
     }
-    updates.push({binding,output});
   }
   for(const {binding,output} of updates){
-    if(!sameValue(output,binding.baseline))writeOutput(project,binding,output);
-    else if(semanticChanges.has(binding.datum_key))nodeFor(project,binding).scene.status="draft";
-    binding.baseline=output;
+    if(!sameValue(output,binding.baseline)){
+      writeOutput(project,binding,output);
+      binding.baseline=output;
+    } else {
+      nodeFor(project,binding).scene.status="draft";
+    }
   }
   if(old)design.measured_tables[design.measured_tables.findIndex(d=>d.id===table.id)]=structuredClone(table);
   else design.measured_tables.push(structuredClone(table));
