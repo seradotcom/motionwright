@@ -1,7 +1,8 @@
 import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, PanelBottom, Pause, Play, Plus, Scissors, SkipBack, SkipForward } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
-import type { Change, MarkerChange, Project, RationalTime, RendererKind, SceneTimingChange } from "./types";
+import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { createPortal } from "react-dom";
+import type { Beat, Change, MarkerChange, Project, RationalTime, RendererKind, Scene, SceneTimingChange } from "./types";
 import TimelineMarkerEditor from "./TimelineMarkerEditor";
 import { writeAssistantReferenceDrag } from "./assistantExchange";
 import { pointTimeLabel, TimelinePointGlyph, TimelinePointLane, type TimelinePoint } from "./TimelinePoints";
@@ -10,13 +11,20 @@ import { seconds } from "./types";
 import { formatEditorTimecode as formatTime, parseEditorSeekTime, rulerTime, supportsDropFrame, timebaseLabel, validEditorRate } from "./timecode";
 import type { TimecodeMode } from "./timecode";
 import { readSavedTimelineSelection, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey } from "./timelineSelection";
-import type { TimelineResumePosition, TimelineReturnPosition, TimelineSelection, TimelineViewPosition } from "./timelineSelection";
+import type { TimelineBeatTimingTarget, TimelineResumePosition, TimelineReturnPosition, TimelineSelection, TimelineViewPosition } from "./timelineSelection";
 import { timelineMarkerTime } from "./timelineMarkerTime";
-import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRanges, projectTimelineEnd, readTimelineView, snapTimelineTime, stepTimelineFrame,
+import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRanges, projectTimelineEnd, readTimelineView, snapTimelineTime, stepTimelineFrame, subtractTimelineTime,
   timelineExtraTracks, timelineTicks, timelineWindow, zoomTimeline, MAX_TIMELINE_HEIGHT, MIN_TIMELINE_HEIGHT } from "./timelineNavigation";
-import { compareBeatTimelineTime } from "./sceneBeatTimeline";
+import { beatTimelineEnd, compareBeatTimelineTime } from "./sceneBeatTimeline";
 import type { TimelineRangeEntry, TimelineSnap, TimelineView } from "./timelineNavigation";
 import "./timeline-navigation.css";
+
+type BeatMovePreview = { start: RationalTime; absoluteStart: number; valid: boolean };
+type BeatDrag = {
+  scene: Scene; beat: Beat; anchor: HTMLButtonElement; pointerId: number;
+  originX: number; originY: number; secondsPerPixel: number; preview: BeatMovePreview | null;
+};
+type BeatMenu = { beatId: string; anchor: HTMLButtonElement; x: number; y: number };
 
 const savedSceneUnavailable = "The saved scene is unavailable in this Timeline view.";
 const timelineViewRestoreWarning = "The prior timeline view could not be restored.";
@@ -308,7 +316,7 @@ export default function Timeline({
   onOpenOutputFormat?: (position: TimelineViewPosition) => void;
   onSelectMode: (mode: TimecodeMode) => void;
   rendererLabels: Record<RendererKind,string>;
-  onEditSelection: (origin: TimelineReturnPosition) => void;
+  onEditSelection: (origin: TimelineReturnPosition, beatTiming?: TimelineBeatTimingTarget) => void;
   resume?: TimelineResumePosition;
   onResumed: () => void;
   reviewSeek?: TimelineReviewNavigation;
@@ -366,12 +374,56 @@ export default function Timeline({
   const panelRef = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const beatDrag = useRef<BeatDrag | null>(null);
+  const swallowBeatClick = useRef<string | null>(null);
+  const [beatPreview, setBeatPreview] = useState<(BeatMovePreview & { beatId: string }) | null>(null);
+  const [beatNotice, setBeatNotice] = useState("");
+  const [beatMenu, setBeatMenu] = useState<BeatMenu | null>(null);
+  const beatMenuRef = useRef<HTMLDivElement>(null);
+  const closeBeatMenu = useCallback((restoreFocus = false) => {
+    if (restoreFocus) beatMenu?.anchor.focus({ preventScroll: true });
+    setBeatMenu(null);
+  }, [beatMenu]);
+  const cancelBeatDrag = useCallback(() => {
+    const drag = beatDrag.current;
+    if (!drag) return;
+    beatDrag.current = null;
+    setBeatPreview(null);
+    if (drag.anchor.hasPointerCapture(drag.pointerId)) drag.anchor.releasePointerCapture(drag.pointerId);
+  }, []);
+  useLayoutEffect(() => {
+    if (!beatMenu) return;
+    const menu = beatMenuRef.current;
+    if (!menu) return;
+    const maxX = window.innerWidth - menu.offsetWidth - 8;
+    const maxY = window.innerHeight - menu.offsetHeight - 8;
+    menu.style.left = Math.max(8, Math.min(beatMenu.x, maxX)) + "px";
+    menu.style.top = Math.max(8, Math.min(beatMenu.y, maxY)) + "px";
+    menu.querySelector("button")?.focus({ preventScroll: true });
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menu.contains(event.target)) closeBeatMenu();
+    };
+    const displaced = () => closeBeatMenu(document.activeElement instanceof Node && menu.contains(document.activeElement));
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("resize", displaced);
+    window.addEventListener("scroll", displaced, true);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("resize", displaced);
+      window.removeEventListener("scroll", displaced, true);
+    };
+  }, [beatMenu, closeBeatMenu]);
   const [restored, setRestored] = useState<TimelineResumePosition | null>(null);
   const [savedTiming, setSavedTiming] = useState<SavedSceneTiming | null>(null);
   const [tracksFolded, setTracksFolded] = useState(false);
   const foldedScroll = useRef<number | null>(null);
   const returningToTrack = (resume && !("focus" in resume)) || (restored && !("focus" in restored));
   const folded = foldable && tracksFolded && !returningToTrack && !reviewSeek && !savedTiming;
+  useLayoutEffect(() => {
+    cancelBeatDrag();
+    setBeatMenu(null);
+    setBeatNotice("");
+  }, [hidden, folded, scope, project.revision, cancelBeatDrag]);
   useLayoutEffect(() => {
     if (!focusFilmTiming || hidden) return;
     setTracksFolded(false);
@@ -772,6 +824,57 @@ export default function Timeline({
     view, scrollTop: folded ? foldedScroll.current ?? 0 : body.current?.scrollTop ?? 0, pointList,
   });
 
+  const requestBeatTiming = (beatId: string, target: TimelineBeatTimingTarget) => {
+    onEditSelection({ ...currentPosition(false), selection: { kind: "beat", id: beatId } }, target);
+  };
+
+  const beginBeatDrag = (event: ReactPointerEvent<HTMLButtonElement>, scene: Scene, beat: Beat) => {
+    event.stopPropagation();
+    if (event.button !== 0 || !event.isPrimary || beatDrag.current) return;
+    swallowBeatClick.current = null;
+    setBeatNotice("");
+    if (compareBeatTimelineTime(beat.duration, scene.duration) >= 0) return;
+    const anchor = event.currentTarget;
+    beatDrag.current = {
+      scene, beat, anchor, pointerId: event.pointerId, originX: event.clientX, originY: event.clientY,
+      secondsPerPixel: windowRange.span / Math.max(1, area.current?.clientWidth ?? pixels), preview: null,
+    };
+    anchor.setPointerCapture(event.pointerId);
+  };
+
+  const updateBeatDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = beatDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.originX;
+    if (!drag.preview && Math.abs(dx) < 6) return;
+    if (!drag.preview && Math.abs(event.clientY - drag.originY) > Math.abs(dx)) return;
+    event.stopPropagation();
+    const { beat, scene, secondsPerPixel } = drag;
+    const last = subtractTimelineTime(scene.duration, beat.duration);
+    const boundsEnd = addTimelineTime(scene.start, last);
+    const originalStart = seconds(addTimelineTime(scene.start, beat.start));
+    const at = snapTimelineTime(project, originalStart + dx * secondsPerPixel, view.snap, rate, secondsPerPixel * 8);
+    const start = compareBeatTimelineTime(at, scene.start) <= 0 ? { num: "0", den: "1" }
+      : compareBeatTimelineTime(at, boundsEnd) >= 0 ? last : subtractTimelineTime(at, scene.start);
+    const end = addTimelineTime(start, beat.duration);
+    const valid = scene.beats.every(other => other.id === beat.id || compareBeatTimelineTime(end, other.start) <= 0
+      || compareBeatTimelineTime(start, beatTimelineEnd(other)) >= 0);
+    drag.preview = { start, absoluteStart: seconds(addTimelineTime(scene.start, start)), valid };
+    swallowBeatClick.current = beat.id;
+    setBeatPreview({ ...drag.preview, beatId: beat.id });
+  };
+
+  const finishBeatDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = beatDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    const { preview, beat } = drag;
+    cancelBeatDrag();
+    if (preview && !preview.valid) setBeatNotice("This move overlaps another beat.");
+    else if (preview && compareBeatTimelineTime(preview.start, beat.start) !== 0)
+      requestBeatTiming(beat.id, { operation: "move", start: preview.start });
+  };
+
   const inspectSelection = (pointListOrigin = false) => {
     if (!selection || !selectionIdentity) return;
     onEditSelection({ ...currentPosition(pointListOrigin), selection: selectionIdentity });
@@ -996,7 +1099,8 @@ export default function Timeline({
             </div>
           </div>
         )}
-        {(returnNotice || viewWarning || extras.issues.length > 0) && <span className="timeline-view-warning" role="status">{returnNotice || viewWarning || extras.issues.join(", ")}</span>}
+        {(beatNotice || returnNotice || viewWarning || extras.issues.length > 0) &&
+          <span className="timeline-view-warning" role="status">{beatNotice || returnNotice || viewWarning || extras.issues.join(", ")}</span>}
       </div>
       <div id={timelineBodyId} className="timeline-body" ref={body} hidden={folded}>
         <div className="track-labels" style={rows} aria-hidden="true">
@@ -1211,26 +1315,54 @@ export default function Timeline({
             ) : (
               beatEntries.map(({ scene, beat, start, end }) => {
                 const selected = selection?.kind === "beat" && selection.id === beat.id;
+                const preview = beatPreview?.beatId === beat.id ? beatPreview : null;
                 return (
                   <button
                     key={beat.id}
                     type="button"
                     className={"timeline-beat" + (selected ? " selected" : "")}
                     data-timeline-kind="beat" data-source-id={beat.id}
+                    data-beat-dragging={preview ? (preview.valid ? "valid" : "blocked") : undefined}
                     style={{
-                      left: position(start),
+                      left: position(preview?.absoluteStart ?? start),
                       width: (Math.max(0, end - start) / windowRange.span) * 100 + "%",
                     }}
                     aria-label={"Beat: " + beat.label}
                     aria-pressed={selected}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() => selectAt(
-                      start,
-                      { kind: "beat", id: beat.id },
-                      scene.id,
-                      addTimelineTime(scene.start,beat.start),
-                    )}
-                    title={beat.objective}
+                    aria-haspopup="menu"
+                    aria-expanded={beatMenu?.beatId === beat.id}
+                    onPointerDown={event => beginBeatDrag(event, scene, beat)}
+                    onPointerMove={updateBeatDrag}
+                    onPointerUp={finishBeatDrag}
+                    onPointerCancel={cancelBeatDrag}
+                    onLostPointerCapture={cancelBeatDrag}
+                    onContextMenu={event => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      cancelBeatDrag();
+                      setBeatMenu({ beatId: beat.id, anchor: event.currentTarget, x: event.clientX, y: event.clientY });
+                    }}
+                    onKeyDown={event => {
+                      if (event.key === "Escape" && beatDrag.current) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        swallowBeatClick.current = beatDrag.current.beat.id;
+                        cancelBeatDrag();
+                      }
+                      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const anchor = event.currentTarget;
+                      const bounds = anchor.getBoundingClientRect();
+                      setBeatMenu({ beatId: beat.id, anchor, x: bounds.left, y: bounds.bottom + 4 });
+                    }}
+                    onClick={event => {
+                      if (event.detail && swallowBeatClick.current === beat.id) {
+                        swallowBeatClick.current = null;
+                        return;
+                      }
+                      selectAt(start, { kind: "beat", id: beat.id }, scene.id, addTimelineTime(scene.start, beat.start));
+                    }}
                   >
                     <span>{beat.label}</span>
                   </button>
@@ -1251,6 +1383,31 @@ export default function Timeline({
           {playheadPosition && <div className="splice-line" style={{ left: playheadPosition }} aria-hidden="true" />}
         </div>
       </div>
+      {!hidden && !folded && beatMenu && createPortal(
+        <div className="timeline-beat-menu" role="menu" aria-label="Beat timing" ref={beatMenuRef}
+          onKeyDown={event => {
+            if (event.key === "Escape" || event.key === "Tab") {
+              if (event.key === "Escape") event.preventDefault();
+              event.stopPropagation();
+              closeBeatMenu(true);
+              return;
+            }
+            const items = Array.from(event.currentTarget.querySelectorAll("button"));
+            const current = items.findIndex(item => item === document.activeElement);
+            const index = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+              : event.key === "ArrowDown" ? (current + 1) % items.length
+              : event.key === "ArrowUp" ? (current + items.length - 1) % items.length : -1;
+            if (index < 0) return;
+            event.preventDefault();
+            items[index]?.focus();
+          }}>
+          <button type="button" role="menuitem" onClick={() => {
+            closeBeatMenu(); requestBeatTiming(beatMenu.beatId, { operation: "move" });
+          }}>Move beat</button>
+          <button type="button" role="menuitem" onClick={() => {
+            closeBeatMenu(); requestBeatTiming(beatMenu.beatId, { operation: "trim" });
+          }}>Trim beat</button>
+        </div>, document.body)}
     </section>
   );
 }

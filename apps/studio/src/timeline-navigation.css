@@ -620,3 +620,47 @@
   background: var(--accent-wash);
   white-space: nowrap;
 }
+.timeline-with-navigation button.timeline-beat { touch-action: pan-y; }
+.timeline-with-navigation button.timeline-beat[data-beat-dragging] {
+  z-index: 3;
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  background: var(--surface-3);
+}
+.timeline-with-navigation button.timeline-beat[data-beat-dragging="blocked"] {
+  outline-style: dashed;
+  outline-color: var(--muted);
+  opacity: 0.72;
+}
+.timeline-beat-menu {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  min-inline-size: 148px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: 0 8px 24px #0004;
+}
+.timeline-beat-menu button {
+  min-block-size: 34px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.timeline-beat-menu button:hover { background: var(--surface-3); }
+.timeline-beat-menu button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (pointer: coarse) {
+  .timeline-beat-menu button { min-block-size: 44px; }
+}
+@media (forced-colors: active) {
+  .timeline-with-navigation button.timeline-beat[data-beat-dragging] { outline-color: Highlight; }
+  .timeline-beat-menu { border-color: CanvasText; }
+  .timeline-beat-menu button:focus-visible { outline-color: Highlight; }
+}
