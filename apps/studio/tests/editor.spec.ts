@@ -71,7 +71,7 @@ test("project heading and revision remain visible in compact editor windows", as
   await expect(inspector).toBeFocused();
   await expect(inspectorPanel).toBeHidden();
 
-  const assistant = page.getByRole("button", { name: "Assistant for Program", exact: true });
+  const assistant = header.getByRole("button", { name: "Assistant", exact: true });
   await assistant.focus();
   await page.keyboard.press("Enter");
   const assistantPanel = page.getByRole("complementary", { name: "Assistant", exact: true });
@@ -152,6 +152,86 @@ test("keyboard focus is visible and workspace navigation remains operable", asyn
 });
 
 
+test("settings search reaches the current project's assistant, job history and connections", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/");
+  const revision = page.locator(".command-bar .revision-chip");
+  const savedRevision = await revision.innerText();
+  const clock = page.getByTitle("Go to timecode", { exact: true });
+  await clock.press("Enter");
+  const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
+  await address.fill("2.5s");
+  await address.press("Enter");
+  const savedTime = await clock.innerText();
+  const options = page.getByRole("button", { name: "Options", exact: true });
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  const search = settings.getByRole("searchbox", { name: "Search settings" });
+  const openSettings = async () => {
+    await options.press("Enter");
+    await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
+    await expect(search).toBeFocused();
+  };
+  const find = async (query: string, heading: string) => {
+    await search.fill(query);
+    await search.press("Enter");
+    await expect(settings.getByRole("heading", { name: heading, exact: true })).toBeFocused();
+  };
+
+  await openSettings();
+  await search.fill("unmatched");
+  await expect(settings.getByRole("status")).toHaveText("No matching settings");
+  await find("shortcuts", "Keyboard shortcuts");
+  await expect(settings.getByText("Move the editorial playhead one frame")).toBeVisible();
+  await find("permissions", "Assistant and jobs");
+  const settingsBounds = (await settings.boundingBox())!;
+  expect(settingsBounds.width).toBeLessThan(320);
+  expect(settingsBounds.height).toBeLessThan(568);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: info.outputPath("studio-settings-permissions-390.png") });
+  await settings.getByRole("button", { name: "Open Assistant", exact: true }).press("Enter");
+  await expect(settings).toBeHidden();
+  const assistant = page.getByRole("complementary", { name: "Assistant", exact: true });
+  await expect(assistant).toBeFocused();
+  await assistant.getByRole("button", { name: "Close assistant", exact: true }).press("Enter");
+  await expect(page.locator(".command-bar").getByRole("button", { name: "Assistant", exact: true })).toBeFocused();
+
+  await openSettings();
+  await find("receipts", "Assistant and jobs");
+  await settings.getByRole("button", { name: "Open Jobs", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Production jobs", exact: true })).toBeFocused();
+
+  await openSettings();
+  await find("permissions", "Assistant and jobs");
+  await settings.getByRole("button", { name: "View Connections", exact: true }).press("Enter");
+  await expect(settings.getByRole("heading", { name: "Connections", exact: true })).toBeFocused();
+  await settings.getByRole("button", { name: "Open Integrations", exact: true }).press("Enter");
+  const integrations = page.getByRole("heading", { name: "Integrations", exact: true });
+  await expect(integrations).toBeFocused();
+
+  await openSettings();
+  await find("runtime", "Connections");
+  await settings.getByRole("button", { name: "Open Integrations", exact: true }).press("Enter");
+  await expect(integrations).toBeFocused();
+  await page.getByRole("button", { name: "Timeline", exact: true }).press("Enter");
+  await expect(clock).toHaveText(savedTime);
+  await expect(revision).toHaveText(savedRevision);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setStudioAppearance(page, "dark");
+  const commands = page.getByRole("button", { name: "Open command palette", exact: true });
+  await commands.press("Enter");
+  const commandSearch = page.getByRole("combobox", { name: "Search editor commands", exact: true });
+  await commandSearch.fill("Open appearance settings");
+  await commandSearch.press("Enter");
+  const selectedTheme = settings.getByRole("group", { name: "Appearance", exact: true }).getByRole("radio", { checked: true });
+  await expect(selectedTheme).toHaveValue("dark");
+  await expect(selectedTheme).toBeFocused();
+  await page.screenshot({ path: info.outputPath("studio-settings-dark-1440.png") });
+  await selectedTheme.press("Escape");
+  await expect(commands).toBeFocused();
+  await expect(revision).toHaveText(savedRevision);
+});
+
 test("theme preference persists without mutating the project revision", async ({ page }, info) => {
   await page.goto("/");
   await page.evaluate(() => window.localStorage.removeItem("motionwright.theme"));
@@ -189,14 +269,18 @@ test("theme preference persists without mutating the project revision", async ({
   await options.press("Enter");
   await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
   const appearance = page.getByRole("group", { name: "Appearance", exact: true }).getByRole("radio", { checked: true });
-  await expect(appearance).toBeFocused();
+  const settingsSearch = page.getByRole("searchbox", { name: "Search settings" });
+  await expect(settingsSearch).toBeFocused();
   const done = page.getByRole("button", { name: "Done", exact: true });
   expect((await done.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await page.screenshot({ path: info.outputPath("studio-appearance-390.png") });
-  await appearance.press("Escape");
+  await settingsSearch.press("Escape");
   await expect(options).toBeFocused();
   await options.press("Enter");
   await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
+  await settingsSearch.fill("theme");
+  await settingsSearch.press("Enter");
+  await page.keyboard.press("Tab");
   await expect(appearance).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(appearance).toHaveValue(targetTheme);

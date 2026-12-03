@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { filterPaletteCommands, type PaletteSearchItem } from "./editorCommandSearch";
+import { studioShortcuts } from "./studioShortcuts";
 import "./command-palette.css";
 
 export interface EditorCommand extends PaletteSearchItem {
@@ -19,17 +20,6 @@ interface Props {
 
 const GROUPS = ["Navigate", "Transport", "View"] as const;
 
-const HOTKEYS: Array<[string, string]> = [
-  ["Ctrl / ⌘ + K", "Open or close the command palette"],
-  ["Ctrl / ⌘ + Shift + P", "Open or close the command palette"],
-  ["↑ / ↓", "Move through available commands"],
-  ["Enter", "Run the selected command"],
-  ["Esc", "Close the command palette"],
-  ["Space", "Play or pause the design preview"],
-  ["← / →", "Move the editorial playhead one frame"],
-  ["K", "Pause the design preview"],
-  ["L", "Play the design preview"],
-];
 
 export default function CommandPalette({ commands, onClose }: Props) {
   const [query, setQuery] = useState("");
@@ -151,7 +141,7 @@ export default function CommandPalette({ commands, onClose }: Props) {
           <div className="command-palette-guide" role="region" aria-label="Keyboard shortcut reference" ref={guideRef} tabIndex={0}>
             <p>Shortcuts operate on the current editor view. They never approve a render or commit a creative revision.</p>
             <dl>
-              {HOTKEYS.map(([hotkey, meaning]) => (
+              {studioShortcuts.map(([hotkey, meaning]) => (
                 <div key={hotkey}><dt><kbd>{hotkey}</kbd></dt><dd>{meaning}</dd></div>
               ))}
             </dl>

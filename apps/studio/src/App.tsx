@@ -76,13 +76,13 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
 import { canvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
 import { ProjectLibraryDialog } from "./ProjectLibraryDialog";
 import ProjectProjectionWorkspace from "./ProjectProjectionWorkspace";
-import StudioOptions from "./StudioOptions";
+import StudioOptions, { type SettingsDestination } from "./StudioOptions";
 import {
   openSavedProjectView, projectViewId, projectViewRevision,
   type ProjectOpenMode, type ProjectionIdentity, type ProjectionSceneRef, type StudioProjectView,
@@ -493,7 +493,6 @@ export function PreviewSurface({
   onNativeSourcesRestored,
   requestedFrameToken,
   onFrameRequestUsed,
-  assistant,
   onOpenChangeFiles,
 }: {
   scene: Scene | null;
@@ -528,7 +527,6 @@ export function PreviewSurface({
   onNativeSourcesRestored?: () => void;
   requestedFrameToken?: string;
   onFrameRequestUsed?: () => void;
-  assistant?: { buttonRef: Ref<HTMLButtonElement>; onOpen: () => void };
   onOpenChangeFiles?: (launcher: HTMLButtonElement) => void;
 }) {
   const sourceLauncher = useRef<HTMLButtonElement>(null);
@@ -734,14 +732,9 @@ export function PreviewSurface({
       <div className="preview-toolbar">
         <div className="preview-mode">
           <h2 className="preview-title">Program</h2>
-          {(assistant || onOpenChangeFiles) && <div className="program-assistant-actions">
-            {assistant && <button type="button" className="button compact program-assistant-toggle"
-              ref={assistant.buttonRef} aria-controls="studio-assistant-panel" aria-label="Assistant for Program"
-              aria-expanded={false} onClick={assistant.onOpen}>
-              <AssistantEntryIcon /> Assistant
-            </button>}
-            {onOpenChangeFiles && <button type="button" className="button compact program-change-files"
-              aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>Change files</button>}
+          {onOpenChangeFiles && <div className="program-file-actions">
+            <button type="button" className="button compact program-change-files"
+              aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>Change files</button>
           </div>}
           <span className="preview-source" role="status" aria-label="Program source">
             <span>{sourceLabel}</span>
@@ -2458,6 +2451,7 @@ export default function App() {
   const [reviewSelection, setReviewSelection] = useState<{ owner: string; resource: string } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const paletteDestination = useRef<"workspace" | "project-search" | "timeline-seek" | null>(null);
+  const [workspaceFocusRequest, setWorkspaceFocusRequest] = useState(0);
   const [appearanceRequest, setAppearanceRequest] = useState<{ origin: HTMLElement | null } | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [{ seconds: playhead, at: exactPlayhead, mediaClock: playheadMediaClock, scrubPreview }, setPlayheadPosition] =
@@ -2556,7 +2550,6 @@ export default function App() {
   const setOptionalTimelineOpen = inDelivery ? setDeliveryTimelineOpen : setJobsTimelineOpen;
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
-  const programAssistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
   const assistantPanel = useRef<HTMLElement>(null);
   const sceneReferenceReceiver = useRef<((reference: AssistantReference) => void) | null>(null);
@@ -2599,14 +2592,14 @@ export default function App() {
     }
     if (target === "inspector" && inspectorOpen && !assistantOpen) inspectorPanel.current?.focus({ preventScroll: true });
     if (target === "assistant-entry" && !assistantOpen) {
-      (programAssistantToggle.current ?? assistantToggle.current)?.focus({ preventScroll: true });
+      assistantToggle.current?.focus({ preventScroll: true });
     }
     if (target === "change-files-launcher") {
       const launcher = changeFilesLauncher.current;
       const programLauncher = editorShellRef.current?.querySelector<HTMLButtonElement>(".program-change-files");
       const destination = launcher?.isConnected && launcher.getClientRects().length ? launcher
         : launcher?.classList.contains("program-change-files") && programLauncher ? programLauncher
-          : programAssistantToggle.current ?? assistantToggle.current;
+          : assistantOpen ? assistantPanel.current : assistantToggle.current;
       destination?.focus();
     }
   }, [assistantOpen, changeFilesRequest, inspectorOpen, proposalReview, compactProgramAssistant, workspace]);
@@ -2660,7 +2653,7 @@ export default function App() {
     });
     observer.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "hidden", "aria-hidden"] });
     return () => observer.disconnect();
-  }, [paletteOpen, railCollapsed, workspace]);
+  }, [paletteOpen, railCollapsed, workspace, workspaceFocusRequest]);
   const [backupExportScope, setBackupExportScope] = useState<string | null>(null);
   const [productionOutputRequest, setProductionOutputRequest] = useState<{
     scope: string; profileId: string; focusHeading?: boolean;
@@ -3124,13 +3117,22 @@ export default function App() {
     requestedPanelFocus.current = "assistant-entry";
     setAssistantOpen(false);
   };
-  const toggleAssistantPanel = () => {
+  const openAssistantPanel = () => {
     if (assistantOpen) {
-      closeAssistantPanel();
+      assistantPanel.current?.focus({ preventScroll: true });
       return;
     }
     requestedPanelFocus.current = "assistant";
     setAssistantOpen(true);
+  };
+  const openSettingsDestination = (destination: SettingsDestination) => {
+    if (destination === "Assistant") {
+      openAssistantPanel();
+      return;
+    }
+    paletteDestination.current = "workspace";
+    setWorkspace(destination);
+    setWorkspaceFocusRequest(request => request + 1);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const activeProductionVisit = productionVisit.current?.scope === deliveryScope ? productionVisit.current : null;
@@ -4788,7 +4790,6 @@ export default function App() {
           restoringNativeSources={Boolean(activeNativeSource?.returning)}
           onNativeSourcesRestored={() => setNativeSourceNavigation(null)}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest}
-          assistant={assistantOpen ? undefined : { buttonRef: programAssistantToggle, onOpen: toggleAssistantPanel }}
           onOpenChangeFiles={selectedScene?.nodes.length ? openChangeFiles : undefined} />;
       case "Jobs":
         return (
@@ -5258,8 +5259,8 @@ export default function App() {
               {workspaceNavigationExpanded ? <PanelLeftClose size={17} aria-hidden="true" /> : <PanelLeftOpen size={17} aria-hidden="true" />}
             </button>
             <StudioOptions projectTitle={project.title} headingRef={projectTitleRef}
-              theme={theme} onAppearance={setTheme} busy={busy}
-              appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
+              theme={theme} onAppearance={setTheme} busy={busy} desktopRuntime={boot.native_sdk.mode === "tauri"}
+              onOpenDestination={openSettingsDestination} appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
               const editorOrigin: SavedPagesEditorOrigin = {
                 projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
                 sceneId: selectedSceneId, playhead, canvasNodeId: selectedAssistantNodeId, exactTime: exactPlayhead,
@@ -5320,10 +5321,10 @@ export default function App() {
               <PanelRight size={16} aria-hidden="true" />
             </button>}
           </div>
-          {workspace !== "Timeline" && !activeProposalReview && <button type="button"
-            className={"button compact assistant-toggle" + (assistantOpen ? " active" : "")}
-            ref={assistantToggle} aria-controls="studio-assistant-panel" aria-expanded={assistantOpen}
-            aria-label="Assistant" title="Assistant" onClick={toggleAssistantPanel}>
+          {!assistantOpen && !activeProposalReview && <button type="button"
+            className="button compact assistant-toggle" ref={assistantToggle}
+            aria-controls="studio-assistant-panel" aria-expanded={false}
+            aria-label="Assistant" title="Assistant" onClick={openAssistantPanel}>
             <AssistantEntryIcon />
             <span className="assistant-label">Assistant</span>
           </button>}

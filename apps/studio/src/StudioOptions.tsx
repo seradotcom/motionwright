@@ -1,18 +1,33 @@
-import { Check, ChevronDown, FileText, Moon, Settings2, Sun } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, FileText, Keyboard, MessageSquare, Moon, Plug, Search, Settings2, Sun } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { studioShortcuts } from "./studioShortcuts";
+
+const settingsSections = [
+  { id: "appearance", label: "Appearance", keywords: "theme light dark colors", Icon: Sun },
+  { id: "shortcuts", label: "Keyboard shortcuts", keywords: "keys hotkeys playback palette", Icon: Keyboard },
+  { id: "assistant", label: "Assistant and jobs", keywords: "draft agent permissions access work activity history receipts", Icon: MessageSquare },
+  { id: "connections", label: "Connections", keywords: "runtime semwright integrations desktop drivers", Icon: Plug },
+] as const;
+
+type SettingsSection = (typeof settingsSections)[number]["id"];
+export type SettingsDestination = "Assistant" | "Jobs" | "Integrations";
 
 const appearanceChoices = [
   { value: "light", label: "Light", Icon: Sun },
   { value: "dark", label: "Dark", Icon: Moon },
 ] as const;
 
-export default function StudioOptions({ projectTitle, headingRef, theme, busy, onAppearance, onBrowseSaved, appearanceRequest, onAppearanceOpened }: {
+export default function StudioOptions({
+  projectTitle, headingRef, theme, busy, desktopRuntime, onAppearance, onBrowseSaved, onOpenDestination, appearanceRequest, onAppearanceOpened,
+}: {
   projectTitle: string;
   headingRef: Ref<HTMLHeadingElement>;
   theme: "dark" | "light";
   busy: boolean;
   onAppearance: (theme: "dark" | "light") => void;
+  desktopRuntime: boolean;
   onBrowseSaved?: () => void;
+  onOpenDestination: (destination: SettingsDestination) => void;
   appearanceRequest?: { origin: HTMLElement | null } | null;
   onAppearanceOpened?: () => void;
 }) {
@@ -22,7 +37,20 @@ export default function StudioOptions({ projectTitle, headingRef, theme, busy, o
   const panel = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const appearance = useRef<HTMLInputElement>(null);
+  const settingsSearch = useRef<HTMLInputElement>(null);
+  const settingsHeading = useRef<HTMLHeadingElement>(null);
+  const focusSectionHeading = useRef(false);
   const settingsOrigin = useRef<HTMLElement | null>(null);
+  const settingsDestination = useRef<SettingsDestination | null>(null);
+  const [settingsEntry, setSettingsEntry] = useState<"search" | "appearance" | null>(null);
+  const [selectedSection, setSelectedSection] = useState<SettingsSection>("appearance");
+  const [query, setQuery] = useState("");
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matchingSections = settingsSections.filter(section => {
+    const searchable = (section.label + " " + section.keywords).toLowerCase();
+    return terms.every(term => searchable.includes(term));
+  });
+  const activeSection = matchingSections.find(section => section.id === selectedSection) ?? matchingSections[0];
   const optionsId = useId();
   const settingsId = useId();
   const appearanceId = useId();
@@ -53,12 +81,30 @@ export default function StudioOptions({ projectTitle, headingRef, theme, busy, o
   }, [open]);
 
   useLayoutEffect(() => {
-    if (!appearanceRequest || !dialog.current) return;
+    if (!appearanceRequest) return;
     settingsOrigin.current = appearanceRequest.origin;
-    if (!dialog.current.open) dialog.current.showModal();
-    appearance.current?.focus();
+    setSelectedSection("appearance");
+    setQuery("");
+    setSettingsEntry("appearance");
     onAppearanceOpened?.();
   }, [appearanceRequest, onAppearanceOpened]);
+
+  useLayoutEffect(() => {
+    if (!settingsEntry || !dialog.current) return;
+    if (!dialog.current.open) dialog.current.showModal();
+    (settingsEntry === "appearance" ? appearance.current : settingsSearch.current)?.focus();
+  }, [settingsEntry]);
+
+  useLayoutEffect(() => {
+    if (!focusSectionHeading.current) return;
+    focusSectionHeading.current = false;
+    settingsHeading.current?.focus();
+  }, [activeSection?.id]);
+
+  const openDestination = (destination: SettingsDestination) => {
+    settingsDestination.current = destination;
+    dialog.current?.close();
+  };
 
   const closeOptions = () => {
     setOpen(false);
@@ -90,8 +136,9 @@ export default function StudioOptions({ projectTitle, headingRef, theme, busy, o
       <button type="button" onClick={() => {
         setOpen(false);
         settingsOrigin.current = trigger.current;
-        dialog.current?.showModal();
-        appearance.current?.focus();
+        setSelectedSection("appearance");
+        setQuery("");
+        setSettingsEntry("search");
       }}>
         <Settings2 size={16} aria-hidden="true" />Settings
       </button>
@@ -105,28 +152,91 @@ export default function StudioOptions({ projectTitle, headingRef, theme, busy, o
     <dialog ref={dialog} className="studio-settings-dialog" aria-labelledby={settingsId}
       onClose={() => {
         const origin = settingsOrigin.current;
+        const destination = settingsDestination.current;
         settingsOrigin.current = null;
-        (origin?.isConnected && origin.getClientRects().length ? origin : trigger.current)?.focus({ preventScroll: true });
+        settingsDestination.current = null;
+        setSettingsEntry(null);
+        if (destination) onOpenDestination(destination);
+        else (origin?.isConnected && origin.getClientRects().length ? origin : trigger.current)?.focus({ preventScroll: true });
       }}>
       <header>
         <h2 id={settingsId}>Settings</h2>
         <button type="button" className="button compact" onClick={() => dialog.current?.close()}>Done</button>
       </header>
-      <fieldset className="studio-settings-appearance">
-        <legend>Appearance</legend>
-        <div className="appearance-theme-choices">
-          {appearanceChoices.map(({ value, label, Icon }) => <label key={value}>
-            <input className="sr-only" type="radio" name={appearanceId} value={value}
-              ref={theme === value ? appearance : undefined} checked={theme === value}
-              onChange={() => onAppearance(value)} />
-            <span className="appearance-theme-surface">
-              <Icon size={16} aria-hidden="true" />
-              <span>{label}</span>
-              <Check className="appearance-theme-selected" size={15} aria-hidden="true" />
-            </span>
-          </label>)}
+      <div className="studio-settings-layout">
+        <div className="studio-settings-navigation">
+          <label className="studio-settings-search">
+            <Search size={16} aria-hidden="true" />
+            <input type="search" ref={settingsSearch} aria-label="Search settings" placeholder="Search settings"
+              autoComplete="off" value={query} onChange={event => setQuery(event.target.value)}
+              onKeyDown={event => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                settingsHeading.current?.focus();
+              }} />
+          </label>
+          <nav aria-label="Settings sections">
+            {matchingSections.map(({ id, label, Icon }) => <button key={id} type="button"
+              aria-pressed={activeSection?.id === id} onClick={() => setSelectedSection(id)}>
+              <Icon size={16} aria-hidden="true" /><span>{label}</span>
+            </button>)}
+          </nav>
         </div>
-      </fieldset>
+        {activeSection ? <section className="studio-settings-content" aria-labelledby={settingsId + "-section"}>
+          <h3 id={settingsId + "-section"} ref={settingsHeading} tabIndex={-1}>{activeSection.label}</h3>
+          {activeSection.id === "appearance" && <fieldset className="studio-settings-appearance">
+            <legend className="sr-only">Appearance</legend>
+            <div className="appearance-theme-choices">
+              {appearanceChoices.map(({ value, label, Icon }) => <label key={value}>
+                <input className="sr-only" type="radio" name={appearanceId} value={value}
+                  ref={theme === value ? appearance : undefined} checked={theme === value}
+                  onChange={() => onAppearance(value)} />
+                <span className="appearance-theme-surface">
+                  <span className="appearance-theme-preview" data-preview-theme={value} aria-hidden="true"><i /><i /><i /></span>
+                  <span className="appearance-theme-label">
+                    <Icon size={16} aria-hidden="true" />
+                    <span>{label}</span>
+                    <Check className="appearance-theme-selected" size={15} aria-hidden="true" />
+                  </span>
+                </span>
+              </label>)}
+            </div>
+          </fieldset>}
+          {activeSection.id === "shortcuts" && <dl className="studio-settings-shortcuts">
+            {studioShortcuts.map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}
+          </dl>}
+          {activeSection.id === "assistant" && <>
+            <div className="studio-settings-action">
+              <div><h4>Assistant</h4><p>Prepare a request with the current project context.</p></div>
+              <button type="button" className="button" onClick={() => openDestination("Assistant")}>
+                Open Assistant <ArrowUpRight size={15} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="studio-settings-action">
+              <div><h4>Job history</h4><p>Inspect job status, results and saved receipts.</p></div>
+              <button type="button" className="button" onClick={() => openDestination("Jobs")}>
+                Open Jobs <ArrowUpRight size={15} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="studio-settings-action">
+              <div><h4>Agent access</h4><p>View available Semwright capabilities and their permissions.</p></div>
+              <button type="button" className="button" onClick={() => {
+                focusSectionHeading.current = true;
+                setQuery("");
+                setSelectedSection("connections");
+              }}>View Connections <ArrowUpRight size={15} aria-hidden="true" /></button>
+            </div>
+          </>}
+          {activeSection.id === "connections" && <div className="studio-settings-action">
+            <div><h4>Semwright runtime</h4><p>{desktopRuntime
+              ? "Manage runtime profiles and inspect available capabilities."
+              : "Runtime connections are managed in the desktop app."}</p></div>
+            <button type="button" className="button" onClick={() => openDestination("Integrations")}>
+              Open Integrations <ArrowUpRight size={15} aria-hidden="true" />
+            </button>
+          </div>}
+        </section> : <p className="studio-settings-empty" role="status">No matching settings</p>}
+      </div>
     </dialog>
   </div>;
 }
