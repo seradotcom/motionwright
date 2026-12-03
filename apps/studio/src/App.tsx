@@ -119,10 +119,10 @@ import {
 import type { CraftAudioTarget, CraftDefinition, CraftRoute } from "./craftLibrary";
 import type { CraftLibrarySelection } from "./CraftLibraryWorkbench";
 import type { CraftSourceContext } from "./CraftSourceBar";
-import type { CaptureSourceDraft } from "./CaptureSourceWorkbench";
+import type { CaptureSourceDraft, CaptureSourceDraftUpdate } from "./CaptureSourceWorkbench";
 import type { ProceduralCanvasResume } from "./ProceduralFieldWorkbench";
 import type { StageCanvasResume } from "./ProductStageWorkbench";
-import type { ComponentCanvasResume, SourceReplacementTarget } from "./ProductionDesignWorkspace";
+import type { ComponentCanvasResume, ProductionTool, SourceReplacementTarget } from "./ProductionDesignWorkspace";
 import type { MeasuredReturnView } from "./MeasuredDataWorkbench";
 import type { IdentityMediaReturn } from "./IdentityOriginWorkbench";
 import type { GenerationMediaView } from "./GenerationOutputReview";
@@ -2441,8 +2441,10 @@ export default function App() {
     incompatibleImport?: string;
   } | null>(null);
   const [captureNavigation, setCaptureNavigation] = useState<(SourceBoardOrigin & {
-    destination: "Media" | "Production"; draft: CaptureSourceDraft; boardOrigin?: SourceBoardOrigin;
+    destination: "Media" | "Production"; boardOrigin?: SourceBoardOrigin;
   }) | null>(null);
+  const productionVisit = useRef<{ scope: string; tool: ProductionTool; boardOrigin?: SourceBoardOrigin } | null>(null);
+  const [captureDraft, setCaptureDraft] = useState<{ scope: string; draft: CaptureSourceDraft } | null>(null);
   const [craftNavigation, setCraftNavigation] = useState<{
     scope: string; destination: "Audio" | "Canvas" | "Production"; returning: boolean;
     selection: CraftLibrarySelection; pattern: string; sceneId: string | null;
@@ -3131,6 +3133,15 @@ export default function App() {
     setAssistantOpen(true);
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
+  const activeProductionVisit = productionVisit.current?.scope === deliveryScope ? productionVisit.current : null;
+  const rememberProductionTool = useCallback((tool: ProductionTool, boardOrigin?: SourceBoardOrigin) => {
+    if (deliveryScope) productionVisit.current = { scope: deliveryScope, tool, boardOrigin };
+  }, [deliveryScope]);
+  const updateCaptureDraft = useCallback((update: CaptureSourceDraftUpdate) => {
+    const currentProject = bootRef.current?.project;
+    if (!deliveryScope || !currentProject || timelineSelectionScope(currentProject) !== deliveryScope) return;
+    setCaptureDraft(current => ({ scope: deliveryScope, draft: update(current?.scope === deliveryScope ? current.draft : undefined) }));
+  }, [deliveryScope]);
   const previewSource = sceneOrderPreview?.expected;
   const activeSceneOrderPreview = sceneOrderPreview && previewSource && workspace === "Timeline" && project?.id === previewSource.project_id
     && project.generation === previewSource.generation && project.active_branch === previewSource.branch_id
@@ -4451,7 +4462,8 @@ export default function App() {
               setWorkspace("Canvas");
             }} />;
       case "Production":
-        return <ProductionDesignWorkspace timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest} project={project} scene={selectedScene} commit={commit} commitCamera={commitCamera}
+        return <ProductionDesignWorkspace key={deliveryScope} initialTool={activeProductionVisit?.tool} rememberTool={rememberProductionTool}
+          timelineRequest={timelineEditorRequest} onTimelineRequestHandled={consumeTimelineEditorRequest} project={project} scene={selectedScene} commit={commit} commitCamera={commitCamera}
           commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch} sourceServices={{
             saveSource: ingestNativeSource,
             refreshProject: refreshGraphProject,
@@ -4494,12 +4506,13 @@ export default function App() {
           onOpenCraft={openCraftEditor} craftContext={craftContext}
           restoredCraft={activeCraft?.returning ? activeCraft.selection : undefined}
           onCraftRestored={() => setCraftNavigation(null)} onAbandonCraft={() => setCraftNavigation(null)}
-          captureResumeDraft={activeCapture?.draft} restoredBoardOrigin={activeCapture?.boardOrigin}
+          captureDraft={captureDraft?.scope === deliveryScope ? captureDraft.draft : undefined} onCaptureDraftChange={updateCaptureDraft}
+          returningFromCaptureMedia={Boolean(activeCapture)} restoredBoardOrigin={activeCapture?.boardOrigin ?? activeProductionVisit?.boardOrigin}
           onCaptureResumed={() => setCaptureNavigation(null)} onRestoreBoardOrigin={restoreProductionPosition}
           desktopMode={boot.native_sdk.mode === "tauri"}
-          onOpenCaptureMedia={(draft,boardOrigin) => {
+          onOpenCaptureMedia={boardOrigin => {
             if (!deliveryScope) return;
-            setCaptureNavigation({ ...rememberProductionPosition("timeline"), destination: "Media", draft, boardOrigin });
+            setCaptureNavigation({ ...rememberProductionPosition("timeline"), destination: "Media", boardOrigin });
             setPlaying(false);
             setTimelineEditorRequest(null);
             setWorkspace("Media");

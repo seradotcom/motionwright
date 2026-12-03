@@ -12,14 +12,17 @@ function blankCaptureDraft(revision: number) {
 }
 
 export type CaptureSourceDraft = ReturnType<typeof blankCaptureDraft>;
+export type CaptureSourceDraftUpdate = (current: CaptureSourceDraft | undefined) => CaptureSourceDraft;
 
 type Props = {
   project: Project;
   busy: boolean;
   commit: (change: Change) => Promise<Project>;
-  restoredDraft?: CaptureSourceDraft;
+  draft?: CaptureSourceDraft;
+  onDraftChange: (update: CaptureSourceDraftUpdate) => void;
+  returningFromMedia?: boolean;
   onRestored?: () => void;
-  onOpenMedia?: (draft: CaptureSourceDraft) => void;
+  onOpenMedia?: () => void;
   onReturnToBoard?: () => void;
   desktopMode?: boolean;
 };
@@ -38,7 +41,7 @@ function sourceRevision(claim:Claim|undefined):number|null {
 /** First-party, claim-linked evidence admission only. Never captures the desktop,
  * reads OS credentials or interprets an imported PNG as verified product behavior.
  */
-export default function CaptureSourceWorkbench({project,busy,commit,restoredDraft,onRestored,onOpenMedia,onReturnToBoard,desktopMode}:Props){
+export default function CaptureSourceWorkbench({project,busy,commit,draft:retainedDraft,onDraftChange,returningFromMedia,onRestored,onOpenMedia,onReturnToBoard,desktopMode}:Props){
   const registered=project.production_design?.captures??[];
   const images=project.assets.filter(a=>a.media_type==="image/png" && sha.test(a.content_sha256??""));
   const manifests=project.assets.filter(a=>a.media_type==="application/json" && sha.test(a.content_sha256??""));
@@ -47,7 +50,9 @@ export default function CaptureSourceWorkbench({project,busy,commit,restoredDraf
     return c.context==="synthetic-first-party-capture-validation"
       && revision!==null && revision<=project.revision;
   });
-  const [draft,setDraft]=useState(()=>restoredDraft??blankCaptureDraft(project.revision));
+  const draft=retainedDraft??blankCaptureDraft(project.revision);
+  const updateDraft=(update:(current:CaptureSourceDraft)=>CaptureSourceDraft)=>
+    onDraftChange(current=>update(current??blankCaptureDraft(project.revision)));
   const {base,claimText,claimId,screenshotId,manifestId,fixtureId,sourceCommit,version,
     maskX,maskY,maskWidth,maskHeight}=draft;
   const [error,setError]=useState<string|null>(null);
@@ -55,7 +60,7 @@ export default function CaptureSourceWorkbench({project,busy,commit,restoredDraf
   const mediaLauncher=useRef<HTMLButtonElement>(null);
   const entered=useRef(false);
   const edit = <K extends keyof CaptureSourceDraft>(field: K, value: CaptureSourceDraft[K]) => {
-    setDraft(current=>({...current,[field]:value}));
+    updateDraft(current=>({...current,[field]:value}));
   };
   const stale=base!==project.revision;
   const locked=project.locks.some(lock=>
@@ -63,11 +68,11 @@ export default function CaptureSourceWorkbench({project,busy,commit,restoredDraf
   useLayoutEffect(()=>{
     if(entered.current)return;
     entered.current=true;
-    const target=restoredDraft ? mediaLauncher.current??heading.current : heading.current;
+    const target=returningFromMedia ? mediaLauncher.current??heading.current : heading.current;
     target?.focus({preventScroll:true});
-    target?.scrollIntoView({block:restoredDraft?"nearest":"start"});
-    if(restoredDraft)onRestored?.();
-  },[restoredDraft,onRestored]);
+    target?.scrollIntoView({block:returningFromMedia?"nearest":"start"});
+    if(returningFromMedia)onRestored?.();
+  },[returningFromMedia,onRestored]);
 
   const screenshot=images.find(a=>a.id===screenshotId);
   const manifest=manifests.find(a=>a.id===manifestId);
@@ -128,7 +133,7 @@ export default function CaptureSourceWorkbench({project,busy,commit,restoredDraf
         source:{kind:"project_revision",revision:project.revision},
         context:"synthetic-first-party-capture-validation",
         source_revision:sourceCommit||"first-party-declared"});
-      setDraft(current=>({...current,base:receipt.revision,claimText:current.claimText===claimText?"":current.claimText}));
+      updateDraft(current=>({...current,base:receipt.revision,claimText:current.claimText===claimText?"":current.claimText}));
     }catch(e){setError(readable(e));}
   }
   return <section className="production-plan capture-source" aria-label="First-party capture provenance">
@@ -146,7 +151,7 @@ export default function CaptureSourceWorkbench({project,busy,commit,restoredDraf
       </div>}
       <div className="capture-entry-actions">
       {onOpenMedia && <button type="button" ref={mediaLauncher} className="secondary-button"
-        disabled={busy} onClick={()=>onOpenMedia(draft)}>
+        disabled={busy} onClick={onOpenMedia}>
         <FolderOpen size={15} aria-hidden="true" /> Open Media to import files
       </button>}
       {onReturnToBoard && <button type="button" className="secondary-button" disabled={busy} onClick={onReturnToBoard}>

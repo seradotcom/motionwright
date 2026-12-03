@@ -75,7 +75,14 @@
     margin: 0;
   }
 }
-@container (max-width: 272px) {
+@container (max-width: 320px) {
+  .production-tool-workspace > .production-workspace-header {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+  }
+  .production-workspace-header .production-scene-select { flex: 1; width: auto; }
   .production-tool-select { grid-template-columns: minmax(0, 1fr); }
 }
 @media (forced-colors: active) {
