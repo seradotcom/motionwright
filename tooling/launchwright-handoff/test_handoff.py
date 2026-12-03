@@ -149,6 +149,74 @@ class HandoffContractTests(unittest.TestCase):
             self.assertEqual(contents.read("source/motionwright-project.json"),admitted)
         self.assertNotEqual(self.project.read_bytes(),admitted)
 
+    def test_archive_is_visible_only_after_receiver_verification(self)->None:
+        output=self.root/"handoff.zip"
+        before=set(self.root.iterdir())
+
+        def verify_before_publishing(staged):
+            self.assertNotEqual(staged,output)
+            self.assertFalse(output.exists())
+            return verify_zip(staged)
+
+        with patch("export_handoff.verify_zip",side_effect=verify_before_publishing) as verifier:
+            result=package(self.request,self.root,output)
+        verifier.assert_called_once()
+        self.assertEqual(result["archive_sha256"],hashlib.sha256(output.read_bytes()).hexdigest())
+        self.assertEqual(set(self.root.iterdir()),before|{output})
+
+    def test_late_media_replacement_never_creates_a_handoff(self)->None:
+        output=self.root/"handoff.zip"
+        original=self.master.read_bytes()
+        before=set(self.root.iterdir())
+        replacements=(
+            (original[:-1]+b"!", "Receiver validation rejected"),
+            (original+b"!", "Master grew after handoff validation"),
+        )
+        for replacement,expected_error in replacements:
+            with self.subTest(expected_error=expected_error):
+                self.master.write_bytes(original)
+
+                def replace_after_validation(*args,**kwargs):
+                    admitted=validate(*args,**kwargs)
+                    self.master.write_bytes(replacement)
+                    return admitted
+
+                with patch("export_handoff.validate",side_effect=replace_after_validation):
+                    with self.assertRaisesRegex(Refused,expected_error):
+                        package(self.request,self.root,output)
+                self.assertEqual(set(self.root.iterdir()),before)
+
+    def test_failed_media_write_does_not_leave_an_archive(self)->None:
+        output=self.root/"handoff.zip"
+        before=set(self.root.iterdir())
+        open_member=zipfile.ZipFile.open
+
+        def fail_media(archive,name,mode="r",*args,**kwargs):
+            if mode=="w" and isinstance(name,zipfile.ZipInfo) and name.filename.startswith("media/"):
+                raise OSError("Interrupted media write")
+            return open_member(archive,name,mode,*args,**kwargs)
+
+        with patch("zipfile.ZipFile.open",new=fail_media):
+            with self.assertRaisesRegex(OSError,"Interrupted media write"):
+                package(self.request,self.root,output)
+        self.assertEqual(set(self.root.iterdir()),before)
+
+    def test_verified_package_never_overwrites_a_concurrent_destination(self)->None:
+        output=self.root/"handoff.zip"
+        before=set(self.root.iterdir())
+
+        def verify_then_create_destination(staged):
+            verified=verify_zip(staged)
+            with output.open("xb") as winner:
+                winner.write(b"Concurrent owner file")
+            return verified
+
+        with patch("export_handoff.verify_zip",side_effect=verify_then_create_destination):
+            with self.assertRaisesRegex(Refused,"overwrite"):
+                package(self.request,self.root,output)
+        self.assertEqual(output.read_bytes(),b"Concurrent owner file")
+        self.assertEqual(set(self.root.iterdir()),before|{output})
+
     def test_mutated_master_and_stale_project_are_rejected(self)->None:
         self.master.write_bytes(b"\x00\x00\x00\x14ftypisom---tampered")
         with self.assertRaisesRegex(Refused,"content changed"):

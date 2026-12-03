@@ -9,10 +9,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
-import shutil
 import sys
+import tempfile
 import zipfile
 from verify_handoff import verify_zip, HandoffVerificationError
 from strict_json import AmbiguousJSON, parse_strict_json
@@ -237,34 +238,51 @@ def package(
     require(not output.exists(),"Refusing to overwrite a handoff or prior approval evidence")
     manifest,project_bytes,vfile=validate(request,root,private_snapshot_sha256=private_snapshot_sha256)
     output.parent.mkdir(parents=True,exist_ok=True)
-    with zipfile.ZipFile(output,"x",compression=zipfile.ZIP_STORED,allowZip64=True)as archive:
-        snapshot=zipfile.ZipInfo("source/motionwright-project.json",date_time=(2026,1,1,0,0,0))
-        snapshot.external_attr=0o644<<16
-        with archive.open(snapshot,"w") as dest:
-            dest.write(project_bytes)
-        video=zipfile.ZipInfo("media/creative-master"+vfile.suffix.lower(),date_time=(2026,1,1,0,0,0))
-        video.external_attr=0o644<<16
-        with vfile.open("rb")as inp,archive.open(video,"w")as dest:
-            shutil.copyfileobj(inp,dest,1024*1024)
-        info=zipfile.ZipInfo("handoff.json",date_time=(2026,1,1,0,0,0))
-        info.external_attr=0o644<<16
-        archive.writestr(info,json.dumps(manifest,sort_keys=True,indent=2).encode()+b"\n")
-    # Independently inspect the actual archived bytes before exposing the
-    # candidate. This catches any input-file replacement between hash admission
-    # and ZIP streaming, without trusting path names or a source-provided receipt.
-    try:
-        receiver=verify_zip(output)
-        require(receiver["byte_identity"]=="PASS",
-                "Source/receiver handoff SHA verification failed")
-    except (HandoffVerificationError,OSError,KeyError,ValueError,zipfile.BadZipFile)as error:
-        output.unlink(missing_ok=True)
-        raise Refused("Receiver validation rejected the immutable handoff bytes") from error
-    digest=hashlib.sha256()
-    with output.open("rb")as data:
-        while chunk:=data.read(1024*1024):digest.update(chunk)
+    with tempfile.TemporaryDirectory(prefix=".motionwright-handoff-",dir=output.parent) as staging:
+        staged=Path(staging)/"handoff.zip"
+        with zipfile.ZipFile(staged,"x",compression=zipfile.ZIP_STORED,allowZip64=True) as archive:
+            snapshot=zipfile.ZipInfo("source/motionwright-project.json",date_time=(2026,1,1,0,0,0))
+            snapshot.external_attr=0o644<<16
+            with archive.open(snapshot,"w") as dest:
+                dest.write(project_bytes)
+            video=zipfile.ZipInfo("media/creative-master"+vfile.suffix.lower(),date_time=(2026,1,1,0,0,0))
+            video.external_attr=0o644<<16
+            media_bytes=manifest["master_video"]["bytes"]
+            total=0
+            with vfile.open("rb") as inp,archive.open(video,"w") as dest:
+                while block:=inp.read(min(1024*1024,media_bytes-total+1)):
+                    total+=len(block)
+                    require(total<=media_bytes,"Master grew after handoff validation")
+                    dest.write(block)
+            require(total==media_bytes,"Master shrank after handoff validation")
+            info=zipfile.ZipInfo("handoff.json",date_time=(2026,1,1,0,0,0))
+            info.external_attr=0o644<<16
+            archive.writestr(info,json.dumps(manifest,sort_keys=True,indent=2).encode()+b"\n")
+        # The receiver checks the completed ZIP in an owner-only directory
+        # before the chosen destination can expose any of its contents.
+        try:
+            receiver=verify_zip(staged)
+            require(receiver["byte_identity"]=="PASS",
+                    "Source/receiver handoff SHA verification failed")
+        except (HandoffVerificationError,OSError,KeyError,ValueError,zipfile.BadZipFile) as error:
+            raise Refused("Receiver validation rejected the immutable handoff bytes") from error
+        digest=hashlib.sha256()
+        with staged.open("rb") as data:
+            while chunk:=data.read(1024*1024):
+                digest.update(chunk)
+        archive_bytes=staged.stat().st_size
+        try:
+            # Windows rename is exclusive. On POSIX a same-filesystem hard
+            # link provides exclusive publication without changing ZIP bytes.
+            if os.name=="nt":
+                staged.rename(output)
+            else:
+                os.link(staged,output)
+        except FileExistsError as error:
+            raise Refused("Refusing to overwrite a handoff or prior approval evidence") from error
     return {"status":"SYNTHETIC_HANDOFF_PROTOCOL_ONLY" if request["mode"]=="synthetic_fixture"
             else "SOURCE_BOUND_LAUNCHWRIGHT_IMPORT_PENDING",
-            "archive_sha256":digest.hexdigest(),"archive_bytes":output.stat().st_size,
+            "archive_sha256":digest.hexdigest(),"archive_bytes":archive_bytes,
             "creative_approval":"OWNER_RECORDED_NOT_AUTHENTICATED",
             "publication_approved":False}
 
