@@ -2853,6 +2853,15 @@ impl Project {
                     .iter_mut()
                     .find(|candidate| candidate.id == segment.id)
                 {
+                    if !existing.same_alignment_basis(segment) {
+                        for cue in &mut self.audio.cues {
+                            if cue.source_segment_id == Some(segment.id)
+                                && cue.evidence == CueEvidence::TranscriptAligned
+                            {
+                                cue.evidence = CueEvidence::Unknown;
+                            }
+                        }
+                    }
                     *existing = segment.clone();
                 } else {
                     self.audio.transcript.push(segment.clone());

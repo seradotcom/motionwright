@@ -1,4 +1,4 @@
-import type { Change, Project, ProjectEvent, RationalTime } from "./types";
+import type { AlignmentEvidence, AudioCue, Change, Project, ProjectEvent, RationalTime, TranscriptSegment } from "./types";
 import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
 import { decodeTranscriptEmphasis, encodeTranscriptEmphasis, sameTranscriptEmphasis, trimTranscriptEmphasis, validateTranscriptEmphasis } from "./transcriptEmphasis";
 
@@ -151,13 +151,33 @@ function bounded(raw: string, max: number, required: boolean, name: string) {
   if ((required && !value) || bytes(value) > max) throw new Error(name + " is empty or exceeds its byte limit.");
   return value;
 }
-export function prepareAudioSubmission(input: AudioDraft, project: Project): AudioSubmission {
+function sameAlignment(left: AlignmentEvidence, right: AlignmentEvidence): boolean {
+  if (left.kind !== right.kind) return false;
+  if (left.kind !== "measured" || right.kind !== "measured") return true;
+  return left.engine === right.engine && left.source_sha256 === right.source_sha256
+    && left.confidence_millis === right.confidence_millis;
+}
+
+export function sameTranscriptAlignmentBasis(left: TranscriptSegment, right: TranscriptSegment): boolean {
+  return left.id === right.id && left.voice_track_id === right.voice_track_id && left.text === right.text
+    && timeEqual(left.start, right.start) && timeEqual(left.end, right.end) && sameAlignment(left.alignment, right.alignment);
+}
+
+export function sameCueTimingBasis(left: AudioCue, right: AudioCue): boolean {
+  return left.id === right.id && left.source_segment_id === right.source_segment_id
+    && timeEqual(left.at, right.at) && left.evidence === right.evidence;
+}
+
+export function prepareAudioSubmission(input: AudioDraft, project: Project, confirmManualTiming = false): AudioSubmission {
   assertScope(input, project);
   if (input.awaiting) throw new Error("The previous save is not confirmed. Refresh the saved project and review its result before another save.");
   const draft = reconcileAudioDraft(input, project), { group } = draft;
   if (!audioCanonicalFields(project, group)) throw new Error("The edited source was removed; its draft was kept.");
   if (audioConflicts(draft, project).length) throw new Error("Resolve the overlapping audio fields before saving.");
-  if (!Object.values(draft.fields).some(audioFieldHasInput)) throw new Error("There are no pending audio inputs.");
+  if (!confirmManualTiming && !Object.values(draft.fields).some(audioFieldHasInput)) throw new Error("There are no pending audio inputs.");
+  if (confirmManualTiming && group.kind !== "transcript" && group.kind !== "cue") {
+    throw new Error("Manual timing confirmation requires an existing transcript or cue.");
+  }
   const raw = Object.fromEntries(audioFields(group).map(field => [field, draft.fields[field].raw]));
   let change: AudioSubmission["change"];
   if (group.kind === "active-voice") {
@@ -184,11 +204,22 @@ export function prepareAudioSubmission(input: AudioDraft, project: Project): Aud
     const start = old && !audioFieldHasInput(draft.fields.start) ? old.start : authoredTime(raw.start);
     const end = old && !audioFieldHasInput(draft.fields.end) ? old.end : authoredTime(raw.end);
     if (!timeBefore(start, end)) throw new Error("Transcript end must be after its start.");
-    const text = bounded(raw.text, 8000, true, "Transcript");
-    const emphasis = trimTranscriptEmphasis(raw.text, decodeTranscriptEmphasis(raw.emphasis, raw.text));
+    const text = old && !audioFieldHasInput(draft.fields.text)
+      ? old.text : bounded(raw.text, 8000, true, "Transcript");
+    const speaker = old && !audioFieldHasInput(draft.fields.speaker)
+      ? old.speaker : bounded(raw.speaker, 256, false, "Speaker") || null;
+    const rawEmphasis = decodeTranscriptEmphasis(raw.emphasis, raw.text);
+    const emphasis = text === raw.text ? rawEmphasis : trimTranscriptEmphasis(raw.text, rawEmphasis);
+    let alignment: AlignmentEvidence = { kind: "manual" };
+    if (old && !confirmManualTiming) {
+      alignment = structuredClone(old.alignment);
+      if (alignment.kind === "measured" && (text !== old.text || !timeEqual(start, old.start) || !timeEqual(end, old.end))) {
+        alignment = { kind: "unknown" };
+      }
+    }
     change = { type: "upsert_transcript_segment", segment: { id: old?.id ?? draft.creationId, voice_track_id: voiceId,
       start: structuredClone(start), end: structuredClone(end), text,
-      speaker: bounded(raw.speaker, 256, false, "Speaker") || null, alignment: { kind: "manual" },
+      speaker, alignment,
       ...(emphasis.length ? { emphasis } : {}) } };
   } else {
     const old = group.kind === "cue" ? project.audio.cues.find(cue => cue.id === group.id)! : null;
@@ -196,9 +227,16 @@ export function prepareAudioSubmission(input: AudioDraft, project: Project): Aud
     const anchor = raw.sourceSegmentId || null;
     if (anchor !== null && (!uuid.test(anchor) || !project.audio.transcript.some(segment => segment.id === anchor)))
       throw new Error("The transcript anchor is no longer saved in this project. Choose a saved segment or clear the anchor.");
+    const at = old && !audioFieldHasInput(draft.fields.at) ? structuredClone(old.at) : authoredTime(raw.at);
+    let evidence = old?.evidence ?? "manual";
+    if (confirmManualTiming) evidence = "manual";
+    else if (old && evidence !== "manual" && (!timeEqual(at, old.at) || anchor !== old.source_segment_id)) {
+      evidence = "unknown";
+    }
+    const label = old && !audioFieldHasInput(draft.fields.label)
+      ? old.label : bounded(raw.label, 512, true, "Cue label");
     change = { type: "upsert_audio_cue", cue: { id: old?.id ?? draft.creationId,
-      at: old && !audioFieldHasInput(draft.fields.at) ? structuredClone(old.at) : authoredTime(raw.at),
-      label: bounded(raw.label, 512, true, "Cue label"), source_segment_id: anchor, evidence: "manual" } };
+      at, label, source_segment_id: anchor, evidence } };
   }
   return { scope: draft.scope, revision: project.revision, raw, change,
     ...(group.kind === "active-voice" ? { selection: { intentId: crypto.randomUUID(), outcome: "UNKNOWN" as const, diagnostic: null } } : {}) };
@@ -219,14 +257,11 @@ export function audioSubmissionMatches(project: Project, group: AudioDraftGroup,
   });
   if (change.type === "upsert_transcript_segment") {
     const expected = change.segment, actual = project.audio.transcript.find(item => item.id === expected.id);
-    return !!actual && actual.voice_track_id === expected.voice_track_id && actual.text === expected.text
-      && actual.speaker === expected.speaker && actual.alignment.kind === "manual"
-      && sameTranscriptEmphasis(expected.text, actual.emphasis, expected.emphasis)
-      && timeEqual(actual.start, expected.start) && timeEqual(actual.end, expected.end);
+    return !!actual && sameTranscriptAlignmentBasis(actual, expected) && actual.speaker === expected.speaker
+      && sameTranscriptEmphasis(expected.text, actual.emphasis, expected.emphasis);
   }
   const expected = change.cue, actual = project.audio.cues.find(item => item.id === expected.id);
-  return !!actual && actual.label === expected.label && actual.source_segment_id === expected.source_segment_id
-    && actual.evidence === "manual" && timeEqual(actual.at, expected.at);
+  return !!actual && actual.label === expected.label && sameCueTimingBasis(actual, expected);
 }
 export function observeAudioDraft(draft: AudioDraft, project: Project, nextCreationId = crypto.randomUUID()) {
   assertScope(draft, project);
@@ -249,6 +284,17 @@ function validStoredAudioTime(value: unknown): value is RationalTime {
   if (typeof time.num !== "string" || typeof time.den !== "string" || !/^-?\d{1,19}$/.test(time.num) || !/^\d{1,19}$/.test(time.den)) return false;
   return BigInt(time.num) >= 0n && BigInt(time.num) <= 9223372036854775807n && BigInt(time.den) > 0n && BigInt(time.den) <= 9223372036854775807n;
 }
+function validStoredAlignment(alignment: AlignmentEvidence): boolean {
+  if (!alignment || typeof alignment !== "object" || Array.isArray(alignment)) return false;
+  const keys = Object.keys(alignment).sort().join();
+  if (alignment.kind === "manual" || alignment.kind === "unknown") return keys === "kind";
+  if (alignment.kind !== "measured" || keys !== "confidence_millis,engine,kind,source_sha256") return false;
+  return typeof alignment.engine === "string" && !!alignment.engine.trim() && bytes(alignment.engine) <= 256
+    && typeof alignment.source_sha256 === "string" && /^[0-9a-f]{64}$/i.test(alignment.source_sha256)
+    && (alignment.confidence_millis === null || (Number.isInteger(alignment.confidence_millis)
+      && alignment.confidence_millis >= 0 && alignment.confidence_millis <= 1000));
+}
+
 function validateStoredAudioAttempt(attempt: AudioSubmission, group: AudioDraftGroup, creationId: string) {
   const change = attempt.change;
   if (group.kind === "active-voice") {
@@ -275,7 +321,7 @@ function validateStoredAudioAttempt(attempt: AudioSubmission, group: AudioDraftG
       || !validStoredAudioTime(segment.start) || !validStoredAudioTime(segment.end) || !timeBefore(segment.start, segment.end)
       || typeof segment.text !== "string" || !segment.text.trim() || bytes(segment.text) > 8000
       || (segment.speaker !== null && (typeof segment.speaker !== "string" || bytes(segment.speaker) > 256))
-      || segment.alignment?.kind !== "manual") throw new Error("Invalid stored transcript values.");
+      || !validStoredAlignment(segment.alignment)) throw new Error("Invalid stored transcript values.");
     validateTranscriptEmphasis(segment.text, segment.emphasis);
   } else {
     if (change.type !== "upsert_audio_cue" || !change.cue) throw new Error("Invalid stored cue snapshot.");
@@ -283,7 +329,8 @@ function validateStoredAudioAttempt(attempt: AudioSubmission, group: AudioDraftG
     if (cue.id !== (group.kind === "cue" ? group.id : creationId) || !uuid.test(cue.id) || !validStoredAudioTime(cue.at)
       || typeof cue.label !== "string" || !cue.label.trim() || bytes(cue.label) > 512
       || (cue.source_segment_id !== null && (typeof cue.source_segment_id !== "string" || !uuid.test(cue.source_segment_id)))
-      || cue.evidence !== "manual" || attempt.raw.sourceSegmentId !== (cue.source_segment_id ?? ""))
+      || !["manual", "measured", "transcript_aligned", "unknown"].includes(cue.evidence)
+      || attempt.raw.sourceSegmentId !== (cue.source_segment_id ?? ""))
       throw new Error("Invalid stored cue values.");
   }
 }

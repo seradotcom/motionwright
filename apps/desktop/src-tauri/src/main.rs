@@ -5625,15 +5625,6 @@ async fn apply_change(
             request.request_id.trim(),
         )
         .map_err(Value::String)?;
-    let trusted_audio_evidence =
-        motionwright_native::requires_qualified_audio_boundary(&request.change);
-    if trusted_audio_evidence {
-        return Err(Value::String(
-            "Measured audio evidence can only enter through the qualified audio import/alignment boundary."
-                .into(),
-        ));
-    }
-
     let service = state.service.clone();
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
         let current = project_library::open_project(
@@ -5645,6 +5636,14 @@ async fn apply_change(
             generation: request.generation,
             revision: request.revision,
         };
+        if motionwright_native::requires_qualified_audio_boundary(&request.change)
+            && (current.stamp() != expected || !current.retains_qualified_audio_evidence(&request.change))
+        {
+            return Err(
+                "Measured audio evidence can only enter through the qualified audio import/alignment boundary."
+                    .into(),
+            );
+        }
         service
             .apply(
                 request.project_id,

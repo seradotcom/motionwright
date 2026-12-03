@@ -166,6 +166,103 @@ fn whole_alignment_preserves_other_content_and_same_time_manual_marker() {
 }
 
 #[test]
+fn presentation_edits_can_only_retain_the_exact_saved_alignment_basis() {
+    let (mut project, application) = fixture();
+    let transcript = application.segments[0].clone();
+    let aligned = application.cues[0].clone();
+    project
+        .apply_change(&Change::ApplyVoiceAlignment { application })
+        .unwrap();
+
+    let presentation = Change::UpsertTranscriptSegment {
+        segment: TranscriptSegment {
+            speaker: Some("Corrected speaker".into()),
+            ..transcript.clone()
+        },
+    };
+    let renaming = Change::UpsertAudioCue {
+        cue: AudioCue {
+            label: "Corrected cue label".into(),
+            ..aligned.clone()
+        },
+    };
+    assert!(project.retains_qualified_audio_evidence(&presentation));
+    assert!(project.retains_qualified_audio_evidence(&renaming));
+    assert!(
+        !project.retains_qualified_audio_evidence(&Change::AddTranscriptSegment {
+            segment: transcript.clone()
+        })
+    );
+    for revised in [
+        TranscriptSegment {
+            text: "Edited words".into(),
+            ..transcript.clone()
+        },
+        TranscriptSegment {
+            end: seconds(2),
+            ..transcript.clone()
+        },
+        TranscriptSegment {
+            voice_track_id: id(21),
+            ..transcript.clone()
+        },
+        TranscriptSegment {
+            alignment: AlignmentEvidence::Measured {
+                engine: "Another observation".into(),
+                source_sha256: "ab".repeat(32),
+                confidence_millis: None,
+            },
+            ..transcript.clone()
+        },
+    ] {
+        assert!(
+            !project.retains_qualified_audio_evidence(&Change::UpsertTranscriptSegment {
+                segment: revised
+            })
+        );
+    }
+    assert!(
+        !project.retains_qualified_audio_evidence(&Change::UpsertAudioCue {
+            cue: AudioCue {
+                at: seconds(1),
+                ..aligned.clone()
+            },
+        })
+    );
+    project.apply_change(&presentation).unwrap();
+    project.apply_change(&renaming).unwrap();
+    assert_eq!(
+        project
+            .audio
+            .cues
+            .iter()
+            .find(|cue| cue.id == aligned.id)
+            .unwrap()
+            .evidence,
+        CueEvidence::TranscriptAligned
+    );
+    project
+        .apply_change(&Change::UpsertTranscriptSegment {
+            segment: TranscriptSegment {
+                text: "Edited words".into(),
+                alignment: AlignmentEvidence::Unknown,
+                ..transcript
+            },
+        })
+        .unwrap();
+    let invalidated = project
+        .audio
+        .cues
+        .iter()
+        .find(|cue| cue.id == aligned.id)
+        .unwrap();
+    assert_eq!(invalidated.evidence, CueEvidence::Unknown);
+    assert_eq!(invalidated.at, aligned.at);
+    assert_eq!(invalidated.source_segment_id, aligned.source_segment_id);
+    reopens(&project);
+}
+
+#[test]
 fn empty_cue_subset_fractional_times_and_exact_maximum_version_are_supported() {
     for version in [1, MAX_VOICE_ALIGNMENT_TRANSCRIPT_VERSION] {
         let (mut project, mut application) = fixture();

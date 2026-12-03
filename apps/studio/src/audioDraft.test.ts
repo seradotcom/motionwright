@@ -106,13 +106,96 @@ describe("audio draft field preservation (unit; no service or native claim)", ()
     else if (attempt.change.type === "upsert_audio_cue") { expect(attempt.change.cue.at).toEqual({ num: "1", den: "3" }); expect(attempt.change.cue.source_segment_id).toBe(segmentId); }
     else throw new Error("Unexpected unit fixture change");
   });
+  it.each(["unknown", "measured"] as const)("retains %s transcript timing after changing only its speaker", kind => {
+    const p = project();
+    const original = p.audio.transcript[0];
+    if (kind === "measured") original.alignment = {
+      kind, engine: "Fixture observer", source_sha256: p.audio.voice_tracks[0].source_sha256, confidence_millis: 917,
+    };
+    const draft = editAudioField(createAudioDraft(p, segment), "speaker", "Corrected speaker");
+    const attempt = prepareAudioSubmission(draft, p);
+    expect(attempt.change).toMatchObject({segment: {
+      start: original.start, end: original.end, alignment: original.alignment,
+    }});
+    const pending = retainAudioSubmission(draft, attempt);
+    const restored = decodeAudioRecovery(JSON.stringify(recovery(pending)), draft.scope, segment, writer).draft;
+    expect(restored.awaiting).toEqual(attempt);
+    const result = saved(p, attempt);
+    expect(audioSubmissionMatches(result, segment, attempt)).toBe(true);
+    result.audio.transcript[0].alignment = {kind: "manual"};
+    expect(audioSubmissionMatches(result, segment, attempt)).toBe(false);
+  });
+  it("preserves the original spelling and emphasis of unedited audio fields", () => {
+    const p = project(), original = p.audio.transcript[0], existingCue = p.audio.cues[0];
+    original.text = "  Original  ";
+    original.emphasis = [{ start: 2, end: 10, text: "Original" }];
+    original.alignment = { kind: "measured", engine: "Original observer",
+      source_sha256: p.audio.voice_tracks[0].source_sha256, confidence_millis: null };
+    existingCue.label = "  Original cue  ";
+
+    const speaker = editAudioField(createAudioDraft(p, segment), "speaker", "Corrected speaker");
+    expect(prepareAudioSubmission(speaker, p).change).toMatchObject({ segment: {
+      text: original.text, alignment: original.alignment, emphasis: original.emphasis, speaker: "Corrected speaker",
+    } });
+    const timing = createAudioDraft(p, cue);
+    expect(prepareAudioSubmission(timing, p, true).change).toMatchObject({ cue: {
+      label: existingCue.label, at: existingCue.at, evidence: "manual",
+    } });
+  });
+  it("does not convert an UNKNOWN cue to an authored time when relabeling it", () => {
+    const p = project();
+    p.audio.cues[0].evidence = "unknown";
+    const draft = editAudioField(createAudioDraft(p, cue), "label", "Corrected cue label");
+    const attempt = prepareAudioSubmission(draft, p);
+    expect(attempt.change).toMatchObject({cue: {at: p.audio.cues[0].at, evidence: "unknown"}});
+    const pending = retainAudioSubmission(draft, attempt);
+    expect(decodeAudioRecovery(JSON.stringify(recovery(pending)), draft.scope, cue, writer).draft.awaiting).toEqual(attempt);
+  });
+  it("keeps an edited cue point unconfirmed until manual timing is explicit", () => {
+    const p = project();
+    const draft = editAudioField(createAudioDraft(p, cue), "at", "1/2");
+    const at = { num: "1", den: "2" };
+    const original = { id: cueId, source_segment_id: segmentId, at };
+    expect(prepareAudioSubmission(draft, p).change).toMatchObject({ cue: { ...original, evidence: "unknown" } });
+    expect(prepareAudioSubmission(draft, p, true).change).toMatchObject({ cue: { ...original, evidence: "manual" } });
+  });
+  it("accepts unchanged measured basis but requires a fresh review after changing measured words", async () => {
+    const p = project(), original = p.audio.transcript[0];
+    original.alignment = {kind: "measured", engine: "Fixture observer",
+      source_sha256: p.audio.voice_tracks[0].source_sha256, confidence_millis: null};
+    const note = editAudioField(createAudioDraft(p, segment), "speaker", "Corrected speaker");
+    const presentation = prepareAudioSubmission(note,p);
+    const renamed = await applyChange(p,presentation.change);
+    expect(renamed.audio.transcript[0].alignment).toEqual(original.alignment);
+    expect(renamed.audio.cues[0]).toEqual(p.audio.cues[0]);
+
+    await expect(applyChange(p,{type: "upsert_transcript_segment", segment: {
+      ...original,text:"Changed words with an unchanged measurement claim",
+    }})).rejects.toThrow(/qualified alignment/);
+    await expect(applyChange(p,{type: "upsert_audio_cue", cue: {
+      ...p.audio.cues[0],at:{num:"1",den:"2"},
+    }})).rejects.toThrow(/qualified evidence/);
+    const label = prepareAudioSubmission(editAudioField(createAudioDraft(p,cue),"label","New cue label"),p);
+    const relabeled = await applyChange(p,label.change);
+    expect(relabeled.audio.cues[0].evidence).toBe("transcript_aligned");
+
+    const words = editAudioField(createAudioDraft(p, segment), "text", "Changed measured words");
+    const revised = await applyChange(p,prepareAudioSubmission(words,p).change);
+    expect(revised.audio.transcript[0].alignment).toEqual({kind:"unknown"});
+    expect(revised.audio.cues[0]).toEqual({...p.audio.cues[0],evidence:"unknown"});
+    const confirmation = prepareAudioSubmission(createAudioDraft(revised,segment),revised,true);
+    expect(confirmation.change).toMatchObject({segment:{alignment:{kind:"manual"},start:original.start,end:original.end}});
+    expect(prepareAudioSubmission(createAudioDraft(revised,cue),revised,true).change).toMatchObject({
+      cue:{evidence:"manual",at:p.audio.cues[0].at,source_segment_id:segmentId},
+    });
+  });
   it("uses an explicit transcript ID for an anchor migration while preserving the cue clock", () => {
     const p = project(), replacement = { ...p.audio.transcript[0], id: crypto.randomUUID(), text: "Different words" };
     p.audio.transcript.push(replacement);
     const draft = editAudioField(createAudioDraft(p, cue), "sourceSegmentId", replacement.id);
     const attempt = prepareAudioSubmission(draft, p);
     expect(attempt.change).toEqual({ type: "upsert_audio_cue",
-      cue: { ...p.audio.cues[0], source_segment_id: replacement.id, evidence: "manual" } });
+      cue: { ...p.audio.cues[0], source_segment_id: replacement.id, evidence: "unknown" } });
     const moved = structuredClone(p); moved.revision++; moved.audio.transcript.pop();
     expect(() => prepareAudioSubmission(draft, moved)).toThrow(/anchor.*no longer saved/i);
     const peer = structuredClone(p); peer.revision++; peer.audio.cues[0].source_segment_id = null;

@@ -58,7 +58,7 @@ const liveAudioDrafts = new Map<string, AudioLiveDraft>();
 const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 const audioProjectIdentity = (project: Project) => JSON.stringify([project.id, project.generation, project.active_branch]);
 
-function useAudioEditor(project: Project, group: AudioDraftGroup, commit: Commit) {
+function useAudioEditor(project: Project, group: AudioDraftGroup, commit: Commit, offerTimingConfirmation = false) {
   const scope = audioDraftScope(project, group);
   const [initial] = useState(() => {
     const cached = liveAudioDrafts.get(scope);
@@ -136,10 +136,10 @@ function useAudioEditor(project: Project, group: AudioDraftGroup, commit: Commit
   const locked = group.kind === "mix" ? contentLock : !!project.production_design?.narration_take_lock || timingLock
     || ((group.kind === "transcript" || group.kind === "new-transcript") && contentLock);
   function edit(field: string, raw: string) { setError(null); setNotice(null); replace(editAudioField(draftRef.current, field, raw)); }
-  async function save() {
+  async function save(confirmManualTiming = false) {
     if (inFlight.current || locked || blockedRef.current) return;
     let attempt: AudioSubmission;
-    try { attempt = prepareAudioSubmission(draftRef.current, projectRef.current); }
+    try { attempt = prepareAudioSubmission(draftRef.current, projectRef.current, confirmManualTiming); }
     catch (reason) { setError(messageOf(reason)); return; }
     inFlight.current = true; setPending(true); setError(null); setNotice(null);
     replace(retainAudioSubmission(reconcileAudioDraft(draftRef.current, projectRef.current), attempt));
@@ -189,7 +189,14 @@ function useAudioEditor(project: Project, group: AudioDraftGroup, commit: Commit
   }
   let invalid: string | null = null;
   try { if (!draft.awaiting) prepareAudioSubmission(draft, project); } catch (reason) { invalid = messageOf(reason); }
-  return { draft, fields: draft.fields, scope, pending, locked, conflicts, copies, limited, warning, blocked, notice, error, invalid,
+  let canConfirmTiming = false;
+  if (offerTimingConfirmation && !pending && !locked && !blocked && !draft.awaiting) {
+    try {
+      prepareAudioSubmission(draft, project, true);
+      canConfirmTiming = true;
+    } catch { /* Incomplete or conflicting input cannot confirm timing. */ }
+  }
+  return { draft, fields: draft.fields, scope, pending, locked, conflicts, copies, limited, warning, blocked, notice, error, invalid, canConfirmTiming,
     sourceProtected: group.kind !== "mix" && !!project.production_design?.narration_take_lock,
     canSave: !pending && !locked && !blocked && !invalid && !draft.awaiting,
     edit, save, remove, resolve, restore, discardCopy, refresh,
@@ -252,7 +259,7 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek, referencedB
   onSeek: (seconds: number, at?: RationalTime) => void; referencedByCue: boolean;
 }) {
   const group: AudioDraftGroup = { kind: "transcript", id: segment.id, voiceId: segment.voice_track_id };
-  const editor = useAudioEditor(project, group, commit);
+  const editor = useAudioEditor(project, group, commit, segment.alignment.kind !== "manual");
   const fieldId = (field: string) => "audio-transcript-" + segment.id + "-" + field;
   const control = (field: string) => ({ id: fieldId(field), value: editor.fields[field].raw, disabled: editor.sourceProtected,
     "aria-invalid": editor.conflicts.some(conflict => conflict.field === field),
@@ -266,12 +273,15 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek, referencedB
     <span className={"evidence-chip evidence-" + segment.alignment.kind}>{segment.alignment.kind.toUpperCase()}</span>
     <div className="audio-row-actions">
       <button type="button" className="icon-action" title="Seek project timeline to transcript start" aria-label={"Seek to transcript at " + secondsLabel(segment.start)} onClick={() => onSeek(valueOf(segment.start), segment.start)}><LocateFixed size={14}/></button>
-      <button type="button" className="icon-action" title="Save transcript segment as explicit manual alignment" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
+      <button type="button" className="icon-action" title="Save transcript segment" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
       <button type="button" className="icon-action" title="Remove transcript segment"
         disabled={editor.locked || editor.pending || editor.blocked || referencedByCue}
         aria-describedby={referencedByCue ? fieldId("removal-reason") : undefined}
         onClick={() => void editor.remove({ type: "remove_transcript_segment", segment_id: segment.id })}><Trash2 size={14}/></button>
     </div>
+    {segment.alignment.kind !== "manual" && <div style={{ gridColumn: "1 / -1" }}>
+      <button type="button" className="button compact" disabled={!editor.canConfirmTiming} onClick={() => void editor.save(true)}>Save and confirm manual interval</button>
+    </div>}
     {referencedByCue && <p id={fieldId("removal-reason")} className="semantic-footnote" style={{ gridColumn: "1 / -1" }}>
       Move or unlink the cues anchored to this segment before removing it.
     </p>}
@@ -323,7 +333,8 @@ const cueFieldId = (cueId: string, field: string) => "audio-cue-" + cueId + "-" 
 function CueRow({ cue, project, commit, playhead, onSeek }: {
   cue: AudioCue; project: Project; commit: Commit; playhead: number; onSeek: (seconds: number, at?: RationalTime) => void;
 }) {
-  const group: AudioDraftGroup = { kind: "cue", id: cue.id }, editor = useAudioEditor(project, group, commit);
+  const group: AudioDraftGroup = { kind: "cue", id: cue.id };
+  const editor = useAudioEditor(project, group, commit, cue.evidence !== "manual");
   const fieldId = (field: string) => cueFieldId(cue.id, field);
   const current = Math.abs(playhead - valueOf(cue.at)) < 1 / 24;
   return <div className={"audio-cue-row" + (current ? " playback-current" : "")} aria-current={current ? "true" : undefined}
@@ -335,6 +346,8 @@ function CueRow({ cue, project, commit, playhead, onSeek }: {
     <button type="button" className="icon-action" title="Save cue" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
     <button type="button" className="icon-action" title="Remove cue" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_audio_cue", cue_id: cue.id })}><Trash2 size={14}/></button>
     <CueTranscriptAnchor project={project} editor={editor} id={fieldId("sourceSegmentId")} label={"Cue transcript anchor " + cue.id}/>
+    {cue.evidence !== "manual" && <button type="button" className="button compact"
+      disabled={!editor.canConfirmTiming} onClick={() => void editor.save(true)}>Save and confirm manual cue time</button>}
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
   </div>;
 }
@@ -728,7 +741,7 @@ function AudioWorkspaceEditor({
 
           <section className="audio-editor-section audio-transcript-section">
             <header>
-              <div><strong tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong><span>Saving edited timing records manual evidence.</span></div>
+              <div><strong tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong><span>Confirm the interval explicitly to record manual timing.</span></div>
               <span className="mono">{active ? "take:" + active.id.slice(0, 8) : "no-active-take"}</span>
             </header>
             {activeSegments.map(segment => <TranscriptRow

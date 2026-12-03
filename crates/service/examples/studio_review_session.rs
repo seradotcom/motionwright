@@ -633,7 +633,7 @@ impl Session {
             ),
             _ => false,
         };
-        if trusted_audio_evidence {
+        if trusted_audio_evidence && !project.retains_qualified_audio_evidence(&request.change) {
             return Err("Measured audio evidence can only enter through the qualified audio import/alignment boundary.".into());
         }
         let source = match &request.change {

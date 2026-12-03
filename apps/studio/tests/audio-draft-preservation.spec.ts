@@ -92,7 +92,7 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await button(page, "Save mix intent").click(); await revision(page, initial.revision + 1);
   await expect(field(page, "Transcript " + segmentId)).toHaveValue("The revised authored sentence.");
   await expect(field(page, "Cue label " + cueId)).toHaveValue("The director's new cue");
-  await transcriptRow(page, segmentId).getByTitle("Save transcript segment as explicit manual alignment", { exact: true }).click(); await revision(page, initial.revision + 2);
+  await transcriptRow(page, segmentId).getByTitle("Save transcript segment", { exact: true }).click(); await revision(page, initial.revision + 2);
   await expect(field(page, "Cue label " + cueId)).toHaveValue("The director's new cue");
   await cueRow(page, cueId).getByTitle("Save cue", { exact: true }).focus(); const playhead = await page.locator(".timeline-header .timecode").innerText();
   await page.keyboard.press("Space"); await revision(page, initial.revision + 3);
@@ -109,7 +109,7 @@ test("three audio groups retain one another's drafts, rational timing and canoni
 for (const kind of ["mix", "transcript", "cue"] as const) test(`${kind}: a late real reply retains Old → Sent → Old, then the next revision saves that intent`, async ({ page, audio }) => {
   const { service, initial, segmentId, cueId } = audio;
   const input = field(page, kind === "mix" ? "Voice gain dB" : kind === "transcript" ? "Transcript " + segmentId : "Cue label " + cueId);
-  const save = kind === "mix" ? button(page, "Save mix intent") : kind === "transcript" ? transcriptRow(page, segmentId).getByTitle("Save transcript segment as explicit manual alignment", { exact: true }) : cueRow(page, cueId).getByTitle("Save cue", { exact: true });
+  const save = kind === "mix" ? button(page, "Save mix intent") : kind === "transcript" ? transcriptRow(page, segmentId).getByTitle("Save transcript segment", { exact: true }) : cueRow(page, cueId).getByTitle("Save cue", { exact: true });
   const old = await input.inputValue(), sent = kind === "mix" ? "-7" : "The immutable submitted value";
   await input.fill(sent); const gate = holdApply(service, kind === "mix" ? "set_mix_intent" : kind === "transcript" ? "upsert_transcript_segment" : "upsert_audio_cue", "after");
   try {
@@ -118,6 +118,55 @@ for (const kind of ["mix", "transcript", "cue"] as const) test(`${kind}: a late 
     await expect(input).toHaveValue(old); await expect(save).toBeEnabled(); await save.click(); await revision(page, initial.revision + 2);
     await expect(input).toHaveValue(old); const final = await service.project(initial.id); expect(await service.reopen(final.id)).toEqual(final);
   } finally { gate.restore(); }
+});
+
+test("edits unknown transcript and cue metadata without approving timing until explicitly confirmed", async ({page,audio}) => {
+  const {service,initial,segmentId,cueId}=audio;
+  const segment=initial.audio.transcript.find(item=>item.id===segmentId)!;
+  const cue=initial.audio.cues.find(item=>item.id===cueId)!;
+  const unknownTranscript=await service.apply(initial, {type:"upsert_transcript_segment",segment:{...segment,alignment:{kind:"unknown"}}});
+  const unknown=await service.apply(unknownTranscript, {type:"upsert_audio_cue",cue:{...cue,evidence:"unknown"}});
+  await openAudioAfterReload(page);
+  await revision(page,unknown.revision);
+  const transcript=transcriptRow(page,segmentId), cueEditor=cueRow(page,cueId);
+  await field(page,"Speaker "+segmentId).fill("Corrected speaker");
+  await transcript.getByTitle("Save transcript segment",{exact:true}).click();
+  await revision(page,unknown.revision+1);
+  await field(page,"Cue label "+cueId).fill("Corrected cue name");
+  await cueEditor.getByTitle("Save cue",{exact:true}).click();
+  await revision(page,unknown.revision+2);
+  const retained=await service.project(initial.id);
+  expect(retained.audio.transcript.find(item=>item.id===segmentId)).toMatchObject({
+    speaker:"Corrected speaker",start:segment.start,end:segment.end,alignment:{kind:"unknown"},
+  });
+  expect(retained.audio.cues.find(item=>item.id===cueId)).toMatchObject({
+    label:"Corrected cue name",at:cue.at,source_segment_id:segmentId,evidence:"unknown",
+  });
+  expect(await service.reopen(retained.id)).toEqual(retained);
+  await openAudioAfterReload(page);
+  await expect(transcript.getByText("UNKNOWN",{exact:true})).toBeVisible();
+  await expect(cueEditor.getByText("UNKNOWN",{exact:true})).toBeVisible();
+  const revisedAt = { num: "1", den: "2" };
+  await field(page,"Cue time "+cueId).fill("1/2");
+  await cueEditor.getByTitle("Save cue",{exact:true}).click();
+  await revision(page,retained.revision+1);
+  const revised = await service.project(initial.id);
+  expect(revised.audio.cues.find(item=>item.id===cueId)).toMatchObject({
+    at:revisedAt,source_segment_id:segmentId,evidence:"unknown",
+  });
+  await expect(cueEditor.getByText("UNKNOWN",{exact:true})).toBeVisible();
+  await transcript.getByRole("button",{name:"Save and confirm manual interval",exact:true}).click();
+  await revision(page,revised.revision+1);
+  await cueEditor.getByRole("button",{name:"Save and confirm manual cue time",exact:true}).click();
+  await revision(page,revised.revision+2);
+  const confirmed=await service.project(initial.id);
+  expect(confirmed.audio.transcript.find(item=>item.id===segmentId)).toMatchObject({
+    start:segment.start,end:segment.end,alignment:{kind:"manual"},
+  });
+  expect(confirmed.audio.cues.find(item=>item.id===cueId)).toMatchObject({
+    at:revisedAt,source_segment_id:segmentId,evidence:"manual",
+  });
+  expect(await service.reopen(confirmed.id)).toEqual(confirmed);
 });
 
 test("real CAS rejection, reload and per-field conflict choices preserve other input and keyboard focus", async ({ page, audio }, testInfo) => {
