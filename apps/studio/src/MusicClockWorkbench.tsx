@@ -23,7 +23,7 @@ type Props = {
   busy: boolean;
   onClockChange: (clock: MusicClock) => void;
   commit: (change: Change) => Promise<void>;
-  onSeek: (seconds: number) => void;
+  onSeek: (seconds: number, at?: RationalTime) => void;
 };
 
 function readableTime(time: RationalTime): string {
@@ -199,7 +199,7 @@ export default function MusicClockWorkbench({
       <div className="production-button-row">
         <button type="button" className="primary-button" disabled={locked || !proposal || (proposal.anchors_need_acknowledgement && !acknowledge)}
           onClick={()=>void snapCut()}>Apply this scoped musical cut</button>
-        <button type="button" className="secondary-button" disabled={!proposal} onClick={()=>proposal && onSeek(seconds(proposal.target_end))}>
+        <button type="button" className="secondary-button" disabled={!proposal} onClick={()=>proposal && onSeek(seconds(proposal.target_end), proposal.target_end)}>
           Preview cut boundary
         </button>
       </div>

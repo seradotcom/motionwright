@@ -18,7 +18,7 @@ type Props = {
   baseRevision:number;
   busy:boolean;
   commit:(change:Change)=>Promise<void>;
-  onSeek:(seconds:number)=>void;
+  onSeek:(seconds:number,at?:RationalTime)=>void;
 };
 const fmt=(t:RationalTime):string => Number.isFinite(seconds(t))
   ?seconds(t).toFixed(3)+"s":"invalid";
@@ -176,7 +176,7 @@ export default function MusicConformWorkbench({
       </button>
       <button className="secondary-button" type="button" disabled={!review}
         onClick={()=>{const change=review?.scenes.find(item=>item.changed);
-          if(change)onSeek(seconds(change.new_start));}}>
+          if(change)onSeek(seconds(change.new_start),change.new_start);}}>
         <MoveRight size={14} aria-hidden="true"/> Review first changed scene
       </button>
     </div>
