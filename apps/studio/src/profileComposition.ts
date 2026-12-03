@@ -71,6 +71,7 @@ export async function reflowSceneForProfile(project: Project, scene: Scene, prof
   const replan = profile.framing_strategy === "replan";
   const resized = replan && (profile.width !== 1920 || profile.height !== 1080);
   const wrappedOverrides = new Map<string,{copy:string;layout:string|undefined;headline:boolean}>();
+  const inheritedLayoutCopy = new Set<string>();
   const hero = replan ? project.production_design?.heroes.find(value => value.scene_id === scene.id) : undefined;
   if (hero) {
     const config = structuredClone(hero.config), selected = new Set<string>();
@@ -80,7 +81,7 @@ export async function reflowSceneForProfile(project: Project, scene: Scene, prof
       else if (Object.hasOwn(profile.text_overrides,id)) {
         config[role]=profile.text_overrides[id];
         selected.add(id);
-      }
+      } else if (resized) inheritedLayoutCopy.add(id);
     }
     if (resized || selected.size) {
       const incoming = await realizeVersionedProductHero(hero.id, config, profile.width, profile.height, hero.component_version);
@@ -143,14 +144,25 @@ export async function reflowSceneForProfile(project: Project, scene: Scene, prof
     } else if (node.kind === "text" && Object.hasOwn(profile.text_overrides,node.id)) {
       node.text = profile.text_overrides[node.id];
     }
-    const runs = profile.text_run_overrides?.[node.id];
-    if (runs?.length && wrapped && node.text?.includes("\n"))
-      throw new Error("Delivery inline formatting requires one output line; shorten the local wording or use base formatting.");
-    if (runs !== undefined) node.style.text_runs = structuredClone(runs);
+    const localRuns = profile.text_run_overrides?.[node.id];
+    const runs = localRuns ?? node.style.text_runs;
+    const layoutCopy = (wrapped || inheritedLayoutCopy.has(node.id)) && runs?.length ? node.text : null;
+    if (layoutCopy !== null && layoutCopy.replaceAll("\n", " ") !== runs?.map(run => run.text).join(""))
+      throw new Error("Delivery wrapping changed the exact formatted wording.");
+    if (runs !== undefined && (localRuns !== undefined || layoutCopy !== null)) {
+      // Reflow replaces whole ASCII spaces with line breaks. The saved run
+      // boundaries stay at the same character offsets in this derived copy.
+      let offset = 0;
+      node.style.text_runs = runs.map(run => {
+        const start = offset;
+        offset += run.text.length;
+        return { ...run, text: layoutCopy?.slice(start, offset) ?? run.text };
+      });
+    }
     const retained=protectedDeliveryText(project,scene,node.id);
     if(retained && node.text!==retained.value)throw new Error(retained.reason+": "+node.name);
     if (scene.renderer === "motion-canvas" && node.style.text_runs?.length) {
-      const issue = canvasInlineTextIssue(node.kind, node.text, node.style.text_runs);
+      const issue = canvasInlineTextIssue(node.kind, node.text, node.style.text_runs, layoutCopy !== null);
       if (issue) throw new Error(issue + " " + node.name);
     }
   }

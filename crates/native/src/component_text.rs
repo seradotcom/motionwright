@@ -22,18 +22,10 @@ pub(crate) fn fixed_component_text(
             "Component text requires an unparented source object",
         ));
     }
-    let copy = runs.iter().map(|run| run.text.as_str()).collect::<String>();
-    let lines = copy.split('\n').collect::<Vec<_>>();
-    if runs.len() > 1 && lines.len() > 1 {
-        return Err(Error::new(
-            ErrorCode::Unsupported,
-            "Component inline formatting requires one output line",
-        ));
-    }
+    let lines = lines_from_runs(runs);
     if lines.len() > 8
-        || lines
-            .iter()
-            .any(|line| line.is_empty() || line.contains('\r'))
+        || lines.iter().any(Vec::is_empty)
+        || runs.iter().any(|run| run.text.contains('\r'))
     {
         return Err(Error::new(
             ErrorCode::Unsupported,
@@ -61,7 +53,7 @@ pub(crate) fn fixed_component_text(
     }
     emit_fixed_text(
         &mapped,
-        &lines,
+        lines,
         FixedTextBox {
             width,
             height,
@@ -120,7 +112,7 @@ pub(crate) fn fixed_canvas_text(
     }
     // Empty authored lines consume advance without creating an empty TextRun.
     // Preserve their indices so source-to-leaf identity is deterministic.
-    let lines = source.text.split('\n').collect::<Vec<_>>();
+    let lines = lines_from_runs(runs);
     let leaf_count = lines.iter().filter(|line| !line.is_empty()).count();
     if leaf_count == 0 {
         return Err(Error::new(
@@ -183,7 +175,7 @@ pub(crate) fn fixed_canvas_text(
     let leaf_height = nominal_leaf_height;
     emit_fixed_text(
         &mapped,
-        &lines,
+        lines,
         FixedTextBox {
             width,
             height,
@@ -194,15 +186,36 @@ pub(crate) fn fixed_canvas_text(
     )
 }
 
+fn lines_from_runs(runs: &[TextRun]) -> Vec<Vec<TextRun>> {
+    let mut lines = Vec::new();
+    let mut line = Vec::new();
+    for run in runs {
+        for (index, part) in run.text.split('\n').enumerate() {
+            if index > 0 {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !part.is_empty() {
+                line.push(TextRun {
+                    text: part.into(),
+                    weight: run.weight,
+                    color: run.color.clone(),
+                    emphasis: run.emphasis,
+                });
+            }
+        }
+    }
+    lines.push(line);
+    lines
+}
+
 fn emit_fixed_text(
     mapped: &Subject,
-    lines: &[&str],
+    lines: Vec<Vec<TextRun>>,
     text_box: FixedTextBox,
     flavor: FixedTextFlavor,
 ) -> Result<(Vec<Subject>, Vec<VisualConstraint>)> {
     let component = matches!(flavor, FixedTextFlavor::Component);
     let SubjectContent::Text {
-        runs,
         style,
         direction,
         language,
@@ -214,12 +227,6 @@ fn emit_fixed_text(
             "Fixed text emitter received non-text content",
         ));
     };
-    let Some(source) = runs.first() else {
-        return Err(Error::new(
-            ErrorCode::InvalidArgument,
-            "Fixed text emitter requires projected text",
-        ));
-    };
     let leaf_count = lines.iter().filter(|line| !line.is_empty()).count();
     let mut subjects = Vec::with_capacity(1 + leaf_count);
     let mut constraints = Vec::with_capacity(3 * leaf_count);
@@ -229,7 +236,7 @@ fn emit_fixed_text(
         container.role = "component-text-container".into();
     }
     subjects.push(container);
-    for (index, line) in lines.iter().copied().enumerate() {
+    for (index, line) in lines.into_iter().enumerate() {
         if line.is_empty() {
             continue;
         }
@@ -245,16 +252,7 @@ fn emit_fixed_text(
             parent: Some(mapped.id.clone()),
             layer: mapped.layer.clone(),
             content: SubjectContent::Text {
-                runs: if lines.len() == 1 {
-                    runs.clone()
-                } else {
-                    vec![TextRun {
-                        text: line.into(),
-                        weight: source.weight,
-                        color: source.color.clone(),
-                        emphasis: source.emphasis,
-                    }]
-                },
+                runs: line,
                 style: style.clone(),
                 line_height: None,
                 direction: *direction,

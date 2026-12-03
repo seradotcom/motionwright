@@ -9,11 +9,29 @@ import { canvasInlineTextIssue } from "./canvasInlineText";
 import { resolveCanvasRelations, type FollowClock } from "./canvasFollow";
 function safePaint(value: string | null, fallback: string): string { return value && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : fallback; }
 
+function inlineLines(runs: CanvasTextRun[]): CanvasTextRun[][] {
+  const lines: CanvasTextRun[][] = [];
+  let line: CanvasTextRun[] = [];
+  for (const run of runs) {
+    run.text.split("\n").forEach((text, index) => {
+      if (index > 0) { lines.push(line); line = []; }
+      if (text) line.push({ ...run, text });
+    });
+  }
+  return [...lines, line];
+}
+
+function inlineLine(runs: CanvasTextRun[]) {
+  return runs.map((run, index) =>
+    <tspan key={index} fontWeight={run.weight ?? undefined} fill={run.color ?? undefined}>{run.text}</tspan>);
+}
+
 /** A DOM/SVG editorial study. Raster/native evidence is shown by the existing native frame stage. */
-export default function CompositionStudy({ nodes, width=1920, height=1080, time, exactTime, background, label, ink=null, textOverrides, textRunOverrides, imageSources, camera, relationClock }: {
+export default function CompositionStudy({ nodes, width=1920, height=1080, time, exactTime, background, label, ink=null, textOverrides, textRunOverrides, responsiveTextLayout=false, imageSources, camera, relationClock }: {
   nodes: CanvasNode[]; width?:number; height?:number; time:number; exactTime?:RationalTime|null; background:string; label:string; ink?:string|null;
   textOverrides?: Readonly<Record<string,string>>;
   textRunOverrides?: Readonly<Record<string, CanvasTextRun[]>>;
+  responsiveTextLayout?: boolean;
   camera?: CameraState; relationClock?: FollowClock;
   imageSources?: Readonly<Record<string,{url:string;sha256:string}>>;
 }) {
@@ -32,7 +50,7 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
   const inlineIssue = nodes.find(node => {
     const runs = runsFor(node);
     return runs?.length && canvasInlineTextIssue(
-      node.kind, Object.hasOwn(textOverrides ?? {}, node.id) ? textOverrides![node.id] : node.text, runs,
+      node.kind, Object.hasOwn(textOverrides ?? {}, node.id) ? textOverrides![node.id] : node.text, runs, responsiveTextLayout,
     );
   });
   if (inlineIssue) return <p className="production-error" role="alert">
@@ -63,6 +81,8 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
       const fromProfile = Object.prototype.hasOwnProperty.call(textOverrides ?? {}, node.id);
       const textValue = fromProfile ? textOverrides![node.id] : node.text ?? "";
       const runs = runsFor(node);
+      const styledLines = runs?.length && textValue.includes("\n") ? inlineLines(runs) : null;
+      const advance = size * (node.style.line_height ?? 1.12);
       const rotation = `rotate(${t.rotation_deg} ${t.x+t.width/2} ${t.y+t.height/2})`;
       const clipParent = staticNativeGroupAncestors(node, {nodes})?.find(parent => parent.kind === "clip_group");
       const clipId = clipParent ? clipIds.get(clipParent.id) : undefined;
@@ -80,9 +100,10 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
         : node.kind === "text" ? <text data-authored-width={t.width} data-text-origin={fromProfile ? "profile" : "source"} x={t.x} y={t.y+size*.88} fill={node.style.fill == null ? safePaint(ink, "#F2F4F3") : safePaint(node.style.fill, "#F2F4F3")}
           fontFamily={node.style.font_family === "IBM Plex Mono" ? '"IBM Plex Mono", ui-monospace, monospace' : '"Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif'} fontSize={size} fontWeight={node.style.font_weight ?? 400}
           xmlSpace={runs?.length ? "preserve" : undefined}>
-          {runs?.length ? runs.map((run, index) =>
-            <tspan key={index} fontWeight={run.weight ?? undefined} fill={run.color ?? undefined}>{run.text}</tspan>)
-            : textValue.split("\n").map((line,i) => <tspan key={i} x={t.x} dy={i===0?0:size*(node.style.line_height ?? 1.12)}>{line}</tspan>)}
+          {runs?.length
+            ? styledLines?.map((line, index) => <tspan key={index} x={t.x} dy={index === 0 ? 0 : advance}>{inlineLine(line)}</tspan>)
+              ?? inlineLine(runs)
+            : textValue.split("\n").map((line,i) => <tspan key={i} x={t.x} dy={i===0?0:advance}>{line}</tspan>)}
         </text> : node.kind === "circle" ? <ellipse cx={t.x+t.width/2} cy={t.y+t.height/2} rx={t.width/2} ry={t.height/2} fill={safePaint(node.style.fill, "none")} stroke={safePaint(node.style.stroke, "none")} strokeWidth={node.style.stroke_width}/>
           : ["shape","rectangle"].includes(node.kind) ? <rect x={t.x} y={t.y} width={t.width} height={t.height} fill={safePaint(node.style.fill, "none")} stroke={safePaint(node.style.stroke, "none")} strokeWidth={node.style.stroke_width}/>
           : null}
