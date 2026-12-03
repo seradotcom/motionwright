@@ -51,7 +51,7 @@ describe("portable import continuity and readonly reconciliation", () => {
     expect(read).toHaveBeenCalledWith("recover_project_bundle_import",
       { request: { project_id: projectId, fingerprint: plan.fingerprint } });
     const recover = vi.fn(async () => committed);
-    expect(await recoverRetainedBundleImport(copy, recover, storage)).toEqual(committed);
+    expect(await recoverRetainedBundleImport(copy, recover, storage)).toEqual({ ...committed, inspectedRevision: plan.revision });
     expect(recover).toHaveBeenCalledWith("recover_project_bundle_import",
       { request: { project_id: projectId, fingerprint: plan.fingerprint } });
     expect(storage.getItem(copy.key)).toBe(copy.raw);

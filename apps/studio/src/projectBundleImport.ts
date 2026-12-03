@@ -1,15 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
-import { canonicalRevision, projectionUuid } from "./projectMutation";
+import { canonicalRevision, compareDecimalRevision, projectionUuid } from "./projectMutation";
 import type { PortableBundlePlan, Project } from "./types";
 
 export const BUNDLE_IMPORT_PREFIX = "motionwright.bundle-import-continuity/1/";
 type StorageView = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 type Invoke = (command: string, args: Record<string, unknown>) => Promise<unknown>;
-export interface BundleImportCommit {
+interface RecoveredBundleImport {
   operation_id: string;
   project_id: string;
   generation: string;
   fingerprint: string;
+  inspectedRevision: string;
 }
 interface RetainedBundleImport {
   schema: "motionwright.bundle-import-continuity/1";
@@ -128,7 +129,7 @@ async function recoveryInvoke(command: string, args: Record<string, unknown>): P
  * request a grant, replay an import, or replace a current project document. */
 export async function recoverRetainedBundleImport(
   copy: BundleImportCopy, call: Invoke = recoveryInvoke, storage: StorageView = storageView(),
-): Promise<BundleImportCommit | null> {
+): Promise<RecoveredBundleImport | null> {
   const value = currentCopy(copy, storage);
   const result = await call("recover_project_bundle_import", {
     request: { project_id: value.plan.project_id, fingerprint: value.plan.fingerprint },
@@ -141,7 +142,19 @@ export async function recoverRetainedBundleImport(
     || result.fingerprint !== value.plan.fingerprint) {
     throw new Error("The original import binding is inconsistent. Its continuity copy was preserved.");
   }
-  return result as unknown as BundleImportCommit;
+  return {
+    operation_id: result.operation_id,
+    project_id: result.project_id,
+    generation: result.generation,
+    fingerprint: result.fingerprint,
+    inspectedRevision: value.plan.revision,
+  };
+}
+
+export function assertPortableImportRevision(openedRevision: string, inspectedRevision: string): void {
+  if (compareDecimalRevision(openedRevision, inspectedRevision) < 0) {
+    throw new Error("The saved project revision predates the original import. Your retained copy is still available.");
+  }
 }
 /** Explicit removal only; canonical projects, CAS and commit markers remain. */
 export function discardBundleImportCopy(copy: BundleImportCopy, storage: StorageView = storageView()): void {

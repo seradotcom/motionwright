@@ -1,6 +1,6 @@
 import {
   BUNDLE_IMPORT_PREFIX, readBundleImports, importBundleWithRetainedPlan,
-  recoverRetainedBundleImport, discardBundleImportCopy, type BundleImportCopy,
+  recoverRetainedBundleImport, discardBundleImportCopy, assertPortableImportRevision, type BundleImportCopy,
 } from "./projectBundleImport";
 import CommandPalette, { type EditorCommand } from "./CommandPalette";
 import AudioReviewTransport from "./AudioReviewTransport";
@@ -3938,6 +3938,7 @@ export default function App() {
           if (current.kind !== "full" || current.boot.project.generation !== observed.project.generation) {
             throw new Error("The imported project changed or needs the saved-page view. Check its original import result in the library.");
           }
+          assertPortableImportRevision(String(current.boot.project.revision), String(observed.project.revision));
           return current.boot.project;
         }, value => publishOpenedProject(value, nativeSdk), setBusy,
         { source, current: () => projectViewRevision(viewRef.current) });
@@ -3955,8 +3956,13 @@ export default function App() {
         source, current: () => projectViewRevision(viewRef.current), requestedProjectId: committed.project_id,
         load: async () => {
           const current = await openSavedProjectView(committed.project_id);
-          const generation = current.kind === "full" ? current.boot.project.generation : current.head.identity.generation;
-          if (generation !== committed.generation) throw new Error("The saved project no longer belongs to the original import generation.");
+          const identity = current.kind === "full"
+            ? { generation: current.boot.project.generation, revision: String(current.boot.project.revision) }
+            : current.head.identity;
+          if (identity.generation !== committed.generation) {
+            throw new Error("The saved project no longer belongs to the original import generation.");
+          }
+          assertPortableImportRevision(identity.revision, committed.inspectedRevision);
           return current;
         },
         view: projectViewRevision, publish: publishOpenedView, pending: setBusy,
