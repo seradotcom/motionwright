@@ -545,6 +545,15 @@ test("real pagination preserves all identities and library keyboard focus surviv
     expect(opens.map(request => request.args?.request?.project_id)).toEqual([next.id]);
     const readCommands = new Set(["list_projects", "bootstrap", "project_projection_head", "open_project"]);
     expect(paletteRequests.filter(request => !readCommands.has(request.command))).toEqual([]);
+    const activeProject = header.getByRole("heading", { level: 1, name: next.title, exact: true });
+    const currentTitle = (await activeProject.getAttribute("aria-label"))!;
+    const openedProjects = calls(service, "open_project").length;
+    await commandButton.press("Enter");
+    await commandSearch.fill(currentTitle);
+    await expect(optionFor(currentTitle)).toHaveAttribute("aria-selected", "true");
+    await commandSearch.press("Enter");
+    await expect(activeProject).toBeFocused();
+    expect(calls(service, "open_project")).toHaveLength(openedProjects);
   } finally {
     finishEarlierQuery();
     service.invoke = originalInvoke;
