@@ -32,6 +32,36 @@ test(platform+" reviewed package, lost acknowledgement, reopen, original read an
   expect(calls.filter(row=>row.command==="read_original_runtime_profile")).toHaveLength(1);
 });
 }
+test("an exact original is visible and remains selectable when its inventory fails", async ({page}) => {
+  await page.goto("/tests/fixtures/runtime-profiles.html?platform=macos-aarch64");
+  const panel = page.getByRole("region", {name: "Offline runtime profiles"});
+  const choose = panel.getByRole("button", {name: "Choose offline runtime package"});
+  const read = panel.getByRole("button", {name: "Read original runtime outcome"});
+  await choose.click();
+  await page.evaluate(() => window.__runtimeProfileFixture.loseNext());
+  await panel.getByRole("button", {name: "Install reviewed local copy"}).click();
+  await expect(panel.getByRole("alert")).toContainText("acknowledgement lost");
+  await page.evaluate(() => sessionStorage.setItem("runtime-fixture-inventory-unavailable", "true"));
+  await page.reload();
+  await expect(panel.getByRole("alert")).toContainText("inventory unavailable");
+  await read.click();
+  await expect(panel.getByText("Installed · original files verified", {exact: true})).toBeVisible();
+  await expect(panel.getByRole("button", {name: "Roll back and keep files"})).toBeDisabled();
+  await expect(choose).toBeDisabled();
+
+  await page.reload();
+  await expect(panel.getByRole("alert")).toContainText("inventory unavailable");
+  await expect(panel.getByText("Installed · original files verified", {exact: true})).toHaveCount(0);
+  await read.click();
+  await expect(panel.getByText("Installed · original files verified", {exact: true})).toBeVisible();
+  const calls = await page.evaluate(() => window.__runtimeProfileFixture.calls());
+  expect(calls.filter(row => row.command === "read_original_runtime_profile").map(row => row.request.install_id))
+    .toEqual(["aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa", "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"]);
+  expect(calls.filter(row => row.command === "issue_effect_grant")).toHaveLength(1);
+  expect(calls.filter(row => row.command === "install_runtime_profile")).toHaveLength(1);
+  expect(calls.filter(row => row.command === "rollback_runtime_profile")).toHaveLength(0);
+});
+
 test("an original installed profile remains readable with damaged browser history", async ({page}) => {
   await page.goto("/tests/fixtures/runtime-profiles.html?platform=macos-aarch64");
   const panel = page.getByRole("region", {name: "Offline runtime profiles"});
