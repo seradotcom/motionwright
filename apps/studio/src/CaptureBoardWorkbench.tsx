@@ -1,6 +1,6 @@
 import { ChevronRight, FolderOpen, Maximize2 } from "lucide-react";
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
-import type {Change,CanvasNode,Project,Scene,DeliverableProfile} from "./types";
+import type {Change,CanvasNode,Project,Scene,DeliverableProfile,RationalTime} from "./types";
 import type {CaptureBoardMode,CaptureBoardRaw,CaptureBoardRawEntry,CaptureBoardRole} from "./captureBoard";
 import {applyCaptureBoardChange,captureBoardFromRaw,defaultCaptureBoardRaw,realizeCaptureBoard} from "./captureBoard";
 import {workbenchScope,workbenchHasWork} from "./creativeWorkbenchDraft";
@@ -14,7 +14,7 @@ type Props={project:Project;scene:Scene|null;displayProfile:DeliverableProfile|n
   busy:boolean;playhead:number;onSeek:(time:number)=>void;onOpenRender:()=>void;preferredMode?:CaptureBoardMode;
   onOpenCaptures?:()=>void;restoreLauncher?:boolean;onRestored?:()=>void};
 
-export type SourceBoardOrigin={scope:string;sceneId:string|null;sceneTime:number;profileId:string|null;playhead?:number};
+export type SourceBoardOrigin={scope:string;sceneId:string|null;sceneTime:number;profileId:string|null;playhead?:number;exactTime?:RationalTime|null};
 const studyId="00000000-0000-4000-8000-000000000005";
 export default function CaptureBoardWorkbench(props:Props){
   return <BoardEditor key={workbenchScope(props.project,{kind:"capture_board",sceneId:props.scene?.id??null})} {...props}/>;

@@ -48,6 +48,45 @@ test("the design preview follows elapsed time when a playback update is delayed"
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
 });
 
+test("stepping from a cue rounded onto a scene boundary visits the exact cut", async ({ page }) => {
+  const denominator = 2n ** 55n;
+  const cues = [-1n, 0n, 1n].map((offset, index) => ({
+    id: "00000000-0000-4000-8000-00000000000" + (index + 1),
+    label: ["Before scene cut", "At scene cut", "After scene cut"][index],
+    at: offset === 0n ? { num: "7", den: "1" }
+      : { num: (7n * denominator + offset).toString(), den: denominator.toString() },
+    source_segment_id: null, evidence: "manual",
+  }));
+  expect(cues.map(cue => Number(cue.at.num) / Number(cue.at.den))).toEqual([7, 7, 7]);
+  await page.route("**/src/fixture.ts*", async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    await route.fulfill({ response, body: body + "\nfixtureProject.audio.cues = " + JSON.stringify(cues)
+      + ";\nfixtureBootstrap.project = structuredClone(fixtureProject);\n" });
+  });
+  await page.goto("/");
+  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const activeScene = page.locator(".tree-row.selected .tree-name");
+  const revision = page.locator(".command-bar .revision-chip");
+  const originalRevision = await revision.innerText();
+  const program = page.getByRole("region", { name: "Program preview", exact: true });
+  const programScene = program.locator(".preview-stage .frame-meta span").first();
+  const cue = (label: string) => page.getByRole("button", { name: "Cue: " + label, exact: true });
+
+  await cue("At scene cut").press("Enter");
+  await expect(activeScene).toHaveText("Pixels are brittle");
+  await cue("Before scene cut").press("Enter");
+  await expect(activeScene).toHaveText("Reasoning is solved");
+  await expect(programScene).toHaveText("Reasoning is solved");
+  await expect(clock).toHaveText("00:06:29");
+  await program.getByRole("button", { name: "Step forward one frame", exact: true }).press("Enter");
+  await expect(activeScene).toHaveText("Pixels are brittle");
+  await expect(clock).toHaveText("00:07:00");
+  await cue("After scene cut").press("Enter");
+  await expect(activeScene).toHaveText("Pixels are brittle");
+  await expect(revision).toHaveText(originalRevision);
+});
+
 test("the timeline and canvas use the selected delivery profile's frame duration", async ({ page }, info) => {
   await page.goto("/");
   const timecode = page.locator(".timeline-header .timecode");

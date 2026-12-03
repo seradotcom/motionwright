@@ -13,11 +13,11 @@ import { assertPortableExportReceipt, inspectPortableMaterials } from "./portabl
 import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
-import { resolveTimelineSelection, timelineSelectionScope, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest } from "./timelineSelection";
+import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest } from "./timelineSelection";
 import Timeline, { EditorPlaybackControls, type TimelineReviewNavigation } from "./Timeline";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
-import { projectTimelineDuration, sceneAtTimelineTime } from "./timelineNavigation";
+import { projectTimelineDuration, projectTimelineEnd, sceneAtTimelineTime, stepTimelineFrame } from "./timelineNavigation";
 import HyperframesSourceWorkbench from "./HyperframesSourceWorkbench";
 import type { NativeSourceSaveRequest } from "./NativeSourceWorkbench";
 import { graphReviewAnchor, graphSame, type SemanticGraphChange } from "./semanticGraph";
@@ -182,7 +182,6 @@ import {
   DEFAULT_EDITOR_RATE,
   formatEditorTimecode as formatTime,
   rulerTime,
-  stepEditorialFrame,
   supportsDropFrame,
   timebaseLabel,
   validEditorRate,
@@ -216,7 +215,7 @@ type Workspace =
   | "Deliver";
 
 type Theme = "dark" | "light";
-type EditorialPosition = { sceneId: string | null; playhead: number; canvasNodeId: string | null };
+type EditorialPosition = { sceneId: string | null; playhead: number; canvasNodeId: string | null; exactTime: RationalTime | null };
 type SavedPagesEditorOrigin = EditorialPosition & {
   projectId: string; generation: string; scope: string; profileId: string | null; mode: TimecodeMode;
 };
@@ -242,7 +241,7 @@ function readEditorTimebase(project: Project, scope: string): EditorTimebase | n
 }
 
 function readEditorialPosition(project: Project, scope: string): EditorialPosition {
-  const fallback = { sceneId: project.scenes[0]?.id ?? null, playhead: 0, canvasNodeId: null };
+  const fallback = { sceneId: project.scenes[0]?.id ?? null, playhead: 0, canvasNodeId: null, exactTime: null };
   try {
     const raw = window.localStorage.getItem(EDITORIAL_POSITION_PREFIX + scope);
     if (raw === null) return fallback;
@@ -251,10 +250,21 @@ function readEditorialPosition(project: Project, scope: string): EditorialPositi
         !Number.isFinite(saved.playhead) || saved.playhead < 0) return fallback;
     const scene = project.scenes.find(scene => scene.id === saved.sceneId);
     if (!scene) return fallback;
+    const playhead = Math.min(saved.playhead, projectTimelineDuration(project));
+    let at = readSavedTimelineTime(saved.exactTime);
+    if (saved.exactTime === undefined) {
+      try {
+        const selection = window.localStorage.getItem(timelineSelectionStorageKey(scope));
+        at = readSavedTimelineSelection(selection, project, playhead)?.exactTime ?? null;
+      } catch {
+        // A malformed selection preference does not invalidate the editorial position.
+      }
+    }
     return {
       sceneId: scene.id,
-      playhead: Math.min(saved.playhead, projectTimelineDuration(project)),
+      playhead,
       canvasNodeId: scene.nodes.find(node => node.id === saved.canvasNodeId)?.id ?? null,
+      exactTime: at && seconds(at) === playhead ? at : null,
     };
   } catch {
     return fallback;
@@ -449,6 +459,7 @@ export function PreviewSurface({
   scene,
   project,
   playhead,
+  exactPlayhead,
   playheadMediaClock,
   rate,
   mode,
@@ -483,6 +494,7 @@ export function PreviewSurface({
   scene: Scene | null;
   project: Project;
   playhead: number;
+  exactPlayhead?: RationalTime | null;
   playheadMediaClock?: symbol | null;
   rate: RationalTime;
   mode: TimecodeMode;
@@ -523,7 +535,7 @@ export function PreviewSurface({
     target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     onNativeSourcesRestored?.();
   }, [restoringNativeSources, onNativeSourcesRestored]);
-  const pictureScene = sceneAtTimelineTime(project, playhead);
+  const pictureScene = sceneAtTimelineTime(project, playhead, undefined, exactPlayhead);
   const receipt = resolveSceneRenderReceipt(project, scene, profile, renderEvidence);
   const nativeFrame = nativeFrameAtPlayhead(project, scene, profile, renderEvidence, playhead);
   const nativeAv = programMasterAtPlayhead(project, scene, profile, renderEvidence, avEvidence, playhead);
@@ -782,7 +794,7 @@ export function PreviewSurface({
           onClick={() => selectPreviewSource(showingWindow ? "design" : "window")}>
           {showingWindow ? "Show design" : "Show window frames"}
         </button>}
-        {!editorialPlayback && <div className="timecode">{formatTime(playhead, rate, mode)}</div>}
+        {!editorialPlayback && <div className="timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>}
         {onWindowEditors && <details style={{ flex: "1 1 100%", minWidth: 0, paddingBottom: 6 }}>
           <summary>Native window preview</summary>
           <div role="region" aria-label="Native window controls" style={{ display: "grid", gap: 6, minWidth: 0, overflowWrap: "anywhere", paddingTop: 7 }}>
@@ -936,7 +948,7 @@ export function PreviewSurface({
       </div>
       <footer className="preview-footer">
         {editorialPlayback && <div className="program-playback">
-          <div className="timecode" role="timer" aria-label="Program timecode">{formatTime(playhead, rate, mode)}</div>
+          <div className="timecode" role="timer" aria-label="Program timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>
           <EditorPlaybackControls playing={editorialPlaying} {...editorialPlayback} inProgram />
         </div>}
         <span>{profile ? "Profile " + profile.width + " × " + profile.height : "No output profile selected"}</span>
@@ -2472,15 +2484,18 @@ export default function App() {
   const paletteDestination = useRef<"workspace" | "project-search" | "timeline-seek" | null>(null);
   const [appearanceRequest, setAppearanceRequest] = useState<{ origin: HTMLElement | null } | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
-  const [{ seconds: playhead, mediaClock: playheadMediaClock, scrubPreview }, setPlayheadPosition] =
-    useState<{ seconds: number; mediaClock: symbol | null; scrubPreview: boolean }>({
-      seconds: 0, mediaClock: null, scrubPreview: false,
+  const [{ seconds: playhead, at: exactPlayhead, mediaClock: playheadMediaClock, scrubPreview }, setPlayheadPosition] =
+    useState<{ seconds: number; at: RationalTime | null; mediaClock: symbol | null; scrubPreview: boolean }>({
+      seconds: 0, at: null, mediaClock: null, scrubPreview: false,
     });
-  const setPlayhead = useCallback((value: number | ((seconds: number) => number)) => {
+  const setPlayhead = useCallback((value: number | ((seconds: number) => number), exact?: RationalTime | null) => {
     setPlayheadPosition(previous => {
-      const seconds = typeof value === "function" ? value(previous.seconds) : value;
-      return seconds === previous.seconds && previous.mediaClock === null && !previous.scrubPreview
-        ? previous : { seconds, mediaClock: null, scrubPreview: false };
+      const time = typeof value === "function" ? value(previous.seconds) : value;
+      const at = exact === undefined && time === previous.seconds ? previous.at
+        : exact && seconds(exact) === time ? exact : null;
+      return time === previous.seconds && at?.num === previous.at?.num && at?.den === previous.at?.den
+        && previous.mediaClock === null && !previous.scrubPreview
+        ? previous : { seconds: time, at, mediaClock: null, scrubPreview: false };
     });
   }, []);
   const [playing, setPlaying] = useState(false);
@@ -2773,10 +2788,10 @@ export default function App() {
   const restoreEditorialPosition = useCallback((next: Project, keepCurrentTimebase: boolean) => {
     const scope = timelineSelectionScope(next);
     const position = desktopBridge ? readEditorialPosition(next, scope)
-      : { sceneId: next.scenes[0]?.id ?? null, playhead: 0, canvasNodeId: null };
+      : { sceneId: next.scenes[0]?.id ?? null, playhead: 0, canvasNodeId: null, exactTime: null };
     lastEditorialPosition.current = { scope, ...position };
     setSelectedSceneId(position.sceneId);
-    setPlayhead(position.playhead);
+    setPlayhead(position.playhead, position.exactTime);
     const scene = next.scenes.find(scene => scene.id === position.sceneId);
     setCanvasSelection(scene && position.canvasNodeId
       ? { scope: scopedDraftScope(next, scene), nodeId: position.canvasNodeId } : null);
@@ -2894,14 +2909,15 @@ export default function App() {
         if (!savedScene) {
           const current = next.boot.project;
           if (!editorOrigin || editorOrigin.scope !== timelineSelectionScope(current)) return;
-          const duration = projectTimelineDuration(current);
-          const at = Math.min(editorOrigin.playhead, duration);
+          const end = projectTimelineEnd(current);
+          const at = Math.min(editorOrigin.playhead, end.value);
+          const exactTime = at === editorOrigin.playhead ? editorOrigin.exactTime : null;
           const scene = current.scenes.find(scene => scene.id === editorOrigin.sceneId)
-            ?? sceneAtTimelineTime(current, at, duration);
+            ?? sceneAtTimelineTime(current, at, end, exactTime);
           const nodeId = scene?.nodes.find(node => node.id === editorOrigin.canvasNodeId)?.id ?? null;
           setSelectedSceneId(scene?.id ?? null);
           setCanvasSelection(scene && nodeId ? { scope: scopedDraftScope(current, scene), nodeId } : null);
-          setPlayhead(at);
+          setPlayhead(at, exactTime);
           const profile = current.deliverables.find(profile => profile.id === editorOrigin.profileId);
           if (profile) {
             setTimebaseProfileId(profile.id);
@@ -2909,14 +2925,14 @@ export default function App() {
           }
           lastEditorialPosition.current = {
             scope: editorOrigin.scope, sceneId: scene?.id ?? null, playhead: at,
-            canvasNodeId: nodeId,
+            canvasNodeId: nodeId, exactTime,
           };
           savedPagesFocusProject.current = current;
           return;
         }
         setWorkspace("Timeline");
         setSelectedSceneId(savedScene.id);
-        setPlayhead(seconds(savedScene.start));
+        setPlayhead(seconds(savedScene.start), savedScene.start);
         setCanvasSelection(null);
         pendingEditorFocus.current = {
           scope: scopedDraftScope(next.boot.project, savedScene), workspace: "Timeline", nodeId: null,
@@ -3112,7 +3128,8 @@ export default function App() {
     createdProjectFocus.current = null;
     if (project?.id === createdId) projectTitleRef.current?.focus();
   }, [libraryOpen, project?.id]);
-  const editorialDuration = useMemo(() => project ? projectTimelineDuration(project) : 0, [project]);
+  const editorialEnd = useMemo(() => project ? projectTimelineEnd(project) : { value: 0, at: null }, [project]);
+  const editorialDuration = editorialEnd.value;
   const savedAssets = project?.assets;
   const productionDesign = project?.production_design;
   const describedAssets = useMemo(() => savedAssets ? describeProjectAssets(savedAssets, productionDesign) : [],
@@ -3553,16 +3570,17 @@ export default function App() {
       sceneId: selectedScene.id,
       playhead: Math.min(playhead, editorialDuration),
       canvasNodeId: selectedAssistantNodeId,
+      exactTime: playhead <= editorialDuration ? exactPlayhead : null,
     };
     if (previous.sceneId === position.sceneId && previous.playhead === position.playhead &&
-        previous.canvasNodeId === position.canvasNodeId) return;
+        previous.canvasNodeId === position.canvasNodeId && previous.exactTime === position.exactTime) return;
     lastEditorialPosition.current = { scope: deliveryScope, ...position };
     try {
       window.localStorage.setItem(EDITORIAL_POSITION_PREFIX + deliveryScope, JSON.stringify(position));
     } catch {
       // The current editor position remains available in this session.
     }
-  }, [deliveryScope, desktopBridge, editorialDuration, playhead, playheadMediaClock, playing, scrubPreview,
+  }, [deliveryScope, desktopBridge, editorialDuration, exactPlayhead, playhead, playheadMediaClock, playing, scrubPreview,
     selectedAssistantNodeId, selectedScene]);
   const selectAssistantObject = useCallback((scope: string, nodeId: string | null) => {
     setCanvasSelection(current => current?.scope === scope && current.nodeId === nodeId ? current : { scope, nodeId });
@@ -3609,23 +3627,30 @@ export default function App() {
     setSelectedSceneId(id);
     if (!seekToStart) return;
     const scene = project?.scenes.find((candidate) => candidate.id === id);
-    if (scene) setPlayhead(seconds(scene.start));
+    if (scene) setPlayhead(seconds(scene.start), scene.start);
   }, [project]);
 
   // All visual workspaces seek the same project-global editorial clock.
   // A seek is a view operation, not a creative project mutation.
   const seekTo = useCallback((requestedSeconds: number, selectCoveringScene = true,
-    mediaClock: symbol | null = null, scrubPreview = false) => {
+    mediaClock: symbol | null = null, scrubPreview = false, exact?: RationalTime | null) => {
     if (!project || !Number.isFinite(requestedSeconds)) return;
     const next = Math.max(0, Math.min(editorialDuration, requestedSeconds));
+    const at = exact && seconds(exact) === next ? exact : null;
     setPlaying(false);
-    setPlayheadPosition(previous => next === previous.seconds && mediaClock === previous.mediaClock
-      && scrubPreview === previous.scrubPreview ? previous : { seconds: next, mediaClock, scrubPreview });
+    setPlayheadPosition(previous => next === previous.seconds && at?.num === previous.at?.num
+      && at?.den === previous.at?.den && mediaClock === previous.mediaClock && scrubPreview === previous.scrubPreview
+      ? previous : { seconds: next, at, mediaClock, scrubPreview });
     if (!selectCoveringScene) return;
-    const scene = sceneAtTimelineTime(project, next, editorialDuration);
+    const scene = sceneAtTimelineTime(project, next, editorialEnd, at);
     if (scene) setSelectedSceneId(scene.id);
-  }, [project, editorialDuration]);
-  const previewTimelinePlayhead = useCallback((seconds: number) => seekTo(seconds, false, null, true), [seekTo]);
+  }, [project, editorialDuration, editorialEnd]);
+  const seekOnCanvas = useCallback((time: number, at?: RationalTime | null) =>
+    seekTo(time, true, null, false, at), [seekTo]);
+  const seekOnTimeline = useCallback((time: number, selectCoveringScene = true, at?: RationalTime | null) =>
+    seekTo(time, selectCoveringScene, null, false, at), [seekTo]);
+  const previewTimelinePlayhead = useCallback((time: number, at?: RationalTime | null) =>
+    seekTo(time, false, null, true, at), [seekTo]);
   const seekFromMedia = useCallback((seconds: number, mediaClock: symbol | undefined) => {
     seekTo(seconds, true, mediaClock ?? null);
   }, [seekTo]);
@@ -3633,11 +3658,11 @@ export default function App() {
   const stepFrame = useCallback((direction: -1 | 1) => {
     if (!project) return;
     setPlaying(false);
-    const next = stepEditorialFrame(playhead, timebaseRate, direction, editorialDuration);
-    setPlayhead(next);
-    const scene = sceneAtTimelineTime(project, next, editorialDuration);
+    const next = stepTimelineFrame({ value: playhead, at: exactPlayhead }, timebaseRate, direction, editorialEnd);
+    setPlayhead(next.value, next.at);
+    const scene = sceneAtTimelineTime(project, next.value, editorialEnd, next.at);
     if (scene) setSelectedSceneId(scene.id);
-  }, [playhead, project, editorialDuration, timebaseRate.num, timebaseRate.den]);
+  }, [exactPlayhead, playhead, project, editorialEnd, setPlayhead, timebaseRate]);
 
   useEffect(() => {
     if (!playing || !project) return;
@@ -3649,14 +3674,14 @@ export default function App() {
       lastTick = now;
       setPlayhead((current) => {
         const next = Math.min(editorialDuration, current + elapsed);
-        const scene = sceneAtTimelineTime(project, next, editorialDuration);
+        const scene = sceneAtTimelineTime(project, next, editorialEnd);
         if (scene) setSelectedSceneId(scene.id);
         if (next >= editorialDuration) setPlaying(false);
         return next;
       });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [playing, project, editorialDuration]);
+  }, [playing, project, editorialDuration, editorialEnd, setPlayhead]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -4090,7 +4115,7 @@ export default function App() {
       setTimebaseProfileId(profileId);
       setTimecodeMode(mode);
     }
-    setPlayhead(playhead);
+    setPlayhead(playhead, position.exactTime);
     setPlaying(false);
     setTimelineEditorRequest(null);
     setTimelineResume({ scope, position: { ...position, playhead } });
@@ -4116,7 +4141,8 @@ export default function App() {
     const scene = project.scenes.find(scene => scene.id === origin.sceneId);
     if (scene) selectScene(scene.id, false);
     if (absolutePlayhead !== undefined) {
-      setPlayhead(Math.min(absolutePlayhead, editorialDuration));
+      setPlayhead(Math.min(absolutePlayhead, editorialDuration),
+        absolutePlayhead === origin.playhead ? origin.exactTime ?? null : null);
     } else if (scene) {
       setPlayhead(seconds(scene.start) + Math.min(origin.sceneTime, lastFramingTime(seconds(scene.duration))));
     }
@@ -4129,7 +4155,8 @@ export default function App() {
     const sceneTime = selectedScene
       ? Math.min(Math.max(0, playhead-seconds(selectedScene.start)), lastFramingTime(seconds(selectedScene.duration))) : 0;
     return { scope: timelineSelectionScope(project), sceneId: selectedScene?.id ?? null,
-      sceneTime, profileId: selectedProfile?.id ?? null, playhead: anchor === "timeline" ? playhead : undefined };
+      sceneTime, profileId: selectedProfile?.id ?? null,
+      ...(anchor === "timeline" ? { playhead, exactTime: exactPlayhead } : {}) };
   };
   const currentSourceReplacementAsset = (current: Project, target: SourceReplacementTarget) => {
     if (!current.scenes.some(scene => scene.id === target.sceneId) ||
@@ -4626,7 +4653,7 @@ export default function App() {
       case "Canvas":
         return <CanvasWorkspace project={project} scene={selectedScene} commit={commit} assistantReferences={assistantOpen}
           commitRequired={commitCamera} commitScoped={commitScoped} refreshScopedProject={refreshSavedBranch}
-          playhead={playhead} onSeek={seekTo} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
+          playhead={playhead} exactPlayhead={playing ? null : exactPlayhead} onSeek={seekOnCanvas} onPause={() => setPlaying(false)} profile={selectedProfile} timecodeMode={displayMode} busy={busy}
           onAddScene={() => openSceneForm("Canvas")}
           initialSelectedNodeId={selectedAssistantNodeId} onObjectSelectionChange={selectAssistantObject}
           onOpenConceptLink={nodeId => {
@@ -4705,7 +4732,7 @@ export default function App() {
             project.id, project.generation, project.active_branch,
             selectedProfile?.id,
           ])}
-          scene={selectedScene} project={project} playhead={playhead}
+          scene={selectedScene} project={project} playhead={playhead} exactPlayhead={playing ? null : exactPlayhead}
           rate={timebaseRate} mode={displayMode} profile={selectedProfile}
           renderEvidence={nativeRenderReceipt}
           avEvidence={nativeRenderReceipt && nativeRenderReceipt.segments.length > 1 ? nativeMultiAvReceipt : nativeAvReceipt}
@@ -5001,7 +5028,7 @@ export default function App() {
                 const { scope, profileId, sceneId, mode, position } = activeFrameRateOrigin;
                 if (sceneId && project.scenes.some(scene => scene.id === sceneId)) selectScene(sceneId, false);
                 const playhead = Math.min(position.playhead, projectTimelineDuration(project));
-                setPlayhead(playhead);
+                setPlayhead(playhead, position.exactTime);
                 selectEditorTimebase(profileId, mode);
                 setTimelineResume({ scope, position: { ...position, playhead, focus: "clock" } });
                 setFrameRateOrigin(null);
@@ -5264,7 +5291,7 @@ export default function App() {
             appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)} onBrowseSaved={desktopBridge ? () => {
             const editorOrigin: SavedPagesEditorOrigin = {
               projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
-              sceneId: selectedSceneId, playhead, canvasNodeId: selectedAssistantNodeId,
+              sceneId: selectedSceneId, playhead, canvasNodeId: selectedAssistantNodeId, exactTime: exactPlayhead,
               profileId: selectedProfile?.id ?? null, mode: displayMode,
             };
             void openLibraryProject(project.id, "pages", undefined, editorOrigin).catch(reason => {
@@ -5518,7 +5545,8 @@ export default function App() {
         selectedSceneId={selectedSceneId}
         selectScene={selectScene}
         playhead={playhead}
-        setPlayhead={seekTo}
+        exactPlayhead={playing ? null : exactPlayhead}
+        setPlayhead={seekOnTimeline}
         previewPlayhead={previewTimelinePlayhead}
         commit={commit}
         commitMarker={commitMarker}

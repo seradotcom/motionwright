@@ -1,5 +1,6 @@
 import { graphFrameTime } from "./semanticGraph";
-import { editorFps, validEditorRate } from "./timecode";
+import { editorFps, exactFramePosition, projectFrameIndex, validEditorRate } from "./timecode";
+import { compareBeatTimelineTime } from "./sceneBeatTimeline";
 import { parseBeatTime } from "./sceneBeatTiming";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { motionKeyRange } from "./timelineMotionRange";
@@ -67,6 +68,10 @@ export function timelineTicks(start: number, span: number, pixels: number, rate:
 export function addTimelineTime(a: RationalTime, b: RationalTime): RationalTime {
   return parseBeatTime((BigInt(a.num) * BigInt(b.den) + BigInt(b.num) * BigInt(a.den)) + "/" + (BigInt(a.den) * BigInt(b.den)));
 }
+export function subtractTimelineTime(a: RationalTime, b: RationalTime): RationalTime {
+  return parseBeatTime((BigInt(a.num) * BigInt(b.den) - BigInt(b.num) * BigInt(a.den)) + "/" + (BigInt(a.den) * BigInt(b.den)));
+}
+
 export function snapTimelineTime(project: Project, time: number, mode: TimelineSnap, rate: RationalTime, tolerance: number): RationalTime {
   const bounded = Math.max(0, Number.isFinite(time) ? time : 0);
   if (mode === "off" || !validEditorRate(rate)) return rationalSeconds(bounded);
@@ -87,37 +92,93 @@ export function snapTimelineTime(project: Project, time: number, mode: TimelineS
   if (!Number.isSafeInteger(frame)) throw new Error("The displayed instant exceeds the frame navigation range.");
   return graphFrameTime(frame, rate);
 }
-function sceneEndSeconds(scene: Project["scenes"][number]): number {
+function sceneEndTime(scene: Project["scenes"][number]): RationalTime | null {
   try {
-    return seconds(addTimelineTime(scene.start, scene.duration));
+    return addTimelineTime(scene.start, scene.duration);
   } catch {
-    // A saved start and duration can have a sum beyond the authoring range.
-    return seconds(scene.start) + seconds(scene.duration);
+    // A historical interval can exceed the representable derived time range.
+    return null;
   }
 }
 
-export function projectTimelineDuration(project: Project): number {
+export interface TimelineClockPosition { value: number; at: RationalTime | null }
+
+export function projectTimelineEnd(project: Project): TimelineClockPosition {
   const sfx = (project.audio.sfx_cues ?? []).flatMap(cue => {
-    try { return [validateSemanticSfx(project, cue).absolute_end_frame / 30]; } catch { return []; }
+    try {
+      const frame = validateSemanticSfx(project, cue).absolute_end_frame;
+      return [parseBeatTime(frame + "/30")];
+    } catch { return []; }
   });
-  return Math.max(1,
-    ...project.scenes.map(sceneEndSeconds),
-    ...project.markers.map(marker => seconds(marker.at)),
-    ...project.audio.voice_tracks.map(track => seconds(track.measured_duration)),
-    ...project.audio.transcript.map(segment => seconds(segment.end)),
-    ...project.audio.cues.map(cue => seconds(cue.at)), ...sfx,
+  const candidates = [
+    ...project.scenes.map(scene => sceneEndTime(scene) ?? seconds(scene.start) + seconds(scene.duration)),
+    ...project.markers.map(marker => marker.at),
+    ...project.audio.voice_tracks.map(track => track.measured_duration),
+    ...project.audio.transcript.map(segment => segment.end),
+    ...project.audio.cues.map(cue => cue.at), ...sfx,
     ...project.reviews.filter(review => review.anchor.branch_id === project.active_branch).flatMap(review =>
-      review.anchor.end ? [seconds(review.anchor.end)] : review.anchor.start ? [seconds(review.anchor.start)] : []));
+      review.anchor.end ? [review.anchor.end] : review.anchor.start ? [review.anchor.start] : []),
+  ];
+  let end: TimelineClockPosition = { value: 1, at: { num: "1", den: "1" } };
+  for (const candidate of candidates) {
+    const at = typeof candidate === "number" ? null : candidate;
+    const value = typeof candidate === "number" ? candidate : seconds(candidate);
+    const later = at && end.at
+      ? BigInt(at.num) * BigInt(end.at.den) > BigInt(end.at.num) * BigInt(at.den)
+      : value > end.value;
+    if (later || Number.isNaN(value) || (at === null && value === end.value)) end = { value, at };
+  }
+  return end;
 }
-/** Passing the project duration permits retaining the last editing scene at the terminal seek. */
-export function sceneAtTimelineTime(project: Project, time: number, duration?: number) {
+
+export function projectTimelineDuration(project: Project): number {
+  return projectTimelineEnd(project).value;
+}
+
+export function stepTimelineFrame(
+  current: TimelineClockPosition, rate: RationalTime, direction: -1 | 1, end: TimelineClockPosition,
+): TimelineClockPosition {
+  const exact = current.at ?? (current.value === end.value ? end.at : null);
+  const atEnd = exact && end.at ? compareBeatTimelineTime(exact, end.at) === 0 : current.value === end.value;
+  const frame = exact ? exactFramePosition(exact, rate) : { index: BigInt(projectFrameIndex(current.value, rate)), partial: false };
+  // A backward step at a partial-frame out point first enters its last visible frame.
+  const next = frame.index + BigInt(direction === -1 && atEnd && frame.partial ? 0 : direction);
+  const numerator = (next < 0n ? 0n : next) * BigInt(rate.den);
+  const denominator = BigInt(rate.num);
+  const value = Number(numerator) / Number(denominator);
+  const reachesEnd = end.at
+    ? numerator * BigInt(end.at.den) >= BigInt(end.at.num) * denominator
+    : value >= end.value;
+  if (reachesEnd) return end;
+  try {
+    const at = parseBeatTime(numerator + "/" + denominator);
+    return { value: seconds(at), at };
+  } catch {
+    return { value, at: null };
+  }
+}
+
+/** Passing the duration retains the last editing scene at a terminal seek. */
+export function sceneAtTimelineTime(project: Project, time: number, end?: TimelineClockPosition, exact?: RationalTime | null) {
+  const terminal = time === end?.value && (!exact || !end.at || compareBeatTimelineTime(exact, end.at) === 0);
   return project.scenes.find(scene => {
+    if (exact && seconds(exact) === time) {
+      const denominator = BigInt(exact.den);
+      const startDenominator = BigInt(scene.start.den);
+      const elapsed = BigInt(exact.num) * startDenominator - BigInt(scene.start.num) * denominator;
+      if (elapsed < 0n) return false;
+      const elapsedUnits = elapsed * BigInt(scene.duration.den);
+      const durationUnits = BigInt(scene.duration.num) * denominator * startDenominator;
+      return elapsedUnits < durationUnits || (elapsedUnits === durationUnits && terminal);
+    }
     const start = seconds(scene.start);
     if (time < start) return false;
-    const end = sceneEndSeconds(scene);
-    return time < end || (time === duration && end === duration);
+    const authoredEnd = sceneEndTime(scene);
+    const end = authoredEnd ? seconds(authoredEnd) : start + seconds(scene.duration);
+    return time < end || (terminal && time === end);
   }) ?? null;
 }
+
 export interface TimelineRangeEntry {
   key: string; selection: TimelineSelection; label: string; start: RationalTime; end: RationalTime;
   sceneId?: string; historical?: boolean; detail?: string; accessibleLabel?: string;

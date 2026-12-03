@@ -30,20 +30,21 @@ export function timelineSelectionScope(project: Pick<Project, "id" | "generation
   return JSON.stringify([project.id, project.generation, project.active_branch]);
 }
 
+export const timelineSelectionStorageKey = (scope: string) => "motionwright.timeline-selection.v1:" + scope;
+
+export function readSavedTimelineTime(time: RationalTime | null | undefined): RationalTime | null {
+  if (typeof time?.num !== "string" || typeof time.den !== "string") return null;
+  try { return parseBeatTime(time.num + "/" + time.den); }
+  catch { return null; }
+}
+
 export interface SavedTimelineSelection { target: TimelineSelection; exactTime: RationalTime | null }
 
 export function readSavedTimelineSelection(raw: string | null, project: Project, playhead: number): SavedTimelineSelection | null {
   if (!raw) return null;
   const saved: Partial<SavedTimelineSelection> | null = JSON.parse(raw);
   if (typeof saved?.target?.kind !== "string" || typeof saved.target.id !== "string") return null;
-  const time = saved.exactTime;
-  let at: RationalTime | null = null;
-  if (typeof time?.num === "string" && typeof time.den === "string") {
-    try { at = parseBeatTime(time.num + "/" + time.den); }
-    catch {
-      // A malformed time hint must not prevent restoration of a live selection.
-    }
-  }
+  const at = readSavedTimelineTime(saved.exactTime);
   const { kind, id, sceneId } = saved.target;
   const resolved = resolveTimelineSelection(project, { kind, id, sceneId }, at ? seconds(at) : playhead);
   if (!resolved) return null;

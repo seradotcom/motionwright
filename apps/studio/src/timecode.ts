@@ -39,6 +39,14 @@ export function projectFrameIndex(seconds: number, rate: RationalTime): number {
   return Math.max(0, Math.floor(Math.max(0, seconds) * editorFps(rate) + 1e-7));
 }
 
+export function exactFramePosition(at: RationalTime, rate: RationalTime): { index: bigint; partial: boolean } {
+  if (!validEditorRate(rate)) throw new Error("unsupported editorial frame rate");
+  const numerator = BigInt(at.num);
+  const scaled = (numerator < 0n ? 0n : numerator) * BigInt(rate.num);
+  const units = BigInt(at.den) * BigInt(rate.den);
+  return { index: scaled / units, partial: scaled % units !== 0n };
+}
+
 export function stepEditorialFrame(
   seconds: number,
   rate: RationalTime,
@@ -87,8 +95,10 @@ export function formatEditorTimecode(
   seconds: number,
   rate: RationalTime,
   mode: TimecodeMode = "ndf",
+  at?: RationalTime | null,
 ): string {
-  return formatFrameTimecode(projectFrameIndex(seconds, rate), rate, mode);
+  const frame = at ? Number(exactFramePosition(at, rate).index) : projectFrameIndex(seconds, rate);
+  return formatFrameTimecode(frame, rate, mode);
 }
 
 /** Resolve an editorial address to an exact project time before projecting it for display. */

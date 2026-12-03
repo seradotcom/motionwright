@@ -11,6 +11,8 @@ import CompositionStudy from "./CompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
+import { addTimelineTime, subtractTimelineTime, type TimelineClockPosition } from "./timelineNavigation";
+import { compareBeatTimelineTime } from "./sceneBeatTimeline";
 import { findPartialOpacityKey, formatSceneKeyTime, type FilmOpacityRepair } from "./deliveryNavigation";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import "./canvas-source-study.css";
@@ -86,6 +88,19 @@ const canvasPlayheadCopy = {
 };
 
 const canvasPreviewCopyEn = { selectedLayer: "Selected layer" };
+
+function canvasProjectTime(scene: Scene, relative: RationalTime): TimelineClockPosition {
+  try {
+    const at = addTimelineTime(scene.start, relative);
+    return { value: seconds(at), at };
+  } catch {
+    return { value: seconds(scene.start) + seconds(relative), at: null };
+  }
+}
+
+function matchesCanvasClock(position: TimelineClockPosition, value: number, exact?: RationalTime | null): boolean {
+  return position.value === value && position.at?.num === exact?.num && position.at?.den === exact?.den;
+}
 
 function canvasSceneSeconds(value: number) {
   return value.toFixed(3).replace(/0$/, "");
@@ -732,6 +747,7 @@ export default function CanvasWorkspace({
   commitScoped,
   refreshScopedProject,
   playhead,
+  exactPlayhead,
   onSeek,
   onPause,
   onAddScene,
@@ -766,7 +782,8 @@ export default function CanvasWorkspace({
   commitScoped: (change: ScopedMutationChange, requestId: string) => Promise<Project>;
   refreshScopedProject: (source: Project) => Promise<Project>;
   playhead: number;
-  onSeek: (absoluteSeconds: number) => void;
+  exactPlayhead?: RationalTime | null;
+  onSeek: (absoluteSeconds: number, at?: RationalTime | null) => void;
   onPause: () => void;
   onAddScene?: () => void;
   profile: Project["deliverables"][number] | null;
@@ -828,7 +845,7 @@ export default function CanvasWorkspace({
   const [motionProperty, setMotionProperty] = useState<MotionProperty>("opacity");
   const [motionValue, setMotionValue] = useState(scene?.nodes[0]?.opacity ?? 1);
   const [motionInterpolation, setMotionInterpolation] = useState<MotionInterpolation>("linear");
-  const [keyframeSelection, setKeyframeSelection] = useState<(KeyframeSelection & { playhead: number | null }) | null>(null);
+  const [keyframeSelection, setKeyframeSelection] = useState<(KeyframeSelection & { clock: TimelineClockPosition | null }) | null>(null);
   const [filmOpacitySave, setFilmOpacitySave] = useState<FilmOpacitySave | null>(null);
   const opacitySavePending = useRef(false);
   const focusOpacityReturn = useRef<HTMLButtonElement>(null);
@@ -970,17 +987,17 @@ export default function CanvasWorkspace({
     setMotionValue(key.value);
     setMotionInterpolation(key.interpolation);
     // The editor retains the authored key while the preview clock is scrubbed.
-    setKeyframeSelection({ scope: creationScope, nodeId: node.id, at: key.at, playhead: null });
+    setKeyframeSelection({ scope: creationScope, nodeId: node.id, at: key.at, clock: null });
     focusKeyframeValue.current = true;
   }, [filmOpacityRepair, scene, creationScope, onFilmOpacityRepairOpened, project.revision]);
 
   const exactKeyTime = keyframeSelection?.scope === creationScope
     && keyframeSelection.nodeId === selectedNode?.id && scene
-    && (keyframeSelection.playhead === null || keyframeSelection.playhead === playhead)
+    && (keyframeSelection.clock === null || matchesCanvasClock(keyframeSelection.clock, playhead, exactPlayhead))
     ? keyframeSelection.at : null;
   const editingSceneEndKey = Boolean(exactKeyTime && scene
     && exactKeyTime.num === scene.duration.num && exactKeyTime.den === scene.duration.den);
-  const editingFilmOpacityKey = Boolean(exactKeyTime && keyframeSelection?.playhead === null && motionProperty === "opacity");
+  const editingFilmOpacityKey = Boolean(exactKeyTime && keyframeSelection?.clock === null && motionProperty === "opacity");
   const editingVisibilityKey = editingFilmOpacityKey || (editingSceneEndKey && motionProperty === "opacity");
   const activeOpacitySave = editingFilmOpacityKey && filmOpacitySave?.selection === keyframeSelection ? filmOpacitySave : null;
   const savedOpacityRepair = activeOpacitySave?.kind === "saved" && activeOpacitySave.revision === project.revision
@@ -995,7 +1012,7 @@ export default function CanvasWorkspace({
   }, [savedOpacityRepair]);
   const exactFrameChoice = frameChoice && scene && frameChoice.scope === creationScope
     && frameChoice.nodeId === selectedNode?.id && frameChoice.profileId === profile?.id
-    && seconds(scene.start) + seconds(frameChoice.at) === playhead ? frameChoice.at : null;
+    && matchesCanvasClock(canvasProjectTime(scene, frameChoice.at), playhead, exactPlayhead) ? frameChoice.at : null;
   const exactMotionTime = exactKeyTime ?? exactFrameChoice;
   const savedMotionKey = exactKeyTime && selectedNode?.keyframes.find(key =>
     key.property === motionProperty && key.at.num === exactKeyTime.num && key.at.den === exactKeyTime.den);
@@ -1118,11 +1135,21 @@ export default function CanvasWorkspace({
     && nativeMoveTime > 0 && nativeMoveTime < sceneDurationSeconds);
   const maxPlayhead = Math.max(0, sceneDurationSeconds - 0.001);
   const sceneStartSeconds = seconds(scene.start);
-  const sharedScenePlayhead = Math.max(0, Math.min(playhead - sceneStartSeconds, maxPlayhead));
+  let exactSceneTime: RationalTime | null = null;
+  let exactSceneTimeIssue: string | null = null;
+  if (exactPlayhead && compareBeatTimelineTime(exactPlayhead, scene.start) >= 0) {
+    try {
+      const relative = subtractTimelineTime(exactPlayhead, scene.start);
+      if (compareBeatTimelineTime(relative, scene.duration) < 0) exactSceneTime = relative;
+    } catch {
+      exactSceneTimeIssue = "This playhead position cannot be saved as an exact keyframe. Choose another time.";
+    }
+  }
+  const sharedScenePlayhead = exactSceneTime ? seconds(exactSceneTime) : Math.max(0, Math.min(playhead - sceneStartSeconds, maxPlayhead));
   const scenePlayhead = exactMotionTime && !editingFilmOpacityKey ? seconds(exactMotionTime) : sharedScenePlayhead;
   const sharedSceneTime = canvasSceneSeconds(sharedScenePlayhead);
   const sceneEndTime = canvasSceneSeconds(sceneDurationSeconds);
-  const motionTime = exactMotionTime ?? rationalSeconds(scenePlayhead);
+  const motionTime = exactMotionTime ?? exactSceneTime ?? rationalSeconds(scenePlayhead);
   const profileRate = profile?.frame_rate;
   const framePlacement = profileRate && !editingSceneEndKey && !editingFilmOpacityKey
     ? nearestSceneFrame(motionTime, scene.duration, profileRate) : null;
@@ -1233,6 +1260,11 @@ export default function CanvasWorkspace({
       setGestureStatus("Relation participants cannot be auto-keyed. Remove or revise the saved relation first.");
       return;
     }
+    const exactAt = (node.id === selectedNode?.id ? exactMotionTime : null) ?? exactSceneTime;
+    if (autoKeyPosition && exactSceneTimeIssue && !exactAt) {
+      setGestureStatus(exactSceneTimeIssue);
+      return;
+    }
     setGestureStatus(null);
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -1255,7 +1287,7 @@ export default function CanvasWorkspace({
       commit: commitRequired,
       autoKey: autoKeyPosition,
       at: scenePlayhead,
-      exactAt: node.id === selectedNode?.id ? exactMotionTime : null,
+      exactAt,
       interpolation: motionInterpolation,
     };
   };
@@ -1344,14 +1376,14 @@ export default function CanvasWorkspace({
   const selectKeyframe = (keyframe: CanvasKeyframe) => {
     if (!selectedNode) return;
     const terminal = keyframe.at.num === scene.duration.num && keyframe.at.den === scene.duration.den;
-    const targetPlayhead = terminal ? playhead : sceneStartSeconds + seconds(keyframe.at);
+    const target = terminal ? { value: playhead, at: exactPlayhead ?? null } : canvasProjectTime(scene, keyframe.at);
     focusKeyframeValue.current = terminal;
     setFrameChoice(null);
-    setKeyframeSelection({ scope: creationScope, nodeId: selectedNode.id, at: keyframe.at, playhead: targetPlayhead });
+    setKeyframeSelection({ scope: creationScope, nodeId: selectedNode.id, at: keyframe.at, clock: target });
     setMotionProperty(keyframe.property);
     setMotionValue(keyframe.value);
     setMotionInterpolation(keyframe.interpolation);
-    if (!terminal) onSeek(targetPlayhead);
+    if (!terminal) onSeek(target.value, target.at);
   };
 
   const alignKeyframeTime = () => {
@@ -1359,7 +1391,8 @@ export default function CanvasWorkspace({
     retainMotionInput.current = Boolean(exactKeyTime);
     setKeyframeSelection(null);
     setFrameChoice({ scope: creationScope, nodeId: selectedNode.id, at: framePlacement.time, profileId: profile.id });
-    onSeek(sceneStartSeconds + seconds(framePlacement.time));
+    const target = canvasProjectTime(scene, framePlacement.time);
+    onSeek(target.value, target.at);
     motionValueInput.current?.focus({ preventScroll: true });
   };
 
@@ -1367,6 +1400,10 @@ export default function CanvasWorkspace({
     if (!selectedNode || busy || scenePositionLocked || selectedNode.property_locks.includes(propertyLock(motionProperty))
       || ((editingSceneEndKey || editingFilmOpacityKey) && !savedMotionKey)
       || (editingFilmOpacityKey && motionValue !== 0 && motionValue !== 1)) return;
+    if (exactSceneTimeIssue && !exactMotionTime) {
+      setGestureStatus(exactSceneTimeIssue);
+      return;
+    }
     const change = {
       type: "set_canvas_keyframe",
       scene_id: scene.id,

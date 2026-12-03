@@ -9,11 +9,12 @@ import TimelineSceneTiming, { type SavedSceneTiming } from "./TimelineSceneTimin
 import { seconds } from "./types";
 import { formatEditorTimecode as formatTime, parseEditorSeekTime, rulerTime, supportsDropFrame, timebaseLabel, validEditorRate } from "./timecode";
 import type { TimecodeMode } from "./timecode";
-import { readSavedTimelineSelection, resolveTimelineSelection, timelineSelectionScope } from "./timelineSelection";
+import { readSavedTimelineSelection, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey } from "./timelineSelection";
 import type { TimelineResumePosition, TimelineReturnPosition, TimelineSelection, TimelineViewPosition } from "./timelineSelection";
 import { timelineMarkerTime } from "./timelineMarkerTime";
-import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRanges, projectTimelineDuration, readTimelineView, sceneAtTimelineTime, snapTimelineTime,
+import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRanges, projectTimelineEnd, readTimelineView, snapTimelineTime, stepTimelineFrame,
   timelineExtraTracks, timelineTicks, timelineWindow, zoomTimeline, MAX_TIMELINE_HEIGHT, MIN_TIMELINE_HEIGHT } from "./timelineNavigation";
+import { compareBeatTimelineTime } from "./sceneBeatTimeline";
 import type { TimelineRangeEntry, TimelineSnap, TimelineView } from "./timelineNavigation";
 import "./timeline-navigation.css";
 
@@ -35,10 +36,9 @@ function revealFocusedClip(clip: HTMLButtonElement, shell: HTMLElement) {
   if (offset > 0) shell.scrollTop += offset;
 }
 
-type ExactSeek = { at: RationalTime; value: number };
 type TimelineDrag = { pointerId: number; start: number; span: number; width: number } & (
   { kind: "pan"; x: number } |
-  { kind: "seek"; left: number; origin: number; exact: ExactSeek | null; pendingTouch?: { x: number; y: number } }
+  { kind: "seek"; left: number; origin: number; exact: RationalTime | null; pendingTouch?: { x: number; y: number } }
 );
 
 const touchSeekThreshold = 8;
@@ -85,8 +85,9 @@ const playheadLocationText = {
   right: (time: string) => "Locate playhead to the right at " + time,
 };
 
-function TimelineSeekField({ playhead, duration, rate, mode, outside, onSeek, onLocate, onOpenOutputFormat }: {
-  playhead: number; duration: number; rate: RationalTime; mode: TimecodeMode;
+function TimelineSeekField({ playhead, exactPlayhead, duration, endTime, rate, mode, outside, onSeek, onLocate, onOpenOutputFormat }: {
+  playhead: number; exactPlayhead: RationalTime | null; duration: number; endTime: RationalTime | null;
+  rate: RationalTime; mode: TimecodeMode;
   outside: PlayheadEdge | null;
   onSeek: (time: RationalTime) => void;
   onLocate: () => void;
@@ -99,7 +100,7 @@ function TimelineSeekField({ playhead, duration, rate, mode, outside, onSeek, on
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const open = draft !== null;
-  const currentTimecode = formatTime(playhead, rate, mode);
+  const currentTimecode = formatTime(playhead, rate, mode, exactPlayhead);
   const locateLabel = outside ? playheadLocationText[outside](currentTimecode) : undefined;
 
   useLayoutEffect(() => {
@@ -142,7 +143,9 @@ function TimelineSeekField({ playhead, duration, rate, mode, outside, onSeek, on
       event.preventDefault();
       try {
         const target = parseEditorSeekTime(draft, rate, mode);
-        if (seconds(target) > duration) throw new Error("Enter a position within this project.");
+        if (endTime ? compareBeatTimelineTime(target, endTime) > 0 : seconds(target) > duration) {
+          throw new Error("Enter a position within this project.");
+        }
         onSeek(target);
         close(true);
       } catch (reason) {
@@ -251,6 +254,7 @@ export default function Timeline({
   selectedSceneId,
   selectScene,
   playhead,
+  exactPlayhead,
   setPlayhead,
   previewPlayhead,
   commit,
@@ -280,8 +284,9 @@ export default function Timeline({
   selectedSceneId: string | null;
   selectScene: (id: string, seekToStart?: boolean) => void;
   playhead: number;
-  setPlayhead: (value: number, selectCoveringScene?: boolean) => void;
-  previewPlayhead: (value: number) => void;
+  exactPlayhead: RationalTime | null;
+  setPlayhead: (value: number, selectCoveringScene?: boolean, at?: RationalTime | null) => void;
+  previewPlayhead: (value: number, at?: RationalTime | null) => void;
   commit: (change: Change) => Promise<void>;
   commitMarker: (change: MarkerChange, requestId: string) => Promise<Project>;
   refreshMarkerProject: (project: Project) => Promise<Project>;
@@ -306,7 +311,7 @@ export default function Timeline({
   onReviewSeekApplied?: () => void;
 }) {
   const scope = timelineSelectionScope(project);
-  const selectionStorageKey = "motionwright.timeline-selection.v1:" + scope;
+  const selectionStorageKey = timelineSelectionStorageKey(scope);
   const [initialSelection] = useState(() => {
     if (!desktopMode) return null;
     try { return readSavedTimelineSelection(window.localStorage.getItem(selectionStorageKey), project, playhead); }
@@ -424,7 +429,6 @@ export default function Timeline({
   const [viewWarning, setViewWarning] = useState(initialView.warning);
   const area = useRef<HTMLDivElement>(null);
   const [pixels, setPixels] = useState(1000);
-  const exactSeek = useRef<ExactSeek | null>(initialSelection?.exactTime ? { at: initialSelection.exactTime, value: playhead } : null);
   const gesture = useRef<TimelineDrag | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
   const cancelDrag = useCallback((pointerId?: number) => {
@@ -433,8 +437,7 @@ export default function Timeline({
     gesture.current = null;
     if (drag.kind === "seek" && !drag.pendingTouch) {
       setScrubbing(false);
-      exactSeek.current = drag.exact;
-      setPlayhead(drag.origin, false);
+      setPlayhead(drag.origin, false, drag.exact);
     }
     const surface = area.current;
     if (surface?.hasPointerCapture(drag.pointerId)) surface.releasePointerCapture(drag.pointerId);
@@ -459,13 +462,9 @@ export default function Timeline({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (playing || exactSeek.current?.value !== playhead) exactSeek.current = null;
-  }, [playhead, playing]);
-  useEffect(() => {
     if (!desktopMode || playing || gesture.current?.kind === "seek") return;
-    const at = exactSeek.current?.at;
     const saved = selectionIdentity && !selectionMissing
-      ? JSON.stringify({ target: selectionIdentity, exactTime: at && seconds(at) === playhead ? at : null })
+      ? JSON.stringify({ target: selectionIdentity, exactTime: exactPlayhead })
       : null;
     if (lastSavedSelection.current === saved) return;
     lastSavedSelection.current = saved;
@@ -475,11 +474,9 @@ export default function Timeline({
     } catch {
       // The current selection remains usable when local storage is unavailable.
     }
-  }, [desktopMode, playhead, playing, selectionIdentity, selectionMissing, selectionStorageKey]);
+  }, [desktopMode, exactPlayhead, playing, selectionIdentity, selectionMissing, selectionStorageKey]);
   useLayoutEffect(() => {
     if (!resume) return;
-    exactSeek.current = resume.exactTime && seconds(resume.exactTime) === resume.playhead
-      ? { at: resume.exactTime, value: resume.playhead } : null;
     setSelection(resume.selection);
     setView(resume.view);
     setPointsOpen(Boolean(resume.pointList));
@@ -547,7 +544,8 @@ export default function Timeline({
     if (bounds.bottom > bottom) lanes.scrollTop += Math.ceil(bounds.bottom - bottom + 2);
     else if (bounds.top < top) lanes.scrollTop -= Math.ceil(top - bounds.top + 2);
   }, [hidden, initialSelection, pixels, restored, resume, selection, selectionIdentity]);
-  const duration = useMemo(() => projectTimelineDuration(project), [project]);
+  const end = useMemo(() => projectTimelineEnd(project), [project]);
+  const duration = end.value;
   const windowRange = timelineWindow(duration, view);
   useLayoutEffect(() => {
     if (!savedTiming) return;
@@ -585,12 +583,12 @@ export default function Timeline({
     }
 
     const changeScene = selectedSceneId !== scene.id;
-    const changeClock = time !== playhead || Boolean(savedTiming.cutAt && playing);
-    if (anchor) exactSeek.current = { at: anchor, value: time };
+    const changeClock = time !== playhead || Boolean(savedTiming.cutAt && playing)
+      || Boolean(anchor && (anchor.num !== exactPlayhead?.num || anchor.den !== exactPlayhead?.den));
     if (changeScene || changeClock || selectionIdentity) {
       if (changeScene) selectScene(scene.id, false);
       if (selectionIdentity) setSelection(null);
-      if (changeClock) setPlayhead(time, false);
+      if (changeClock) setPlayhead(time, false, anchor);
       return;
     }
 
@@ -632,17 +630,16 @@ export default function Timeline({
       const time = drag.start + ratio * drag.span;
       const at = snapTimelineTime(project, Math.max(0, Math.min(duration, time)), view.snap, rate, drag.span * 8 / Math.max(1, pixels));
       const value = Math.max(0, Math.min(duration, seconds(at)));
-      exactSeek.current = seconds(at) === value ? { at, value } : null;
+      const exact = seconds(at) === value ? at : value === duration ? end.at : null;
       if (commit) {
         setSelection(null);
-        setPlayhead(value);
+        setPlayhead(value, true, exact);
       } else {
-        previewPlayhead(value);
+        previewPlayhead(value, exact);
       }
     } catch (reason) {
       if (commit) {
-        exactSeek.current = drag.exact;
-        setPlayhead(drag.origin, false);
+        setPlayhead(drag.origin, false, drag.exact);
       }
       setViewWarning(reason instanceof Error ? reason.message : String(reason));
     }
@@ -657,9 +654,8 @@ export default function Timeline({
   }, [duration]);
   const seekToAddress = useCallback((at: RationalTime) => {
     const value = seconds(at);
-    exactSeek.current = { at, value };
     setSelection(null);
-    setPlayhead(value);
+    setPlayhead(value, true, at);
     revealTimelineTime(value);
   }, [setPlayhead, revealTimelineTime]);
   useLayoutEffect(() => {
@@ -670,7 +666,7 @@ export default function Timeline({
   }, [reviewSeek, revealTimelineTime, seekToAddress, onReviewSeekApplied]);
   const seekToLastFrame = () => {
     try {
-      seekToAddress(lastTimelineFrame(duration, rate));
+      seekToAddress(stepTimelineFrame(end, rate, -1, end).at ?? lastTimelineFrame(duration, rate));
     } catch (reason) {
       setViewWarning(reason instanceof Error ? reason.message : String(reason));
     }
@@ -715,12 +711,9 @@ export default function Timeline({
     exactAt?: RationalTime,
   ) => {
     const bounded = Math.max(0, Math.min(duration, time));
-    exactSeek.current = exactAt ? { at:{...exactAt},value:bounded } : null;
-    setPlayhead(bounded);
+    const targetScene = sceneId ? project.scenes.find(scene => scene.id === sceneId) : null;
+    setPlayhead(bounded, !targetScene, exactAt);
     setSelection(nextSelection);
-    const targetScene = sceneId
-      ? project.scenes.find((scene) => scene.id === sceneId) ?? null
-      : sceneAtTimelineTime(project, bounded, duration);
     if (targetScene && targetScene.id !== selectedSceneId) {
       selectScene(targetScene.id, false);
     }
@@ -739,7 +732,7 @@ export default function Timeline({
 
   const currentPosition = (pointList = pointsOpen): TimelineViewPosition => ({
     selection: selectionIdentity, playhead,
-    exactTime: exactSeek.current?.value === playhead ? exactSeek.current.at : null,
+    exactTime: exactPlayhead,
     view, scrollTop: body.current?.scrollTop ?? 0, pointList,
   });
 
@@ -804,14 +797,14 @@ export default function Timeline({
             className="button compact"
             onClick={() => commit({
               type: "add_marker",
-              at: exactSeek.current?.value === playhead ? exactSeek.current.at : timelineMarkerTime(playhead, rate),
+              at: exactPlayhead ?? timelineMarkerTime(playhead, rate),
               label: "Marker " + (project.markers.length + 1),
             })}
           >
             <Plus size={12} /> Marker
           </button>
           <TimelineSeekField key={rate.num + "/" + rate.den + "/" + mode}
-            playhead={playhead} duration={duration} rate={rate} mode={mode}
+            playhead={playhead} exactPlayhead={exactPlayhead} duration={duration} endTime={end.at} rate={rate} mode={mode}
             outside={outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead}
             onOpenOutputFormat={onOpenOutputFormat ? () => onOpenOutputFormat(currentPosition()) : undefined} />
         </div>
@@ -977,7 +970,7 @@ export default function Timeline({
             const bounds = event.currentTarget.getBoundingClientRect();
             const range = { pointerId: event.pointerId, start: windowRange.start, span: windowRange.span, width: Math.max(1, bounds.width) };
             const drag: TimelineDrag = event.button === 1 ? { ...range, kind: "pan", x: event.clientX }
-              : { ...range, kind: "seek", left: bounds.left, origin: playhead, exact: exactSeek.current,
+              : { ...range, kind: "seek", left: bounds.left, origin: playhead, exact: exactPlayhead,
                   pendingTouch: directTouch ? { x: event.clientX, y: event.clientY } : undefined };
             gesture.current = drag;
             event.currentTarget.setPointerCapture(event.pointerId);
