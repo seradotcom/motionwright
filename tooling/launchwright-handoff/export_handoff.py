@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -57,6 +58,18 @@ def original_chunks(handle:BinaryIO,size:int,name:str)->Iterator[bytes]:
     require(not handle.read(1),f"{name} did not keep its admitted byte count")
 
 
+def plain_source_metadata(path: Path, label: str) -> os.stat_result:
+    try:
+        metadata = path.lstat()
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise Refused(f"{label} file missing") from error
+    require(not stat.S_ISLNK(metadata.st_mode), f"{label} contains a symlink")
+    # A Windows junction can look like an ordinary directory to is_symlink().
+    require(not getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+            f"{label} contains a reparse point")
+    return metadata
+
+
 def relative_file(root:Path,reference:object,budget:int,name:str)->tuple[Path,dict]:
     ref=exact_fields(reference,{"path","sha256"},name)
     require(isinstance(ref["path"],str) and 1<=len(ref["path"])<=240
@@ -68,12 +81,14 @@ def relative_file(root:Path,reference:object,budget:int,name:str)->tuple[Path,di
             and not any(part == ".." or part != part.rstrip(" .") for part in windows.parts)
             and rel.suffix.lower() in (".json",".mp4",".mov",".mkv"),
             f"{name} path is unsupported or escaped")
-    file=root
-    for part in rel.parts:
-        file=file/part
-        require(not file.is_symlink(),f"{name} contains a symlink")
-    require(file.is_file(),f"{name} file missing")
-    size=file.stat().st_size
+    directory = root
+    for part in rel.parts[:-1]:
+        directory /= part
+        require(stat.S_ISDIR(plain_source_metadata(directory, name).st_mode), f"{name} file missing")
+    file = directory / rel.name
+    metadata = plain_source_metadata(file, name)
+    require(stat.S_ISREG(metadata.st_mode), f"{name} file missing")
+    size = metadata.st_size
     require(0<size<=budget,f"{name} exceeds its byte budget")
     digest=hashlib.sha256()
     with file.open("rb",buffering=0)as handle:
@@ -127,7 +142,8 @@ def require_native_approval(project_bytes: bytes, project_sha256: str) -> None:
 def validate(
     request:dict,root:Path,*,private_snapshot_sha256:str|None=None,
 )->tuple[dict,bytes,Path]:
-    require(not root.is_symlink() and root.is_dir(),"Artifact root must be an owner-controlled directory")
+    require(stat.S_ISDIR(plain_source_metadata(root, "Artifact root").st_mode),
+            "Artifact root must be an owner-controlled directory")
     root=root.resolve(strict=True)
     r=exact_fields(request,{"schema","mode","project_snapshot","master_video",
              "expected_project","handoff_binding_id","asset_rights","claim_reviews","owner_review"}, "Handoff")
